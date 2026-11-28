@@ -180,19 +180,23 @@ exactly two nonempty strings, `title` and `description`. The title has at most
 120 Unicode code points. The description has at most 2,000 code points and
 8,192 UTF-8 bytes. Convert line endings to LF. Only the description allows
 newlines and tabs. Cloud rejects malformed Unicode, other control characters,
-text direction controls, invisible-only text, duplicate fields and extra fields. Leave personal details out of both strings.
+text direction controls, invisible-only text, duplicate fields and extra fields.
+Leave personal details out of both strings.
 
 Use a fresh proof and the same operation ID and exact body on retries. A
 successful send or identical retry from a still eligible box returns
-`{"received":true}`. Changing the body or reusing an operation ID from a bug report returns HTTP 409
+`{"received":true}`. Changing the body or reusing an operation ID from a bug report
+returns HTTP 409
 `{"error":"conflict"}`. Cloud trims the displayed strings and stores requests
 separately from error reports. You can send five requests per installation
 per ten minutes, alongside the shared IP limits. The staff report allowance
 is separate.
 
 Only a current, paired test venue in this Cloud's country can send when test
-venue levels are on and production mode is off. A valid feature send outside
-that scope returns HTTP 403 `{"error":"feature_requests_unavailable"}`.
+venue levels are on and production mode is off. Cloud uses the country saved
+when the legal business was created. Setup and billing can update its other
+details while keeping that country. A valid feature send outside that scope
+returns HTTP 403 `{"error":"feature_requests_unavailable"}`.
 
 For a synthetic check, a signed-in owner can POST `{"venueId":"…"}` to
 `/api/account/country-feature-requests/list` with their session cookie, same

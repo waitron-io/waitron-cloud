@@ -234,7 +234,8 @@ test('feature send and list can finish while setup edits the business name', asy
     const {rows: [{pid}]} = await business.query('SELECT pg_backend_pid() AS pid');
     let complete = false;
     pending = Promise.resolve(request()).finally(() => { complete = true; });
-    for (let attempt = 0; !complete && attempt < 100; attempt++) {
+    const deadline = performance.now() + 5000;
+    while (!complete && performance.now() < deadline) {
      const blocked = await db.pool.query(
       'SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))', [db.schema, pid]);
      assert.equal(blocked.rowCount, 0, `${name} must not wait for the business edit before releasing the venue lock`);
