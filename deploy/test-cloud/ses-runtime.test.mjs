@@ -71,6 +71,9 @@ test('venue settings reuse the account pilot keys with account sending off',asyn
  assert.deepEqual(runtime.ses.config.purposes,['venue-email']);
  assert.equal(runtime.ses.config.venueIdentityArn,venue.venueIdentityArn);
  assert.equal(loadTestSesRuntime(env,options),undefined);
+ await save({scope:{...venue,recipient:'other@example.test'},smtp:settings.smtp});
+ assert.throws(()=>loadTestVenueSesRuntime(env,options),/test_cloud.ses_configuration/);
+ await save({scope:venue,smtp:settings.smtp});
  for(const input of [{...options,venueDigest:undefined},{...options,digest:'0'.repeat(64)}])
   assert.throws(()=>loadTestVenueSesRuntime(env,input),/test_cloud.ses_configuration/);
  for(const flags of [{TEST_CLOUD_AMAZON_SES:'1'},{NODE_ENV:'production'},{TEST_CLOUD_AMAZON_VENUE_SES:'0'}])

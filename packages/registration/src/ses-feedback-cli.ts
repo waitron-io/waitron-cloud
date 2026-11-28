@@ -18,21 +18,23 @@ function readBoundedJson(path:string):unknown {
  }finally{if(fd!==undefined)closeSync(fd);}
 }
 
-/** The deployment supplies data; only the compiled policy can qualify it. */
-export function configuredSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:SesFeedbackPolicy=spainCountryPolicy) {
+type FeedbackPolicy=SesFeedbackPolicy | ((input:unknown)=>SesFeedbackPolicy);
+
+/** The deployment supplies data; trusted policy qualifies it. */
+export function configuredSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:FeedbackPolicy=spainCountryPolicy) {
  try{
   if(env.CLOUD_SES_FEEDBACK_CONSUMER!=='enabled'||!env.DATABASE_URL||!env.CLOUD_SES_FEEDBACK_CONFIG_FILE
    ||!env.CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID||!env.CLOUD_MAIL_RECIPIENT_KEYS)throw Error();
   const url=new URL(env.DATABASE_URL);if(!['postgres:','postgresql:'].includes(url.protocol))throw Error();
-  const config=validateSesFeedbackConfig(policy,readBoundedJson(env.CLOUD_SES_FEEDBACK_CONFIG_FILE));
+  const input=readBoundedJson(env.CLOUD_SES_FEEDBACK_CONFIG_FILE);
+  const config=validateSesFeedbackConfig(typeof policy==='function'?policy(input):policy,input);
   const recipientKeys:RelayKeyConfig={activeKeyId:env.CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID,keys:JSON.parse(env.CLOUD_MAIL_RECIPIENT_KEYS)};
   new RelayKeys(recipientKeys);
   return {config,recipientKeys,databaseUrl:env.DATABASE_URL};
  }catch{throw Error('ses_feedback_configuration_failed');}
 }
 
-/** The trial policy stays absent until the provider readback is pinned in code. */
-export function configuredTestVenueSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:SesFeedbackPolicy|null=testVenueSesFeedbackPolicy) {
+export function configuredTestVenueSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:FeedbackPolicy|null=testVenueSesFeedbackPolicy) {
  const {AWS_ACCESS_KEY_ID:accessKeyId,AWS_SECRET_ACCESS_KEY:secretAccessKey,AWS_SESSION_TOKEN:sessionToken}=env;
  if(!policy||env.NODE_ENV==='production'||env.CLOUD_TEST_VENUE_SES_FEEDBACK!=='1'||!accessKeyId||!secretAccessKey||!sessionToken)
   throw Error('ses_feedback_configuration_failed');

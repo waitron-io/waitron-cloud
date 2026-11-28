@@ -161,6 +161,7 @@ function venueTrialBinding(purposes=['cloud-account-email','venue-email'],useFal
 
 test('the test venue reader requires the combined binding, retained keys and explicit role credentials',async()=>{
  const command=await cli();
+ const {testVenueSesFeedbackPolicy}=await import('../src/ses-feedback-test-venue-policy.ts');
  const setup=fixture();
  const {policy:trusted,input}=venueTrialBinding();
  const env={...setup.env,CLOUD_TEST_VENUE_SES_FEEDBACK:'1',AWS_ACCESS_KEY_ID:'TESTACCESS',
@@ -178,8 +179,12 @@ test('the test venue reader requires the combined binding, retained keys and exp
   assert.throws(()=>command.configuredTestVenueSesFeedbackConsumer({...env,NODE_ENV:'production'},trusted),/ses_feedback_configuration_failed/);
   let bindingsRead=false;
   const unpinned={...env,get CLOUD_SES_FEEDBACK_CONFIG_FILE(){bindingsRead=true;return setup.file;}};
-  assert.throws(()=>command.configuredTestVenueSesFeedbackConsumer(unpinned),/ses_feedback_configuration_failed/);
+  assert.throws(()=>command.configuredTestVenueSesFeedbackConsumer(unpinned,null),/ses_feedback_configuration_failed/);
   assert.equal(bindingsRead,false);
+  const pinned=(settings:unknown)=>testVenueSesFeedbackPolicy(settings,'ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681');
+  assert.equal(command.configuredTestVenueSesFeedbackConsumer(env,pinned).config.revision,input.revision);
+  writeFileSync(setup.file,JSON.stringify({...input,revision:'other-revision'}));
+  assert.throws(()=>command.configuredTestVenueSesFeedbackConsumer(env,pinned),/ses_feedback_configuration_failed/);
   const withoutVenueIdentity=feedbackFixture('eu-north-1',input.purposes);
   for(const binding of [venueTrialBinding(['venue-email']),venueTrialBinding(input.purposes,true),withoutVenueIdentity,setup]){
    writeFileSync(setup.file,JSON.stringify(binding.input));
