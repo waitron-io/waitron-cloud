@@ -14,12 +14,13 @@ const backupEndPath='/api/account/billing/schedule-test-backup-end';
 const backupEndOperation='894e1a8b-639f-40a3-808a-8f9a4f6e70d7';
 export const billingAccountPaths=['/api/account/billing/read','/api/account/billing/start-trial','/api/account/billing/tax/save',backupEndPath];
 type VenueRow={id:string;organisation_id:string;legal_business_id:string;environment:string};
+type ListedVenueRow=VenueRow&{display_name:string|null};
 type TaxProfile={legalName:string|null;address:string|null;taxNumber:string|null};
 type ConnectedPrice={currency:'EUR';netCents:number;grossCents:number};
 type MethodPanel={selected:'card'|'direct_debit'|null;setup:{kind:'card'|'direct_debit';state:'pending'|'failed'|'verified'}|null};
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 type ExitState={revision:number;blocked:boolean;effective_end_at:Date|null;deadline_at:Date|null};
-export type BillingAccountView={venues:{venueId:string;level:BillingLevel;trial:TrialView|null;canStartTrial:boolean;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
+export type BillingAccountView={venues:{venueId:string;venueName?:string;level:BillingLevel;trial:TrialView|null;canStartTrial:boolean;connectedPrice?:ConnectedPrice;paymentMethods?:MethodPanel;taxProfile?:TaxProfile;backupEnd?:BackupDates&{scheduled:boolean}}[]};
 function denied():never{throw new AccountHttpError(403,'permission_denied');}
 function conflict():never{throw new AccountHttpError(409,'conflict');}
 async function verified(client:PoolClient,accountId:string):Promise<void>{
@@ -81,8 +82,10 @@ async function readConnectedPrice(client:PoolClient,venueId:string,on:string):Pr
 }
 async function readView(client:PoolClient,accountId:string,methodsEnabled=false,backupEndEnabled=false):Promise<BillingAccountView>{
  await verified(client,accountId);
- const venues=(await client.query<VenueRow>(`SELECT v.id,v.organisation_id,v.legal_business_id,v.environment FROM venues v
-  JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id','m.organisation_id')} ORDER BY v.id`,[accountId])).rows;
+ const venues=(await client.query<ListedVenueRow>(`SELECT v.id,v.organisation_id,v.legal_business_id,v.environment,v.display_name FROM venues v
+  JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id','m.organisation_id')}
+  LEFT JOIN installations i ON i.venue_id=v.id AND i.superseded_by IS NULL
+  WHERE i.portal_removed_at IS NULL ORDER BY v.id`,[accountId])).rows;
  for(const organisationId of [...new Set(venues.map(row=>row.organisation_id))].sort())await membership(client,accountId,organisationId);
  const today=(await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;
  const pricedVenue=venues.find(row=>row.environment==='test');
@@ -119,7 +122,7 @@ async function readView(client:PoolClient,accountId:string,methodsEnabled=false,
    FROM legal_businesses b WHERE b.id=$1 AND b.organisation_id=$2 AND NOT EXISTS(
     SELECT 1 FROM venues v WHERE v.legal_business_id=b.id AND v.organisation_id=b.organisation_id AND v.environment<>'test')`,[row.legal_business_id,row.organisation_id])).rows[0]:undefined;
   result.venues.push({...(row.environment==='test'&&connectedPrice?{connectedPrice}:{}),
-   ...(paymentMethods?{paymentMethods}:{}),...(taxProfile?{taxProfile}:{}),venueId:row.id,level:effectiveVenueLevel(venue.level,history.trials,today),
+   ...(paymentMethods?{paymentMethods}:{}),...(taxProfile?{taxProfile}:{}),venueId:row.id,...(row.display_name?{venueName:row.display_name}:{}),level:effectiveVenueLevel(venue.level,history.trials,today),
    ...(backupEnd?{backupEnd}:{}),trial,
    canStartTrial:row.environment==='test'&&mayStartTrial('connected',{trialled:history.trials.map(trial=>trial.level),paid:history.paid.map(period=>period.level)})});
  }

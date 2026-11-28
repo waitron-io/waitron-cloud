@@ -79,7 +79,16 @@ test('remove stops an active connection and retries without writing a second rev
  assert.equal((await db.pool.query('SELECT count(*) FROM installation_revocations WHERE installation_id=$1',[id])).rows[0].count,'1');
  assert.equal((await db.pool.query("SELECT count(*) FROM security_audit_events WHERE event_type='installation.revoked' AND subject_id=$1",[id])).rows[0].count,'1');
 });
-test('remove leaves an active trial visible in Billing',async()=>{
+test('Billing uses the venue display name',async()=>{
+ const {venueId}=(await (await browser('')).json()).installations[0];
+ const {account_id:accountId}=(await db.pool.query('SELECT account_id FROM organisation_memberships')).rows[0];
+ await db.pool.query("UPDATE venues SET display_name='Juniper Café' WHERE id=$1",[venueId]);
+ app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,planMode:'test-venue-levels',billingAccount:{accountIds:[accountId]}});
+ const response=await request('/api/account/billing/read',{},{origin,cookie,'x-csrf-token':csrf});
+ assert.equal(response.status,200);
+ assert.deepEqual((await response.json()).venues.map(({venueId,venueName}:{venueId:string;venueName?:string})=>({venueId,venueName})),[{venueId,venueName:'Juniper Café'}]);
+});
+test('remove hides the venue from Billing and preserves its active trial',async()=>{
  const {venueId}=(await (await browser('')).json()).installations[0];
  const {account_id:accountId}=(await db.pool.query('SELECT account_id FROM organisation_memberships')).rows[0];
  app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,planMode:'test-venue-levels',billingAccount:{accountIds:[accountId]}});
@@ -88,8 +97,12 @@ test('remove leaves an active trial visible in Billing',async()=>{
  assert.equal(started.status,200);
  const plan=await started.json();
  assert.equal(plan.venues[0].trial.state,'active');
+ assert.equal((await browser('/revoke',{installationId:id})).status,200);
+ assert.deepEqual(await (await billing('read',{})).json(),plan,'stopping access alone keeps the venue in Billing');
  assert.equal((await browser('/remove',{installationId:id})).status,200);
- assert.deepEqual(await (await billing('read',{})).json(),plan);
+ assert.deepEqual(await (await billing('read',{})).json(),{venues:[]});
+ assert.deepEqual((await db.pool.query('SELECT state,ends_on::text AS "endsOn" FROM billing_trials WHERE venue_id=$1',[venueId])).rows,
+  [{state:'active',endsOn:plan.venues[0].trial.endsOn}]);
 });
 async function seedSharedMenu():Promise<string>{
  const {venue_id:venue}=(await db.pool.query('SELECT venue_id FROM installations WHERE id=$1',[id])).rows[0];

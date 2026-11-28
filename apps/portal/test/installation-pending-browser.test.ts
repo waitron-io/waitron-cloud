@@ -93,6 +93,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       } finally {clearTimeout(timer); await settle();}
       return;
     }
+    await t.test('Recovery names the venue using the Venues display name', async () => {
+      await prepare('/recover');
+      assert.equal(await page.getByLabel(c.recoveryVenue, {exact: true}).locator(`option[value="${second}"]`).textContent(), 'Second test venue');
+    });
     for (const result of ['removed', 'retained', 'failed'] as const) await t.test(`recovery ${result}: selection and approval wait, then reflect the result`, async () => {
       await prepare('/recover');
       await page.getByLabel(c.recoveryVenue, {exact: true}).selectOption(second);

@@ -800,7 +800,8 @@ implementation or production evidence.
   flows remain unqualified. Paid-plan tax collection and Spanish tax-number
   validation, paid-plan choices, cancellation, account closure, hosting enrolment,
   supplier qualification and production billing remain open. When Billing can cancel, the
-  **Remove venue** confirmation gains the instruction to cancel there to stop charges.
+  **Remove venue** confirmation gains the instruction to cancel in Billing before
+  removing the venue to stop charges.
 - **Venue and node registration.** Qualify the installed-box sign-in with the released
   Waitron client. Initial setup still needs sign-in, signup and access to basic services.
   Planned handover, diagnostics, retention, key provisioning

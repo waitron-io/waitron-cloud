@@ -25,11 +25,15 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const stamp='2026-10-24T00:00:00.000Z';
   const initialRows=initial.map((row,index)=>({...row,revokedAt:index===0?stamp:null,portalRemovedAt:null as string|null,guestMenuShared:index===0}));
   let installations=initialRows,rejectNextRemoval=false;const writes:unknown[]=[];
-  await page.route('https://portal.test/account/venues',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+  const checkBilling=locale==='en'&&theme==='light'&&width===390;
+  await page.route(/^https:\/\/portal\.test\/account\/(venues|billing)$/,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{
    const path=new URL(route.request().url()).pathname;
-   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString()}});
+   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),...(checkBilling?{billingTrialAvailable:true}:{})}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations}});
+   if(path.endsWith('/billing/read')&&checkBilling)return route.fulfill({json:{venues:installations.filter(row=>!row.portalRemovedAt).map(row=>({
+    venueId:row.venueId,level:'registered',trial:null,canStartTrial:true,
+   }))}});
    if(path.endsWith('/installations/remove')){
     writes.push(route.request().postDataJSON());
     if(rejectNextRemoval){rejectNextRemoval=false;return route.fulfill({status:503,json:{error:'guest_menu_takedown_failed'}});}
@@ -39,13 +43,21 @@ const removed={...initialRows[0]!,portalRemovedAt:stamp,guestMenuShared:false};i
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
   const c=translations[locale],remove=locale==='en'?'Remove venue':'Quitar local',prompt=page.getByRole('group',{name:remove,exact:true});
+  const nav=page.getByRole('navigation',{name:c.accountNav});
+  const billingChoice=page.getByRole('combobox',{name:c.billingVenue,exact:true});
+  if(checkBilling){
+   await nav.getByRole('link',{name:c.billing,exact:true}).click();
+   await billingChoice.waitFor();
+   assert.deepEqual(await billingChoice.locator('option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value)),[first,second]);
+   await nav.getByRole('link',{name:c.venues,exact:true}).click();
+  }
   for(const change of ['permission','organisation','fallback','unchanged'] as const)await t.test(`${change}: only the still offered confirmation remains`,async()=>{
    installations=initialRows;
    await page.evaluate(async first=>{const controller=(window as any).app.installations;await controller.load();controller.selectOrganisation(first);},first);
    await page.locator('article.installation').filter({has:page.getByRole('heading',{name:'First venue',exact:true})}).getByRole('button',{name:remove,exact:true}).click();
    assert.equal(await prompt.count(),1);
    assert.match(await prompt.innerText(),locale==='en'?/Its shared guest menu stops showing/ : /Su menú compartido dejará de mostrarse/);
-   assert.match(await prompt.innerText(),locale==='en'?/Charges for this venue continue.*Billing/s:/Los cobros de este local continúan.*Facturación/s);
+   assert.match(await prompt.innerText(),locale==='en'?/Charges for this venue continue\b/:/Los cobros de este local continúan\b/);
    assert.equal(await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).isEnabled(),true);
    if(process.env.INSTALLATION_STOP_RECEIPT_DIR&&change==='permission'){
     await mkdir(process.env.INSTALLATION_STOP_RECEIPT_DIR,{recursive:true});
@@ -81,7 +93,11 @@ const removed={...initialRows[0]!,portalRemovedAt:stamp,guestMenuShared:false};i
    installations=initialRows.map(row=>({...row,revokedAt:stamp,portalRemovedAt:stamp}));
    await page.evaluate(()=>(window as any).app.installations.load());
    assert.equal(await page.getByText(c.addVenue,{exact:true}).count(),1);
-   assert.equal(await page.getByText('Removed venues stay in Billing. Test venues are also in Recovery.',{exact:true}).count(),1);
+   await nav.getByRole('link',{name:c.billing,exact:true}).click();
+   await page.getByText(c.billingEmpty,{exact:true}).waitFor();
+   assert.equal(await billingChoice.count(),0);
+   await nav.getByRole('link',{name:c.venues,exact:true}).click();
+   assert.equal(await page.getByText('Removed test venues are still available in Recovery.',{exact:true}).count(),1);
   }
  }finally{await browser.close();}
 });

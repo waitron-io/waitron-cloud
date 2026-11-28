@@ -4,7 +4,7 @@ export type BillingLevel='registered'|'connected'|'hosted';
 type BackupDates={effectiveEndAt:string;deadlineAt:string};
 export type BackupEndResult=BackupDates&{venueId:string};
 export interface BillingVenue{
- venueId:string;level:BillingLevel;canStartTrial:boolean;
+ venueId:string;venueName?:string;level:BillingLevel;canStartTrial:boolean;
  taxProfile?:TaxProfile;
  backupEnd?:BackupDates&{scheduled:boolean};
  connectedPrice?:{currency:'EUR';netCents:number;grossCents:number};
@@ -53,7 +53,8 @@ export function validBillingView(value:unknown):value is BillingView{
  if(!object(value)||!exact(value,['venues'])||!Array.isArray(value.venues))return false;
  const seen=new Set<string>();
  return value.venues.every(venue=>{
-  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['paymentMethods','taxProfile','connectedPrice','backupEnd'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(!object(venue)||!exact(venue,['venueId','level','trial','canStartTrial',...['venueName','paymentMethods','taxProfile','connectedPrice','backupEnd'].filter(key=>Object.hasOwn(venue,key))])||Object.hasOwn(venue,'taxProfile')&&!validTaxProfile(venue.taxProfile)||Object.hasOwn(venue,'paymentMethods')&&!validMethods(venue.paymentMethods)||typeof venue.venueId!=='string'||!venueId(venue.venueId)||seen.has(venue.venueId)||!['registered','connected','hosted'].includes(String(venue.level))||typeof venue.canStartTrial!=='boolean')return false;
+  if(Object.hasOwn(venue,'venueName')&&(typeof venue.venueName!=='string'||!venue.venueName.trim()||[...venue.venueName].length>120))return false;
   if(Object.hasOwn(venue,'connectedPrice')&&!validConnectedPrice(venue.connectedPrice))return false;
   if(Object.hasOwn(venue,'backupEnd')&&!validBackupEnd(venue.backupEnd))return false;
   seen.add(venue.venueId);const trial=venue.trial;

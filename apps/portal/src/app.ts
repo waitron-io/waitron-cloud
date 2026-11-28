@@ -407,6 +407,10 @@ export class PortalApp {
     if(path!=='/login')this.#operatorSignin=undefined;
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
+    if (path === '/account/billing' && this.path !== path) {
+      this.billing.loaded = false;
+      this.billing.loadAttempted = false;
+    }
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
     this.#passkeyAddRequest = undefined;
     this.actionProof.fence();this.#route++; this.path = path; this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];

@@ -2,6 +2,7 @@ import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {formatDateTime} from './dates.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
+import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {permissionActions} from './permission-actions.ts';
 export function recoveryScreen(app:PortalApp){
  const r=app.recovery,c=app.copy,installations=app.installations,b=app.backups;
@@ -9,6 +10,7 @@ export function recoveryScreen(app:PortalApp){
  if(app.session.state.kind!=='authenticated')return html`<p role="status">${app.session.state.kind==='unavailable'?c.sessionUnavailable:c.checking}</p>${app.session.state.kind==='unavailable'?html`<wt-button .disabled=${!!app.waiting} @click=${()=>{void app.session.check();}}>${c.retry}</wt-button>`:nothing}`;
  const disabled=r.pending||!!app.waiting,op=r.view?.operation,replacement=r.view?.replacement,complete=replacement?.state==='complete',expired=!!r.view&&!complete&&Date.parse(op?.expiresAt??r.view.expiresAt)<=Date.now();
  const venues=[...new Map(installations.visible.filter(i=>i.canRevoke&&i.environment==='test').map(i=>[i.venueId,i])).values()];
+ const choiceLabels=venueChoiceLabels(venues.map(i=>({venueId:i.venueId,venueName:i.overview?.venueName})),c.venueTitle);
  const selectionDisabled=disabled||installations.pending;
  const available=venues.some(i=>i.venueId===b.venueId);
  const continuous=b.page?.continuousRecovery,usingContinuous=r.source==='continuous';
@@ -49,7 +51,7 @@ export function recoveryScreen(app:PortalApp){
     ${installations.error?html`<p role="alert">${c[installations.error]}</p>`:nothing}
     <wt-button .disabled=${selectionDisabled} @click=${()=>{void installations.load();void b.load();}}>${c.refreshStatus}</wt-button>
     ${installations.organisations.length>1?html`<label class="business-choice">${c.recoveryOrganisation}<select aria-label=${c.recoveryOrganisation} ?disabled=${selectionDisabled} @change=${(e:Event)=>{installations.selectOrganisation((e.target as HTMLSelectElement).value);}}>${installations.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===installations.selectedOrganisation}>${o.name}</option>`)}</select></label>`:nothing}
-    <label class="business-choice">${c.recoveryVenue}<select aria-label=${c.recoveryVenue} ?disabled=${selectionDisabled} @change=${(e:Event)=>{const value=(e.target as HTMLSelectElement).value;if(value)void b.open(value);else{b.close();r.choose(undefined);app.draw();}}}><option value="" .selected=${!b.venueId}>${c.recoveryChooseVenue}</option>${venues.map(i=>html`<option value=${i.venueId} .selected=${i.venueId===b.venueId}>${i.overview?.businessName??i.legalBusinessId} · ${i.venueId}</option>`)}</select></label>
+    <label class="business-choice">${c.recoveryVenue}<select aria-label=${c.recoveryVenue} ?disabled=${selectionDisabled} @change=${(e:Event)=>{const value=(e.target as HTMLSelectElement).value;if(value)void b.open(value);else{b.close();r.choose(undefined);app.draw();}}}><option value="" .selected=${!b.venueId}>${c.recoveryChooseVenue}</option>${venues.map((i,index)=>html`<option value=${i.venueId} .selected=${i.venueId===b.venueId}>${choiceLabels[index]}</option>`)}</select></label>
     ${available?html`<section aria-label=${c.recoverySource}><h2>${c.recoverySource}</h2>
       ${b.error?html`<p role="alert">${c[b.error]}</p>`:nothing}${permissionActions(app,b.error)}
       ${b.pending?html`<p role="status">${c.wait}</p>`:nothing}
