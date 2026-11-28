@@ -128,7 +128,7 @@ export class PortalApp {
       await this.session.check({fresh:true});
       if(this.session.state.kind==='authenticated'&&this.session.state.accountId===accountId){this.navigate('/account');return true;}return false;
     });
-    this.ownerRecovery.open(this.path==='/reset-password'&&!this.link.invalid?this.link.token:undefined);
+    this.#openOwnerRecovery();
     this.businesses = new AccountBusinessesController(() => this.draw());
     this.transfers=new OwnerTransferController(()=>this.draw());
     this.alerts = new AlertController(() => this.draw());
@@ -290,6 +290,7 @@ export class PortalApp {
   get #setupEnrollment() { return this.path === '/login' && history.state?.setupEnrollment === true; }
   get enrollmentPage() {
     const state = this.session.state;
+    if(this.ownerRecovery?.stage==='cancel'||this.ownerRecovery?.stage==='cancelled')return false;
     return state.kind === 'authenticated' && (this.setupPairing ? this.#setupEnrollment : state.enrollmentRequired === true);
   }
   get completion() { return (this.path === '/signup' && !!this.link.token) || this.path === '/reset-password'; }
@@ -417,7 +418,7 @@ export class PortalApp {
     if(!this.translationConsent.pending&&!this.translationConsent.loaded)this.translationConsent.loadAttempted=false;
     if (push) history.pushState(path===operatorVenuesPath?{operatorVenueId:venueId}:null, '', path);
     this.link = this.#capture();
-    this.ownerRecovery.open(path==='/reset-password'&&!this.link.invalid?this.link.token:undefined);
+    this.#openOwnerRecovery();
     if (this.link.recoveryId || this.link.invalid) this.recovery.open(this.link.recoveryId);
     this.locale = this.link.locale ?? this.locale;
     if(path===operatorVenuesPath)history.replaceState({...history.state,operatorVenueLocale:this.locale},'');
@@ -542,6 +543,12 @@ export class PortalApp {
     this.draw();
   }
   async beginOwnerRecovery(){this.link.token=undefined;await this.ownerRecovery.act('begin',this.locale);this.draw();this.focusHeading();}
+  async startEmailRecovery(){await this.ownerRecovery.act('email-start',this.locale);this.draw();this.focusHeading();}
+  #openOwnerRecovery(){
+    const link=this.path==='/reset-password'&&!this.link.invalid?this.link:undefined;
+    this.ownerRecovery.open(link?.token,link?.cancelRecoveryToken);
+    this.link.cancelRecoveryToken=undefined;
+  }
   async submit() {
     if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){this.readFields();await this.ownerRecovery.submit(this.locale);this.draw();this.focusHeading();return;}
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}

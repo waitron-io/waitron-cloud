@@ -10,6 +10,10 @@ import {RegistrationStore,SignupStore,transaction} from '../src/index.ts';
 import {PasswordRecoveryStore} from '../src/password-recovery.ts';
 import {OwnerRecoveryStore,type OwnerRecoveryBinding} from '../src/owner-recovery.ts';
 import {InstallationStore} from '../src/installations.ts';
+import {EmailWorker} from '../src/email-outbox.ts';
+import {EmailDeliveryError} from '../src/email-delivery.ts';
+import {HistoryCleanup} from '../src/history-cleanup.ts';
+import {createLocalAccountMailer} from '../src/local-mailer.ts';
 import {createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '../src/installation-proof.ts';
 import {login,resolveSession,withEnrollmentPolicy} from '@waitron-cloud/identity';
 const origin='https://cloud.example.test',password='An original long recovery password',replacement='A new screened recovery password';
@@ -61,6 +65,131 @@ test('owner recovery can list a paired box with details still missing',async()=>
  await db.pool.query('UPDATE legal_businesses SET name=NULL WHERE id=$1',[owner.legalBusinessId]);
  const {venues}=await store.begin(token);
  assert.deepEqual(venues,[{installationId:box.installationId,venueId:box.venueId,organisationName:'',businessName:''}]);
+});
+
+test('email recovery is offered only without a recently active box in the allowed scope',async()=>{
+ assert.deepEqual((await store.begin(token)).emailRecovery,{state:'box_required'});
+ await assert.rejects(store.startEmail(token,'en'),/recovery_unavailable/);
+ await db.pool.query("UPDATE installations SET last_contact_at=clock_timestamp()-interval '16 minutes' WHERE id=$1",[box.installationId]);
+ const begun=await store.begin(token);
+ assert.deepEqual(begun.emailRecovery,{state:'available'});
+ assert.deepEqual(begun.venues.map(venue=>venue.installationId),[box.installationId]);
+ await db.pool.query("INSERT INTO platform_permissions(account_id,permission) VALUES($1,'test.permission')",[owner.accountId]);
+ assert.equal((await store.begin(token)).emailRecovery,undefined);
+ await assert.rejects(store.startEmail(token,'en'),/recovery_unavailable/);
+});
+
+test('one pending email warning can be cancelled from the mailbox and started again',async()=>{
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+ assert.deepEqual((await store.begin(token)).emailRecovery,{state:'available'});
+ assert.deepEqual(await store.startEmail(token,'es'),{state:'waiting'});
+ await assert.rejects(reset.complete(token,replacement),/reset_unavailable/);
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
+ const again=await mail();
+ assert.deepEqual((await store.begin(again)).emailRecovery,{state:'waiting'});
+ assert.deepEqual(await store.startEmail(again,'es'),{state:'waiting'});
+ const warnings=await db.pool.query("SELECT * FROM email_outbox WHERE kind='email_recovery'");
+ assert.equal(warnings.rowCount,1);
+ const warning=db.outbox.open(warnings.rows[0]);
+ assert.ok('token' in warning);
+ assert.equal(warning.email,'owner@example.test');
+ assert.equal(warning.locale,'es');
+ await store.cancelEmail(warning.token);
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
+ const retry=await mail();
+ assert.deepEqual((await store.begin(retry)).emailRecovery,{state:'available'});
+ await store.startEmail(retry,'es');
+ assert.equal((await db.pool.query("SELECT count(*) FROM email_outbox WHERE kind='email_recovery'")).rows[0].count,'2');
+});
+
+test('email recovery needs the delivered warning, 72 hours and a fresh reset link, and limits later sign-ins until enrollment',async()=>{
+ const previous=await transaction(db.pool,c=>login(c,{email:'owner@example.test',password}));
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+ await store.begin(token);await store.startEmail(token);
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
+ const early=await mail();
+ assert.deepEqual((await store.begin(early)).emailRecovery,{state:'waiting'});
+ await assert.rejects(store.completeEmail(early,replacement),/recovery_unavailable/);
+ const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
+ while(await worker.runOnce()){}
+ const delivered=(await db.pool.query("SELECT status,finished_at FROM email_outbox WHERE kind='email_recovery'")).rows[0];
+ assert.equal(delivered.status,'sent');
+ assert.deepEqual((await store.begin(early)).emailRecovery,{state:'waiting',readyAt:new Date(delivered.finished_at.getTime()+72*60*60_000).toISOString()});
+ await db.pool.query("UPDATE email_outbox SET finished_at=clock_timestamp()-interval '73 hours' WHERE kind='email_recovery'");
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '74 hours' WHERE token_hash=$1",[digest(early)]);
+ await assert.rejects(store.completeEmail(early,replacement),/recovery_unavailable/);
+ const fresh=await mail();
+ assert.equal((await store.begin(fresh)).emailRecovery?.state,'ready');
+ await new InstallationStore(db.pool,issuer,origin).execute('renew',proof('renew',{},randomUUID(),null));
+ await assert.rejects(store.completeEmail(fresh,replacement),/recovery_unavailable/);
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+ const result=await store.completeEmail(fresh,replacement);
+ assert.equal(result.accountId,owner.accountId);
+ assert.equal((await db.pool.query('SELECT recovery_organisation_id FROM cloud_accounts WHERE id=$1',[owner.accountId])).rows[0].recovery_organisation_id,null);
+ await assert.rejects(transaction(db.pool,c=>resolveSession(c,previous.token)),/session_unavailable/);
+ const subsequent=await transaction(db.pool,c=>login(c,{email:'owner@example.test',password:replacement}));
+ for(const session of [result,subsequent]){
+  await assert.rejects(transaction(db.pool,c=>resolveSession(c,session.token)),/enrollment_required/);
+  assert.equal((await transaction(db.pool,c=>withEnrollmentPolicy({required:false,allowEnrollment:true},()=>resolveSession(c,session.token)))).enrollmentRequired,true);
+ }
+ await assert.rejects(store.completeEmail(fresh,replacement),/recovery_unavailable/);
+});
+
+test('ordinary password reset retires the delayed attempt and its pending warning',async()=>{
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+ await store.begin(token);await store.startEmail(token);
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
+ const ordinary=await mail();
+ await reset.complete(ordinary,replacement);
+ const attempt=(await db.pool.query("SELECT consumed_at FROM password_reset_requests WHERE purpose='email_recovery'")).rows[0];
+ assert.ok(attempt.consumed_at);
+ const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
+ while(await worker.runOnce()){}
+ assert.equal((await db.pool.query("SELECT status FROM email_outbox WHERE kind='email_recovery'")).rows[0].status,'cancelled');
+});
+
+test('a rejected warning lets the owner restart on a fresh reset link',async()=>{
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+ await store.begin(token);await store.startEmail(token);
+ const local=createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)});
+ const worker=new EmailWorker(db.pool,db.outbox,{...local,async sendEmailRecovery(){throw new EmailDeliveryError('delivery_rejected');}});
+ while(await worker.runOnce()){}
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
+ const next=await mail();
+ assert.deepEqual((await store.begin(next)).emailRecovery,{state:'failed'});
+ await assert.rejects(store.completeEmail(next,replacement),/recovery_unavailable/);
+ assert.deepEqual(await store.startEmail(next),{state:'waiting'});
+ assert.equal((await db.pool.query("SELECT count(*) FROM password_reset_requests WHERE purpose='email_recovery' AND consumed_at IS NULL")).rows[0].count,'1');
+});
+
+test('mail history cleanup keeps the warning while its recovery attempt is live',async()=>{
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+ await store.begin(token);await store.startEmail(token);
+ const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
+ while(await worker.runOnce()){}
+ const warning=(await db.pool.query("UPDATE email_outbox SET finished_at=clock_timestamp()-interval '73 hours' WHERE kind='email_recovery' RETURNING id")).rows[0];
+ const clean=()=>new HistoryCleanup(db.pool).run({cutoffs:{emailDeliveries:new Date(Date.now()-1_000).toISOString()},chunkSize:100},{apply:true});
+ await clean();
+ assert.equal((await db.pool.query('SELECT id FROM email_outbox WHERE id=$1',[warning.id])).rowCount,1);
+ await db.pool.query("UPDATE password_reset_requests SET consumed_at=clock_timestamp() WHERE recovery_warning_id=$1",[warning.id]);
+ await clean();
+ assert.equal((await db.pool.query('SELECT id FROM email_outbox WHERE id=$1',[warning.id])).rowCount,0);
+});
+
+test('cancellation and completion cannot both succeed on the same attempt',async()=>{
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+ await store.begin(token);await store.startEmail(token);
+ const warning=db.outbox.open((await db.pool.query("SELECT * FROM email_outbox WHERE kind='email_recovery'")).rows[0]);
+ assert.ok('token' in warning);
+ await db.pool.query("UPDATE email_outbox SET status='sent',payload=NULL,key_id=NULL,finished_at=clock_timestamp()-interval '73 hours' WHERE kind='email_recovery'");
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
+ const fresh=await mail();await store.begin(fresh);
+ const [cancelled,completed]=await Promise.allSettled([store.cancelEmail(warning.token),store.completeEmail(fresh,replacement)]);
+ const outcome=[cancelled,completed].map(result=>result.status).sort();
+ assert.deepEqual(outcome,['fulfilled','rejected']);
+ const refused=cancelled.status==='rejected'?cancelled:completed;
+ assert.ok(refused.status==='rejected'&&refused.reason?.code==='recovery_unavailable');
+ assert.equal((await db.pool.query('SELECT count(*) FROM cloud_sessions')).rows[0].count,completed.status==='fulfilled'?'1':'0');
 });
 
 test('approved recovery replaces lost authority once and issues enrollment-only access for the same account',async()=>{

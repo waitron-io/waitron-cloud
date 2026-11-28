@@ -26,7 +26,7 @@ export class PasswordRecoveryStore {
     if (!email || !validLocale(locale)) throw new PasswordRecoveryError('recovery_invalid');
     await transaction(this.#pool, async client => {
       await client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema() || ':password-reset'), hashtext($1))", [email]);
-      const recent = await client.query("SELECT 1 FROM password_reset_requests WHERE email = $1 AND created_at > clock_timestamp() - interval '1 minute' LIMIT 1", [email]);
+      const recent = await client.query("SELECT 1 FROM password_reset_requests WHERE email = $1 AND purpose<>'email_recovery' AND created_at > clock_timestamp() - interval '1 minute' LIMIT 1", [email]);
       if (recent.rowCount) return undefined;
       const lookup = await client.query('SELECT account_id FROM cloud_credentials WHERE email = $1', [email]);
       let accountId: string | null = null;
@@ -86,6 +86,7 @@ export class PasswordRecoveryStore {
       const consumed = await client.query(`UPDATE password_reset_requests SET consumed_at = clock_timestamp()
         WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()`, [tokenHash]);
       if (!consumed.rowCount) throw new PasswordRecoveryError('reset_unavailable');
+      await client.query("UPDATE password_reset_requests SET consumed_at=clock_timestamp() WHERE account_id=$1 AND purpose='email_recovery' AND consumed_at IS NULL",[candidate.account_id]);
     });
     return { status: 'completed' };
   }

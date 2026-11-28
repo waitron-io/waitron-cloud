@@ -239,8 +239,12 @@ export class HistoryCleanup {
     const metered = `(NOT EXISTS(SELECT 1 FROM service_alert_deliveries d WHERE d.outbox_id=e.id)
       OR EXISTS(SELECT 1 FROM usage_events u WHERE u.event_type='message.service_alert_'||e.status
        AND u.source_kind='service_alert' AND u.source_reference=e.id::text))`;
-    const eligible = await count(client, `SELECT count(*)::integer AS count FROM email_outbox e WHERE ${terminal} AND NOT ${currentIncident} AND ${metered}`, [cutoff]);
-    const blocked = await count(client, `SELECT count(*)::integer AS count FROM email_outbox e WHERE ${terminal} AND (${currentIncident} OR NOT ${metered})`, [cutoff]);
+    // A sent warning's finish time is needed until the account can no longer use it to recover.
+    const protectedDelivery = `(${currentIncident} OR (e.kind='email_recovery' AND e.status='sent' AND EXISTS(
+      SELECT 1 FROM password_reset_requests r WHERE r.token_hash=e.token_hash AND r.recovery_warning_id=e.id
+      AND r.consumed_at IS NULL AND r.expires_at>clock_timestamp())))`;
+    const eligible = await count(client, `SELECT count(*)::integer AS count FROM email_outbox e WHERE ${terminal} AND NOT ${protectedDelivery} AND ${metered}`, [cutoff]);
+    const blocked = await count(client, `SELECT count(*)::integer AS count FROM email_outbox e WHERE ${terminal} AND (${protectedDelivery} OR NOT ${metered})`, [cutoff]);
     let deleted = 0;
     if (apply) {
       const alerts = await client.query<{id: string}>(`SELECT e.id FROM email_outbox e
@@ -250,7 +254,7 @@ export class HistoryCleanup {
       const ids = alerts.rows.map(row => row.id);
       if (ids.length < limit) {
         const plain = await client.query<{id: string}>(`SELECT e.id FROM email_outbox e WHERE ${terminal}
-          AND NOT ${currentIncident} AND NOT EXISTS(SELECT 1 FROM service_alert_deliveries d WHERE d.outbox_id=e.id)
+          AND NOT ${protectedDelivery} AND NOT EXISTS(SELECT 1 FROM service_alert_deliveries d WHERE d.outbox_id=e.id)
           ORDER BY e.finished_at,e.id LIMIT $2 FOR UPDATE OF e SKIP LOCKED`, [cutoff, limit - ids.length]);
         ids.push(...plain.rows.map(row => row.id));
       }
@@ -259,7 +263,7 @@ export class HistoryCleanup {
         // status cannot change before these dependent rows are removed.
         await client.query('DELETE FROM service_alert_deliveries WHERE outbox_id=ANY($1::uuid[])', [ids]);
         const result = await client.query(`DELETE FROM email_outbox e WHERE e.id=ANY($2::uuid[]) AND ${terminal}
-          AND NOT ${currentIncident} RETURNING e.id`, [cutoff, ids]);
+          AND NOT ${protectedDelivery} RETURNING e.id`, [cutoff, ids]);
         deleted = result.rowCount ?? 0;
       }
     }

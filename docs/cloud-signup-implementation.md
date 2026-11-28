@@ -106,18 +106,34 @@ Refresh handovers if a reply is lost. The offer’s saved state shows whether
 acceptance or cancellation won. Password, email and proof changes cancel pending
 offers, except the recipient’s first required enrollment.
 
-If you lose every sign-in method, open your reset-mail link and choose **Lost your
+## Recover after losing every sign-in method
+
+Open your reset-mail link and choose **Lost your
 sign-in method?** Select a currently paired box from your business. A local
 administrator approves or refuses the exact request in that box’s Cloud services
 screen. Check the approval, set a new password and enroll a new app or passkey.
 The original link’s 30-minute deadline includes finding the administrator.
 
-Recovery limits your account to that organisation because the box proves access
+Box approval limits your account to that organisation because the box proves access
 only there. Later sign-ins, recovery codes and ordinary password resets keep that
 restriction. Your other memberships and independently authorised venue services
-remain intact. Without your mailbox or a usable box, recovery is unavailable;
-there is no manual or support override. The [focused browser journey](../apps/portal/test/owner-recovery-browser.test.ts)
-exercises enrollment and subsequent sign-in/reset paths.
+remain intact.
+
+If no box in your account's allowed scope has contacted Cloud in the last 15
+minutes, choose **Start email recovery**. Cloud sends a warning to your verified
+address. The warning contains a link to cancel the attempt. Wait 72 hours after
+the warning is sent, then request a new reset link and choose **Lost your sign-in
+method?** again. Finish within seven days of starting. If a box comes back online
+before you finish, it can approve recovery immediately.
+
+Email recovery keeps your memberships and any existing organisation restriction.
+Set a new password and add a new passkey or authenticator app before opening your
+account. This option requires a verified customer account with a password.
+Platform accounts use their existing sign-in policy. The browser tests exercise
+both paths with the local Cloud server.
+[Browser recovery tests](../apps/portal/test/owner-recovery-browser.test.ts)
+
+## Accept a business handover
 
 Open the invitation to see what the handover includes and where to accept it.
 Choose **Account** if you are already signed in, or **Sign in** if you have an

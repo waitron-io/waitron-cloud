@@ -114,6 +114,7 @@ export function createSmtpAccountMailer(config:SmtpAccountMailConfig,trust:{ca?:
     sendSignInCheck: (message: AccountSignInCheck, context?: EmailDeliveryContext) => send('sign_in_check', message, context),
     sendVerification: (message: AccountEmail, context?: EmailDeliveryContext) => send('verification', message, context),
     sendPasswordReset: (message: AccountEmail, context?: EmailDeliveryContext) => send('password_reset', message, context),
+    sendEmailRecovery: (message: AccountEmail, context?: EmailDeliveryContext) => send('email_recovery', message, context),
     sendPasswordChanged: (message: AccountNotification, context?: EmailDeliveryContext) => send('password_changed', message, context),
     sendServiceAlert: (message: ServiceAlert, context?: EmailDeliveryContext) => send('service_alert', message, context),
   };

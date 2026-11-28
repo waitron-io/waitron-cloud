@@ -783,7 +783,7 @@ implementation or production evidence.
 
 - **Shared UI.** Read the first post-split weekly mutation results;
   see [scope and remaining work](backlog/shared-ui.md).
-- **Identity and organisations.** Local signup, recovery, passkeys, authenticator
+- **Identity and organisations.** Local signup, box and delayed email recovery, passkeys, authenticator
   controls, account sessions, pairing approval and encrypted transactional mail are
   implemented. Production ingress, email and key qualification, password screening
   operations, retention, platform/support permissions and legacy-account recovery

@@ -3,6 +3,13 @@ import { test } from 'node:test';
 import { accountMail } from '../src/account-mail.ts';
 import { createLocalAccountMailer } from '../src/local-mailer.ts';
 const token = 'a'.repeat(43);
+for(const locale of ['en','es'] as const)test(`email recovery warning uses a private cancellation link in ${locale}`,()=>{
+  const warning=accountMail(new URL('https://cloud.example.test'),'email_recovery', {
+    email:'owner@example.test',token,expiresAt:'2030-01-01T12:00:00Z',locale,
+  });
+  assert.deepEqual(warning.text.match(/https?:\/\/\S+/g),[`https://cloud.example.test/reset-password#cancel=${token}&lang=${locale}`]);
+  assert.match(warning.text,/72/);
+});
 for(const locale of ['en','es'] as const)test(`email change verification and notices render ${locale}`,()=>{
   const check=accountMail(new URL('https://cloud.example'),'email_change',{email:'new@example.test',token,expiresAt:'2030-01-01T12:00:00Z',locale});
   assert.equal(check.subject,locale==='en'?'Verify your new Waitron Cloud email':'Verifica tu nuevo correo de Waitron Cloud');
