@@ -23,11 +23,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const registered={level:'registered',trial:null as unknown,canStartTrial:true};
   const connectedPrice={currency:'EUR',netCents:1000,grossCents:1210};
   let venues=[
-   {venueId:first,...registered},
-   {venueId:second,...registered,connectedPrice},
+   {venueId:first,venueName:'Juniper Café',...registered},
+   {venueId:second,venueName:'Juniper Café',...registered,connectedPrice},
    {venueId:hosted,...registered,level:'hosted',canStartTrial:false,connectedPrice},
    {venueId:usedTrial,...registered,canStartTrial:false,connectedPrice},
-   {venueId:free,...registered,connectedPrice:{...connectedPrice,netCents:0,grossCents:0}},
+   {venueId:free,venueName:'Café Roble',...registered,connectedPrice:{...connectedPrice,netCents:0,grossCents:0}},
   ];
   await page.route('https://portal.test/account/billing',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',async route=>{
@@ -58,6 +58,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await price.count(),0);
   assert.equal(await timing.count(),0);
   const venueChoice=section.getByRole('combobox',{name:c.billingVenue,exact:true});
+  assert.deepEqual(await venueChoice.locator('option').allTextContents(),[
+   'Juniper Café · 11111111','Juniper Café · 22222222',
+   `${c.venueTitle} · 33333333`,`${c.venueTitle} · 44444444`,'Café Roble',
+  ]);
+
   for(const venueId of [hosted,usedTrial]){
    await venueChoice.selectOption(venueId);
    await section.getByText(venueId,{exact:true}).waitFor();

@@ -873,11 +873,15 @@ The browser sends same-origin, CSRF-protected POST requests to
 `/api/account/billing/read` with `{}` and `/api/account/billing/start-trial` with
 `{"venueId":"11111111-1111-4111-8111-111111111111"}`. Each returns
 `{"venues":[{"venueId":"11111111-1111-4111-8111-111111111111","level":"registered","trial":null,"canStartTrial":true,"taxProfile":{"legalName":null,"address":null,"taxNumber":null}}]}`
-when reading an eligible synthetic venue before starting. If a price is effective
+when reading an eligible synthetic venue before starting. A named venue also carries
+`venueName`, the display name shown under **Venues**. These views omit venues
+whose current installation was removed from the portal. Removing a venue keeps
+any existing trial and its end date. If a price is effective
 on the database's UTC day, the test venue also carries
 `"connectedPrice":{"currency":"EUR","netCents":1000,"grossCents":1210}`.
 Reads do not create billing state. A refused start rolls its writes back; a conflict returns the
-current venue view. If a write reply is lost, the portal reads the current plan
+current venue view. Starting a trial from a tab that still shows a removed venue
+returns that conflict. If a write reply is lost, the portal reads the current plan
 before offering another choice, because the write may have committed.
 
 With exit downloads configured, Billing shows `backupEnd` for a test venue with

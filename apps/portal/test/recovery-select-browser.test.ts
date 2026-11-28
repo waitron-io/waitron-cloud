@@ -10,7 +10,7 @@ const first = '20000000-0000-4000-8000-000000000001', second = '20000000-0000-40
 const installations = [first, second, production].map((id, index) => ({
   installationId: id, venueId: id, organisationId: index ? second : first, legalBusinessId: id,
   environment: index === 2 ? 'production' : 'test', revision: 0, revokedAt: null as string|null, portalRemovedAt: null as string|null, lastContactAt: null, leaseExpiresAt: null, canRevoke: true,
-  overview: {organisationName: index ? 'Z second organisation' : 'A first organisation', businessName: index === 2 ? 'Production venue' : index ? 'Second test venue' : 'First test venue', countryCode: 'ES', latestSnapshotAt: null, verifiedSnapshotAt: null},
+  overview: {organisationName: index ? 'Z second organisation' : 'A first organisation', businessName: index === 2 ? 'Production venue' : index ? 'Second test venue' : 'First test venue', venueName: index === 2 ? 'Live Café' : index ? 'Second Café' : 'First Café', countryCode: 'ES', latestSnapshotAt: null, verifiedSnapshotAt: null},
   services: ['continuous_backup', 'remote_access', 'retained_snapshots'].map(service => ({service, state: 'unconfigured', health: 'unknown', failure: null, observedAt: null})),
 }));
 const bundle = await build({stdin: {contents: `
@@ -93,7 +93,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.evaluate(async second => {await (window as any).app.backups.open(second);}, second);
       await returnToRecovery();
       assert.equal(await venue.inputValue(), second);
-      assert.equal(await venue.locator('option:checked').textContent(), 'Second test venue · ' + second);
+      assert.equal(await venue.locator('option:checked').textContent(), 'Second Café');
       assert.equal(await page.getByLabel(c.chooseSnapshot, {exact: true}).count(), 0);
       assert.equal(await page.getByRole('radio', {name: c.recoverySnapshotFallback, exact: true}).isChecked(), true);
       assert.equal(await page.locator('time[datetime="2026-04-01T12:00:00.000Z"]').count(), 0);

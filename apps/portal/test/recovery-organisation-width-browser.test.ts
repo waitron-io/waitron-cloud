@@ -9,7 +9,7 @@ const first='20000000-0000-4000-8000-000000000001',second='20000000-0000-4000-80
 const names=['A Cooperativa de Restaurantes y Cafeterías del Mediterráneo SL','Z Asociación de Hostelería y Restauración de la Costa Brava SL'];
 const installations=[first,second].map((id,index)=>({
  installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
- overview:{organisationName:names[index],businessName:index?'Café Mar':'Café Sol',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
+ overview:{organisationName:names[index],businessName:index?'Café Mar':'Café Sol',venueName:index?'Mar Terrace':'Sol Terrace',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
  services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null})),
 }));
 const bundle=await build({stdin:{contents:`
@@ -49,7 +49,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await organisation.selectOption(second);
   assert.equal(await organisation.inputValue(),second);
   assert.equal(await organisation.locator('option:checked').textContent(),names[1]);
-  await page.getByLabel(c.recoveryVenue,{exact:true}).locator('option',{hasText:'Café Mar'}).waitFor({state:'attached'});
+  await page.getByLabel(c.recoveryVenue,{exact:true}).locator('option',{hasText:/^Mar Terrace$/}).waitFor({state:'attached'});
   const dimensions=await organisation.evaluate(el=>({window:innerWidth,scroll:document.documentElement.scrollWidth,select:el.getBoundingClientRect().width,parent:el.parentElement!.getBoundingClientRect().width}));
   console.log(`${locale} ${theme} ${width}: ${JSON.stringify(dimensions)}`);
   if(process.env.RECOVERY_WIDTH_RECEIPT_DIR){await mkdir(process.env.RECOVERY_WIDTH_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_WIDTH_RECEIPT_DIR}/${locale}-${theme}-${width}${handler==='ordinary'?'':`-${handler}`}.png`,fullPage:true});}

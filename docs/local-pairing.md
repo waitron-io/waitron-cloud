@@ -160,10 +160,11 @@ Cloud. This stops its Cloud connection and hides its card, even if you already
 stopped the connection. The same confirmation takes down any shared guest menu.
 If Cloud cannot take the menu down, you can retry removal from the same card.
 
-Local trading continues and Cloud keeps your saved backups. For a test venue,
-you can still select it in Recovery. Charges continue and the venue stays in
-**Billing**. You can retry if you lose the removal reply. Replacement recovery
-issues a fresh installation identity.
+Local trading continues and Cloud keeps your saved backups. You can still
+select a removed test venue in Recovery. The venue disappears from **Billing**
+when you remove it. Any charges continue and a Connected trial keeps its
+original end date. You can retry if you lose the removal reply. Replacement
+recovery issues a fresh installation identity.
 
 Before public deployment, complete ingress controls and
 operation/pairing audit retention work in the backlog. This local proof does not establish an
