@@ -377,16 +377,18 @@ test('Test Cloud stops a locked account claim while relay and signing are idle',
     await lock.query('BEGIN');
     await lock.query('LOCK TABLE email_outbox IN ACCESS EXCLUSIVE MODE');
     running=runTestEmailQueues({account,relay:{runOnce:async()=>false},signing:async()=>{},signal:stop.signal});
+    const blockedClaims=async()=>(await db.pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT * FROM email_outbox%'`,[db.schema])).rows[0].n;
     await Promise.race([running,(async()=>{
       const deadline=performance.now()+6000;
       do{
-        const {rows:[blocked]}=await db.pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
-          WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT * FROM email_outbox%'`,[db.schema]);
-        if(blocked.n===3)return;
+        if(await blockedClaims()>=3)return;
         await delay(20);
       }while(performance.now()<deadline);
       assert.fail('three Test Cloud account claims must reach the lock');
     })()]);
+    await delay(100);
+    assert.equal(await blockedClaims(),3,'relay uses the fourth mail slot');
     const since=performance.now();
     stop.abort();
     const deadline=new AbortController();

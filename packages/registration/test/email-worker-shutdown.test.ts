@@ -202,27 +202,41 @@ for(const holdAdmission of [false,true])test(holdAdmission
   const account=new EmailWorker(pool,outbox,mailer,{ses});
   const lock=holdAdmission?await pool.connect():undefined;
   let work:Promise<boolean>|undefined;
+  let lockReleased=false;
   try{
     if(lock){await lock.query('BEGIN');await lockMailScope(lock,ses.config.scope);}
     work=account.runOnce({stop:stop.signal,drain:drain.signal});
     if(lock){
-      const blocked=async()=>(await admin.query(`SELECT pid FROM pg_stat_activity WHERE application_name=$1
-        AND wait_event_type='Lock' AND query LIKE 'SELECT pg_advisory_xact_lock%'`,[schema])).rowCount;
       const deadline=performance.now()+2000;
-      await Promise.race([work.then(()=>assert.fail('the worker ended before its admission was blocked')),(async()=>{
-        while(performance.now()<deadline){if(await blocked())return;await delay(20);}
+      const pid=await Promise.race([work.then(()=>assert.fail('the worker ended before its admission was blocked')),(async()=>{
+        while(performance.now()<deadline){
+          const {rows:[blocked]}=await admin.query(`SELECT pid FROM pg_stat_activity WHERE application_name=$1
+            AND wait_event_type='Lock' AND query LIKE 'SELECT pg_advisory_xact_lock%'`,[schema]);
+          if(blocked)return blocked.pid;
+          await delay(20);
+        }
         assert.fail('the committed claim must reach the provider scope lock');
       })()]);
       stop.abort();drain.abort();
+      const watchdog=new AbortController();
+      try{
+        await Promise.race([work,delay(1000,undefined,{signal:watchdog.signal}).then(()=>assert.fail('the drain must end the admission before the statement timeout'))]);
+      }finally{watchdog.abort();}
+      await lock.query('ROLLBACK');
+      lockReleased=true;
+      const active=async()=>(await admin.query('SELECT pid FROM pg_stat_activity WHERE pid=$1',[pid])).rowCount;
+      for(let checks=0;checks<50&&await active();checks++)await delay(20);
+      assert.equal(await active(),0,'the abandoned admission backend must close after the lock is released');
+    }else{
+      await work;
+      assert.equal(stop.signal.aborted,true,'the real claim must reach payload decoding');
     }
-    await work;
-    assert.equal(stop.signal.aborted,true,'the real claim must reach payload decoding');
     const state=await pool.query('SELECT status,attempts,lease_until>clock_timestamp() AS leased FROM email_outbox WHERE id=$1',[id]);
     assert.deepEqual(state.rows,[{status:'processing',attempts:1,leased:true}]);
     assert.equal((await pool.query('SELECT count(*)::int AS n FROM mail_attempts WHERE queue_id=$1',[id])).rows[0].n,0);
     assert.equal(smtp.connections,0);
   }finally{
-    if(lock){await lock.query('ROLLBACK');lock.release();}
+    if(lock){if(!lockReleased)await lock.query('ROLLBACK');lock.release();}
     await work?.catch(()=>{});
     await pool.query('DELETE FROM email_outbox WHERE id=$1',[id]);
   }

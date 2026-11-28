@@ -16,6 +16,7 @@ export async function transaction<T>(pool: Pool, action: (client: PoolClient) =>
     const onError = () => { discard = true; };
     client.on('error', onError);
     abandon=()=>{
+      // PostgreSQL can complete a COMMIT it already received.
       abandoned=true;
       client.release(true);
     };
@@ -28,7 +29,7 @@ export async function transaction<T>(pool: Pool, action: (client: PoolClient) =>
     } catch (error) {
       failure={error};
       if(options?.discardOnReadOnly&&error instanceof Error&&'code' in error&&error.code==='25006')discard=true;
-      // Rollback needs a live connection. PostgreSQL can complete a COMMIT it already received.
+      // Rollback needs a live connection.
       if(!abandoned){
         try { await client.query('ROLLBACK'); }
         catch { discard = true; }
