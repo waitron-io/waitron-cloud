@@ -26,7 +26,8 @@ import {createBillingDisplayMachine,billingDisplayResponse,type BillingDisplayOp
 import {validateAllowanceOptions,type AllowanceOptions,type PlanMode} from '@waitron-cloud/registration';
 import {TranslationMachine} from '@waitron-cloud/translation';
 import {translationPaths,translationResponse} from './translation.ts';
-import {RelayMessages,type RelayAdmissionConfig} from '@waitron-cloud/registration';
+import {RelayGrantStore,RelayMessages,type RelayAdmissionConfig} from '@waitron-cloud/registration';
+import {staffEmailResponse} from './staff-email.ts';
 import {relayMessageResponse} from './relay-messages.ts';
 import {StaffCertificateExchange} from '@waitron-cloud/remote-access/staff-exchange';
 import {staffCertificateResponse} from './staff-certificates.ts';
@@ -144,6 +145,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const staffExchange=options.staffCertificates&&options.leaseIssuer?new StaffCertificateExchange(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,options.planMode):undefined;
   const streams=options.captures?.managedStreams&&options.leaseIssuer?new ManagedStreamMachines(pool,options.leaseIssuer,config.portalOrigin,options.captures.vault,options.captures.managedStreams,options.leaseTrust,options.planMode):undefined;
   const relay=options.relay&&options.leaseIssuer?new RelayMessages(pool,options.leaseIssuer,config.portalOrigin,options.relay,options.leaseTrust,options.planMode,allowances):undefined;
+  const staffEmailGrants=!config.production&&options.relay?.grants?new RelayGrantStore(pool,options.relay.grants,options.planMode,allowances):undefined;
   const billingDisplay=createBillingDisplayMachine({pool,issuer:options.leaseIssuer,origin:config.portalOrigin,display:options.billingDisplay,trusted:options.leaseTrust});
   const guestMenus=options.guestOrigin&&options.leaseIssuer?new GuestMenuMachine(pool,options.leaseIssuer,config.portalOrigin,options.guestOrigin,options.leaseTrust,options.planMode):undefined;
   const boxErrors=options.leaseIssuer?new BoxErrorReports(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust):undefined;
@@ -198,6 +200,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     await consume([{scope:rangeRead?'backup-exit-range-ip':'all-ip',subject:ip,limit:rangeRead?240:120,windowSeconds:60}]);
     if(c.req.path.startsWith('/api/account/owner-recovery/')||['/api/installations/owner-recovery-read','/api/installations/owner-recovery-approve','/api/installations/owner-recovery-refuse'].includes(c.req.path))return ownerRecoveryResponse(c,{store:ownerRecovery,origin:config.portalOrigin,secure,ip,consume});
     if(relay&&['/v1/installations/email/submit','/v1/installations/email/status','/v1/installations/email/cancel'].includes(c.req.path))return relayMessageResponse(c,{relay,ip,consume});
+    if(['/api/account/staff-email/preview','/api/account/staff-email/approve'].includes(c.req.path))return staffEmailResponse(c,{pool,origin:config.portalOrigin,consume,grants:staffEmailGrants});
     if(['/api/installations/guest-menu-publish','/api/installations/guest-menu-status','/api/installations/guest-menu-withdraw'].includes(c.req.path))return guestMenuDeliveryResponse(c,guestMenus);
     if(c.req.path.startsWith('/api/account/guest-menu/'))return guestMenuResponse(c,{pool,origin:config.portalOrigin,guestOrigin:options.guestOrigin,liveGuestMenu:options.liveGuestMenu});
     if(c.req.path.startsWith('/api/account/operator/venues/'))return operatorVenuesResponse(c,operatorVenues?

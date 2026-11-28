@@ -1,0 +1,88 @@
+import assert from 'node:assert/strict';
+import {generateKeyPairSync,randomUUID} from 'node:crypto';
+import {after,before,beforeEach,test} from 'node:test';
+import type {HttpBindings} from '@hono/node-server';
+import {createSession} from '@waitron-cloud/identity';
+import {createLeaseIssuer,createLeaseTrust,InstallationStore,transaction,type RelayAdmissionConfig,type SignedEnvelope} from '@waitron-cloud/registration';
+import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
+import {connectedVenue,database} from '../../translation/test/fixtures.ts';
+import {createAccountApp} from '../src/app.ts';
+
+const origin='https://cloud.example.test';
+const bindings={incoming:{socket:{remoteAddress:'192.0.2.20'}}} as HttpBindings;
+const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
+const pilotEndsAt=new Date(Date.now()+600_000).toISOString();
+let db:Awaited<ReturnType<typeof database>>;
+let box:Awaited<ReturnType<typeof connectedVenue>>;
+let owner:Awaited<ReturnType<typeof createSession>>;
+let proof:SignedEnvelope;
+let app:ReturnType<typeof createAccountApp>;
+
+function accountApp(production=false) {
+ const keys={activeKeyId:'test',keys:{test:db.rateKey}};
+ const relay:RelayAdmissionConfig={mode:'local-proof',payloadKeys:keys,replayKeys:keys,
+  bounds:{version:'test-v1',epoch:'2026-01-01T00:00:00.000Z',windowSeconds:3600,recipientLimit:100,grantLimit:100,queuedPayloadBytes:100000,maxCounterRows:1000,recipientKeys:keys},
+  grants:{mode:'local-proof',setupExpiresAt:pilotEndsAt,consentVersion:'local-v1',testOrigin:{environment:'test',origin,trusted:createLeaseTrust(issuer)},
+   policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
+   verifyOrigin:async()=>{throw new Error('box proof must not call a network verifier');}}};
+ return createAccountApp({pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,relay,planMode:'test-venue-levels',
+  config:{portalOrigin:origin,production,rateKey:db.rateKey,trustedProxyIps:[]}});
+}
+
+before(async()=>{db=await database();});
+after(async()=>{await db?.close();});
+beforeEach(async()=>{
+ await resetSchema(db.pool);
+ box=await connectedVenue(db,issuer,origin);
+ await db.pool.query("UPDATE venues SET display_name='Café Sol' WHERE id=$1",[box.venueId]);
+ proof=box.proof('configuration',{servicesVersion:2,managementOrigin:'https://box.local:3000'},randomUUID(),box.lease);
+ await new InstallationStore(db.pool,issuer,origin).execute('configuration',proof);
+ owner=await transaction(db.pool,client=>createSession(client,box.accountId));
+ app=accountApp();
+});
+
+function request(action:'preview'|'approve',body:object=proof,headers:Record<string,string>={},target=app) {
+ return target.request(`${origin}/api/account/staff-email/${action}`,{method:'POST',headers:{origin,cookie:`__Host-cloud_session=${owner.token}`,
+  'x-csrf-token':owner.csrfToken,'content-type':'application/json',...headers},body:JSON.stringify(body)},bindings);
+}
+const consent={consent:true,consentVersion:'local-v1',expectedRevision:0,expectedRevoked:false};
+
+async function grantCount(){return (await db.pool.query('SELECT count(*)::int AS count FROM relay_grants')).rows[0].count;}
+
+test('staff email preview requires the owner browser session, Origin and CSRF token',async()=>{
+ assert.equal((await request('preview',proof,{cookie:''})).status,401);
+ assert.equal((await request('preview',proof,{origin:'https://other.example.test'})).status,403);
+ assert.equal((await request('preview',proof,{'x-csrf-token':''})).status,403);
+ assert.equal(await grantCount(),0);
+});
+
+test('staff email preview is private and only explicit approval writes a grant',async()=>{
+ const preview=await request('preview');
+ assert.equal(preview.status,200,await preview.clone().text());
+ assert.equal(preview.headers.get('cache-control'),'no-store');
+ const view=await preview.json();
+ assert.equal(view.venueName,'Café Sol');assert.equal(view.revision,0);
+ assert.equal(await grantCount(),0);
+ assert.equal((await request('approve',{...proof,...consent,consent:false})).status,400);
+ assert.equal(await grantCount(),0);
+ const approval=await request('approve',{...proof,...consent});
+ assert.equal(approval.status,200,await approval.clone().text());
+ assert.equal((await approval.json()).revision,1);
+ assert.equal(await grantCount(),1);
+ const staleApproval=await request('approve',{...proof,...consent});
+ assert.equal(staleApproval.status,409);
+ assert.deepEqual(await staleApproval.json(),{error:'grant_conflict'});
+});
+
+test('staff email account rate limit rejects the next preview',async()=>{
+ for(let i=0;i<30;i++)assert.equal((await request('preview')).status,200);
+ const limited=await request('preview');
+ assert.equal(limited.status,429);assert.ok(Number(limited.headers.get('retry-after'))>0);
+});
+
+test('staff email approval refuses production even with pilot settings',async()=>{
+ const result=await request('approve',{...proof,...consent},{},accountApp(true));
+ assert.equal(result.status,403);
+ assert.deepEqual(await result.json(),{error:'relay_disabled'});
+ assert.equal(await grantCount(),0);
+});

@@ -1,12 +1,14 @@
 import {setRecoveryScope} from './fixtures/recovery-scope.ts';
+import {waitLock} from './fixtures/relay-stop-barrier.ts';
 import {resetSchema} from './fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {after,before,beforeEach,test} from 'node:test';
 import {Pool} from 'pg';
 import {createSession,type SessionCredentials} from '@waitron-cloud/identity';
 import {createLeaseIssuer,createLeaseTrust,encodeMachine} from '../src/installation-proof.ts';
+import {RelayControl} from '../src/relay-control.ts';
 import {migrate} from '../src/migrate.ts';
 import {transaction} from '../src/transaction.ts';
 import * as relay from '../src/relay-grants.ts';
@@ -14,7 +16,7 @@ const url=process.env.TEST_DATABASE_URL;
 if(!url)throw new Error('Run through scripts/test-postgres.mjs');
 const schema=`relay_${randomUUID().replaceAll('-','')}`;
 const admin=new Pool({connectionString:url});
-const pool=new Pool({connectionString:url,options:`-c search_path=${schema} -c statement_timeout=5000`});
+const pool=new Pool({connectionString:url,application_name:schema,options:`-c search_path=${schema} -c statement_timeout=5000`});
 let account:string,otherAccount:string,org:string,otherOrg:string,installation:string,secondInstallation:string,foreignInstallation:string;
 let session:SessionCredentials,otherSession:SessionCredentials;
 before(async()=>{await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);});
@@ -297,4 +299,149 @@ test('setup consent is unavailable when the operator has left the pilot date uns
  const {issue}=await setupGrant();
  for(const setupExpiresAt of [undefined,'2000-01-01T00:00:00.000Z'])await code(issue({setupExpiresAt}),'grant_unavailable');
  assert.equal((await pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
+});
+
+const afterSetupOrigin='https://box.local:3000';
+const afterSetupConsent={consent:true as const,consentVersion:'local-owner-v1',expectedRevision:0,expectedRevoked:false};
+
+async function completedBox() {
+ const keys=generateKeyPairSync('ed25519'),issuer=createLeaseIssuer(keys.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
+ const publicKey=keys.publicKey.export({type:'spki',format:'der'}).toString('base64url');
+ const {rows:[{venue_id:venueId}]}=await pool.query('UPDATE installations SET public_key=$2 WHERE id=$1 RETURNING venue_id',[installation,publicKey]);
+ await pool.query("UPDATE venues SET display_name='Café de prueba' WHERE id=$1",[venueId]);
+ const cloudOrigin='https://cloud.example.test',issuedAt=Date.now();
+ const setupExpiresAt=new Date(issuedAt+600_000).toISOString();
+ const testOrigin={environment:'test',origin:cloudOrigin,trusted:createLeaseTrust(issuer)};
+ const lease=issuer.issue({origin:cloudOrigin,leaseId:randomUUID(),installationId:installation,venueId,publicKey,environment:'test',issuedAt,expiresAt:issuedAt+3600_000});
+ async function configuration(body='{"servicesVersion":2,"managementOrigin":"https://box.local:3000"}',recorded=true,time=issuedAt) {
+  const operationId=randomUUID();
+  const payload=encodeMachine({origin:cloudOrigin,action:'configuration',installationId:installation,operationId,issuedAt:time,lease:JSON.stringify(lease),body});
+  if(recorded)await pool.query("INSERT INTO installation_operations(installation_id,operation_id,digest,result) VALUES($1,$2,$3,'{}')",
+   [installation,operationId,createHash('sha256').update(JSON.stringify(['configuration',body])).digest('hex')]);
+  return {payload:payload.toString('base64url'),signature:sign(null,payload,keys.privateKey).toString('base64url')};
+ }
+ const s=store(configured({testOrigin,setupExpiresAt}));
+ const proof=await configuration();
+ return {s,proof,configuration,setupExpiresAt,issuedAt,testOrigin};
+}
+
+test('post-setup owner can preview without writing and approve a classic pairing once',async()=>{
+ const {s,proof,setupExpiresAt,issuedAt}=await completedBox();
+ const preview=await s.previewAfterSetup(session.token,session.csrfToken,proof);
+ assert.deepEqual(preview,{venueName:'Café de prueba',pilotEndsAt:setupExpiresAt,proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
+  consentVersion:'local-owner-v1',revision:0,revoked:false});
+ assert.equal((await pool.query('SELECT count(*) FROM relay_grants')).rows[0].count,'0');
+ const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
+ assert.deepEqual(first,{id:first.id,revision:1,enabled:true,expiresAt:setupExpiresAt});
+ const refreshed=await s.previewAfterSetup(session.token,session.csrfToken,proof);
+ assert.equal(refreshed.revision,1);
+ assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision:1}),first);
+ assert.deepEqual((await pool.query('SELECT account_id,management_origin FROM relay_grants')).rows,
+  [{account_id:account,management_origin:afterSetupOrigin}]);
+});
+
+test('post-setup approval refuses foreign and recovered owner scope and provisional pairings',async()=>{
+ const {s,proof}=await completedBox();
+ await code(s.previewAfterSetup(otherSession.token,otherSession.csrfToken,proof),'grant_unavailable');
+ await setRecoveryScope(pool,account,otherOrg);
+ await code(s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent),'grant_unavailable');
+ await setRecoveryScope(pool,account,org);
+ await pool.query('UPDATE installations SET setup_pairing_account_id=$2 WHERE id=$1',[installation,account]);
+ await code(s.previewAfterSetup(session.token,session.csrfToken,proof),'grant_unavailable');
+ await pool.query('UPDATE installations SET setup_pairing_account_id=NULL WHERE id=$1',[installation]);
+ assert.equal((await s.previewAfterSetup(session.token,session.csrfToken,proof)).revision,0);
+});
+
+test('post-setup approval requires the recorded private configuration proof while it is fresh',async()=>{
+ const {s,proof,configuration,issuedAt}=await completedBox();
+ for(const invalidProof of [await configuration(undefined,false),await configuration('{"servicesVersion":2}'),
+  await configuration('{"servicesVersion":2,"managementOrigin":"https://public.example.test"}'),
+  await configuration(undefined,true,issuedAt-61_000),{...proof,signature:Buffer.alloc(64).toString('base64url')}]){
+  await code(s.approveAfterSetup(session.token,session.csrfToken,invalidProof,afterSetupConsent),'origin_unverified');
+ }
+ await pool.query('UPDATE installations SET lease_expires_at=clock_timestamp() WHERE id=$1',[installation]);
+ await code(s.previewAfterSetup(session.token,session.csrfToken,proof),'grant_unavailable');
+});
+
+test('post-setup approval refuses a stopped relay and a missing or ended pilot',async()=>{
+ const {s,proof,testOrigin}=await completedBox();
+ for(const setupExpiresAt of [undefined,'2000-01-01T00:00:00.000Z']){
+  const disabled=store(configured({testOrigin,setupExpiresAt}));
+  await code(disabled.previewAfterSetup(session.token,session.csrfToken,proof),'relay_disabled');
+  await code(disabled.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent),'relay_disabled');
+ }
+ const control=new RelayControl(pool);
+ await control.stop();
+ try {
+  await code(s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent),'relay_disabled');
+  assert.equal((await pool.query('SELECT count(*) FROM relay_grants')).rows[0].count,'0');
+ } finally { await control.resume(); }
+});
+
+test('post-setup approval preserves a revocation after preview and accepts fresh consent',async()=>{
+ const {s,proof}=await completedBox();
+ const approveBoxes=(expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision,expectedRevoked});
+ const first=await approveBoxes(0);
+ const preview=await s.previewAfterSetup(session.token,session.csrfToken,proof);
+ const blocker=await pool.connect();
+ let pending:ReturnType<typeof approveBoxes>|undefined;
+ try {
+  await blocker.query('BEGIN');
+  const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
+  await blocker.query('UPDATE relay_grants SET enabled=false,revoked_at=clock_timestamp() WHERE id=$1',[first.id]);
+  pending=approveBoxes(preview.revision,preview.revoked);
+  void pending.catch(()=>{});
+  await waitLock(pool,schema,'SELECT * FROM relay_grants WHERE installation_id',pid);
+  await blocker.query('COMMIT');
+  await code(pending,'grant_conflict');
+ } finally {
+  await blocker.query('ROLLBACK');
+  blocker.release();
+  await Promise.allSettled([pending]);
+ }
+ assert.equal((await pool.query('SELECT revision FROM relay_grants WHERE id=$1',[first.id])).rows[0].revision,1);
+ const revoked=await s.previewAfterSetup(session.token,session.csrfToken,proof);
+ assert.equal(revoked.revoked,true);
+ assert.deepEqual(await approveBoxes(revoked.revision,revoked.revoked),{...first,revision:2});
+ await pool.query("UPDATE relay_grants SET created_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[first.id]);
+ assert.deepEqual(await approveBoxes(2),{...first,revision:3});
+});
+
+test('post-setup approval replaces an old signed box address with fresh consent',async()=>{
+ const {s,proof,configuration}=await completedBox();
+ const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
+ const managementOrigin='https://box2.local:3000';
+ const moved=await configuration(JSON.stringify({servicesVersion:2,managementOrigin}));
+ const preview=await s.previewAfterSetup(session.token,session.csrfToken,moved);
+ const updated=await s.approveAfterSetup(session.token,session.csrfToken,moved,{...afterSetupConsent,expectedRevision:preview.revision});
+ assert.deepEqual(updated,{...first,revision:2});
+ assert.equal((await pool.query('SELECT management_origin FROM relay_grants WHERE id=$1',[first.id])).rows[0].management_origin,managementOrigin);
+});
+
+test('post-setup approval replaces an old consent version with fresh consent',async()=>{
+ const {s,proof,testOrigin,setupExpiresAt}=await completedBox();
+ const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
+ const consentVersion='local-owner-v2';
+ const updatedStore=store(configured({testOrigin,setupExpiresAt,consentVersion}));
+ const preview=await updatedStore.previewAfterSetup(session.token,session.csrfToken,proof);
+ const updated=await updatedStore.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,consentVersion,expectedRevision:preview.revision});
+ assert.deepEqual(updated,{...first,revision:2});
+ assert.equal((await pool.query('SELECT consent_version FROM relay_grants WHERE id=$1',[first.id])).rows[0].consent_version,consentVersion);
+});
+
+test('post-setup approval leaves a live grant for a different identity in place',async()=>{
+ const {s,proof}=await completedBox();
+ const existing=await approve();
+ const {rows:[{venue_id:otherVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[secondInstallation]);
+ const {rows:[{venue_id:foreignVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[foreignInstallation]);
+ const conflicts={account:{account_id:otherAccount},key:{public_key:'different-key'},venue:{venue_id:otherVenue},
+  'foreign venue and organisation':{venue_id:foreignVenue,organisation_id:otherOrg}};
+ const {rows:[saved]}=await pool.query('SELECT id,revision,management_origin,account_id,public_key,venue_id,organisation_id FROM relay_grants');
+ for(const [field,change] of Object.entries(conflicts)){
+  const grant={...saved,...change};
+  await pool.query('UPDATE relay_grants SET account_id=$2,public_key=$3,venue_id=$4,organisation_id=$5 WHERE id=$1',
+   [existing.id,grant.account_id,grant.public_key,grant.venue_id,grant.organisation_id]);
+  await assert.rejects(s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision:existing.revision}),{code:'grant_conflict'},field);
+  assert.deepEqual((await pool.query('SELECT id,revision,management_origin,account_id,public_key,venue_id,organisation_id FROM relay_grants')).rows,[grant],field);
+ }
 });
