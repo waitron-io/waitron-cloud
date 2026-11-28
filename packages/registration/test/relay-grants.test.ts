@@ -407,10 +407,41 @@ test('post-setup approval preserves a revocation after preview and accepts fresh
  assert.deepEqual(await approveBoxes(2),{...first,revision:3});
 });
 
-test('post-setup approval leaves a mismatched live grant in place',async()=>{
+test('post-setup approval replaces an old signed box address with fresh consent',async()=>{
+ const {s,proof,configuration}=await completedBox();
+ const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
+ const managementOrigin='https://box2.local:3000';
+ const moved=await configuration(JSON.stringify({servicesVersion:2,managementOrigin}));
+ const preview=await s.previewAfterSetup(session.token,session.csrfToken,moved);
+ const updated=await s.approveAfterSetup(session.token,session.csrfToken,moved,{...afterSetupConsent,expectedRevision:preview.revision});
+ assert.deepEqual(updated,{...first,revision:2});
+ assert.equal((await pool.query('SELECT management_origin FROM relay_grants WHERE id=$1',[first.id])).rows[0].management_origin,managementOrigin);
+});
+
+test('post-setup approval replaces an old consent version with fresh consent',async()=>{
+ const {s,proof,testOrigin,setupExpiresAt}=await completedBox();
+ const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
+ const consentVersion='local-owner-v2';
+ const updatedStore=store(configured({testOrigin,setupExpiresAt,consentVersion}));
+ const preview=await updatedStore.previewAfterSetup(session.token,session.csrfToken,proof);
+ const updated=await updatedStore.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,consentVersion,expectedRevision:preview.revision});
+ assert.deepEqual(updated,{...first,revision:2});
+ assert.equal((await pool.query('SELECT consent_version FROM relay_grants WHERE id=$1',[first.id])).rows[0].consent_version,consentVersion);
+});
+
+test('post-setup approval leaves a live grant for a different identity in place',async()=>{
  const {s,proof}=await completedBox();
  const existing=await approve();
- await code(s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision:existing.revision}),'grant_conflict');
- assert.deepEqual((await pool.query('SELECT id,revision,management_origin FROM relay_grants')).rows,
-  [{id:existing.id,revision:1,management_origin:origin}]);
+ const {rows:[{venue_id:otherVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[secondInstallation]);
+ const {rows:[{venue_id:foreignVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[foreignInstallation]);
+ const conflicts={account:{account_id:otherAccount},key:{public_key:'different-key'},venue:{venue_id:otherVenue},
+  organisation:{venue_id:foreignVenue,organisation_id:otherOrg}};
+ const {rows:[saved]}=await pool.query('SELECT id,revision,management_origin,account_id,public_key,venue_id,organisation_id FROM relay_grants');
+ for(const [field,change] of Object.entries(conflicts)){
+  const grant={...saved,...change};
+  await pool.query('UPDATE relay_grants SET account_id=$2,public_key=$3,venue_id=$4,organisation_id=$5 WHERE id=$1',
+   [existing.id,grant.account_id,grant.public_key,grant.venue_id,grant.organisation_id]);
+  await assert.rejects(s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision:existing.revision}),{code:'grant_conflict'},field);
+  assert.deepEqual((await pool.query('SELECT id,revision,management_origin,account_id,public_key,venue_id,organisation_id FROM relay_grants')).rows,[grant],field);
+ }
 });

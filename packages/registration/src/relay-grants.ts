@@ -210,9 +210,10 @@ export class RelayGrantStore {
    // Revocation leaves the revision unchanged, so consent binds both fields.
    if((prior?.revision??0)!==consent.expectedRevision||!!prior?.revoked_at!==consent.expectedRevoked)fail('grant_conflict');
    if(prior?.enabled&&!prior.revoked_at&&prior.expires_at.getTime()>time){
-    if(prior.account_id!==actor.accountId||prior.public_key!==installation.public_key||prior.management_origin!==managementOrigin
-     ||prior.consent_version!==consentVersion||prior.venue_id!==installation.venue_id||prior.organisation_id!==installation.organisation_id)fail('grant_conflict');
-    return {id:prior.id,revision:prior.revision,expiresAt:prior.expires_at.toISOString(),enabled:true};
+    if(prior.account_id!==actor.accountId||prior.public_key!==installation.public_key
+     ||prior.venue_id!==installation.venue_id||prior.organisation_id!==installation.organisation_id)fail('grant_conflict');
+    if(prior.management_origin===managementOrigin&&prior.consent_version===consentVersion)
+     return {id:prior.id,revision:prior.revision,expiresAt:prior.expires_at.toISOString(),enabled:true};
    }
    const grant=await writeGrant(client,installation,actor.accountId,{managementOrigin,consentVersion,expiresAt:setupExpiresAt},setupExpiresAt);
    return {id:grant.id,revision:grant.revision,expiresAt:grant.expires_at.toISOString(),enabled:true};
