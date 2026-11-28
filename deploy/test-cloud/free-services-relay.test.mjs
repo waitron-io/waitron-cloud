@@ -6,6 +6,7 @@ import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {promisify} from 'node:util';
 import {createAccountApp} from '../../packages/account-http/src/app.ts';
 import {createSession, endSession} from '../../packages/identity/src/index.ts';
@@ -359,4 +360,44 @@ test('owner save reaches signing after its exact alias is published', async t =>
   assert.equal(claim.ses_identity_arn, `arn:aws:ses:eu-north-1:${accountId}:identity/${domain}`);
   assert.deepEqual([claim.tag, claim.selector, claim.public_key], [observed.identity.tag, alias.name.split('.')[0], observed.key]);
   assert.deepEqual(observed.identity.selectors, [claim.selector]);
+});
+
+test('Test Cloud stops a locked account claim while relay and signing are idle', async t => {
+  const db=await database();
+  t.after(()=>db.close());
+  const recipient=`account-stop-${randomUUID()}@example.test`;
+  const id=await transaction(db.pool,client=>db.outbox.enqueue(client,'password_changed',{email:recipient}));
+  const origin='https://cloud.example.test';
+  const capture=createTestCaptureMailer({origin,port:Number(process.env.MAILPIT_TEST_SMTP_PORT)},origin);
+  const account=createTestAccountWorker(db.pool,db.outbox,capture);
+  const lock=await db.secondPool.connect();
+  const stop=new AbortController();
+  let running;
+  try{
+    await lock.query('BEGIN');
+    await lock.query('LOCK TABLE email_outbox IN ACCESS EXCLUSIVE MODE');
+    running=runTestEmailQueues({account,signal:stop.signal});
+    await Promise.race([running,(async()=>{
+      const deadline=performance.now()+6000;
+      do{
+        const {rows:[blocked]}=await db.pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+          WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT * FROM email_outbox%'`,[db.schema]);
+        if(blocked.n===4)return;
+        await delay(20);
+      }while(performance.now()<deadline);
+      assert.fail('four Test Cloud account claims must reach the lock');
+    })()]);
+    const since=performance.now();
+    stop.abort();
+    const deadline=new AbortController();
+    try{await Promise.race([running,delay(10000,undefined,{signal:deadline.signal}).then(()=>assert.fail('Test Cloud exceeded its 10-second stop allowance'))]);}
+    finally{deadline.abort();}
+    t.diagnostic(`Account loop drained ${Math.round(performance.now()-since)} ms after stop`);
+  }finally{
+    stop.abort();
+    await lock.query('ROLLBACK');lock.release();
+    await running?.catch(()=>{});
+  }
+  const {rows}=await db.pool.query('SELECT status,attempts FROM email_outbox WHERE id=$1',[id]);
+  assert.deepEqual(rows,[{status:'pending',attempts:0}]);
 });

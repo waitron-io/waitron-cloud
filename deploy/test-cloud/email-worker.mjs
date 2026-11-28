@@ -2,6 +2,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {EmailOutbox,EmailWorker} from '../../packages/registration/src/email-outbox.ts';
 import {createLeaseIssuer} from '../../packages/registration/src/installation-proof.ts';
+import {runAccountMailLoop} from '../../packages/registration/src/account-mail-loop.ts';
 import {runWorkerLoop} from '../../packages/registration/src/worker-loop.ts';
 import {createTestCaptureMailer} from './capture-mailer.mjs';
 import {loadTestSesRuntime,loadTestVenueSesRuntime} from './ses-runtime.mjs';
@@ -25,7 +26,7 @@ export async function runTestEmailQueues({account,relay,signing,signal,once=fals
   return results.some(result=>result.value);
  }
  const stop=new AbortController(),combined=AbortSignal.any([signal,stop.signal]);
- const loops=[runWorkerLoop({signal:combined,concurrency:relay?3:4,scheduleIntervalMs:60000,pollIntervalMs:1000,runOnce:()=>account.runOnce()}).finally(()=>stop.abort())];
+ const loops=[runAccountMailLoop(account,{signal:combined,concurrency:relay?3:4}).finally(()=>stop.abort())];
  if(relay)loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:60000,pollIntervalMs:1000,runOnce:()=>relay.runOnce(),
   onError:()=>console.error('Test relay worker failed; check private configuration and schema')}).finally(()=>stop.abort()));
  if(signing)loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:60000,pollIntervalMs:60000,

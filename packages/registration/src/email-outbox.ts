@@ -9,7 +9,7 @@ import type { SignupMailer } from './signup.ts';
 import type { PasswordRecoveryMailer } from './password-recovery.ts';
 import { validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 import { EmailDeliveryError, type EmailDeliveryFailure, type EmailDeliveryReceipt, type EmailDeliveryContext } from './email-delivery.ts';
-import {transaction,type TransactionOptions} from './transaction.ts';
+import {transaction,TransactionDrainExpired,type TransactionOptions} from './transaction.ts';
 import {admitMailAttempt,type SesHandoffConfig,type HandoffAdmission} from './mail-attempts.ts';
 import {bindSesProviderReceipt} from './ses-smtp-receipt.ts';
 import {lockMailScope} from './recipient-suppression.ts';
@@ -159,7 +159,7 @@ export class EmailWorker {
   readonly #sesRecipient: {email:string;captureMailer:AccountMailer}|undefined;
   readonly #checkClaimConnection: ((client:PoolClient)=>Promise<void>)|undefined;
   readonly #transactionOptions: TransactionOptions;
-  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {sendTimeoutMs?: number;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & TransactionOptions = {}) {
+  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {sendTimeoutMs?: number;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & Pick<TransactionOptions,'discardOnReadOnly'> = {}) {
     this.#pool = pool; this.#outbox = outbox; this.#mailer = mailer;
     this.#timeout = options.sendTimeoutMs ?? 20_000;
     this.#checkClaimConnection = options.checkClaimConnection;
@@ -174,8 +174,9 @@ export class EmailWorker {
   }
 
   /** True means one row was handled; false means no claimable work exists right now. */
-  async runOnce(): Promise<boolean> {
-    const claim = await transaction(this.#pool, async client => {
+  async runOnce(shutdown?:{stop:AbortSignal;drain:AbortSignal}): Promise<boolean> {
+    if(shutdown?.stop.aborted)return false;
+    const claim = await transaction(this.#pool,async client=>{
       // Finish an existing send even when a new connection cannot take another claim.
       if(this.#checkClaimConnection)await this.#checkClaimConnection(client);
       const row: MessageRow | undefined = (await client.query(`SELECT * FROM email_outbox
@@ -184,6 +185,7 @@ export class EmailWorker {
         ORDER BY created_at, id LIMIT 1 FOR UPDATE SKIP LOCKED`)).rows[0];
       if (!row) return undefined;
       const now: Date = (await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
+      if(shutdown?.stop.aborted)return undefined;
       if (row.expires_at <= now || row.attempts >= 8) {
         await client.query(`UPDATE email_outbox SET status = $2, payload = NULL, key_id = NULL,
           claim_id = NULL, lease_until = NULL, finished_at = clock_timestamp(), last_error = $3 WHERE id = $1`,
@@ -193,9 +195,12 @@ export class EmailWorker {
       const claimed = await client.query(`UPDATE email_outbox SET status = 'processing', attempts = attempts + 1,
         claim_id = $2, lease_until = clock_timestamp() + interval '60 seconds' WHERE id = $1 RETURNING *`, [row.id, randomUUID()]);
       return claimed.rows[0] as MessageRow;
-    },this.#transactionOptions);
+    },{...this.#transactionOptions,drain:shutdown?.drain}).catch(error=>{
+      if(error instanceof TransactionDrainExpired)return undefined;
+      throw error;
+    });
     if (claim === undefined) return false;
-    if (claim === null) return true;
+    if (claim === null || shutdown?.stop.aborted) return true;
     let message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail;
     try { message = this.#outbox.open(claim); }
     catch { await this.#fail(claim, 'payload_unavailable'); return true; }
@@ -208,9 +213,11 @@ export class EmailWorker {
       await this.#fail(claim, 'delivery_configuration', false);
       return true;
     }
+    if(shutdown?.stop.aborted)return true;
     let handoff:boolean|HandoffAdmission;
-    try{handoff=await this.#handoff(claim,message,ses);if(!handoff)return true;}
+    try{handoff=await this.#handoff(claim,message,ses,shutdown?.drain);if(!handoff)return true;}
     catch(error){
+      if(error instanceof TransactionDrainExpired)return true;
       const reason=error instanceof Error?error.message:'';
       if(reason==='mail_claim_unavailable')return true;
       if(reason==='mail_authority_unavailable'){await this.#finish(claim,'cancelled');return true;}
@@ -220,19 +227,21 @@ export class EmailWorker {
     let timer: ReturnType<typeof setTimeout> | undefined;
     const controller = new AbortController();
     const admission=typeof handoff==='object'?handoff:undefined;
-    const context = {deliveryId: claim.id, signal: controller.signal,...(admission?{ses:admission}:{})};
+    const signal=shutdown?AbortSignal.any([controller.signal,shutdown.drain]):controller.signal;
+    const context = {deliveryId: claim.id, signal,...(admission?{ses:admission}:{})};
     let receipt: void | EmailDeliveryReceipt;
+    let onTimeout:(()=>void)|undefined;
     try {
+      if(signal.aborted)throw new EmailDeliveryError('delivery_timeout');
       const send = () => signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
         : claim.kind === 'password_reset' ? mailer.sendPasswordReset(message as AccountEmail, context)
         : claim.kind === 'email_recovery' ? mailer.sendEmailRecovery!(message as AccountEmail, context)
         : mailer.sendPasswordChanged(message, context);
       // A timeout cannot retract a message already accepted by a provider. Retried sends may duplicate it.
       receipt = await Promise.race([Promise.resolve().then(send), new Promise<never>((_, reject) => {
-        timer = setTimeout(() => {
-          reject(new EmailDeliveryError('delivery_timeout'));
-          controller.abort();
-        }, this.#timeout);
+        onTimeout=()=>reject(new EmailDeliveryError('delivery_timeout'));
+        signal.addEventListener('abort',onTimeout,{once:true});
+        timer=setTimeout(()=>controller.abort(),this.#timeout);
       })]);
       // Delivery succeeded; discard invalid optional metadata without sending the message again.
       if (receipt && (receipt.transport !== 'smtp' || typeof receipt.messageId !== 'string' || !/^<[A-Za-z0-9._-]+@[A-Za-z0-9.-]+>$/.test(receipt.messageId) || receipt.messageId.length > 512)) receipt = undefined;
@@ -241,7 +250,10 @@ export class EmailWorker {
         !(error instanceof EmailDeliveryError) || error.retryable);
       return true;
     }
-    finally { clearTimeout(timer); }
+    finally {
+      clearTimeout(timer);
+      if(onTimeout)signal.removeEventListener('abort',onTimeout);
+    }
     await this.#finish(claim, 'sent', receipt);
     await bindSesProviderReceipt(this.#pool,admission,receipt?.providerReceipt,this.#transactionOptions);
     return true;
@@ -261,7 +273,7 @@ export class EmailWorker {
     return mailer.sendServiceAlert(message,context);
   }
 
-  async #handoff(row:MessageRow,message:AccountEmail|AccountNotification|ServiceAlert|OwnerTransferMail,ses:SesHandoffConfig|undefined):Promise<boolean|HandoffAdmission>{
+  async #handoff(row:MessageRow,message:AccountEmail|AccountNotification|ServiceAlert|OwnerTransferMail,ses:SesHandoffConfig|undefined,drain?:AbortSignal):Promise<boolean|HandoffAdmission>{
     return transaction(this.#pool,async client=>{
       if(!await this.#live(client,row,message)){await this.#finish(row,'cancelled',undefined,client);return false;}
       if(row.kind==='verification')await client.query('SELECT token_hash FROM signup_requests WHERE token_hash=$1 FOR SHARE',[row.token_hash]);
@@ -332,7 +344,7 @@ export class EmailWorker {
         return admission;
       }
       return true;
-    },this.#transactionOptions);
+    },{...this.#transactionOptions,drain});
   }
 
   async #live(client:PoolClient,row: MessageRow, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail): Promise<boolean> {

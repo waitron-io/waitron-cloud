@@ -88,13 +88,10 @@ See the [closed review campaign and remaining qualification limits](backlog/retr
 
 ## Worker shutdown during polling and error reporting (D459)
 
-**Open.** Qualify the deployed account mail worker's stop allowance during a
-database claim and a silent handoff. In one loopback run, the command in
-production SMTP mode exited 14.9 seconds after SIGTERM during a handoff.
-The 10- and 15-second local allowances apply to different mail paths.
-Database failures, cancellation, real relay behavior and explicit pool cleanup
-remain open. Real-command checks and the allowance comparison are in
-[the worker shutdown detail and remaining limits](backlog/worker-scheduling.md#worker-shutdown-during-polling-and-error-reporting-d459).
+**Open.** Qualify stop timing in the deployed workers, including early signals
+in the wrappers, Test Cloud's venue relay and signing queues, blocked delivery
+settlement and loss of the database. See the
+[worker shutdown detail and remaining limits](backlog/worker-scheduling.md#worker-shutdown-during-polling-and-error-reporting-d459).
 
 ## Historical CI observations without a recorded recurrence
 

@@ -126,11 +126,13 @@ for(const signal of ['SIGINT','SIGTERM'] as const){
   });
 }
 
-test('SIGTERM drains a silent production SMTP handoff after recording a delivery timeout',async(t)=>{
+for(const production of [true,false])test(production
+  ?'SIGTERM drains a silent production SMTP handoff after recording a delivery timeout'
+  :'SIGTERM drains a silent local capture handoff within its socket timeout',async(t)=>{
   await pool.query('DELETE FROM email_outbox');
   const recipients:string[][]=[];
   // The server holds its reply past the watchdog so only the client can time out the delivery.
-  const smtp=await tlsSmtp({socketTimeout:35000,onData(stream,session,_callback){
+  const smtp=await tlsSmtp({...(production?{}:{secure:false,authOptional:true,disabledCommands:['AUTH','STARTTLS']}),socketTimeout:35000,onData(stream,session,_callback){
     stream.resume();
     stream.once('end',()=>recipients.push(session.envelope.rcptTo.map(to=>to.address)));
   }});
@@ -143,11 +145,12 @@ test('SIGTERM drains a silent production SMTP handoff after recording a delivery
     await import(${JSON.stringify(cli.href)});
   `;
   const child=spawn(process.execPath,['--input-type=module','-e',source],{
-    env:{PATH:process.env.PATH,DATABASE_URL:connection.href,PGAPPNAME:name,NODE_ENV:'production',
-      CLOUD_MAIL_TRANSPORT:'smtp',CLOUD_SMTP_HOST:smtpConfig.host,CLOUD_SMTP_PORT:String(smtp.port),
-      CLOUD_SMTP_USER:smtpConfig.user,CLOUD_SMTP_PASSWORD:smtpConfig.password,CLOUD_MAIL_FROM:smtpConfig.from,
-      CLOUD_PORTAL_ORIGIN:smtpConfig.portalOrigin,NODE_EXTRA_CA_CERTS:smtp.certPath,
-      CLOUD_EMAIL_ACTIVE_KEY_ID:'test',CLOUD_EMAIL_KEYS:JSON.stringify(keys)},
+    env:{PATH:process.env.PATH,DATABASE_URL:connection.href,PGAPPNAME:name,
+      CLOUD_EMAIL_ACTIVE_KEY_ID:'test',CLOUD_EMAIL_KEYS:JSON.stringify(keys),
+      ...(production?{NODE_ENV:'production',CLOUD_MAIL_TRANSPORT:'smtp',CLOUD_SMTP_HOST:smtpConfig.host,
+        CLOUD_SMTP_PORT:String(smtp.port),CLOUD_SMTP_USER:smtpConfig.user,CLOUD_SMTP_PASSWORD:smtpConfig.password,
+        CLOUD_MAIL_FROM:smtpConfig.from,CLOUD_PORTAL_ORIGIN:smtpConfig.portalOrigin,NODE_EXTRA_CA_CERTS:smtp.certPath}
+        :{NODE_ENV:'test',CLOUD_MAIL_TRANSPORT:'local',MAILPIT_SMTP_PORT:String(smtp.port)})},
     stdio:['ignore','pipe','pipe'],
   });
   let stdout='',stderr='',exitAt=0;
@@ -187,7 +190,8 @@ test('SIGTERM drains a silent production SMTP handoff after recording a delivery
     assert.deepEqual((await admin.query('SELECT state FROM pg_stat_activity WHERE application_name=$1',[name])).rows,[]);
     const afterExit:Date=(await pool.query('SELECT clock_timestamp() AS now')).rows[0].now;
     const retried=await row(first);
-    assert.equal(retried.last_error,'delivery_timeout');
+    if(production)assert.equal(retried.last_error,'delivery_timeout');
+    else assert.ok(['delivery_failed','delivery_timeout'].includes(retried.last_error));
     assert.equal(retried.status,'pending');
     assert.equal(retried.attempts,1);
     assert.equal(retried.failures,1);
@@ -207,6 +211,7 @@ test('SIGTERM drains a silent production SMTP handoff after recording a delivery
     assert.equal(pending.finished_at,null);
     assert.equal(smtp.connections,1,'shutdown must not reconnect to deliver later mail');
     assert.deepEqual(recipients,[['first@example.test']]);
+    assert.ok(exitAt-stoppedAt<10000,'worker must exit inside the 10-second stop allowance');
   }finally{
     clearTimeout(watchdog);
     if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');
