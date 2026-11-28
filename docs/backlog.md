@@ -631,8 +631,10 @@ are complete; preserve the approved cap, admission, consent and paging rules in 
 [translation requirements and open work](backlog/translation.md).
 The separately scoped [owner's demo-menu trial](../packages/translation/README.md#try-the-owners-demo-menu)
 still needs the server-only key, its live provider result and the joint Waitron handoff;
-ordinary-client refusal and public privacy, supplier and release work remain open. Waitron still needs to
-include set-menu course names in its Translate all jobs using the `course` kind.
+ordinary-client refusal and public privacy, supplier and release work remain open. Waitron’s
+[A1654 work](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/specs/2026-11-28-languages-and-translations-design.md#47-every-name-customers-see-decision-6)
+still needs to send image names, set-menu course names and wording, and Voids and comps reasons.
+The Cloud request parser accepts all four using the existing version 1 fields.
 
 ## Initial focus
 

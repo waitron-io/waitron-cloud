@@ -14,6 +14,20 @@ test('a set-menu course name can be submitted for translation',()=>{
  assert.deepEqual(writtenItems(job),[course]);
  assert.deepEqual(job.houseStyle,[style]);
 });
+for(const [kind,staffName,englishName] of [
+ ['image','TERRAZA','Terrace'],
+ ['set_menu','MENÚ DE MEDIODÍA','Lunch menu'],
+ ['adjustment_reason','PEDIDO DUPLICADO','Duplicate order'],
+] as const){
+ test(`${kind} names can be submitted for translation and as saved examples`,()=>{
+  const entry={ref:'name:1',kind,family:'name:1',category:null,staffName,existing:{es:staffName},missing:['ca','en']};
+  const example={kind,staffName,names:{en:englishName}};
+  const job=parseJob(JSON.stringify({...valid,items:[entry],houseStyle:[example]}));
+  assert.deepEqual(writtenItems(job),[entry]);
+  assert.deepEqual(job.houseStyle,[example]);
+  assert.throws(()=>parseJob(JSON.stringify({...valid,items:[{...entry,category:'MENU'}]})),refused);
+ });
+}
 test('every broken field is an invalid request',()=>{
  const bad=[
   {...valid,version:2},{...valid,country:'Spain'},{...valid,country:'ZZ'},{...valid,extra:1},{...valid,languages:{default:'fr',enabled:['ca']}},
