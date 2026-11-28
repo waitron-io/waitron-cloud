@@ -130,9 +130,10 @@ export class BoxErrorReports{
    const preliminary=verifyMachine(envelope,initial.public_key,this.#origin,action);
    const descriptor=attachmentDescriptor(action,preliminary.body);
    // Parent before child matches venue writers; the shared parent lock keeps lease environment stable.
-   const venue=(await client.query<{environment:string;legal_business_id:string}>('SELECT environment,legal_business_id FROM venues WHERE id=$1 FOR SHARE',[initial.venue_id])).rows[0];
+   const venue=(await client.query<{environment:string}>('SELECT environment FROM venues WHERE id=$1 FOR SHARE',[initial.venue_id])).rows[0];
    const country=descriptor?.kind&&this.#featureCountry&&venue?.environment==='test'
-    ? (await client.query<{country_code:string|null}>('SELECT country_code FROM legal_businesses WHERE id=$1 FOR SHARE',[venue.legal_business_id])).rows[0]?.country_code
+    ? (await client.query<{country_code:string|null}>(`SELECT b.country_code FROM venues v JOIN legal_businesses b ON b.id=v.legal_business_id
+       WHERE v.id=$1 FOR SHARE OF b`,[initial.venue_id])).rows[0]?.country_code
     : null;
    const row=(await client.query<Installation>('SELECT public_key,venue_id,revoked_at,superseded_by,portal_removed_at FROM installations WHERE id=$1 FOR UPDATE',[routing.installationId])).rows[0];
    if(!row||!venue||row.venue_id!==initial.venue_id)throw new InstallationError('invalid_proof');
