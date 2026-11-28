@@ -156,9 +156,12 @@ export class BoxErrorReports{
    const value=body(action,claims.body,Date.now());
    const parts=parseBoxReportVersion(value.version);
    if(action==='error-report'){
-    if(await this.#featureDigest(client,routing.installationId,claims.operationId))throw new BoxErrorReportError('conflict');
     const report=value as Report,digest=createHash('sha256').update(JSON.stringify([action,claims.body])).digest('hex');
-    const prior=(await client.query('SELECT digest,kind,operation_id FROM installation_error_reports WHERE installation_id=$1 AND (operation_id=$2 OR description_operation_id=$2)',[routing.installationId,claims.operationId])).rows[0];
+    const prior=(await client.query(`SELECT digest,kind,operation_id FROM installation_error_reports
+     WHERE installation_id=$1 AND (operation_id=$2 OR description_operation_id=$2)
+     UNION ALL
+     SELECT digest,'feature-request',operation_id FROM country_feature_requests WHERE installation_id=$1 AND operation_id=$2`,
+    [routing.installationId,claims.operationId])).rows[0];
     if(prior&&(prior.digest!==digest||prior.kind!=='automatic'||prior.operation_id!==claims.operationId))throw new BoxErrorReportError('conflict');
     if(!prior)await client.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,code,source,version_major,version_minor,version_patch,reported_at,occurrences,logs)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)`,[routing.installationId,claims.operationId,venue.environment,digest,report.code,report.source,...parts,new Date(report.time),report.count,JSON.stringify(report.logs)]);
