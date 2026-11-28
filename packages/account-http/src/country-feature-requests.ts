@@ -29,8 +29,8 @@ export async function countryFeatureRequestsResponse(c: Context, {pool, origin, 
    FOR SHARE OF m,v`, [venueId, session.accountId])).rows[0];
   if (!venue) throw new AccountHttpError(403, 'permission_denied');
   const eligible = await client.query(`SELECT 1 FROM legal_businesses b JOIN installations i ON i.venue_id=$1
-   WHERE b.id=$2 AND b.country_code=$3 AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND i.portal_removed_at IS NULL
-   FOR SHARE OF b,i`, [venueId, venue.legal_business_id, country]);
+   WHERE b.id=$2 AND b.country_code=$3 AND i.revoked_at IS NULL AND i.portal_removed_at IS NULL
+   FOR SHARE OF i`, [venueId, venue.legal_business_id, country]);
   if (!eligible.rowCount) throw new AccountHttpError(403, 'permission_denied');
   const {rows} = await client.query<{title: string; description: string}>(`
    SELECT title,description FROM country_feature_requests WHERE country_code=$1 AND environment='test'

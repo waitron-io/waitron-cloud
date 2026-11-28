@@ -64,9 +64,11 @@ function attachmentValue(fingerprint: AttachmentDescriptor, text: string|undefin
 }
 function featureText(value: unknown) {
  if (!object(value, ['title', 'description']) || typeof value.title !== 'string' || !isWellFormed(value.title)
-  || !value.title.trim() || [...value.title].length > 120 || /[\u0000-\u001f\u007f-\u009f]/u.test(value.title)
+  || [...value.title].length > 120 || /[\u0000-\u001f\u007f-\u009f]/u.test(value.title)
   || !description(value.description)) return invalid();
- return {title: value.title.trim(), description: value.description.trim()};
+ const title = value.title.trim(), detail = value.description.trim();
+ if ([title, detail].some(text => /\p{Bidi_Control}/u.test(text) || !text.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim())) return invalid();
+ return {title, description: detail};
 }
 function staffBody(action:'staff-report'|'staff-description', value: unknown, text: string, now:number):StaffAttachment{
  if(action==='staff-description'){
@@ -131,9 +133,10 @@ export class BoxErrorReports{
    const descriptor=attachmentDescriptor(action,preliminary.body);
    // Parent before child matches venue writers; the shared parent lock keeps lease environment stable.
    const venue=(await client.query<{environment:string}>('SELECT environment FROM venues WHERE id=$1 FOR SHARE',[initial.venue_id])).rows[0];
+   // The business country stays fixed. Setup can edit business details before locking the venue.
    const country=descriptor?.kind&&this.#featureCountry&&venue?.environment==='test'
     ? (await client.query<{country_code:string|null}>(`SELECT b.country_code FROM venues v JOIN legal_businesses b ON b.id=v.legal_business_id
-       WHERE v.id=$1 FOR SHARE OF b`,[initial.venue_id])).rows[0]?.country_code
+       WHERE v.id=$1`,[initial.venue_id])).rows[0]?.country_code
     : null;
    const row=(await client.query<Installation>('SELECT public_key,venue_id,revoked_at,superseded_by,portal_removed_at FROM installations WHERE id=$1 FOR UPDATE',[routing.installationId])).rows[0];
    if(!row||!venue||row.venue_id!==initial.venue_id)throw new InstallationError('invalid_proof');

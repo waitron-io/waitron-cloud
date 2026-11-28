@@ -180,11 +180,11 @@ exactly two nonempty strings, `title` and `description`. The title has at most
 120 Unicode code points. The description has at most 2,000 code points and
 8,192 UTF-8 bytes. Convert line endings to LF. Only the description allows
 newlines and tabs. Cloud rejects malformed Unicode, other control characters,
-duplicate fields and extra fields. Leave personal details out of both strings.
+text direction controls, invisible-only text, duplicate fields and extra fields. Leave personal details out of both strings.
 
 Use a fresh proof and the same operation ID and exact body on retries. A
-successful send or identical retry returns `{"received":true}`. Changing the
-body or reusing an operation ID from a bug report returns HTTP 409
+successful send or identical retry from a still eligible box returns
+`{"received":true}`. Changing the body or reusing an operation ID from a bug report returns HTTP 409
 `{"error":"conflict"}`. Cloud trims the displayed strings and stores requests
 separately from error reports. You can send five requests per installation
 per ten minutes, alongside the shared IP limits. The staff report allowance

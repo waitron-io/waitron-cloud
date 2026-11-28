@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {createHash, generateKeyPairSync, randomUUID} from 'node:crypto';
 import {after, before, beforeEach, test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import type {HttpBindings} from '@hono/node-server';
 import {createSession} from '@waitron-cloud/identity';
 import {createLeaseIssuer, transaction} from '@waitron-cloud/registration';
@@ -106,6 +107,7 @@ test('a feature send requires the named test mode, local country and a current t
 test('a feature send refuses a tampered attachment, an expired proof, a revoked box and a browser Origin', async () => {
  const valid = attachment(suggestion);
  await expectReply(await post('installations/staff-report', {...valid, body: suggestion + ' '}), 401, {error: 'invalid_proof'});
+ await expectReply(await post('installations/staff-report', {...valid, body: suggestion.replace('Use', 'See')}), 401, {error: 'invalid_proof'});
  await expectReply(await send(suggestion, randomUUID(), undefined, 'staff-report', Date.now() - 61000), 401, {error: 'invalid_proof'});
  await expectReply(await post('installations/staff-report', valid, {origin}), 403, {error: 'forbidden'});
  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1', [box.installationId]);
@@ -118,7 +120,11 @@ test('a feature request accepts only bounded title and description text', async 
   '{"title":"A","title":"B","description":"C"}',
   '{"title":"A","description":"B","logs":[]}',
   '{"title":" ","description":"B"}',
+  '{"title":"\u200b","description":"B"}',
   '{"title":"A","description":" "}',
+  '{"title":"A","description":"\u200d"}',
+  '{"title":"A\u202e","description":"B"}',
+  '{"title":"A","description":"B\u202e"}',
   '{"title":"A\\nB","description":"C"}',
   '{"title":"A","description":"B\\u0000"}',
   '{"title":"A","description":"B\\ud800"}',
@@ -191,7 +197,9 @@ test('the country list requires a live scoped owner with an eligible venue', asy
  await db.pool.query("UPDATE legal_businesses SET country_code='ES' WHERE id=$1", [box.legalBusinessId]);
  await db.pool.query('UPDATE installations SET portal_removed_at=clock_timestamp() WHERE id=$1', [box.installationId]);
  await expectReply(await read(), 403, denied);
- await db.pool.query('UPDATE installations SET portal_removed_at=NULL WHERE id=$1', [box.installationId]);
+ await db.pool.query('UPDATE installations SET portal_removed_at=NULL,revoked_at=clock_timestamp() WHERE id=$1', [box.installationId]);
+ await expectReply(await read(), 403, denied);
+ await db.pool.query('UPDATE installations SET revoked_at=NULL WHERE id=$1', [box.installationId]);
  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=$1', [box.organisationId]);
  await expectReply(await read(), 403, denied);
  await db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE organisation_id=$1', [box.organisationId]);
@@ -210,4 +218,35 @@ test('the country list checks the same-origin browser proof and limits reads per
  assert.equal((await read(box.venueId, owner, {origin: 'https://elsewhere.example.test'})).status, 403);
  for (let i = 1; i < 30; i++) await expectReply(await read(), 200, {requests: []});
  assert.equal((await read()).status, 429);
+});
+
+test('feature send and list can finish while setup edits the business name', async t => {
+ for (const [name, request, reply] of [
+  ['list', () => read(), {requests: []}],
+  ['send', () => send(), {received: true}],
+ ] as const) {
+  await t.test(name, async () => {
+   const business = await db.secondPool.connect();
+   let pending: Promise<Response>|undefined;
+   try {
+    await business.query('BEGIN');
+    await business.query("UPDATE legal_businesses SET name='Cafe Sol Renovated' WHERE id=$1", [box.legalBusinessId]);
+    const {rows: [{pid}]} = await business.query('SELECT pg_backend_pid() AS pid');
+    let complete = false;
+    pending = Promise.resolve(request()).finally(() => { complete = true; });
+    for (let attempt = 0; !complete && attempt < 100; attempt++) {
+     const blocked = await db.pool.query(
+      'SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))', [db.schema, pid]);
+     assert.equal(blocked.rowCount, 0, `${name} must not wait for the business edit before releasing the venue lock`);
+     if (!complete) await delay(10);
+    }
+    assert.ok(complete, `${name} must finish with the business edit uncommitted`);
+    await expectReply(await pending, 200, reply);
+   } finally {
+    await business.query('ROLLBACK');
+    business.release();
+    await pending?.catch(() => {});
+   }
+  });
+ }
 });
