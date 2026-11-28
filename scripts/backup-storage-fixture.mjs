@@ -99,11 +99,6 @@ async function binary(root) {
   }
   if (createHash("sha256").update(bytes).digest("hex") !== pin[1])
     throw Error("SeaweedFS archive digest mismatch");
-  if (directory.mode & 0o022) {
-    // Another writer can replace cache entries, so extract only the verified bytes.
-    execFileSync("tar", ["-xzf", "-", "-C", root], { input: bytes });
-    return launchPath;
-  }
   // Verified cache files are immutable inputs to concurrent extractors. Publish a
   // download by rename so another fixture never reads a partly written archive.
   if (downloaded) {
@@ -112,6 +107,11 @@ async function binary(root) {
       await writeFile(temporary, bytes, { flag: "wx", mode: 0o600 });
       await rename(temporary, archive);
     } finally { await rm(temporary, { force: true }); }
+  }
+  if (directory.mode & 0o022) {
+    // Another writer can replace cache entries, so extract only the verified bytes.
+    execFileSync("tar", ["-xzf", "-", "-C", root], { input: bytes });
+    return launchPath;
   }
   const executable = resolve(cache, "weed-" + pin[1]);
   if (await useCachedExecutable(executable, launchPath)) return launchPath;

@@ -124,6 +124,8 @@ for (const paused of [false, true]) test(
       const executableAfter = await stat(native.executable);
       assert.equal(executableAfter.dev, executableBefore.dev);
       assert.equal(executableAfter.ino, executableBefore.ino, "revocation must preserve the shared executable");
+      assert.equal(executableAfter.mode, executableBefore.mode);
+      assert.equal(executableAfter.size, executableBefore.size);
     }
     if (survivingStore) assert.equal((await survivingStore.bucket("peer-survives")).bucket, "peer-survives");
   });
