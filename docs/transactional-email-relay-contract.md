@@ -169,8 +169,8 @@ the pilot date. If Cloud returns a matching live grant, use the expiry in that
 reply. The grant can send after you sign out, subject to the usual relay checks.
 
 - With venue setup still open, `400 pairing_unavailable` means you need a fresh
-  setup sign-in. After you file the venue, use the Cloud approval from your
-  box’s email settings.
+  setup sign-in. After you file the venue, use the Cloud approval once your
+  box has the Waitron email control.
 - `403 relay_disabled` or `403 grant_unavailable` means you can choose manual mail.
   If the box's own lease has expired and Cloud returned `grant_unavailable`,
   renew it and retry once with a fresh signature.
@@ -184,7 +184,8 @@ revoke it. Changing the box's mail choice later does not revoke a grant in Cloud
 
 ### Enable staff email after setup
 
-On a paired test box, open **System → Email → Enable Cloud staff email**.
+The box controls for this flow are part of Waitron A1652. Once your paired
+test box has them, open **System → Email → Enable Cloud staff email**.
 Sign in to Cloud as the venue owner, then reopen the page from the box if
 Cloud asks you to. Check the venue, read what Cloud will send and approve.
 Back on the box, choose **Check Cloud staff email**. If you leave your mail
@@ -207,9 +208,10 @@ check the grant with fresh signed `{"servicesVersion":2}` configuration. The
 response reports it in `emailRelay.grant`.
 
 The flag is present for an authenticated, completed test installation with a
-private HTTPS origin and a configured, active relay pilot. When the flag is
-absent, use your mail server. Cloud checks owner authority and pilot
-availability again when you preview and approve.
+private HTTPS origin, a configured test relay and a pilot end date in the
+future. When the flag is absent, use your mail server. Cloud checks owner
+authority, the pilot end date and the relay stop switch when you preview and
+approve.
 
 ## Proposed wire exchange
 

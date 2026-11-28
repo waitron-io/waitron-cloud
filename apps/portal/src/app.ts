@@ -565,7 +565,6 @@ export class PortalApp {
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
     if(this.path==='/login' && this.factorCodes.length)return;
     if(this.path==='/recover'){this.readFields();await this.recovery.inspect();return;}
-    if(this.path===staffEmailPath&&!this.enrollmentPage&&this.session.state.kind==='authenticated'){await this.staffEmail.approve();return;}
     if (this.accountPage || this.enrollmentPage) return;
     if (this.path === '/connect') { await this.submitPairing(); return; }
     if (this.pending || this.waiting || (this.path === '/login' && this.passkeys.pending)) return;

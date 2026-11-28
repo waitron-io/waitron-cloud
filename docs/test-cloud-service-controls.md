@@ -126,8 +126,8 @@ names the setting. Correct it and restart the account service. Operator approval
 and revocation use their existing commands and grant dates.
 
 The pilot end also controls [approval after setup](transactional-email-relay-contract.md#enable-staff-email-after-setup).
-Use the owner's browser flow for a paired test box. The owner signs in and
-approves in Cloud with their own browser session.
+Once your paired test box has the Waitron email control, have the owner
+sign in and approve in their own Cloud browser session.
 
 To rehearse operator approval with a synthetic paired box, pass one private
 JSON object with `command` set to

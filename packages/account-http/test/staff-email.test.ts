@@ -18,11 +18,11 @@ let owner:Awaited<ReturnType<typeof createSession>>;
 let proof:SignedEnvelope;
 let app:ReturnType<typeof createAccountApp>;
 
-function accountApp(production=false, setupExpiresAt=pilotEndsAt) {
+function accountApp(production=false, setupExpiresAt=pilotEndsAt, relayOrigin=origin) {
  const keys={activeKeyId:'test',keys:{test:db.rateKey}};
  const relay:RelayAdmissionConfig={mode:'local-proof',payloadKeys:keys,replayKeys:keys,
   bounds:{version:'test-v1',epoch:'2026-01-01T00:00:00.000Z',windowSeconds:3600,recipientLimit:100,grantLimit:100,queuedPayloadBytes:100000,maxCounterRows:1000,recipientKeys:keys},
-  grants:{mode:'local-proof',setupExpiresAt,consentVersion:'local-v1',testOrigin:{environment:'test',origin,trusted:createLeaseTrust(issuer)},
+  grants:{mode:'local-proof',setupExpiresAt,consentVersion:'local-v1',testOrigin:{environment:'test',origin:relayOrigin,trusted:createLeaseTrust(issuer)},
    policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
    verifyOrigin:async()=>{throw new Error('box proof must not call a network verifier');}}};
  return createAccountApp({pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,relay,planMode:'test-venue-levels',
@@ -97,6 +97,7 @@ test('signed configuration advertises approval only for a completed test box wit
  assert.equal((await configuration()).staffEmailApproval,true);
  assert.equal((await configuration(proof,accountApp(false,'2026-01-01T00:00:00.000Z'))).staffEmailApproval,undefined);
  assert.equal((await configuration(proof,accountApp(true))).staffEmailApproval,undefined);
+ assert.equal((await configuration(proof,accountApp(false,pilotEndsAt,'https://different-cloud.example.test'))).staffEmailApproval,undefined);
  const check=box.proof('configuration',{servicesVersion:2},randomUUID(),box.lease);
  assert.equal((await configuration(check)).staffEmailApproval,undefined);
  await db.pool.query('UPDATE installations SET setup_pairing_account_id=$2 WHERE id=$1',[box.installationId,box.accountId]);

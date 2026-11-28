@@ -112,7 +112,7 @@ export class InstallationStore {
         if(!body||!('servicesVersion' in body))return result;
         const grant=await readRelayGrantHint(client,row.id);
         verifyMachine(envelope,row.public_key,this.#origin,action);
-        const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'&&!row.superseded_by
+        const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
           &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();
         return {...result,emailRelay:{version:1,grant},...(staffEmailApproval?{staffEmailApproval:true as const}:{})};
       };

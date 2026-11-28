@@ -66,7 +66,7 @@ export function staffEmailScreen(app:PortalApp){
   const {staffEmail:consent,copy:c}=app;
   const preview=consent.preview;
   const feedback=consent.notice??consent.expiry??(!preview&&!consent.pending?'staffEmailReopen':undefined);
-  return html`<p role="status" ?hidden=${!feedback}>${feedback?c[feedback]:nothing}</p>
+  return html`<div role="status">${feedback?html`<p>${c[feedback]}</p>`:nothing}</div>
     ${preview?html`<h2>${preview.venueName??c.venueTitle}</h2>
       <p>${c.staffEmailDescription}</p>
       <p>${c.staffEmailPilot} <time datetime=${preview.pilotEndsAt}>${formatDateTime(preview.pilotEndsAt,app.locale)}</time></p>
