@@ -125,7 +125,12 @@ new relay submissions, including for operator-approved grants. The account log
 names the setting. Correct it and restart the account service. Operator approval
 and revocation use their existing commands and grant dates.
 
-To approve a paired box, pass one private JSON object with `command` set to
+The pilot end also controls [approval after setup](transactional-email-relay-contract.md#enable-staff-email-after-setup).
+Once your paired test box has the Waitron email control, have the owner
+sign in and approve in their own Cloud browser session.
+
+To rehearse operator approval with a synthetic paired box, pass one private
+JSON object with `command` set to
 `relay-approve` and these existing core inputs:
 
 - `session`: the owner's current `token` and `csrfToken`.

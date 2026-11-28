@@ -160,6 +160,11 @@ organisation and business names from the legal name on the box, and fills a
 missing tax number. Names and a tax number already on file take precedence. The IDs stay the same, keeping any setup-time
 usage with the same business.
 
+After setup, a paired test box can read `staffEmailApproval: true` from
+signed configuration and open the [Cloud consent page](transactional-email-relay-contract.md#enable-staff-email-after-setup)
+in the owner's browser. After consent, read `emailRelay.grant` with new
+signed configuration.
+
 If the request expires or you sign out during setup, start again from Waitron.
 Use the same Cloud account and box key to resume a placeholder. **Remove venue** hides an abandoned placeholder
 from the account and revokes its installation. The venue record and the box key

@@ -21,9 +21,9 @@ export interface InstallationView {
   revision:number;revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
   lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;guestMenuShared?:boolean;
-  emailRelay?:{version:1;grant:RelayGrantHint|null};
+  emailRelay?:{version:1;grant:RelayGrantHint|null};staffEmailApproval?:true;
 }
-interface Row {id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production'}
+interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production'}
 interface Report {revision:number;observedAt:number;services:{service:Service;health:Health;failure:Failure|null}[]}
 function fail(code:InstallationError['code']):never {throw new InstallationError(code);}
 function object(value:unknown,keys:string[]):value is Record<string,unknown> {
@@ -89,7 +89,8 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 /** Machine proofs are checked against the stored key while holding the same lock as revocation. */
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing'){this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;}
+  readonly #staffEmailPilot:string|undefined;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string){this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;}
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
   async authenticate(action:MachineAction,envelope:unknown) {
     const routing=readMachineClaims(envelope);
@@ -111,7 +112,9 @@ export class InstallationStore {
         if(!body||!('servicesVersion' in body))return result;
         const grant=await readRelayGrantHint(client,row.id);
         verifyMachine(envelope,row.public_key,this.#origin,action);
-        return {...result,emailRelay:{version:1,grant}};
+        const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
+          &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();
+        return {...result,emailRelay:{version:1,grant},...(staffEmailApproval?{staffEmailApproval:true as const}:{})};
       };
       const digest=createHash('sha256').update(JSON.stringify([action,c.body])).digest('hex');
       const prior=(await client.query('SELECT digest,result FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[row.id,c.operationId])).rows[0];

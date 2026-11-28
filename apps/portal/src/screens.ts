@@ -25,11 +25,15 @@ import type {PortalApp, Fields} from './app.ts';
 import type { Copy, Locale } from './locale.ts';
 // ISO 3166-1 alpha-2 codes; Intl also names regions that are not countries.
 const countryCodes = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
+import {staffEmailScreen} from './staff-email-screen.ts';
+import {staffEmailPath} from './links.ts';
+
 export const accountPages = {
   '/account': 'account',
   '/account/venues': 'venues',
   '/account/remote-access': 'remoteAccess',
   '/account/billing': 'billing',
+  [staffEmailPath]: 'staffEmailTitle',
 } as const;
 
 export function screen(app: PortalApp) {
@@ -73,7 +77,7 @@ export function screen(app: PortalApp) {
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
   const accountNav = accountPage && state.kind === 'authenticated' && !state.enrollmentRequired
     ? html`<nav class="account-nav" aria-label=${c.accountNav}><ul role="list">
-      ${Object.entries(accountPages).filter(([, page]) => page !== 'billing' || state.billingTrialAvailable === true)
+      ${Object.entries(accountPages).filter(([, page]) => page !== 'staffEmailTitle' && (page !== 'billing' || state.billingTrialAvailable === true))
         .map(([path, page]) => html`<li><a href=${path} aria-current=${page === accountPage ? 'page' : nothing}
           @click=${(event: MouseEvent) => app.follow(event, path, true)}>${c[page === 'account' ? 'accountLink' : page]}</a></li>`)}
       </ul></nav>` : nothing;
@@ -100,6 +104,7 @@ export function screen(app: PortalApp) {
         case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${ownerTransferScreen(app)}${signout}<p>${link('/forgot-password', c.forgot)}</p>`;
         case 'venues': return html`${installationScreen(app)}${signout}`;
         case 'remoteAccess': return html`${installationScreen(app, true)}${app.remote.installationId ? accountActionProofScreen(app, 2) : nothing}${signout}`;
+        case 'staffEmailTitle': return html`${staffEmailScreen(app)}${signout}`;
         case 'billing': return html`${billingScreen(app)}${app.billing.venue?.paymentMethods || app.billing.venue?.backupEnd?.scheduled === false ? accountActionProofScreen(app, 2) : nothing}${signout}`;
       }
     };

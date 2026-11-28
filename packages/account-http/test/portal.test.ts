@@ -38,7 +38,7 @@ function send(port: number, path: string, method = 'GET', host = 'localhost', st
 test('portal serves only named documents and assets with host, method and security checks', async () => {
   const running = await host();
   try {
-    for (const path of ['/', '/signup', '/login', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/signup?token=old', '/reset-password?token=old']) {
+    for (const path of ['/', '/signup', '/login', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/signup?token=old', '/reset-password?token=old']) {
       const res = await send(running.port, path).result;
       assert.equal(res.status, 200, path); assert.match(res.headers['content-type']!, /text\/html/);
       assert.equal(res.headers['cache-control'], 'no-store'); assert.equal(res.headers['referrer-policy'], 'no-referrer');
