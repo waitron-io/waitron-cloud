@@ -435,7 +435,7 @@ test('post-setup approval leaves a live grant for a different identity in place'
  const {rows:[{venue_id:otherVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[secondInstallation]);
  const {rows:[{venue_id:foreignVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[foreignInstallation]);
  const conflicts={account:{account_id:otherAccount},key:{public_key:'different-key'},venue:{venue_id:otherVenue},
-  organisation:{venue_id:foreignVenue,organisation_id:otherOrg}};
+  'foreign venue and organisation':{venue_id:foreignVenue,organisation_id:otherOrg}};
  const {rows:[saved]}=await pool.query('SELECT id,revision,management_origin,account_id,public_key,venue_id,organisation_id FROM relay_grants');
  for(const [field,change] of Object.entries(conflicts)){
   const grant={...saved,...change};
