@@ -65,7 +65,7 @@ export function billingScreen(app:PortalApp){
     ['taxNumber',c.billingTaxNumber,c.billingTaxNumberHint,32,'off']
    ] as const).map(([field,label,hint,limit,autocomplete])=>html`<wt-input name=${'billingTax-'+field} .label=${label} .hint=${hint} .value=${draft[field]}
      .required=${true} .maxlength=${limit} .autocomplete=${autocomplete} .spellcheck=${field!=='taxNumber'} .autocorrect=${field!=='taxNumber'} .autocapitalize=${field==='taxNumber'?'none':''} .disabled=${disabled}
-     .error=${controller.taxInvalid===field?c.billingTaxInvalid:''}
+     .error=${controller.taxInvalid===field?c.billingTaxFieldInvalid.replace('{limit}',String(limit)):''}
      @wt-change=${(event:CustomEvent<{value:string}>)=>controller.editTax(field,event.detail.value)}
      @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#billing-tax-save'))}></wt-input>`)}
    <wt-button id="billing-tax-save" .disabled=${disabled} .loading=${controller.pending}

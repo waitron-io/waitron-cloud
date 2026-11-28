@@ -1,8 +1,15 @@
 import {accountRequest,type ApiResult} from './api.ts';
+import {bodyRefusal} from './body-refusal.ts';
 import type {Copy} from './locale.ts';
 import {validMethodPresentation,validMethodResult,type BackupEndResult,type TaxProfile,type BillingVenue,type BillingView,type MethodPresentation,type MethodState} from './billing-types.ts';
 
 type TaxDraft={[K in keyof TaxProfile]:string};
+function billingBodyError(result:Extract<ApiResult<unknown>,{ok:false}>):keyof Copy|undefined{
+ const cause=bodyRefusal(result);
+ if(cause)return `billingRequest${cause}`;
+ if(result.status===400&&result.code==='malformed_json')return 'billingRequestMalformed';
+}
+
 export class BillingController{
  taxInvalid:keyof TaxDraft|undefined;taxSaved=false;readonly #taxDrafts=new Map<string,TaxDraft>();
  venues:BillingVenue[]=[];selected:string|undefined;pending=false;loaded=false;loadAttempted=false;error:keyof Copy|undefined;
@@ -103,7 +110,7 @@ export class BillingController{
    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
    if(result.status===0||result.status>=500||result.status===409){
     await this.load();if(generation!==this.#generation)return;if(!this.error)this.error='billingTaxUncertain';
-   }else if(result.status===400)this.error='billingTaxInvalid';
+   }else if(result.status===400&&result.code!=='malformed_json')this.error='billingTaxInvalid';
    else this.#failure(result);
   }
   this.#changed();
@@ -145,7 +152,7 @@ export class BillingController{
   if(result.status===403&&(result.code==='enrollment_required'||result.code==='proof_required')){
    this.#clearMethod();this.error=starting?(result.code==='enrollment_required'?'pairEnrollment':'billingProofRequired'):'billingMethodRestart';
   }else if(result.status===401||result.status===403){this.#clearMethod();this.#failure(result);}
-  else this.error=result.status===429?'limited':result.status===409?'billingMethodChanged':'billingMethodUncertain';
+  else this.error=billingBodyError(result)??(result.status===429?'limited':result.status===409?'billingMethodChanged':'billingMethodUncertain');
  }
  #apply(view:BillingView){
   // Retain unsaved field differences while refreshing values shared by the business's venues.
@@ -161,6 +168,6 @@ export class BillingController{
   // Discovery grants no authority; a first policy refusal keeps the optional panel absent.
   if(initialRead&&result.status===403&&result.code==='permission_denied')return;
   if(result.status===503&&!this.loaded&&result.code==='temporarily_unavailable')return;
-  this.error=result.status===429?'limited':result.status===401?'pairSession':result.status===403?(result.code==='permission_denied'?'permissionBusiness':'forbidden'):'unavailable';
+  this.error=billingBodyError(result)??(result.status===429?'limited':result.status===401?'pairSession':result.status===403?(result.code==='permission_denied'?'permissionBusiness':'forbidden'):'unavailable');
  }
 }

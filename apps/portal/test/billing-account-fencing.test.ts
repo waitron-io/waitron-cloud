@@ -183,6 +183,25 @@ for(const status of [0,400])test('tax draft survives '+(status?'a correction res
  assert.equal(c.taxDraft?.address,'Unsaved address');assert.equal(c.error,status?'billingTaxInvalid':'billingTaxUncertain');
  assert.deepEqual(calls,status?['/billing/read','/billing/tax/save']:['/billing/read','/billing/tax/save','/billing/read']);
 });
+test('tax save keeps the existing guidance for an unrecognised 400 response',async()=>{
+ const c=await controller(async<T>(path:string):Promise<ApiResult<T>>=>path.endsWith('/save')
+  ?{ok:false,status:400,code:'unexpected_response',retryAfterMs:0}:{ok:true,value:taxView as T});
+ c.account('owner');await c.load();await c.saveTax();
+ assert.equal(c.error,'billingTaxInvalid');assert.equal(c.taxInvalid,undefined);
+});
+for(const [status,code,wanted] of [
+ [400,'malformed_json','billingRequestMalformed'],[408,'invalid_input','billingRequestInterrupted'],
+ [413,'invalid_input','billingRequestSize'],[415,'invalid_input','billingRequestFormat'],
+] as const)test('tax save keeps the draft and explains a '+status+' request refusal',async()=>{
+ const calls:string[]=[];
+ const c=await controller(async<T>(path:string):Promise<ApiResult<T>>=>{
+  calls.push(path);return path.endsWith('/save')?{ok:false,status,code,retryAfterMs:0}:{ok:true,value:taxView as T};
+ });
+ c.account('owner');await c.load();c.editTax('address','Unsaved address');await c.saveTax();
+ assert.equal(c.error,wanted);assert.equal(c.taxInvalid,undefined);assert.equal(c.pending,false);
+ assert.equal(c.taxDraft?.address,'Unsaved address');
+ assert.deepEqual(calls,['/billing/read','/billing/tax/save']);
+});
 for(const boundary of ['account','venue','pagehide'] as const)test('late tax save cannot replace state after '+boundary,async()=>{
  let finish!:(value:ApiResult<BillingView>)=>void,count=0;
  const c=await controller(<T>():Promise<ApiResult<T>>=>++count===1?Promise.resolve({ok:true,value:taxView as T}):new Promise(resolve=>{finish=resolve as typeof finish;}));

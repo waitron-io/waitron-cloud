@@ -32,8 +32,24 @@ for(const item of cases)test(item.locale+' '+item.theme+' '+item.width+': tax fo
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).click();
   assert.equal(await name.getAttribute('aria-invalid'),'true');
   assert.equal(await name.evaluate(element=>element.getRootNode() instanceof ShadowRoot&&(element.getRootNode() as ShadowRoot).activeElement===element),true);
+  assert.equal(await name.evaluate(element=>{
+   const root=element.getRootNode() as ShadowRoot;
+   return (element.getAttribute('aria-describedby')??'').split(' ').some(id=>{
+    const description=root.getElementById(id)?.textContent??'';
+    return /one line|una línea/i.test(description)&&description.includes('200');
+   });
+  }),true);
   assert.equal((await fixture.db.pool.query('SELECT name FROM legal_businesses WHERE id=$1',[businessId])).rows[0].name,null);
+  if(process.env.BILLING_TAX_RECEIPT_DIR){await mkdir(process.env.BILLING_TAX_RECEIPT_DIR,{recursive:true});await form.screenshot({path:process.env.BILLING_TAX_RECEIPT_DIR+'/refused-'+locale+'-'+theme+'-'+width+'.png'});}
   await name.fill('Synthetic café');await address.fill('Synthetic street 1');await number.fill('TEST-123');
+  const savePath=fixture.origin+'/api/account/billing/tax/save';
+  await page.route(savePath,route=>route.continue({postData:'{"venueId":'}),{times:1});
+  await form.getByRole('button',{name:c.billingTaxSave,exact:true}).click();
+  await page.getByRole('alert').filter({hasText:/could not read the request|no se ha podido leer la solicitud/i}).waitFor();
+  assert.equal(await form.locator('[aria-invalid="true"]').count(),0);
+  assert.equal(await name.inputValue(),'Synthetic café');
+  assert.equal(await address.inputValue(),'Synthetic street 1');
+  assert.equal(await number.inputValue(),'TEST-123');
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).focus();await page.keyboard.press('Enter');
   await form.getByRole('status').filter({hasText:c.billingTaxSaved}).waitFor();
   assert.deepEqual((await fixture.db.pool.query('SELECT name,billing_address,tax_number,country_code FROM legal_businesses WHERE id=$1',[businessId])).rows,[{name:'Synthetic café',billing_address:'Synthetic street 1',tax_number:'TEST-123',country_code:'ES'}]);

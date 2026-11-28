@@ -27,6 +27,20 @@ test('billing reads and trial writes send browser proof and accept only complete
  assert.deepEqual(await accountRequest('/billing/start-trial',{venueId}),{ok:false,status:409,code:'conflict',retryAfterMs:0});
 });
 
+test('billing recognises malformed JSON only on its own 400 responses',async t=>{
+ const prior=['location','document'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);
+ Object.defineProperty(globalThis,'location',{configurable:true,value:{protocol:'https:'}});
+ Object.defineProperty(globalThis,'document',{configurable:true,value:{cookie:''}});
+ t.after(()=>{for(const [key,value] of prior){if(value)Object.defineProperty(globalThis,key,value);else Reflect.deleteProperty(globalThis,key);}});
+ let body:Record<string,string>={error:'invalid_input',reason:'malformed_json'},status=400;
+ t.mock.method(globalThis,'fetch',async()=>Response.json(body,{status}));
+ const invalid={ok:false,status,code:'invalid_input',retryAfterMs:0};
+ assert.deepEqual(await accountRequest('/billing/read',{}),{...invalid,code:'malformed_json'});
+ assert.deepEqual(await accountRequest('/alerts',{}),invalid);
+ status=415;assert.deepEqual(await accountRequest('/billing/read',{}),{...invalid,status});
+ status=400;body={error:'invalid_input'};assert.deepEqual(await accountRequest('/billing/read',{}),invalid);
+});
+
 test('billing retry delays subtract time spent reading the response body',async t=>{
  let elapsed=0;t.mock.method(performance,'now',()=>elapsed);
  const prior=['location','document'].map(key=>[key,Object.getOwnPropertyDescriptor(globalThis,key)] as const);

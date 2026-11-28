@@ -66,7 +66,7 @@ import {AuthenticatorFactorStore,PasswordLoginStore,FactorError,SignInCheckError
 import { AccountRateLimiter, type RateRule } from './rate-limit.ts';
 import {admitSignup, warnAboutSignupVolume} from './signup-limits.ts';
 import { clientAddress } from './client-address.ts';
-import { readAccountBody } from './request.ts';
+import { MalformedAccountJsonError, readAccountBody } from './request.ts';
 import { readSessionCookie, writeSessionCookies, readBrowserCookie } from './cookies.ts';
 import { AccountHttpError } from './errors.ts';
 import {createTurnstileGuard, turnstileAction} from './turnstile.ts';
@@ -160,7 +160,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   app.onError((error, c) => {
     protect(c); const fault = publicError(error);
     if (fault.retryAfter) c.header('Retry-After', String(fault.retryAfter));
-    return c.json({error: fault.message}, fault.status);
+    const malformedBillingBody = fault instanceof MalformedAccountJsonError && c.req.path.startsWith('/api/account/billing/');
+    return c.json({error: fault.message, ...(malformedBillingBody && {reason: 'malformed_json'})}, fault.status);
   });
   const consume = async (rules: RateRule[]) => {
     const decision = await limiter.consume(rules);

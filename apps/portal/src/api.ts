@@ -165,7 +165,9 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
       ? value.error : 'unexpected_response';
     if (response.status === 403 && code === 'enrollment_required' && !['/session','/session/activity'].includes(path)) globalThis.document?.dispatchEvent?.(new Event(enrollmentRequiredEvent));
     const recoveryExpiresAt=(value as {recoveryExpiresAt?:unknown}|null)?.recoveryExpiresAt;
-    return {ok: false, status: response.ok ? 503 : response.status, code, retryAfterMs: elapsedRetry ? Math.max(0, retryAfterMs - (performance.now() - receivedAt)) : retryAfterMs,
+    const malformedBillingBody=response.status===400&&code==='invalid_input'&&path.startsWith('/billing/')
+      &&(value as {reason?:unknown}|null)?.reason==='malformed_json';
+    return {ok: false, status: response.ok ? 503 : response.status, code:malformedBillingBody?'malformed_json':code, retryAfterMs: elapsedRetry ? Math.max(0, retryAfterMs - (performance.now() - receivedAt)) : retryAfterMs,
       ...(path==='/recovery/approve'&&code==='recovery_active'&&validRecoveryDate(recoveryExpiresAt)?{recoveryExpiresAt}:{})};
   } catch { return {ok: false, status: 0, code: 'network_error', retryAfterMs: 0}; }
 }
