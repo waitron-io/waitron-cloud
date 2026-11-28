@@ -5,8 +5,8 @@ import type {AccountInstallation} from './installation-types.ts';
 export class InstallationController {
  selectedOrganisation:string|undefined;
  installations:AccountInstallation[]=[];confirming:string|undefined;pending=false;loaded=false;error:keyof Copy|undefined;
- #account:string|undefined;#recovery=false;#recoveryOrganisation:string|undefined;#generation=0;#changed:(removedVenueId?:string)=>void;#request:typeof accountRequest;
- constructor(changed:(removedVenueId?:string)=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
+ #account:string|undefined;#recovery=false;#recoveryOrganisation:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
+ constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
  account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.installations=[];this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;this.pending=false;this.loaded=false;this.error=undefined;}}
  get #offered(){return this.#recovery?this.installations:this.installations.filter(i=>!i.portalRemovedAt);}
  showRecovery(recovery:boolean){
@@ -50,7 +50,6 @@ export class InstallationController {
    else{
     this.installations=this.installations.map(i=>i===selected?{...i,revokedAt:v.revokedAt,portalRemovedAt:v.portalRemovedAt}:i);
     this.confirming=undefined;this.#reconcile();
-    this.#changed(v.venueId);return;
    }
   }
   else this.#failure(result,true);this.#changed();

@@ -149,8 +149,9 @@ export class PortalApp {
       this.draw();
     });
     this.sentReports = new SentReportsController(() => this.draw());
-    this.installations = new InstallationController(removedVenueId => {
-      if (removedVenueId) this.billing.hideRemovedVenue(removedVenueId);
+    this.installations = new InstallationController(() => {
+      const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
+      if (removed.size) this.billing.hideRemovedVenues(removed);
       this.usage.organisation(this.installations.selectedOrganisation);
       if (this.accountPage === 'venues' && this.session?.state.kind === 'authenticated' && this.usage.organisationId && !this.usage.loaded) void this.usage.load();
       if(this.remote.installationId&&!this.installations.visible.some(i=>i.installationId===this.remote.installationId

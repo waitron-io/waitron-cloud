@@ -24,7 +24,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
   const stamp='2026-10-24T00:00:00.000Z';
   const initialRows=initial.map((row,index)=>({...row,revokedAt:index===0?stamp:null,portalRemovedAt:null as string|null,guestMenuShared:index===0}));
-  let installations=initialRows,rejectNextRemoval=false;const writes:unknown[]=[];
+  let installations=initialRows,rejectNextRemoval=false,loseRemovalReply=false;const writes:unknown[]=[];
   const checkBilling=locale==='en'&&theme==='light'&&width===390;
   await page.route(/^https:\/\/portal\.test\/account\/(venues|billing)$/,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{
@@ -41,6 +41,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     const row=installations.find(i=>i.installationId===body.installationId)!;
     const removed={...row,revokedAt:stamp,portalRemovedAt:stamp,guestMenuShared:false};
     installations=installations.map(i=>i===row?removed:i);
+    if(loseRemovalReply)return route.abort();
     return route.fulfill({json:removed});
    }
    return route.fulfill({status:503,json:{error:'unavailable'}});
@@ -96,8 +97,15 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    }
   });
   if(checkBilling){
+   await nav.getByRole('link',{name:c.billing,exact:true}).click();
+   await page.getByText(second,{exact:true}).waitFor();
+   assert.equal(await billingChoice.count(),0);
+   await nav.getByRole('link',{name:c.venues,exact:true}).click();
+   loseRemovalReply=true;
    await page.locator('article.installation').filter({has:page.getByRole('heading',{name:'Second venue',exact:true})}).getByRole('button',{name:remove,exact:true}).click();
    await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).click();
+   await page.getByText(c.removeUncertain,{exact:true}).waitFor();
+   await page.getByRole('region',{name:c.installations,exact:true}).locator(':scope > wt-button').getByRole('button',{name:c.refreshStatus,exact:true}).click();
    await page.getByRole('heading',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
    assert.equal(await page.getByText(c.addVenue,{exact:true}).count(),1);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();

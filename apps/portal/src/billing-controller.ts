@@ -14,12 +14,9 @@ export class BillingController{
  account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.#taxDrafts.clear();this.venues=[];this.selected=undefined;this.loaded=false;this.loadAttempted=false;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.backupEndConfirmation=undefined;this.#clearMethod();}}
  select(id:string){if(id!==this.selected&&this.venues.some(venue=>venue.venueId===id)){this.selected=id;this.#generation++;this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.backupEndConfirmation=undefined;this.#clearMethod();this.#changed();}}
  get venue(){return this.venues.find(venue=>venue.venueId===this.selected);}
- hideRemovedVenue(venueId:string){
-  const venues=this.venues.filter(venue=>venue.venueId!==venueId);
-  if(venues.length===this.venues.length)return;
-  // A read started before removal can still return the removed venue.
-  this.fence();
-  this.#apply({venues});
+ hideRemovedVenues(removed:ReadonlySet<string>){
+  const venues=this.venues.filter(venue=>!removed.has(venue.venueId));
+  if(venues.length!==this.venues.length)this.#apply({venues});
  }
  fence(){if (this.pending && !this.loaded) this.loadAttempted = false;this.#generation++;this.#taxDrafts.clear();this.pending=false;this.error=undefined;this.taxInvalid=undefined;this.taxSaved=false;this.backupEndConfirmation=undefined;this.#clearMethod();}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
