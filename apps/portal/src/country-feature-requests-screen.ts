@@ -12,7 +12,7 @@ export function countryFeatureRequestsScreen(app: PortalApp, venueId: string) {
  }}>${c.countryFeatureRequests}</wt-button>`;
 
  return html`<section class="country-feature-requests">
-  <h4 id=${titleId} tabindex="-1">${c.countryFeatureRequests}</h4>
+  <h4 id=${titleId} tabindex="-1">${c.countryFeatureRequestsTitle}</h4>
   ${list.error ? html`<p role="alert">${c[list.error]}</p>${permissionActions(app, list.error)}` : nothing}
   ${list.pending ? html`<p>${c.wait}</p>` : nothing}
   ${list.requests?.length ? html`<ul>${list.requests.map(({title, description}) => html`<li>

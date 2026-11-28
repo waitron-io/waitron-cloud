@@ -9,6 +9,7 @@ export class CountryFeatureRequestsController {
  error: keyof Copy|undefined;
  #account: string|undefined;
  #request: AbortController|undefined;
+ // The shared IP limit can also refuse a read, so changing accounts keeps the wait.
  #retryUntil = 0;
  readonly #changed: () => void;
 
