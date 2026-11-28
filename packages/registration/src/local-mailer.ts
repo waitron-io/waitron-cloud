@@ -1,4 +1,4 @@
-import type {OwnerTransferMailer,OperatorNoticeMailer} from './email-outbox.ts';
+import type {OwnerTransferMailer,OperatorNoticeMailer,EmailRecoveryMailer} from './email-outbox.ts';
 import type {EmailChangeMailer} from './account-security.ts';
 import type {SignInCheckMailer} from './sign-in-check.ts';
 import type {ServiceAlert,ServiceAlertMailer} from './service-alert.ts';
@@ -9,7 +9,7 @@ import type { AccountEmail, AccountNotification, AccountSignInCheck, OwnerTransf
 import nodemailer from 'nodemailer';
 
 /** Development capture only; the SMTP host is fixed to loopback and has no production configuration. */
-export function createLocalAccountMailer(options: {port?: number; portalOrigin?: string} = {}): SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer {
+export function createLocalAccountMailer(options: {port?: number; portalOrigin?: string} = {}): SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer {
   const port = options.port ?? 1125;
   let origin: URL;
   try { origin = new URL(options.portalOrigin ?? 'http://localhost:3000'); }
@@ -39,6 +39,7 @@ export function createLocalAccountMailer(options: {port?: number; portalOrigin?:
     sendSignInCheck: message => action('sign_in_check', message),
     sendVerification: message => action('verification', message),
     sendPasswordReset: message => action('password_reset', message),
+    sendEmailRecovery: message => action('email_recovery', message),
     sendPasswordChanged: message => action('password_changed', message),
     sendServiceAlert: message => action('service_alert', message),
   };

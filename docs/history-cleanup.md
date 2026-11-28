@@ -66,7 +66,7 @@ An applied deletion cannot be rolled back after the transaction commits. Restore
 - `webauthnCeremonies` removes consumed or expired five-minute challenges.
 - `pairingRequests` removes completed or expired matching-code requests.
 - `registrationOperations` removes completed or expired connection requests and old installation replay results.
-- `emailDeliveries` removes terminal outbox metadata and its service-alert delivery link. It never removes pending or processing mail, or the delivery link for an incident that is still open.
+- `emailDeliveries` removes terminal outbox metadata and its service-alert delivery link. It retains pending or processing mail, delivery links for open incidents and sent warnings for live account recovery attempts.
 - `backupJobs` removes completed jobs. Pending, running and failed jobs remain available to workers or explicit retry.
 - `recoveryHistory` removes closed, expired recovery operations after their approved request and completed replacement reference. An incomplete replacement blocks deletion.
 - `backupTombstones` removes database metadata for objects that the backup worker already deleted. Any recovery or backup-job reference blocks deletion, so include `backupJobs` with a suitable cutoff when old completed jobs should be removed first. Current backup points are outside this category.

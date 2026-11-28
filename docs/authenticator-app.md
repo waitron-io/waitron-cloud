@@ -35,10 +35,14 @@ finishing the authorised setup rechecks your session and security changes, witho
 requiring the ten-minute window to remain fresh.
 Starting replacement leaves the old factor active until you confirm the new one.
 
-Resetting your password by email keeps your authenticator, unused recovery codes
-and passkeys. Email access alone cannot remove the factor. If you lose the app,
-saved codes and passkey, there is no automatic recovery or support bypass. A passkey can open your account and verify a security-change window. App
-management still requires readable app configuration.
+Resetting your password keeps your authenticator, unused recovery codes and
+passkeys. If you lose them all, choose **Lost your sign-in method?** from your
+reset link and follow account recovery. You must enroll a new method after
+recovering, even if you sign in again before enrolling.
+[Recover after losing every sign-in method](cloud-signup-implementation.md#recover-after-losing-every-sign-in-method)
+
+You can use an existing passkey to sign in and verify security changes. To
+manage an authenticator app, the account service needs its app configuration.
 
 If a successful reply is lost, the portal checks your session and asks you to sign
 in or reload account status. It does not automatically resend a consumed code or

@@ -1,5 +1,5 @@
 import type { Locale } from './locale.ts';
-export type CapturedLink = {token?: string; emailChangeToken?:string; requestId?: string; pairingCode?: string; recoveryId?: string; operatorVenueId?:string; locale?: Locale; invalid: boolean};
+export type CapturedLink = {token?: string; cancelRecoveryToken?:string; emailChangeToken?:string; requestId?: string; pairingCode?: string; recoveryId?: string; operatorVenueId?:string; locale?: Locale; invalid: boolean};
 export function captureLink(url: URL, replace: (url: string) => void, historyState?: {pairingRequestId?: unknown;operatorVenueId?:unknown}): CapturedLink {
   const params = [url.searchParams, new URLSearchParams(url.hash.slice(1))];
   const tokens = params.flatMap(p => p.getAll('token'));
@@ -12,6 +12,11 @@ export function captureLink(url: URL, replace: (url: string) => void, historySta
     else result.token = tokens[0];
   }
   if (languages.length === 1 && (languages[0] === 'en' || languages[0] === 'es')) result.locale = languages[0];
+  const cancellations=params.flatMap(p=>p.getAll('cancel'));
+  if(cancellations.length&&url.pathname==='/reset-password'){
+    if(cancellations.length!==1||url.searchParams.has('cancel')||tokens.length||!/^[A-Za-z0-9_-]{43}$/.test(cancellations[0]!))result.invalid=true;
+    else result.cancelRecoveryToken=cancellations[0];
+  }
   const requests = params.flatMap(p => p.getAll('request'));
   if (requests.length) {
     if (requests.length !== 1 || url.searchParams.has('request') || !['/connect','/recover'].includes(url.pathname)

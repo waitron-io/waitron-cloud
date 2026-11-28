@@ -16,7 +16,8 @@ import {lockMailScope} from './recipient-suppression.ts';
 
 export interface OperatorNoticeMailer {sendOperatorNotice?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
 export interface OwnerTransferMailer {sendOwnerTransfer?(message:OwnerTransferMail,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
-export type EmailKind = 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+export interface EmailRecoveryMailer {sendEmailRecovery?(message:AccountEmail,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
+export type EmailKind = 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 type Status = 'pending' | 'processing' | 'sent' | 'expired' | 'cancelled' | 'failed';
 type Failure = EmailDeliveryFailure | 'payload_unavailable' | 'attempts_exhausted';
 interface MessageRow {
@@ -77,7 +78,7 @@ export class EmailOutbox {
   }
 
   async enqueue(client: PoolClient, kind: EmailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice): Promise<string> {
-    if (!['verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
+    if (!['verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
     if(kind==='service_alert')return (await this.enqueueServiceAlerts(client,[message as ServiceAlert]))[0]!;
     let tokenHash: string | null = null;
     let expiresAt: Date;
@@ -145,7 +146,7 @@ export class EmailOutbox {
   }
 }
 
-type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer> & {
+type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer> & {
   sendVenueSigningLost?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
 };
 
@@ -203,7 +204,7 @@ export class EmailWorker {
     const signingNotice=claim.kind==='venue_signing_lost';
     const ses=signingNotice||pilot&&(claim.kind==='operator_notice'||message.email!==pilot.email)?undefined:this.#ses;
     const mailer=pilot&&!ses?pilot.captureMailer:this.#mailer;
-    if ((signingNotice&&!mailer.sendVenueSigningLost) || (claim.kind === 'operator_notice' && (!mailer.sendOperatorNotice || (ses && !validOperatorWarning(message))))) {
+    if ((signingNotice&&!mailer.sendVenueSigningLost) || (claim.kind==='email_recovery'&&!mailer.sendEmailRecovery) || (claim.kind === 'operator_notice' && (!mailer.sendOperatorNotice || (ses && !validOperatorWarning(message))))) {
       await this.#fail(claim, 'delivery_configuration', false);
       return true;
     }
@@ -224,6 +225,7 @@ export class EmailWorker {
     try {
       const send = () => signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
         : claim.kind === 'password_reset' ? mailer.sendPasswordReset(message as AccountEmail, context)
+        : claim.kind === 'email_recovery' ? mailer.sendEmailRecovery!(message as AccountEmail, context)
         : mailer.sendPasswordChanged(message, context);
       // A timeout cannot retract a message already accepted by a provider. Retried sends may duplicate it.
       receipt = await Promise.race([Promise.resolve().then(send), new Promise<never>((_, reject) => {
@@ -276,7 +278,7 @@ export class EmailWorker {
           await client.query('SELECT token_hash FROM cloud_sign_in_checks WHERE token_hash=$1 FOR SHARE',[row.token_hash]);
         }
       }
-      if(row.kind==='password_reset'){
+      if(row.kind==='password_reset'||row.kind==='email_recovery'){
         const request=(await client.query('SELECT account_id FROM password_reset_requests WHERE token_hash=$1',[row.token_hash])).rows[0];
         if(request?.account_id){
           // Match reset completion: account, credential, request, then suppression and queue.

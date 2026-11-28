@@ -7,7 +7,7 @@ import {test} from 'node:test';
 import {PasswordRecoveryStore} from '@waitron-cloud/registration';
 import {connectedVenue} from '../../../packages/translation/test/fixtures.ts';
 import {setRecoveryScope} from '../../../packages/registration/test/fixtures/recovery-scope.ts';
-import {startPortalFixture,addVirtualAuthenticator} from './fixtures.ts';
+import {startPortalFixture,addVirtualAuthenticator,mailFor} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 import {failPortalWait,portalTrace} from './portal-trace.ts';
 async function resetLink(f:Awaited<ReturnType<typeof startPortalFixture>>,accountId:string){
@@ -20,6 +20,56 @@ function hold(){
  const until=new Promise<void>(resolve=>{release=resolve;});
  return {until,release};
 }
+test('email recovery warns through Mailpit, confirms cancellation and finishes with a new passkey',async()=>{
+ const f=await startPortalFixture(undefined,undefined,undefined,undefined,false,undefined,undefined,undefined,'ES');
+ const context=await f.browser.newContext();
+ let virtual:Awaited<ReturnType<typeof addVirtualAuthenticator>>|undefined;
+ try{
+  const box=await connectedVenue(f.db,f.issuer,f.origin);
+  const email=(await f.db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[box.accountId])).rows[0].email;
+  await f.db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
+  const page=await context.newPage();page.setDefaultTimeout(6000);virtual=await addVirtualAuthenticator(context,page);
+  const c=translations.en;
+  const open=async()=>{const token=await resetLink(f,box.accountId);await page.goto(f.origin+'/reset-password#token='+token);await page.getByRole('button',{name:c.ownerRecoveryLost,exact:true}).click();};
+  const allowNextLink=()=>f.db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE account_id=$1",[box.accountId]);
+  async function look(stage:string){for(const lang of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280]){
+   await page.setViewportSize({width,height:900});await page.emulateMedia({colorScheme:theme});await page.locator('header select').selectOption(lang);
+   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
+   if(process.env.CLOUD_RECOVERY_SCREENSHOTS)await page.screenshot({path:`${process.env.CLOUD_RECOVERY_SCREENSHOTS}/${stage}-${lang}-${theme}-${width}.png`,fullPage:true});
+  }await page.locator('header select').selectOption('en');}
+  await open();
+  const start=page.getByRole('button',{name:'Start email recovery',exact:true});
+  await start.waitFor();await look('start');await start.click();
+  await page.getByText('Check your email for the recovery warning.',{exact:true}).waitFor();await look('waiting');
+  assert.ok((await page.getByText(c.emailRecoveryNext,{exact:true}).textContent())?.includes(c.ownerRecoveryLost));
+  await f.drainMail();const message=await mailFor(email,'Waitron Cloud account recovery requested',f.mailEvidence);
+  assert.ok(message.includes(c.ownerRecoveryLost));
+  const cancel=message.match(/\/reset-password#cancel=([A-Za-z0-9_-]{43})/)?.[1];assert.ok(cancel);
+  await page.goto(f.origin+'/reset-password#cancel='+cancel);
+  const confirmation=page.getByRole('button',{name:'Cancel recovery',exact:true});await confirmation.waitFor();
+  assert.equal(new URL(page.url()).hash.length,0);await look('cancel');
+  assert.equal((await f.db.pool.query("SELECT consumed_at FROM password_reset_requests WHERE purpose='email_recovery'")).rows[0].consumed_at,null);
+  await confirmation.click();await page.getByText('Recovery cancelled.',{exact:true}).waitFor();
+  await page.goto(f.origin+'/reset-password#cancel='+cancel);await confirmation.click();
+  await page.getByRole('alert').filter({hasText:'This cancellation link is unavailable.'}).waitFor();
+  await page.getByRole('link',{name:c.requestLink,exact:true}).waitFor();
+  assert.equal(await confirmation.count(),0);await look('cancel-unavailable');
+  await allowNextLink();await open();await start.click();
+  await page.getByText('Check your email for the recovery warning.',{exact:true}).waitFor();
+  await f.drainMail();
+  const aged=await f.db.pool.query(`UPDATE email_outbox e SET finished_at=clock_timestamp()-interval '73 hours'
+   FROM password_reset_requests r WHERE r.recovery_warning_id=e.id AND r.consumed_at IS NULL AND e.status='sent'`);
+  assert.equal(aged.rowCount,1);
+  await allowNextLink();await open();
+  const newPassword=page.locator('input[name=ownerRecoveryPassword]');await newPassword.waitFor();await look('finish');
+  await newPassword.fill('A fresh email recovered password');
+  await newPassword.press('Enter');
+  await page.getByText(c.enrollmentRequiredHelp,{exact:true}).waitFor();
+  await page.getByRole('button',{name:c.passkeyAdd,exact:true}).click();
+  await page.getByText(c.accountIntro,{exact:true}).waitFor();
+  assert.equal((await f.db.pool.query('SELECT recovery_enrollment_required FROM cloud_accounts WHERE id=$1',[box.accountId])).rows[0].recovery_enrollment_required,false);
+ }finally{await virtual?.close();await context.close();await f.close();}
+});
 test('reset link recovers through the real Cloud box decision, then enrolls a new passkey',async t=>{
  const f=await startPortalFixture(undefined,undefined,{keys:{activeKeyId:'test',keys:{test:'07'.repeat(32)}},policy:emailLoginPolicy},undefined,false,undefined,undefined,undefined,'ES');
  const context=await f.browser.newContext();let virtual:Awaited<ReturnType<typeof addVirtualAuthenticator>>|undefined;

@@ -144,7 +144,7 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
       entry.row.portal_removed_at=null;
       entry.row.setup_pairing_account_id=null;
     }
-    for(const entry of allBefore.cloud_accounts as {row:Record<string,unknown>}[])Object.assign(entry.row,{recovery_organisation_id:null});
+    for(const entry of allBefore.cloud_accounts as {row:Record<string,unknown>}[])Object.assign(entry.row,{recovery_organisation_id:null,recovery_enrollment_required:false});
     for(const entry of allBefore.legal_businesses as {row:Record<string,unknown>}[])Object.assign(entry.row,{billing_address:null,tax_number:null});
     const allAfter=await allOldRows();
     for(const entry of allBefore.backup_recovery_requests as {row:Record<string,unknown>}[]){

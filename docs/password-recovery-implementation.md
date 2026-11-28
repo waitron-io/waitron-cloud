@@ -37,11 +37,16 @@ The [account HTTP API](../packages/account-http/README.md) now adds Origin/CSRF 
 cookie protection, IP/token limits and a response-time floor. Before public exposure,
 assess timing under deployment load and add compromised-password checks, recovery
 screens, ingress controls and the selected extra authentication factors. Ordinary password reset
-keeps enrolled sign-in methods. If you have lost them all, use the separate
-[paired-box account recovery](cloud-signup-implementation.md), which also requires
-your mailbox and confines recovered access to that box’s organisation. The [email queue](email-delivery-implementation.md) encrypts
-the delivery copy of each token and retries pending messages after a restart. Define
-retention for request and delivery records, including unknown email addresses.
+keeps enrolled sign-in methods and closes any pending email recovery attempt.
+If you have lost every method, use account recovery from your reset link. A box
+can approve immediately. When no box is connected, eligible customer accounts can
+recover after a warning and a 72-hour wait. Both paths require the mailbox and
+enrollment of a new sign-in method.
+[Recover after losing every sign-in method](cloud-signup-implementation.md#recover-after-losing-every-sign-in-method)
+
+The email queue encrypts each delivery copy of a token and retries pending
+messages after a restart. Retention for requests and delivery records, including
+unknown email addresses, remains open. [Email delivery](email-delivery-implementation.md)
 
 ## Local email viewer
 
