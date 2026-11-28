@@ -7,6 +7,7 @@ export async function transaction<T>(pool: Pool, action: (client: PoolClient) =>
   const drain=options?.drain;
   if(drain?.aborted)throw new TransactionDrainExpired();
   let abandon:(()=>void)|undefined;
+  let failure:{error:unknown}|undefined;
   const run=async()=>{
     const client = await pool.connect();
     if(drain?.aborted){client.release();throw new TransactionDrainExpired();}
@@ -25,8 +26,9 @@ export async function transaction<T>(pool: Pool, action: (client: PoolClient) =>
       await client.query('COMMIT');
       return result;
     } catch (error) {
+      failure={error};
       if(options?.discardOnReadOnly&&error instanceof Error&&'code' in error&&error.code==='25006')discard=true;
-      // Closing a busy connection discards its transaction. Rollback must not reuse it.
+      // Rollback needs a live connection. PostgreSQL can complete a COMMIT it already received.
       if(!abandoned){
         try { await client.query('ROLLBACK'); }
         catch { discard = true; }
@@ -39,9 +41,13 @@ export async function transaction<T>(pool: Pool, action: (client: PoolClient) =>
     }
   };
   if(!drain)return run();
-  let expire!:()=>void;
-  const expired=new Promise<never>((_,reject)=>{expire=()=>reject(new TransactionDrainExpired());});
-  const onDrain=()=>{expire();abandon?.();};
+  let expire!:(error:unknown)=>void;
+  const expired=new Promise<never>((_,reject)=>{expire=reject;});
+  const onDrain=()=>{
+    // An error obtained before the deadline still counts even if rollback stalls.
+    expire(failure?failure.error:new TransactionDrainExpired());
+    abandon?.();
+  };
   drain.addEventListener('abort',onDrain,{once:true});
   try{return await Promise.race([run(),expired]);}
   finally{drain.removeEventListener('abort',onDrain);}

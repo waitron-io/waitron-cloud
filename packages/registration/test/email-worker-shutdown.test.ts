@@ -203,3 +203,26 @@ test('a stop after claim commit prevents a new provider attempt',async(t)=>{
     assert.equal(smtp.connections,0);
   }finally{await pool.query('DELETE FROM email_outbox WHERE id=$1',[id]);}
 });
+
+test('the drain deadline preserves a database error already returned before rollback',async(t)=>{
+  const drain=new AbortController();
+  let sawRollback!:()=>void,resumeRollback!:()=>void;
+  const rollbackStarted=new Promise<void>(resolve=>{sawRollback=resolve;});
+  const rollbackHeld=new Promise<void>(resolve=>{resumeRollback=resolve;});
+  pool.once('acquire',client=>{
+    const query=client.query.bind(client);
+    t.mock.method(client,'query',async(sql:string)=>{
+      if(sql==='ROLLBACK'){
+        sawRollback();
+        await rollbackHeld;
+      }
+      return query(sql);
+    });
+  });
+  const work=transaction(pool,client=>client.query('SELECT 1/0'),{drain:drain.signal});
+  try{
+    await Promise.race([rollbackStarted,work]);
+    drain.abort();
+    await assert.rejects(work,{code:'22012'});
+  }finally{resumeRollback();}
+});

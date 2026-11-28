@@ -31,8 +31,11 @@ Run the account checks against disposable PostgreSQL with
 `deploy/local-stack/schema-consumer.mjs` starts its child. Bound the Test Cloud
 venue relay and signing queues separately. Check explicit pool cleanup, other
 SMTP stages, a real relay, blocked delivery settlement and a database-wide
-interruption. When another transaction holds a lock, PostgreSQL may retain a
-disconnected session until the lock is released. Other command modes, longer
+interruption. A blocked write recording a timeout can add the 10-second
+statement limit after the five-second drain. PostgreSQL can still commit a
+claim or admission if it already received the commit before the worker
+disconnected. The row can be claimed again after its lease. PostgreSQL may
+retain a disconnected session until the lock it was waiting for is released. Other command modes, longer
 waits, retention that changes stored jobs, alert recipients and real database
 scheduling and recovery also remain open. The cancellation and timeout controls
 compare against the first observation's start. Stronger post-failure ordering
