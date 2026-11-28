@@ -1340,10 +1340,13 @@ length. A job that breaks any rule below is refused with 400 `invalid_request`.
 - `ref` is the box's own identifier for the item, 1 to 128 characters, unique in the job, opaque to
   Cloud.
 - `kind` is one of `product`, `variant`, `option_list`, `option_label`, `extra_list`, `menu`,
-  `section`, `included_menu`, `unit` or `course`. Send `course` for a set-menu course name.
+  `section`, `included_menu`, `unit`, `course`, `image`, `set_menu` or `adjustment_reason`.
+  Send `course` for a set-menu course name, `image` for a saved Image library name, `set_menu`
+  for set-menu wording, and `adjustment_reason` for a saved Voids and comps reason.
 - `family`, 1 to 128 characters, names the item a variant, options label or menu section belongs
   to; it equals `ref` for an item that heads its own family. The box lists a family's head before
-  its members.
+  its members. Keep the existing menu-section family link for set-menu wording that belongs to a
+  menu. Send a set menu's root name once.
 - `category` is the family head's category, or `null`. A product has one category, so it is a
   product's own and a variant's product's; every other kind sends `null`. 1 to 500 characters.
 - `staffName` is 1 to 500 characters.
