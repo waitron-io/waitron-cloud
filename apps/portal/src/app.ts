@@ -149,7 +149,8 @@ export class PortalApp {
       this.draw();
     });
     this.sentReports = new SentReportsController(() => this.draw());
-    this.installations = new InstallationController(() => {
+    this.installations = new InstallationController(removedVenueId => {
+      if (removedVenueId) this.billing.hideRemovedVenue(removedVenueId);
       this.usage.organisation(this.installations.selectedOrganisation);
       if (this.accountPage === 'venues' && this.session?.state.kind === 'authenticated' && this.usage.organisationId && !this.usage.loaded) void this.usage.load();
       if(this.remote.installationId&&!this.installations.visible.some(i=>i.installationId===this.remote.installationId
@@ -407,10 +408,6 @@ export class PortalApp {
     if(path!=='/login')this.#operatorSignin=undefined;
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
-    if (path === '/account/billing' && this.path !== path) {
-      this.billing.loaded = false;
-      this.billing.loadAttempted = false;
-    }
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
     this.#passkeyAddRequest = undefined;
     this.actionProof.fence();this.#route++; this.path = path; this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];

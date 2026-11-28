@@ -182,6 +182,9 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
    await store.executeOn(client,scope,event(),{type:'ensure_business'});
    const now:Date=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now,on=now.toISOString().slice(0,10);
    await store.transitionOn(client,scope,{key:randomUUID(),occurredAt:now.toISOString(),source:{kind:'internal'}},{type:'start_trial',venueId:venue.id,level:'connected',on});
+   // The transition holds the same venue lock as removal, so a conflict rolls back the trial.
+   if((await client.query(`SELECT 1 FROM installations WHERE venue_id=$1 AND superseded_by IS NULL
+    AND portal_removed_at IS NOT NULL`,[venue.id])).rowCount)conflict();
    const view=await readView(client,session.accountId,options.methodsEnabled,options.backupEndEnabled);
    await resolveSession(client,token,proof);
    const finalDay=(await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;

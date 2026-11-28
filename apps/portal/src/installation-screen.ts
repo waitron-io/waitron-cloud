@@ -14,7 +14,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
  const title=(i:AccountInstallation)=>i.overview?.venueName??`${c.venueTitle} · ${i.venueId.slice(0,8)}`;
  const venues=controller.visible.sort((a,b)=>title(a).localeCompare(title(b),app.locale)||a.venueId.localeCompare(b.venueId));
- const consent=app.translationConsent;
+ const consent=app.translationConsent,session=app.session.state;
+ const billingAvailable=session.kind==='authenticated'&&session.billingTrialAvailable===true;
  const translationReadError=!remoteOnly&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
  const date=(v:string|null)=>v?html`<time datetime=${v}>${formatDateTime(v,app.locale)}</time>`:c.neverContacted;
  const labels={remote_access:c.remoteAccess,continuous_backup:c.continuousBackup,retained_snapshots:c.retainedSnapshots};
@@ -47,7 +48,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     ${i.canRevoke?html`<p class="help">${c.diagnosticHelp}</p><wt-button .disabled=${controller.pending||app.diagnostics.pending||!!app.diagnostics.waiting}
       .loading=${app.diagnostics.pending&&app.diagnostics.selected===i.installationId} @click=${()=>{void app.diagnostics.download(i.installationId);}}>${c.diagnosticDownload}</wt-button>`:nothing}
     ${app.diagnostics.error&&app.diagnostics.errorInstallationId===i.installationId?html`<p role="alert">${c[app.diagnostics.error]}</p>${permissionActions(app,app.diagnostics.error)}`:nothing}
-    ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.guestMenuShared?html`<p>${c.removeMenuHelp}</p>`:nothing}</div>
+    ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${c.removeBackupDates}</p>`:nothing}${i.guestMenuShared?html`<p>${c.removeMenuHelp}</p>`:nothing}</div>
       <wt-form-actions><wt-button .disabled=${controller.pending} @click=${()=>controller.choose()}>${c.cancelRemove}</wt-button><wt-button .disabled=${disabled} @click=${()=>{void controller.remove();}}>${controller.error==='removeMenuTakedownFailed'?c.retry:c.confirmRemove}</wt-button></wt-form-actions></div>`
       :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
     `}

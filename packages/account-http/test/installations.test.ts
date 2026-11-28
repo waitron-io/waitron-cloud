@@ -104,6 +104,19 @@ test('remove hides the venue from Billing and preserves its active trial',async(
  assert.deepEqual((await db.pool.query('SELECT state,ends_on::text AS "endsOn" FROM billing_trials WHERE venue_id=$1',[venueId])).rows,
   [{state:'active',endsOn:plan.venues[0].trial.endsOn}]);
 });
+test('starting from a stale Billing tab after removal needs a refresh',async()=>{
+ const {venueId}=(await (await browser('')).json()).installations[0];
+ const {account_id:accountId}=(await db.pool.query('SELECT account_id FROM organisation_memberships')).rows[0];
+ app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,planMode:'test-venue-levels',billingAccount:{accountIds:[accountId]}});
+ const billing=(action:string,body:unknown)=>request('/api/account/billing/'+action,body,{origin,cookie,'x-csrf-token':csrf});
+ const view=await (await billing('read',{})).json();
+ assert.equal(view.venues[0].canStartTrial,true);
+ assert.equal((await browser('/remove',{installationId:id})).status,200);
+ const started=await billing('start-trial',{venueId});
+ const body=await started.json();
+ const {count}=(await db.pool.query('SELECT count(*)::int FROM billing_trials WHERE venue_id=$1',[venueId])).rows[0];
+ assert.deepEqual({status:started.status,body,count},{status:409,body:{error:'conflict',venues:[]},count:0});
+});
 async function seedSharedMenu():Promise<string>{
  const {venue_id:venue}=(await db.pool.query('SELECT venue_id FROM installations WHERE id=$1',[id])).rows[0];
  await db.pool.query(`INSERT INTO guest_menus(venue_id,revision,state,source_installation_id,body_sha256,default_language,received_at,pages)

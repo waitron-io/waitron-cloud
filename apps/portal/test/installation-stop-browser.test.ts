@@ -29,15 +29,20 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.route(/^https:\/\/portal\.test\/account\/(venues|billing)$/,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{
    const path=new URL(route.request().url()).pathname;
-   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),...(checkBilling?{billingTrialAvailable:true}:{})}});
+   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString(),billingTrialAvailable:true}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations}});
    if(path.endsWith('/billing/read')&&checkBilling)return route.fulfill({json:{venues:installations.filter(row=>!row.portalRemovedAt).map(row=>({
     venueId:row.venueId,level:'registered',trial:null,canStartTrial:true,
    }))}});
    if(path.endsWith('/installations/remove')){
-    writes.push(route.request().postDataJSON());
+    const body=route.request().postDataJSON();
+    writes.push(body);
     if(rejectNextRemoval){rejectNextRemoval=false;return route.fulfill({status:503,json:{error:'guest_menu_takedown_failed'}});}
-const removed={...initialRows[0]!,portalRemovedAt:stamp,guestMenuShared:false};installations=[removed,initialRows[1]!];return route.fulfill({json:removed});}
+    const row=installations.find(i=>i.installationId===body.installationId)!;
+    const removed={...row,revokedAt:stamp,portalRemovedAt:stamp,guestMenuShared:false};
+    installations=installations.map(i=>i===row?removed:i);
+    return route.fulfill({json:removed});
+   }
    return route.fulfill({status:503,json:{error:'unavailable'}});
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
@@ -58,6 +63,7 @@ const removed={...initialRows[0]!,portalRemovedAt:stamp,guestMenuShared:false};i
    assert.equal(await prompt.count(),1);
    assert.match(await prompt.innerText(),locale==='en'?/Its shared guest menu stops showing/ : /Su menú compartido dejará de mostrarse/);
    assert.match(await prompt.innerText(),locale==='en'?/Charges for this venue continue\b/:/Los cobros de este local continúan\b/);
+   assert.match(await prompt.innerText(),locale==='en'?/Schedule any test backup dates in Billing first/:/Programa primero las fechas de las copias de prueba en Facturación/);
    assert.equal(await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).isEnabled(),true);
    if(process.env.INSTALLATION_STOP_RECEIPT_DIR&&change==='permission'){
     await mkdir(process.env.INSTALLATION_STOP_RECEIPT_DIR,{recursive:true});
@@ -89,9 +95,10 @@ const removed={...initialRows[0]!,portalRemovedAt:stamp,guestMenuShared:false};i
     assert.equal(await page.getByRole('heading',{name:'First venue',exact:true}).count(),0);
    }
   });
-  if(locale==='en'&&theme==='light'&&width===390){
-   installations=initialRows.map(row=>({...row,revokedAt:stamp,portalRemovedAt:stamp}));
-   await page.evaluate(()=>(window as any).app.installations.load());
+  if(checkBilling){
+   await page.locator('article.installation').filter({has:page.getByRole('heading',{name:'Second venue',exact:true})}).getByRole('button',{name:remove,exact:true}).click();
+   await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).click();
+   await page.getByRole('heading',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
    assert.equal(await page.getByText(c.addVenue,{exact:true}).count(),1);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();
    await page.getByText(c.billingEmpty,{exact:true}).waitFor();

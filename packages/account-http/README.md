@@ -880,7 +880,8 @@ any existing trial and its end date. If a price is effective
 on the database's UTC day, the test venue also carries
 `"connectedPrice":{"currency":"EUR","netCents":1000,"grossCents":1210}`.
 Reads do not create billing state. A refused start rolls its writes back; a conflict returns the
-current venue view. If a write reply is lost, the portal reads the current plan
+current venue view. Starting a trial from a tab that still shows a removed venue
+returns that conflict. If a write reply is lost, the portal reads the current plan
 before offering another choice, because the write may have committed.
 
 With exit downloads configured, Billing shows `backupEnd` for a test venue with
