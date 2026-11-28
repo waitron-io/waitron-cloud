@@ -61,7 +61,7 @@ interface GrantRow {
  id:string;installation_id:string;account_id:string;organisation_id:string;venue_id:string;environment:string;public_key:string;
  management_origin:string;consent_version:string;revision:number;expires_at:Date;origin_verified_until:Date;enabled:boolean;revoked_at:Date|null;
 }
-interface InstallationRow {id:string;venue_id:string;organisation_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null;display_name:string|null}
+interface InstallationRow {id:string;venue_id:string;organisation_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null}
 function view(g:GrantRow):RelayGrant{return {id:g.id,installationId:g.installation_id,accountId:g.account_id,organisationId:g.organisation_id,venueId:g.venue_id,environment:g.environment,managementOrigin:g.management_origin,revision:g.revision,expiresAt:g.expires_at.toISOString(),enabled:g.enabled&&g.revoked_at===null};}
 async function now(client:PoolClient):Promise<number>{return (await client.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();}
 async function session(client:PoolClient,token:string,csrfToken:string){
@@ -84,7 +84,7 @@ async function authority(client:PoolClient,accountId:string,installationId:strin
  // Policy can synchronise expired setup, so it precedes every installation lock.
  try{await requireVenueService(client,candidate.venue_id,'transactional_email',planMode);}
  catch(error){if(error instanceof Error&&error.message==='permission_denied')fail('grant_unavailable');throw error;}
- const venue=(await client.query('SELECT organisation_id,legal_business_id,environment,display_name FROM venues WHERE id=$1 FOR SHARE',[candidate.venue_id])).rows[0];
+ const venue=(await client.query('SELECT organisation_id,legal_business_id,environment FROM venues WHERE id=$1 FOR SHARE',[candidate.venue_id])).rows[0];
  if(!venue||venue.organisation_id!==candidate.organisation_id||venue.environment!=='test')fail('grant_unavailable');
  if(allowances&&venue.legal_business_id!==candidate.legal_business_id)fail('grant_unavailable');
  const row=(await client.query('SELECT * FROM installations WHERE id=$1 FOR SHARE',[installationId])).rows[0];
@@ -197,7 +197,9 @@ export class RelayGrantStore {
  async previewAfterSetup(token:string,csrfToken:string,proof:SignedEnvelope){
   return transaction(this.#pool,async client=>{
    const {installation,prior,setupExpiresAt,consentVersion,issuedAt}=await this.#afterSetupAuthority(client,token,csrfToken,proof,false);
-   return {venueName:installation.display_name,pilotEndsAt:setupExpiresAt,proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
+   // Read the name only here so grant authority also works against older upgrade schemas.
+   const venue=(await client.query<{display_name:string|null}>('SELECT display_name FROM venues WHERE id=$1',[installation.venue_id])).rows[0]!;
+   return {venueName:venue.display_name,pilotEndsAt:setupExpiresAt,proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
     consentVersion,revision:prior?.revision??0,revoked:!!prior?.revoked_at};
   });
  }
