@@ -10,20 +10,36 @@ clock corrections. They are `packages/registration/test/worker-loop-*.test.ts`,
 `packages/registration/test/worker-command-natural-exit.test.ts` and
 `packages/translation/test/worker-*.test.ts`.
 
-In one Linux run the account mail command in production SMTP mode exited 14.903 seconds after
-SIGTERM with the send already in progress; the test allows 22. The SMTP code has a 15-second
-deadline and the worker a separate 20-second one. Stop allowances differ: the
-[Compose mail worker](../../compose.yaml#L118-L128) has 10 seconds, the
-[local capture pod](../../deploy/kubernetes/local-checks.yaml#L15-L19) 15, and the
-[services pod](../../deploy/kubernetes/services.mjs#L32-L35) the platform's 30.
+The account worker stops polling on SIGINT or SIGTERM. A five-second drain
+bounds claims, admission and the wait for an SMTP reply. The worker still needs
+PostgreSQL to record delivery or schedule a retry. A relay can accept a message
+without returning its acknowledgement, so a retry may duplicate it. A claim
+committed before shutdown uses one attempt and becomes available after its
+60-second lease if the worker stopped before starting admission.
 
-**Open:** measure shutdown inside the actual deployment, including a stop during a database
-claim, when a send can begin after the signal; explicit pool cleanup (session checks cannot
-tell it from sockets closed at exit); other SMTP stages and a real relay, where a lost
-acknowledgement may duplicate delivery; a database-wide outage or network interruption;
-other command modes, longer waits, retention that changes stored jobs, alert recipients and
-real database scheduling and recovery. The cancellation and timeout controls compare against
-the first observation's start; their stronger post-failure ordering is unqualified.
+| Deployment | Stop allowance | Local check |
+| --- | --- | --- |
+| [Compose account worker](../../compose.yaml#L118-L128) | 10 seconds | Locked claim and silent local capture reply |
+| [Kubernetes services pod](../../deploy/kubernetes/services.mjs#L32-L35) | 30 seconds | The account command with silent TLS SMTP, under a 10-second test limit |
+| Test Cloud in Compose and the [local capture pod](../../deploy/kubernetes/local-checks.yaml#L15-L19) | 10 and 15 seconds respectively | A locked account claim with venue relay and signing idle |
+
+Run the account checks against disposable PostgreSQL with
+`node scripts/test-postgres.mjs exec node --test --test-concurrency=1 packages/registration/test/email-worker-shutdown.test.ts packages/registration/test/email-worker-disconnect-shutdown.test.ts packages/registration/test/email-worker-reconnect.test.ts`.
+`deploy/test-cloud/free-services-relay.test.mjs` exercises the Test Cloud account loop.
+
+**Open:** measure shutdown in each deployment, including early signals before
+`deploy/local-stack/schema-consumer.mjs` starts its child. Bound the Test Cloud
+venue relay and signing queues separately. Check explicit pool cleanup, other
+SMTP stages, a real relay, blocked delivery settlement and a database-wide
+interruption. A blocked write recording a timeout can add the 10-second
+statement limit after the five-second drain. PostgreSQL can still commit a
+claim or admission if it already received the commit before the worker
+disconnected. The row can be claimed again after its lease. PostgreSQL may
+retain a disconnected session until the lock it was waiting for is released. Other command modes, longer
+waits, retention that changes stored jobs, alert recipients and real database
+scheduling and recovery also remain open. The cancellation and timeout controls
+compare against the first observation's start. Stronger post-failure ordering
+still needs qualification.
 
 [PR #1320's registration shard 1](https://github.com/waitron-io/waitron-cloud/actions/runs/44513881789/job/135525039524)
 had a fixture query cancelled (`57014`) during the SMTP hold in the SIGINT case. The cause is

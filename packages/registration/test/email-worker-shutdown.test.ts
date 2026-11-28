@@ -4,13 +4,19 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {after,before,test} from 'node:test';
 import {Pool} from 'pg';
+import {EmailOutbox,EmailWorker} from '../src/email-outbox.ts';
+import {transaction} from '../src/transaction.ts';
+import {lockMailScope} from '../src/recipient-suppression.ts';
+import {createSmtpAccountMailer} from '../src/smtp-mailer.ts';
+import {config,keys as recipientKeys} from './fixtures/mail-attempt.ts';
+import {smtpConfig,tlsSmtp} from './fixtures/ses-smtp.ts';
 import {migrate} from '../src/migrate.ts';
 
 const url=process.env.TEST_DATABASE_URL;
 if(!url)throw new Error('Run through scripts/test-postgres.mjs');
 const schema=`email_shutdown_${randomUUID().replaceAll('-','')}`;
 const admin=new Pool({connectionString:url,statement_timeout:3000});
-const pool=new Pool({connectionString:url,options:`-c search_path=${schema}`,statement_timeout:3000});
+const pool=new Pool({connectionString:url,application_name:schema,options:`-c search_path=${schema}`,statement_timeout:3000});
 const connection=new URL(url);
 connection.searchParams.set('options',`-c search_path=${schema}`);
 const children=new Set<ReturnType<typeof worker>>();
@@ -20,6 +26,8 @@ after(async()=>{
   for(const child of children){child.process.kill('SIGKILL');await child.exited;}
   await pool.end();await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();
 });
+
+const keys={test:randomBytes(32).toString('hex')};
 
 function worker(){
   const name=`email_signal_${randomUUID()}`;
@@ -32,7 +40,7 @@ function worker(){
   const child=spawn(process.execPath,['--input-type=module','-e',source],{
     env:{PATH:process.env.PATH,DATABASE_URL:connection.href,PGAPPNAME:name,
       NODE_ENV:'test',CLOUD_MAIL_TRANSPORT:'local',CLOUD_EMAIL_ACTIVE_KEY_ID:'test',
-      CLOUD_EMAIL_KEYS:JSON.stringify({test:randomBytes(32).toString('hex')})},
+      CLOUD_EMAIL_KEYS:JSON.stringify(keys)},
     stdio:['ignore','pipe','pipe'],
   });
   let stdout='',stderr='',exitedAt:number|null=null;
@@ -118,3 +126,141 @@ for(const signal of ['SIGINT','SIGTERM'] as const){
     }
   });
 }
+
+for(const [outcome,title] of [
+  ['held','SIGTERM stops inside 10 seconds while the queued claim remains locked'],
+  ['released','a queued claim released during shutdown stays pending'],
+  ['cancelled','a database cancellation during stop is reported as a failure'],
+] as const){
+  test(title,async(t)=>{
+    const outbox=new EmailOutbox({activeKeyId:'test',keys});
+    const id=await transaction(pool,client=>outbox.enqueue(client,'password_changed',{email:'pending@example.test'}));
+    const lock=await pool.connect();
+    let child:ReturnType<typeof worker>|undefined;
+    let watchdog:ReturnType<typeof setTimeout>|undefined;
+    let lockReleased=false;
+    try{
+      await lock.query('BEGIN');
+      await lock.query('LOCK TABLE email_outbox IN ACCESS EXCLUSIVE MODE');
+      const active=child=worker();
+      await until(async()=>{
+        const rows=await sessions(active);
+        return rows.length===4&&rows.every(row=>row.wait_event_type==='Lock'&&row.query.includes('SELECT * FROM email_outbox'));
+      },active);
+      const stoppedAt=performance.now();
+      assert.equal(child.process.kill('SIGTERM'),true);
+      watchdog=setTimeout(()=>active.process.kill('SIGKILL'),12000);
+      if(outcome==='released'){
+        await delay(1000);
+        await lock.query('ROLLBACK');
+        lockReleased=true;
+      }
+      if(outcome==='cancelled'){
+        await delay(1000);
+        const result=await admin.query("SELECT pg_cancel_backend(pid) AS cancelled FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",[child.name]);
+        assert.equal(result.rows.filter(row=>row.cancelled).length,4);
+      }
+      const exit=await child.exited;
+      const elapsed=child.exitTime()!-stoppedAt;
+      t.diagnostic(`Worker exited ${Math.round(elapsed)} ms after SIGTERM`);
+      if(outcome==='held'){
+        t.diagnostic(`${(await sessions(child)).length} sessions still visible with the lock held`);
+        await delay(Math.max(0,10100-(performance.now()-stoppedAt)));
+      }
+      const cancel=outcome==='cancelled';
+      assert.deepEqual(exit,{code:cancel?1:0,signal:null});
+      assert.deepEqual(child.output(),{stdout:`{"drained":true,"code":${cancel?1:0}}\n`,stderr:cancel?'Email worker failed; check database, key and mail configuration\n':''});
+      assert.ok(elapsed<10000,'worker must exit inside the 10-second stop allowance');
+    }finally{
+      clearTimeout(watchdog);
+      if(child)await dispose(child);
+      if(!lockReleased)await lock.query('ROLLBACK');
+      lock.release();
+    }
+    for(let checks=0;checks<50&&(await sessions(child!)).length;checks++)await delay(20);
+    assert.deepEqual(await sessions(child!),[]);
+    const pending=await pool.query('DELETE FROM email_outbox WHERE id=$1 RETURNING status,attempts,claim_id',[id]);
+    assert.deepEqual(pending.rows,[{status:'pending',attempts:0,claim_id:null}]);
+  });
+}
+
+for(const holdAdmission of [false,true])test(holdAdmission
+  ?'the drain deadline ends a blocked admission without sending'
+  :'a stop after claim commit prevents a new provider attempt',async(t)=>{
+  const stop=new AbortController(),drain=new AbortController();
+  const outbox=new class extends EmailOutbox {
+    override open(...args:Parameters<EmailOutbox['open']>){
+      if(!holdAdmission)stop.abort();
+      return super.open(...args);
+    }
+  }({activeKeyId:'test',keys});
+  const smtp=await tlsSmtp();
+  t.after(()=>smtp.close());
+  const id=await transaction(pool,client=>outbox.enqueue(client,'password_changed',{email:'pending@example.test'}));
+  const ses={config:config(),recipientKeys};
+  const mailer=createSmtpAccountMailer({...smtpConfig,port:smtp.port},{ca:smtp.cert},ses.config);
+  const account=new EmailWorker(pool,outbox,mailer,{ses});
+  const lock=holdAdmission?await pool.connect():undefined;
+  let work:Promise<boolean>|undefined;
+  let lockReleased=false;
+  try{
+    if(lock){await lock.query('BEGIN');await lockMailScope(lock,ses.config.scope);}
+    work=account.runOnce({stop:stop.signal,drain:drain.signal});
+    if(lock){
+      const deadline=performance.now()+2000;
+      const pid=await Promise.race([work.then(()=>assert.fail('the worker ended before its admission was blocked')),(async()=>{
+        while(performance.now()<deadline){
+          const {rows:[blocked]}=await admin.query(`SELECT pid FROM pg_stat_activity WHERE application_name=$1
+            AND wait_event_type='Lock' AND query LIKE 'SELECT pg_advisory_xact_lock%'`,[schema]);
+          if(blocked)return blocked.pid;
+          await delay(20);
+        }
+        assert.fail('the committed claim must reach the provider scope lock');
+      })()]);
+      stop.abort();drain.abort();
+      const watchdog=new AbortController();
+      try{
+        await Promise.race([work,delay(1000,undefined,{signal:watchdog.signal}).then(()=>assert.fail('the drain must end the admission before the statement timeout'))]);
+      }finally{watchdog.abort();}
+      await lock.query('ROLLBACK');
+      lockReleased=true;
+      const active=async()=>(await admin.query('SELECT pid FROM pg_stat_activity WHERE pid=$1',[pid])).rowCount;
+      for(let checks=0;checks<50&&await active();checks++)await delay(20);
+      assert.equal(await active(),0,'the abandoned admission backend must close after the lock is released');
+    }else{
+      await work;
+      assert.equal(stop.signal.aborted,true,'the real claim must reach payload decoding');
+    }
+    const state=await pool.query('SELECT status,attempts,lease_until>clock_timestamp() AS leased FROM email_outbox WHERE id=$1',[id]);
+    assert.deepEqual(state.rows,[{status:'processing',attempts:1,leased:true}]);
+    assert.equal((await pool.query('SELECT count(*)::int AS n FROM mail_attempts WHERE queue_id=$1',[id])).rows[0].n,0);
+    assert.equal(smtp.connections,0);
+  }finally{
+    if(lock){if(!lockReleased)await lock.query('ROLLBACK');lock.release();}
+    await work?.catch(()=>{});
+    await pool.query('DELETE FROM email_outbox WHERE id=$1',[id]);
+  }
+});
+
+test('the drain deadline preserves a database error already returned before rollback',async(t)=>{
+  const drain=new AbortController();
+  let sawRollback!:()=>void,resumeRollback!:()=>void;
+  const rollbackStarted=new Promise<void>(resolve=>{sawRollback=resolve;});
+  const rollbackHeld=new Promise<void>(resolve=>{resumeRollback=resolve;});
+  pool.once('acquire',client=>{
+    const query=client.query.bind(client);
+    t.mock.method(client,'query',async(sql:string)=>{
+      if(sql==='ROLLBACK'){
+        sawRollback();
+        await rollbackHeld;
+      }
+      return query(sql);
+    });
+  });
+  const work=transaction(pool,client=>client.query('SELECT 1/0'),{drain:drain.signal});
+  try{
+    await Promise.race([rollbackStarted,work]);
+    drain.abort();
+    await assert.rejects(work,{code:'22012'});
+  }finally{resumeRollback();}
+});

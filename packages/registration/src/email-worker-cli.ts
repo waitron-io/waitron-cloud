@@ -2,7 +2,7 @@ import {fileURLToPath} from 'node:url';
 import { Pool, type ClientBase, type PoolClient } from 'pg';
 import { EmailOutbox, EmailWorker, emailDeliveryStatus } from './email-outbox.ts';
 import { configuredAccountMailer,configuredSesHandoff } from './configured-mailer.ts';
-import {runWorkerLoop} from './worker-loop.ts';
+import {runAccountMailLoop} from './account-mail-loop.ts';
 
 let pool: Pool | undefined;
 let schemaRefused = false;
@@ -55,7 +55,7 @@ try {
     const ses=configuredSesHandoff();
     const worker = new EmailWorker(pool, outbox, configuredAccountMailer(ses),{ses,checkClaimConnection,discardOnReadOnly:continuous});
     if (args[0] === '--once') { await worker.runOnce(); console.log(JSON.stringify(await worker.status())); }
-    else await runWorkerLoop({signal:stop.signal,concurrency:workerConcurrency,scheduleIntervalMs:60000,pollIntervalMs:1000,runOnce:()=>worker.runOnce(),onError(error){
+    else await runAccountMailLoop(worker,{signal:stop.signal,concurrency:workerConcurrency,onError(error){
       if (stop.signal.aborted) throw error;
       console.error(`Email worker retrying; ${configurationHint}`);
     }});
