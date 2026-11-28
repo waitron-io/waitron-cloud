@@ -772,6 +772,8 @@ implementation or production evidence.
   Qualify package and whole-run duration against the retained targets; keep the
   [registration slowdown](backlog/package-ci-runtime.md#what-remains-unexplained),
   [backup slowdown](backlog/backup-ci-budget.md) and [remote runtime limits](backlog/remote-ci-budget.md) distinct.
+  For a recurring account HTTP slowdown, check file and job times against the
+  [measured allocation](ci-package-selection.md#keep-slow-files-apart). The original host speed variation remains unexplained.
   Qualify [cache-miss job budgets and the unexplained upload stall](backlog/ci-cache-saving.md).
   Capture labelled [pnpm transport/cancellation and nested-install recurrences](backlog/ci-pnpm-setup.md), including forced-supervisor cleanup.
   Investigate root-fixture `ENOTEMPTY` with remaining directory entries and child activity; its exact deleting process is unknown.

@@ -55,26 +55,32 @@ jobs rather than 28. Its consumers really are broad. An unshared registration
 test selects its five existing partitions. These historical counts describe the earlier PR policy, retained for main
 pushes; current PR source changes run only registration's own partitions.
 
-The same registration source change now selects 29 jobs from the full plan's
-30. An unshared registration test selects all seven registration partitions. The historical sample above keeps
+The same registration source change now selects 30 jobs from the full plan's
+31. An unshared registration test selects all seven registration partitions. The historical sample above keeps
 its original five-partition counts.
 
 ## Keep slow files apart
 
-Filename order can put several slow browser tests in one job. Portal uses six groups
-and registration uses seven, filled by the same measured packing function
-(`scripts/ci-measured-shards.mjs`). Each wrapper discovers its current test files,
-places the heaviest remaining file in the lightest group and runs those files explicitly.
-New files use the mean weight of current measured files; removed names do not affect
-that mean. The JSON tables contain relative millisecond weights from hosted file summaries,
-which omit module loading and overlap under Node’s default concurrency. They do not predict
-a job’s elapsed time. To refresh portal’s table, take the basename and `durationMs` from each
-`# File duration:` record in all six portal job logs of one healthy hosted run; the current
-table uses [run 43699590055](https://github.com/waitron-io/waitron-cloud/actions/runs/43699590055).
-Test deadlines remain 120 seconds for portal and 30 for registration.
+Filename order can put several slow files in one job. Portal uses six groups,
+registration uses seven and account HTTP uses four. Each uses
+[`ci-measured-shards.mjs`](../scripts/ci-measured-shards.mjs) to put the heaviest
+remaining file in the lightest group and run the current files explicitly.
+New files use the mean weight of current measured files. Removed files drop out of that mean.
+The file durations omit module loading and overlap under Node’s default concurrency.
+Measure a job’s elapsed time from start to finish, including setup.
 
-You can check discovery, future files and packing without running either package suite:
+To refresh portal’s table, take the basename and `durationMs` from each
+`# File duration:` record in all six portal jobs of one healthy hosted run.
+The portal table uses [run 43699590055](https://github.com/waitron-io/waitron-cloud/actions/runs/43699590055).
+For [account HTTP](../scripts/ci-account-http-durations.json), use two complete
+file inventories with passing test totals and keep the higher rounded value per file.
+The initial table uses [the #1489 PR retry](https://github.com/waitron-io/waitron-cloud/actions/runs/46182025685)
+and [the first merge attempt](https://github.com/waitron-io/waitron-cloud/actions/runs/46183621144),
+which reached the final counts before cancellation.
+Test deadlines remain 120 seconds for portal and 30 for registration and account HTTP.
+
+Check discovery and packing with the focused runner tests.
 
 ```sh
-node --test scripts/ci-portal-partition.test.mjs scripts/ci-registration-shards.test.mjs
+node --test scripts/ci-portal-partition.test.mjs scripts/ci-registration-shards.test.mjs scripts/ci-account-http-shards.test.mjs
 ```

@@ -13,7 +13,7 @@ import {bindRuntimeWorkflow, completeMissingMainDecision, readRuntimeReuseContex
 
 export const packageShards = Object.freeze({
   '@waitron-cloud/registration': 7,
-  '@waitron-cloud/account-http': 3,
+  '@waitron-cloud/account-http': 4,
   '@waitron-cloud/backups': 7,
   '@waitron-cloud/portal': 6,
   '@waitron-cloud/identity': 1,
