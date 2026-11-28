@@ -189,15 +189,6 @@ test('tax save keeps the existing guidance for an unrecognised 400 response',asy
  c.account('owner');await c.load();await c.saveTax();
  assert.equal(c.error,'billingTaxInvalid');assert.equal(c.taxInvalid,undefined);
 });
-test('a server field refusal clears when that field is corrected',async()=>{
- let saves=0;
- const c=await controller(async<T>(path:string):Promise<ApiResult<T>>=>path.endsWith('/save')&&++saves===1
-  ?{ok:false,status:400,code:'invalid_input',field:'taxNumber',retryAfterMs:0}:{ok:true,value:taxView as T});
- c.account('owner');await c.load();c.editTax('taxNumber','TEST-234');await c.saveTax();
- assert.equal(c.taxInvalid,'taxNumber');assert.equal(c.error,undefined);
- c.editTax('taxNumber','TEST-567');assert.equal(c.taxInvalid,undefined);await c.saveTax();
- assert.equal(saves,2);assert.equal(c.taxSaved,true);
-});
 for(const [status,code,wanted] of [
  [400,'malformed_json','billingRequestMalformed'],[408,'invalid_input','billingRequestInterrupted'],
  [413,'invalid_input','billingRequestSize'],[415,'invalid_input','billingRequestFormat'],

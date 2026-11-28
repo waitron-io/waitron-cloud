@@ -110,10 +110,8 @@ export class BillingController{
    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
    if(result.status===0||result.status>=500||result.status===409){
     await this.load();if(generation!==this.#generation)return;if(!this.error)this.error='billingTaxUncertain';
-   }else if(result.status===400&&result.code!=='malformed_json'){
-    if(result.code==='invalid_input')this.taxInvalid=result.field;
-    if(!this.taxInvalid)this.error='billingTaxInvalid';
-   }else this.#failure(result);
+   }else if(result.status===400&&result.code!=='malformed_json')this.error='billingTaxInvalid';
+   else this.#failure(result);
   }
   this.#changed();
  }

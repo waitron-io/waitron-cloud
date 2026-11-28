@@ -383,9 +383,7 @@ test('tax saves reject unknown fields controls empty and oversized strings witho
  ];
  for(const change of invalid){
   const response=await request(target,f.session,taxPath,{venueId:f.venueId,...taxProfile,...change});
-  assert.equal(response.status,400,JSON.stringify(change));
-  const field=Object.keys(change)[0]!;
-  assert.deepEqual(await response.json(),{error:'invalid_input',...Object.hasOwn(taxProfile,field)&&{field}});
+  assert.equal(response.status,400,JSON.stringify(change));assert.deepEqual(await response.json(),{error:'invalid_input'});
   assert.deepEqual(await taxRow(f.legalBusinessId),before);
  }
  const maximum={legalName:'n'.repeat(200),address:'a'.repeat(600),taxNumber:'t'.repeat(32)};

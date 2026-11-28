@@ -158,13 +158,13 @@ Existing browser files exercise each account form’s label, code verification,
 authenticator refresh, snapshots, the first recovery check, current-session sign-out,
 consent status refresh, pairing inspection and approval, and sign-out focus using synthetic HTTP replies. These checks do not qualify a real server fault.
 Billing distinguishes malformed JSON (400) from an interrupted, oversized or
-unsupported request. The existing 400 `invalid_input` response includes a field
-name when the server identifies an editable tax field in a refused submission.
-The form displays the correction beside that field and keeps the rest of your draft.
-The [Billing route test](../packages/account-http/test/billing-account.test.ts) checks
-the response and absence of partial writes. The [portal browser test](../apps/portal/test/billing-tax-details-browser.test.ts)
-sends a refused value to the real route, checks the field's accessible error, and
-saves the correction in both languages.
+unsupported request. The tax form names the character limit beside an invalid
+field when you try to save. When Billing cannot read the submitted request, it
+asks you to try again and keeps your draft. The
+[Billing route test](../packages/account-http/test/billing-account.test.ts) checks the
+response. The [portal browser test](../apps/portal/test/billing-tax-details-browser.test.ts)
+checks the field's accessible error, submits a malformed request to the real route
+and saves the retained draft on retry in both languages.
 
 Malformed JSON feedback outside Billing stays open. GET reads and background
 session activity retain their handling.
