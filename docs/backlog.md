@@ -1334,7 +1334,7 @@ causes; most rows are delivered and it records their limits. Authentication, rec
 permissions and fiscal changes keep their full review and owner gates. Still open, each a
 separate small change with tests first:
 
-- R2: malformed JSON (400) and billing request-body refusals. Concurrent background passkey
+- R2: malformed JSON (400) feedback outside Billing. Concurrent background passkey
   list reads are unqualified. An earlier [reconnect check](https://github.com/waitron-io/waitron-cloud/actions/runs/40246747289/job/121329853937)
   refusal belongs to the shared CI-failure investigation.
 - R3: finding another recovery request without its original link, showing source compatibility

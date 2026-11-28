@@ -35,7 +35,7 @@ async function owner(testDb=db){
 }
 async function request(target:ReturnType<typeof app>,session:SessionCredentials,path=readPath,body:unknown={},headers:Record<string,string>={},method='POST'){
  const bindings={incoming:{socket:{remoteAddress:`192.0.${Math.floor(++addresses/250)}.${addresses%250+1}`}}} as HttpBindings;
- return target.request(origin+path,{method,headers:{origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken,...headers},body:JSON.stringify(body)},bindings);
+ return target.request(origin+path,{method,headers:{origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken,...headers},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
 }
 async function billingRows(organisationId:string){
  const result:Record<string,unknown>={};
@@ -365,6 +365,15 @@ test('tax details can be saved reloaded and corrected without payment methods or
  assert.deepEqual(await billingRows(f.organisationId),billing);
 });
 
+test('billing distinguishes unreadable JSON from a readable body with the wrong shape',async()=>{
+ const f=await owner(),target=app([f.accountId]);
+ for(const [body,wanted] of [['{"venueId":', {error:'invalid_input',reason:'malformed_json'}], ['[]',{error:'invalid_input'}]] as const){
+  const response=await request(target,f.session,startPath,body);
+  assert.equal(response.status,400);
+  assert.deepEqual(await response.json(),wanted);
+ }
+});
+
 test('tax saves reject unknown fields controls empty and oversized strings without partial writes',async()=>{
  const f=await owner(),target=app([f.accountId]),before=await taxRow(f.legalBusinessId);
  const invalid=[
@@ -374,7 +383,9 @@ test('tax saves reject unknown fields controls empty and oversized strings witho
  ];
  for(const change of invalid){
   const response=await request(target,f.session,taxPath,{venueId:f.venueId,...taxProfile,...change});
-  assert.equal(response.status,400,JSON.stringify(change));assert.deepEqual(await response.json(),{error:'invalid_input'});
+  assert.equal(response.status,400,JSON.stringify(change));
+  const field=Object.keys(change)[0]!;
+  assert.deepEqual(await response.json(),{error:'invalid_input',...Object.hasOwn(taxProfile,field)&&{field}});
   assert.deepEqual(await taxRow(f.legalBusinessId),before);
  }
  const maximum={legalName:'n'.repeat(200),address:'a'.repeat(600),taxNumber:'t'.repeat(32)};

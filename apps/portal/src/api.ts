@@ -13,9 +13,9 @@ import {validAuthenticationOptions, validPasskeyList, validPasskeySummary, valid
 import {validAccountSessions} from './account-security-types.ts';
 import {validUsageSummary} from './usage-types.ts';
 import {validDiagnosticExport} from './diagnostic-types.ts';
-import {validBackupEndResult,validBillingView,validMethodPresentation,validMethodResult} from './billing-types.ts';
+import {validBackupEndResult,validBillingView,validMethodPresentation,validMethodResult,type TaxProfile} from './billing-types.ts';
 export const enrollmentRequiredEvent = 'cloud-enrollment-required';
-export type ApiResult<T> = {ok: true; value: T} | {ok: false; status: number; code: string; retryAfterMs: number; recoveryExpiresAt?: string};
+export type ApiResult<T> = {ok: true; value: T} | {ok: false; status: number; code: string; retryAfterMs: number; recoveryExpiresAt?: string; field?: keyof TaxProfile};
 export type OperatorVenue={id:string;name:string|null;stopped:boolean};
 export type OperatorVenueSearch={venues:OperatorVenue[];tooMany?:true};
 function validOperatorVenue(value:unknown):value is OperatorVenue{
@@ -165,7 +165,10 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
       ? value.error : 'unexpected_response';
     if (response.status === 403 && code === 'enrollment_required' && !['/session','/session/activity'].includes(path)) globalThis.document?.dispatchEvent?.(new Event(enrollmentRequiredEvent));
     const recoveryExpiresAt=(value as {recoveryExpiresAt?:unknown}|null)?.recoveryExpiresAt;
-    return {ok: false, status: response.ok ? 503 : response.status, code, retryAfterMs: elapsedRetry ? Math.max(0, retryAfterMs - (performance.now() - receivedAt)) : retryAfterMs,
+    const refusal=response.status===400&&code==='invalid_input'&&path.startsWith('/billing/')?value as {reason?:unknown;field?:unknown}:undefined;
+    const field=refusal?.field;
+    return {ok: false, status: response.ok ? 503 : response.status, code:refusal?.reason==='malformed_json'?'malformed_json':code, retryAfterMs: elapsedRetry ? Math.max(0, retryAfterMs - (performance.now() - receivedAt)) : retryAfterMs,
+      ...(path==='/billing/tax/save'&&(field==='legalName'||field==='address'||field==='taxNumber')?{field}:{}),
       ...(path==='/recovery/approve'&&code==='recovery_active'&&validRecoveryDate(recoveryExpiresAt)?{recoveryExpiresAt}:{})};
   } catch { return {ok: false, status: 0, code: 'network_error', retryAfterMs: 0}; }
 }

@@ -4,7 +4,7 @@ import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
 import {BillingStore,BillingError,LifecycleStore,LifecycleError,lifecycleDownloadDeadline,requireConnectionProof,transaction,readBillingVenue,readBillingPrice,chargeTotals,readVenueHistory,effectiveVenueLevel,mayStartTrial,type TrialView,type BillingLevel} from '@waitron-cloud/registration';
-import {readAccountBody} from './request.ts';
+import {AccountBodyError,readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
 import type {BillingAccountOptions} from './config.ts';
@@ -12,6 +12,7 @@ import type {RateRule} from './rate-limit.ts';
 
 const backupEndPath='/api/account/billing/schedule-test-backup-end';
 const backupEndOperation='894e1a8b-639f-40a3-808a-8f9a4f6e70d7';
+export const billingTaxLimits={legalName:200,address:600,taxNumber:32} as const;
 export const billingAccountPaths=['/api/account/billing/read','/api/account/billing/start-trial','/api/account/billing/tax/save',backupEndPath];
 type VenueRow={id:string;organisation_id:string;legal_business_id:string;environment:string};
 type ListedVenueRow=VenueRow&{display_name:string|null};
@@ -139,11 +140,11 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
  await consume([{scope:'billing-account',subject:initial.accountId,limit:30,windowSeconds:60}]);
  const start=c.req.path==='/api/account/billing/start-trial',saveTax=c.req.path==='/api/account/billing/tax/save',schedule=c.req.path===backupEndPath;
  if(schedule&&!options.backupEndEnabled)throw new AccountHttpError(503,'temporarily_unavailable');
- const body=await readAccountBody(c.req.raw,saveTax?['venueId','legalName','address','taxNumber']:schedule?['venueId','trialEndsOn']:start?['venueId']:[]);
+ const body=await readAccountBody(c.req.raw,saveTax?['venueId',...Object.keys(billingTaxLimits)]:schedule?['venueId','trialEndsOn']:start?['venueId']:[]);
  if((start||saveTax||schedule)&&!/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(body.venueId!))throw new AccountHttpError(400,'invalid_input');
  if(schedule&&(!/^\d{4}-\d{2}-\d{2}$/.test(body.trialEndsOn!)||!Number.isFinite(Date.parse(body.trialEndsOn!))||new Date(body.trialEndsOn!).toISOString().slice(0,10)!==body.trialEndsOn))throw new AccountHttpError(400,'invalid_input');
- if(saveTax)for(const [field,limit] of Object.entries({legalName:200,address:600,taxNumber:32})){
-  const value=body[field]!;if(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value)||!value.trim()||value.trim().length>limit)throw new AccountHttpError(400,'invalid_input');
+ if(saveTax)for(const [field,limit] of Object.entries(billingTaxLimits)){
+  const value=body[field]!;if(/[\u0000-\u001f\u007f-\u009f\u2028\u2029]/.test(value)||!value.trim()||value.trim().length>limit)throw new AccountBodyError({field});
   body[field]=value.trim();
  }
  const read=()=>transaction(pool,async client=>{

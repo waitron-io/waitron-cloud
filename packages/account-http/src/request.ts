@@ -1,4 +1,13 @@
 import { AccountHttpError } from './errors.ts';
+
+export class AccountBodyError extends AccountHttpError {
+  readonly detail: {reason: 'malformed_json'} | {field: string};
+  constructor(detail: AccountBodyError['detail']) {
+    super(400, 'invalid_input');
+    this.detail = detail;
+  }
+}
+
 export async function readBoundedJsonObject(request: Request, maxBytes = 16384, timeoutMs = 5000): Promise<Record<string, unknown>> {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') ?? '')
     || (request.headers.has('content-encoding') && request.headers.get('content-encoding') !== 'identity')) throw new AccountHttpError(415, 'invalid_input');
@@ -24,7 +33,7 @@ export async function readBoundedJsonObject(request: Request, maxBytes = 16384, 
     }
     let parsed: unknown;
     try {parsed = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks)));}
-    catch {throw new AccountHttpError(400, 'invalid_input');}
+    catch {throw new AccountBodyError({reason: 'malformed_json'});}
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new AccountHttpError(400, 'invalid_input');
     return parsed as Record<string, unknown>;
   } finally {
@@ -34,9 +43,11 @@ export async function readBoundedJsonObject(request: Request, maxBytes = 16384, 
 }
 export async function readAccountBody(request: Request, fields: readonly string[], optional: readonly string[] = []): Promise<Record<string, string>> {
   const parsed = await readBoundedJsonObject(request);
-  if (Object.keys(parsed).length < fields.length
-      || optional.some(field => field in (parsed as object) && typeof (parsed as Record<string, unknown>)[field] !== 'string')
-      || fields.some(field => typeof (parsed as Record<string, unknown>)[field] !== 'string')
-      || Object.keys(parsed).some(field => !fields.includes(field) && !optional.includes(field))) throw new AccountHttpError(400, 'invalid_input');
+  const keys = Object.keys(parsed);
+  if (optional.some(field => field in parsed && typeof parsed[field] !== 'string')
+      || keys.some(field => !fields.includes(field) && !optional.includes(field))) throw new AccountHttpError(400, 'invalid_input');
+  const field = fields.find(field => typeof parsed[field] !== 'string');
+  if (field !== undefined) throw new AccountBodyError({field});
+  if (keys.length < fields.length) throw new AccountHttpError(400, 'invalid_input');
   return parsed as Record<string, string>;
 }

@@ -16,7 +16,7 @@ import {AccountActionProofStore,AccountActionProofError,AccountSecurityStore,Acc
 import {accountSecurityResponse} from './account-security.ts';
 import {accountActionProofResponse} from './account-action-proof.ts';
 import {billingMethodsResponse,validateBillingMethodsOptions,type BillingMethodsOptions} from './billing-methods.ts';
-import {billingAccountPaths,billingAccountResponse} from './billing-account.ts';
+import {billingAccountPaths,billingAccountResponse,billingTaxLimits} from './billing-account.ts';
 import {validateBillingAccountOptions,type BillingAccountOptions} from './config.ts';
 import {BoxErrorReports} from '@waitron-cloud/registration';
 import {boxErrorResponse} from './box-error-reports.ts';
@@ -66,7 +66,7 @@ import {AuthenticatorFactorStore,PasswordLoginStore,FactorError,SignInCheckError
 import { AccountRateLimiter, type RateRule } from './rate-limit.ts';
 import {admitSignup, warnAboutSignupVolume} from './signup-limits.ts';
 import { clientAddress } from './client-address.ts';
-import { readAccountBody } from './request.ts';
+import { AccountBodyError, readAccountBody } from './request.ts';
 import { readSessionCookie, writeSessionCookies, readBrowserCookie } from './cookies.ts';
 import { AccountHttpError } from './errors.ts';
 import {createTurnstileGuard, turnstileAction} from './turnstile.ts';
@@ -160,6 +160,11 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   app.onError((error, c) => {
     protect(c); const fault = publicError(error);
     if (fault.retryAfter) c.header('Retry-After', String(fault.retryAfter));
+    const detail=fault instanceof AccountBodyError?fault.detail:undefined;
+    if(detail&&c.req.path.startsWith('/api/account/billing/')&&('reason' in detail
+      ||c.req.path==='/api/account/billing/tax/save'&&Object.hasOwn(billingTaxLimits,detail.field))) {
+      return c.json({error: fault.message,...detail},400);
+    }
     return c.json({error: fault.message}, fault.status);
   });
   const consume = async (rules: RateRule[]) => {

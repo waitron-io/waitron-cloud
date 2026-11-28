@@ -42,8 +42,8 @@ Each row gives the current English/Spanish wording, the cause and the action to
 implement or clarify. R1, R4, R8 and R10 are implemented. R11's guidance and owner-check
 documentation are implemented; its repair controls remain open. R2's shared-400,
 browser-duplicate, generic-failure and 408/413/415 passkey guidance are implemented.
-Malformed JSON (400), billing request-body feedback and the remaining
-rows stay open. No row authorizes a permission bypass.
+Billing request-body feedback is implemented, including malformed JSON on Billing routes.
+Malformed JSON feedback elsewhere and the remaining rows stay open.
 
 | ID and screen | Response and current wording, English / Spanish | Cause and evidence | Way forward and next change |
 | --- | --- | --- | --- |
@@ -157,8 +157,17 @@ test/locale.test.ts` and the affected controller/session files from `apps/portal
 Existing browser files exercise each account form’s label, code verification,
 authenticator refresh, snapshots, the first recovery check, current-session sign-out,
 consent status refresh, pairing inspection and approval, and sign-out focus using synthetic HTTP replies. These checks do not qualify a real server fault.
-GET reads and background session activity retain their handling. Malformed JSON
-(400) and billing remain open.
+Billing distinguishes malformed JSON (400) from an interrupted, oversized or
+unsupported request. The existing 400 `invalid_input` response includes a field
+name only when billing can identify one of the editable tax fields. You see the
+correction beside that field and can save again with the rest of your draft intact.
+The [Billing route test](../packages/account-http/test/billing-account.test.ts) checks
+the response and absence of partial writes. The [portal browser test](../apps/portal/test/billing-tax-details-browser.test.ts)
+sends a refused value to the real route, checks the field's accessible error, and
+saves the correction in both languages.
+
+Malformed JSON feedback outside Billing stays open. GET reads and background
+session activity retain their handling.
 
 ## Existing actions to preserve
 
