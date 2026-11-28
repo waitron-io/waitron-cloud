@@ -1345,7 +1345,8 @@ length. A job that breaks any rule below is refused with 400 `invalid_request`.
   for set-menu wording, and `adjustment_reason` for a saved Voids and comps reason.
 - `family`, 1 to 128 characters, names the item a variant, options label or menu section belongs
   to; it equals `ref` for an item that heads its own family. The box lists a family's head before
-  its members.
+  its members. Keep the existing menu-section family link for set-menu wording that belongs to a
+  menu. An image or a reason heads its own family.
 - `category` is the family head's category, or `null`. A product has one category, so it is a
   product's own and a variant's product's; every other kind sends `null`. 1 to 500 characters.
 - `staffName` is 1 to 500 characters.

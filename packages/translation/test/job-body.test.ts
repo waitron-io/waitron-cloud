@@ -28,6 +28,10 @@ for(const [kind,staffName,englishName] of [
   assert.throws(()=>parseJob(JSON.stringify({...valid,items:[{...entry,category:'MENU'}]})),refused);
  });
 }
+test('a near miss for set_menu is refused even with a null category',()=>{
+ const entry={...valid.items[0],kind:'set_menu_wording',category:null};
+ assert.throws(()=>parseJob(JSON.stringify({...valid,items:[entry]})),refused);
+});
 test('every broken field is an invalid request',()=>{
  const bad=[
   {...valid,version:2},{...valid,country:'Spain'},{...valid,country:'ZZ'},{...valid,extra:1},{...valid,languages:{default:'fr',enabled:['ca']}},
