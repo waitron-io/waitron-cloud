@@ -124,8 +124,9 @@ test('the Amazon guest name uses the shared TLS listener, exact authority and a 
  }
  assert.ok(ca,'public CA missing');
  const port=Number((await run(['port',id,'443/tcp'])).split(':').at(-1));
+ // Each HTTP/1.1 probe needs a fresh TLS connection so it cannot race a pooled socket closing.
  const send=(servername,host=servername,path='/',headers={})=>new Promise((resolve,reject)=>{
-  const req=request({host:'127.0.0.1',port,servername,ca,path,headers:{host,...headers}},res=>{
+  const req=request({host:'127.0.0.1',port,agent:false,servername,ca,path,headers:{host,...headers}},res=>{
    let body='';res.on('data',bytes=>body+=bytes);res.on('end',()=>resolve({status:res.statusCode,body}));
   });req.setTimeout(2000,()=>req.destroy(Error('request timeout')));req.on('error',reject);req.end();
  });
