@@ -169,8 +169,8 @@ the pilot date. If Cloud returns a matching live grant, use the expiry in that
 reply. The grant can send after you sign out, subject to the usual relay checks.
 
 - With venue setup still open, `400 pairing_unavailable` means you need a fresh
-  setup sign-in. After the venue is filed, use manual mail or ask the operator
-  to prepare a grant.
+  setup sign-in. After you file the venue, use the Cloud approval from your
+  box’s email settings.
 - `403 relay_disabled` or `403 grant_unavailable` means you can choose manual mail.
   If the box's own lease has expired and Cloud returned `grant_unavailable`,
   renew it and retry once with a fresh signature.
@@ -181,6 +181,35 @@ reply. The grant can send after you sign out, subject to the usual relay checks.
 If the response is lost, read the grant through signed configuration before trying
 again. An exact consent retry can return the same live grant. The operator can
 revoke it. Changing the box's mail choice later does not revoke a grant in Cloud.
+
+### Enable staff email after setup
+
+On a paired test box, open **System → Email → Enable Cloud staff email**.
+Sign in to Cloud as the venue owner, then reopen the page from the box if
+Cloud asks you to. Check the venue, read what Cloud will send and approve.
+Back on the box, choose **Check Cloud staff email**. If you leave your mail
+server settings blank, Waitron uses Cloud for the covered staff messages.
+
+To open the page, your box sends this signed version 2 configuration body
+with the current lease and a fresh operation ID.
+
+```json
+{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}
+```
+
+If the reply has top-level `"staffEmailApproval": true`, open
+`/account/staff-email#payload=<payload>&signature=<signature>` at the paired
+Cloud origin in a tab without an opener. Use the two base64url values from
+the configuration request. Cloud clears the fragment and holds the proof in
+memory. The proof expires after 60 seconds. After sign-in or expiry, reopen
+from the box for a fresh proof. After you approve or lose the approval reply,
+check the grant with fresh signed `{"servicesVersion":2}` configuration. The
+response reports it in `emailRelay.grant`.
+
+The flag is present for an authenticated, completed test installation with a
+private HTTPS origin and a configured, active relay pilot. When the flag is
+absent, use your mail server. Cloud checks owner authority and pilot
+availability again when you preview and approve.
 
 ## Proposed wire exchange
 

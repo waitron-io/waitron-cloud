@@ -1,4 +1,12 @@
 import type { Locale } from './locale.ts';
+export const staffEmailPath='/account/staff-email';
+export function captureStaffEmailProof(url:URL) {
+  if(url.pathname!==staffEmailPath||url.search||url.hash.length>12200)return;
+  const params=new URLSearchParams(url.hash.slice(1));
+  const payload=params.get('payload'),signature=params.get('signature');
+  if(params.size===2&&payload&&payload.length<=12000&&/^[A-Za-z0-9_-]+$/.test(payload)&&signature&&/^[A-Za-z0-9_-]{86}$/.test(signature))
+    return {payload,signature};
+}
 export type CapturedLink = {token?: string; cancelRecoveryToken?:string; emailChangeToken?:string; requestId?: string; pairingCode?: string; recoveryId?: string; operatorVenueId?:string; locale?: Locale; invalid: boolean};
 export function captureLink(url: URL, replace: (url: string) => void, historyState?: {pairingRequestId?: unknown;operatorVenueId?:unknown}): CapturedLink {
   const params = [url.searchParams, new URLSearchParams(url.hash.slice(1))];

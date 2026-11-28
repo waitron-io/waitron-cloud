@@ -34,7 +34,7 @@ export async function loadPortalAssets(directory: string): Promise<PortalAssets>
   }
   return assets;
 }
-const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/connect', '/recover']);
+const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/connect', '/recover']);
 const errors = {
   en: {
     400: ['Invalid address', 'This address is not valid. Check the link and try again.'],

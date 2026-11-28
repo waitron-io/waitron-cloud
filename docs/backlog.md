@@ -688,8 +688,7 @@ and cap emails that link to it. Other test deployments use the database
 fallback. Deployed operator email still needs a configured operator and a
 qualified relay.
 For a box that is already set up, the [staff email plan](superpowers/plans/2026-11-28-d654-post-setup-staff-email.md)
-still needs the Cloud consent screen, the Waitron email settings control and a
-joint Mailpit rehearsal.
+still needs the Waitron email settings control and a joint Mailpit rehearsal.
 Confirm Google’s billing category and project quotas, check the four forms on a
 connected box and publish the reviewed privacy wording before enabling production.
 Qualify providers, storage rights, account allowances and abuse limits against

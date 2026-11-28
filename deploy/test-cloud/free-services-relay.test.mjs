@@ -194,6 +194,45 @@ test(automatic ? 'setup box and Cloud staff mail reach Mailpit with the Stockhol
 });
 }
 
+test('a completed classic pairing can approve staff email and deliver an invitation to Mailpit', async t => {
+  const db = await database(), directory = await mkdtemp(join(tmpdir(), 'cloud-after-setup-relay-'));
+  t.after(async () => {await rm(directory, {recursive: true, force: true}); await db.close();});
+  const origin = 'https://cloud.example.test', mode = 'test-venue-levels';
+  const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type: 'pkcs8', format: 'der'}).toString('base64url'));
+  const setupExpiresAt = new Date(Date.now() + 600_000).toISOString();
+  const {admission, worker} = await openTestRelayRuntime({pool: db.pool, directory, issuer, origin, mode,
+    setupExpiresAt, smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT)});
+  const box = await connectedVenue(db, issuer, origin);
+  const session = await transaction(db.pool, client => createSession(client, box.accountId));
+  const app = createAccountApp({pool: db.pool, outbox: db.outbox, relay: admission, leaseIssuer: issuer,
+    planMode: mode, config: {portalOrigin: origin, production: false, rateKey: db.rateKey, trustedProxyIps: []}});
+  async function post(path, body, status) {
+    const headers = {'content-type': 'application/json'};
+    if (path.startsWith('/api/account/')) Object.assign(headers, {origin, cookie: `__Host-cloud_session=${session.token}`,
+      'x-csrf-token': session.csrfToken});
+    const reply = await app.request(origin+path, {method: 'POST', headers, body: JSON.stringify(body)},
+      {incoming: {socket: {remoteAddress: '192.0.2.10'}}});
+    const result = await reply.json();
+    assert.equal(reply.status, status, result.error);
+    return result;
+  }
+  const config = body => box.proof('configuration', body, randomUUID(), box.lease);
+  const url = '/api/installations/configuration';
+  const statement = config({servicesVersion: 2, managementOrigin: 'https://waitron.local:3000'});
+  assert.equal((await post(url, statement, 200)).staffEmailApproval, true);
+  const {consentVersion, revision, revoked} = await post('/api/account/staff-email/preview', statement, 200);
+  const grant = await post('/api/account/staff-email/approve', {...statement, consent: true, consentVersion,
+    expectedRevision: revision, expectedRevoked: revoked}, 200);
+  assert.deepEqual((await post(url, config({servicesVersion: 2}), 200)).emailRelay, {version: 1, grant});
+  const recipient = `after-setup-${randomUUID()}@example.test`, messageId = randomUUID();
+  const invitation = {version: 1, messageId, grantId: grant.id, grantRevision: grant.revision,
+    class: 'invitation', recipient, displayName: 'Test', locale: 'en', timeZone: 'Europe/Rome',
+    expiresAt: new Date(Date.now() + 300_000).toISOString(), token: randomBytes(32).toString('base64url')};
+  await post('/v1/installations/email/submit', box.proof('email-submit', invitation, messageId, box.lease), 202);
+  assert.equal(await worker.runOnce(), true);
+  await capturedMail(process.env.MAILPIT_TEST_URL, 'Your Waitron invitation', recipient);
+});
+
 test('Mailpit gets the venue sender and reply address until downgrade', async t => {
   const f = await relayFixture();
   t.after(() => f.close());

@@ -24,9 +24,10 @@ import {DiagnosticController} from './diagnostic-controller.ts';
 import { render } from 'lit';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureSetupPairingLink, forgetSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
+import {StaffEmailConsent} from './staff-email-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
 export type Fields = {email: string; password: string};
@@ -77,6 +78,8 @@ export class PortalApp {
   diagnostics: DiagnosticController;
   cloudActions:CloudActionsController;
   operatorVenues:OperatorVenuesController;
+  staffEmail = new StaffEmailConsent(() => this.draw());
+  #staffEmailSignin = false;
   #route = 0;
   #passkeyAddRequest: PasskeyAddRequest | undefined;
   #operatorSignin:{path:string;venueId?:string}|undefined;
@@ -169,7 +172,7 @@ export class PortalApp {
       this.turnstileToken = '';
       this.draw();
     });
-    window.addEventListener('pagehide', () => { this.sentReports.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.usage.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
+    window.addEventListener('pagehide', () => { this.staffEmail.open(); this.#staffEmailSignin=false; this.sentReports.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.usage.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
     window.addEventListener('pageshow', event => {
       if (event.persisted) {
         this.session = this.#session();
@@ -183,6 +186,7 @@ export class PortalApp {
   #capture() {
     const url = new URL(location.href);
     this.setupPairing = captureSetupPairingLink(url);
+    this.staffEmail.open(captureStaffEmailProof(url));
     const {pairingCode, ...link} = captureLink(url, path => history.replaceState(history.state, '', path),
       {...history.state,pairingRequestId:this.pairing.requestId?undefined:history.state?.pairingRequestId});
     if(url.pathname===operatorVenuesPath&&url.hash)
@@ -214,6 +218,10 @@ export class PortalApp {
     this.#enrollmentRestricted = restricted;
     const ordinary = state.kind === 'authenticated' && !state.enrollmentRequired;
     const enrolling = this.enrollmentPage;
+    if(this.path===staffEmailPath){
+      if(state.kind==='anonymous'||restricted)this.staffEmail.open();
+      else if(ordinary)this.staffEmail.account(state.accountId);
+    }
     if (state.kind === 'authenticated') this.#passkeyOffered = false;
     // Redirect before starting reads so navigation cannot discard their replies.
     if (this.path === '/' && state.kind === 'authenticated') this.navigate('/account');
@@ -263,6 +271,7 @@ export class PortalApp {
       const signedOut = this.#signOutCheck === this.session;
       if(this.path==='/operator/actions'||this.path===operatorVenuesPath)
         this.#operatorSignin={path:this.path,venueId:this.link.operatorVenueId};
+      if(this.path===staffEmailPath)this.#staffEmailSignin=true;
       this.navigate('/login');
       if (state.expired || signedOut) { this.notice = state.expired ? 'sessionExpired' : 'signedOut'; this.draw(); }
     }
@@ -347,6 +356,7 @@ export class PortalApp {
       case 'venues': return Math.max(this.session.waiting, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.alerts.waiting, this.translationConsent.waiting, this.usage.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
       case 'billing': return Math.max(this.session.waiting, this.billing.waiting, this.actionProof.waiting);
+      case 'staffEmailTitle': return this.session.waiting;
     }
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
     return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting) : 0);
@@ -407,7 +417,7 @@ export class PortalApp {
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
-    if(path!=='/login')this.#operatorSignin=undefined;
+    if(path!=='/login'){this.#operatorSignin=undefined;this.#staffEmailSignin=false;}
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
@@ -555,6 +565,7 @@ export class PortalApp {
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
     if(this.path==='/login' && this.factorCodes.length)return;
     if(this.path==='/recover'){this.readFields();await this.recovery.inspect();return;}
+    if(this.path===staffEmailPath&&!this.enrollmentPage&&this.session.state.kind==='authenticated'){await this.staffEmail.approve();return;}
     if (this.accountPage || this.enrollmentPage) return;
     if (this.path === '/connect') { await this.submitPairing(); return; }
     if (this.pending || this.waiting || (this.path === '/login' && this.passkeys.pending)) return;
@@ -615,7 +626,7 @@ export class PortalApp {
     }
     this.draw(); if (this.error || Object.keys(this.errors).length) this.#focusErrors(); else this.focusHeading();
   }
-  #signedInPath(){return this.#operatorSignin?.path??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
+  #signedInPath(){return this.#operatorSignin?.path??(this.#staffEmailSignin?staffEmailPath:undefined)??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
   async returnToSetup(cancel = false, resume = false) {
     const link = this.setupPairing;
     if (!link || this.pending) return;
