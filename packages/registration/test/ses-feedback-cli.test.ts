@@ -3,7 +3,7 @@ import {test} from 'node:test';
 import {once} from 'node:events';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
-import {mkdtempSync,writeFileSync,rmSync,openSync,writeSync,closeSync,symlinkSync,constants} from 'node:fs';
+import {mkdtempSync,writeFileSync,rmSync,openSync,writeSync,closeSync,symlinkSync,existsSync,constants} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createServer,type Socket} from 'node:net';
@@ -38,6 +38,7 @@ test('a configuration file cannot qualify its own country flow or replace the tr
   assert.throws(()=>configuredSesFeedbackConsumer(f.env),/^Error: ses_feedback_configuration_failed$/);
   writeFileSync(f.file,JSON.stringify({...f.input,policy:f.policy}));
   assert.throws(()=>configuredSesFeedbackConsumer(f.env),/^Error: ses_feedback_configuration_failed$/);
+  assert.throws(()=>Reflect.apply(configuredSesFeedbackConsumer,undefined,[f.env,()=>f.policy]),/^Error: ses_feedback_configuration_failed$/);
   writeFileSync(f.file,JSON.stringify({...f.input,queueUrl:'https://private-secret.invalid/'}));
   assert.throws(()=>configuredSesFeedbackConsumer(f.env,f.policy),/^Error: ses_feedback_configuration_failed$/);
  }finally{f.close();}
@@ -169,7 +170,8 @@ test('the test venue reader requires the combined binding, retained keys and exp
  try{
   writeFileSync(setup.file,JSON.stringify(input));
   assert.equal(typeof command.configuredTestVenueSesFeedbackConsumer,'function','missing test venue reader configuration');
-  const loaded=command.configuredTestVenueSesFeedbackConsumer(env,trusted);
+  const pinned=(settings:unknown)=>testVenueSesFeedbackPolicy(settings,'ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681');
+  const loaded=command.configuredTestVenueSesFeedbackConsumer(env,pinned);
   assert.deepEqual(loaded.config.purposes,['cloud-account-email','venue-email']);
   assert.equal(loaded.config.venueIdentityArn,input.venueIdentityArn);
   assert.deepEqual(loaded.recipientKeys,keys);
@@ -181,8 +183,6 @@ test('the test venue reader requires the combined binding, retained keys and exp
   const unpinned={...env,get CLOUD_SES_FEEDBACK_CONFIG_FILE(){bindingsRead=true;return setup.file;}};
   assert.throws(()=>command.configuredTestVenueSesFeedbackConsumer(unpinned,null),/ses_feedback_configuration_failed/);
   assert.equal(bindingsRead,false);
-  const pinned=(settings:unknown)=>testVenueSesFeedbackPolicy(settings,'ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681');
-  assert.equal(command.configuredTestVenueSesFeedbackConsumer(env,pinned).config.revision,input.revision);
   writeFileSync(setup.file,JSON.stringify({...input,revision:'other-revision'}));
   assert.throws(()=>command.configuredTestVenueSesFeedbackConsumer(env,pinned),/ses_feedback_configuration_failed/);
   const withoutVenueIdentity=feedbackFixture('eu-north-1',input.purposes);
@@ -197,10 +197,14 @@ test('the standalone test venue command refuses an offline file even with an exp
  const setup=fixture();
  try{
   const binding=venueTrialBinding();
+  const health=join(setup.dir,'health.json');
   writeFileSync(setup.file,JSON.stringify({...binding.input,policy:binding.policy}));
-  const child=spawnSync(process.execPath,[new URL('../src/ses-feedback-cli.ts',import.meta.url).pathname,'--test-venue'],{
-   env:{PATH:process.env.PATH,...setup.env,CLOUD_TEST_VENUE_SES_FEEDBACK:'1',AWS_ACCESS_KEY_ID:'TESTACCESS',
+  const child=spawnSync(process.execPath,['--import',new URL('./fixtures/ses-feedback-cli-hooks.mjs',import.meta.url).href,
+   new URL('../src/ses-feedback-cli.ts',import.meta.url).pathname,'--test-venue'],{
+   env:{PATH:process.env.PATH,...setup.env,LOCAL_FEEDBACK_POLICY:JSON.stringify(setup.policy),LOCAL_FEEDBACK_MODE:'idle',
+    CLOUD_SES_FEEDBACK_HEALTH_SAMPLE_FILE:health,CLOUD_TEST_VENUE_SES_FEEDBACK:'1',AWS_ACCESS_KEY_ID:'TESTACCESS',
     AWS_SECRET_ACCESS_KEY:'synthetic-secret',AWS_SESSION_TOKEN:'synthetic-session'},encoding:'utf8',timeout:3000});
+  assert.equal(existsSync(health),false,'an unreviewed config must not construct the queue client');
   assert.equal(child.error,undefined);assert.equal(child.status,1);assert.equal(child.stdout,'');
   assert.equal(child.stderr,'SES feedback consumer failed; check configuration and service health\n');
  }finally{setup.close();}

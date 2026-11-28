@@ -18,27 +18,29 @@ function readBoundedJson(path:string):unknown {
  }finally{if(fd!==undefined)closeSync(fd);}
 }
 
-type FeedbackPolicy=SesFeedbackPolicy | ((input:unknown)=>SesFeedbackPolicy);
+/** The deployment supplies data; only the compiled policy can qualify it. */
+export function configuredSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:SesFeedbackPolicy=spainCountryPolicy) {
+ return readFeedbackSettings(env,()=>policy);
+}
 
-/** The deployment supplies data; trusted policy qualifies it. */
-export function configuredSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:FeedbackPolicy=spainCountryPolicy) {
+function readFeedbackSettings(env:NodeJS.ProcessEnv,readPolicy:(input:unknown)=>SesFeedbackPolicy) {
  try{
   if(env.CLOUD_SES_FEEDBACK_CONSUMER!=='enabled'||!env.DATABASE_URL||!env.CLOUD_SES_FEEDBACK_CONFIG_FILE
    ||!env.CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID||!env.CLOUD_MAIL_RECIPIENT_KEYS)throw Error();
   const url=new URL(env.DATABASE_URL);if(!['postgres:','postgresql:'].includes(url.protocol))throw Error();
   const input=readBoundedJson(env.CLOUD_SES_FEEDBACK_CONFIG_FILE);
-  const config=validateSesFeedbackConfig(typeof policy==='function'?policy(input):policy,input);
+  const config=validateSesFeedbackConfig(readPolicy(input),input);
   const recipientKeys:RelayKeyConfig={activeKeyId:env.CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID,keys:JSON.parse(env.CLOUD_MAIL_RECIPIENT_KEYS)};
   new RelayKeys(recipientKeys);
   return {config,recipientKeys,databaseUrl:env.DATABASE_URL};
  }catch{throw Error('ses_feedback_configuration_failed');}
 }
 
-export function configuredTestVenueSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:FeedbackPolicy|null=testVenueSesFeedbackPolicy) {
+export function configuredTestVenueSesFeedbackConsumer(env:NodeJS.ProcessEnv=process.env,policy:SesFeedbackPolicy|typeof testVenueSesFeedbackPolicy|null=testVenueSesFeedbackPolicy) {
  const {AWS_ACCESS_KEY_ID:accessKeyId,AWS_SECRET_ACCESS_KEY:secretAccessKey,AWS_SESSION_TOKEN:sessionToken}=env;
  if(!policy||env.NODE_ENV==='production'||env.CLOUD_TEST_VENUE_SES_FEEDBACK!=='1'||!accessKeyId||!secretAccessKey||!sessionToken)
   throw Error('ses_feedback_configuration_failed');
- const settings=configuredSesFeedbackConsumer(env,policy);
+ const settings=readFeedbackSettings(env,typeof policy==='function'?policy:()=>policy);
  const {purposes,identityArn,venueIdentityArn}=settings.config;
  if(purposes.length!==2||!venueIdentityArn||venueIdentityArn===identityArn)throw Error('ses_feedback_configuration_failed');
  return {...settings,credentials:{accessKeyId,secretAccessKey,sessionToken}};
