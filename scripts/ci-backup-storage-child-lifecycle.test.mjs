@@ -126,6 +126,7 @@ for (const paused of [false, true]) test(
       assert.equal(executableAfter.ino, executableBefore.ino, "revocation must preserve the shared executable");
       assert.equal(executableAfter.mode, executableBefore.mode);
       assert.equal(executableAfter.size, executableBefore.size);
+      assert.equal(executableAfter.ctimeMs, executableBefore.ctimeMs, "revocation must not change the shared file");
     }
     if (survivingStore) assert.equal((await survivingStore.bucket("peer-survives")).bucket, "peer-survives");
   });

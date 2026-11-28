@@ -56,7 +56,7 @@ test('successive storage fixtures reuse one extracted executable', {timeout:9000
  assert.deepEqual(launches[0].executable, launches[1].executable);
 });
 
-test('a cold group-writable cache saves the archive and uses a private executable', {timeout:45000}, async t => {
+test('a group-writable cache saves the archive and always uses a private executable', {timeout:45000}, async t => {
  const directory = await mkdtemp(join(tmpdir(), 'cloud-group-cache-'));
  t.after(() => rm(directory, {recursive:true, force:true}));
  const cache = join(directory, 'waitron-cloud-test-binaries');
@@ -64,7 +64,7 @@ test('a cold group-writable cache saves the archive and uses a private executabl
  await chmod(cache, 0o775);
 
  const bytes = await readFile(seed);
- t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
+ const download = t.mock.method(globalThis, 'fetch', async () => new Response(bytes));
  const execute = childProcess.execFileSync;
  const extraction = t.mock.method(childProcess, 'execFileSync', (command, args, options) => {
   if (command === 'tar') {
@@ -76,19 +76,22 @@ test('a cold group-writable cache saves the archive and uses a private executabl
  syncBuiltinESMExports();
  const previous = process.env.TMPDIR;
  process.env.TMPDIR = directory;
- let fixture;
  try {
-  fixture = await startBackupStorage();
-  assert.ok((await lstat(join(fixture.root, 'weed'))).isFile());
-  assert.deepEqual(await readdir(cache), [archiveName]);
-  assert.deepEqual(await readFile(join(cache, archiveName)), bytes);
+  for (const cacheState of ['cold', 'warm']) {
+   const fixture = await startBackupStorage();
+   try {
+    assert.ok((await lstat(join(fixture.root, 'weed'))).isFile(), `${cacheState} cache must use the private executable`);
+    assert.deepEqual(await readdir(cache), [archiveName]);
+    assert.deepEqual(await readFile(join(cache, archiveName)), bytes);
+   } finally { await fixture.stop(); }
+  }
+  assert.equal(download.mock.callCount(), 1);
   assert.equal((await stat(cache)).mode & 0o777, 0o775);
  } finally {
   if (previous === undefined) delete process.env.TMPDIR;
   else process.env.TMPDIR = previous;
   extraction.mock.restore();
   syncBuiltinESMExports();
-  await fixture?.stop();
  }
 });
 
@@ -114,9 +117,9 @@ test('concurrent cold-cache downloads publish a complete archive before either f
  const root=await mkdtemp(join(tmpdir(),'cloud-cold-cache-'));t.after(()=>rm(root,{recursive:true,force:true}));
  const link = fs.link;
  const secondReady = Promise.withResolvers(), firstPublished = Promise.withResolvers();
- let firstInode;
+ let firstInode, publishers = 0;
  const publish = t.mock.method(fs, 'link', async (source, destination) => {
-  if (publish.mock.callCount() === 0) {
+  if (++publishers === 1) {
    await secondReady.promise;
    try {
     await link(source, destination);
@@ -131,7 +134,8 @@ test('concurrent cold-cache downloads publish a complete archive before either f
  syncBuiltinESMExports();
  const original=process.env.TMPDIR,fetchOriginal=globalThis.fetch;let requests=0,release;const bothDownloads=new Promise(resolve=>release=resolve);process.env.TMPDIR=root;
  globalThis.fetch=async url=>{assert.equal(url,'https://github.com/seaweedfs/seaweedfs/releases/download/4.48/'+name+'.tar.gz');requests++;if(requests===2)release();await bothDownloads;return new Response(bytes);};
- let results;try{results=await Promise.allSettled([startBackupStorage(),startBackupStorage()]);}
+ const start = () => startBackupStorage().finally(secondReady.resolve);
+ let results;try{results=await Promise.allSettled([start(),start()]);}
  finally {
   globalThis.fetch=fetchOriginal;
   if (original===undefined) delete process.env.TMPDIR;
@@ -143,6 +147,7 @@ test('concurrent cold-cache downloads publish a complete archive before either f
  const fixtures = results.filter(result => result.status === 'fulfilled').map(result => result.value);
  try {
   assert.equal(fixtures.length, 2, 'both downloads must start the real store');
+  assert.equal(publishers, 2, 'both publishers must attempt to install the executable');
   const executable = await executableIdentity(fixtures[0]);
   assert.equal(executable.ino, firstInode, 'a second publisher must preserve the first executable');
   assert.deepEqual(executable, await executableIdentity(fixtures[1]));
