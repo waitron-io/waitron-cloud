@@ -63,6 +63,16 @@ test(${JSON.stringify(file)}, () => assert.ok(process.execArgv.includes('--test-
   });
 });
 
+test('measured packing puts each next file in the lightest of four groups', () => {
+  const weights = {'a.test.ts': 10, 'b.test.ts': 8, 'c.test.ts': 6, 'd.test.ts': 4, 'e.test.ts': 4, 'f.test.ts': 2};
+  assert.deepEqual(measuredShards(Object.keys(weights), weights, 4, 'account HTTP'), [
+    ['a.test.ts'],
+    ['b.test.ts'],
+    ['c.test.ts', 'f.test.ts'],
+    ['d.test.ts', 'e.test.ts'],
+  ]);
+});
+
 test('the account HTTP runner refuses invalid and empty groups', () => {
   withCheckout(root => {
     for (const [shard, error] of [['5', /Invalid account HTTP shard/], ['1', /Empty account HTTP shard/]]) {
