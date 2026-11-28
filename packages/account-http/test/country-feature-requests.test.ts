@@ -191,20 +191,45 @@ test('the country list returns the newest 50 requests with only their title and 
 test('the country list requires a live scoped owner with an eligible venue', async () => {
  const other = await connectedVenue(db, issuer, origin);
  const denied = {error: 'permission_denied'};
+ async function venueCards() {
+  const reply = await app.request(origin + '/api/account/installations', {headers: {cookie: `__Host-cloud_session=${owner.token}`}}, bindings);
+  assert.equal(reply.status, 200);
+  const {installations} = await reply.json() as {installations: {venueId: string; countryFeatureRequestsAvailable?: true}[]};
+  return installations;
+ }
+ async function offered() {
+  const card = (await venueCards()).find(installation => installation.venueId === box.venueId);
+  assert.ok(card, 'the venue still has a card');
+  return card.countryFeatureRequestsAvailable;
+ }
+ assert.equal(await offered(), true);
+ app = server('existing');
+ assert.equal(await offered(), undefined, 'other plan mode');
+ app = server('test-venue-levels', true);
+ assert.equal(await offered(), undefined, 'production service');
+ app = server();
  await expectReply(await read(other.venueId), 403, denied);
+ await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [box.venueId]);
+ await expectReply(await read(), 403, denied);
+ await db.pool.query("UPDATE venues SET environment='test' WHERE id=$1", [box.venueId]);
  await db.pool.query("UPDATE legal_businesses SET country_code='IT' WHERE id=$1", [box.legalBusinessId]);
  await expectReply(await read(), 403, denied);
+ assert.equal(await offered(), undefined, 'another country');
  await db.pool.query("UPDATE legal_businesses SET country_code='ES' WHERE id=$1", [box.legalBusinessId]);
  await db.pool.query('UPDATE installations SET portal_removed_at=clock_timestamp() WHERE id=$1', [box.installationId]);
  await expectReply(await read(), 403, denied);
+ assert.equal(await offered(), undefined, 'removed box');
  await db.pool.query('UPDATE installations SET portal_removed_at=NULL,revoked_at=clock_timestamp() WHERE id=$1', [box.installationId]);
  await expectReply(await read(), 403, denied);
+ assert.equal(await offered(), undefined, 'revoked box');
  await db.pool.query('UPDATE installations SET revoked_at=NULL WHERE id=$1', [box.installationId]);
  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=$1', [box.organisationId]);
  await expectReply(await read(), 403, denied);
+ assert.equal(await offered(), undefined, 'venue member without ownership');
  await db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE organisation_id=$1', [box.organisationId]);
  await setRecoveryScope(db.pool, box.accountId);
  await expectReply(await read(), 403, denied);
+ assert.equal((await venueCards()).some(installation => installation.venueId === box.venueId), false, 'recovery scope excludes the venue');
  app = server('test-free-paid');
  await expectReply(await read(), 404, {error: 'not_found'});
  app = server('test-venue-levels', true);
