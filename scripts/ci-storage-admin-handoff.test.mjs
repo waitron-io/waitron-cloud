@@ -7,7 +7,6 @@ import {readlink, access, rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createServer, connect} from 'node:net';
 import {randomInt} from 'node:crypto';
-import crypto from 'node:crypto';
 import {startBackupStorage} from './backup-storage-fixture.mjs';
 import {releaseStorageControlClaims} from '../deploy/test-cloud/storage-admin-control-cleanup.mjs';
 
@@ -17,24 +16,28 @@ for (const {exhausted, occupied, http = false} of [
   {exhausted:false, occupied:false}, {exhausted:false, occupied:true}, {exhausted:true, occupied:false},
   {exhausted:false, occupied:false, http:true},
 ]) test(`admin ${exhausted ? 'exhaustion' : http ? 'HTTP fallback' : 'fallback'} listeners preserve a paused native service handoff${occupied ? ' after an occupied candidate' : ''}`, {timeout:120000}, async t => {
-  const spawn = childProcess.spawn, choose = crypto.randomInt;
+  const spawn = childProcess.spawn;
   let native, announceSpawn, store, control, output = '';
   let port, root;
+  const nativeAttempts = [];
   const controlChildren = [], controlRoots = new Set();
   const spawned = new Promise(resolve => { announceSpawn = resolve; });
-  if (http) t.mock.method(crypto, 'randomInt', (min, max, ...rest) =>
-    ((min === 32768 && max === 49152) || (min === 61000 && max === 65536))
-      ? choose(32768, 42668) : choose(min, max, ...rest));
   t.mock.method(childProcess, 'spawn', (binary, args, options) => {
     if (args[0] !== 'mini') return spawn(binary, args, options);
-    native = spawn('sh', ['-c', 'kill -STOP $$; exec "$@"', 'sh', binary, ...args], options);
-    port = Number(args.find(arg => arg.startsWith('-s3.port=')).split('=')[1]);
-    root = options.env.HOME;
-    announceSpawn();
-    return native;
+    // Only the first child participates in the paused handoff.
+    const child = native ? spawn(binary, args, options)
+      : spawn('sh', ['-c', 'kill -STOP $$; exec "$@"', 'sh', binary, ...args], options);
+    nativeAttempts.push({child, root:options.env.HOME});
+    if (!native) {
+      native = child;
+      port = Number(args.find(arg => arg.startsWith('-s3.port=')).split('=')[1]);
+      root = options.env.HOME;
+      announceSpawn();
+    }
+    return child;
   });
   syncBuiltinESMExports();
-  const starting = startBackupStorage({retryPortCollision:false});
+  const starting = startBackupStorage({retryPortCollision:http});
   starting.catch(() => {});
   t.after(async () => {
     if (native?.exitCode === null && native.signalCode === null) native.kill('SIGCONT');
@@ -53,8 +56,10 @@ for (const {exhausted, occupied, http = false} of [
     if (result[0].status === 'fulfilled') store = result[0].value;
     try { await store?.stop(); }
     finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
-    if (root) await assert.rejects(access(root), {code:'ENOENT'});
-    if (native) assert.ok(native.exitCode !== null || native.signalCode !== null, 'collect the owned native child');
+    for (const {child, root} of nativeAttempts) {
+      await assert.rejects(access(root), {code:'ENOENT'});
+      assert.ok(child.exitCode !== null || child.signalCode !== null, 'collect every owned native child');
+    }
   });
   await spawned;
   const deadline = Date.now() + 5000;
@@ -62,7 +67,8 @@ for (const {exhausted, occupied, http = false} of [
     assert.ok(Date.now() < deadline, 'pause the owned native child before creating admin listeners');
     await new Promise(resolve => setTimeout(resolve, 5));
   }
-  const claim = join('/tmp', 'waitron-cloud-storage-ports-' + process.getuid(), String(port));
+  const claimsDirectory = join('/tmp', 'waitron-cloud-storage-ports-' + process.getuid());
+  const claim = join(claimsDirectory, String(port));
   assert.equal(await readlink(claim), root);
   let competingPort;
   if (occupied) {
@@ -101,7 +107,7 @@ for (const {exhausted, occupied, http = false} of [
         report({kind:'occupied-selected'});
         return ${competingPort ?? 0};
       }
-      if (${http} && !selected && min <= ${port - 10001} && max > ${port - 10001}) {
+      if (${http} && !selected && max <= 32768 && min <= ${port - 10001} && max > ${port - 10001}) {
         selected = true;
         report({kind:'derived-collision'});
         return ${port - 10001};
@@ -188,7 +194,17 @@ for (const {exhausted, occupied, http = false} of [
   native.kill('SIGCONT');
   store = await starting;
   assert.equal((await store.bucket('admin-peer-handoff')).endpoint, store.endpoint);
-  assert.equal(await readlink(claim), root, 'the original peer keeps its claim');
+  const readyClaim = join(claimsDirectory, new URL(store.endpoint).port);
+  assert.equal(await readlink(readyClaim), store.root, 'the ready peer owns its S3 port');
+  if (store.root !== root) {
+    assert.ok(http, 'only the HTTP peer can retry');
+    const owner = await readlink(claim).catch(error => {
+      if (error.code !== 'ENOENT') throw error;
+    });
+    assert.notEqual(owner, root, 'the failed peer releases its claim');
+  } else {
+    assert.equal(readyClaim, claim, 'the original peer keeps its claim');
+  }
   const [code, signal] = await finished;
   assert.equal(signal, null, output);
   assert.equal(code, 0, output);

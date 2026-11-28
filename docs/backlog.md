@@ -602,18 +602,6 @@ See [the remaining checks](backlog/diagnostic-download-http.md#diagnostic-downlo
 **Open.** Qualify server authority and production metering before you use totals
 for billing or enforcement. See [the remaining usage qualifications](backlog/usage-metering.md#usage-deployment-qualification).
 
-## Native storage admin fallback exhaustion (D506)
-
-**Open; the automatic-listener conflict has a targeted repair.** Native service
-ports use Linux 61000–65535 or Mac 32768–49151. The ownership regression reads the
-running kernel’s automatic range and checks all eight native ports before a real
-bucket operation. Final allocated-port collisions print the existing listener
-snapshot; the single restart, claims and assertions remain. The Linux focused run
-passed 59 cases, but does not identify every historical owner or measure recurrence.
-The progress-control timeout, default native admin behaviour, admin-worker
-functionality and other programs’ explicit bind races remain separate qualifications. See
-[the commands and limits](backlog/storage-cache-fixture.md#native-storage-admin-fallback-exhaustion-d506).
-
 ## Repository licence
 
 The root `LICENSE` is Waitron's Elastic License 2.0 text, without Waitron's separate grants.
