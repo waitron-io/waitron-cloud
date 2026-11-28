@@ -27,10 +27,11 @@ function bodyRefusalCopy(copy: typeof enBase): Record<BodyRefusalCopyKey,string>
 const enBase = {
   emailRecoveryIntro:'No box is connected. Recover by email after a 72-hour wait.',
   emailRecoveryStart:'Start email recovery', emailRecoveryWaiting:'Check your email for the recovery warning.',
-  emailRecoveryWaitUntil:'You can finish after', emailRecoveryNext:'Use a fresh reset link after 72 hours, or sooner to check a missing warning.',
+  emailRecoveryWaitUntil:'You can finish after', emailRecoveryNext:'After 72 hours, open a new reset link and choose “Lost your sign-in method?” again. If the warning doesn’t arrive, request a new link to retry.',
   emailRecoveryFailed:'The warning could not be delivered. Start again to request another warning.',
   emailRecoveryReady:'Set a new password, then add a passkey or authenticator app.',
   emailRecoveryCancelHelp:'Stop this email recovery attempt?', emailRecoveryCancel:'Cancel recovery', emailRecoveryCancelled:'Recovery cancelled.',
+  emailRecoveryCancelUnavailable:'This cancellation link is unavailable.', emailRecoveryCancelRetry:'Could not confirm cancellation. Try again.',
   ownerRecoveryLost:'Lost your sign-in method?', ownerRecoveryTitle:'Recover your account', ownerRecoveryChoose:'Choose a paired box from the business you need to recover.', ownerRecoveryBox:'Paired box', ownerRecoverySelect:'Request box approval', ownerRecoveryPending:'Ask a local administrator to approve this account in Cloud services on that box. Then check approval here.', ownerRecoveryCheck:'Check approval', ownerRecoveryApproved:'Box approval received. Set a new password, then enroll a new sign-in method.', ownerRecoveryComplete:'Recover account', ownerRecoveryRefused:'The local administrator refused this recovery. Request a new reset link to try again.', ownerRecoveryUnavailable:'Recovery is unavailable. Request a new reset link to try again.', ownerRecoveryUncertain:'Check your sign-in. If it failed, request a new reset link.', ownerRecoveryScope:'This account is limited to another business. Use a paired box from that business to recover access.',
 
   transferTitle:"Hand over ownership",transferFrom:"From",transferTo:"To",
@@ -446,10 +447,11 @@ export type Copy = typeof en;
 const esBase: typeof enBase = {
   emailRecoveryIntro:'No hay ningún equipo conectado. Puedes recuperar tu cuenta por correo tras 72 horas.',
   emailRecoveryStart:'Iniciar recuperación por correo', emailRecoveryWaiting:'Revisa tu correo para ver el aviso de recuperación.',
-  emailRecoveryWaitUntil:'Puedes continuar después de', emailRecoveryNext:'Usa un enlace nuevo tras 72 horas, o antes si no llega el aviso.',
+  emailRecoveryWaitUntil:'Puedes continuar después de', emailRecoveryNext:'Tras 72 horas, abre un enlace nuevo y vuelve a elegir «¿Has perdido tu método de acceso?». Si no llega el aviso, pide un enlace nuevo para reintentar.',
   emailRecoveryFailed:'No se pudo enviar el aviso. Vuelve a iniciar la recuperación.',
   emailRecoveryReady:'Define una contraseña nueva y añade una llave de acceso o una app de autenticación.',
   emailRecoveryCancelHelp:'¿Quieres detener esta solicitud de recuperación por correo?', emailRecoveryCancel:'Cancelar recuperación', emailRecoveryCancelled:'Recuperación cancelada.',
+  emailRecoveryCancelUnavailable:'Este enlace de cancelación ya no está disponible.', emailRecoveryCancelRetry:'No se pudo confirmar la cancelación. Inténtalo de nuevo.',
   ownerRecoveryLost:'¿Has perdido tu método de acceso?', ownerRecoveryTitle:'Recuperar tu cuenta', ownerRecoveryChoose:'Elige un equipo vinculado del negocio que necesitas recuperar.', ownerRecoveryBox:'Equipo vinculado', ownerRecoverySelect:'Solicitar aprobación del equipo', ownerRecoveryPending:'Pide a un administrador local que apruebe esta cuenta en Servicios Cloud de ese equipo. Después comprueba la aprobación aquí.', ownerRecoveryCheck:'Comprobar aprobación', ownerRecoveryApproved:'Aprobación del equipo recibida. Define una contraseña nueva y registra un método de acceso nuevo.', ownerRecoveryComplete:'Recuperar cuenta', ownerRecoveryRefused:'El administrador local ha rechazado esta recuperación. Solicita otro enlace de restablecimiento para intentarlo de nuevo.', ownerRecoveryUnavailable:'La recuperación no está disponible. Solicita otro enlace para intentarlo de nuevo.', ownerRecoveryUncertain:'Comprueba si has accedido. Si no, solicita otro enlace de restablecimiento.', ownerRecoveryScope:'Esta cuenta está limitada a otro negocio. Usa un equipo vinculado de ese negocio para recuperar el acceso.',
 
   transferTitle:"Traspasar la titularidad",transferFrom:"De",transferTo:"Para",

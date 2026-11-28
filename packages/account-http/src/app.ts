@@ -155,7 +155,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const tunnelProvision=options.tunnelProvision&&options.leaseIssuer?new TunnelProvisionMachine(pool,options.leaseIssuer,config.portalOrigin,options.tunnelProvision,options.leaseTrust,options.planMode):undefined;
   const signup = new SignupStore(pool, outbox, options.passwordScreening); const recovery = new PasswordRecoveryStore(pool, outbox, options.passwordScreening);
   const passkeys = new PasskeyStore(pool, {rpName: 'Waitron Cloud', rpId: origin.hostname, origin: config.portalOrigin}, options.passkeyAdapter,outbox);
-  const ownerRecovery=options.leaseIssuer&&config.countryCode?new OwnerRecoveryStore(pool,outbox,{origin:config.portalOrigin,countryCode:config.countryCode,issuer:options.leaseIssuer,trusted:options.leaseTrust,screening:options.passwordScreening}):undefined;
+  const ownerRecovery=options.leaseIssuer&&config.countryCode?new OwnerRecoveryStore(pool,outbox,{origin:config.portalOrigin,countryCode:config.countryCode,issuer:options.leaseIssuer,trusted:options.leaseTrust,screening:options.passwordScreening,operatorAccountId}):undefined;
   const app = new Hono<{Bindings: HttpBindings}>();
   app.onError((error, c) => {
     protect(c); const fault = publicError(error);

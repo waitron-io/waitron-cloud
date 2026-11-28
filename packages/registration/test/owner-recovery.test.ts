@@ -13,6 +13,8 @@ import {InstallationStore} from '../src/installations.ts';
 import {EmailWorker} from '../src/email-outbox.ts';
 import {EmailDeliveryError} from '../src/email-delivery.ts';
 import {HistoryCleanup} from '../src/history-cleanup.ts';
+import {AuthenticatorFactorStore} from '../src/authenticator-factor.ts';
+import {actionTestTotp} from './fixtures/action-proof.ts';
 import {createLocalAccountMailer} from '../src/local-mailer.ts';
 import {createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '../src/installation-proof.ts';
 import {login,resolveSession,withEnrollmentPolicy} from '@waitron-cloud/identity';
@@ -74,6 +76,18 @@ test('email recovery is offered only without a recently active box in the allowe
  const begun=await store.begin(token);
  assert.deepEqual(begun.emailRecovery,{state:'available'});
  assert.deepEqual(begun.venues.map(venue=>venue.installationId),[box.installationId]);
+ const first=owner,organisationId=randomUUID(),legalBusinessId=randomUUID();
+ await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisationId]);
+ await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[legalBusinessId,organisationId]);
+ await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,organisationId]);
+ owner={...owner,organisationId,legalBusinessId};
+ const second=await installation();owner=first;
+ await db.pool.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[second.installationId]);
+ assert.deepEqual((await store.begin(token)).emailRecovery,{state:'box_required'});
+ await db.pool.query('UPDATE cloud_accounts SET recovery_organisation_id=$2 WHERE id=$1',[owner.accountId,owner.organisationId]);
+ const restricted=await store.begin(token);
+ assert.deepEqual(restricted.emailRecovery,{state:'available'});
+ assert.deepEqual(restricted.venues.map(venue=>venue.installationId),[box.installationId]);
  await db.pool.query("INSERT INTO platform_permissions(account_id,permission) VALUES($1,'test.permission')",[owner.accountId]);
  assert.equal((await store.begin(token)).emailRecovery,undefined);
  await assert.rejects(store.startEmail(token,'en'),/recovery_unavailable/);
@@ -94,18 +108,25 @@ test('one pending email warning can be cancelled from the mailbox and started ag
  assert.ok('token' in warning);
  assert.equal(warning.email,'owner@example.test');
  assert.equal(warning.locale,'es');
+ await assert.rejects(reset.complete(warning.token,replacement),/reset_unavailable/);
  await store.cancelEmail(warning.token);
  await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
  const retry=await mail();
  assert.deepEqual((await store.begin(retry)).emailRecovery,{state:'available'});
  await store.startEmail(retry,'es');
  assert.equal((await db.pool.query("SELECT count(*) FROM email_outbox WHERE kind='email_recovery'")).rows[0].count,'2');
+ const worker=new EmailWorker(db.pool,db.outbox,createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
+ while(await worker.runOnce()){}
+ assert.equal((await db.pool.query('SELECT status FROM email_outbox WHERE id=$1',[warnings.rows[0].id])).rows[0].status,'cancelled');
+ assert.equal((await db.pool.query("SELECT count(*) FROM email_outbox WHERE kind='email_recovery' AND status='sent'")).rows[0].count,'1');
 });
 
 test('email recovery needs the delivered warning, 72 hours and a fresh reset link, and limits later sign-ins until enrollment',async()=>{
  const previous=await transaction(db.pool,c=>login(c,{email:'owner@example.test',password}));
  await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
  await store.begin(token);await store.startEmail(token);
+ const warning=db.outbox.open((await db.pool.query("SELECT * FROM email_outbox WHERE kind='email_recovery'")).rows[0]);
+ assert.ok('token' in warning);
  await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
  const early=await mail();
  assert.deepEqual((await store.begin(early)).emailRecovery,{state:'waiting'});
@@ -133,6 +154,14 @@ test('email recovery needs the delivered warning, 72 hours and a fresh reset lin
   assert.equal((await transaction(db.pool,c=>withEnrollmentPolicy({required:false,allowEnrollment:true},()=>resolveSession(c,session.token)))).enrollmentRequired,true);
  }
  await assert.rejects(store.completeEmail(fresh,replacement),/recovery_unavailable/);
+ await assert.rejects(store.cancelEmail(warning.token),/recovery_unavailable/);
+ const factor=new AuthenticatorFactorStore(db.pool,{activeKeyId:'test',keys:{test:'07'.repeat(32)}},
+  {pendingLifetimeMs:300_000,enrolmentAttempts:3},db.outbox);
+ await withEnrollmentPolicy({required:false,allowEnrollment:true},async()=>{
+  const pending=await factor.begin(result);
+  assert.equal((await factor.activate(result,pending.pendingToken,actionTestTotp(pending.secret))).active,true);
+ });
+ assert.equal((await db.pool.query('SELECT recovery_enrollment_required FROM cloud_accounts WHERE id=$1',[owner.accountId])).rows[0].recovery_enrollment_required,false);
 });
 
 test('ordinary password reset retires the delayed attempt and its pending warning',async()=>{
@@ -148,7 +177,7 @@ test('ordinary password reset retires the delayed attempt and its pending warnin
  assert.equal((await db.pool.query("SELECT status FROM email_outbox WHERE kind='email_recovery'")).rows[0].status,'cancelled');
 });
 
-test('a rejected warning lets the owner restart on a fresh reset link',async()=>{
+test('a rejected warning and an expired attempt each allow a fresh start',async()=>{
  await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[box.installationId]);
  await store.begin(token);await store.startEmail(token);
  const local=createLocalAccountMailer({port:Number(process.env.MAILPIT_TEST_SMTP_PORT)});
@@ -160,6 +189,12 @@ test('a rejected warning lets the owner restart on a fresh reset link',async()=>
  await assert.rejects(store.completeEmail(next,replacement),/recovery_unavailable/);
  assert.deepEqual(await store.startEmail(next),{state:'waiting'});
  assert.equal((await db.pool.query("SELECT count(*) FROM password_reset_requests WHERE purpose='email_recovery' AND consumed_at IS NULL")).rows[0].count,'1');
+ await db.pool.query(`UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '8 days',
+   expires_at=clock_timestamp()-interval '1 day' WHERE purpose='email_recovery' AND consumed_at IS NULL`);
+ await db.pool.query("UPDATE password_reset_requests SET created_at=clock_timestamp()-interval '2 minutes' WHERE purpose<>'email_recovery'");
+ const expired=await mail();
+ assert.deepEqual((await store.begin(expired)).emailRecovery,{state:'available'});
+ assert.deepEqual(await store.startEmail(expired),{state:'waiting'});
 });
 
 test('mail history cleanup keeps the warning while its recovery attempt is live',async()=>{

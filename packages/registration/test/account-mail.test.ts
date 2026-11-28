@@ -9,6 +9,7 @@ for(const locale of ['en','es'] as const)test(`email recovery warning uses a pri
   });
   assert.deepEqual(warning.text.match(/https?:\/\/\S+/g),[`https://cloud.example.test/reset-password#cancel=${token}&lang=${locale}`]);
   assert.match(warning.text,/72/);
+  assert.ok(warning.text.includes(locale==='en'?'Lost your sign-in method?':'¿Has perdido tu método de acceso?'));
 });
 for(const locale of ['en','es'] as const)test(`email change verification and notices render ${locale}`,()=>{
   const check=accountMail(new URL('https://cloud.example'),'email_change',{email:'new@example.test',token,expiresAt:'2030-01-01T12:00:00Z',locale});

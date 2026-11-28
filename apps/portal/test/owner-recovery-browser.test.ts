@@ -48,6 +48,8 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
   assert.equal(new URL(page.url()).hash.length,0);await look('cancel');
   assert.equal((await f.db.pool.query("SELECT consumed_at FROM password_reset_requests WHERE purpose='email_recovery'")).rows[0].consumed_at,null);
   await confirmation.click();await page.getByText('Recovery cancelled.',{exact:true}).waitFor();
+  await page.goto(f.origin+'/reset-password#cancel='+cancel);await confirmation.click();
+  await page.getByRole('alert').filter({hasText:'This cancellation link is unavailable.'}).waitFor();
   await allowNextLink();await open();await start.click();
   await page.getByText('Check your email for the recovery warning.',{exact:true}).waitFor();
   await f.drainMail();

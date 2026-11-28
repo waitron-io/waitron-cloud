@@ -27,6 +27,6 @@ export function ownerRecoveryScreen(app:PortalApp){
    <wt-input name="ownerRecoveryPassword" .label=${c.newPassword} .type=${app.reveal?'text':'password'} .autocomplete=${'new-password'} .value=${r.password} .disabled=${busy} .required=${true}
     aria-describedby="owner-recovery-password-help" @wt-change=${(e:CustomEvent<{value:string}>)=>{r.password=e.detail.value;r.error=undefined;app.draw();}}>
     <button type="button" slot="end" class="reveal" aria-label=${app.reveal?c.hide:c.show} aria-pressed=${String(app.reveal)} @click=${()=>{app.readFields();app.reveal=!app.reveal;app.draw();}}>${app.reveal?c.hide:c.show}</button></wt-input>${button(c.ownerRecoveryComplete)}`:nothing}
-  ${r.error||r.stage==='refused'?html`<p>${requestLink}</p>`:nothing}
+  ${(r.error&&r.stage!=='cancel')||r.stage==='refused'?html`<p>${requestLink}</p>`:nothing}
  </section>`;
 }

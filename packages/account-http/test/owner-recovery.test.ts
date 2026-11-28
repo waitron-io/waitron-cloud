@@ -9,7 +9,7 @@ let db:Awaited<ReturnType<typeof database>>;
 const origin='https://cloud.example.test',issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
 before(async()=>{db=await database();});after(async()=>db?.close());
 let address=10;
-async function fixture(){
+async function fixture(operator=false){
  const box=await connectedVenue(db,issuer,origin),email=(await db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[box.accountId])).rows[0].email;
  const reset=async()=>{
   await new PasswordRecoveryStore(db.pool,db.outbox).request(email);
@@ -18,13 +18,21 @@ async function fixture(){
  };
  const token=await reset();
  const config={portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[],countryCode:'ES' as const,requireEnrollment:true};
- const app=createAccountApp({pool:db.pool,outbox:db.outbox,config,leaseIssuer:issuer});
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,config,leaseIssuer:issuer,operatorAccountId:operator?box.accountId:undefined});
  const bindings={incoming:{socket:{remoteAddress:'192.0.2.'+(++address)}}} as HttpBindings;
  const call=(path:string,body:unknown={},headers:Record<string,string>={},method='POST')=>{const h=new Headers({origin,'content-type':'application/json',...headers});if(headers.origin==='')h.delete('origin');return app.request(origin+path,{method,headers:h,...(method==='GET'?{}:{body:JSON.stringify(body)})},bindings);};
  const browser=(action:string,body:unknown={token},headers:Record<string,string>={})=>call('/api/account/owner-recovery/'+action,body,headers);
  const machine=(action:string,body:unknown={},operationId=randomUUID())=>call('/api/installations/'+action,box.proof(action,body,operationId,box.lease),{origin:''});
  return {box,token,reset,app,call,browser,machine};
 }
+test('the configured Cloud operator has no delayed recovery even without a platform permission row',async()=>{
+ const f=await fixture(true);
+ await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[f.box.installationId]);
+ const begun=await f.browser('begin');
+ assert.equal(begun.status,200);
+ assert.equal((await begun.json()).emailRecovery,undefined);
+ assert.equal((await f.browser('email-start')).status,404);
+});
 test('HTTP delayed recovery cancels only by same-origin POST and sets cookies only on completion',async()=>{
  const f=await fixture();
  await db.pool.query('UPDATE installations SET last_contact_at=NULL WHERE id=$1',[f.box.installationId]);

@@ -135,8 +135,8 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
     link.hash=new URLSearchParams({cancel:message.token,lang:locale}).toString();
     const subject=locale==='en'?'Waitron Cloud account recovery requested':'Solicitud de recuperación de tu cuenta de Waitron Cloud';
     const detail=locale==='en'
-      ? 'Someone requested account recovery. If it was you, wait 72 hours from this email, then request a new password reset link. If it was not you, open this link to cancel recovery.'
-      : 'Se ha solicitado recuperar tu cuenta. Si fuiste tú, espera 72 horas desde este correo y pide otro enlace para restablecer tu contraseña. Si no fuiste tú, abre este enlace para cancelar la recuperación.';
+      ? 'Someone requested account recovery. If it was you, wait 72 hours from this email. Then open a new password reset link and choose “Lost your sign-in method?” If it was someone else, open this link to cancel recovery.'
+      : 'Se ha solicitado recuperar tu cuenta. Si fuiste tú, espera 72 horas desde este correo. Luego abre un enlace nuevo para restablecer tu contraseña y elige «¿Has perdido tu método de acceso?». Si fue otra persona, abre este enlace para cancelar la recuperación.';
     return {subject,text:`${detail}\n\n${link.href}`};
   }
   link.hash = new URLSearchParams({token: message.token, lang: locale}).toString();

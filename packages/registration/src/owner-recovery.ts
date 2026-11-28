@@ -10,7 +10,7 @@ import type {EmailOutbox} from './email-outbox.ts';
 import {InstallationStore} from './installations.ts';
 import {InstallationError,readMachineClaims,verifyMachine,verifyLease,createLeaseTrust,type LeaseIssuer,type MachineAction} from './installation-proof.ts';
 export interface OwnerRecoveryBinding {requestId:string;accountId:string;email:string;organisationId:string;legalBusinessId:string;venueId:string;installationId:string;publicKey:string;environment:string;countryCode:string;expiresAt:string}
-type Options={origin:string;countryCode:string;issuer:LeaseIssuer;trusted?:ReadonlyMap<string,string>;screening?:PasswordScreeningProvider};
+type Options={origin:string;countryCode:string;issuer:LeaseIssuer;trusted?:ReadonlyMap<string,string>;screening?:PasswordScreeningProvider;operatorAccountId?:string};
 type RequestRow={token_hash:string;account_id:string;email:string;password_fingerprint:string;expires_at:Date;consumed_at:Date|null;purpose:string;recovery_id:string|null;mailbox_proven_at:Date|null;recovery_binding:OwnerRecoveryBinding|null;recovery_decision:'approved'|'refused'|null;recovery_decision_digest:string|null;recovery_decision_result:{result:{requestId:string;state:'approved'|'refused'};envelope:unknown;verifiedAt:number}|null};
 type EmailRecovery = {state:'available'|'box_required'|'failed'}|{state:'waiting'|'ready';readyAt?:string};
 type RecoveryVenue={installationId:string;venueId:string;organisationName:string;businessName:string;recent:boolean};
@@ -66,8 +66,8 @@ async function binding(client:PoolClient,row:RequestRow,installationId:string,co
   venueId:current.venue_id,installationId:current.installation_id,publicKey:current.public_key,environment:current.environment,countryCode:current.country_code,expiresAt:row.expires_at.toISOString()};
 }
 function recovery(row:RequestRow){if(row.purpose!=='owner_recovery'||!row.mailbox_proven_at||!row.recovery_id)unavailable();}
-async function emailEligible(client:PoolClient,accountId:string){
- return !(await client.query('SELECT 1 FROM platform_permissions WHERE account_id=$1',[accountId])).rowCount;
+async function emailEligible(client:PoolClient,accountId:string,operatorAccountId?:string){
+ return accountId!==operatorAccountId&&!(await client.query('SELECT 1 FROM platform_permissions WHERE account_id=$1',[accountId])).rowCount;
 }
 async function emailAttempt(client:PoolClient,row:RequestRow){
  return (await client.query<{token_hash:string;status:string|null;valid:boolean;ready_at:Date|null;fresh:boolean;expires_at:Date}>(`SELECT r.token_hash,r.expires_at,e.status,
@@ -100,7 +100,7 @@ export class OwnerRecoveryStore {
    if(row.purpose==='password_reset')row=(await client.query("UPDATE password_reset_requests SET purpose='owner_recovery',recovery_id=$2,mailbox_proven_at=clock_timestamp() WHERE token_hash=$1 RETURNING *",[row.token_hash,randomUUID()])).rows[0];
    recovery(row);
    const {venues,online}=await recoveryBoxes(client,row.account_id,this.#options.countryCode);
-   const emailRecovery:EmailRecovery|undefined=await emailEligible(client,row.account_id)
+   const emailRecovery:EmailRecovery|undefined=await emailEligible(client,row.account_id,this.#options.operatorAccountId)
     ? online?{state:'box_required'}:await emailState(client,await emailAttempt(client,row))
     : undefined;
    return {requestId:row.recovery_id!,state:row.recovery_decision??(row.recovery_binding?'pending':'choose'),venues,...(row.recovery_binding?{request:ordered(row.recovery_binding)}:{}),...(emailRecovery?{emailRecovery}:{})};
@@ -108,7 +108,7 @@ export class OwnerRecoveryStore {
  }
  async #requireEmailEligible(client:PoolClient,row:RequestRow){
   recovery(row);
-  if(row.recovery_binding||!await emailEligible(client,row.account_id))unavailable();
+  if(row.recovery_binding||!await emailEligible(client,row.account_id,this.#options.operatorAccountId))unavailable();
   // Keep the box's last signed contact fixed while deciding whether email can replace its approval.
   if((await recoveryBoxes(client,row.account_id,this.#options.countryCode,true)).online)unavailable();
  }

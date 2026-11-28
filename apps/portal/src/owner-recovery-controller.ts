@@ -61,12 +61,14 @@ export class OwnerRecoveryController {
     this.installationId=this.installationId||this.venues[0]?.installationId||'';
    }
    else this.error='ownerRecoveryUncertain';
-  }else this.#failure(result);
+  }else this.#failure(result,action);
   this.pending=false;this.changed();
  }
- #failure(result:Extract<ApiResult<unknown>,{ok:false}>){
+ #failure(result:Extract<ApiResult<unknown>,{ok:false}>,action:Action){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-  this.error=result.code==='recovery_scope_limited'?'ownerRecoveryScope':result.code==='password_compromised'?'passwordCompromised':result.status===429?'limited':result.status===0?'ownerRecoveryUncertain':'ownerRecoveryUnavailable';
+  if(result.status===429){this.error='limited';return;}
+  if(action==='email-cancel'){this.error=result.status===404?'emailRecoveryCancelUnavailable':'emailRecoveryCancelRetry';return;}
+  this.error=result.code==='recovery_scope_limited'?'ownerRecoveryScope':result.code==='password_compromised'?'passwordCompromised':result.status===0?'ownerRecoveryUncertain':'ownerRecoveryUnavailable';
  }
  submit(locale:Locale){
   if(this.stage==='cancel')return this.act('email-cancel',locale);
