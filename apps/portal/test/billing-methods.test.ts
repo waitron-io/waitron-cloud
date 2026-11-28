@@ -77,6 +77,14 @@ test('payment failure keeps the old method and never repeats an uncertain start'
  assert.equal(h.c.venue?.paymentMethods?.selected,'direct_debit');assert.equal(h.c.methodState,'failed');assert.equal(h.c.methodCheckout,undefined);
 });
 
+test('payment method distinguishes an interrupted body from a generic 400',async()=>{
+ const h=harness();await ready(h);
+ h.replies.push({ok:false,status:400,code:'invalid_input',retryAfterMs:0});await h.c.startMethod('card');
+ assert.equal(h.c.error,'billingMethodUncertain');
+ h.replies.push({ok:false,status:408,code:'invalid_input',retryAfterMs:0});await h.c.startMethod('card');
+ assert.equal(h.c.error,'billingRequestInterrupted');
+});
+
 test('payment controls refuse ordinary venues and respect rate limits and in-flight actions',async t=>{
  let now=0;t.mock.method(performance,'now',()=>now);const h=harness();await ready(h);
  delete h.c.venue!.paymentMethods;await h.c.startMethod('card');await h.c.verifyMethod();assert.equal(h.calls.length,1);
