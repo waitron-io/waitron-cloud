@@ -25,6 +25,9 @@ test('country feature requests send browser proof and accept only public list fi
  assert.equal(requests[0]!.init.method, 'POST');
  assert.deepEqual(JSON.parse(String(requests[0]!.init.body)), {venueId});
  assert.deepEqual(result, {ok: true, value: list});
+ const fullList = {requests: Array(50).fill(entry)};
+ reply = fullList;
+ assert.deepEqual(await read(), {ok: true, value: fullList});
  for (const invalid of [{...list, venueId}, {requests: [{...entry, venueId}]}, {requests: [{title: entry.title}]},
   {requests: [{...entry, description: null}]}, {requests: Array(51).fill(entry)}]) {
   reply = invalid;
