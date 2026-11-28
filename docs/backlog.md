@@ -565,6 +565,10 @@ order. Remote access matters most because Waitron's customer-facing features wai
    browser check](../apps/portal/test/sent-reports-browser.test.ts) covers exact Sent
    reports for the current owner.
    Waitron's A1047 owns the staff form, checked sending and offline retries.
+   Cloud's [synthetic HTTP check](../packages/account-http/test/country-feature-requests.test.ts)
+   covers signed feature intake and owner-only country listing in test venue mode.
+   The Waitron feature form and the Cloud list screen remain open. **Sent reports**
+   still needs the exact content of sent feature requests.
    Cloud still needs automatic-report opt-in and Sent reports for automatic sends,
    production private bug status and authenticated country issue linking, country features with votes
    and comments, the rest of the operator console and common country routes, grant integration and

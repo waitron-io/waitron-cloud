@@ -8,9 +8,9 @@ import {parseJsonWithUniqueFields} from './json-with-unique-fields.ts';
 
 type Action='error-report'|'release-held'|'staff-report'|'staff-description';
 interface Report {code:string;source:string;version:string;time:number;count:number;logs:{level:string;code:string;source:string}[]}
-interface Installation {public_key:string;venue_id:string;revoked_at:Date|null;superseded_by:string|null}
+interface Installation {public_key:string;venue_id:string;revoked_at:Date|null;superseded_by:string|null;portal_removed_at:Date|null}
 export class BoxErrorReportError extends Error{
- readonly code:'invalid_input'|'conflict'|'report_not_found';
+ readonly code:'invalid_input'|'conflict'|'report_not_found'|'feature_requests_unavailable';
  constructor(code:BoxErrorReportError['code']){super(code);this.code=code;}
 }
 function invalid():never{throw new BoxErrorReportError('invalid_input');}
@@ -39,14 +39,36 @@ function description(value:unknown):value is string{
 function staffTime(value:unknown,now:number):value is number{
  return typeof value==='number'&&Number.isSafeInteger(value)&&value>=0&&value<=now+60000;
 }
-function staffBody(action:'staff-report'|'staff-description',signed:string,text:string|undefined,now:number):StaffAttachment{
- let fingerprint:unknown,value:unknown;try{fingerprint=JSON.parse(signed);}catch{throw new InstallationError('invalid_proof');}
- if(!object(fingerprint,['version','bodySha256','bodyBytes'])||fingerprint.version!==1||typeof fingerprint.bodySha256!=='string'
-  ||!/^[a-f0-9]{64}$/.test(fingerprint.bodySha256)||!Number.isSafeInteger(fingerprint.bodyBytes)||Number(fingerprint.bodyBytes)<1)throw new InstallationError('invalid_proof');
- if(Number(fingerprint.bodyBytes)>16384)return invalid();
- if(typeof text!=='string'||!isWellFormed(text)||Buffer.byteLength(text)!==fingerprint.bodyBytes
-  ||createHash('sha256').update(text).digest('hex')!==fingerprint.bodySha256)throw new InstallationError('invalid_proof');
- try{value=parseJsonWithUniqueFields(text);}catch{return invalid();}
+interface AttachmentDescriptor {kind?: 'feature-request'; bodyBytes: number; bodySha256: string}
+function attachmentDescriptor(action: Action, signed: string): AttachmentDescriptor|null {
+ if (action !== 'staff-report' && action !== 'staff-description') return null;
+ let value: unknown;
+ try {
+  value = JSON.parse(signed);
+  if (value && typeof value === 'object' && 'kind' in value) value = parseJsonWithUniqueFields(signed);
+ } catch { return null; }
+ const fields = ['version', 'bodySha256', 'bodyBytes'];
+ const tagged = !!value && typeof value === 'object' && 'kind' in value;
+ if (tagged) fields.push('kind');
+ if (!object(value, fields) || value.version !== 1 || typeof value.bodySha256 !== 'string'
+  || !/^[a-f0-9]{64}$/.test(value.bodySha256) || typeof value.bodyBytes !== 'number'
+  || !Number.isSafeInteger(value.bodyBytes) || value.bodyBytes < 1
+  || (tagged && (action !== 'staff-report' || value.kind !== 'feature-request'))) return null;
+ return {bodySha256: value.bodySha256, bodyBytes: value.bodyBytes, ...(tagged ? {kind: 'feature-request'} : {})};
+}
+function attachmentValue(fingerprint: AttachmentDescriptor, text: string|undefined): unknown {
+ if (fingerprint.bodyBytes > 16384) return invalid();
+ if (typeof text !== 'string' || !isWellFormed(text) || Buffer.byteLength(text) !== fingerprint.bodyBytes
+  || createHash('sha256').update(text).digest('hex') !== fingerprint.bodySha256) throw new InstallationError('invalid_proof');
+ try { return parseJsonWithUniqueFields(text); } catch { return invalid(); }
+}
+function featureText(value: unknown) {
+ if (!object(value, ['title', 'description']) || typeof value.title !== 'string' || !isWellFormed(value.title)
+  || !value.title.trim() || [...value.title].length > 120 || /[\u0000-\u001f\u007f-\u009f]/u.test(value.title)
+  || !description(value.description)) return invalid();
+ return {title: value.title.trim(), description: value.description.trim()};
+}
+function staffBody(action:'staff-report'|'staff-description', value: unknown, text: string, now:number):StaffAttachment{
  if(action==='staff-description'){
   const keys=['reportId','description'];
   if(value&&typeof value==='object'&&'time' in value)keys.push('time');
@@ -83,11 +105,14 @@ function body(action:Action,text:string,now:number):Report|{version:string}{
 
 /** Report identities belong here: installation_operations also feeds customer usage. */
 export class BoxErrorReports{
- readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer)){
-  this.#pool=pool;this.#origin=origin;this.#trusted=trusted;this.#installations=new InstallationStore(pool,issuer,origin,trusted);
+ readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;readonly #featureCountry:string|undefined;
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),featureCountry?:string){
+  this.#featureCountry=featureCountry;this.#pool=pool;this.#origin=origin;this.#trusted=trusted;this.#installations=new InstallationStore(pool,issuer,origin,trusted);
  }
- async authenticate(action:Action,envelope:SignedEnvelope){return this.#installations.authenticate(action,envelope);}
+ async authenticate(action:Action,envelope:SignedEnvelope){
+  const claims=await this.#installations.authenticate(action,envelope);
+  return {...claims,featureRequest:attachmentDescriptor(action,claims.body)?.kind==='feature-request'};
+ }
  #verify(action:Action,envelope:SignedEnvelope,row:Installation,environment:string,installationId:string){
   const now=Date.now(),claims=verifyMachine(envelope,row.public_key,this.#origin,action,now);
   if(row.revoked_at||row.superseded_by)throw new InstallationError('revoked');
@@ -101,20 +126,33 @@ export class BoxErrorReports{
   const routing=readMachineClaims(envelope);
   return transaction(this.#pool,async client=>{
    const initial=(await client.query<Installation>('SELECT public_key,venue_id FROM installations WHERE id=$1',[routing.installationId])).rows[0];
-   if(!initial)throw new InstallationError('invalid_proof');verifyMachine(envelope,initial.public_key,this.#origin,action);
+   if(!initial)throw new InstallationError('invalid_proof');
+   const preliminary=verifyMachine(envelope,initial.public_key,this.#origin,action);
+   const descriptor=attachmentDescriptor(action,preliminary.body);
    // Parent before child matches venue writers; the shared parent lock keeps lease environment stable.
-   const venue=(await client.query('SELECT environment FROM venues WHERE id=$1 FOR SHARE',[initial.venue_id])).rows[0];
-   const row=(await client.query<Installation>('SELECT public_key,venue_id,revoked_at,superseded_by FROM installations WHERE id=$1 FOR UPDATE',[routing.installationId])).rows[0];
+   const venue=(await client.query<{environment:string;legal_business_id:string}>('SELECT environment,legal_business_id FROM venues WHERE id=$1 FOR SHARE',[initial.venue_id])).rows[0];
+   const country=descriptor?.kind&&this.#featureCountry&&venue?.environment==='test'
+    ? (await client.query<{country_code:string|null}>('SELECT country_code FROM legal_businesses WHERE id=$1 FOR SHARE',[venue.legal_business_id])).rows[0]?.country_code
+    : null;
+   const row=(await client.query<Installation>('SELECT public_key,venue_id,revoked_at,superseded_by,portal_removed_at FROM installations WHERE id=$1 FOR UPDATE',[routing.installationId])).rows[0];
    if(!row||!venue||row.venue_id!==initial.venue_id)throw new InstallationError('invalid_proof');
    const claims=this.#verify(action,envelope,row,venue.environment,routing.installationId);
    if(action==='staff-report'||action==='staff-description'){
-    const attachment=staffBody(action,claims.body,externalBody,Date.now());
-    await this.#staff(client,action,routing.installationId,initial.venue_id,venue.environment,claims.operationId,claims.body,attachment);
+    if(!descriptor)throw new InstallationError('invalid_proof');
+    const attached=attachmentValue(descriptor,externalBody);
+    if(descriptor.kind==='feature-request'){
+     if(!country||country!==this.#featureCountry||row.portal_removed_at)throw new BoxErrorReportError('feature_requests_unavailable');
+     await this.#feature(client,country,routing.installationId,venue.environment,initial.venue_id,claims.operationId,descriptor.bodySha256,featureText(attached));
+    }else{
+     const attachment=staffBody(action,attached,externalBody!,Date.now());
+     await this.#staff(client,action,routing.installationId,initial.venue_id,venue.environment,claims.operationId,claims.body,attachment);
+    }
     this.#verify(action,envelope,row,venue.environment,routing.installationId);return {received:true};
    }
    const value=body(action,claims.body,Date.now());
    const parts=parseBoxReportVersion(value.version);
    if(action==='error-report'){
+    if(await this.#featureDigest(client,routing.installationId,claims.operationId))throw new BoxErrorReportError('conflict');
     const report=value as Report,digest=createHash('sha256').update(JSON.stringify([action,claims.body])).digest('hex');
     const prior=(await client.query('SELECT digest,kind,operation_id FROM installation_error_reports WHERE installation_id=$1 AND (operation_id=$2 OR description_operation_id=$2)',[routing.installationId,claims.operationId])).rows[0];
     if(prior&&(prior.digest!==digest||prior.kind!=='automatic'||prior.operation_id!==claims.operationId))throw new BoxErrorReportError('conflict');
@@ -152,7 +190,26 @@ export class BoxErrorReports{
    return {version:value.version,held:result.rows[0]!.held};
   });
  }
+ // The installation lock gives features and bug reports a shared operation namespace.
+ async #featureDigest(client:PoolClient,installationId:string,operationId:string):Promise<string|undefined>{
+  const {rows}=await client.query<{digest:string}>('SELECT digest FROM country_feature_requests WHERE installation_id=$1 AND operation_id=$2',
+   [installationId,operationId]);
+  return rows[0]?.digest;
+ }
+ async #feature(client:PoolClient,country:string,installationId:string,environment:string,venueId:string,operationId:string,digest:string,
+  {title,description}:ReturnType<typeof featureText>){
+  if((await client.query('SELECT 1 FROM installation_error_reports WHERE installation_id=$1 AND (operation_id=$2 OR description_operation_id=$2)',
+   [installationId,operationId])).rowCount)throw new BoxErrorReportError('conflict');
+  const prior=await this.#featureDigest(client,installationId,operationId);
+  if(prior){
+   if(prior!==digest)throw new BoxErrorReportError('conflict');
+   return;
+  }
+  await client.query(`INSERT INTO country_feature_requests(country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[country,environment,venueId,installationId,operationId,digest,title,description]);
+ }
  async #staff(client:PoolClient,action:'staff-report'|'staff-description',installationId:string,venueId:string,environment:string,operationId:string,signed:string,{value,text}:StaffAttachment){
+  if(await this.#featureDigest(client,installationId,operationId))throw new BoxErrorReportError('conflict');
   const digest=createHash('sha256').update(JSON.stringify([action,signed])).digest('hex');
   let target:{description:string|null;staff_receipt_owner_id:string|null}|undefined;
   if(action==='staff-description'){

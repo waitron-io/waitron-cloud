@@ -171,6 +171,40 @@ waits. Staff rows never supply automatic error counts or release-hold predecesso
 Neither report kind writes usage operations or contact times. Report retention and
 the A1047 box sender remain separate work.
 
+## Send a feature request from a paired test box
+
+Use the staff-report route and envelope above, with action `staff-report` and
+the signed descriptor `{"version":1,"kind":"feature-request","bodySha256":"…","bodyBytes":123}`.
+Hash and count the exact UTF-8 external `body` string. It is a JSON object with
+exactly two nonempty strings, `title` and `description`. The title has at most
+120 Unicode code points. The description has at most 2,000 code points and
+8,192 UTF-8 bytes. Convert line endings to LF. Only the description allows
+newlines and tabs. Cloud rejects malformed Unicode, other control characters,
+duplicate fields and extra fields. Leave personal details out of both strings.
+
+Use a fresh proof and the same operation ID and exact body on retries. A
+successful send or identical retry returns `{"received":true}`. Changing the
+body or reusing an operation ID from a bug report returns HTTP 409
+`{"error":"conflict"}`. Cloud trims the displayed strings and stores requests
+separately from error reports. You can send five requests per installation
+per ten minutes, alongside the shared IP limits. The staff report allowance
+is separate.
+
+Only a current, paired test venue in this Cloud's country can send when test
+venue levels are on and production mode is off. A valid feature send outside
+that scope returns HTTP 403 `{"error":"feature_requests_unavailable"}`.
+
+For a synthetic check, a signed-in owner can POST `{"venueId":"…"}` to
+`/api/account/country-feature-requests/list` with their session cookie, same
+origin and CSRF token. It returns the newest 50 test requests in their
+country as `{"requests":[{"title":"…","description":"…"}]}`. This endpoint
+allows 30 reads per account per minute. The Waitron form, Cloud screen and
+feature-request entries in **Sent reports** still need their own changes.
+
+```sh
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/country-feature-requests.test.ts
+```
+
 ## See what your venue sent
 
 Sign in to Cloud, open **Venues**, and choose **Sent reports** on your venue card.

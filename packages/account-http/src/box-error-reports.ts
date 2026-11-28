@@ -18,7 +18,9 @@ export async function boxErrorResponse(c:Context,options:{machine?:BoxErrorRepor
  }else envelope=await readAccountBody(c.req.raw,['payload','signature']);
  const signed={payload:envelope.payload as string,signature:envelope.signature as string};
  const claims=await options.machine.authenticate(action,signed);
- await options.consume([{scope:action+'-key',subject:claims.installationId,limit:action==='release-held'?30:10,windowSeconds:60}]);
+ await options.consume([claims.featureRequest
+  ?{scope:'feature-request-key',subject:claims.installationId,limit:5,windowSeconds:600}
+  :{scope:action+'-key',subject:claims.installationId,limit:action==='release-held'?30:10,windowSeconds:60}]);
  try{return c.json(await options.machine.execute(action,signed,staff?envelope.body as string:undefined));}
- catch(error){if(error instanceof BoxErrorReportError)throw new AccountHttpError(error.code==='conflict'?409:error.code==='report_not_found'?404:400,error.code);throw error;}
+ catch(error){if(error instanceof BoxErrorReportError)throw new AccountHttpError(error.code==='conflict'?409:error.code==='report_not_found'?404:error.code==='feature_requests_unavailable'?403:400,error.code);throw error;}
 }
