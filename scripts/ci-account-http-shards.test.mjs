@@ -4,6 +4,7 @@ import {copyFileSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync,
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {measuredShards} from './ci-measured-shards.mjs';
 
 const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
 const runner = 'ci-run-account-http-shard.mjs';
@@ -57,9 +58,8 @@ test(${JSON.stringify(file)}, () => assert.ok(process.execArgv.includes('--test-
       return [...result.stdout.matchAll(/^ok \d+ - (.+)$/gm)].map(match => match[1]);
     });
     assert.deepEqual(groups.flat().sort(), files);
-    const maxWeight = groups => Math.max(...groups.map(group => group.reduce((sum, file) => sum + (weights[file] ?? 0), 0)));
-    const native = [0, 1, 2, 3].map(shard => files.filter((_, index) => index % 4 === shard));
-    assert.ok(maxWeight(groups) < maxWeight(native), 'Measured allocation should distribute the slow files');
+    const expected = measuredShards(files, weights, 4, 'account HTTP').map(group => group.sort());
+    assert.deepEqual(groups.map(group => group.sort()), expected, 'Jobs must use the measured allocation');
   });
 });
 

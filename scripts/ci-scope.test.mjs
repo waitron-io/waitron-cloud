@@ -27,7 +27,7 @@ test('actual manifests retain the portal manifest reader and identity dependents
   assert.deepEqual(scopeForPaths(['packages/identity/src/index.ts'], real).packages,
     ['@waitron-cloud/account-http','@waitron-cloud/backups','@waitron-cloud/identity','@waitron-cloud/operations','@waitron-cloud/portal','@waitron-cloud/registration','@waitron-cloud/remote-access','@waitron-cloud/translation','@waitron-cloud/ui-smoke']);
 });
-test('actual work plans preserve all thirty nonempty package jobs and six receipts', () => {
+test('actual work plans preserve all nonempty package jobs and six receipts', () => {
   const real = loadWorkspace();
   assert.equal(real.length, 9);
   const full = workPlan(scopeForPaths(['pnpm-lock.yaml'], real), real);
