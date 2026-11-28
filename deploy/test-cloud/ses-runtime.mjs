@@ -9,7 +9,7 @@ import {createSmtpAccountMailer} from '../../packages/registration/src/smtp-mail
 const hostedScopeDigest='4e99c94d0674adb4be6007bfaa5364d1f12e88a26605d4d659a7330bd8d18a27';
 const settingsPath='/run/test-cloud-ses.json';
 const venueSettingsPath='/run/test-cloud-venue-ses.json';
-const venueScopeDigest=null;
+const venueScopeDigest='501ec94a61a763ac81299183cb0428134d16941b83aa457bffbd59d3de1917ef';
 const limit=65536;
 
 function readSettings(path){

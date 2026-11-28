@@ -606,11 +606,12 @@ production feedback qualification.
 
 ## Read feedback for the Stockholm venue mail trial
 
-After you pin the Stockholm policy, one reader can apply feedback for both
-mail purposes even while account sending is off. The watcher recorded the
-owner’s Test Cloud decision in the [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md#approve-read-back-pin-then-send).
-Until the policy is pinned, `--test-venue` refuses startup before connecting to
-the database or queue.
+One reader can apply feedback for both mail purposes even while account sending
+is off. Use the reviewed Stockholm settings for the single trial venue, paired
+box and approved inbox. The sender and the reader each compare their private
+settings with a fingerprint in the reviewed build. The reader refuses a mismatch
+before connecting to the database or queue. The watcher recorded the owner’s
+Test Cloud decision in the [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md#approve-read-back-pin-then-send).
 
 After [provider qualification](ses-feedback-qualification.md), use the same
 pinned test Cloud image and Docker network as the account service. On the test
