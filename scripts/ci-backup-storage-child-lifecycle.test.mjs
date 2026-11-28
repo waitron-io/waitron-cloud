@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFile, spawn } from "node:child_process";
-import { access, copyFile, mkdir, mkdtemp, readFile, readlink, rm } from "node:fs/promises";
+import { access, copyFile, mkdir, mkdtemp, readFile, readlink, rm, stat } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { once } from "node:events";
@@ -21,22 +21,26 @@ after(async () => { if (seedRoot) await rm(seedRoot, {recursive: true, force: tr
 
 const deathProbe = `
 import childProcess from "node:child_process";
-import {renameSync, writeFileSync} from "node:fs";
+import {realpathSync, renameSync, writeFileSync} from "node:fs";
 import {syncBuiltinESMExports} from "node:module";
 const [marker, paused] = process.argv.slice(1), spawn = childProcess.spawn;
+const {startBackupStorage} = await import("./scripts/backup-storage-fixture.mjs");
+if (paused === "true") {
+  const warm = await startBackupStorage();
+  await warm.stop();
+}
 childProcess.spawn = (bin, args, options) => {
   const native = paused === "true"
     ? spawn("sh", ["-c", 'kill -STOP $$; exec "$@"', "sh", bin, ...args], options)
     : spawn(bin, ["-v=1", ...args], options);
   writeFileSync(marker + ".tmp", JSON.stringify({
-    pid: native.pid, root: options.env.HOME,
+    pid: native.pid, root: options.env.HOME, executable: realpathSync(bin),
     port: args.find(arg => arg.startsWith("-s3.port=")).split("=")[1],
   }));
   renameSync(marker + ".tmp", marker);
   return native;
 };
 syncBuiltinESMExports();
-const {startBackupStorage} = await import("./scripts/backup-storage-fixture.mjs");
 await startBackupStorage();
 writeFileSync(marker + ".ready", "");
 `;
@@ -90,7 +94,7 @@ for (const paused of [false, true]) test(
       peer.catch(() => {});
       t.after(async () => (await peer).stop());
     }
-    await mkdir(cache);
+    await mkdir(cache, {mode: 0o700});
     await copyFile(seed, join(cache, archiveName));
     driver = spawn(process.execPath, ["--input-type=module", "-e", deathProbe, marker, String(paused)], {
       cwd: new URL("..", import.meta.url),
@@ -103,6 +107,7 @@ for (const paused of [false, true]) test(
     if (paused) await eventually(async () => (await processState(native.pid)).split(/\s/, 1)[0].includes("T"), "launcher must be paused");
     const claim = join("/tmp", "waitron-cloud-storage-ports-" + process.getuid(), native.port);
     assert.equal(await readlink(claim), native.root);
+    const executableBefore = paused && await stat(native.executable);
     const survivingStore = await peer;
     const exited = once(driver, "exit");
     driver.kill("SIGKILL");
@@ -115,5 +120,13 @@ for (const paused of [false, true]) test(
     await eventually(async () => !await alive(), "the native child must stop after parent death");
     await eventually(async () => !await exists(native.root), "parent death must remove the fixture root");
     await assert.rejects(readlink(claim), {code:"ENOENT"});
+    if (paused) {
+      const executableAfter = await stat(native.executable);
+      assert.equal(executableAfter.dev, executableBefore.dev);
+      assert.equal(executableAfter.ino, executableBefore.ino, "revocation must preserve the shared executable");
+      assert.equal(executableAfter.mode, executableBefore.mode);
+      assert.equal(executableAfter.size, executableBefore.size);
+      assert.equal(executableAfter.ctimeMs, executableBefore.ctimeMs, "revocation must not change the shared file");
+    }
     if (survivingStore) assert.equal((await survivingStore.bucket("peer-survives")).bucket, "peer-survives");
   });

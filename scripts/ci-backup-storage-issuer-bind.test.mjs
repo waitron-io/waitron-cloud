@@ -22,6 +22,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
 import childProcess from "node:child_process";
+import { createHash } from "node:crypto";
 import net from "node:net";
 import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
@@ -36,7 +37,7 @@ console.error = (...values) => {
 };
 const bytes = await fs.readFile(seed);
 const cache = join(tmpdir(), "waitron-cloud-test-binaries"), archive = join(cache, archiveName);
-await fs.mkdir(cache);
+await fs.mkdir(cache, {mode: 0o700});
 await fs.writeFile(archive, bytes, {mode: 0o444});
 await fs.mkdir(join(tmpdir(), "unrelated-root"));
 await fs.writeFile(join(tmpdir(), "unrelated-root", "keep"), "unrelated state");
@@ -102,7 +103,7 @@ try {
   assert.ok(!existsSync(root), "failed startup must remove extracted files and private key");
   assert.deepEqual((await fs.readdir(tmpdir())).sort(), ["unrelated-root", "waitron-cloud-test-binaries"]);
   assert.equal(await fs.readFile(join(tmpdir(), "unrelated-root", "keep"), "utf8"), "unrelated state");
-  assert.deepEqual(await fs.readdir(cache), [archiveName]);
+  assert.deepEqual((await fs.readdir(cache)).sort(), [archiveName, "weed-" + createHash("sha256").update(bytes).digest("hex")]);
   const current = await fs.stat(archive);
   assert.equal(current.ino, archiveBefore.ino);
   assert.equal(current.mtimeMs, archiveBefore.mtimeMs);

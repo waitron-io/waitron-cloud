@@ -12,13 +12,15 @@ import {
   rm,
   open,
   rename,
+  chmod,
+  link,
   symlink,
   unlink,
   readlink,
   lstat,
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
 import { createHash, generateKeyPairSync, randomBytes, randomInt } from "node:crypto";
 import { StorageAuthority } from "../packages/backups/src/storage.ts";
 const require = createRequire(
@@ -43,11 +45,29 @@ const pins = {
     "4a7d108384d044d95212d1342cdda9533fa55842c1c9b41f606ca3c8a9561124",
   ],
 };
+
+async function useCachedExecutable(executable, launchPath) {
+  let entry;
+  try { entry = await lstat(executable); }
+  catch (error) {
+    if (error.code === "ENOENT") return false;
+    throw error;
+  }
+  if (!entry.isFile() || entry.uid !== process.getuid() || (entry.mode & 0o222) || !(entry.mode & 0o100))
+    throw Error("Invalid cached SeaweedFS executable");
+  await symlink(executable, launchPath);
+  return true;
+}
+
 async function binary(root) {
   const pin = pins[process.platform + "-" + process.arch];
   if (!pin) throw Error("Unsupported SeaweedFS test platform");
   const cache = join(tmpdir(), "waitron-cloud-test-binaries");
-  await mkdir(cache, { recursive: true });
+  await mkdir(cache, { recursive: true, mode: 0o700 });
+  const directory = await lstat(cache);
+  if (!directory.isDirectory() || directory.uid !== process.getuid())
+    throw Error("Invalid SeaweedFS cache directory");
+  const launchPath = join(root, "weed");
   const archive = join(cache, "seaweed-4.48-" + pin[0]);
   let bytes, downloaded = false;
   try {
@@ -88,8 +108,27 @@ async function binary(root) {
       await rename(temporary, archive);
     } finally { await rm(temporary, { force: true }); }
   }
+  if (directory.mode & 0o022) {
+    // Another writer can replace cache entries, so extract only the verified bytes.
+    execFileSync("tar", ["-xzf", "-", "-C", root], { input: bytes });
+    return launchPath;
+  }
+  const executable = resolve(cache, "weed-" + pin[1]);
+  if (await useCachedExecutable(executable, launchPath)) return launchPath;
+
   execFileSync("tar", ["-xzf", archive, "-C", root]);
-  return join(root, "weed");
+  await chmod(launchPath, 0o555);
+  try {
+    // Competing publishers keep the first complete file and its identity.
+    await link(launchPath, executable);
+  } catch (error) {
+    if (["EACCES", "EPERM", "EROFS"].includes(error.code)) return launchPath;
+    if (error.code !== "EEXIST") throw error;
+  }
+  // The reaper can revoke this launch without removing another fixture's binary.
+  await unlink(launchPath);
+  if (!await useCachedExecutable(executable, launchPath)) throw Error("Cached SeaweedFS executable disappeared");
+  return launchPath;
 }
 export async function startBackupStorage(options = {}) {
   for (let attempt = 0; ; attempt++) {

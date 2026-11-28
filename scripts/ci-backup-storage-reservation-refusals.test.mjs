@@ -22,6 +22,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { existsSync } from "node:fs";
 import childProcess from "node:child_process";
+import { createHash } from "node:crypto";
 import net from "node:net";
 import crypto from "node:crypto";
 import https from "node:https";
@@ -39,7 +40,7 @@ console.error = (...values) => {
 const refusedPosition = Number(position);
 const bytes = await fs.readFile(seed);
 const cache = join(tmpdir(), "waitron-cloud-test-binaries"), archive = join(cache, archiveName);
-await fs.mkdir(cache);
+await fs.mkdir(cache, {mode: 0o700});
 await fs.writeFile(archive, bytes, {mode: 0o444});
 await fs.mkdir(join(tmpdir(), "unrelated-root"));
 await fs.writeFile(join(tmpdir(), "unrelated-root", "keep"), "unrelated state");
@@ -48,14 +49,14 @@ const tcpServer = net.createServer, tlsServer = https.createServer, allocate = f
 const skipClaim = process.argv[5] === "true";
 const claim = fs.symlink;
 let skippedClaims = 0;
-fs.symlink = async (...args) => {
-  if (skipClaim && skippedClaims === 0) {
+fs.symlink = async (target, path) => {
+  if (skipClaim && skippedClaims === 0 && path.startsWith("/tmp/waitron-cloud-storage-ports-")) {
     skippedClaims++;
     const error = Error("controlled existing port claim");
     error.code = "EEXIST";
     throw error;
   }
-  return claim(...args);
+  return claim(target, path);
 };
 const competitor = tcpServer(socket => socket.end("competing listener"));
 // The allocator selects odd ports; keep the controlled occupied candidate in that range.
@@ -135,7 +136,7 @@ try {
   assert.ok(!existsSync(root), "cleanup must remove the extracted binary and private key");
   assert.deepEqual((await fs.readdir(tmpdir())).sort(), ["unrelated-root", "waitron-cloud-test-binaries"]);
   assert.equal(await fs.readFile(join(tmpdir(), "unrelated-root", "keep"), "utf8"), "unrelated state");
-  assert.deepEqual(await fs.readdir(cache), [archiveName]);
+  assert.deepEqual((await fs.readdir(cache)).sort(), [archiveName, "weed-" + createHash("sha256").update(bytes).digest("hex")]);
   const current = await fs.stat(archive);
   assert.equal(current.ino, archiveBefore.ino);
   assert.equal(current.mtimeMs, archiveBefore.mtimeMs);

@@ -28,7 +28,7 @@ import { join } from "node:path";
 const [mode, seed, archiveName] = process.argv.slice(1);
 const bytes = await fs.readFile(seed), cold = mode === "cold-obstructed";
 const cache = join(tmpdir(), "waitron-cloud-test-binaries"), archive = join(cache, archiveName);
-await fs.mkdir(cache);
+await fs.mkdir(cache, {mode: 0o700});
 await fs.mkdir(join(tmpdir(), "unrelated-root"));
 await fs.writeFile(join(tmpdir(), "unrelated-root", "keep"), "unrelated state");
 await fs.writeFile(join(cache, "neighbour"), "unrelated input");

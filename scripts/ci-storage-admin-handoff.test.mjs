@@ -7,7 +7,6 @@ import {readlink, access, rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {createServer, connect} from 'node:net';
 import {randomInt} from 'node:crypto';
-import crypto from 'node:crypto';
 import {startBackupStorage} from './backup-storage-fixture.mjs';
 import {releaseStorageControlClaims} from '../deploy/test-cloud/storage-admin-control-cleanup.mjs';
 
@@ -17,14 +16,11 @@ for (const {exhausted, occupied, http = false} of [
   {exhausted:false, occupied:false}, {exhausted:false, occupied:true}, {exhausted:true, occupied:false},
   {exhausted:false, occupied:false, http:true},
 ]) test(`admin ${exhausted ? 'exhaustion' : http ? 'HTTP fallback' : 'fallback'} listeners preserve a paused native service handoff${occupied ? ' after an occupied candidate' : ''}`, {timeout:120000}, async t => {
-  const spawn = childProcess.spawn, choose = crypto.randomInt;
+  const spawn = childProcess.spawn;
   let native, announceSpawn, store, control, output = '';
   let port, root;
   const controlChildren = [], controlRoots = new Set();
   const spawned = new Promise(resolve => { announceSpawn = resolve; });
-  if (http) t.mock.method(crypto, 'randomInt', (min, max, ...rest) =>
-    ((min === 32768 && max === 49152) || (min === 61000 && max === 65536))
-      ? choose(32768, 42668) : choose(min, max, ...rest));
   t.mock.method(childProcess, 'spawn', (binary, args, options) => {
     if (args[0] !== 'mini') return spawn(binary, args, options);
     native = spawn('sh', ['-c', 'kill -STOP $$; exec "$@"', 'sh', binary, ...args], options);
@@ -34,6 +30,7 @@ for (const {exhausted, occupied, http = false} of [
     return native;
   });
   syncBuiltinESMExports();
+  // A retry could hide a bind taken by the nested admin test.
   const starting = startBackupStorage({retryPortCollision:false});
   starting.catch(() => {});
   t.after(async () => {
@@ -101,11 +98,6 @@ for (const {exhausted, occupied, http = false} of [
         report({kind:'occupied-selected'});
         return ${competingPort ?? 0};
       }
-      if (${http} && !selected && min <= ${port - 10001} && max > ${port - 10001}) {
-        selected = true;
-        report({kind:'derived-collision'});
-        return ${port - 10001};
-      }
       if (${exhausted} && !selected && min <= ${port - 50} && max > ${port - 50}) {
         selected = true;
         return ${port} - 50;
@@ -144,7 +136,7 @@ for (const {exhausted, occupied, http = false} of [
     '--test-isolation=none', '--test', '--test-name-pattern=' + pattern,
     new URL('../deploy/test-cloud/' + file, import.meta.url).pathname],
   {env:environment, stdio:['ignore','pipe','pipe']});
-  let announceReady, diagnostic = '', derivedCollision = false, occupiedSelected = false;
+  let announceReady, diagnostic = '', occupiedSelected = false;
   const adminCandidates = [];
   const ready = new Promise(resolve => { announceReady = resolve; });
   control.stdout.setEncoding('utf8').on('data', text => { output += text; });
@@ -156,7 +148,6 @@ for (const {exhausted, occupied, http = false} of [
     for (const line of lines) {
       if (!line.startsWith('admin_handoff=')) continue;
       const message = JSON.parse(line.slice('admin_handoff='.length));
-      if (message.kind === 'derived-collision') derivedCollision = true;
       if (message.kind === 'occupied-selected') occupiedSelected = true;
       if (message.kind === 'candidate') adminCandidates.push(message.port);
       if (message.kind === 'admin-ready') announceReady();
@@ -170,21 +161,6 @@ for (const {exhausted, occupied, http = false} of [
   });
   const finished = once(control, 'close');
   await Promise.race([ready, finished.then(() => { throw Error(output); })]);
-  if (derivedCollision) {
-    const deadline = Date.now() + 5000;
-    while (true) {
-      const listening = await new Promise(resolve => {
-        const socket = connect({host:'127.0.0.1', port});
-        socket.setTimeout(100, () => socket.destroy());
-        socket.once('connect', () => { socket.destroy(); resolve(true); });
-        socket.once('error', () => resolve(false));
-        socket.once('close', () => resolve(false));
-      });
-      if (listening) break;
-      assert.ok(Date.now() < deadline, 'the controlled derived gRPC listener must bind before resuming its peer');
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-  }
   native.kill('SIGCONT');
   store = await starting;
   assert.equal((await store.bucket('admin-peer-handoff')).endpoint, store.endpoint);

@@ -36,7 +36,7 @@ import { join } from "node:path";
 const [mode, seed, archiveName] = process.argv.slice(1);
 const bytes = await fs.readFile(seed);
 const cache = join(tmpdir(), "waitron-cloud-test-binaries"), archive = join(cache, archiveName);
-await fs.mkdir(cache);
+await fs.mkdir(cache, {mode: 0o700});
 await fs.mkdir(join(tmpdir(), "unrelated-root"));
 await fs.writeFile(join(cache, "neighbour"), "unrelated input");
 const neighbourBefore = await fs.stat(join(cache, "neighbour"));
@@ -91,13 +91,13 @@ assert.equal(failure, original, "the certificate refusal must retain its error i
 assert.equal(failure.storageDownload, undefined);
 assert.equal(failure.storageStartup, undefined);
 assert.equal(allocations, 1, "certificate refusals must not retry startup");
-assert.equal(extractions, 1, "each startup must extract the verified archive");
+assert.equal(extractions, 1, "a cold executable cache must extract the verified archive");
 assert.equal(certificates, 1);
 assert.equal(certificateReads, mode === "certificate-read" ? 1 : 0);
 assert.equal(downloads, mode === "cold-certificate-command" ? 1 : 0, "warm archives must be reused");
 assert.ok(!existsSync(root), "failed certificate setup must remove the extracted root");
 assert.deepEqual((await fs.readdir(tmpdir())).sort(), ["unrelated-root", "waitron-cloud-test-binaries"]);
-assert.deepEqual((await fs.readdir(cache)).sort(), [archiveName, "neighbour"].sort());
+assert.deepEqual((await fs.readdir(cache)).sort(), [archiveName, "neighbour", "weed-" + createHash("sha256").update(bytes).digest("hex")].sort());
 const archiveAfter = await fs.stat(archive);
 if (archiveBefore) {
   assert.equal(archiveAfter.ino, archiveBefore.ino, "failed startup must preserve the cached archive");

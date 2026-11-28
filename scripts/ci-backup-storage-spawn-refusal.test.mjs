@@ -24,7 +24,7 @@ const probe = `
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import { errorMonitor } from "node:events";
-import { chmodSync, unlinkSync, writeFileSync } from "node:fs";
+import { unlinkSync, writeFileSync } from "node:fs";
 import fs from "node:fs/promises";
 import https from "node:https";
 import { syncBuiltinESMExports } from "node:module";
@@ -36,8 +36,8 @@ childProcess.spawn = (binary, args, options) => {
   starts++;
   root = options.env.HOME;
   writeFileSync(join(tmpdir(), "owned-root"), root);
-  if (code === "EACCES") chmodSync(binary, 0o600);
-  else unlinkSync(binary);
+  unlinkSync(binary);
+  if (code === "EACCES") writeFileSync(binary, "controlled refusal", { flag: "wx", mode: 0o600 });
   child = spawn(binary, args, options);
   // Observe the actual operating-system refusal without swallowing an unhandled
   // error on the fixture's behalf: the fixture must install its own listener.
@@ -85,7 +85,7 @@ test("native spawn refusals clean up only the failed store and preserve a workin
     await rm(peerDirectory, { recursive: true, force: true });
   });
   const peerCache = join(peerDirectory, "waitron-cloud-test-binaries");
-  await mkdir(peerCache);
+  await mkdir(peerCache, {mode: 0o700});
   await writeFile(join(peerCache, archiveName), await readFile(seed), { mode: 0o444 });
   t.mock.method(globalThis, "fetch", () => assert.fail("the working peer must reuse the prepared pinned archive"));
   const previousTmpdir = process.env.TMPDIR;
@@ -114,7 +114,7 @@ test("native spawn refusals clean up only the failed store and preserve a workin
       await rm(directory, { recursive: true, force: true });
     });
     const cache = join(directory, "waitron-cloud-test-binaries");
-    await mkdir(cache);
+    await mkdir(cache, {mode: 0o700});
     const bytes = await readFile(seed);
     await writeFile(join(cache, archiveName), bytes, { mode: 0o444 });
     const { stdout } = await execute(process.execPath, ["--input-type=module", "-e", probe, code], {

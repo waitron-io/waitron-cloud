@@ -35,6 +35,17 @@ or claims behind. The historical 55-second slowdown still has no cause. Compose 
 Test Cloud publish no admin port on the host. Their SeaweedFS 4.47 image accepts admin
 gRPC connections from container peers and uses a different release from the native checks.
 
+An actual default admin bind refusal outside the eight claims and admin-worker functionality
+still need qualification.
+The competing socket owners in
+[main 9b7c540a](https://github.com/waitron-io/waitron-cloud/actions/runs/41850829904/job/126652888279),
+[PR790](https://github.com/waitron-io/waitron-cloud/actions/runs/41172266544/job/124452925371),
+[PR793](https://github.com/waitron-io/waitron-cloud/actions/runs/41182496471/job/124482642911),
+[PR795](https://github.com/waitron-io/waitron-cloud/actions/runs/41187136562/job/124496295046) and
+[main 41422295053](https://github.com/waitron-io/waitron-cloud/actions/runs/41422295053) remain
+unidentified. The port was missing from the
+[11840894 merge log](https://github.com/waitron-io/waitron-cloud/actions/runs/42036627987/job/127276526890).
+
 ## Current browser and identity-port qualification (D499)
 
 The identity server now binds on port zero, which removes the demonstrated handoff race. The
@@ -111,33 +122,6 @@ boundary from GitHub release downloads; it does not make CI independent of
 GitHub or remove the need to qualify mirror access. Pricing, account allowance,
 publication authority and the exact consumer change remain owner decisions.
 
-## Native storage admin fallback exhaustion (D506)
-
-Service ports now sit outside the automatic ranges (Linux 61000–65535, Mac 32768–49151), and
-the admin cases choose listeners that cannot take one. This does not attribute the historical
-failures or measure recurrence. Open:
-
-- Refused ports whose owner is another unidentified `weed` or Node process:
-  [9b7c540a](https://github.com/waitron-io/waitron-cloud/actions/runs/41850829904/job/126652888279),
-  [PR790](https://github.com/waitron-io/waitron-cloud/actions/runs/41172266544/job/124452925371),
-  [PR793](https://github.com/waitron-io/waitron-cloud/actions/runs/41182496471/job/124482642911),
-  [PR795](https://github.com/waitron-io/waitron-cloud/actions/runs/41187136562/job/124496295046).
-  The competing socket on
-  [41422295053](https://github.com/waitron-io/waitron-cloud/actions/runs/41422295053) is also
-  unidentified, and the port drawn in
-  [merge 11840894](https://github.com/waitron-io/waitron-cloud/actions/runs/42036627987/job/127276526890) was not printed.
-- The 90-second limit ([PR870](https://github.com/waitron-io/waitron-cloud/actions/runs/41387374274/job/125091183776),
-  [PR942](https://github.com/waitron-io/waitron-cloud/actions/runs/41986274075/job/127107818923),
-  [PR951](https://github.com/waitron-io/waitron-cloud/actions/runs/41996943278/job/127142507219)).
-  Use the last `storage_admin_progress` record to separate reservation, startup, bucket,
-  ownership and cleanup; startup's internal steps stay combined. Do not repeat the passing
-  Linux concurrency probe without a new hypothesis or a fresh trace.
-- Default native admin listeners outside the eight claims, admin-worker functionality, an
-  actual admin bind refusal and other programs' bind races.
-
-Keep the 101 listeners, the single restart, every owner and cleanup check, the 90-second case
-limit and the 120-second wrapper.
-
 ## Storage test socket attribution and live progress (D575)
 
 Reservation binds now report their phase, port and holder. Open: the refusal at
@@ -148,6 +132,14 @@ and [PR926](https://github.com/waitron-io/waitron-cloud/actions/runs/41882127691
 A record survives `SIGTERM` but was lost after `SIGKILL`; GitHub job-timeout and
 PostgreSQL-wrapper signals, and a closed stderr, are unqualified. Keep the allocation and
 retry rules; use a new attributed recurrence rather than a broader claiming protocol.
+
+The admin control reached its 90-second limit in
+[PR870](https://github.com/waitron-io/waitron-cloud/actions/runs/41387374274/job/125091183776),
+[PR942](https://github.com/waitron-io/waitron-cloud/actions/runs/41986274075/job/127107818923)
+and [PR951](https://github.com/waitron-io/waitron-cloud/actions/runs/41996943278/job/127142507219).
+Read the last `storage_admin_progress` record to identify the stage. Startup's internal
+steps share one stage. Keep the 101 listeners, the storage fixture's single restart where
+enabled, the ownership and cleanup checks, and the 90-second control and 120-second wrapper limits.
 
 ## Admin owner probe draining (D581)
 
