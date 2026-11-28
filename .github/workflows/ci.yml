@@ -398,7 +398,12 @@ jobs:
         run: node scripts/test-postgres.mjs exec pnpm --filter ${{ matrix.package }} exec node ../../scripts/ci-run-remote-shard.mjs ${{ matrix.shard }}
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-      - if: matrix.shards && matrix.package != '@waitron-cloud/registration' && matrix.package != '@waitron-cloud/remote-access' && matrix.package != '@waitron-cloud/portal'
+      # Older branch checkouts still plan three account jobs and lack this runner.
+      - if: matrix.package == '@waitron-cloud/account-http' && matrix.shards == 4
+        run: node scripts/test-postgres.mjs exec pnpm --filter ${{ matrix.package }} exec node ../../scripts/ci-run-account-http-shard.mjs ${{ matrix.shard }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - if: matrix.shards && matrix.package != '@waitron-cloud/registration' && matrix.package != '@waitron-cloud/remote-access' && matrix.package != '@waitron-cloud/portal' && (matrix.package != '@waitron-cloud/account-http' || matrix.shards != 4)
         run: node scripts/test-postgres.mjs exec pnpm --filter ${{ matrix.package }} exec node --test --test-reporter=tap --test-reporter-destination=stdout --test-reporter=../../scripts/ci-required-cases.mjs --test-reporter-destination=stdout --test-timeout=30000 --test-shard=${{ matrix.shard }}/${{ matrix.shards }} "test/*.test.ts"
         env:
           NODE_AUTH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
