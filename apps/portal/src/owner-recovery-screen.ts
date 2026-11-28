@@ -5,6 +5,7 @@ export function ownerRecoveryScreen(app:PortalApp){
  const button=(label:string)=>html`<wt-form-actions><wt-button id="submit" variant="primary" .disabled=${busy} .loading=${r.pending} @click=${()=>{void app.submit();}}>${label}</wt-button></wt-form-actions>`;
  const requestLink=html`<a href="/forgot-password" @click=${(e:MouseEvent)=>app.follow(e,'/forgot-password')}>${c.requestLink}</a>`;
  const email=r.emailRecovery;
+ const cancelUnavailable=r.error==='emailRecoveryCancelUnavailable';
  const waiting=html`<p role="status">${email?.readyAt
   ? `${c.emailRecoveryWaitUntil} ${new Intl.DateTimeFormat(app.locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(email.readyAt))}`
   : c.emailRecoveryWaiting}</p><p>${c.emailRecoveryNext}</p><p>${requestLink}</p>`;
@@ -19,7 +20,7 @@ export function ownerRecoveryScreen(app:PortalApp){
     <wt-form-actions><wt-button variant=${r.venues.length?'secondary':'primary'} .disabled=${busy} .loading=${r.pending}
      @click=${()=>{void app.startEmailRecovery();}}>${c.emailRecoveryStart}</wt-button></wt-form-actions>`:nothing}`:nothing}
   ${r.stage==='email-waiting'?waiting:nothing}
-  ${r.stage==='cancel'?html`<p>${c.emailRecoveryCancelHelp}</p>${button(c.emailRecoveryCancel)}`:nothing}
+  ${r.stage==='cancel'&&!cancelUnavailable?html`<p>${c.emailRecoveryCancelHelp}</p>${button(c.emailRecoveryCancel)}`:nothing}
   ${r.stage==='cancelled'?html`<p role="status">${c.emailRecoveryCancelled}</p>`:nothing}
   ${r.stage==='pending'?html`<p role="status">${c.ownerRecoveryPending}</p>${button(c.ownerRecoveryCheck)}`:nothing}
   ${r.stage==='refused'?html`<p role="status">${c.ownerRecoveryRefused}</p>`:nothing}
@@ -27,6 +28,6 @@ export function ownerRecoveryScreen(app:PortalApp){
    <wt-input name="ownerRecoveryPassword" .label=${c.newPassword} .type=${app.reveal?'text':'password'} .autocomplete=${'new-password'} .value=${r.password} .disabled=${busy} .required=${true}
     aria-describedby="owner-recovery-password-help" @wt-change=${(e:CustomEvent<{value:string}>)=>{r.password=e.detail.value;r.error=undefined;app.draw();}}>
     <button type="button" slot="end" class="reveal" aria-label=${app.reveal?c.hide:c.show} aria-pressed=${String(app.reveal)} @click=${()=>{app.readFields();app.reveal=!app.reveal;app.draw();}}>${app.reveal?c.hide:c.show}</button></wt-input>${button(c.ownerRecoveryComplete)}`:nothing}
-  ${(r.error&&r.stage!=='cancel')||r.stage==='refused'?html`<p>${requestLink}</p>`:nothing}
+  ${(r.error&&r.stage!=='cancel')||r.stage==='refused'||cancelUnavailable?html`<p>${requestLink}</p>`:nothing}
  </section>`;
 }

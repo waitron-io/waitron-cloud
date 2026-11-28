@@ -67,7 +67,11 @@ export class OwnerRecoveryController {
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>,action:Action){
   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
   if(result.status===429){this.error='limited';return;}
-  if(action==='email-cancel'){this.error=result.status===404?'emailRecoveryCancelUnavailable':'emailRecoveryCancelRetry';return;}
+  if(action==='email-cancel'){
+   if(result.status===404){this.#token='';this.error='emailRecoveryCancelUnavailable';}
+   else this.error='emailRecoveryCancelRetry';
+   return;
+  }
   this.error=result.code==='recovery_scope_limited'?'ownerRecoveryScope':result.code==='password_compromised'?'passwordCompromised':result.status===0?'ownerRecoveryUncertain':'ownerRecoveryUnavailable';
  }
  submit(locale:Locale){

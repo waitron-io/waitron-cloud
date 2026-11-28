@@ -23,10 +23,10 @@ const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export(
 let db:Awaited<ReturnType<typeof database>>,store:OwnerRecoveryStore,reset:PasswordRecoveryStore;
 let owner:{accountId:string;organisationId:string;legalBusinessId:string},box:Awaited<ReturnType<typeof installation>>&{lease?:SignedEnvelope},token:string;
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
-async function installation(){
+async function installation(target=owner){
  const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
- const r=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:publicKey,venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
- await r.start(binding);await r.approveCloud(binding,owner.accountId);await r.approveLocal(binding,randomUUID());
+ const r=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:publicKey,venueId:'',environment:'test',organisationId:target.organisationId,legalBusinessId:target.legalBusinessId};
+ await r.start(binding);await r.approveCloud(binding,target.accountId);await r.approveLocal(binding,randomUUID());
  return {...await r.complete(binding),key,publicKey};
 }
 function proof(action:MachineAction,body:unknown={},operationId:string=randomUUID(),lease:SignedEnvelope|null|undefined=box.lease){
@@ -76,12 +76,11 @@ test('email recovery is offered only without a recently active box in the allowe
  const begun=await store.begin(token);
  assert.deepEqual(begun.emailRecovery,{state:'available'});
  assert.deepEqual(begun.venues.map(venue=>venue.installationId),[box.installationId]);
- const first=owner,organisationId=randomUUID(),legalBusinessId=randomUUID();
+ const organisationId=randomUUID(),legalBusinessId=randomUUID();
  await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisationId]);
  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[legalBusinessId,organisationId]);
  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,organisationId]);
- owner={...owner,organisationId,legalBusinessId};
- const second=await installation();owner=first;
+ const second=await installation({...owner,organisationId,legalBusinessId});
  await db.pool.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[second.installationId]);
  assert.deepEqual((await store.begin(token)).emailRecovery,{state:'box_required'});
  await db.pool.query('UPDATE cloud_accounts SET recovery_organisation_id=$2 WHERE id=$1',[owner.accountId,owner.organisationId]);

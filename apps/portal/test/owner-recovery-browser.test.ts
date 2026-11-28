@@ -41,7 +41,9 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
   const start=page.getByRole('button',{name:'Start email recovery',exact:true});
   await start.waitFor();await look('start');await start.click();
   await page.getByText('Check your email for the recovery warning.',{exact:true}).waitFor();await look('waiting');
+  assert.ok((await page.getByText(c.emailRecoveryNext,{exact:true}).textContent())?.includes(c.ownerRecoveryLost));
   await f.drainMail();const message=await mailFor(email,'Waitron Cloud account recovery requested',f.mailEvidence);
+  assert.ok(message.includes(c.ownerRecoveryLost));
   const cancel=message.match(/\/reset-password#cancel=([A-Za-z0-9_-]{43})/)?.[1];assert.ok(cancel);
   await page.goto(f.origin+'/reset-password#cancel='+cancel);
   const confirmation=page.getByRole('button',{name:'Cancel recovery',exact:true});await confirmation.waitFor();
@@ -50,6 +52,8 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
   await confirmation.click();await page.getByText('Recovery cancelled.',{exact:true}).waitFor();
   await page.goto(f.origin+'/reset-password#cancel='+cancel);await confirmation.click();
   await page.getByRole('alert').filter({hasText:'This cancellation link is unavailable.'}).waitFor();
+  await page.getByRole('link',{name:c.requestLink,exact:true}).waitFor();
+  assert.equal(await confirmation.count(),0);await look('cancel-unavailable');
   await allowNextLink();await open();await start.click();
   await page.getByText('Check your email for the recovery warning.',{exact:true}).waitFor();
   await f.drainMail();
