@@ -41,7 +41,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
     const trigger = app.root.querySelector<LitElement>('#' + triggerId);
     await trigger?.updateComplete;
     trigger?.shadowRoot?.querySelector('button')?.focus();
-   }}>${c.closeSentReports}</wt-button>
+   }}>${c.close}</wt-button>
   </div>
   ${detail ? html`<h5 id=${detailId} tabindex="-1">${c.sentReportBody}</h5><pre>${detail.reportBody}</pre>
    ${detail.descriptionBody === null ? nothing : html`<h5>${c.sentReportDescription}</h5><pre>${detail.descriptionBody}</pre>`}` : nothing}

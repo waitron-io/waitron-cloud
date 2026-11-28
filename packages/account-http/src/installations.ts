@@ -8,7 +8,7 @@ import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
-export async function installationResponse(c:Context,options:{pool:Pool;issuer?:LeaseIssuer;trusted?:ReadonlyMap<string,string>;planMode?:PlanMode;staffEmailPilot?:string;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>}):Promise<Response>{
+export async function installationResponse(c:Context,options:{pool:Pool;issuer?:LeaseIssuer;trusted?:ReadonlyMap<string,string>;planMode?:PlanMode;staffEmailPilot?:string;featureCountry?:string;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>}):Promise<Response>{
  const {pool,issuer,trusted,origin,ip,consume}=options,machine=c.req.path.startsWith('/api/installations/');
  const action=c.req.path.slice((machine?'/api/installations/':'/api/account/installations').length);
  if(!(machine?['renew','configuration','report','revoke']:['','/revoke','/remove']).includes(action))throw new AccountHttpError(404,'not_found');
@@ -27,7 +27,7 @@ export async function installationResponse(c:Context,options:{pool:Pool;issuer?:
  const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'',csrf=c.req.header('x-csrf-token')??'';
  const session=await transaction(pool,client=>resolveSession(client,token,{touch:false,...(action===''?{}:{csrfToken:csrf})}));
  await consume([{scope:'installation-account',subject:session.accountId,limit:30,windowSeconds:60}]);
- if(action==='')return c.json({installations:await venueOverview(pool,token,await store.listWithSession(token))});
+ if(action==='')return c.json({installations:await venueOverview(pool,token,await store.listWithSession(token),options.featureCountry)});
  const body=await readAccountBody(c.req.raw,['installationId']);
  const takeDownMenu=action==='/remove'?async(client:PoolClient,venueId:string)=>{
   try{await writeGuestMenuBlocked(client,venueId,true);}
