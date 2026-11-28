@@ -10,6 +10,7 @@ import {IdentityError,resolveSession} from '@waitron-cloud/identity';
 import {transaction} from './transaction.ts';
 import {AllowanceError,validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
 import {reserveAllowance,spendAllowance} from './billing-allowances.ts';
+import {RelayControl} from './relay-control.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const version=/^[a-zA-Z0-9_.:-]{1,100}$/;
@@ -32,6 +33,7 @@ export interface RelayConfig {testOrigin?:TestRelayOrigin;setupExpiresAt?:string
 export interface RelayApproval {installationId:string;expectedRevision:number;consent:true;consentVersion:string;managementOrigin:string;expiresAt:string}
 export interface RelayGrant {id:string;installationId:string;accountId:string;organisationId:string;venueId:string;environment:string;managementOrigin:string;revision:number;expiresAt:string;enabled:boolean}
 export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>;
+export interface RelayAfterSetupConsent {consent:true;consentVersion:string;expectedRevision:number;expectedRevoked:boolean}
 interface SetupGrantBinding {requestId:string;accountId:string;installationId:string;venueId:string;managementOrigin:string;expiresAt:Date}
 
 export function setupEmailConsentBody(requestId:string,consentVersion:string) {
@@ -59,7 +61,7 @@ interface GrantRow {
  id:string;installation_id:string;account_id:string;organisation_id:string;venue_id:string;environment:string;public_key:string;
  management_origin:string;consent_version:string;revision:number;expires_at:Date;origin_verified_until:Date;enabled:boolean;revoked_at:Date|null;
 }
-interface InstallationRow {id:string;venue_id:string;organisation_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null}
+interface InstallationRow {id:string;venue_id:string;organisation_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null;display_name:string|null}
 function view(g:GrantRow):RelayGrant{return {id:g.id,installationId:g.installation_id,accountId:g.account_id,organisationId:g.organisation_id,venueId:g.venue_id,environment:g.environment,managementOrigin:g.management_origin,revision:g.revision,expiresAt:g.expires_at.toISOString(),enabled:g.enabled&&g.revoked_at===null};}
 async function now(client:PoolClient):Promise<number>{return (await client.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();}
 async function session(client:PoolClient,token:string,csrfToken:string){
@@ -82,7 +84,7 @@ async function authority(client:PoolClient,accountId:string,installationId:strin
  // Policy can synchronise expired setup, so it precedes every installation lock.
  try{await requireVenueService(client,candidate.venue_id,'transactional_email',planMode);}
  catch(error){if(error instanceof Error&&error.message==='permission_denied')fail('grant_unavailable');throw error;}
- const venue=(await client.query('SELECT organisation_id,legal_business_id,environment FROM venues WHERE id=$1 FOR SHARE',[candidate.venue_id])).rows[0];
+ const venue=(await client.query('SELECT organisation_id,legal_business_id,environment,display_name FROM venues WHERE id=$1 FOR SHARE',[candidate.venue_id])).rows[0];
  if(!venue||venue.organisation_id!==candidate.organisation_id||venue.environment!=='test')fail('grant_unavailable');
  if(allowances&&venue.legal_business_id!==candidate.legal_business_id)fail('grant_unavailable');
  const row=(await client.query('SELECT * FROM installations WHERE id=$1 FOR SHARE',[installationId])).rows[0];
@@ -94,6 +96,17 @@ async function lockGrant(client:PoolClient,installationId:string){
  // Serialize first approval too; there is no grant row to lock until it is created.
  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-grant:'||$1,0))",[installationId]);
  return (await client.query<GrantRow>('SELECT * FROM relay_grants WHERE installation_id=$1 FOR UPDATE',[installationId])).rows[0];
+}
+
+async function writeGrant(client:PoolClient,installation:InstallationRow,accountId:string,
+ input:Pick<RelayApproval,'managementOrigin'|'consentVersion'|'expiresAt'>,verifiedUntil:string):Promise<GrantRow>{
+ return (await client.query<GrantRow>(`INSERT INTO relay_grants
+ (id,installation_id,account_id,organisation_id,venue_id,environment,public_key,management_origin,consent_version,revision,expires_at,origin_verified_until,enabled)
+ VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11,true)
+ ON CONFLICT(installation_id) DO UPDATE SET account_id=excluded.account_id,organisation_id=excluded.organisation_id,
+ venue_id=excluded.venue_id,environment=excluded.environment,public_key=excluded.public_key,management_origin=excluded.management_origin,
+ consent_version=excluded.consent_version,revision=relay_grants.revision+1,expires_at=excluded.expires_at,origin_verified_until=excluded.origin_verified_until,enabled=true,revoked_at=NULL
+ RETURNING *`,[randomUUID(),installation.id,accountId,installation.organisation_id,installation.venue_id,installation.environment,installation.public_key,input.managementOrigin,input.consentVersion,input.expiresAt,verifiedUntil])).rows[0]!;
 }
 
 /** Grant storage for the test relay, shared by setup consent and operator approval. */
@@ -149,16 +162,60 @@ export class RelayGrantStore {
    const time=await now(client);liveInstallation(installation,time);
    if(Date.parse(verifiedUntil)<=time||Date.parse(verifiedUntil)<Date.parse(input.expiresAt))fail('origin_unverified');
    if(Date.parse(input.expiresAt)<=time)fail('invalid_input');
-   const g=(await client.query<GrantRow>(`INSERT INTO relay_grants
-    (id,installation_id,account_id,organisation_id,venue_id,environment,public_key,management_origin,consent_version,revision,expires_at,origin_verified_until,enabled)
-    VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,1,$10,$11,true)
-    ON CONFLICT(installation_id) DO UPDATE SET account_id=excluded.account_id,organisation_id=excluded.organisation_id,
-    venue_id=excluded.venue_id,environment=excluded.environment,public_key=excluded.public_key,management_origin=excluded.management_origin,
-    consent_version=excluded.consent_version,revision=relay_grants.revision+1,expires_at=excluded.expires_at,origin_verified_until=excluded.origin_verified_until,enabled=true,revoked_at=NULL
-    RETURNING *`,[randomUUID(),installation.id,actor.accountId,installation.organisation_id,installation.venue_id,installation.environment,installation.public_key,input.managementOrigin,input.consentVersion,input.expiresAt,verifiedUntil])).rows[0]!;
+   const g=await writeGrant(client,installation,actor.accountId,input,verifiedUntil);
    await session(client,token,csrfToken);
    if(proof)await verifyTest(client,installation);
    return view(g);
+  });
+ }
+ async #afterSetupAuthority(client:PoolClient,token:string,csrfToken:string,proof:SignedEnvelope,approving:boolean){
+  const {testOrigin,setupExpiresAt,consentVersion}=this.#configured();
+  if(!testOrigin||!setupExpiresAt)fail('relay_disabled');
+  if((await new RelayControl(this.#pool).lock(client)).stopped)fail('relay_disabled');
+  const actor=await session(client,token,csrfToken);
+  await account(client,actor.accountId);
+  let claims:MachineClaims;
+  try{claims=readMachineClaims(proof);}catch{fail('origin_unverified');}
+  const installation=await authority(client,actor.accountId,claims.installationId,this.#planMode,undefined,true);
+  if(installation.setup_pairing_account_id!==null)fail('grant_unavailable');
+  const prior=approving?await lockGrant(client,installation.id):
+   (await client.query<GrantRow>('SELECT * FROM relay_grants WHERE installation_id=$1',[installation.id])).rows[0];
+  const operation=(await client.query('SELECT digest FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[installation.id,claims.operationId])).rows[0];
+  const digest=createHash('sha256').update(JSON.stringify(['configuration',claims.body])).digest('hex');
+  await session(client,token,csrfToken);
+  const time=await now(client);
+  if(Date.parse(setupExpiresAt)<=time)fail('relay_disabled');
+  liveInstallation(installation,time);
+  if(operation?.digest!==digest)fail('origin_unverified');
+  let managementOrigin:string;
+  try{
+   managementOrigin=JSON.parse(claims.body).managementOrigin;
+   testRelayOriginProof(testOrigin,installation,managementOrigin,proof,time);
+  }catch{fail('origin_unverified');}
+  return {actor,installation,prior,time,setupExpiresAt,consentVersion,managementOrigin,issuedAt:claims.issuedAt};
+ }
+ async previewAfterSetup(token:string,csrfToken:string,proof:SignedEnvelope){
+  return transaction(this.#pool,async client=>{
+   const {installation,prior,setupExpiresAt,consentVersion,issuedAt}=await this.#afterSetupAuthority(client,token,csrfToken,proof,false);
+   return {venueName:installation.display_name,pilotEndsAt:setupExpiresAt,proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
+    consentVersion,revision:prior?.revision??0,revoked:!!prior?.revoked_at};
+  });
+ }
+ async approveAfterSetup(token:string,csrfToken:string,proof:SignedEnvelope,consent:RelayAfterSetupConsent):Promise<RelayGrantHint>{
+  const config=this.#configured();
+  if(!exact(consent,['consent','consentVersion','expectedRevision','expectedRevoked'])||consent.consent!==true||consent.consentVersion!==config.consentVersion
+   ||!Number.isSafeInteger(consent.expectedRevision)||consent.expectedRevision<0||consent.expectedRevision>=2147483647||typeof consent.expectedRevoked!=='boolean')fail('invalid_input');
+  return transaction(this.#pool,async client=>{
+   const {actor,installation,prior,time,setupExpiresAt,consentVersion,managementOrigin}=await this.#afterSetupAuthority(client,token,csrfToken,proof,true);
+   // Revocation leaves the revision unchanged, so consent binds both fields.
+   if((prior?.revision??0)!==consent.expectedRevision||!!prior?.revoked_at!==consent.expectedRevoked)fail('grant_conflict');
+   if(prior?.enabled&&!prior.revoked_at&&prior.expires_at.getTime()>time){
+    if(prior.account_id!==actor.accountId||prior.public_key!==installation.public_key||prior.management_origin!==managementOrigin
+     ||prior.consent_version!==consentVersion||prior.venue_id!==installation.venue_id||prior.organisation_id!==installation.organisation_id)fail('grant_conflict');
+    return {id:prior.id,revision:prior.revision,expiresAt:prior.expires_at.toISOString(),enabled:true};
+   }
+   const grant=await writeGrant(client,installation,actor.accountId,{managementOrigin,consentVersion,expiresAt:setupExpiresAt},setupExpiresAt);
+   return {id:grant.id,revision:grant.revision,expiresAt:grant.expires_at.toISOString(),enabled:true};
   });
  }
  /** The setup transaction holds the relay switch and the verified owner's setup binding. */
