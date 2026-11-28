@@ -97,7 +97,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       'mail_legacy_suppression_lifetimes', 'mail_suppression_revisions',
       'mail_unblock_requests', 'mail_unblock_outcomes',
       'mail_unblock_provider_attempts', 'mail_unblock_provider_results',
-      'installation_error_reports', 'guest_menus',
+      'installation_error_reports', 'country_feature_requests', 'guest_menus',
       'cloud_action_requests', 'cloud_action_events', 'owner_transfers',
       'country_policy_versions', 'country_policy_heads', 'venue_country_bindings', 'venue_country_binding_heads',
       'setup_pairing_attempts', 'address_lookup_calls', 'address_lookup_stopped_venues', 'venue_mail_signing',

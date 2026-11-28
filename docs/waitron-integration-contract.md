@@ -74,6 +74,16 @@ trading activation remain outside this exchange. Cloud's recovery grant is not
 permission to trade. The historical source map below
 remains useful for ownership but does not describe the current SQLite runtime.
 
+## Country feature requests for paired test venues
+
+Waitron owns the form and preview on the box. Send from the paired test box
+using the existing `staff-report` signing action and
+`POST /api/installations/staff-report`. Add the signed `kind: "feature-request"`
+to the attachment descriptor and send an external JSON string with `title`
+and `description`. Hold the operation ID and exact attachment bytes steady
+when retrying with a fresh proof. Cloud owns test-country admission, storage
+and owner-scoped listing. [Wire fields, limits and replies](box-error-reports.md#send-a-feature-request-from-a-paired-test-box)
+
 ## What already exists
 
 The source baseline is Waitron commit `4ce2db502173d87d14d2e1aad5dc92b19be38363`.
