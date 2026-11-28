@@ -1,4 +1,5 @@
 import {setRecoveryScope} from './fixtures/recovery-scope.ts';
+import {waitLock} from './fixtures/relay-stop-barrier.ts';
 import {resetSchema} from './fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
@@ -15,7 +16,7 @@ const url=process.env.TEST_DATABASE_URL;
 if(!url)throw new Error('Run through scripts/test-postgres.mjs');
 const schema=`relay_${randomUUID().replaceAll('-','')}`;
 const admin=new Pool({connectionString:url});
-const pool=new Pool({connectionString:url,options:`-c search_path=${schema} -c statement_timeout=5000`});
+const pool=new Pool({connectionString:url,application_name:schema,options:`-c search_path=${schema} -c statement_timeout=5000`});
 let account:string,otherAccount:string,org:string,otherOrg:string,installation:string,secondInstallation:string,foreignInstallation:string;
 let session:SessionCredentials,otherSession:SessionCredentials;
 before(async()=>{await admin.query(`CREATE SCHEMA ${schema}`);await migrate(pool);});
@@ -382,8 +383,23 @@ test('post-setup approval preserves a revocation after preview and accepts fresh
  const approveBoxes=(expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision,expectedRevoked});
  const first=await approveBoxes(0);
  const preview=await s.previewAfterSetup(session.token,session.csrfToken,proof);
- await s.revoke(session.token,session.csrfToken,first.id);
- await code(approveBoxes(preview.revision,preview.revoked),'grant_conflict');
+ const blocker=await pool.connect();
+ let pending:ReturnType<typeof approveBoxes>|undefined;
+ try {
+  await blocker.query('BEGIN');
+  const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
+  await blocker.query('UPDATE relay_grants SET enabled=false,revoked_at=clock_timestamp() WHERE id=$1',[first.id]);
+  pending=approveBoxes(preview.revision,preview.revoked);
+  void pending.catch(()=>{});
+  await waitLock(pool,schema,'SELECT * FROM relay_grants WHERE installation_id',pid);
+  await blocker.query('COMMIT');
+  await code(pending,'grant_conflict');
+ } finally {
+  await blocker.query('ROLLBACK');
+  blocker.release();
+  await Promise.allSettled([pending]);
+ }
+ assert.equal((await pool.query('SELECT revision FROM relay_grants WHERE id=$1',[first.id])).rows[0].revision,1);
  const revoked=await s.previewAfterSetup(session.token,session.csrfToken,proof);
  assert.equal(revoked.revoked,true);
  assert.deepEqual(await approveBoxes(revoked.revision,revoked.revoked),{...first,revision:2});

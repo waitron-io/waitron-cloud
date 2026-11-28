@@ -109,7 +109,7 @@ async function writeGrant(client:PoolClient,installation:InstallationRow,account
  RETURNING *`,[randomUUID(),installation.id,accountId,installation.organisation_id,installation.venue_id,installation.environment,installation.public_key,input.managementOrigin,input.consentVersion,input.expiresAt,verifiedUntil])).rows[0]!;
 }
 
-/** Grant storage for the test relay, shared by setup consent and operator approval. */
+/** A test relay grant binds an owner to one installed box. */
 export class RelayGrantStore {
  readonly #pool:Pool;readonly #config:RelayConfig|undefined;readonly #planMode:PlanMode;readonly #allowances:AllowanceOptions|undefined;
  constructor(pool:Pool,config?:RelayConfig,planMode:PlanMode='existing',allowances?:AllowanceOptions){

@@ -25,7 +25,8 @@ function accountApp(production=false) {
   grants:{mode:'local-proof',setupExpiresAt:pilotEndsAt,consentVersion:'local-v1',testOrigin:{environment:'test',origin,trusted:createLeaseTrust(issuer)},
    policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
    verifyOrigin:async()=>{throw new Error('box proof must not call a network verifier');}}};
- return createAccountApp({pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,relay,config:{portalOrigin:origin,production,rateKey:db.rateKey,trustedProxyIps:[]}});
+ return createAccountApp({pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,relay,planMode:'test-venue-levels',
+  config:{portalOrigin:origin,production,rateKey:db.rateKey,trustedProxyIps:[]}});
 }
 
 before(async()=>{db=await database();});
@@ -68,6 +69,9 @@ test('staff email preview is private and only explicit approval writes a grant',
  assert.equal(approval.status,200,await approval.clone().text());
  assert.equal((await approval.json()).revision,1);
  assert.equal(await grantCount(),1);
+ const staleApproval=await request('approve',{...proof,...consent});
+ assert.equal(staleApproval.status,409);
+ assert.deepEqual(await staleApproval.json(),{error:'grant_conflict'});
 });
 
 test('staff email account rate limit rejects the next preview',async()=>{
