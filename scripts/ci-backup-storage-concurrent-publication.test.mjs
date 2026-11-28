@@ -37,7 +37,7 @@ const first = Number(firstText), second = 1 - first;
 const bytes = await fs.readFile(seed);
 const cache = join(tmpdir(), "waitron-cloud-test-binaries");
 const archive = join(cache, archiveName);
-await fs.mkdir(cache);
+await fs.mkdir(cache, {mode: 0o700});
 await fs.writeFile(join(cache, "neighbour"), "unrelated input");
 await fs.mkdir(join(tmpdir(), "unrelated-root"));
 const neighbourBefore = await fs.stat(join(cache, "neighbour"));
