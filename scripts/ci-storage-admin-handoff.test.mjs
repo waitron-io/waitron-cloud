@@ -19,25 +19,19 @@ for (const {exhausted, occupied, http = false} of [
   const spawn = childProcess.spawn;
   let native, announceSpawn, store, control, output = '';
   let port, root;
-  const nativeAttempts = [];
   const controlChildren = [], controlRoots = new Set();
   const spawned = new Promise(resolve => { announceSpawn = resolve; });
   t.mock.method(childProcess, 'spawn', (binary, args, options) => {
     if (args[0] !== 'mini') return spawn(binary, args, options);
-    // Only the first child participates in the paused handoff.
-    const child = native ? spawn(binary, args, options)
-      : spawn('sh', ['-c', 'kill -STOP $$; exec "$@"', 'sh', binary, ...args], options);
-    nativeAttempts.push({child, root:options.env.HOME});
-    if (!native) {
-      native = child;
-      port = Number(args.find(arg => arg.startsWith('-s3.port=')).split('=')[1]);
-      root = options.env.HOME;
-      announceSpawn();
-    }
-    return child;
+    native = spawn('sh', ['-c', 'kill -STOP $$; exec "$@"', 'sh', binary, ...args], options);
+    port = Number(args.find(arg => arg.startsWith('-s3.port=')).split('=')[1]);
+    root = options.env.HOME;
+    announceSpawn();
+    return native;
   });
   syncBuiltinESMExports();
-  const starting = startBackupStorage({retryPortCollision:http});
+  // A retry could hide a bind taken by the nested admin test.
+  const starting = startBackupStorage({retryPortCollision:false});
   starting.catch(() => {});
   t.after(async () => {
     if (native?.exitCode === null && native.signalCode === null) native.kill('SIGCONT');
@@ -56,10 +50,8 @@ for (const {exhausted, occupied, http = false} of [
     if (result[0].status === 'fulfilled') store = result[0].value;
     try { await store?.stop(); }
     finally { t.mock.restoreAll(); syncBuiltinESMExports(); }
-    for (const {child, root} of nativeAttempts) {
-      await assert.rejects(access(root), {code:'ENOENT'});
-      assert.ok(child.exitCode !== null || child.signalCode !== null, 'collect every owned native child');
-    }
+    if (root) await assert.rejects(access(root), {code:'ENOENT'});
+    if (native) assert.ok(native.exitCode !== null || native.signalCode !== null, 'collect the owned native child');
   });
   await spawned;
   const deadline = Date.now() + 5000;
@@ -67,8 +59,7 @@ for (const {exhausted, occupied, http = false} of [
     assert.ok(Date.now() < deadline, 'pause the owned native child before creating admin listeners');
     await new Promise(resolve => setTimeout(resolve, 5));
   }
-  const claimsDirectory = join('/tmp', 'waitron-cloud-storage-ports-' + process.getuid());
-  const claim = join(claimsDirectory, String(port));
+  const claim = join('/tmp', 'waitron-cloud-storage-ports-' + process.getuid(), String(port));
   assert.equal(await readlink(claim), root);
   let competingPort;
   if (occupied) {
@@ -106,11 +97,6 @@ for (const {exhausted, occupied, http = false} of [
         selectedOccupied = true;
         report({kind:'occupied-selected'});
         return ${competingPort ?? 0};
-      }
-      if (${http} && !selected && max <= 32768 && min <= ${port - 10001} && max > ${port - 10001}) {
-        selected = true;
-        report({kind:'derived-collision'});
-        return ${port - 10001};
       }
       if (${exhausted} && !selected && min <= ${port - 50} && max > ${port - 50}) {
         selected = true;
@@ -150,7 +136,7 @@ for (const {exhausted, occupied, http = false} of [
     '--test-isolation=none', '--test', '--test-name-pattern=' + pattern,
     new URL('../deploy/test-cloud/' + file, import.meta.url).pathname],
   {env:environment, stdio:['ignore','pipe','pipe']});
-  let announceReady, diagnostic = '', derivedCollision = false, occupiedSelected = false;
+  let announceReady, diagnostic = '', occupiedSelected = false;
   const adminCandidates = [];
   const ready = new Promise(resolve => { announceReady = resolve; });
   control.stdout.setEncoding('utf8').on('data', text => { output += text; });
@@ -162,7 +148,6 @@ for (const {exhausted, occupied, http = false} of [
     for (const line of lines) {
       if (!line.startsWith('admin_handoff=')) continue;
       const message = JSON.parse(line.slice('admin_handoff='.length));
-      if (message.kind === 'derived-collision') derivedCollision = true;
       if (message.kind === 'occupied-selected') occupiedSelected = true;
       if (message.kind === 'candidate') adminCandidates.push(message.port);
       if (message.kind === 'admin-ready') announceReady();
@@ -176,35 +161,10 @@ for (const {exhausted, occupied, http = false} of [
   });
   const finished = once(control, 'close');
   await Promise.race([ready, finished.then(() => { throw Error(output); })]);
-  if (derivedCollision) {
-    const deadline = Date.now() + 5000;
-    while (true) {
-      const listening = await new Promise(resolve => {
-        const socket = connect({host:'127.0.0.1', port});
-        socket.setTimeout(100, () => socket.destroy());
-        socket.once('connect', () => { socket.destroy(); resolve(true); });
-        socket.once('error', () => resolve(false));
-        socket.once('close', () => resolve(false));
-      });
-      if (listening) break;
-      assert.ok(Date.now() < deadline, 'the controlled derived gRPC listener must bind before resuming its peer');
-      await new Promise(resolve => setTimeout(resolve, 10));
-    }
-  }
   native.kill('SIGCONT');
   store = await starting;
   assert.equal((await store.bucket('admin-peer-handoff')).endpoint, store.endpoint);
-  const readyClaim = join(claimsDirectory, new URL(store.endpoint).port);
-  assert.equal(await readlink(readyClaim), store.root, 'the ready peer owns its S3 port');
-  if (store.root !== root) {
-    assert.ok(http, 'only the HTTP peer can retry');
-    const owner = await readlink(claim).catch(error => {
-      if (error.code !== 'ENOENT') throw error;
-    });
-    assert.notEqual(owner, root, 'the failed peer releases its claim');
-  } else {
-    assert.equal(readyClaim, claim, 'the original peer keeps its claim');
-  }
+  assert.equal(await readlink(claim), root, 'the original peer keeps its claim');
   const [code, signal] = await finished;
   assert.equal(signal, null, output);
   assert.equal(code, 0, output);

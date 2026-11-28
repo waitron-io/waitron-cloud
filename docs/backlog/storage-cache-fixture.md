@@ -35,7 +35,8 @@ or claims behind. The historical 55-second slowdown still has no cause. Compose 
 Test Cloud publish no admin port on the host. Their SeaweedFS 4.47 image accepts admin
 gRPC connections from container peers and uses a different release from the native checks.
 
-An actual default admin bind refusal and admin-worker functionality still need qualification.
+An actual default admin bind refusal outside the eight claims and admin-worker functionality
+still need qualification.
 The competing socket owners in
 [main 9b7c540a](https://github.com/waitron-io/waitron-cloud/actions/runs/41850829904/job/126652888279),
 [PR790](https://github.com/waitron-io/waitron-cloud/actions/runs/41172266544/job/124452925371),
@@ -137,7 +138,8 @@ The admin control reached its 90-second limit in
 [PR942](https://github.com/waitron-io/waitron-cloud/actions/runs/41986274075/job/127107818923)
 and [PR951](https://github.com/waitron-io/waitron-cloud/actions/runs/41996943278/job/127142507219).
 Read the last `storage_admin_progress` record to identify the stage. Startup's internal
-steps share one stage.
+steps share one stage. Keep the 101 listeners, the storage fixture's single restart where
+enabled, the ownership and cleanup checks, and the 90-second control and 120-second wrapper limits.
 
 ## Admin owner probe draining (D581)
 
