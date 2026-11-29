@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, rmSync, writeFileSync} from 'node:fs';
+import {mkdtempSync, rmSync, symlinkSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -24,18 +24,22 @@ function fixture(mode = 'services') {
       return Array.from({length: cadence ? 900_000 / cadence : 1}, (_, sample) =>
         ({name, startedMs: 1000 + sample * (cadence ?? 0), durationMs: 1000, ok: true}));
     });
-    return {runId, stopped, machineId, stoppedMs: 1000, offMs: 900_000, samples,
+    return {runId, stopped, machineId, faultAtMs: index * 1_000_000, stoppedMs: 1000, offMs: 900_000, samples,
       roles: {primary: 'first', gateway: 'second', operator: 'third', fluxSource: 'first', fluxApply: 'second'},
-      recovery: Object.fromEntries(services.map(name => [name, {withinMs: 2000}])),
+      recovery: Object.fromEntries(services.map(name => [name, {withinMs: 2000, longestGapMs: 60_000}])),
       reconciliation: {flux: {appliedRevision: String(index + 1).repeat(40), revisionMs: 35_000, driftMs: 15_000}},
-      rejoin: {storeRepairedOn: stopped},
-      backupProofs: {fresh: [restored(stopped + '-first'), {...restored(stopped + '-second'), completedMs: 400_000}], retained: true},
+      rejoin: {primary: 'first', storeRepairedOn: stopped},
+      backupProofs: {fresh: [{...restored(stopped + '-first'), completedMs: 2000}, {...restored(stopped + '-second'), completedMs: 400_000}], retained: true},
       stateWitness: {before: acknowledgement, during: structuredClone(acknowledgement), after: structuredClone(acknowledgement)}};
   });
   const probeAttempts = steps.flatMap((leg, index) => {
     const atMs = index * 1_000_000;
-    return [{name: 'login', atMs, email: 'observer@example.test'}, {name: 'signup-request', atMs: atMs + 10, stopped: leg.stopped, status: 202},
-      {name: 'signup-complete', atMs: atMs + 20, stopped: leg.stopped, status: 201}];
+    return [
+      {name: 'signup-request', atMs: atMs + 1100, stopped: leg.stopped, status: 202},
+      {name: 'signup-complete', atMs: atMs + 1800, stopped: leg.stopped, status: 201},
+      ...leg.samples.filter(row => row.name === 'login').map(({startedMs}) =>
+        ({name: 'login', atMs: atMs + startedMs, stopped: leg.stopped, email: 'observer@example.test'})),
+    ].sort((a, b) => a.atMs - b.atMs);
   });
   const owned = [{kind: 'cluster', id: 'test-cluster'}];
   return {source: {head: expected.expectedHead, tree: expected.expectedTree, waitronImage: expected.expectedWaitronImage,
@@ -55,30 +59,66 @@ test('accepts the same complete evidence from Kind and Stockholm', () => {
 test('refuses a legacy run even if its launcher reported cleanup', () => {
   assert.throws(() => verifyReceipt({baseline: {serviceStops: [{offMs: 900_000}]}, removed: true}, expected), /source/);
 });
+test('refuses a tag when both sides repeat it as the Waitron image pin', () => {
+  const receipt = fixture();
+  receipt.source.waitronImage = 'waitron:latest';
+  assert.throws(() => verifyReceipt(receipt, {...expected, expectedWaitronImage: 'waitron:latest'}), /source.waitronImage/);
+});
 for (const [label, change, check] of [
   ['wrong Cloud tree', r => {r.source.tree = 'c'.repeat(40);}, /source.tree/],
   ['spliced leg', (_, run, leg) => {leg.runId = 'other-run';}, /machine|runId/],
+  ['spliced stopped machine', (_, run, leg) => {leg.machineId = 'two';}, /machine/],
+  ['null stop', (_, run) => {run.serviceStops[0] = null;}, /serviceStops/],
   ['short leg', (_, run, leg) => {leg.offMs = 899_999;}, /offMs/],
   ['missing node', (_, run) => run.serviceStops.pop(), /serviceStops/],
   ['wrong role placement', (_, run) => {for (const leg of run.serviceStops) leg.roles.gateway = leg.stopped === 'first' ? 'second' : 'first';}, /roles/],
-  ['late login', (_, run, leg) => {leg.recovery.login.withinMs = 90_001;}, /login/],
+  ['late login', (_, run, leg) => {
+    leg.recovery.login.withinMs = 90_001;
+    leg.samples = leg.samples.filter(row => row.name !== 'login');
+    for (let startedMs = 89_001; startedMs < 900_000; startedMs += 60_000)
+      leg.samples.push({name: 'login', startedMs, durationMs: 1000, ok: true});
+  }, /login/],
+  ['a failure hidden by declaring recovery again', (_, run, leg) => {
+    leg.recovery.session.withinMs = 12_000;
+    leg.samples.find(row => row.name === 'session' && row.startedMs === 6000).ok = false;
+  }, /session/],
+  ['missing longest success gap', (_, run, leg) => {delete leg.recovery.remote.longestGapMs;}, /remote/],
   ['missing scheduled remote probe', (_, run, leg) => {leg.samples = leg.samples.filter(row => row.name !== 'remote' || row.startedMs !== 601_000);}, /remote/],
   ['failed session after recovery', (_, run, leg) => {leg.samples.find(row => row.name === 'session' && row.startedMs === 601_000).ok = false;}, /session/],
-  ['signup email without completion', (_, run) => {run.probeAttempts[2].status = 400;}, /signup/],
+  ['signup email without completion', (_, run) => {run.probeAttempts.find(row => row.name === 'signup-complete').status = 400;}, /signup/],
+  ['signup completed outside its hold', (_, run) => {
+    const index = run.probeAttempts.findIndex(row => row.name === 'signup-complete');
+    const [completion] = run.probeAttempts.splice(index, 1);
+    run.probeAttempts.push({...completion, atMs: 50_000_000});
+  }, /signup/],
+  ['more than one completed signup for one hold', (_, run) => {
+    run.probeAttempts.splice(3, 0, {...run.probeAttempts[2], atMs: 1900});
+  }, /signup/],
+  ['observed sign-in missing from the attempt log', (_, run) => {
+    run.probeAttempts.splice(run.probeAttempts.findIndex(row => row.name === 'login'), 1);
+  }, /probeAttempts/],
   ['signup retries exceed the shared budget', (_, run) => {
     run.probeAttempts.unshift(...Array.from({length: 7}, () => ({name: 'signup-request', atMs: 0, status: 503})));
   }, /probeAttempts/],
   ['late repository repair', (_, run, leg) => {leg.reconciliation.flux.driftMs = 180_000;}, /reconciliation/],
+  ['first fresh restore outside the hold', (_, run, leg) => {leg.backupProofs.fresh[0].completedMs = 5_000_000;}, /backupProofs/],
+  ['missing database rejoin', (_, run, leg) => {delete leg.rejoin.primary;}, /rejoin/],
   ['retained read instead of a second fresh restore', (_, run, leg) => {leg.backupProofs.fresh[1] = {...leg.backupProofs.fresh[0], completedMs: 400_000};}, /backupProofs/],
+  ['malformed restore list', (_, run, leg) => {leg.backupProofs.fresh = {};}, /backupProofs/],
   ['missing restore cleanup', (_, run, leg) => {leg.backupProofs.fresh[1].childAbsent = false;}, /backupProofs/],
   ['lost acknowledged data', (_, run, leg) => {leg.stateWitness.during.database = 'a'.repeat(64);}, /stateWitness/],
   ['empty tunnel route', (_, run, leg) => {for (const phase of Object.values(leg.stateWitness)) phase.route.endpoint = '';}, /route/],
   ['route changed during the stop', (_, run, leg) => {leg.stateWitness.during.route.endpoint = 'other.example.test:51820';}, /stateWitness/],
+  ['worker claim from a different run', (_, run) => {run.workerClaim.runId = 'other-run';}, /workerClaim/],
+  ['worker claim has the same machine as replacement', (_, run) => {run.workerClaim.replacementMachineId = 'one';}, /workerClaim/],
+  ['replacement claimed the wrong job', (_, run) => {run.workerClaim.replacementJobId = 'other-job';}, /workerClaim/],
   ['worker recovery after the machine rejoined', (_, run) => {run.workerClaim.reclaimedMs = 902_000;}, /workerClaim/],
   ['worker claimed back too early', (_, run) => {run.workerClaim.reclaimedMs = 359_999;}, /workerClaim/],
   ['worker restored another point', (_, run) => {run.workerClaim.restore = restored('another-point');}, /workerClaim/],
+  ['restart from a different run', (_, run) => {run.coldRestart.runId = 'other-run';}, /coldRestart/],
   ['wrong machine at full restart', (_, run) => {run.coldRestart.machineIds[2] = 'other';}, /coldRestart/],
   ['unfinished cleanup', r => {r.cleanup.removed = [];}, /cleanup/],
+  ['resource still present after cleanup', r => {r.cleanup.remaining.push(r.cleanup.created[0]);}, /cleanup/],
   ['empty entries in both cleanup lists', r => {r.cleanup.created = [null]; r.cleanup.removed = [null];}, /cleanup/],
   ['recorded failure', r => {r.failures.push({check: 'remote', count: 1});}, /failures/],
 ]) {
@@ -97,7 +137,9 @@ test('the command reports acceptance and a wrong archive pin exits nonzero', () 
       '--head', expected.expectedHead, '--tree', expected.expectedTree, '--waitron-image', expected.expectedWaitronImage,
       '--archive-sha256', expected.expectedArchiveSha256];
     assert.match(spawnSync(process.execPath, args, {encoding: 'utf8'}).stdout, /PASS/);
-    const refusal = spawnSync(process.execPath, [...args.slice(0, -1), sha], {encoding: 'utf8'});
+    const alias = join(directory, 'checker.mjs');
+    symlinkSync(args[0], alias);
+    const refusal = spawnSync(process.execPath, [alias, ...args.slice(1, -1), sha], {encoding: 'utf8'});
     assert.equal(refusal.status, 1);
     assert.match(refusal.stderr, /source.archiveSha256/);
   } finally {

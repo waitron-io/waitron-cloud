@@ -1,11 +1,10 @@
-// Country-cell plan, Acceptance and boundaries and Task 12
-// (docs/superpowers/plans/2026-10-22-cloud-country-cell.md): three 900-second stops and required roles,
-// timely probes and retries within budget, two genuine restores, durable state and route continuity,
-// repository repair, full rejoin, exact source and run identities, and owned cleanup.
-// D621 Task 12 plan (2026-11-29-d621-task12-receipt.md), steps 4b and 5: same-job recovery
-// after the six-minute disk-backed lease, clean source and archive pins and the full restart.
+// Acceptance in docs/superpowers/plans/2026-10-22-cloud-country-cell.md:
+// Lines 34, 269, 273-275: three 900-second stops, role coverage, identities, rejoin and owned cleanup.
+// Lines 38-41: sign-in and tunnel recovery, durable state, two fresh restores and repository repair.
+// Lines 43-45: probe deadlines, cadence, gaps, one signup per stop and shared attempt budgets.
+// docs/superpowers/plans/2026-11-29-d621-task12-receipt.md, steps 2, 4b and 5:
+// exact source and archive pins, the same worker job after the six-minute lease, and full restart.
 import {readFile} from 'node:fs/promises';
-import {pathToFileURL} from 'node:url';
 import {isDeepStrictEqual, parseArgs} from 'node:util';
 
 const roles = ['primary', 'gateway', 'operator', 'fluxSource', 'fluxApply'];
@@ -38,11 +37,13 @@ function verifyProbes(leg) {
   check(Array.isArray(samples) && samples.every(row => ms(row?.startedMs) && ms(row.durationMs)), 'samples');
   const end = stoppedMs + offMs;
   for (const [name, cadence] of Object.entries(probeCadence)) {
-    const withinMs = recovery?.[name]?.withinMs;
-    check(ms(withinMs, name === 'backup' ? 300_000 : 90_000), 'recovery.' + name);
-    const recovered = samples.filter(row => row.name === name && row.startedMs >= stoppedMs &&
-      row.startedMs + row.durationMs >= withinMs).sort((a, b) => a.startedMs - b.startedMs);
-    check(recovered[0]?.startedMs + recovered[0]?.durationMs === withinMs &&
+    const {withinMs, longestGapMs} = recovery?.[name] ?? {};
+    check(ms(withinMs, name === 'backup' ? 300_000 : 90_000) && ms(longestGapMs), 'recovery.' + name);
+    const rows = samples.filter(row => row.name === name && row.startedMs >= stoppedMs)
+      .sort((a, b) => a.startedMs - b.startedMs);
+    const first = rows.findIndex(row => row.ok === true);
+    const recovered = rows.slice(first);
+    check(first >= 0 && recovered[0].startedMs + recovered[0].durationMs === withinMs &&
       recovered.every(row => row.ok === true && row.startedMs + row.durationMs <= end), 'samples.' + name);
     // The observer samples every second and stops scheduling a probe before its five-second deadline.
     if (cadence) check(recovered.every((row, index) => row.durationMs <= 5000 &&
@@ -53,34 +54,44 @@ function verifyProbes(leg) {
 
 export function verifyReceipt(receipt, {expectedHead, expectedTree, expectedWaitronImage, expectedArchiveSha256} = {}) {
   const {source, cleanup, failures, baseline, services} = receipt ?? {};
-  for (const [key, expected] of [['head', expectedHead], ['tree', expectedTree],
-    ['waitronImage', expectedWaitronImage], ['archiveSha256', expectedArchiveSha256]]) {
-    check(text(expected) && source?.[key] === expected, 'source.' + key);
+  for (const [key, expected, format] of [['head', expectedHead, /^[a-f0-9]{40}$/],
+    ['tree', expectedTree, /^[a-f0-9]{40}$/], ['waitronImage', expectedWaitronImage, /^sha256:[a-f0-9]{64}$/],
+    ['archiveSha256', expectedArchiveSha256, /^[a-f0-9]{64}$/]]) {
+    check(typeof expected === 'string' && format.test(expected) && source?.[key] === expected, 'source.' + key);
   }
   const {runId, machines} = source;
   const machineIds = Object.values(machines ?? {});
   check(text(runId) && machineIds.length === 3 && machineIds.every(text) && new Set(machineIds).size === 3, 'source.machines');
   check(empty(failures), 'failures');
   const {serviceStops: legs, probeAttempts, workerClaim: claim, coldRestart: restart} = baseline ?? services ?? {};
-  check(Array.isArray(legs) && legs.length === 3 && new Set(legs.map(leg => leg?.stopped)).size === 3, 'serviceStops');
+  check(Array.isArray(legs) && legs.length === 3 && legs.every(leg => text(leg?.stopped)) &&
+    new Set(legs.map(leg => leg.stopped)).size === 3, 'serviceStops');
   verifyAttempts(probeAttempts);
   for (const leg of legs) {
-    const {stopped, machineId, stoppedMs, offMs, reconciliation, backupProofs, stateWitness} = leg;
+    const {stopped, machineId, faultAtMs, stoppedMs, offMs, reconciliation, backupProofs, stateWitness} = leg;
     check(Object.hasOwn(machines, stopped) && machines[stopped] === machineId && leg.runId === runId, 'serviceStops machine or runId');
+    check(ms(faultAtMs), 'serviceStops.faultAtMs');
     check(ms(stoppedMs) && ms(offMs) && offMs >= 900_000, 'serviceStops.offMs');
     check(roles.every(role => Object.hasOwn(machines, leg.roles?.[role])), 'serviceStops.roles');
     verifyProbes(leg);
-    const signup = probeAttempts.filter(row => row.stopped === stopped);
-    check(signup.some((row, index) => row.name === 'signup-request' && row.status === 202 &&
-      signup.slice(index + 1).some(reply => reply.name === 'signup-complete' && reply.status === 201)), 'signup completion');
+    const attempts = probeAttempts.filter(row => row.stopped === stopped);
+    const logins = leg.samples.filter(row => row.name === 'login' && row.ok && row.startedMs >= stoppedMs);
+    check(attempts.filter(row => row.name === 'login').length >= logins.length, 'probeAttempts.login');
+    const completed = attempts.filter(row => row.name === 'signup-complete' && row.status === 201);
+    const signupBy = faultAtMs + leg.recovery.signup.withinMs;
+    check(completed.length === 1 && completed[0].atMs <= signupBy &&
+      attempts.some(row => row.name === 'signup-request' && row.status === 202 &&
+        row.atMs >= faultAtMs + stoppedMs && row.atMs <= completed[0].atMs), 'signup completion');
     const flux = reconciliation?.flux;
     check(text(flux?.appliedRevision) && ms(flux.revisionMs) && ms(flux.driftMs) &&
       flux.revisionMs + flux.driftMs <= 180_000, 'reconciliation');
-    check(leg.rejoin?.storeRepairedOn === stopped, 'rejoin');
-    const [first, second] = backupProofs?.fresh ?? [];
-    check(backupProofs?.fresh?.length === 2 && restored(first) && restored(second) &&
+    check(Object.hasOwn(machines, leg.rejoin?.primary) && leg.rejoin.storeRepairedOn === stopped, 'rejoin');
+    check(Array.isArray(backupProofs?.fresh) && backupProofs.fresh.length === 2, 'backupProofs.fresh');
+    const [first, second] = backupProofs.fresh;
+    check(restored(first) && restored(second) &&
       first.pointId !== second.pointId && first.attemptId !== second.attemptId && backupProofs.retained === true &&
-      second.completedMs > leg.recovery.backup.withinMs && ms(second.completedMs, stoppedMs + offMs), 'backupProofs');
+      first.completedMs === leg.recovery.backup.withinMs && second.completedMs > first.completedMs &&
+      ms(second.completedMs, stoppedMs + offMs), 'backupProofs');
     const acknowledged = stateWitness?.before;
     check(['hostname', 'endpoint', 'publicKey'].every(key => text(acknowledged?.route?.[key])), 'stateWitness.route');
     check(['database', 'storage', 'keys'].every(key => text(acknowledged?.[key])) &&
@@ -106,7 +117,7 @@ export function verifyReceipt(receipt, {expectedHead, expectedTree, expectedWait
     cleanup.created.every(row => text(row?.kind) && text(row.id)) && empty(cleanup.remaining) && isDeepStrictEqual(resources(cleanup.created), resources(cleanup.removed)), 'cleanup');
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (import.meta.main) {
   try {
     const options = Object.fromEntries(['head', 'tree', 'waitron-image', 'archive-sha256'].map(name => [name, {type: 'string'}]));
     const {positionals, values} = parseArgs({options, allowPositionals: true});
