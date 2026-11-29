@@ -7,7 +7,8 @@ The server controller on NEW owns the only ledger; the two-host pool is NEW and 
 for periodic benchmarks and practice, not as a quota fallback. The owner-approved
 [design](superpowers/specs/2026-11-06-disposable-test-server-design.md) and
 [plan](superpowers/plans/2026-11-06-disposable-test-server.md) govern the bridge work; the
-[controller guide](../deploy/disposable-tests/README.md) owns behaviour, timing and limits.
+[controller guide](../deploy/disposable-tests/README.md) owns behaviour and limits,
+including the 55-minute default and how to request up to 65 minutes for a manual turn.
 Keep contributor approval and the accepted public-repository limits. D591's selection work
 stays separate.
 

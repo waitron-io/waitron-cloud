@@ -18,7 +18,7 @@ import tarfile
 import time
 import host
 import operations
-from host import resource_id
+from host import MAX_TURN_MS, resource_id
 
 MAX_BUNDLE = 641 * 1024 * 1024
 LIMITS = {'request.json': 65536, 'source.tar': 512 * 1024 * 1024}
@@ -61,7 +61,7 @@ def request_identity(value, resource, now=None):
             any(c not in '0123456789abcdef' for c in digest) or
             not isinstance(argv, list) or not 1 <= len(argv) <= 256 or
             any(not isinstance(v, str) or len(v) > 16384 or '\0' in v for v in argv) or not argv[0] or
-            type(value['deadline']) is not int or not now < value['deadline'] <= now+3300000):
+            type(value['deadline']) is not int or not now < value['deadline'] <= now+MAX_TURN_MS):
         raise ValueError('Invalid or expired turn request')
     if 'ci' in value:
         ci = value['ci']
@@ -141,8 +141,8 @@ def receive(root, resource, stream):
         now = int(time.time()*1000)
         candidate = raw_request
         if (isinstance(raw_request, dict) and type(raw_request.get('deadline')) is int and
-                now < raw_request['deadline'] <= now+3300000+5000):
-            candidate = {**raw_request, 'deadline': min(raw_request['deadline'], now+3300000)}
+                now < raw_request['deadline'] <= now+MAX_TURN_MS+5000):
+            candidate = {**raw_request, 'deadline': min(raw_request['deadline'], now+MAX_TURN_MS)}
         request = request_identity(candidate, resource, now=now)
         if request != raw_request:
             normalized = target/'request-normalized.json'
@@ -392,7 +392,7 @@ def arm_expiry(resource, deadline, suffix):
     if (OPERATIONS/resource/'closed').exists():
         raise ValueError('This resource generation is closed')
     now = int(time.time()*1000)
-    if type(deadline) is not int or not now < deadline <= now+3300000:
+    if type(deadline) is not int or not now < deadline <= now+MAX_TURN_MS:
         raise ValueError('Invalid server cleanup deadline')
     # The longer turn timer is installed before the short transfer timer stops.
     # A controller/worker death during the handoff therefore retains a watchdog.

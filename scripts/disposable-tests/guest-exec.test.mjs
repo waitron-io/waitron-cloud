@@ -32,11 +32,16 @@ test('the guest executes literal arguments in the source directory and preserves
 test('expired, overlong and malformed requests cannot start a candidate',t=>{
   const directory=fixture(t);
   const argv=[process.execPath,'-e',"require('fs').writeFileSync('started','unexpected')"];
-  for(const request of [{argv,deadline:Date.now()-1},{argv,deadline:Date.now()+3600000},{argv,deadline:'later'},{argv,deadline:Date.now()+5000,shell:true}]) {
+  for(const request of [{argv,deadline:Date.now()-1},{argv,deadline:Date.now()+3960000},{argv,deadline:'later'},{argv,deadline:Date.now()+5000,shell:true}]) {
     const result=run(directory,request);
     assert.notEqual(result.status,0);
   }
   assert.throws(()=>readFileSync(join(directory,'started')),/ENOENT/);
+});
+
+test('the guest accepts the deadline of a 65-minute turn',t=>{
+  const result=run(fixture(t),{argv:[process.execPath,'-e','process.exit(3)'],deadline:Date.now()+3900000});
+  assert.equal(result.status,3,result.stderr);
 });
 
 test('a deadline terminates the command and prevents its later side effects',t=>{

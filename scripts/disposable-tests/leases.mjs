@@ -6,7 +6,9 @@ import {join, resolve} from 'node:path';
 import {spawnSync} from 'node:child_process';
 import {withKernelLock} from './kernel-lock.mjs';
 
-const maxDuration = 55 * 60 * 1000;
+export const DEFAULT_TURN_MINUTES = 55;
+export const MAX_TURN_MINUTES = 65;
+const maxDuration = MAX_TURN_MINUTES * 60_000;
 const word = /^[a-zA-Z0-9][a-zA-Z0-9_-]{0,63}$/;
 const digest = value => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const familyGuestMiB={
@@ -207,7 +209,7 @@ export class LocalLeases {
     return structuredClone(result);
   }
 
-  reserveLocal(request, {healthy = true, durationMs = maxDuration} = {}) {
+  reserveLocal(request, {healthy = true, durationMs = DEFAULT_TURN_MINUTES * 60_000} = {}) {
     const identity = requestIdentity(request);
     if(identity.ci)assert.ok(this.capacity===1 || this.slot!==undefined,'Concurrent CI requires a scoped slot');
     assert.ok(typeof healthy === 'boolean', 'Invalid host health');

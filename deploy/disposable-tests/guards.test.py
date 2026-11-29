@@ -69,7 +69,7 @@ class Guards(unittest.TestCase):
    with self.assertRaisesRegex(ValueError,'closed'):session.main()
   self.assertFalse((self.root/'stage-ran').exists())
  def test_transfer_hands_off_between_live_watchdogs_and_returns_bounded_ack(self):
-  base={**self.request,'argv':['x'*16384]*3+['']}
+  base={**self.request,'deadline':int(time.time()*1000)+3900000,'argv':['x'*16384]*3+['']}
   base['argv'][-1]='z'*(65536-len(json.dumps(base).encode()));self.request=base
   self.assertEqual(len(json.dumps(self.request).encode()),65536)
   self.assertEqual(session.request_identity(self.request,self.resource),self.request)
@@ -79,7 +79,8 @@ class Guards(unittest.TestCase):
   output=io.StringIO()
   with patch.object(session,'receive',receive),patch.object(sys,'stdin',types.SimpleNamespace(buffer=self.bundle())),contextlib.redirect_stdout(output):session.stage('transfer',self.resource)
   self.assertFalse((self.root/'lost-protection').exists(),'No watchdog remained live during handoff')
-  self.assertTrue((self.ops/self.resource/'expiry.json').is_file())
+  expiry=json.loads((self.ops/self.resource/'expiry.json').read_text())
+  self.assertEqual(expiry['deadline'],self.request['deadline'])
   self.assertLessEqual(len(output.getvalue().encode()),65536,'Transfer ACK exceeded structured-output budget')
   ack=json.loads(output.getvalue());self.assertEqual(ack['resourceId'],self.resource);self.assertNotIn('argv',ack)
  def test_inspection_counts_control_and_operation_presence(self):
