@@ -4,6 +4,7 @@ import {mkdtemp, readFile, realpath, rm, stat, writeFile} from 'node:fs/promises
 import {tmpdir} from 'node:os';
 import {dirname, join} from 'node:path';
 import {existsSync} from 'node:fs';
+import {createHash} from 'node:crypto';
 const api = await import('./amazon-run.mjs').catch(error => {if (error.code !== 'ERR_MODULE_NOT_FOUND') throw error; return {};});
 
 // Skipping EC2's stopped confirmation would let the repeat race the old host.
@@ -308,7 +309,9 @@ test('launcher refuses a standard vCPU quota below twelve before building or cre
     }), value < 12 ? new RegExp(`D618 needs a Running On-Demand Standard instances quota of at least 12 vCPUs; current quota is ${value}`) : /builder reached/);
   }
 });
-for (const [scenario, expectedError] of [['measured stops dry run', null], ['complete', null], ['baseline', null], ['baseline measured stops', null],
+for (const [scenario, expectedError] of [['measured stops dry run', null], ['measured stops dry run wrong archive', /task12.source.archiveSha256/],
+  ['measured stops dry run wrong tree', /task12.source.tree/], ['complete', null], ['baseline', null], ['baseline measured stops', null],
+  ['baseline measured stops cleanup fails', /amazon.owned_image_cleanup/],
   ['baseline measured stops address mismatch', /amazon.launch_address/], ['measured stops dry run address mismatch', /amazon.launch_address/],
   ['baseline measured stops address unreadable', /synthetic address lookup failure/],
   ['measured stops dry run address unreadable', /synthetic address lookup failure/],
@@ -327,14 +330,16 @@ for (const [scenario, expectedError] of [['measured stops dry run', null], ['com
   const dryRun = scenario.startsWith('measured stops dry run');
   const addressMismatch = scenario.endsWith('address mismatch');
   const addressUnreadable = scenario.endsWith('address unreadable');
-  const checksSource = scenario === 'measured stops dry run' || scenario === 'baseline measured stops';
+  const task12 = ['measured stops dry run', 'measured stops dry run wrong archive', 'measured stops dry run wrong tree',
+    'baseline measured stops', 'baseline measured stops cleanup fails'].includes(scenario);
+  const checksSource = task12 && !scenario.endsWith('wrong tree');
   const addressLookup = ['curl', '-q', '-4', '--noproxy', '*', '--fail', '--silent', '--connect-timeout', '3', '--max-time', '5',
     'https://checkip.amazonaws.com'];
   const isAddressLookup = row => row[0] === 'curl' && row.at(-1) === addressLookup.at(-1);
   const relayPath = 'deploy/kubernetes/remote-relay.mjs';
   let sourceArchive, sourceBytes;
   const underPrivateUmask = (binary, args) => {
-    const result = spawnSync('sh', ['-c', 'umask 077; exec "$@"', 'private source', binary, ...args]);
+    const result = spawnSync('sh', ['-c', 'umask 077; exec "$@"', 'private source', binary, ...args], {maxBuffer: 64 * 1024 * 1024});
     assert.equal(result.status, 0, result.stderr?.toString());
     return result.stdout;
   };
@@ -348,7 +353,7 @@ for (const [scenario, expectedError] of [['measured stops dry run', null], ['com
     AddressA: '203.0.113.1', AddressB: '203.0.113.2', AddressC: '203.0.113.3', PrivateA: '10.78.0.10', PrivateB: '10.78.0.11', PrivateC: '10.78.0.12'};
   const cold = scenario.startsWith('baseline cold');
   const measuredStops = dryRun || cold || addressMismatch || addressUnreadable ||
-    ['baseline measured stops', 'baseline missing rehearsal image', 'baseline deadline', 'baseline single stop late'].includes(scenario);
+    ['baseline measured stops', 'baseline measured stops cleanup fails', 'baseline missing rehearsal image', 'baseline deadline', 'baseline single stop late'].includes(scenario);
   const restartedAddress = '203.0.113.33';
   let restarted = false, allState = 'running', stopClock = 100, lateCommandReturned = false;
   if (/ (stale boot|foreign metadata|stale lease)$/.test(scenario)) {
@@ -374,7 +379,13 @@ exit 1
   }
   const publicAfter = ['203.0.113.11', '203.0.113.12', '203.0.113.13'];
   if (measuredStops) t.mock.method(performance, 'now', () => stopClock);
+  const git = args => underPrivateUmask('git', args);
+  const head = task12 ? git(['rev-parse', 'HEAD']).toString().trim() : '1'.repeat(40);
+  const tree = task12 ? git(['rev-parse', 'HEAD^{tree}']).toString().trim() : undefined;
+  const archiveSha256 = task12 && createHash('sha256').update(git(['-c', 'tar.umask=0022', 'archive', '--format=tar', head])).digest('hex');
   const running = api.startAmazon({...config, baseline: dryRun || scenario.startsWith('baseline'), measuredStops, dryRun, rehearsedWaitronImage,
+    ...(task12 && {rehearsedHead: head, rehearsedTree: scenario.endsWith('wrong tree') ? '4'.repeat(40) : tree,
+      rehearsedArchiveSha256: scenario.endsWith('wrong archive') ? '5'.repeat(64) : archiveSha256}),
     observer: scenario.startsWith('observer')}, {now: () => time, signal: stop.signal, sleep: async ms => {stop.signal.throwIfAborted(); time += ms;},
     prepareFlux: async (directory, _name, options) => {calls.push(['flux-prepare', options.node]);return directory+'/flux.json';},
     async runBaseline(context) {
@@ -461,6 +472,13 @@ exit 1
         stop.abort();
         await context.kube(['-n', 'd621-data', 'logs', 'pod/service'], {signal: null});
       }
+      if (task12) {
+        assert.equal(context.workerClaim, true);
+        const [node, replacementNode] = context.nodes.map(row => row.name);
+        const workerClaim = {node, replacementNode, jobId: 'synthetic-job'};
+        return {restored: true, serviceStops: [{stopped: node, workerClaim}], workerClaim,
+          coldRestart: {recoveryMs: 50}, cleanup: {created: [], removed: [], remaining: []}};
+      }
       return {restored: true};
     },
     observe: async (binary, args, {onReady, timeout}) => {
@@ -536,7 +554,11 @@ exit 1
         transports.push({binary,args,input,cleanup,timeout,socketDirectoryPresent:socket && existsSync(socket.slice(0,-3))});
       }
       if (binary === 'uname') return 'x86_64';
-      if (binary === 'git' && args[0] === 'rev-parse') return '1'.repeat(40);
+      if (binary === 'git' && args[0] === 'rev-parse') return args[1] === 'HEAD' ? head : tree;
+      if (binary === 'sha256sum' && args[0] === sourceArchive) return createHash('sha256').update(sourceBytes).digest('hex') + '  ' + sourceArchive;
+      if (scenario.endsWith('cleanup fails') && binary === 'docker' && args[0] === 'image' && args[1] === 'rm' && args[2] === savedTags[0]) {
+        throw Error('synthetic image removal refusal');
+      }
       if (checksSource && binary === process.execPath) {
         return underPrivateUmask(binary, [...args.slice(0, -1), await realpath(args.at(-1))]).toString().trim();
       }
@@ -695,11 +717,27 @@ exit 1
     assert.equal(existsSync(dirname(archive[archive.indexOf('-o') + 1])), false);
     return;
   }
-  if (expectedError) await assert.rejects(running, expectedError); else result = await running;
+  if (scenario.endsWith('cleanup fails')) {
+    await assert.rejects(running, ({message, receipt}) => {
+      assert.match(message, expectedError);
+      assert.equal(receipt?.baseline.workerClaim.jobId, 'synthetic-job');
+      assert.deepEqual(receipt.cleanup.remaining, [{kind: 'image', id: savedTags[0]}]);
+      assert.deepEqual(receipt.cleanup.removed, receipt.cleanup.created.filter(row => row.id !== savedTags[0]));
+      assert.deepEqual(receipt.baseline.cleanup.remaining, []);
+      return true;
+    });
+  } else if (expectedError) await assert.rejects(running, expectedError); else result = await running;
+  if (task12 && expectedError) {
+    assert.equal(calls.some(row => row[1] === 'create-stack'), scenario.endsWith('cleanup fails'));
+    if (scenario.endsWith('cleanup fails')) assert.ok(calls.some(row => row[2] === 'stack-delete-complete'));
+    else assert.equal(calls.some(row => row[0] === 'docker'), false, 'source pin mismatches must refuse before image build');
+    return;
+  }
   if (dryRun) {
     assert.deepEqual(calls.filter(isAddressLookup), [addressLookup]);
     assert.equal(result.dryRun, true);
-    assert.equal(result.revision, '1'.repeat(40));
+    assert.equal(result.revision, head);
+    assert.deepEqual(result.source, {head, tree, archiveSha256, waitronImage: rehearsedWaitronImage});
     assert.deepEqual(Object.keys(result.images), savedTags);
     assert.equal(result.images[savedTags[1]], 'sha256:' + 'd'.repeat(64));
     assert.deepEqual(calls.find(row => row[0] === 'docker' && row[1] === 'tag' && row[3] === savedTags[1]),
@@ -863,6 +901,20 @@ exit 1
     const createdNetwork = calls.findIndex(row => row[0] === 'docker' && row[1] === 'network' && row[2] === 'create');
     assert.ok(createdNetwork >= 0 && createdNetwork < calls.findIndex(row => row[1] === 'create-stack'));
     if (scenario === 'baseline measured stops') {
+      const nodes = ['-control-plane', '-worker', '-worker2'].map(suffix => result.stack + suffix);
+      const [node, replacementNode] = nodes;
+      assert.deepEqual(result.source, {head, tree, archiveSha256, waitronImage: rehearsedWaitronImage, runId: result.stack,
+        machines: Object.fromEntries(nodes.map((name, index) => [name, ids[index]]))});
+      assert.equal(result.baseline.serviceStops[0].runId, result.stack);
+      assert.equal(result.baseline.serviceStops[0].machineId, ids[0]);
+      assert.deepEqual(result.baseline.workerClaim, {node, replacementNode, jobId: 'synthetic-job', runId: result.stack,
+        machineId: ids[0], replacementMachineId: ids[1]});
+      assert.deepEqual(result.baseline.serviceStops[0].workerClaim, result.baseline.workerClaim);
+      assert.deepEqual(result.baseline.coldRestart, {recoveryMs: 50, runId: result.stack, machineIds: ids});
+      assert.deepEqual(result.failures, []);
+      assert.deepEqual([result.cleanup.removed, result.cleanup.remaining], [result.cleanup.created, []]);
+      assert.ok(result.cleanup.removed.some(row => row.kind === 'stack' && row.id === result.stack));
+      assert.ok(result.cleanup.removed.some(row => row.kind === 'network' && row.id === 'd'.repeat(64)));
       assert.deepEqual(calls.filter(isAddressLookup), [addressLookup]);
       const lookup = calls.findIndex(isAddressLookup);
       assert.ok(lookup > createdNetwork);

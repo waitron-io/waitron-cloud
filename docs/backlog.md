@@ -842,8 +842,9 @@ implementation or production evidence.
     followed by the retained read. Each measured stop records fingerprints of the database row,
     retained backup bytes and keys, along with the tunnel identity before the cut, during it
     and after rejoin. The 15-minute Kind mode records the interrupted and replacement worker claims
-    and checks the resulting restore separately from the two fresh backups. A combined free
-    rehearsal and its source and cleanup evidence remain open.
+    and checks the resulting restore separately from the two fresh backups. The Task 12
+    launchers record the source pins, machine identities and completed cleanup. The
+    first combined free rehearsal with an accepted receipt remains open.
   - Run the [launch-host dry run](aws-infrastructure.md#rehearse-the-full-service-journey-from-outside-the-cell)
     before each paid run. It checks the local tools, imports, image bundle and public IPv4.
     The paid launcher also refuses a stale allowed address before creating a stack. Synthetic

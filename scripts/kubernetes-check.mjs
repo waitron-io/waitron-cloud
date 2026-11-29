@@ -14,6 +14,7 @@
 // The database check needs curl and access to GitHub and ghcr.io for pinned dependencies.
 import assert from 'node:assert/strict';
 import {execFile, spawn} from 'node:child_process';
+import {promisify} from 'node:util';
 import {mkdtemp, readFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -123,6 +124,34 @@ export async function loseKubernetesWorker({cluster, run, kube, manifest, onStop
   return {stopped, replacement};
 }
 
+export async function checkTask12Checkout(run, {head, tree}) {
+  assert.equal(await run('git', ['status', '--porcelain']), '', 'Use a clean, committed Cloud checkout');
+  for (const [key, ref, expected] of [['head', 'HEAD', head], ['tree', 'HEAD^{tree}', tree]]) {
+    assert.match(expected ?? '', /^[a-f0-9]{40}$/, 'task12.source.' + key);
+    assert.equal(await run('git', ['rev-parse', ref]), expected, 'task12.source.' + key);
+  }
+}
+
+export function checkTask12Archive(checksum, expected) {
+  assert.match(expected ?? '', /^[a-f0-9]{64}$/, 'task12.source.archiveSha256');
+  assert.equal(checksum.split(/\s/, 1)[0], expected, 'task12.source.archiveSha256');
+}
+
+export function recordTask12Receipt(result, mode, source, runId, machines, resources) {
+  const report = result[mode];
+  const bindClaim = claim => ({...claim, runId, machineId: machines[claim.node], replacementMachineId: machines[claim.replacementNode]});
+  for (const leg of report.serviceStops ?? []) {
+    Object.assign(leg, {runId, machineId: machines[leg.stopped]});
+    if (leg.workerClaim) leg.workerClaim = bindClaim(leg.workerClaim);
+  }
+  if (report.workerClaim) report.workerClaim = bindClaim(report.workerClaim);
+  if (report.coldRestart) Object.assign(report.coldRestart, {runId, machineIds: Object.values(machines)});
+  const failures = [...report.serviceStops ?? [], report.coldRestart].flatMap(stage => stage?.failures ?? []);
+  return {...result, source: {...source, runId, machines}, failures,
+    cleanup: {created: [...report.cleanup?.created ?? [], ...resources],
+      removed: [...report.cleanup?.removed ?? [], ...resources], remaining: [...report.cleanup?.remaining ?? []]}};
+}
+
 export async function runKubernetesCheck(target = 'kind', {clients = runTestCloudClients, observer = observeP1, flux = installFlux, stopGatewayNode = false, task12 = false, stopServiceNodes = task12, prepareOutside} = {}) {
 assert.ok(!stopGatewayNode || target === 'kind-remote', 'kubernetes.target');
 assert.ok(!stopServiceNodes || target === 'kind-baseline', 'kubernetes.service_stop_target');
@@ -136,6 +165,16 @@ if (target === 'kind-services' || target === 'kind-remote' || target === 'kind-b
   assert.match(image ?? '', /^sha256:[a-f0-9]{64}$/, stage + '.cloud_image_id');
   assert.match(waitronImage ?? '', /^sha256:[a-f0-9]{64}$/, stage + '.waitron_image_id');
   assert.equal(process.platform, 'linux', stage + '.requires_linux');
+  let source;
+  if (task12) {
+    const {TEST_CLOUD_TASK12_HEAD: head, TEST_CLOUD_TASK12_TREE: tree, TEST_CLOUD_TASK12_ARCHIVE_SHA256: archiveSha256} = process.env;
+    const command = promisify(execFile);
+    const run = async (binary, args) => (await command(binary, args, {timeout: 30_000})).stdout.trim();
+    await checkTask12Checkout(run, {head, tree});
+    checkTask12Archive(await run('bash', ['-o', 'pipefail', '-c',
+      'git -c tar.umask=0022 archive --format=tar "$1" | sha256sum', 'archive', head]), archiveSha256);
+    source = {head, tree, archiveSha256, waitronImage};
+  }
   const verificationTarget = await readRehearsalVerificationTarget();
   const {runKubernetesServices} = await import('./kubernetes-services.mjs');
   const prepare = baseline ? (await import('./kubernetes-outside.mjs')).prepareKindOutsideBaseline : prepareOutside;
@@ -144,7 +183,12 @@ if (target === 'kind-services' || target === 'kind-remote' || target === 'kind-b
     ...(task12 && {workerClaim: true}),
     remote, stopGatewayNode, stopServiceNodes, restartAll: stopServiceNodes ? context.restartAll : undefined,
     baseline, prepareOutside: prepare});
-  return runKubernetesNodeLoss(remote ? {remote: rehearse} : {services: rehearse, outsideServices: baseline, holdMs});
+  const result = await runKubernetesNodeLoss(remote ? {remote: rehearse} : {services: rehearse, outsideServices: baseline, holdMs});
+  if (!source) return result;
+  const machines = Object.fromEntries(result.nodes.map(({name, id}) => [name, id]));
+  const resources = [...Object.values(machines), result.balancer].map(id => ({kind: 'container', id}));
+  resources.push({kind: 'network', id: result.networkId});
+  return recordTask12Receipt(result, 'services', source, result.cluster, machines, resources);
 }
 if (target === 'kind-storage-identity') {
   const {runStorageIdentity} = await import('./kubernetes-storage-identity.mjs');

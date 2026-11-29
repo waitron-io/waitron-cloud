@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import {createHash} from 'node:crypto';
 import {spawn, spawnSync} from 'node:child_process';
 import {mkdtemp, readFile, readdir, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -399,14 +400,52 @@ test('the Task 12 command starts the outside rehearsal preflight', () => {
   assert.match(run.stderr, /baseline\.cloud_image_id/);
 });
 
-test('the Task 12 command reaches Kind with valid image pins', () => {
+test('Task 12 checks the committed archive before starting Kind', async t => {
+  const fixture = await commandFixture(t, 'task12');
   const linux = 'data:text/javascript,Object.defineProperty(process,"platform",{value:"linux"})';
-  const env = {...process.env, PATH: '', NODE_OPTIONS: '--unhandled-rejections=warn', TEST_CLOUD_INTEGRATION_IMAGE: 'sha256:' + 'a'.repeat(64),
-    TEST_CLOUD_INTEGRATION_WAITRON_IMAGE: 'sha256:' + 'b'.repeat(64)};
-  const run = spawnSync(process.execPath, ['--import', linux, 'scripts/kubernetes-check.mjs', '--outside-baseline', '--task12'],
-    {env, encoding: 'utf8', timeout: 10000});
-  assert.equal(run.status, 1, run.stderr);
-  assert.match(run.stderr, /spawn (kind|docker) ENOENT/);
+  const head = '1'.repeat(40), tree = '2'.repeat(40);
+  const archiveSha256 = createHash('sha256').update('synthetic archive').digest('hex');
+  const git = `#!/bin/sh
+case "$*" in
+  'status --porcelain') ;;
+  'rev-parse HEAD') printf '%s' '${head}' ;;
+  'rev-parse HEAD^{tree}') printf '%s' '${tree}' ;;
+  '-c tar.umask=0022 archive --format=tar ${head}') printf '%s' 'synthetic archive' ;;
+  *) exit 99 ;;
+esac
+`;
+  await writeFile(join(fixture.directory, 'git'), git, {mode: 0o700});
+  await writeFile(join(fixture.directory, 'kind'), '#!/bin/sh\necho synthetic Kind preflight >&2\nexit 23\n', {mode: 0o700});
+  const runTask12 = digest => spawnSync(process.execPath,
+    ['--import', linux, 'scripts/kubernetes-check.mjs', '--outside-baseline', '--task12'], {
+      env: {...fixture.env, TEST_CLOUD_TASK12_HEAD: head, TEST_CLOUD_TASK12_TREE: tree, TEST_CLOUD_TASK12_ARCHIVE_SHA256: digest},
+      encoding: 'utf8', timeout: 10000,
+    });
+  const mismatched = runTask12('9'.repeat(64));
+  assert.equal(mismatched.status, 1, mismatched.stderr);
+  assert.match(mismatched.stderr, /task12\.source\.archiveSha256/);
+  assert.doesNotMatch(mismatched.stderr, /synthetic Kind preflight/);
+  const matched = runTask12(archiveSha256);
+  assert.equal(matched.status, 1, matched.stderr);
+  assert.match(matched.stderr, /synthetic Kind preflight/);
+
+  const script = `import {mock} from 'node:test';
+    const real = await import('./scripts/kubernetes-node-loss.mjs');
+    mock.module('./scripts/kubernetes-node-loss.mjs', {namedExports: {...real, runKubernetesNodeLoss: async () => ({
+      cluster: 'synthetic-kind', networkId: 'net', balancer: 'balancer',
+      nodes: [{name: 'a', id: 'one'}, {name: 'b', id: 'two'}, {name: 'c', id: 'three'}],
+      services: {serviceStops: [{stopped: 'b', failures: [{check: 'session'}]}], coldRestart: {recoveryMs: 12},
+        cleanup: {created: [], removed: [], remaining: [{kind: 'container', id: 'client'}]}},
+    })}});
+    const {runKubernetesCheck} = await import('./scripts/kubernetes-check.mjs');
+    console.log(JSON.stringify(await runKubernetesCheck('kind-baseline', {task12: true}))); `;
+  const completed = spawnSync(process.execPath, ['--import', linux, '--experimental-test-module-mocks', '--input-type=module', '-e', script],
+    {env: {...fixture.env, TEST_CLOUD_TASK12_HEAD: head, TEST_CLOUD_TASK12_TREE: tree, TEST_CLOUD_TASK12_ARCHIVE_SHA256: archiveSha256}, encoding: 'utf8', timeout: 10000});
+  assert.equal(completed.status, 0, completed.stderr);
+  const receipt = JSON.parse(completed.stdout);
+  assert.deepEqual(receipt.services.serviceStops, [{stopped: 'b', failures: [{check: 'session'}], runId: 'synthetic-kind', machineId: 'two'}]);
+  assert.deepEqual([receipt.failures, receipt.cleanup.remaining], [[{check: 'session'}], [{kind: 'container', id: 'client'}]]);
+  assert.deepEqual(receipt.cleanup.removed.map(row => row.id), ['one', 'two', 'three', 'balancer', 'net']);
 });
 
 test('nested verifier adapter binds the captured point and pinned image to its own Pod', async () => {
