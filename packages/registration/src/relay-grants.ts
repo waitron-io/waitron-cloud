@@ -321,11 +321,11 @@ export class RelayGrantStore {
   if(prior){
    if(prior.binding!==input.binding||prior.grant_id!==grant.id||prior.grant_revision!==grant.revision||prior.account_id!==grant.account_id
     ||(prior.paid===true)!==paid)fail('message_conflict');
-   if(paid||this.#allowances&&intent!=='handoff-paid-only'){
+   if(paid||this.#allowances){
     const saved=(await client.query(`SELECT account_id,venue_id,binding,units::text,state FROM billing_allowance_reservations
      WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2 FOR SHARE`,[installation.id,input.messageId])).rows[0];
-    if(!saved)throw new AllowanceError('allowance_unavailable');
-    if(saved.account_id!==grant.account_id||saved.venue_id!==installation.venue_id||saved.binding!==input.binding||saved.units!=='1'||saved.state!=='spent')throw new AllowanceError('allowance_conflict');
+    if(!saved&&(paid||intent!=='handoff-paid-only'))throw new AllowanceError('allowance_unavailable');
+    if(saved&&(saved.account_id!==grant.account_id||saved.venue_id!==installation.venue_id||saved.binding!==input.binding||saved.units!=='1'||saved.state!=='spent'))throw new AllowanceError('allowance_conflict');
     const replayedAt=await now(client);liveInstallation(installation,replayedAt);
     if(grant.expires_at.getTime()<=replayedAt||grant.origin_verified_until.getTime()<=replayedAt)fail('grant_unavailable');
    }

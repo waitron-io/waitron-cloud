@@ -119,7 +119,7 @@ function maskedAccount(value: unknown): boolean {
   if (!parts) return false;
   const bank = parts[2];
   if (bank !== undefined && (!noticeLabel(bank)
-    || /[A-Z]{2}\d{2}[A-Z0-9]{11,30}|\d{5,}/i.test(bank.replace(/[\s-]/g, '')))) return false;
+    || /\p{Nd}{5,}/u.test(bank.replace(/[^\p{L}\p{N}]/gu, '')))) return false;
   const compact = parts[1]!.replaceAll(' ', '');
   return /^[A-Z]{2}\d{2}•{7,26}[A-Z0-9]{4}$/u.test(compact)
     && compact.match(/.{1,4}/gu)!.join(' ') === parts[1];

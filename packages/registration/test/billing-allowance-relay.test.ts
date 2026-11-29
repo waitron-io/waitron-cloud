@@ -108,6 +108,18 @@ test('starting the paid test worker keeps free messages already queued with allo
  assert.deepEqual(await f.rows(),[]);
 });
 
+test('the paid test worker still checks a free message’s existing allowance debit',async t=>{
+ const f=await setup(t,{allowances:null}),v=await f.venue(),body=v.body(),local=await smtp(t);
+ await v.submit(body);
+ await f.pool.query(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,
+  installation_id,service,operation_id,binding,units,month,revision,state)
+  SELECT $1,$2,organisation_id,legal_business_id,id,$3,'transactional_email',$4,'foreign-binding',1,'2020-01-01',1,'spent'
+  FROM venues WHERE id=$5`,[randomUUID(),v.account,v.installation,body.messageId,v.venueId]);
+ const worker=new RelayWorker(f.pool,{...f.config,smtpPort:local.port,freeAllowanceRequired:false},mode,options);
+ await assert.rejects(worker.runOnce(),{code:'allowance_conflict'});
+ assert.equal(local.captured.length,0);
+});
+
 test('paid relay requires consent and a Connected trial, bypasses the free account cap, and retains the venue debit',async t=>{
  const f=await setup(t,{policyUnits:1}),v=await f.venue(),paid=paidAlert(v.body());
  const consent=(on:boolean)=>f.pool.query('UPDATE venues SET waitron_mail_paid=$2 WHERE id=$1',[v.venueId,on]);

@@ -279,6 +279,11 @@ test('only the new templates and alert codes require paid relay', () => {
   for (const notice of free) assert.equal(isPaid(notice), false, JSON.stringify(notice));
 });
 
+test('a masked account can still name a bank with a year in its label', () => {
+  const facts = {...paidAlerts[4][0], newAccount: 'ES91 •••• •••• •••• •••• 1234 (Caja Rural 2024 Oficina principal)'};
+  assert.match(renderPaid({class: 'box_alert', facts}).text, /Caja Rural 2024 Oficina principal/);
+});
+
 test('paid notices reject misplaced links and malformed facts', () => {
   assert.throws(() => renderPaid({...hours, facts: {...hours.facts, hoursUrl: 'https://elsewhere.example.test/hours'}}),
     {code: 'invalid_message'});
@@ -295,6 +300,9 @@ test('paid notices reject misplaced links and malformed facts', () => {
     {class: 'box_alert', facts: {...paidAlerts[4][0], newAccount: 'ES91 0000 0000 0000 0000 1234'}},
     ...['ES91 •••• •••• •••• •••• 1234 (ES9100000000000000001234)',
       'ES91 •••• •••• •••• •••• 1234 (ES91 0000 0000 0000 0000 1234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES91.0000.0000.0000.0000.1234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES91/0000/0000/0000/0000/1234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES９１/００００/００００/００００/００００/１２３４)',
       'ES91 •••••••••••••••• 1234', 'ES91 •123 4',
     ].map(newAccount => ({class: 'box_alert', facts: {...paidAlerts[4][0], newAccount}})),
   ];

@@ -269,7 +269,7 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  assert.match(readable(s.captured[0]!),new RegExp(body.token));
 });
 
-test('the paid relay migration reserves invoice and report kinds while signed submit refuses both',async t=>{
+test('the paid relay migration reserves invoice and report kinds while signed submit refuses incomplete facts',async t=>{
  const f=await fixture();t.after(()=>f.close());
  const v=await f.venue(),queued=await v.submit();
  const {token,...details}=queued;
