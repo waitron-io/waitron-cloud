@@ -596,7 +596,9 @@ for(const [free,minutes,want] of [[0,undefined,75],[1,undefined,3],['unknown',un
  writeFileSync(ssh,body.replace("root=Path(os.environ['FIXTURE_ROOT']);parts=",`if '--systemd' in sys.argv[-1]:
  sys.stdin.read();print(${JSON.stringify(JSON.stringify({slots:{total:1,busy:free==='unknown'?'unknown':1-free,free},controller:{registered:true},jobs:[]}))});sys.exit(0)
 if '--bundle' in sys.argv[-1]:
- parts=sys.argv[-1].split();os.execv(${JSON.stringify(process.execPath)},[${JSON.stringify(process.execPath)},${JSON.stringify(script)},${JSON.stringify(remoteConfig)},*parts[parts.index('--bundle'):]])\nroot=Path(os.environ['FIXTURE_ROOT']);parts=`));
+ parts=sys.argv[-1].split();args=parts[parts.index('--bundle'):]
+ (Path(os.environ['FIXTURE_ROOT'])/'remote-bundle-args.json').write_text(json.dumps(args))
+ os.execv(${JSON.stringify(process.execPath)},[${JSON.stringify(process.execPath)},${JSON.stringify(script)},${JSON.stringify(remoteConfig)},*args])\nroot=Path(os.environ['FIXTURE_ROOT']);parts=`));
  const env={...f.env};
  delete env.DISPOSABLE_TEST_MINUTES;
  if(minutes!==undefined)env.DISPOSABLE_TEST_MINUTES=String(minutes);
@@ -605,6 +607,8 @@ if '--bundle' in sys.argv[-1]:
  assert.equal(result.status,want,result.stdout+result.stderr);
  if(admitted){
   assert.match(result.stdout,/"cleanup":"absent"/);
+  const bundleArgs=JSON.parse(readFileSync(join(f.root,'remote-bundle-args.json'),'utf8'));
+  assert.deepEqual(bundleArgs,minutes===65?['--bundle','I','--minutes','65']:['--bundle','I']);
   const request=JSON.parse(readFileSync(join(f.root,'received-turn.json'),'utf8'));
   const duration=minutes===65?3900000:3300000;
   assert.ok(request.deadline>=started+duration && request.deadline<=Date.now()+duration,JSON.stringify(request));

@@ -12,10 +12,11 @@ function fixture(t) {
   t.after(()=>rmSync(directory,{recursive:true,force:true}));
   return directory;
 }
-function run(directory,request) {
+function run(directory,request,fixedNow) {
   return spawnSync('python3',['-B','-c',`import importlib.util,json,sys
 s=importlib.util.spec_from_file_location('executor',sys.argv[1]);m=importlib.util.module_from_spec(s);s.loader.exec_module(m)
-sys.exit(m.execute(json.loads(sys.argv[3]),sys.argv[2]))`,script,directory,JSON.stringify(request)],{encoding:'utf8',timeout:10000});
+if sys.argv[4]:m.time.time=lambda:int(sys.argv[4])/1000
+sys.exit(m.execute(json.loads(sys.argv[3]),sys.argv[2]))`,script,directory,JSON.stringify(request),String(fixedNow??'')],{encoding:'utf8',timeout:10000});
 }
 
 // Turning argv into a shell string changes quoting and can execute extra commands.
@@ -39,9 +40,14 @@ test('expired, overlong and malformed requests cannot start a candidate',t=>{
   assert.throws(()=>readFileSync(join(directory,'started')),/ENOENT/);
 });
 
-test('the guest accepts the deadline of a 65-minute turn',t=>{
-  const result=run(fixture(t),{argv:[process.execPath,'-e','process.exit(3)'],deadline:Date.now()+3900000});
+test('the guest accepts the deadline of a 65-minute turn and refuses a millisecond more',t=>{
+  const directory=fixture(t), now=2000000000000;
+  const argv=[process.execPath,'-e','process.exit(3)'];
+  const result=run(directory,{argv,deadline:now+3900000},now);
   assert.equal(result.status,3,result.stderr);
+  const refused=run(directory,{argv,deadline:now+3900001},now);
+  assert.equal(refused.status,1);
+  assert.match(refused.stderr,/Invalid absolute command deadline/);
 });
 
 test('a deadline terminates the command and prevents its later side effects',t=>{

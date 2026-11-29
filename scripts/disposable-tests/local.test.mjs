@@ -30,6 +30,7 @@ test('a local turn preserves exit3 only after destruction and independent absenc
   const f = await fixture(t);
   const result = await f.runLocal(f);
   assert.equal(result.code, 3);
+  assert.equal(result.lease.deadline - result.lease.createdAt, 3300000);
   assert.equal(result.cleanup, 'absent');
   assert.equal(f.occupied.size, 0);
   assert.equal(f.leases.inspect().slots[0].state, 'free');
