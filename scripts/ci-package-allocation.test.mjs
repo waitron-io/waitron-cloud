@@ -96,6 +96,7 @@ test(${JSON.stringify(name)}, async () => {
     for (const row of rows) {
       const selectedFiles = registrationFiles(row.shard, files);
       assert.ok(selectedFiles.length > 0);
+      assert.deepEqual(selectedFiles, [...selectedFiles].sort());
       const output = execFileSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', '--test-timeout=30000',
         ...selectedFiles], {cwd: root, env, encoding: 'utf8', timeout: 30_000});
       const selected = [...output.matchAll(/^ok \d+ - (.+)$/gm)].map(match => match[1]);

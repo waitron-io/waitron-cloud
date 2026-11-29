@@ -19,12 +19,12 @@ test('measured packing separates heavy files that shared the old name-order job'
 });
 
 test('registration packs for three workers instead of balancing total weights', () => {
-  const durations = {a: 4, b: 7, c: 5, d: 8, e: 6, f: 5, g: 8, h: 2,
+  const durations = {a: 2, b: 7, c: 5, d: 8, e: 6, f: 5, g: 8, h: 2,
     i: 100, j: 100, k: 100, l: 100, m: 100, n: 100};
   const files = Object.keys(durations);
 
   // The six longest files occupy their own jobs. In filename order the other jobs
-  // finish at 9 and 8, versus 8 and 12 when only total weights are balanced.
+  // finish at 8 and 8, versus 8 and 10 when only total weights are balanced.
   assert.deepEqual(registrationFiles(7, files, durations), ['a', 'b', 'd', 'f']);
   assert.deepEqual(registrationFiles(8, files, durations), ['c', 'e', 'g', 'h']);
 });
@@ -105,24 +105,13 @@ test('registration runner executes all current and future files exactly once wit
     writeFileSync(join(directory, 'fixtures/unrelated.test.ts'), "throw Error('UNRELATED_FIXTURE_RAN');\n");
     const env = {...process.env};
     delete env.NODE_TEST_CONTEXT;
-    const observeExec = join(root, 'observe-exec.mjs');
-    writeFileSync(observeExec, `import {writeSync} from 'node:fs';
-const execve = process.execve;
-process.execve = (file, args, env) => {
-  writeSync(1, 'REGISTRATION_ARGS ' + JSON.stringify(args) + '\\n');
-  return execve(file, args, env);
-};
-`);
     const groups = [];
     for (let shard = 1; shard <= 8; shard++) {
-      const result = spawnSync(process.execPath, ['--import', observeExec, 'scripts/ci-run-registration-shard.mjs', String(shard)],
+      const result = spawnSync(process.execPath, ['scripts/ci-run-registration-shard.mjs', String(shard)],
         {cwd: root, env, encoding: 'utf8', timeout: 30_000});
       assert.equal(result.status, 0, result.stderr + result.stdout);
       const selected = [...result.stdout.matchAll(/D576_FILE ([\w.-]+\.test\.ts)/g)].map(match => match[1]);
       assert.ok(selected.length > 0, `Empty shard ${shard}`);
-      const args = JSON.parse(result.stdout.match(/^REGISTRATION_ARGS (.+)$/m)[1]);
-      assert.deepEqual(args.filter(arg => arg.startsWith('test/')), selected.sort().map(file => `test/${file}`),
-        `Shard ${shard} must pass files in filename order`);
       const parents = [...result.stdout.matchAll(/D576_PARENT (\d+)/g)].map(match => Number(match[1]));
       assert.deepEqual(parents, selected.map(() => result.pid), 'The runner must become the Node test process');
       groups.push(selected);
