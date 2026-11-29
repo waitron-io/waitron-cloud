@@ -86,10 +86,13 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
    session.release();await started;
    await page.mouse.up();
    step('waiting for Add a passkey to acknowledge the press');
-   await page.locator('#passkey-add button[aria-busy=true]').waitFor();
-   list.release();
-   step('waiting for Account after Add a passkey');
-   await page.getByText(c.accountIntro,{exact:true}).waitFor();
+   await Promise.all([
+    page.getByText(c.accountIntro,{exact:true}).waitFor(),
+    page.locator('#passkey-add button[aria-busy=true]').waitFor().then(()=>{
+     step('waiting for Account after Add a passkey');
+     list.release();
+    }),
+   ]);
   }catch(error){
    t.diagnostic(JSON.stringify({loadAverage:loadavg()}));
    await failPortalWait(page,trace,stage,error,details=>t.diagnostic(details));

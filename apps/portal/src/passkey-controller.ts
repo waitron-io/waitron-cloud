@@ -193,7 +193,6 @@ export class PasskeyController {
     const generation = this.#generation, list = this.#listRead;
     // The list owns pending state until it finishes. Drop the click if the page or account changes while it waits.
     if (list) {
-      if (this.#enrollingAfter === list) return;
       this.#enrollingAfter = list;
       this.#changed();
       try { await list; }
