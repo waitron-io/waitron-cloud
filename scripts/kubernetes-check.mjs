@@ -146,9 +146,13 @@ export function recordTask12Receipt(result, mode, source, runId, machines, resou
   }
   if (report.workerClaim) report.workerClaim = bindClaim(report.workerClaim);
   if (report.coldRestart) Object.assign(report.coldRestart, {runId, machineIds: Object.values(machines)});
-  return {...result, source: {...source, runId, machines}, failures: [],
+  const failures = result.failures ?? [
+    ...report.failures ?? [], ...(report.serviceStops ?? []).flatMap(leg => leg.failures ?? []),
+    ...report.coldRestart?.failures ?? [],
+  ];
+  return {...result, source: {...source, runId, machines}, failures,
     cleanup: {created: [...report.cleanup?.created ?? [], ...resources],
-      removed: [...report.cleanup?.removed ?? [], ...resources], remaining: []}};
+      removed: [...report.cleanup?.removed ?? [], ...resources], remaining: report.cleanup?.remaining ?? []}};
 }
 
 export async function runKubernetesCheck(target = 'kind', {clients = runTestCloudClients, observer = observeP1, flux = installFlux, stopGatewayNode = false, task12 = false, stopServiceNodes = task12, prepareOutside} = {}) {

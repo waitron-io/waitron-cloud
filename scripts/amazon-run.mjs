@@ -152,7 +152,11 @@ async function main() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {await main();} catch (error) {process.stderr.write(error.message + '\n'); process.exitCode = 1;}
+  try {await main();} catch (error) {
+    if (error.receipt) process.stdout.write(JSON.stringify(error.receipt) + '\n');
+    process.stderr.write(error.message + '\n');
+    process.exitCode = 1;
+  }
 }
 
 export async function checkAmazonArchive(archive, images, run) {
@@ -236,7 +240,7 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
   const directory = await mkdtemp(join(tmpdir(), 'd618-')), ownedImages = [];
   const sourceArchive = join(directory, 'source.tar'), sourceDirectory = join(directory, 'source');
   const cloud = name + ':cloud', waitron = name + ':waitron', store = name + ':store';
-  let hosts, mesh, networkId, createdNetwork, failure;
+  let hosts, mesh, networkId, createdNetwork, failure, receipt;
   const evidence = config.measuredStops ? [] : undefined;
   const closeHost = async () => {
     let failure;
@@ -673,8 +677,10 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
     if (!source) return outcome;
     const machines = Object.fromEntries(target.nodes.map((node, index) => [node, target.instances[index]]));
     const resources = [{kind: 'stack', id: name}, {kind: 'network', id: createdNetwork},
-      ...ownedImages.map(id => ({kind: 'image', id}))];
-    return recordTask12Receipt(outcome, 'baseline', source, name, machines, resources);
+      ...Array.from(new Set(ownedImages), id => ({kind: 'image', id}))];
+    receipt = recordTask12Receipt({...outcome, failures: evidence.flatMap(stage => stage.failures)},
+      'baseline', source, name, machines, resources);
+    return receipt;
   } catch (error) {
     failure = error;
     throw error;
@@ -689,12 +695,19 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
       try {await run('docker', ['image', 'rm', image], undefined, true);}
       catch (error) {
         process.stderr.write('Owned image cleanup failed\n');
+        if (receipt) {
+          receipt.cleanup.remaining.push({kind: 'image', id: image});
+          receipt.cleanup.removed = receipt.cleanup.removed.filter(row => row.kind !== 'image' || row.id !== image);
+        }
         if (source && !failure) cleanupFailure ??= Error('amazon.owned_image_cleanup:' + image, {cause: error});
       }
     }
     if (cleanupFailure && mesh) process.stderr.write('Outside tunnel or firewall cleanup needs its private configuration in ' + directory + '\n');
     else await rm(directory, {recursive: true, force: true});
-    if (cleanupFailure) await cleanUp(failure, async () => {throw cleanupFailure;});
+    if (cleanupFailure) {
+      if (receipt) cleanupFailure.receipt = receipt;
+      await cleanUp(failure, async () => {throw cleanupFailure;});
+    }
   }
 }
 

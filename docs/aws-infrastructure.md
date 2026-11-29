@@ -1437,7 +1437,9 @@ TEST_CLOUD_TASK12_ARCHIVE_SHA256="$ARCHIVE_SHA256" \
   node scripts/kubernetes-check.mjs --outside-baseline --task12 > "$RECEIPT_FILE"
 ```
 
-Set `RECEIPT_FILE` to a path outside the checkout so it stays clean. The writer stop interrupts a backup verifier holding a live claim. The rehearsal reads
+Set `RECEIPT_FILE` to a path outside the checkout so it stays clean. Kind uses
+the Cloud image ID you supply. Keep the build and import record that ties that
+ID to the checked source archive alongside the receipt. The writer stop interrupts a backup verifier holding a live claim. The rehearsal reads
 that claim from the surviving database and records the replacement's restore
 of the same point after the six-minute lease expires. Its result is separate
 from the two fresh backup checks during the hold.
@@ -1553,8 +1555,10 @@ node scripts/kubernetes-receipt.mjs receipt.json \
 
 A complete receipt prints `PASS Kubernetes receipt`. A refusal names the first
 failed check and exits with status 1. The Task 12 launchers write the receipt
-after their owned cleanup checks finish. Earlier runs without source,
-machine identity and cleanup evidence are refused.
+after their owned cleanup checks finish. If final Stockholm image removal
+fails, the launcher saves the measurements and lists the remaining image in
+the receipt, then exits with status 1. Earlier runs without source, machine
+identity and cleanup evidence are refused.
 
 ### Rehearse a gateway handover on a private Kind cell
 

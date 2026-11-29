@@ -716,7 +716,16 @@ exit 1
     assert.equal(existsSync(dirname(archive[archive.indexOf('-o') + 1])), false);
     return;
   }
-  if (expectedError) await assert.rejects(running, expectedError); else result = await running;
+  if (scenario.endsWith('cleanup fails')) {
+    await assert.rejects(running, error => {
+      assert.match(error.message, expectedError);
+      const receipt = error.receipt;
+      assert.equal(receipt?.baseline.workerClaim.jobId, 'synthetic-job');
+      assert.deepEqual(receipt.cleanup.remaining, receipt.cleanup.created.filter(row => row.kind === 'image'));
+      assert.deepEqual(receipt.cleanup.removed.map(row => row.kind).sort(), ['network', 'stack']);
+      return true;
+    });
+  } else if (expectedError) await assert.rejects(running, expectedError); else result = await running;
   if (task12 && expectedError) {
     assert.equal(calls.some(row => row[1] === 'create-stack'), scenario.endsWith('cleanup fails'));
     if (scenario.endsWith('cleanup fails')) assert.ok(calls.some(row => row[2] === 'stack-delete-complete'));
