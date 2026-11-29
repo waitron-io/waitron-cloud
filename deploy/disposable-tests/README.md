@@ -144,9 +144,13 @@ You receive the command’s verified exit status after independent cleanup verif
 
 The version-2 `manual-one-slot` configuration retains its original single slot, automatic host startup and background Mac recovery. To enable a reviewed pool, use `mode: "manual-slots"` and an integer `slots` from 2 through 16 in a new immutable configuration; this format limit is not measured host capacity. Do not erase a gate or free a lease because it is old. Retired releases stay gated; never invoke their old recovery commands directly. The current entry point does not accept `--recover RESOURCE_ID`; background `--once` uses only the recorded resource. Current guest tools have direct version pins but still resolve transitives from signed Debian indexes. Choose the operating count from the recorded real-job memory measurements, not the format limit.
 
+### Request a longer manual turn
+
 A manual turn has a 55-minute limit from reservation. For a turn cleared to run longer, prefix
 the installed shared helper command with `DISPOSABLE_TEST_MINUTES=65` so the setting applies
-only to that invocation. The helper accepts whole minutes from 1 to 65.
+only to that invocation. The helper accepts whole minutes from 1 to 65. Publish the matching
+helper, server controller and host recipe before requesting a longer turn. An older server
+controller refuses the option with a usage error.
 
 Only source receipt allows up to five seconds of incoming clock skew. It uses one host timestamp, clamps the deadline to at most 65 minutes, and atomically persists that strict value before arming the turn timer. Preparation, execution, the VM and guest retain strict deadlines. SIGTERM, SIGINT and SIGHUP report 143 during a handled cancellation; a closed terminal pipe cannot abort cleanup.
 

@@ -67,6 +67,7 @@ elif mode=='inspect':
 else:sys.exit(125)
 `,{mode:0o700});
  const env={...process.env,PATH:join(root,'bin')+':'+process.env.PATH,FIXTURE_ROOT:root,FIXTURE_MODE:mode,TMPDIR:join(root,'tmp'),XDG_CACHE_HOME:join(root,'cache')};
+ delete env.DISPOSABLE_TEST_MINUTES;
  writeFileSync(join(root,'state/mac-controller.lock'),'',{mode:0o600});
  new LocalLeases(join(root,'state/ledger'),{hostGeneration:'fixture',slots:1,bootstrap:true});
  writeFileSync(join(root,'tmp/global-sentinel'),'unrelated');
@@ -600,7 +601,6 @@ if '--bundle' in sys.argv[-1]:
  (Path(os.environ['FIXTURE_ROOT'])/'remote-bundle-args.json').write_text(json.dumps(args))
  os.execv(${JSON.stringify(process.execPath)},[${JSON.stringify(process.execPath)},${JSON.stringify(script)},${JSON.stringify(remoteConfig)},*args])\nroot=Path(os.environ['FIXTURE_ROOT']);parts=`));
  const env={...f.env};
- delete env.DISPOSABLE_TEST_MINUTES;
  if(minutes!==undefined)env.DISPOSABLE_TEST_MINUTES=String(minutes);
  const started=Date.now();
  const result=spawnSync('python3',['-I','-B',macWrapper,process.execPath,f.config,'remote','fixture.invalid','/opt/waitron-disposable-controller-fixture/config.json','I','repo','--','false','--minutes','99'],{cwd:f.root,env,encoding:'utf8',timeout:10000});

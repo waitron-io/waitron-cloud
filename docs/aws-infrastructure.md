@@ -1466,7 +1466,7 @@ with up to six attempts each.
 That pause happens before the 90-second recovery clock starts. The local
 machine-stop test has a 54-minute timeout. The guest's separate deadline
 also covers setup. It defaults to 55 minutes and can be set up to 65 minutes
-when you start a [manual test turn](../deploy/disposable-tests/README.md#prepare-the-disposable-test-host).
+when you start a [manual test turn](../deploy/disposable-tests/README.md#request-a-longer-manual-turn).
 
 Before writing the database witness row, the outside rehearsal waits up to
 180 seconds for the database controller to report three ready copies and
