@@ -673,8 +673,9 @@ remain open.
 email to open-source Waitron users with a Cloud login, without a paid subscription.
 The [signed address service](address-lookup-trial.md#test-the-signed-route) lets
 registered test boxes with a single verified owner search simultaneously under
-their own and shared limits. The
-[test setup contract](waitron-integration-contract.md#test-box-sign-in-before-the-venue-form)
+their own and shared limits. The HTTP status and recognised error codes help operators
+[diagnose Google refusals](address-lookup-trial.md#diagnose-a-provider-refusal).
+The [test setup contract](waitron-integration-contract.md#test-box-sign-in-before-the-venue-form)
 lets a configured box register during sign-in for a new account or an account with one empty business.
 Cloud browser checks cover verified signup and a return to the same tab after enrolment
 and fresh sign-in. The [test relay contract](transactional-email-relay-contract.md#choose-staff-email-in-test-setup)

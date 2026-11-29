@@ -12,6 +12,23 @@ function record(value:unknown):Record<string,unknown>{
  if(!value||typeof value!=='object'||Array.isArray(value))fail('malformed',true);
  return value as Record<string,unknown>;
 }
+// Only fixed codes are safe to log. Provider messages and metadata may echo the request.
+const googleErrorStatuses=new Set<unknown>([
+ 'CANCELLED','UNKNOWN','INVALID_ARGUMENT','DEADLINE_EXCEEDED','NOT_FOUND','ALREADY_EXISTS',
+ 'PERMISSION_DENIED','UNAUTHENTICATED','RESOURCE_EXHAUSTED','FAILED_PRECONDITION','ABORTED',
+ 'OUT_OF_RANGE','UNIMPLEMENTED','INTERNAL','UNAVAILABLE','DATA_LOSS',
+]);
+const googleErrorReasons=new Set<unknown>([
+ 'API_KEY_INVALID','API_KEY_SERVICE_BLOCKED','API_KEY_IP_ADDRESS_BLOCKED','API_KEY_HTTP_REFERRER_BLOCKED',
+ 'SERVICE_DISABLED','BILLING_DISABLED','RATE_LIMIT_EXCEEDED','RESOURCE_QUOTA_EXCEEDED',
+]);
+function refusalCodes(reply:unknown){
+ const error=record(record(reply).error);
+ const detail=Array.isArray(error.details)?error.details.find(detail=>
+  detail?.['@type']==='type.googleapis.com/google.rpc.ErrorInfo'&&detail.domain==='googleapis.com'&&googleErrorReasons.has(detail.reason),
+ ):undefined;
+ return {...(googleErrorStatuses.has(error.status)&&{status:error.status}),...(detail&&{reason:detail.reason})};
+}
 function text(value:unknown):string{
  if(value===undefined)return '';
  if(typeof value!=='string')fail('malformed',true);
@@ -59,14 +76,7 @@ export function createGoogleAddressClient(options:{apiKey:string;fetcher:typeof 
   let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
   const cancel=()=>{void reader?.cancel().catch(()=>{});};
   signal.addEventListener('abort',cancel,{once:true});
-  try{
-   const response=await options.fetcher(endpoint,{method:'POST',redirect:'error',signal,
-    headers:{'Content-Type':'application/json','X-Goog-Api-Key':options.apiKey},body:JSON.stringify(body)});
-   signal.throwIfAborted();
-   if(!response.ok){
-    void response.body?.cancel().catch(()=>{});
-    fail(response.status===429?'rate_limited':response.status>=500?'unavailable':'refused',true);
-   }
+  async function readReply(response:Response):Promise<unknown>{
    reader=response.body?.getReader();if(!reader)fail('malformed',true);
    const chunks:Uint8Array[]=[];let size=0;
    for(;;){
@@ -75,11 +85,24 @@ export function createGoogleAddressClient(options:{apiKey:string;fetcher:typeof 
    }
    try{return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));}
    catch{fail('malformed',true);}
-  }catch(error){
-   // Once fetch starts, a failed or cancelled reply cannot prove the request was not billed.
-   if(signal.aborted)fail(caller?.aborted?'cancelled':'timeout',true);
-   if(error instanceof AddressLookupError)throw error;
-   fail('unavailable',true);
+  }
+  try{
+   let response:Response;
+   try{
+    response=await options.fetcher(endpoint,{method:'POST',redirect:'error',signal,
+     headers:{'Content-Type':'application/json','X-Goog-Api-Key':options.apiKey},body:JSON.stringify(body)});
+    signal.throwIfAborted();
+    if(response.ok)return await readReply(response);
+   }catch(error){
+    // Once fetch starts, a failed or cancelled reply cannot prove the request was not billed.
+    if(signal.aborted)fail(caller?.aborted?'cancelled':'timeout',true);
+    if(error instanceof AddressLookupError)throw error;
+    fail('unavailable',true);
+   }
+   // A refusal is still known when only its diagnostic body times out.
+   const codes=await readReply(response).then(refusalCodes).catch(()=>undefined);
+   console.warn('Google address lookup refused',{httpStatus:response.status,...codes});
+   fail(response.status===429?'rate_limited':response.status>=500?'unavailable':'refused',true);
   }finally{
    clearTimeout(timer);signal.removeEventListener('abort',cancel);cancel();deadline.abort();
   }
