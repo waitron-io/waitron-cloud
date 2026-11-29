@@ -107,21 +107,25 @@ test('a town-only place leaves the draft street blank',async()=>{
 
 test('Details and Address Validation share one five-second deadline',async(t)=>{
  t.mock.timers.enable({apis:['setTimeout']});
- let validationStarted=false;
+ let validationStarted=false,settled=false;
  const client=createGoogleAddressClient({apiKey:'k',fetcher:async(_url,options)=>{
   if(options?.method==='GET'){
    await new Promise<void>(resolve=>setTimeout(resolve,4000));
    return Response.json(details);
   }
   validationStarted=true;
-  await new Promise<void>(resolve=>setTimeout(resolve,1500));
-  return Response.json(validationReply);
+  return new Promise<Response>((_resolve,reject)=>options!.signal!.addEventListener('abort',()=>reject(new Error('PRIVATE-REPLY')),{once:true}));
  }});
- const pending=refuses(()=>client.validate({selectedPlaceId:'test-id'}),'timeout',true);
+ const pending=refuses(()=>client.validate({selectedPlaceId:'test-id'}),'timeout',true).then(()=>{settled=true;});
  t.mock.timers.tick(4000);
  await new Promise<void>(resolve=>setImmediate(resolve));
  assert.equal(validationStarted,true);
- t.mock.timers.tick(1500);
+ t.mock.timers.tick(999);
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.equal(settled,false);
+ t.mock.timers.tick(1);
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.equal(settled,true);
  await pending;
 });
 
