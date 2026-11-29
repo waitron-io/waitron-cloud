@@ -230,15 +230,20 @@ test('measured stops cover all three machines and the live roles before returnin
     assert.deepEqual(stages.filter(row => row.startsWith('before:')), ['before:b', 'before:c', 'before:a']);
   });
 
-  await t.test('refuses a machine cut when preflight has no healthy capacity', async () => {
+  await t.test('refuses a machine cut when one machine is unhealthy or unschedulable', async () => {
     changes.length = 0;
-    const items = nodes.map(name => ({metadata: {name}, spec: {}, status: {conditions:
-      ['Ready', 'DiskPressure', 'MemoryPressure', 'PIDPressure'].map(type => ({type,
-        status: type === 'Ready' || (type === 'DiskPressure' && name === 'b') ? 'True' : 'False'}))}}));
-    await assert.rejects(run('b', publication, {context: {recordFailures: true,
-      prepareStopWitness: () => servicesScript.checkStopCapacity(items, nodes),
-    }}), /services\.stop_capacity/);
-    assert.deepEqual(changes, []);
+    const expected = {Ready: 'True', DiskPressure: 'False', MemoryPressure: 'False', PIDPressure: 'False'};
+    for (const fault of [...Object.keys(expected), 'cordoned', 'missing readiness']) {
+      const rejectedStatus = fault === 'Ready' ? 'False' : 'True';
+      const items = nodes.map(name => ({metadata: {name}, spec: {unschedulable: name === 'b' && fault === 'cordoned'},
+        status: {conditions: Object.entries(expected)
+          .filter(([type]) => !(name === 'b' && type === 'Ready' && fault === 'missing readiness'))
+          .map(([type, value]) => ({type, status: name === 'b' && type === fault ? rejectedStatus : value}))}}));
+      await assert.rejects(run('b', publication, {context: {recordFailures: true,
+        prepareStopWitness: () => servicesScript.checkStopCapacity(items, nodes),
+      }}), /services\.stop_capacity/, fault);
+      assert.deepEqual(changes, [], fault);
+    }
   });
 
   await t.test('Stockholm retains failed checks across stops, after verifying each rejoin', async () => {
