@@ -1146,7 +1146,9 @@ spending authority:
    `D618_CONFIG` you will use for the rehearsal. It checks local tools, imports, Docker networking,
    the Linux image bundle and the launch host’s public IPv4 against `operatorCidr`. The public
    address lookup uses public HTTPS. The dry run makes no AWS account API calls. Save its JSON receipt
-   with the Cloud commit and bundled image IDs. After it passes, use `node scripts/amazon-run.mjs measured-stops`.
+   with the Cloud commit and bundled image IDs. After it passes, use
+   `node scripts/amazon-run.mjs measured-stops > "$RECEIPT_FILE"` to save the
+   result outside the checkout.
    Save and load the pinned Waitron image as described in the
    [run decision](superpowers/plans/2026-11-18-d621-run9-qualification.md).
    For the original in-cluster D618 check, use `node scripts/amazon-run.mjs start`.

@@ -678,8 +678,7 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
     const machines = Object.fromEntries(target.nodes.map((node, index) => [node, target.instances[index]]));
     const resources = [{kind: 'stack', id: name}, {kind: 'network', id: createdNetwork},
       ...Array.from(new Set(ownedImages), id => ({kind: 'image', id}))];
-    receipt = recordTask12Receipt({...outcome, failures: evidence.flatMap(stage => stage.failures)},
-      'baseline', source, name, machines, resources);
+    receipt = recordTask12Receipt(outcome, 'baseline', source, name, machines, resources);
     return receipt;
   } catch (error) {
     failure = error;

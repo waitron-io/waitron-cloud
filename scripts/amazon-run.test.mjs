@@ -476,7 +476,8 @@ exit 1
         assert.equal(context.workerClaim, true);
         const [node, replacementNode] = context.nodes.map(row => row.name);
         const workerClaim = {node, replacementNode, jobId: 'synthetic-job'};
-        return {restored: true, serviceStops: [{stopped: node, workerClaim}], workerClaim, coldRestart: {recoveryMs: 50}};
+        return {restored: true, serviceStops: [{stopped: node, workerClaim}], workerClaim,
+          coldRestart: {recoveryMs: 50}, cleanup: {created: [], removed: [], remaining: []}};
       }
       return {restored: true};
     },
@@ -555,7 +556,7 @@ exit 1
       if (binary === 'uname') return 'x86_64';
       if (binary === 'git' && args[0] === 'rev-parse') return args[1] === 'HEAD' ? head : tree;
       if (binary === 'sha256sum' && args[0] === sourceArchive) return createHash('sha256').update(sourceBytes).digest('hex') + '  ' + sourceArchive;
-      if (scenario.endsWith('cleanup fails') && binary === 'docker' && args[0] === 'image' && args[1] === 'rm') {
+      if (scenario.endsWith('cleanup fails') && binary === 'docker' && args[0] === 'image' && args[1] === 'rm' && args[2] === savedTags[0]) {
         throw Error('synthetic image removal refusal');
       }
       if (checksSource && binary === process.execPath) {
@@ -717,12 +718,12 @@ exit 1
     return;
   }
   if (scenario.endsWith('cleanup fails')) {
-    await assert.rejects(running, error => {
-      assert.match(error.message, expectedError);
-      const receipt = error.receipt;
+    await assert.rejects(running, ({message, receipt}) => {
+      assert.match(message, expectedError);
       assert.equal(receipt?.baseline.workerClaim.jobId, 'synthetic-job');
-      assert.deepEqual(receipt.cleanup.remaining, receipt.cleanup.created.filter(row => row.kind === 'image'));
-      assert.deepEqual(receipt.cleanup.removed.map(row => row.kind).sort(), ['network', 'stack']);
+      assert.deepEqual(receipt.cleanup.remaining, [{kind: 'image', id: savedTags[0]}]);
+      assert.deepEqual(receipt.cleanup.removed, receipt.cleanup.created.filter(row => row.id !== savedTags[0]));
+      assert.deepEqual(receipt.baseline.cleanup.remaining, []);
       return true;
     });
   } else if (expectedError) await assert.rejects(running, expectedError); else result = await running;
@@ -911,8 +912,7 @@ exit 1
       assert.deepEqual(result.baseline.serviceStops[0].workerClaim, result.baseline.workerClaim);
       assert.deepEqual(result.baseline.coldRestart, {recoveryMs: 50, runId: result.stack, machineIds: ids});
       assert.deepEqual(result.failures, []);
-      assert.deepEqual(result.cleanup.created, result.cleanup.removed);
-      assert.deepEqual(result.cleanup.remaining, []);
+      assert.deepEqual([result.cleanup.removed, result.cleanup.remaining], [result.cleanup.created, []]);
       assert.ok(result.cleanup.removed.some(row => row.kind === 'stack' && row.id === result.stack));
       assert.ok(result.cleanup.removed.some(row => row.kind === 'network' && row.id === 'd'.repeat(64)));
       assert.deepEqual(calls.filter(isAddressLookup), [addressLookup]);
