@@ -20,7 +20,7 @@ function hold(){
  const until=new Promise<void>(resolve=>{release=resolve;});
  return {until,release};
 }
-test('email recovery warns through Mailpit, confirms cancellation and finishes with a new passkey',async()=>{
+test('email recovery warns through Mailpit, confirms cancellation and finishes with a new passkey',async t=>{
  const f=await startPortalFixture(undefined,undefined,undefined,undefined,false,undefined,undefined,undefined,'ES');
  const context=await f.browser.newContext();
  let virtual:Awaited<ReturnType<typeof addVirtualAuthenticator>>|undefined;
@@ -62,11 +62,35 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
   assert.equal(aged.rowCount,1);
   await allowNextLink();await open();
   const newPassword=page.locator('input[name=ownerRecoveryPassword]');await newPassword.waitFor();await look('finish');
-  await newPassword.fill('A fresh email recovered password');
-  await newPassword.press('Enter');
-  await page.getByText(c.enrollmentRequiredHelp,{exact:true}).waitFor();
-  await page.getByRole('button',{name:c.passkeyAdd,exact:true}).click();
-  await page.getByText(c.accountIntro,{exact:true}).waitFor();
+  const trace=portalTrace(page),session=hold(),list=hold();
+  let sessionReads=0,pressed=false;
+  await page.route('**/api/account/session',async route=>{if(++sessionReads===2)await session.until;await route.continue();});
+  await page.route('**/api/account/session/activity',async route=>{await session.until;await route.continue();});
+  await page.route('**/api/account/passkeys',async route=>{if(pressed)await list.until;await route.continue();});
+  let stage='finish email recovery';
+  const step=(name:string)=>{stage=name;trace.stage(name);};
+  try{
+   step(stage);
+   await newPassword.fill('A fresh email recovered password');
+   await newPassword.press('Enter');
+   await page.getByText(c.enrollmentRequiredHelp,{exact:true}).waitFor();
+   step('press Add a passkey after email recovery');
+   const add=page.getByRole('button',{name:c.passkeyAdd,exact:true});
+   await add.scrollIntoViewIfNeeded();
+   const bounds=await add.boundingBox();assert.ok(bounds);
+   await page.mouse.move(bounds.x+bounds.width/2,bounds.y+bounds.height/2);
+   await page.mouse.down();pressed=true;
+   // Start the account list during the press, and keep it in flight through release.
+   step('passkey list starts during the press');
+   const started=page.waitForRequest('**/api/account/passkeys');
+   session.release();await started;
+   await page.mouse.up();list.release();
+   step('waiting for Account after Add a passkey');
+   await page.getByText(c.accountIntro,{exact:true}).waitFor();
+  }catch(error){
+   t.diagnostic(JSON.stringify({loadAverage:loadavg()}));
+   await failPortalWait(page,trace,stage,error,details=>t.diagnostic(details));
+  }finally{session.release();list.release();}
   assert.equal((await f.db.pool.query('SELECT recovery_enrollment_required FROM cloud_accounts WHERE id=$1',[box.accountId])).rows[0].recovery_enrollment_required,false);
  }finally{await virtual?.close();await context.close();await f.close();}
 });

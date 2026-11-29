@@ -21,8 +21,13 @@ fixed; the CI cause is unproved. If it returns, capture the activation response.
 PRs [#1284](https://github.com/waitron-io/waitron-cloud/actions/runs/44200297572/job/134452537917),
 [#1293](https://github.com/waitron-io/waitron-cloud/actions/runs/44250866011/job/134621079335) and
 [#1294](https://github.com/waitron-io/waitron-cloud/actions/runs/44251418394/job/134622955872) exceeded six
-seconds after adding a passkey. Late proof-status and passkey-list replies are reproduced and
-handled; the original CI responses are untraced.
+seconds after adding a passkey during box recovery. The email recovery case hit the same wait in
+[#1495](https://github.com/waitron-io/waitron-cloud/actions/runs/46202416323/job/141157454608).
+A Linux browser test reproduced the email timeout when the passkey list started between pressing
+and releasing Add a passkey. The list returned successfully and no registration request reached
+the server. The Add button now stays available during the list read. The box test still covers
+late proof-status and passkey-list replies. The original CI jobs lacked passkey response traces,
+so their exact cause remains open. Both cases now report those responses on failure.
 
 ## Changed-email sign-in wait
 

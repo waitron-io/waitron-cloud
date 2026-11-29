@@ -73,6 +73,8 @@ export class PasskeyController {
   }
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
+  // The Add button can accept a press while the list loads because enrolment waits for that read.
+  get actionPending() { return this.pending && this.#listRead === undefined; }
 
   fence() { this.#generation++; this.#listRead = undefined; this.#browser.cancel?.(); this.#autofill = false; this.pending = false; this.error = undefined; this.notice = undefined; }
 
@@ -124,7 +126,7 @@ export class PasskeyController {
   async load() {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
-    this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
+    this.pending = true; this.error = undefined; this.notice = undefined;
     const read = this.#list(generation).then(() => {
       if (generation !== this.#generation) return;
       this.pending = false; this.#changed();
@@ -132,6 +134,7 @@ export class PasskeyController {
       if (this.#listRead === read) this.#listRead = undefined;
     });
     this.#listRead = read;
+    this.#changed();
     await read;
   }
 
