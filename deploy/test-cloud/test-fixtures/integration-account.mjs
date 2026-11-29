@@ -211,6 +211,17 @@ try {
         assert.equal(Number((await pool.query('SELECT count(*) FROM backup_recoveries WHERE venue_id=$1', [rows[0].venue_id])).rows[0].count), 0);
         console.log(JSON.stringify(phase === 'inspect-exit-download' ? attempt.request : {...evidence, noSupersession: true}));
       }
+    } else if (services && phase === 'inspect-worker-claim') {
+      const {rows: [claim]} = await pool.query(`SELECT j.id AS "jobId", j.claim_id AS "claimId", j.status, p.verification,
+        floor(extract(epoch FROM j.lease_until)*1000)::float8 AS "leaseMs",
+        floor(extract(epoch FROM statement_timestamp())*1000)::float8 AS "nowMs",
+        (SELECT json_agg(json_build_object('id',a.id,'claimId',a.claim_id,'scope',a.controller_scope,
+          'createdMs',floor(extract(epoch FROM a.created_at)*1000),
+          'cutoffMs',floor(extract(epoch FROM a.deadline)*1000)-30000))
+          FROM backup_verification_attempts a WHERE a.job_id=j.id AND a.point_id=p.id) AS attempts
+        FROM backup_points p JOIN backup_jobs j ON j.target_id=p.id AND j.venue_id=p.venue_id AND j.kind='verify'
+        WHERE p.id=$1 AND p.installation_id=$2 AND p.digest=$3`, [pointId, installationId, sha256]);
+      console.log(JSON.stringify(claim ?? null));
     } else if (services && phase === 'inspect-unpublished') {
       const {rows: [row]} = await pool.query(`SELECT
         EXISTS(SELECT 1 FROM backup_captures WHERE id=$1 AND installation_id=$2) AS reserved,

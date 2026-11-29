@@ -5,6 +5,7 @@
 // --storage-loss uses the pinned private store and needs a Linux Docker host.
 // --remote rehearses gateway handover on private Linux Kind; --stop-gateway-node selects machine loss.
 // --outside-baseline rehearses the complete venue journey through the private tunnel.
+// Add --task12 for the three 15-minute stops and interrupted backup recovery.
 // --services rehearses production-mode signup, pairing and backup on private Linux Kind.
 // --database-loss uses the local Cloud image to check PostgreSQL and migration startup.
 // --worker-loss repeats journeys; --observer-worker-loss retains their clients through the fault.
@@ -60,7 +61,7 @@ export function createKubernetesVerifier({template, kube, pod, loadImage, classi
   const status = async () => (await pod('verifier')).status.containerStatuses.find(row => row.name === 'verifier').state;
   const exec = args => kube(['exec', '-i', 'pod/verifier', '-c', 'verifier', '--', ...args]);
   return {
-    async start(pointId, {image, revision}) {
+    async start(pointId, {image, revision, holdOnNode}) {
       assert.ok(/^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(pointId) &&
         /^sha256:[a-f0-9]{64}$/.test(image) && /^[a-f0-9]{40}$/.test(revision), 'kubernetes.verifier_binding');
       const value = structuredClone(template), worker = value.spec.containers.find(row => row.name === 'verifier');
@@ -70,14 +71,25 @@ export function createKubernetesVerifier({template, kube, pod, loadImage, classi
       for (const row of worker.env) if (Object.hasOwn(environment, row.name)) row.value = environment[row.name];
       await verifierDiagnostics(kube, pod);
       await kube(['delete', 'pod/verifier', '--ignore-not-found', '--wait=true', '--timeout=30s']);
-      if (selectNode) value.spec.nodeName = await selectNode();
+      if (holdOnNode) {
+        value.spec.nodeName = holdOnNode;
+        worker.command[2] = 'export PATH=/run/backup-verifier:$PATH\n' + worker.command[2];
+      } else if (selectNode) value.spec.nodeName = await selectNode();
       await kube(['apply', '-f', '-'], JSON.stringify(value));
       await kube(['wait', '--for=condition=Ready', 'pod/verifier', '--timeout=180s']);
       await loadImage(image);
+      if (holdOnNode) {
+        const wrapper = ['#!/bin/sh', 'if [ "$1" = start ] && [ "$2" = -ai ]; then',
+          '  printf "%s" "$3" > /run/backup-verifier/worker-claim-held',
+          '  while :; do sleep 1; done', 'fi', 'exec /usr/bin/docker "$@"', ''].join('\n');
+        await exec(['node', '-e', 'require("node:fs").writeFileSync("/run/backup-verifier/docker",process.argv[1],{mode:0o700})', wrapper]);
+      }
       await exec(['node', '-e', 'require("node:fs").writeFileSync("/run/backup-verifier/image-loaded","")']);
       return 'kube-verifier';
     },
     identity: async () => parseIntegrationJson(await exec(['cat', '/run/backup-verifier/verifier-controller/identity.json'])),
+    placement: async () => (await pod('verifier')).spec.nodeName,
+    heldChild: () => exec(['cat', '/run/backup-verifier/worker-claim-held']),
     docker: args => kube(['exec', '-i', 'pod/verifier', '-c', 'docker', '--', 'docker', ...args]),
     running: async () => Boolean((await status()).running),
     async stop() {
@@ -111,9 +123,10 @@ export async function loseKubernetesWorker({cluster, run, kube, manifest, onStop
   return {stopped, replacement};
 }
 
-export async function runKubernetesCheck(target = 'kind', {clients = runTestCloudClients, observer = observeP1, flux = installFlux, stopGatewayNode = false, stopServiceNodes = false, prepareOutside} = {}) {
+export async function runKubernetesCheck(target = 'kind', {clients = runTestCloudClients, observer = observeP1, flux = installFlux, stopGatewayNode = false, task12 = false, stopServiceNodes = task12, prepareOutside} = {}) {
 assert.ok(!stopGatewayNode || target === 'kind-remote', 'kubernetes.target');
 assert.ok(!stopServiceNodes || target === 'kind-baseline', 'kubernetes.service_stop_target');
+assert.ok(!task12 || stopServiceNodes, 'kubernetes.task12_requires_stops');
 assert.ok(!prepareOutside || target === 'kind-remote', 'kubernetes.outside_network_target');
 if (target === 'kind-node-loss') return runKubernetesNodeLoss();
 if (target === 'kind-services' || target === 'kind-remote' || target === 'kind-baseline') {
@@ -126,10 +139,12 @@ if (target === 'kind-services' || target === 'kind-remote' || target === 'kind-b
   const verificationTarget = await readRehearsalVerificationTarget();
   const {runKubernetesServices} = await import('./kubernetes-services.mjs');
   const prepare = baseline ? (await import('./kubernetes-outside.mjs')).prepareKindOutsideBaseline : prepareOutside;
-  const rehearse = context => runKubernetesServices({...context, image, waitronImage, verificationTarget,
+  const holdMs = task12 ? 900_000 : undefined;
+  const rehearse = context => runKubernetesServices({...context, image, waitronImage, verificationTarget, holdMs,
+    ...(task12 && {workerClaim: true}),
     remote, stopGatewayNode, stopServiceNodes, restartAll: stopServiceNodes ? context.restartAll : undefined,
     baseline, prepareOutside: prepare});
-  return runKubernetesNodeLoss(remote ? {remote: rehearse} : {services: rehearse, outsideServices: baseline});
+  return runKubernetesNodeLoss(remote ? {remote: rehearse} : {services: rehearse, outsideServices: baseline, holdMs});
 }
 if (target === 'kind-storage-identity') {
   const {runStorageIdentity} = await import('./kubernetes-storage-identity.mjs');
@@ -391,19 +406,28 @@ try {
 return result;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+async function runKubernetesCli() {
   const [mode, file, ...extra] = process.argv.slice(2);
   const localTargets = new Map([['--worker-loss', 'kind-worker-loss'], ['--observer-worker-loss', 'kind-worker-observer'],
     ['--node-loss', 'kind-node-loss'], ['--database-loss', 'kind-database-loss'], ['--storage-loss', 'kind-storage-loss'],
     ['--storage-identity', 'kind-storage-identity'], ['--services', 'kind-services'], ['--remote', 'kind-remote'],
     ['--outside-baseline', 'kind-baseline']]);
   const stopGatewayNode = mode === '--remote' && file === '--stop-gateway-node';
-  const target = extra.length ? undefined : file !== undefined && !stopGatewayNode ?
+  const task12 = mode === '--outside-baseline' && file === '--task12';
+  const target = extra.length ? undefined : file !== undefined && !stopGatewayNode && !task12 ?
     mode === '--amazon' && JSON.parse(await readFile(file, 'utf8')) : mode === undefined ? 'kind' : localTargets.get(mode);
   assert.ok(target, 'kubernetes.target');
-  try {process.stdout.write(JSON.stringify(await runKubernetesCheck(target, {stopGatewayNode})) + '\n');}
+  try {process.stdout.write(JSON.stringify(await runKubernetesCheck(target, {stopGatewayNode, task12})) + '\n');}
   catch (error) {
     if (error.diagnostic) {process.stderr.write('Kubernetes command failure ' + JSON.stringify(error.diagnostic) + '\n'); delete error.diagnostic;}
     throw error;
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // The services rehearsal imports the verifier from this module.
+  runKubernetesCli().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

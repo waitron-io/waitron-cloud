@@ -139,9 +139,15 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
         if (recordFailures && stoppedAt !== undefined && name !== 'backup' && name !== 'signup' &&
             at + deadline >= stoppedAt + holdMs) continue;
         if (name === 'signup' && state.recovered) continue;
-        // Leave a full verifier deadline between the second capture and the final retained read.
-        const nextBackupAfter = state.secondFreshStarted ? finalBackupAfter : secondFreshAfter ?? finalBackupAfter;
-        if (name === 'backup' && state.recovered && (state.finalBackup || at < stoppedAt + nextBackupAfter)) continue;
+        // Keep the final retained read after the second fresh restore.
+        if (name === 'backup' && state.recovered) {
+          const awaitingSecond = secondFreshAfter !== undefined && !state.secondFreshStarted;
+          if (state.finalBackup || at < stoppedAt + (awaitingSecond ? secondFreshAfter : finalBackupAfter)) continue;
+          if (awaitingSecond && probes.secondBackupReady) {
+            assert.ok(at < stoppedAt + finalBackupAfter, 'p1.second_backup_window');
+            if (!probes.secondBackupReady()) continue;
+          }
+        }
         launch(name);
       }
       if (holdEnded) {
