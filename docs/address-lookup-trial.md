@@ -158,6 +158,13 @@ Provider errors include `dispatched`. `true` means Cloud attempted the request.
 Google billing is reported separately. Cloud sends nothing when settings or the
 key are missing, the box loses authority, or admission fails.
 
+### Diagnose a provider refusal
+
+If Google refuses a lookup, search the account log for `Google address lookup refused`.
+The warning gives Google's HTTP status and any recognised error codes, such as
+`INVALID_ARGUMENT` and `API_KEY_INVALID`. Its fields are limited to those codes to
+keep keys and typed addresses out of the log.
+
 ## Stop or resume a test venue
 
 In the LAN action demo, sign in as the configured operator and open

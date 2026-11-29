@@ -132,6 +132,40 @@ test('provider failures are fixed, classified and never retried, while pre-dispa
  const client=createGoogleAddressClient({apiKey:'k',fetcher:async()=>{sends++;return Response.json({});}});
  await refuses(()=>client.suggest({query:'x',language:'es'},stopped.signal),'cancelled',false);assert.equal(sends,1);
 });
+test('Google refusals log only the HTTP status and recognised error codes',async(t)=>{
+ const log=t.mock.method(console,'warn',()=>{});
+ const info={'@type':'type.googleapis.com/google.rpc.ErrorInfo',domain:'googleapis.com',reason:'API_KEY_INVALID',
+  metadata:{service:'places.googleapis.com',key:'synthetic-secret',input:'PRIVATE-QUERY'}};
+ const reply=(status:string,details:unknown[])=>({error:{code:400,status,details,message:'synthetic-secret PRIVATE-QUERY'}});
+ for(const [body,httpStatus,errorCode] of [
+  [JSON.stringify(reply('INVALID_ARGUMENT',[info])),400,'refused'],
+  [JSON.stringify(reply('INVALID_ARGUMENT',[{...info,domain:'example.com'}])),400,'refused'],
+  [JSON.stringify(reply('INVALID_ARGUMENT',[{...info,'@type':'type.googleapis.com/google.rpc.Help'}])),400,'refused'],
+  [JSON.stringify(reply('PRIVATE_STATUS',[{...info,reason:'PRIVATE_REASON'}])),400,'refused'],
+  ['PRIVATE-REPLY',429,'rate_limited'],
+ ] as const){
+  const client=createGoogleAddressClient({apiKey:'synthetic-secret',fetcher:async()=>new Response(body,{status:httpStatus})});
+  await refuses(()=>client.suggest({query:'PRIVATE-QUERY',language:'es'}),errorCode,true);
+ }
+ t.mock.timers.enable({apis:['setTimeout']});
+ let cancelled=false;
+ const stalled=createGoogleAddressClient({apiKey:'synthetic-secret',fetcher:async()=>new Response(
+  new ReadableStream({cancel(){cancelled=true;}}),{status:403},
+ )});
+ const pending=refuses(()=>stalled.suggest({query:'PRIVATE-QUERY',language:'es'}),'refused',true);
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ t.mock.timers.tick(5000);
+ assert.equal(cancelled,true);
+ await pending;
+ assert.deepEqual(log.mock.calls.map(call=>call.arguments),[
+  ['Google address lookup refused',{httpStatus:400,status:'INVALID_ARGUMENT',reason:'API_KEY_INVALID'}],
+  ['Google address lookup refused',{httpStatus:400,status:'INVALID_ARGUMENT'}],
+  ['Google address lookup refused',{httpStatus:400,status:'INVALID_ARGUMENT'}],
+  ['Google address lookup refused',{httpStatus:400}],
+  ['Google address lookup refused',{httpStatus:429}],
+  ['Google address lookup refused',{httpStatus:403}],
+ ]);
+});
 test('the five-second deadline includes headers and a body that never finishes',async(t)=>{
  t.mock.timers.enable({apis:['setTimeout']});
  for(const stage of ['headers','body']){
