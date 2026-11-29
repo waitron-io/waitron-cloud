@@ -448,8 +448,9 @@ one configured venue identity. A local rehearsal with fake providers proved that
 the opt-in email worker sets up signing after an owner saves an allowed address
 and publishes the exact DNS alias. It retires signing for a cleared address or
 changed domain. Offline Test Cloud startup and relay routing now isolate the
-planned trial’s venue, box and inbox. The reviewed sender and shared feedback
-settings have fingerprints in the build. The Stockholm trial still needs a
+planned trial’s venue, box and inbox. Stockholm verified signing for the
+current Test Cloud pairing. The build pins the sender and shared feedback
+settings for that trial. The Stockholm trial still needs a
 qualified running reader, one signed invitation and a return to Mailpit.
 In **Remote access**, test owners can see the signing
 status and the From address used for new staff mail in Mailpit. Sending from
