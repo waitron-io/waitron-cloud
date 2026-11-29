@@ -27,7 +27,8 @@ A Linux browser test reproduced the email timeout when the passkey list started 
 and releasing Add a passkey. The list returned successfully and no registration request reached
 the server. The Add button now stays available during the list read. The box test still covers
 late proof-status and passkey-list replies. The original CI jobs lacked passkey response traces,
-so their exact cause remains open. Both cases now report those responses on failure.
+so their exact cause remains open. The email case now records passkey responses on failure, and
+both cases record recovery completion responses.
 
 ## Changed-email sign-in wait
 

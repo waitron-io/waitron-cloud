@@ -84,7 +84,10 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
    step('passkey list starts during the press');
    const started=page.waitForRequest('**/api/account/passkeys');
    session.release();await started;
-   await page.mouse.up();list.release();
+   await page.mouse.up();
+   step('waiting for Add a passkey to acknowledge the press');
+   await page.locator('#passkey-add button[aria-busy=true]').waitFor();
+   list.release();
    step('waiting for Account after Add a passkey');
    await page.getByText(c.accountIntro,{exact:true}).waitFor();
   }catch(error){
