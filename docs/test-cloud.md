@@ -541,7 +541,7 @@ after the final private-trial search, then put `GOOGLE_MAPS_SERVER_KEY` and
 `CLOUD_ADDRESS_LOOKUP_SETTINGS` in the host’s private `deploy/test-cloud/test.env`.
 Only the account process uses them. Set `CLOUD_ADDRESS_LOOKUP_SETTINGS` to the
 JSON below on one line, with the agreed provider prices and spending limits.
-The numbers here are the illustrative test settings from the
+This text-only example uses the illustrative settings from the
 [address-service plan](superpowers/plans/2026-11-24-address-service.md).
 
 ```json
@@ -558,8 +558,13 @@ The numbers here are the illustrative test settings from the
 }
 ```
 
-One million millionths make one euro. Prices are per provider call. The day
-and month limits start at Pacific midnight. To [stop lookups for one venue](address-lookup-trial.md#stop-or-resume-a-test-venue),
+One million millionths make one euro. Each search uses one Autocomplete request.
+A selection by place ID can use both Place Details and Address Validation.
+Before running an approved trial of that build, set `validationMicros` to the
+combined selection price, keep the approved spending ceiling, and check the
+free tier assumptions for both Google services. This also prices text selections
+at the combined rate. The spending ceiling can stop the trial before its call
+limits. The day and month limits start at Pacific midnight. To [stop lookups for one venue](address-lookup-trial.md#stop-or-resume-a-test-venue),
 use its page in the LAN action demo or the database commands in other test
 deployments. To stop lookups for every venue, remove the settings
 and rerun the deployment driver’s `up` command so it recreates the account process.

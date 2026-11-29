@@ -2,7 +2,7 @@ import type {Pool,PoolClient} from 'pg';
 import type {Context} from 'hono';
 import {admitAddressLookup,AddressLookupAdmissionError,AllowanceError,InstallationError,InstallationStore,
  createLeaseTrust,readMachineClaims,transaction,verifyMachine,verifyLease,type AddressLookupCap,type AddressLookupPolicy,type EmailOutbox,type LeaseIssuer,type SignedEnvelope} from '@waitron-cloud/registration';
-import {AddressLookupError,checkInput,createGoogleAddressClient} from './address-lookup-google.ts';
+import {AddressLookupError,checkInput,createGoogleAddressClient,isPlaceId} from './address-lookup-google.ts';
 import {AccountHttpError} from './errors.ts';
 import {AccountRateLimiter,type RateRule} from './rate-limit.ts';
 import {readAccountBody} from './request.ts';
@@ -14,7 +14,7 @@ type AddressProvider=Pick<ReturnType<typeof createGoogleAddressClient>,'suggest'
 export type AddressLookupOptions={provider:AddressProvider;policy:AddressLookupPolicy};
 type Body={version:1;kind:'available'}
  |{version:1;kind:'suggest';workflowId:string;query:string;language:'es'|'en'}
- |{version:1;kind:'validate';workflowId:string;selectedText:string};
+ |({version:1;kind:'validate';workflowId:string}&({selectedText:string}|{selectedPlaceId:string}));
 type AddressLookupBox={accountId:string;venueId:string;installationId:string};
 type LookupConnection=Pick<PoolClient,'query'>;
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -54,14 +54,21 @@ export function addressLookupOptionsFromEnv(environment:NodeJS.ProcessEnv):Addre
 function parseBody(raw:string):Body{
  let value:unknown;try{value=JSON.parse(raw);}catch{throw new AccountHttpError(400,'invalid_input');}
  if(!value||typeof value!=='object'||Array.isArray(value)||JSON.stringify(value)!==raw)throw new AccountHttpError(400,'invalid_input');
- const v=value as Record<string,unknown>,suggest=v.kind==='suggest';
+ const v=value as Record<string,unknown>;
  if(v.version===1&&v.kind==='available'&&Object.keys(v).length===2)return {version:1,kind:'available'};
- if(v.version!==1||(!suggest&&v.kind!=='validate')||typeof v.workflowId!=='string'||!uuid.test(v.workflowId)
-  ||Object.keys(v).sort().join(',')!==(suggest?'kind,language,query,version,workflowId':'kind,selectedText,version,workflowId'))throw new AccountHttpError(400,'invalid_input');
+ if(v.version!==1||typeof v.workflowId!=='string'||!uuid.test(v.workflowId))throw new AccountHttpError(400,'invalid_input');
+ const fields=['version','kind','workflowId'];
  // Validate before reserving a call that the provider would refuse without sending.
- checkInput(suggest?v.query:v.selectedText,!suggest);
- if(suggest&&v.language!=='es'&&v.language!=='en')throw new AccountHttpError(400,'invalid_input');
- return v as Body;
+ if(v.kind==='suggest'&&hasFields(v,[...fields,'query','language'])&&(v.language==='es'||v.language==='en')){
+  checkInput(v.query);
+  return v as Body;
+ }
+ if(v.kind==='validate'&&hasFields(v,[...fields,'selectedText'])){
+  checkInput(v.selectedText,true);
+  return v as Body;
+ }
+ if(v.kind==='validate'&&hasFields(v,[...fields,'selectedPlaceId'])&&isPlaceId(v.selectedPlaceId))return v as Body;
+ throw new AccountHttpError(400,'invalid_input');
 }
 function isAvailability(raw:string):boolean{
  try{return parseBody(raw).kind==='available';}catch{return false;}
@@ -173,7 +180,7 @@ export class AddressLookupMachine{
   if(body.kind==='available')throw new Error('Unexpected address lookup admission');
   const result=body.kind==='suggest'
    ?await this.#provider.suggest({query:body.query,language:body.language})
-   :await this.#provider.validate({selectedText:body.selectedText});
+   :await this.#provider.validate('selectedPlaceId' in body?{selectedPlaceId:body.selectedPlaceId}:{selectedText:body.selectedText});
   return {workflowId:body.workflowId,expiresAt:admission.expiresAt.toISOString(),...result};
  }
 }

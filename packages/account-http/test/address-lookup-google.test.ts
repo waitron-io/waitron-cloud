@@ -3,14 +3,17 @@ import {test} from 'node:test';
 import {createServer} from 'node:http';
 import {createGoogleAddressClient} from '../src/address-lookup-google.ts';
 
-test('Google suggestions carry only text while the request carries Spain and language',async()=>{
+test('Google suggestions carry text and a usable ID while the request carries Spain and language',async()=>{
  const calls:{url:string;options:RequestInit}[]=[];
  const client=createGoogleAddressClient({apiKey:'synthetic-key',fetcher:async(url,options)=>{
   calls.push({url:String(url),options:options!});
-  return Response.json({suggestions:[{placePrediction:{place:'places/private-id',placeId:'private-id',text:{text:'Calle de Prueba 12, Madrid',matches:[]},types:['street_address'],distanceMeters:7}}]});
+  return Response.json({suggestions:[
+   {placePrediction:{place:'places/private-id',placeId:'private-id',text:{text:'Calle de Prueba 12, Madrid',matches:[]},types:['street_address'],distanceMeters:7}},
+   {placePrediction:{placeId:'../unsafe',text:{text:'Calle de Prueba 14, Madrid'}}},
+  ]});
  }});
  assert.deepEqual(await client.suggest({query:'Calle de Prueba 12',language:'es'}),{
-  provider:'google',candidates:[{text:'Calle de Prueba 12, Madrid'}],
+  provider:'google',candidates:[{text:'Calle de Prueba 12, Madrid',placeId:'private-id'},{text:'Calle de Prueba 14, Madrid'}],
  });
  assert.equal(calls.length,1);
  assert.equal(calls[0]!.url,'https://places.googleapis.com/v1/places:autocomplete');
@@ -38,6 +41,74 @@ const address={postalAddress:{regionCode:'ES',postalCode:'28013',locality:'Madri
  {componentType:'country',componentName:{text:'España',languageCode:'es'},confirmationLevel:'CONFIRMED'},
 ]};
 const validationReply={result:{address,verdict:{addressComplete:true},geocode:{placeId:'private-id',location:{latitude:40,longitude:-3}},metadata:{business:true}},responseId:'private-response-id'};
+const details={addressComponents:[
+ {types:['route'],longText:'Calle de Prueba',shortText:'C. de Prueba'},
+ {types:['street_number'],longText:'12',shortText:'12'},
+ {types:['subpremise'],longText:'2º B'},
+ {types:['locality','political'],longText:'Madrid'},
+ {types:['administrative_area_level_2','political'],longText:'Madrid'},
+ {types:['country','political'],longText:'España',shortText:'ES'},
+ {types:['postal_code'],longText:'28013'},
+],postalAddress:{regionCode:'ES',addressLines:['PRIVATE-QUERY']}};
+
+test('a selected place sends only its structured Spanish address to validation',async()=>{
+ const calls:{url:string;options:RequestInit}[]=[];
+ const client=createGoogleAddressClient({apiKey:'synthetic-key',fetcher:async(url,options)=>{
+  calls.push({url:String(url),options:options!});
+  return Response.json(calls.length===1?details:validationReply);
+ }});
+ assert.deepEqual(await client.validate({selectedPlaceId:'ChIJ_example-12'}),{
+  provider:'google',fields:{addressLine1:'Calle de Prueba 12',addressLine2:'2º B',postalCode:'28013',city:'Madrid',province:'Madrid',countryCode:'ES'},
+ });
+ assert.deepEqual(calls.map(call=>[call.options.method,call.url]),[
+  ['GET','https://places.googleapis.com/v1/places/ChIJ_example-12?languageCode=es'],
+  ['POST','https://addressvalidation.googleapis.com/v1:validateAddress'],
+ ]);
+ assert.equal(calls[0]!.options.body,undefined);
+ assert.equal(calls[0]!.options.redirect,'error');
+ const headers=new Headers(calls[0]!.options.headers);
+ assert.equal(headers.get('X-Goog-Api-Key'),'synthetic-key');
+ assert.equal(headers.get('X-Goog-FieldMask'),'addressComponents,postalAddress');
+ assert.deepEqual(JSON.parse(String(calls[1]!.options.body)),{address:{
+  regionCode:'ES',addressLines:['Calle de Prueba 12','2º B'],postalCode:'28013',locality:'Madrid',administrativeArea:'Madrid',
+ }});
+});
+
+test('only the validation reply supplies the partial draft for a selected place',async()=>{
+ let posted:unknown;
+ const client=createGoogleAddressClient({apiKey:'k',fetcher:async(_url,options)=>{
+  if(options?.method==='GET')return Response.json({addressComponents:[{types:['route'],longText:'Calle de Prueba'}],
+   postalAddress:{regionCode:'ES',locality:'Pruebatown',postalCode:'28013',administrativeArea:'Madrid'}});
+  posted=JSON.parse(String(options?.body));
+  return Response.json({result:{address:{postalAddress:{regionCode:'ES',addressLines:['Calle de Prueba']}}}});
+ }});
+ assert.deepEqual(await client.validate({selectedPlaceId:'test-id'}),{provider:'google',fields:{
+  addressLine1:'Calle de Prueba',addressLine2:null,postalCode:'',city:'',province:'',countryCode:'ES',
+ }});
+ assert.deepEqual(posted,{address:{regionCode:'ES',addressLines:['Calle de Prueba'],postalCode:'28013',locality:'Pruebatown',administrativeArea:'Madrid'}});
+});
+
+test('unsafe place IDs never dispatch and unusable Details never reach validation',async()=>{
+ const forbidden=[
+  {...details,postalAddress:{regionCode:'PT'}},
+  {...details,addressComponents:[...details.addressComponents,{types:['route'],longText:'Otra calle'}]},
+  {addressComponents:details.addressComponents.filter(item=>!item.types.includes('country'))},
+  {postalAddress:{regionCode:'ES'}},
+ ];
+ for(const reply of forbidden){
+  const methods:string[]=[];
+  const client=createGoogleAddressClient({apiKey:'k',fetcher:async(_url,options)=>{
+   methods.push(options!.method!);return Response.json(reply);
+  }});
+  for(const selectedPlaceId of ['../unsafe','id\n',''.padEnd(2049,'x')]){
+   await refuses(()=>client.validate({selectedPlaceId}),'invalid_input',false);
+  }
+  assert.deepEqual(methods,[]);
+  await refuses(()=>client.validate({selectedPlaceId:'test-id'}),'malformed',true);
+  assert.deepEqual(methods,['GET']);
+ }
+});
+
 test('validation maps only editable address fields and never claims country-pack acceptance',async()=>{
  const calls:RequestInit[]=[];
  const client=createGoogleAddressClient({apiKey:'synthetic-key',fetcher:async(url,options)=>{
