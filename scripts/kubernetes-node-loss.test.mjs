@@ -429,18 +429,19 @@ test('the outside stop uses a surviving Kubernetes API and its original TLS iden
   }});
 });
 
-test('a measured Kind stop marks only the confirmed stopped node and keeps it off for six minutes', async () => {
+for (const holdMs of [undefined, 900_000]) test(`a measured Kind stop keeps only the confirmed node off for ${(holdMs ?? 360_000) / 60_000} minutes`, async () => {
   const {execute: run, calls} = servicesFixture({outside: true});
   const execute = (binary, args, options) => run(binary, args.filter(value =>
     !value.startsWith('--server=') && !value.startsWith('--tls-server-name=')), options);
   let clock = 10_000;
-  const result = await runCheck({execute, now: () => clock, sleep: async ms => {
-    assert.equal(ms, 310_000);
+  const result = await runCheck({execute, holdMs, now: () => clock, sleep: async ms => {
+    assert.equal(ms, (holdMs ?? 360_000) - 50_000);
     calls.push({binary: 'hold', args: []});
     clock += ms;
   }, outsideServices: true, services: async ({nodes, stopNode}) => {
     const node = nodes[0];
-    return stopNode(node.name, {measured: true, whileStopped: async () => {
+    return stopNode(node.name, {measured: true, whileStopped: async fault => {
+      assert.equal(fault.holdMs, holdMs ?? 360_000);
       calls.push({binary: 'proof', args: []});
       clock += 50_000;
       return {observed: true, offMs: 42};
@@ -458,7 +459,7 @@ test('a measured Kind stop marks only the confirmed stopped node and keeps it of
   assert.ok(kill < mark && mark < proof && proof < hold && hold < start && start < clear);
   assert.deepEqual(calls[mark].args.slice(-4), ['taint', 'node', node.name, taint + '=nodeshutdown:NoExecute']);
   assert.deepEqual(calls[clear].args.slice(-4), ['taint', 'node', node.name, taint + ':NoExecute-']);
-  assert.equal(result.services.offMs, 360_000);
+  assert.equal(result.services.offMs, holdMs ?? 360_000);
   assert.equal(result.services.observed, true);
 });
 

@@ -158,11 +158,11 @@ test('measured stops cover all three machines and the live roles before returnin
         overrides.stages?.push('healthy:' + node);
         return {storeRepairedOn: node};
       },
-      observe: async ({ready, stopped, replacement, reconcile, holdMs}) => {
+      observe: async ({ready, stopped, replacement, reconcile, holdMs, probes}) => {
         overrides.stages?.push('observe');
         assert.equal(holdMs, 360_000);
         ready(); assert.equal(await stopped(), 2000); await replacement();
-        await overrides.inHold?.();
+        await overrides.inHold?.(probes);
         const reconciliation = await reconcile();
         return {recovery: {signup: {result: {worker: overrides.mail ?? reconciliation.primary}},
           backup: {result: {controllerScope: 'verifier', attemptId: 'attempt', retained: overrides.retained ?? true}}},
@@ -187,6 +187,26 @@ test('measured stops cover all three machines and the live roles before returnin
   await assert.rejects(async () => run('other', {worker: 'publication', completedMs: 1200}), /services\.stop_role:operator/);
   await assert.rejects(async () => run('b', undefined), /services\.stop_publication/);
   const publication = {worker: 'publication', completedMs: 1200};
+  await t.test('the measured writer stop records recovery of the interrupted claim alongside fresh restores', async () => {
+    const events = [];
+    const recovered = {jobId: 'interrupted-job', replacementJobId: 'interrupted-job', restore: {pointId: 'interrupted-point'}};
+    const legs = await run('b', publication, {context: {probes: {
+      async prepareWorkerClaim(node) {
+        assert.equal(node, 'b');
+        events.push('claim before stop');
+        return async () => {events.push('reclaim while down'); return recovered;};
+      },
+      async backup() {
+        events.push('fresh restore');
+      },
+    }}, async inHold(probes) {
+      if (changes.at(-1) !== 'off:b') return;
+      await probes.backup(undefined, true);
+      await probes.backup(undefined, true);
+    }});
+    assert.deepEqual(events, ['claim before stop', 'fresh restore', 'reclaim while down', 'fresh restore']);
+    assert.deepEqual(legs.map(leg => leg.workerClaim), [recovered, undefined, undefined]);
+  });
   await assert.rejects(run('b', publication, {mail: ''}), /services\.stop_mail_worker/);
   await assert.rejects(run('b', publication, {mail: 'b'}), /services\.stop_mail_worker/);
   await assert.rejects(run('b', publication, {retained: false}), /services\.stop_backup_worker/);

@@ -478,6 +478,30 @@ export async function measureOutsideRetainedState({original, inspect, routeWitne
   return {storage, keys, route};
 }
 
+export async function prepareInterruptedBackup({capture, startHeld, inspectClaim, verify}, node, signal) {
+  const point = await capture();
+  const held = await startHeld(point, node, signal);
+  const original = await inspectClaim(point, signal);
+  const first = original?.attempts?.find(row => row.claimId === held.claimId && row.scope === held.scope);
+  assert.ok(held.node === node && first && original.claimId === first.claimId && original.status === 'running' &&
+    original.verification === 'pending' && original.nowMs < first.cutoffMs, 'integration.worker_claim_original');
+  return async signal => {
+    await untilRemote(async limit => {
+      const row = await inspectClaim(point, limit);
+      return row?.claimId === original.claimId && row.status === 'running' && row.verification === 'pending' &&
+        row.leaseMs === original.leaseMs && row.nowMs >= row.leaseMs;
+    }, 390_000, signal, 'worker_claim_expiry');
+    const {node: replacementNode, restore} = await verify(point, signal);
+    const recovered = await inspectClaim(point, signal);
+    const next = recovered?.attempts?.find(row => row.id === restore.attemptId && row.scope === restore.controllerScope);
+    assert.ok(next && recovered.jobId === original.jobId && next.claimId !== original.claimId &&
+      replacementNode && replacementNode !== node, 'integration.worker_claim_replacement');
+    return {node, replacementNode, jobId: original.jobId, replacementJobId: recovered.jobId,
+      pointId: point.pointId, sha256: point.sha256, claimId: original.claimId, replacementClaimId: next.claimId,
+      claimedMs: original.leaseMs - 360_000, expiresMs: original.leaseMs, reclaimedMs: next.createdMs, restore};
+  };
+}
+
 export async function measureOutsideBackup({original, capture, verify, inspect}, signal, stopped) {
   let evidence = original.workerVerification;
   if (stopped) {
@@ -1136,6 +1160,26 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
                   },
                   inboxWitness, publication, signedBackupReservations,
                   stateWitness: signal => withLimit(signal, () => measureOutsideRetainedState({original, ...backupOperations, routeWitness}, signal)),
+                  ...(kubernetes.workerClaim && {prepareWorkerClaim: (node, signal) => withLimit(signal, () => prepareInterruptedBackup({
+                    capture: backupOperations.capture,
+                    inspectClaim: (point, limit) => withLimit(limit, async () => parseIntegrationJson(await accountPhase('inspect-worker-claim', point))),
+                    async startHeld(point, holdOnNode, signal) {
+                      const verifier = kubernetes.verifier;
+                      await verifier.start(point.pointId, {image: verifierImage, revision, holdOnNode});
+                      const childId = await untilRemote(() => verifier.heldChild(), 45_000, signal, 'worker_claim_held');
+                      assert.match(childId, /^[a-f0-9]{64}$/);
+                      const [child] = parseIntegrationJson(await verifier.docker(['inspect', childId]));
+                      const scope = verifierIdentityScope(await verifier.identity(), verifierImage);
+                      checkVerifierChild(child, {id: childId, image: verifierImage, scope});
+                      assert.equal(child.State.Status, 'created', 'integration.worker_claim_child');
+                      return {node: await verifier.placement(), scope,
+                        claimId: child.Config.Labels['cloud.backup-verifier.claim']};
+                    },
+                    verify: (point, limit) => withLimit(limit, async () => {
+                      const restore = await verify(point);
+                      return {node: await kubernetes.verifier.placement(), restore};
+                    }),
+                  }, node, signal))}),
                 }, spaceSignup);
                 const coldRestart = kubernetes.restartServices && await kubernetes.restartServices({...probes, session, sessionActivity, inboxWitness, remote: cold.healthy,
                   outage: {...cold.outage, account: signal => api('/api/account/session', undefined, browser, ca, cloudHostname, signal, true)},
@@ -1327,10 +1371,12 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
           }
         }
         const {serviceStops, coldRestart, ...remoteBaseline} = remote ?? {};
+        const {workerClaim} = serviceStops?.find(leg => leg.workerClaim) ?? {};
         result = {version: 1, kind: 'stockholm-cloud-services', origin, waitronHead: revision,
           signup: true, signIn: true, emailActionProof: true, inboxRequiresAuthentication: true, pairing: persisted,
           backup: publishedSnapshot, alteredPublicationRefused: true, ...(stockholmBaseline && {remote: remoteBaseline}),
           ...(serviceStops && {serviceStops, probeAttempts: budget.attempts()}), ...(coldRestart && {coldRestart})};
+        if (workerClaim) result.workerClaim = workerClaim;
         return;
       }
       const beforeRestart = await docker(['inspect', '--format', '{{.State.StartedAt}}', id]);

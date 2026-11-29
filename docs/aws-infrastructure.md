@@ -1417,6 +1417,13 @@ address. Each peer must also read all six drives for a small synthetic object
 within the 180-second rejoin deadline. The run fails if any reported object
 shard still needs repair after three attempts.
 
+For the three 15-minute Task 12 stops, use the same pinned images and run
+`node scripts/kubernetes-check.mjs --outside-baseline --task12`. The writer
+stop interrupts a backup verifier holding a live claim. The rehearsal reads
+that claim from the surviving database and records the replacement's restore
+of the same point after the six-minute lease expires. Its result is separate
+from the two fresh backup checks during the hold.
+
 Kind waits for systemd before restoring WireGuard so the startup script has
 finished restoring packet rules. After each repair, look for the five-second
 `Store WireGuard sample` in the log. A failed sample records the returning

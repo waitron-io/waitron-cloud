@@ -366,14 +366,25 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
     const survivors = nodes.filter(name => name !== node);
     const stopped = Promise.withResolvers();
     stopped.promise.catch(() => {});
-    let stopping, fault, finishStop;
+    let stopping, fault, finishStop, recovery, workerClaim;
     const leg = new AbortController();
     const limit = AbortSignal.any([leg.signal, ...[signal].filter(Boolean)]);
     const witness = await prepareStopWitness?.(node, signal);
+    const reclaim = roles.primary === node && !legs.some(leg => leg.workerClaim) && await probes?.prepareWorkerClaim?.(node, limit);
+    const stopProbes = reclaim ? {...probes, async backup(active, fresh) {
+      // Finish the first fresh restore before the same verifier picks up the expired claim.
+      if (fresh) await recovery;
+      const verified = await probes.backup(active, fresh);
+      if (fresh && !recovery) {
+        recovery = reclaim(limit);
+        recovery.catch(() => {});
+      }
+      return verified;
+    }} : probes;
     let during;
     const sessionBeforeStop = await check('session_activity', () => probes?.sessionActivity?.(limit));
     await monitorStockholmDatabase({bindKube: bindEvidenceKube, signal: limit, stage: 'stop:' + node}, async snapshot => {
-      const observation = observe({probes, holdMs, recordFailures, signal: limit, stopped: () => stopped.promise, replacement: () => stopped.promise,
+      const observation = observe({probes: stopProbes, holdMs, recordFailures, signal: limit, stopped: () => stopped.promise, replacement: () => stopped.promise,
         async reconcile(repairSignal) {
           const [result, mailRetained] = await Promise.all([
             reconcile(node, roles, survivors, {...fault, signal: repairSignal ?? limit}),
@@ -402,11 +413,16 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
         }});
       try {
         const observed = await observation;
+        if (reclaim) {
+          workerClaim = await recovery;
+          assert.ok(workerClaim, 'services.worker_claim_missing');
+        }
         if (failures) failures.push(...(observed.failures ?? []));
       }
       catch (error) {
         leg.abort(error);
         await stopping?.catch(() => {});
+        await recovery?.catch(() => {});
         throw error;
       }
       finally {finishStop?.();}
@@ -426,7 +442,8 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
       await check('signed_reservations_after', () => checkReservations?.());
       const after = await check('state_after', () => witness?.after(signal));
       const stateWitness = witness && {before: witness.before, during, after};
-      legs.push({...receipt, roles, rejoin, ...(stateWitness && {stateWitness, preflight: witness.preflight}), ...(failures && {failures}), ...(sessionBeforeStop && {sessionBeforeStop})});
+      legs.push({...receipt, roles, rejoin, ...(workerClaim && {workerClaim}),
+        ...(stateWitness && {stateWitness, preflight: witness.preflight}), ...(failures && {failures}), ...(sessionBeforeStop && {sessionBeforeStop})});
     });
     if (remaining.length && spaceSignup) {
       await spaceSignup(signal);
@@ -700,6 +717,7 @@ export async function runKubernetesServices(context) {
         cluster, network: cluster, namespace: servicesNamespace, account: 'kube-account',
         proxyIp: baseline ? remoteTarget.gatewayIp : context.nodes[0].ip, port: ports[3443], mailPort: outsideMailPort ?? ports[8025], ca, mailAuthorization, storeCa: store.ca,
         stockholmRemote: remoteTarget, verifier, verifierImage: context.verifierImage, amazon, signal, signupRequestsPerHour,
+        workerClaim: context.workerClaim,
         ...(restartAll && {restartServices: probes => measureServiceRestart({
           restartAll, inventory, probes, checkStore: outsideStore, signal, recordFailures: amazon?.measuredStops === true,
           recordEvidence: context.recordEvidence, bindEvidenceKube: context.bindEvidenceKube,

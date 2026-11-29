@@ -391,6 +391,14 @@ test('local manifest keeps one instance per role and enables only the declared t
   assert.deepEqual(roles.sort(), ['bootstrap', 'postgres', 'migrate', 'account', 'storage', 'email', 'mailpit', 'monitor', 'usage', 'probe', 'proxy', 'manifest', 'gateway', 'docker', 'verifier'].sort());
 });
 
+test('the Task 12 command starts the outside rehearsal preflight', () => {
+  const env = {...process.env};
+  delete env.TEST_CLOUD_INTEGRATION_IMAGE;
+  const run = spawnSync(process.execPath, ['scripts/kubernetes-check.mjs', '--outside-baseline', '--task12'], {env, encoding: 'utf8', timeout: 10000});
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /baseline\.cloud_image_id/);
+});
+
 test('nested verifier adapter binds the captured point and pinned image to its own Pod', async () => {
   let api;
   await assert.doesNotReject(async () => {api = await import('./kubernetes-check.mjs');}, 'import must not launch a cluster');
@@ -413,7 +421,8 @@ test('nested verifier adapter binds the captured point and pinned image to its o
   let applied, loaded, importing, finishLoad, node = 'surviving-a'; const calls = [];
   const entered = new Promise(resolve => {importing = resolve;}), transfer = new Promise(resolve => {finishLoad = resolve;});
   const adapter = api.createKubernetesVerifier({template, selectNode: async () => node,
-    pod: async role => {assert.ok(['cloud', 'verifier'].includes(role)); return {status: {podIP: '10.244.0.5', containerStatuses: statuses}};},
+    pod: async role => {assert.ok(['cloud', 'verifier'].includes(role)); return {spec: {nodeName: applied?.spec.nodeName},
+      status: {podIP: '10.244.0.5', containerStatuses: statuses}};},
     loadImage: async id => {loaded = id; assert.ok(applied); importing(); await transfer;},
     kube: async (args, input) => {
       calls.push(args);
@@ -453,6 +462,16 @@ test('nested verifier adapter binds the captured point and pinned image to its o
   assert.equal(calls.filter(args => args[0] === 'delete').length, 1);
   assert.equal(applied.spec.containers.find(row => row.name === 'verifier').env.find(row => row.name === 'CLOUD_INTEGRATION_POINT_ID').value, nextPoint);
   assert.notEqual(template.spec.containers.find(row => row.name === 'verifier').env.find(row => row.name === 'CLOUD_INTEGRATION_POINT_ID').value, point);
+  calls.length = 0;
+  await adapter.start(point, {image, revision, holdOnNode: 'owned-stop'});
+  assert.equal(applied.spec.nodeName, 'owned-stop');
+  assert.equal(await adapter.placement(), 'owned-stop');
+  const wrapper = calls.findIndex(args => args.some(arg => arg.includes('worker-claim-held')));
+  assert.ok(wrapper >= 0 && wrapper < calls.findIndex(args => args.some(arg => arg.includes('image-loaded'))));
+  calls.length = 0;
+  await adapter.start(nextPoint, {image, revision});
+  assert.equal(applied.spec.nodeName, 'surviving-c');
+  assert.equal(calls.some(args => args.some(arg => arg.includes('worker-claim-held'))), false);
 });
 
 test('Kubernetes verification needs the complete nested adapter before any Docker call', async t => {

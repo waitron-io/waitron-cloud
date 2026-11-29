@@ -540,6 +540,40 @@ test('the outside signup check retries a failed inbox read', async () => {
   /integration\.outside_mail_worker/);
 });
 
+test('the worker recovery records both attempts and restores the original point after its lease', async () => {
+  const {prepareInterruptedBackup} = await load();
+  const point = {pointId: 'held-point', sha256: 'a'.repeat(64)};
+  const original = {id: 'old-attempt', claimId: 'old-claim', scope: 'old-scope', cutoffMs: 390_000};
+  const replacement = {id: 'new-attempt', claimId: 'new-claim', scope: 'new-scope', createdMs: 481_000};
+  const state = {jobId: 'job', claimId: 'old-claim', leaseMs: 480_000, verification: 'pending', status: 'running'};
+  const restore = {...point, attemptId: 'new-attempt', controllerScope: 'new-scope', status: 'passed', childAbsent: true};
+  for (const jobId of ['job', 'different-job']) {
+    const observations = [
+      {...state, nowMs: 123_000, attempts: [original]},
+      {...state, nowMs: 479_999},
+      {...state, nowMs: 480_000},
+      {jobId, attempts: [original, replacement]},
+    ];
+    const recover = await prepareInterruptedBackup?.({
+      capture: async () => point,
+      startHeld: async (_, node) => ({node, scope: 'old-scope', claimId: 'old-claim'}),
+      inspectClaim: async candidate => {assert.equal(candidate.pointId, 'held-point'); return observations.shift();},
+      verify: async candidate => {
+        assert.equal(candidate.pointId, 'held-point');
+        assert.equal(observations.length, 1, 'the database clock must reach expiry before restore');
+        return {node: 'survivor', restore};
+      },
+    }, 'lost');
+    if (jobId !== 'job') {
+      await assert.rejects(() => recover(), /integration\.worker_claim_replacement/);
+    } else {
+      assert.deepEqual(await recover?.(), {node: 'lost', replacementNode: 'survivor', jobId: 'job', replacementJobId: 'job',
+        pointId: 'held-point', sha256: point.sha256, claimId: 'old-claim', replacementClaimId: 'new-claim',
+        claimedMs: 120_000, expiresMs: 480_000, reclaimedMs: 481_000, restore});
+    }
+  }
+});
+
 test('the outside backup inspection retries one storage deadline and stops', async () => {
   const {readOutsideRetainedBackup} = await load();
   assert.equal(typeof readOutsideRetainedBackup, 'function');

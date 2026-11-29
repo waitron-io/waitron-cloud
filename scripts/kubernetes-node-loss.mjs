@@ -75,7 +75,7 @@ exec crictl exec "$container" etcdctl --endpoints=https://127.0.0.1:2379 \
 `;
 
 export async function runKubernetesNodeLoss({execute = executeCommand, database, storage, services, outsideServices, remote, coldRestart,
-  now = () => performance.now(), sleep = delay} = {}) {
+  holdMs = kindHoldMs, now = () => performance.now(), sleep = delay} = {}) {
   // Kind appends its role names to the cluster name, within one DNS label.
   const cluster = 'd621-' + randomUUID().replaceAll('-', '');
   const directory = await mkdtemp(join(tmpdir(), 'cloud-node-loss-'));
@@ -202,7 +202,7 @@ export async function runKubernetesNodeLoss({execute = executeCommand, database,
       await docker(['update', '--restart=no', node.id]);
       const started = now();
       await docker(['kill', '--signal=SIGKILL', node.id]);
-      const limit = measured ? kindHoldMs + 30_000 : outsideServices ? 180_000 : 90_000;
+      const limit = measured ? holdMs + 30_000 : outsideServices ? 180_000 : 90_000;
       const failover = {signal: AbortSignal.any([stop.signal, AbortSignal.timeout(limit)]), timeout: limit + 5000};
       async function expectStopped(options) {
         const {State} = await verifyContainer(node.id, options);
@@ -215,10 +215,10 @@ export async function runKubernetesNodeLoss({execute = executeCommand, database,
       process.stderr.write(`Kind node stopped ${node.name}\n`);
       await retry(async () => assert.equal(await kube(['get', '--raw=/readyz'], failover), 'ok'), failover.signal);
       if (measured) await kube(['taint', 'node', name, outOfService + '=nodeshutdown:NoExecute'], {signal: failover.signal});
-      const result = await whileStopped(measured ? {...failover, started, stoppedAt, holdMs: kindHoldMs} : failover);
+      const result = await whileStopped(measured ? {...failover, started, stoppedAt, holdMs} : failover);
       await expectStopped(failover);
       const failoverMs = Math.round(now() - started);
-      if (measured) await sleep(Math.max(0, stoppedAt + kindHoldMs - now()), undefined, {signal: stop.signal});
+      if (measured) await sleep(Math.max(0, stoppedAt + holdMs - now()), undefined, {signal: stop.signal});
       const rejoin = {signal: AbortSignal.any([stop.signal, AbortSignal.timeout(180_000)]), timeout: 185_000};
       if (measured) await expectStopped(rejoin);
       const offMs = Math.round(now() - stoppedAt);
