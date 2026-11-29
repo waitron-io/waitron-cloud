@@ -187,7 +187,11 @@ export async function proveIntegrationPaidRemote({docker, compose, control, acco
             }, 90_000, signal, 'outside_publication_completed');
             assert.deepEqual(await target.publicationWorker(survivors, signal), worker, 'integration.outside_publication_worker_changed');
             return {worker, completedMs: Math.round(performance.now() - started)};
-          }, cold)));
+          }, cold, async signal => {
+            const endpoints = await docker(['exec', peerId, 'wg', 'show', 'wg-cloud', 'endpoints'], '', 'remote-stop-endpoints', signal);
+            const [[publicKey, endpoint]] = endpoints.trim().split('\n').map(line => line.split('\t'));
+            return {hostname: placement.staffHostname, endpoint, publicKey};
+          })));
         assert.equal(await tunnel(), started, 'integration.outside_tunnel_replaced');
       }
       return {staffHttps: true, publicHttps: true, unknownNameRefused: true, wrongCertificateRefused: true,

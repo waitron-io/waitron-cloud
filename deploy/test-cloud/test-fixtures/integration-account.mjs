@@ -13,7 +13,7 @@ import {inspectIntegrationSnapshot} from './integration-snapshot-evidence.mjs';
 import {openTestCaptureRuntime} from '../service-runtime.mjs';
 import {BackupKeyVault} from '../../../packages/backups/src/keys.ts';
 import {workerObjects} from '../../../packages/backups/src/worker-config.ts';
-import {BackupCatalogue} from '../../../packages/backups/src/catalogue.ts';
+import {BackupCatalogue, pointKeys} from '../../../packages/backups/src/catalogue.ts';
 import {setVerificationPolicy} from '../../../packages/backups/src/verification-admission.ts';
 import {LifecycleStore} from '../../../packages/registration/src/data-lifecycle.ts';
 import {OrganisationPlanStore} from '../../../packages/registration/src/organisation-plans.ts';
@@ -218,7 +218,7 @@ try {
         EXISTS(SELECT 1 FROM backup_verification_attempts WHERE point_id=$1) AS attempted`, [pointId, installationId]);
       assert.deepEqual(row, {reserved: true, published: false, attempted: false});
       console.log(JSON.stringify({unpublished: true}));
-    } else if (services && ['provision-snapshot', 'inspect-snapshot', 'inspect-retained-snapshot'].includes(phase)) {
+    } else if (services && ['provision-snapshot', 'inspect-snapshot', 'inspect-retained-snapshot', 'inspect-machine-stop-snapshot'].includes(phase)) {
       const storage = workerObjects(process.env, await readFile(process.env.CLOUD_BACKUP_CA_FILE, 'utf8'));
       const location = {endpoint: process.env.CLOUD_BACKUP_ENDPOINT, bucket: 'cloud-storage-rehearsal',
         region: process.env.CLOUD_BACKUP_REGION};
@@ -228,7 +228,8 @@ try {
           await new BackupCatalogue(pool, vault, storage.objects, 'existing').provision(installationId, location);
           console.log(JSON.stringify({provisioned: true}));
         } else {
-          const retained = phase === 'inspect-retained-snapshot';
+          const witness = phase === 'inspect-machine-stop-snapshot';
+          const retained = witness || phase === 'inspect-retained-snapshot';
           const points = retained ? JSON.parse(input).points : [{pointId, sha256, bytes, sourceNodeId}];
           assert.ok(points.length, 'integration.snapshot_binding');
           for (const expected of points) {
@@ -238,9 +239,14 @@ try {
             const stored = await storage.objects(location).read(point.object_key);
             const inspect = retained ? inspectIntegrationRetainedSnapshot : inspectIntegrationSnapshot;
             const evidence = inspect(point, stored, {...expected, installationId, venueId: rows[0].venue_id});
-            if (!retained) console.log(JSON.stringify(evidence));
+            if (witness) {
+              const vault = new BackupKeyVault(Buffer.from(process.env.CLOUD_BACKUP_MASTER_KEY, 'hex'));
+              const keys = await pointKeys(pool, vault, point.venue_id, point.key_version);
+              console.log(JSON.stringify({storage: point.digest,
+                keys: createHash('sha256').update(JSON.stringify(keys)).digest('hex')}));
+            } else if (!retained) console.log(JSON.stringify(evidence));
           }
-          if (retained) console.log(JSON.stringify({retainedSnapshotUnchanged: true}));
+          if (retained && !witness) console.log(JSON.stringify({retainedSnapshotUnchanged: true}));
         }
       } finally {storage.close();}
     } else if (phase === 'provision-snapshot' || phase === 'inspect-snapshot') {

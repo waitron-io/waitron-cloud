@@ -594,6 +594,22 @@ test('a fresh outside backup keeps the original verification bound to its origin
   await assert.rejects(async () => run(async () => original, true), /integration\.fault_backup_not_new/);
 });
 
+test('stop evidence reads the same retained point and records only the live digests and route', async () => {
+  const {measureOutsideRetainedState} = await load();
+  const signal = AbortSignal.timeout(5000);
+  const original = {pointId: 'original', workerVerification: {attemptId: 'first'}};
+  const route = {hostname: 'staff.example.test', endpoint: '192.0.2.1:51820', publicKey: 'gateway-key'};
+  const actual = await (measureOutsideRetainedState?.({original,
+    async inspect(point, phase) {
+      assert.equal(point, original);
+      assert.equal(phase, 'inspect-machine-stop-snapshot');
+      return {storage: 'a'.repeat(64), keys: 'b'.repeat(64), extra: 'exclude this'};
+    },
+    routeWitness: async limit => {assert.equal(limit, signal); return route;},
+  }, signal) ?? {});
+  assert.deepEqual(actual, {storage: 'a'.repeat(64), keys: 'b'.repeat(64), route});
+});
+
 test('the service-stop signup completes with the delivered token and reports only the worker', async () => {
   const {createOutsideSignupProbe} = await load();
   const origin = 'https://cloud.example.test', recipient = 'rehearsal@example.test';
