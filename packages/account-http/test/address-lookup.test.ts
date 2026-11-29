@@ -29,16 +29,22 @@ const calls=(pool:Pool)=>pool.query('SELECT * FROM address_lookup_calls ORDER BY
 function rateKey(secret:string,scope:string,subject:string){
  return createHmac('sha256',Buffer.from(secret,'hex')).update(JSON.stringify([scope,subject])).digest('hex');
 }
-async function fixture(){
+async function fixture(withPlaceId=false){
  const db=await database();
  try{
   const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
   const v=await connectedVenue(db,issuer,origin),sent:string[]=[];
   let failed=false;
   const provider=createGoogleAddressClient({apiKey:'synthetic-key',fetcher:async url=>{
-   const kind=String(url).includes('autocomplete')?'suggest':'validate';
+   const endpoint=new URL(String(url));
+   const kind=endpoint.pathname.endsWith(':autocomplete')?'suggest':endpoint.hostname==='places.googleapis.com'?'details':'validate';
    sent.push(kind);if(failed)return new Response('PRIVATE-REPLY',{status:503});
-   return Response.json(kind==='suggest'?{suggestions:[{placePrediction:{text:{text:'Calle de Prueba 12, Madrid'}}}]}:
+   if(kind==='details')return Response.json({addressComponents:[
+    {types:['route'],longText:'Calle de Prueba'},{types:['street_number'],longText:'12'},
+   ],postalAddress:{regionCode:'ES',postalCode:'28013',locality:'Madrid'}});
+   return Response.json(kind==='suggest'?{suggestions:[{placePrediction:{
+    text:{text:'Calle de Prueba 12, Madrid'},...(withPlaceId&&{placeId:'synthetic-place-id'}),
+   }}]}:
     {result:{address:{postalAddress:{regionCode:'ES',postalCode:'28013',locality:'Madrid'},addressComponents:[
      {componentType:'route',componentName:{text:'Calle de Prueba'}},{componentType:'street_number',componentName:{text:'12'}},
      {componentType:'administrative_area_level_2',componentName:{text:'Madrid'}},{componentType:'country',componentName:{text:'España'}},
@@ -74,6 +80,38 @@ test('the signed route counts abandoned searches and stores no address content',
   assert.deepEqual(f.sent,['suggest','suggest','validate']);
   assert.equal(JSON.stringify(saved).includes('PRIVATE-QUERY'),false);
   assert.deepEqual((await f.db.pool.query('SELECT * FROM installation_operations WHERE installation_id=$1',[f.v.installationId])).rows,operations);
+ }finally{await f.db.close();}
+});
+
+test('a signed place selection shares text validation limits and stores no place ID',async()=>{
+ const f=await fixture(true);try{
+  const app=createAccountApp({...f.options,addressLookup:{provider:f.provider,
+   policy:{...policy,freeAccountMonth:{suggestions:2,validations:1}}}});
+  const post=(body:unknown)=>f.request(f.v.proof('address-lookup',body,randomUUID(),f.v.lease),app);
+  const first=suggest(),second=suggest();
+  const choice={version:1,kind:'validate',workflowId:first.workflowId,selectedPlaceId:'synthetic-place-id'};
+  assert.equal((await post(available)).status,200);
+  const suggestion=await post(first);
+  assert.equal(suggestion.status,200);
+  assert.deepEqual((await suggestion.json()).candidates,[{text:'Calle de Prueba 12, Madrid',placeId:'synthetic-place-id'}]);
+  assert.equal((await post(second)).status,200);
+  for(const body of [
+   {...choice,selectedPlaceId:'../unsafe'}, {...choice,selectedText:'both'}, {...choice,selectedPlaceId:null}, {...choice,extra:true},
+   {version:1,kind:'validate',workflowId:first.workflowId},
+  ])assert.equal((await post(body)).status,400);
+  assert.deepEqual(f.sent,['suggest','suggest']);
+  assert.deepEqual((await calls(f.db.pool)).map(row=>row.kind),['suggest','suggest']);
+  const selected=await post(choice);
+  assert.equal(selected.status,200,await selected.clone().text());
+  assert.deepEqual((await selected.json()).fields,{
+   addressLine1:'Calle de Prueba 12',addressLine2:null,postalCode:'28013',city:'Madrid',province:'Madrid',countryCode:'ES',
+  });
+  assert.equal((await post(validate(first.workflowId))).status,409);
+  assert.equal((await post({...choice,workflowId:second.workflowId})).status,429);
+  assert.deepEqual(f.sent,['suggest','suggest','details','validate']);
+  const saved=await calls(f.db.pool);
+  assert.deepEqual(saved.map(row=>row.kind),['suggest','suggest','validate']);
+  assert.equal(JSON.stringify(saved).includes(choice.selectedPlaceId),false);
  }finally{await f.db.close();}
 });
 

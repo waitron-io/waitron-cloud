@@ -107,35 +107,43 @@ Sign a JSON.stringify body such as:
 ```
 
 A successful reply contains that `workflowId`, an ISO `expiresAt`,
-`provider: "google"` and `candidates: [{"text":"…"}]`. Only `es` and `en` are
-accepted; suggestions are restricted to Spain. If the first reply is lost, keep
-its workflow ID and send a fresh operation ID. Each admitted suggestion counts,
-including one you abandon. Cloud refuses a repeated operation ID and sends at
-most one provider request per admitted call.
+`provider: "google"` and a list of candidates. Each candidate has `text` and may
+include a Google `placeId`. Search by street or venue name, using `es` or `en`.
+Google searches in Spain. If the first reply is lost, keep its workflow ID and
+send a fresh operation ID. Each admitted suggestion counts, including one you
+abandon. Cloud refuses repeated operation IDs.
 
-When you choose a suggestion, sign:
+When you choose a suggestion with a place ID, sign this body:
 
 ```json
-{"version":1,"kind":"validate","workflowId":"123e4567-e89b-42d3-a456-426614174001","selectedText":"Calle de Prueba 12, Madrid"}
+{"version":1,"kind":"validate","workflowId":"123e4567-e89b-42d3-a456-426614174001","selectedPlaceId":"synthetic-place-id"}
 ```
+
+Cloud looks up the place’s structured address, then sends it to Google Address
+Validation within one five-second deadline. Ask the person to confirm or correct
+the draft before saving. A suggestion without an ID, or a client that only reads
+the text, uses `selectedText` in place of `selectedPlaceId`. That path sends the
+text directly to Address Validation.
 
 The reply contains `workflowId`, `expiresAt`, `provider` and editable `fields`:
 `addressLine1`, nullable `addressLine2`, `postalCode`, `city`, `province` and
-`countryCode: "ES"`. Missing fields are empty strings, except null line 2. Province
-is Google's label; resolve it through your country pack and keep your existing
-server checks. A draft is not a saved or fiscally accepted address.
+`countryCode: "ES"`. Missing fields are empty strings, except null line 2. If
+the selected place only identifies a town or area, the street stays blank.
+Resolve Google’s province label through your country pack and keep your
+existing checks on Save.
 
 Keep manual text editable and show Google Maps attribution. Choosing a suggestion
 starts validation. Keep every field visible and editable so **Save** confirms the
 address the person sees. Cloud records the call type, time, paid or free class,
-and the account, venue, box, workflow and operation IDs for its limits. Queries
-and drafts are discarded.
+and the account, venue, box, workflow and operation IDs for its limits. Cloud discards
+queries, place IDs and drafts.
 
 ## How the limits work
 
 A workflow lasts fifteen minutes from its first admitted suggestion. It allows
-one validation. Cloud charges a call before sending it, so a failed or uncertain
-provider reply still counts. A suggestion needs room for one validation as well.
+one selection. Cloud counts the selection before sending it, so a failed or
+uncertain provider reply still counts. A place selection can make two provider
+requests under that one selection. A suggestion needs room for one validation as well.
 Another workflow can use that room first.
 
 Alongside the configured venue or owner allowance, the test service applies daily
@@ -154,7 +162,7 @@ and 60 per owner. Cloud charges the owner’s counter after the box’s check pa
 | 429 rate limited | Keep manual entry available and respect Retry-After. |
 | 503 unavailable | Keep manual entry available; do not automatically resend. |
 
-Provider errors include `dispatched`. `true` means Cloud attempted the request.
+Provider errors include `dispatched`. `true` means Cloud attempted at least one provider request.
 Google billing is reported separately. Cloud sends nothing when settings or the
 key are missing, the box loses authority, or admission fails.
 

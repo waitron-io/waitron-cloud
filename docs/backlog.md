@@ -678,6 +678,9 @@ The [signed address service](address-lookup-trial.md#test-the-signed-route) lets
 registered test boxes with a single verified owner search simultaneously under
 their own and shared limits. The HTTP status and recognised error codes help operators
 [diagnose Google refusals](address-lookup-trial.md#diagnose-a-provider-refusal).
+Simulated replies and the signed route test cover selected place IDs through
+Google Address Validation, including editable partial addresses. Qualify venue-name
+selection on a paired box after the Waitron integration and new trial clearance.
 The [test setup contract](waitron-integration-contract.md#test-box-sign-in-before-the-venue-form)
 lets a configured box register during sign-in for a new account or an account with one empty business.
 Cloud browser checks cover verified signup and a return to the same tab after enrolment
