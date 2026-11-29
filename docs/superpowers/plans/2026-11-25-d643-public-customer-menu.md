@@ -72,11 +72,11 @@ For the paired rehearsal, read back the designated installation’s signed route
    outside `test-venue-levels` or with signed metering, before network startup. Default to off.
 
 3. In `deploy/test-cloud/runtime.mjs`, carry the gateway flag through `testRuntimeEnvironment` into `launchTestRuntime`’s explicit child env.
-   Refuse production at the builder too, since it rebuilds the env. Keep `TEST_CLOUD_LIVE_GUEST_MENU` account-only. In
-   `deploy/test-cloud/compose.yaml`, pass the account flag and `CLOUD_VENUE_SERVICE_LEVELS` to account, with venue mode also on gateway and manifest worker.
-   Put the gateway flag only on gateway. Render `deploy/test-cloud/compose.amazon.yaml` after root and LAN and check its environment map
-   preserves the gateway flag while its anchor fixes venue mode to `test` and `CLOUD_TEST_SERVICE_PLANS` to `0`. Port 3445 stays unpublished.
-   First fail and then pass `deploy/test-cloud/{runtime,deployment}.test.mjs` on the child env and both rendered layouts, including defaults and role isolation.
+   Refuse production at the builder too, since it rebuilds the env. In `deploy/test-cloud/compose.amazon.yaml`, keep
+   `TEST_CLOUD_LIVE_GUEST_MENU` on account and put `GATEWAY_LIVE_GUEST_MENU` on gateway. Both default to `0`.
+   The Amazon anchor sets venue mode to `test` and `CLOUD_TEST_SERVICE_PLANS` to `0`. Port 3445 stays unpublished.
+   First fail and then pass `deploy/test-cloud/{runtime,deployment}.test.mjs` on the child env and rendered layouts. Check that the Amazon
+   switches reach their intended roles and that the ordinary LAN layout receives neither switch nor the venue mode setting.
    Run `pnpm --dir packages/remote-access exec node --test test/public-gate.test.ts`, then
    `node scripts/test-postgres.mjs exec pnpm --dir packages/remote-access exec node --test test/guest-menu.test.ts`,
    `node --test deploy/test-cloud/runtime.test.mjs deploy/test-cloud/deployment.test.mjs` and `pnpm typecheck`.

@@ -148,31 +148,31 @@ test('guest settings reach only their account, gateway, Amazon certificate impor
  const files=['-f','compose.yaml','-f','deploy/test-cloud/compose.yaml'];
  const render=(extra,environment)=>JSON.parse(execFileSync('docker',['compose','--env-file','deploy/test-cloud/test.env',...files,...extra,'config','--format','json'],{
   cwd:root,encoding:'utf8',env:{...process.env,TEST_CLOUD_GUEST_MENU:'1',TEST_CLOUD_LIVE_GUEST_MENU:'1',GATEWAY_LIVE_GUEST_MENU:'1',
-   CLOUD_TEST_SERVICE_PLANS:'0',CLOUD_VENUE_SERVICE_LEVELS:'test',TEST_CLOUD_ORIGIN:'https://cloud.example.test',
+   CLOUD_TEST_SERVICE_PLANS:'1',CLOUD_VENUE_SERVICE_LEVELS:'0',TEST_CLOUD_ORIGIN:'https://cloud.example.test',
    TEST_CLOUD_CERTIFICATE_SOURCE:'/tmp/synthetic-certificates',...environment}
  })).services;
  const amazonOverride=['-f','deploy/test-cloud/compose.amazon.yaml'];
- const lan=render([]),amazon=render(amazonOverride,{CLOUD_TEST_SERVICE_PLANS:'1',CLOUD_VENUE_SERVICE_LEVELS:'0'});
- for(const service of Object.values(lan))
-  assert.equal(service.environment?.TEST_CLOUD_GUEST_MENU,undefined);
- for(const [name,service] of Object.entries(amazon))
+ const lan=render([],{CLOUD_VENUE_SERVICE_LEVELS:'test'}),amazon=render(amazonOverride);
+ for(const [name,service] of Object.entries(lan)){
+  assert.equal(service.environment?.TEST_CLOUD_GUEST_MENU,undefined,name);
+  assert.equal(service.environment?.TEST_CLOUD_LIVE_GUEST_MENU,undefined,name);
+  assert.equal(service.environment?.GATEWAY_LIVE_GUEST_MENU,undefined,name);
+  assert.equal(service.environment?.CLOUD_VENUE_SERVICE_LEVELS,undefined,name);
+  assert.ok(!service.ports?.some(port=>port.target===3445),name);
+ }
+ for(const [name,service] of Object.entries(amazon)){
   assert.equal(service.environment?.TEST_CLOUD_GUEST_MENU,['account','bootstrap','proxy'].includes(name)?'1':undefined,name);
- for(const services of [lan,amazon]){
-  for(const [name,service] of Object.entries(services)){
-   assert.equal(service.environment?.TEST_CLOUD_LIVE_GUEST_MENU,name==='account'?'1':undefined,name);
-   assert.equal(service.environment?.GATEWAY_LIVE_GUEST_MENU,name==='gateway'?'1':undefined,name);
-   assert.ok(!service.ports?.some(port=>port.target===3445),name);
-  }
-  for(const name of ['account','gateway','gateway-manifest']){
-   assert.equal(services[name].environment.CLOUD_VENUE_SERVICE_LEVELS,'test',name);
-   assert.equal(services[name].environment.CLOUD_TEST_SERVICE_PLANS,'0',name);
-  }
+  assert.equal(service.environment?.TEST_CLOUD_LIVE_GUEST_MENU,name==='account'?'1':undefined,name);
+  assert.equal(service.environment?.GATEWAY_LIVE_GUEST_MENU,name==='gateway'?'1':undefined,name);
+  assert.ok(!service.ports?.some(port=>port.target===3445),name);
  }
- for(const extra of [[],amazonOverride]){
-  const off=render(extra,{TEST_CLOUD_LIVE_GUEST_MENU:'',GATEWAY_LIVE_GUEST_MENU:''});
-  assert.equal(off.account.environment.TEST_CLOUD_LIVE_GUEST_MENU,'0');
-  assert.equal(off.gateway.environment.GATEWAY_LIVE_GUEST_MENU,'0');
+ for(const name of ['account','gateway','gateway-manifest']){
+  assert.equal(amazon[name].environment.CLOUD_VENUE_SERVICE_LEVELS,'test',name);
+  assert.equal(amazon[name].environment.CLOUD_TEST_SERVICE_PLANS,'0',name);
  }
+ const off=render(amazonOverride,{TEST_CLOUD_LIVE_GUEST_MENU:'',GATEWAY_LIVE_GUEST_MENU:''});
+ assert.equal(off.account.environment.TEST_CLOUD_LIVE_GUEST_MENU,'0');
+ assert.equal(off.gateway.environment.GATEWAY_LIVE_GUEST_MENU,'0');
  assert.equal(amazon.account.environment.TEST_CLOUD_AMAZON,'1');
  assert.equal(amazon.account.ports,undefined);
  const bootstrap=amazon.bootstrap.volumes.find(v=>v.target==='/run/proxy-certificate');

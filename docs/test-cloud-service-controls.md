@@ -47,9 +47,8 @@ The box needs a fresh publication to serve another hosted copy. A live menu can
 pass the eligibility check as soon as you remove the block. Production venues
 refuse the command.
 
-For the [paired menu rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable),
-use Test Cloud venue mode (`CLOUD_VENUE_SERVICE_LEVELS=test` and
-`CLOUD_TEST_SERVICE_PLANS=0`). The Amazon layout already sets that mode.
+Use the Amazon test layout for the [paired menu rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable).
+It sets Test Cloud venue mode and provides both menu switches.
 Set `TEST_CLOUD_LIVE_GUEST_MENU=1` for the account service. It shows the owner’s
 block control before the venue has a hosted copy and starts the eligibility
 check on the private Compose network.
