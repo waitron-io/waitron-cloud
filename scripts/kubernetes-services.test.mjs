@@ -63,23 +63,23 @@ test('Stockholm diagnostics keep the previous database shutdown code and omit lo
 
 test('Stockholm writer liveness evidence', async t => {
   const first = '2026-11-27T04:31:23Z', last = '2026-11-27T04:31:43Z';
-  const writer = {pod: 'cloud-db-2', uid: 'writer-uid', restartCount: 1, since: '2026-11-27T04:30:00Z', at: '2026-11-27T04:31:45Z'};
+  const writer = {pod: 'cloud-db-2', uid: 'writer-uid', restartCount: 2, since: '2026-11-27T04:30:00Z', stageStart: '2026-11-27T04:29:00Z'};
   const object = {kind: 'Pod', name: writer.pod, uid: writer.uid, fieldPath: 'spec.containers{postgres}'};
   const event = {involvedObject: object, source: {component: 'kubelet'}, reason: 'Unhealthy', firstTimestamp: first,
     lastTimestamp: last, message: 'Liveness probe failed: HTTP probe failed with statuscode: 500', count: 3};
   const killing = {...event, reason: 'Killing', firstTimestamp: last, message: 'Container postgres failed liveness probe, will be restarted'};
   const failure = 'Instance connectivity error - liveness probe failing';
   const log = (at, fields) => `${at} ${JSON.stringify({msg: failure, ...fields})}`;
-  const current = log(last, {apiServerErr: 'private unfamiliar error'});
+  const current = log(last, {apiServerErr: 'private unfamiliar error', error: 'net/http: TLS handshake timeout'});
   const previous = log(first, {apiServerErr: 'Get "https://10.0.0.42:8000/private?timeout=10s": connection reset by peer',
     error: `liveness check failed: instance connectivity error for instance [cloud-db-3] with ip [10.0.0.42] (requestTimeout:1000 connectionTimeout:500): connection refused`});
   const warning = log(first, {msg: 'Instance connectivity error - liveness probe succeeding because the API server is reachable'});
   const late = log('2026-11-27T04:31:44Z', {apiServerErr: 'connection reset'});
   const events = ['-n', servicesNamespace, 'get', 'events', '--field-selector', 'involvedObject.uid=writer-uid', '-o', 'json'];
   const logs = ['-n', servicesNamespace, 'logs', writer.pod, '-c', 'postgres', '--timestamps', '--since-time=' + first];
-  const fallback = [...logs.slice(0, -1), '--since-time=' + writer.since, '--previous'];
+  const fallback = [...logs.slice(0, -1), '--since-time=' + writer.stageStart, '--previous'];
   const reads = [];
-  const read = async (items, fallbackLog) => (await servicesScript.readStockholmDiagnostics(async () => async args => {
+  const read = async (items, fallbackLog, restartDelta = 1) => (await servicesScript.readStockholmDiagnostics(async () => async args => {
     reads.push(args);
     if (JSON.stringify(args) === JSON.stringify(events)) return JSON.stringify({items});
     if (JSON.stringify(args) === JSON.stringify(logs)) return [current, late].join('\n');
@@ -89,23 +89,27 @@ test('Stockholm writer liveness evidence', async t => {
       return fallbackLog;
     }
     return args.includes('events') ? '{"items":[]}' : '';
-  }, new AbortController().signal, writer)).writerRestart;
+  }, new AbortController().signal, {...writer, restartDelta, at: last})).writerRestart;
   const unrelated = {...event, firstTimestamp: writer.since};
   const noise = [{...unrelated, involvedObject: {...object, fieldPath: 'spec.containers{init}'}},
     {...unrelated, involvedObject: {...object, uid: 'former-writer-uid'}}, {...unrelated, source: {component: 'scheduler'}},
-    {...event, firstTimestamp: '2026-11-27T04:29:59Z'}, {...unrelated, lastTimestamp: '2026-11-27T04:31:44Z'}];
+    {...event, firstTimestamp: '2026-11-27T04:29:59Z'}, {...unrelated, lastTimestamp: '2026-11-27T04:31:44Z'},
+    {...unrelated, message: 'Readiness probe failed: HTTP probe failed with statuscode: 503'}];
   const classified = [{at: first, apiError: 'reset', isolationError: 'refused', peerRole: 'replica'}];
   await t.test('reads from the first failed probe through the restart', async () => {
-    assert.deepEqual(await read([...noise, event, killing]), {pod: writer.pod, uid: writer.uid, restartCount: 1,
+    assert.deepEqual(await read([...noise, event, killing]), {pod: writer.pod, uid: writer.uid, restartCount: 2,
       firstProbeAt: first, restartAt: last, httpStatus: 500, previous: classified,
-      current: [{at: last, apiError: 'unknown', isolationError: 'missing', peerRole: 'unknown'}]});
+      current: [{at: last, apiError: 'unknown', isolationError: 'timeout', peerRole: 'unknown'}]});
   });
   await t.test('reads only the previous writer log when the first probe cannot be identified', async () => {
-    reads.length = 0;
-    const evidence = await read([...noise, killing], previous);
-    assert.deepEqual(reads, [events, fallback]);
-    assert.deepEqual(evidence, {pod: writer.pod, uid: writer.uid, restartCount: 1, firstProbeAt: null,
-      httpStatus: null, gap: 'liveness_event_missing', previous: classified});
+    for (const [items, delta] of [[[...noise, killing], 1], [[event, killing], 2]]) {
+      reads.length = 0;
+      const evidence = await read(items, [previous, late].join('\n'), delta);
+      assert.deepEqual([...reads], [events, fallback]);
+      assert.deepEqual(evidence, {pod: writer.pod, uid: writer.uid, restartCount: 2, firstProbeAt: null,
+        httpStatus: null, gap: 'liveness_event_missing', previous: [...classified,
+          {at: '2026-11-27T04:31:44Z', apiError: 'reset', isolationError: 'missing', peerRole: 'unknown'}]});
+    }
   });
   await t.test('reports when the previous writer log is gone', async () => {
     assert.deepEqual((await read([])).previous, {gap: 'liveness_log_unavailable'});

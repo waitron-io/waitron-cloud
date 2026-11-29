@@ -210,14 +210,14 @@ function livenessErrorClass(error) {
   if (/connection refused/i.test(error)) return 'refused';
   if (/connection reset/i.test(error)) return 'reset';
   if (/no route to host|network is unreachable/i.test(error)) return 'unreachable';
-  if (/deadline exceeded|timed out|i\/o timeout|timeout awaiting|Client\.Timeout/i.test(error)) return 'timeout';
+  if (/deadline exceeded|timed out|i\/o timeout|timeout awaiting|Client\.Timeout|TLS handshake timeout/i.test(error)) return 'timeout';
   if (/tls:|x509:/i.test(error)) return 'tls';
   return 'unknown';
 }
 
 const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value)) ? value : undefined;
 
-async function readWriterRestart(bindKube, limit, {pod, uid, restartCount, since, at: observedAt}) {
+async function readWriterRestart(bindKube, limit, {pod, uid, restartCount, restartDelta, since, stageStart}) {
   const identity = {pod, uid, restartCount};
   const result = fields => ({writerRestart: {...identity, ...fields}});
   try {
@@ -231,14 +231,14 @@ async function readWriterRestart(bindKube, limit, {pod, uid, restartCount, since
     const restartAt = events.filter(event => event.reason === 'Killing').map(lastAt).filter(Boolean).sort().at(-1);
     const firstAt = event => timestamp(event.firstTimestamp || event.eventTime);
     const start = Math.floor(Date.parse(since) / 1000) * 1000;
-    const first = events.filter(event => event.reason === 'Unhealthy' && Date.parse(firstAt(event)) >= start &&
+    const first = restartDelta === 1 ? events.filter(event => event.reason === 'Unhealthy' && Date.parse(firstAt(event)) >= start &&
       Date.parse(lastAt(event)) <= Date.parse(restartAt))
-      .sort((a, b) => Date.parse(firstAt(a)) - Date.parse(firstAt(b)))[0];
+      .sort((a, b) => Date.parse(firstAt(a)) - Date.parse(firstAt(b)))[0] : undefined;
     const firstProbeAt = first ? firstAt(first) : null;
     const httpStatus = Number(first?.message.match(/statuscode: (\d{3})\b/)?.[1]) || null;
-    const from = firstProbeAt ?? since;
+    const from = firstProbeAt ?? stageStart;
     // Keep the whole event second because a probe can log fractional seconds.
-    const end = first ? Math.floor(Date.parse(restartAt) / 1000) * 1000 + 1000 : Date.parse(observedAt);
+    const end = first ? Math.floor(Date.parse(restartAt) / 1000) * 1000 + 1000 : Infinity;
     const read = async (...args) => {
       try {
         const raw = await inNamespace('logs', pod, '-c', 'postgres', '--timestamps', '--since-time=' + from, ...args);
@@ -300,13 +300,14 @@ async function monitorStockholmDatabase({bindKube, signal, stage}, work) {
   const controller = new AbortController();
   const limit = AbortSignal.any([signal, controller.signal]);
   const write = (kind, record) => process.stderr.write('D621 database ' + kind + ' ' + JSON.stringify({stage, ...record}) + '\n');
-  let writer, since = new Date().toISOString(), diagnostics = Promise.resolve();
+  const stageStart = new Date().toISOString();
+  let writer, since = stageStart, diagnostics = Promise.resolve();
   const takeSample = async () => {
     const sample = await readStockholmWriter(bindKube, limit);
     write('sample', sample);
     if (!sample.uid || !Number.isInteger(sample.restartCount)) return;
     if (writer?.uid === sample.uid && sample.restartCount > writer.restartCount) {
-      const observed = {...sample, since};
+      const observed = {...sample, since, stageStart, restartDelta: sample.restartCount - writer.restartCount};
       // Start the read during the hold because the kubelet keeps only the last terminated container's logs.
       diagnostics = diagnostics.then(async () => write('diagnostics', {point: 'writer-restart', at: sample.at,
         ...await readStockholmDiagnostics(bindKube, signal, observed)}));

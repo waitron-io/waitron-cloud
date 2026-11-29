@@ -1153,10 +1153,11 @@ spending authority:
    names, reasons and PostgreSQL error codes from current and previous database logs, operator and Flux
    logs, and cluster events. When the same writer restarts, look for `writerRestart`. It records the
    liveness probe status and classifies the API and isolation errors between the first failed probe
-   and the restart. Most of the evidence is in the previous container’s log. If the first probe
-   time is unavailable, the launcher reads that log once from the start of the stage and marks the
-   probe time and status unknown. An unavailable log is reported explicitly. A failed service
-   check keeps the measured results in that private log and makes the rehearsal fail. The launcher continues through
+   and the restart. Most of the evidence is in the previous container’s log. If the event is missing
+   or the recorder cannot match it to a single restart, the launcher reads that log once from the
+   start of the stage and marks the probe time and status unknown. An unavailable log is reported
+   explicitly. A failed service check keeps the measured results in that private log and makes
+   the rehearsal fail. The launcher continues through
    the remaining checks as long as it can verify each machine rejoined and meet the deadlines.
    The final retained backup read starts one minute before the hold ends. If it is still
    pending at the end, the launcher records it as failed and restarts the machine.
