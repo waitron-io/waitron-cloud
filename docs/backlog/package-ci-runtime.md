@@ -2,36 +2,34 @@
 
 ## Allocate work by elapsed file time
 
-The seven registration jobs share files using elapsed-time weights in
+The eight registration jobs share files using elapsed-time weights in
 [`ci-registration-durations.json`](../../scripts/ci-registration-durations.json).
-The runner puts the longest remaining file into the job with the least assigned
-work. Filename order and then job number settle ties. New files use the mean of
-the weighted files still present; removed files affect neither discovery nor that
-mean. Discovery owns the file list, so every current test still runs once.
+The runner assigns each remaining file, heaviest first, to the job that would
+finish first with three Node file workers. It estimates each finish in filename
+order, the same order it passes to Node. Lower assigned weight and then lower
+job number settle ties. New files use the mean weight of current measured
+files. Removed files drop out of that mean. Discovery supplies the file list,
+so every current test still runs once.
 
-The weights are allocation estimates (one Debian measurement plus a one-time hosted calibration),
-not predicted job durations; a fresh measurement replaces them. The watcher cleared seven jobs on
-15 November at 10:06 with the same weights and packing, after six-job samples reached 307 seconds.
-That qualified one observation and enforces nothing on later runs. The remaining run-to-run spread
-is unexplained.
+To refresh the table, read the `# File duration:` JSON records from every
+registration job in a healthy, passing hosted run. Use only complete file
+inventories with passing case totals. Keep sorted basenames and the largest
+reported `durationMs` per file across comparable runs. The current table uses
+[#1497](https://github.com/waitron-io/waitron-cloud/actions/runs/46206878688),
+[#1493](https://github.com/waitron-io/waitron-cloud/actions/runs/46197743249) and
+[#1492](https://github.com/waitron-io/waitron-cloud/actions/runs/46197256169).
+Their longest jobs took 320, 361 and 356 seconds.
 
-To refresh the table, time each explicit file from process start until exit,
-including imports, fixtures and cleanup. Keep the same Node arguments as the
-runner; record available CPUs and the number of concurrent invocations. Retain
-complete Git history for release tests and prepare their pinned dependencies.
-Use only passing files with complete case counts, write sorted basename keys
-and elapsed milliseconds, then run the portable allocation checks:
+The case reporter uses Node's file summaries, which omit module loading.
+Workers overlap and share runner resources. Their reported times are weights
+for allocation. Measure elapsed time from the start to the end of each hosted
+job to include setup.
+
+Run the portable allocation checks after changing the table.
 
 ```sh
 node --test scripts/ci-registration-shards.test.mjs scripts/ci-package-allocation.test.mjs
 ```
-
-The case reporter prints `# File duration:` JSON comments for each Node file
-summary; their `packages/registration/test/` basenames can key a future table, but they
-omit module loading. File workers
-also overlap and share runner resources, so their durations depend on contention
-and their sum is not job wall time. Every complete hosted job must still pass
-within 300 seconds.
 
 Calibrate any alternate reporter first with a known module-level delay and a
 known test delay. Node 26.13.0's per-file summary omitted the module delay in the
@@ -62,7 +60,7 @@ job cap remains the outer limit. Measured allocation does not change that behavi
 The [recorded account HTTP event](https://github.com/waitron-io/waitron-cloud/actions/runs/41859910075/job/126686634772)
 is separate: runner setup takes about 402 seconds,
 then image inspection reaches its 120-second limit before any package test runs.
-Six registration partitions do not repair that event. Capture the slow operation
+The account HTTP event occurred before tests started. Capture the slow operation
 and runner timings if either historical failure recurs. Current-head CI and the
 merge's own CI remain required before claiming a qualified landing.
 

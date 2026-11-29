@@ -1076,9 +1076,10 @@ The [9 November report](ci-proof-selection.md#remaining-ci-work-measured-on-9-no
 closes the accepted three-category measurement. Ordinary code PRs still ran about
 25 job-minutes of root tests and every receipt suite in that sample. The first
 root cut omits nine audited synthetic suites on selected package-only PRs.
-**Open:** measure its hosted job-minute saving on a healthy natural eligible PR. Then model
-registration test times by area over recent merged PRs before proposing a package
-split and agree the pairing boundary before moving code. Review the retained
+**Open:** measure its hosted job-minute saving on a healthy natural eligible PR.
+[Registration timing and allocation](backlog/package-ci-runtime.md#allocate-work-by-elapsed-file-time)
+covers the registration sample. Agree the pairing boundary before moving code.
+Review the retained
 receipt fallback and weekly cost-check policy separately. Sample infrastructure
 and cost-input PRs as they arrive naturally; no measurement-only reruns.
 
