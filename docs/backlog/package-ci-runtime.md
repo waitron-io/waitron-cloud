@@ -2,7 +2,7 @@
 
 ## Allocate work by elapsed file time
 
-The eight registration jobs share files using elapsed-time weights in
+The nine registration jobs share files using elapsed-time weights in
 [`ci-registration-durations.json`](../../scripts/ci-registration-durations.json).
 The runner assigns each remaining file, heaviest first, to the job that would
 finish first with three Node file workers. It estimates each finish in filename

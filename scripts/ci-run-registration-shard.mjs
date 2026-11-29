@@ -4,7 +4,7 @@ import {readdirSync, realpathSync, readFileSync} from 'node:fs';
 import {dirname, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
-const shardCount = 8;
+const shardCount = 9;
 const workerCount = 3;
 const measuredDurations = JSON.parse(readFileSync(new URL('./ci-registration-durations.json', import.meta.url), 'utf8'));
 

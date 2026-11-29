@@ -55,14 +55,14 @@ jobs rather than 28. Its consumers really are broad. An unshared registration
 test selects its five existing partitions. These historical counts describe the earlier PR policy, retained for main
 pushes; current PR source changes run only registration's own partitions.
 
-A full plan has 32 package jobs. A PR scoped to registration selects all eight
+A full plan has 33 package jobs. A PR scoped to registration selects all nine
 registration partitions. The historical sample above keeps its original
 five-partition counts.
 
 ## Keep slow files apart
 
 Filename order can put several slow files in one job. Portal uses six groups,
-registration uses eight and account HTTP uses four. They use
+registration uses nine and account HTTP uses four. They use
 [`ci-measured-shards.mjs`](../scripts/ci-measured-shards.mjs) to assign the heaviest
 remaining file first and run the current files explicitly. Portal and account
 HTTP pick the lightest group. Registration picks the group estimated to finish

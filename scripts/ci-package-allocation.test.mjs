@@ -10,7 +10,7 @@ import {registrationFiles} from './ci-run-registration-shard.mjs';
 
 const {assertSummary} = summary;
 const results = {changes: 'success', typecheck: 'success', root: 'success', packages: 'success', receipts: 'skipped'};
-const partitions = [['registration', 8], ['account-http', 4], ['backups', 7], ['portal', 6], ['remote-access', 4]];
+const partitions = [['registration', 9], ['account-http', 4], ['backups', 7], ['portal', 6], ['remote-access', 4]];
 const rowsFor = (name, count) => Array.from({length: count}, (_, i) => ({package: `@waitron-cloud/${name}`, shard: i + 1, shards: count}));
 
 test('summary policy contains exactly the real workspace packages, including no obsolete names', () => {
@@ -75,7 +75,7 @@ test('summary refuses inconsistent shard denominators and mixed valid package al
 test('registration shards discover every current file and a future file exactly once through Node', () => {
   const workspace = loadWorkspace();
   const rows = workPlan({full: false, packages: ['@waitron-cloud/registration']}, workspace).packages;
-  assert.equal(rows.length, 8);
+  assert.equal(rows.length, 9);
   const files = readdirSync(new URL('../packages/registration/test/', import.meta.url))
     .filter(name => name.endsWith('.test.ts')).concat('zz-future-registration.test.ts').sort();
   assert.equal(new Set(files).size, files.length);

@@ -10,23 +10,23 @@ test('measured packing separates heavy files that shared the old name-order job'
   const durations = {'a.test.ts': 600, 'b.test.ts': 10, 'c.test.ts': 10, 'd.test.ts': 10,
     'e.test.ts': 10, 'f.test.ts': 10, 'g.test.ts': 600, 'h.test.ts': 10};
   const files = Object.keys(durations);
-  const groups = Array.from({length: 8}, (_, index) => registrationFiles(index + 1, files, durations));
+  const groups = Array.from({length: 9}, (_, index) => registrationFiles(index + 1, files, durations));
   const totals = groups.map(group => group.reduce((sum, file) => sum + durations[file], 0));
   assert.deepEqual(groups.flat().sort(), files);
   assert.ok(Math.max(...totals) <= 180 + 600, `Heavy files still share a job: ${totals}`);
-  assert.deepEqual(groups, Array.from({length: 8}, (_, index) => registrationFiles(index + 1, [...files].reverse(), durations)),
-    'Input order must not change the eight assignments');
+  assert.deepEqual(groups, Array.from({length: 9}, (_, index) => registrationFiles(index + 1, [...files].reverse(), durations)),
+    'Input order must not change the nine assignments');
 });
 
 test('registration packs for three workers instead of balancing total weights', () => {
   const durations = {a: 2, b: 7, c: 5, d: 8, e: 6, f: 5, g: 8, h: 2,
-    i: 100, j: 100, k: 100, l: 100, m: 100, n: 100};
+    i: 100, j: 100, k: 100, l: 100, m: 100, n: 100, o: 100};
   const files = Object.keys(durations);
 
-  // The six longest files occupy their own jobs. In filename order the other jobs
+  // The seven longest files occupy their own jobs. In filename order the other jobs
   // finish at 8 and 8, versus 8 and 10 when only total weights are balanced.
-  assert.deepEqual(registrationFiles(7, files, durations), ['a', 'b', 'd', 'f']);
-  assert.deepEqual(registrationFiles(8, files, durations), ['c', 'e', 'g', 'h']);
+  assert.deepEqual(registrationFiles(8, files, durations), ['a', 'b', 'd', 'f']);
+  assert.deepEqual(registrationFiles(9, files, durations), ['c', 'e', 'g', 'h']);
 });
 
 test('new files use the live measured mean while stale names do not move work', () => {
@@ -106,7 +106,7 @@ test('registration runner executes all current and future files exactly once wit
     const env = {...process.env};
     delete env.NODE_TEST_CONTEXT;
     const groups = [];
-    for (let shard = 1; shard <= 8; shard++) {
+    for (let shard = 1; shard <= 9; shard++) {
       const result = spawnSync(process.execPath, ['scripts/ci-run-registration-shard.mjs', String(shard)],
         {cwd: root, env, encoding: 'utf8', timeout: 30_000});
       assert.equal(result.status, 0, result.stderr + result.stdout);
@@ -118,7 +118,7 @@ test('registration runner executes all current and future files exactly once wit
     }
     assert.deepEqual(groups.flat().sort(), files);
     assert.equal(groups.flat().includes('venue-service-legacy-schema-guards.test.ts'), false);
-    for (const shard of ['', '0', '9', '1.5', 'invalid']) {
+    for (const shard of ['', '0', '10', '1.5', 'invalid']) {
       const result = spawnSync(process.execPath, ['scripts/ci-run-registration-shard.mjs', shard],
         {cwd: root, env, encoding: 'utf8', timeout: 10_000});
       assert.notEqual(result.status, 0);
