@@ -164,7 +164,7 @@ test('measured stops cover all three machines and the live roles before returnin
         ready(); assert.equal(await stopped(), 2000); await replacement();
         await overrides.inHold?.(probes);
         const reconciliation = await reconcile();
-        return {recovery: {signup: {result: {worker: overrides.mail ?? reconciliation.primary}},
+        return {faultAtMs: 1_000, recovery: {signup: {result: {worker: overrides.mail ?? reconciliation.primary}},
           backup: {result: {controllerScope: 'verifier', attemptId: 'attempt', retained: overrides.retained ?? true}}},
           reconciliation, ...(overrides.failures && {failures: overrides.failures})};
       },
@@ -189,7 +189,9 @@ test('measured stops cover all three machines and the live roles before returnin
   const publication = {worker: 'publication', completedMs: 1200};
   await t.test('the measured writer stop records recovery of the interrupted claim alongside fresh restores', async () => {
     const events = [];
-    const recovered = {jobId: 'interrupted-job', replacementJobId: 'interrupted-job', restore: {pointId: 'interrupted-point'}};
+    const faultEpochMs = Math.round(performance.timeOrigin + 1_000);
+    const recovered = {jobId: 'interrupted-job', replacementJobId: 'interrupted-job', restore: {pointId: 'interrupted-point'},
+      claimedMs: faultEpochMs - 300, expiresMs: faultEpochMs + 359_700, reclaimedMs: faultEpochMs + 361_100};
     const legs = await run('b', publication, {context: {probes: {
       async prepareWorkerClaim(node) {
         assert.equal(node, 'b');
@@ -205,7 +207,9 @@ test('measured stops cover all three machines and the live roles before returnin
       await probes.backup(undefined, true);
     }});
     assert.deepEqual(events, ['claim before stop', 'fresh restore', 'reclaim while down', 'fresh restore']);
-    assert.deepEqual(legs.map(leg => leg.workerClaim), [recovered, undefined, undefined]);
+    assert.deepEqual(legs.map(leg => leg.workerClaim), [
+      {...recovered, claimedMs: -300, expiresMs: 359_700, reclaimedMs: 361_100}, undefined, undefined,
+    ]);
   });
   await assert.rejects(run('b', publication, {mail: ''}), /services\.stop_mail_worker/);
   await assert.rejects(run('b', publication, {mail: 'b'}), /services\.stop_mail_worker/);

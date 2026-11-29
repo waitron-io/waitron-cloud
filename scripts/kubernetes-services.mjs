@@ -428,6 +428,11 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
       finally {finishStop?.();}
       const receipt = await stopping;
       assert.ok(receipt?.stopped === node && receipt.offMs >= holdMs, 'services.stop_missing:' + node);
+      if (workerClaim) {
+        // Express database timestamps on the same clock as the stop and its recovery probes.
+        const epoch = Math.round(performance.timeOrigin + receipt.faultAtMs);
+        for (const field of ['claimedMs', 'expiresMs', 'reclaimedMs']) workerClaim[field] -= epoch;
+      }
       const {signup, backup} = receipt.recovery;
       const {primary, publication, outsideStore, flux} = receipt.reconciliation ?? {};
       await check('mail_worker', () => assert.ok(survivors.includes(signup.result?.worker), 'services.stop_mail_worker'));
