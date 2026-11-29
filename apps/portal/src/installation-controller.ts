@@ -50,7 +50,10 @@ export class InstallationController {
    if(!v.revokedAt||!v.portalRemovedAt||v.installationId!==selected.installationId||v.venueId!==selected.venueId
       ||v.organisationId!==selected.organisationId||v.legalBusinessId!==selected.legalBusinessId)this.error='unavailable';
    else{
-    this.installations=this.installations.map(i=>i===selected?{...i,revokedAt:v.revokedAt,portalRemovedAt:v.portalRemovedAt,paidMailConsent:v.paidMailConsent}:i);
+    const removed={...selected,revokedAt:v.revokedAt,portalRemovedAt:v.portalRemovedAt};
+    if(v.paidMailConsent)removed.paidMailConsent=true;
+    else delete removed.paidMailConsent;
+    this.installations=this.installations.map(i=>i===selected?removed:i);
     this.confirming=undefined;this.#reconcile();
    }
   }
@@ -65,7 +68,9 @@ export class InstallationController {
   if(generation!==this.#generation)return;
   this.pending=false;
   if(result.ok&&result.value.paid===false){
-   this.installations=this.installations.map(i=>i.installationId===installationId?{...i,paidMailConsent:undefined}:i);
+   for(const installation of this.installations){
+    if(installation.installationId===installationId)delete installation.paidMailConsent;
+   }
    this.paidMailWithdrawn=true;
   }else if(!result.ok)this.#failure(result);
   else this.error='venueEmailFailed';
