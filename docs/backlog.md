@@ -1078,9 +1078,9 @@ closes the accepted three-category measurement. Ordinary code PRs still ran abou
 root cut omits nine audited synthetic suites on selected package-only PRs.
 **Open:** measure its hosted job-minute saving on a healthy natural eligible PR.
 [Registration timing and allocation](backlog/package-ci-runtime.md#allocate-work-by-elapsed-file-time)
-covers the registration sample. Agree the pairing boundary before moving code.
-Review the retained
-receipt fallback and weekly cost-check policy separately. Sample infrastructure
+links the timings by area and the qualification rule. Agree the pairing boundary
+if a package split becomes necessary. Review the retained receipt fallback and
+weekly cost-check policy separately. Sample infrastructure
 and cost-input PRs as they arrive naturally; no measurement-only reruns.
 
 ## Dependency-cache miss job budgets (D507)

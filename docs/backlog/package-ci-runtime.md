@@ -18,7 +18,9 @@ reported `durationMs` per file across comparable runs. The current table uses
 [#1497](https://github.com/waitron-io/waitron-cloud/actions/runs/46206878688),
 [#1493](https://github.com/waitron-io/waitron-cloud/actions/runs/46197743249) and
 [#1492](https://github.com/waitron-io/waitron-cloud/actions/runs/46197256169).
-Their longest jobs took 320, 361 and 356 seconds.
+Their longest jobs took 320, 361 and 356 seconds. The
+[D659 measurement](../superpowers/plans/2026-11-29-d659-registration-balance.md)
+gives the timing by area and compares allocations before a package split.
 
 The case reporter uses Node's file summaries, which omit module loading.
 Workers overlap and share runner resources. Their reported times are weights
