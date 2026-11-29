@@ -47,11 +47,18 @@ The box needs a fresh publication to serve another hosted copy. A live menu can
 pass the eligibility check as soon as you remove the block. Production venues
 refuse the command.
 
-On the Amazon test layout, set `TEST_CLOUD_LIVE_GUEST_MENU=1` when you start the
-account service to show the block control in the owner’s portal even before the
-venue has a hosted copy. The same setting starts the eligibility check on the
-private Compose network. A public menu still needs the separate gateway and box
-setup.
+For the [paired menu rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable),
+use Test Cloud venue mode (`CLOUD_VENUE_SERVICE_LEVELS=test` and
+`CLOUD_TEST_SERVICE_PLANS=0`). The Amazon layout already sets that mode.
+Set `TEST_CLOUD_LIVE_GUEST_MENU=1` for the account service. It shows the owner’s
+block control before the venue has a hosted copy and starts the eligibility
+check on the private Compose network.
+
+Set `GATEWAY_LIVE_GUEST_MENU=1` for the test gateway in the agreed rehearsal
+window. The paired box must serve its menu on tunnel port 8443 using its staff
+certificate. The gateway checks whether the venue can share before sending
+each request and again before returning the response. Both switches default
+to off. The gateway refuses its switch in production and with signed metering.
 
 For the Amazon target, first qualify the [public HTTPS layout](test-cloud.md#configure-a-separate-https-test-name),
 including venue certificates and UDP 51820. Its service switch uses the same

@@ -77,6 +77,13 @@ export function testRuntimeEnvironment(role,config,environment={}){
    result.TEST_CLOUD_LIVE_GUEST_MENU='1';
   }
  }
+ if(role==='gateway'){
+  const liveMenu=environment.GATEWAY_LIVE_GUEST_MENU??'0';
+  if(liveMenu!=='0'){
+   if(liveMenu!=='1'||mode!=='test-venue-levels'||environment.NODE_ENV==='production')throw Error('test_cloud.live_guest_menu');
+   result.GATEWAY_LIVE_GUEST_MENU='1';
+  }
+ }
  if(role==='account'&&mode==='test-venue-levels'){
   if(environment.TEST_CLOUD_AMAZON==='1'&&environment.TEST_CLOUD_GUEST_MENU==='1'&&environment.NODE_ENV!=='production'){
    const origin=new URL(result.CLOUD_PORTAL_ORIGIN);

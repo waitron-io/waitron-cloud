@@ -3,7 +3,7 @@ import {test,mock} from 'node:test';
 import {createServer,request} from 'node:http';
 import {IncomingMessage,type RequestListener,type ServerResponse} from 'node:http';
 import {Socket} from 'node:net';
-import {EventEmitter} from 'node:events';
+import {EventEmitter,once} from 'node:events';
 import {createServer as httpsServer} from 'node:https';
 import https from 'node:https';
 import {syncBuiltinESMExports} from 'node:module';
@@ -13,8 +13,10 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
-import {createPublicGate,type PublicGateOptions} from '../src/public-gate.ts';
+import {authorizeGuestMenu,createPublicGate,matchGuestMenu,type PublicGateOptions,type PublicGateRoute} from '../src/public-gate.ts';
 const host='sol.example.test';
+const venueId='30000000-0000-4000-8000-000000000012';
+type SignedRoute=PublicGateRoute&{venueId:string};
 for(const outcome of ['403','429','network','worker','challenge','success'])test(`served challenge script recovers from ${outcome}`,async()=>{
  const f=await fixture();try{
   const script=await(await f.send('/_cloud/challenge.js')).text();
@@ -72,7 +74,7 @@ for(const outcome of ['403','429','network','worker','challenge','success'])test
  }finally{await f.close();}
 });
 async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
- liveMenu?:{authorize?:NonNullable<PublicGateOptions['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener}){
+ liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener}){
  let routed=true;
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
@@ -80,8 +82,8 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=staff.sol.example.test','-addext','subjectAltName=DNS:staff.sol.example.test','-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const key=await readFile(join(root,'key.pem')),certificate=await readFile(join(root,'cert.pem'));await rm(root,{recursive:true});
  let upstream=0;let headers:Record<string,unknown>={};
- const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&(req.url==='/'||req.url?.startsWith('/synthetic-menu'))){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
- const gate=createPublicGate({key:randomBytes(32),now:()=>now,difficulty:8,ca:certificate,beginForward,menu:liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return address.port;}}]:[]});
+ const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
+ const gate=createPublicGate({key:randomBytes(32),now:()=>now,difficulty:8,ca:certificate,beginForward,menu:liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu?1:address.port;}}]:[]});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
  const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
   const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
@@ -453,11 +455,52 @@ test('public menu forwards only an allowed GET or HEAD over verified box TLS',as
   assert.doesNotMatch(page.headers.get('content-security-policy')??'',/frame-ancestors/);
   assert.equal(await (await f.send(menuPath,headers,'HEAD')).text(),'');
   assert.equal((await f.send(menuPath,headers,'POST')).status,405);
-  assert.equal((await f.send(menuPath+'?unknown=1',headers)).status,404);
   assert.equal((await f.send(menuPath,{...headers,'x-waitron-sni':'other.example.test'})).status,421);
   assert.equal((await f.send('/public/availability')).status,403);
   assert.deepEqual(requests,['GET','HEAD']);
   assert.equal(f.gate.stats().forwarded,0);
+ }finally{await f.close();}
+});
+
+test('public menu passes raw page queries to the TLS box and follows only query-free relative redirects',async()=>{
+ const targets:string[]=[];
+ const f=await fixture(undefined,{match:matchGuestMenu,respond:(req,res)=>{
+  const target=req.url!;
+  targets.push(target);
+  if(target.includes('?'))res.writeHead(302,{location:target.split('?')[0]!});
+  res.end();
+ }});
+ try{
+  for(const [target,method,destination] of [
+   ['/?','GET','/'],['/synthetic-menu?source=%2F%3f&source=a+b','GET','/synthetic-menu'],
+   ['/synthetic-menu/es-ES?unknown=%26%3D&unknown=','HEAD','/synthetic-menu/es-ES'],
+  ] as const){
+   const redirect=await f.send(target,menuAccept,method);
+   assert.equal(redirect.status,302,target);
+   assert.equal(redirect.headers.get('location'),destination);
+   assert.equal((await f.send(destination,menuAccept,method)).status,200);
+   assert.deepEqual(targets.splice(0),[target,destination]);
+  }
+ }finally{await f.close();}
+});
+
+test('public menu admits only the box’s public assets and photo recipes',async()=>{
+ const f=await fixture(undefined,{match:matchGuestMenu,respond:(_req,res)=>res.end('published')});
+ const assets='/_customer-menu/assets/',photos='/_customer-menu/photos/',image='a'.repeat(64)+'.webp';
+ const square=`${photos}v1/${image}/square/0-50-100.webp`,dish=`${photos}v2/${image}/till/10-0-125.webp`;
+ try{
+  for(const path of [assets+'chunk-A_1.js','/_customer-menu/favicon.ico','/_customer-menu/favicon.svg',
+   '/_customer-menu/apple-touch-icon.png',square,`${photos}v1/${image}/display/0-50-100.webp`,dish])
+   assert.equal((await f.send(path)).status,200,path);
+  assert.equal(f.count(),7);
+  for(const path of ['/public/availability','/_cloud/challenge','/_cloud/challenge.js','/_cloud/worker.js','/_cloud/solve'])
+   assert.equal((await f.send(path+'?x=1')).status,404,path);
+  for(const path of ['//synthetic-menu','/synthetic-menu/../es','/synthetic-menu%2fes','/synthetic-menu\\es',
+   '/synthetic-menu-','/Synthetic-menu','/'+ 'a'.repeat(64),assets+'.',assets+'..',assets+'nested/chunk.js',
+   assets+'chunk.js?',square+'?quality=1',dish.replace('/v2/','/v1/'),square.replace('/v1/','/v2/'),
+   square.replace('0-50','00-50'),square.replace(image,image.toUpperCase()),square.replace('.webp/','.svg/')])
+   assert.equal((await f.send(path)).status,404,path);
+  assert.equal(f.count(),7);
  }finally{await f.close();}
 });
 
@@ -583,14 +626,56 @@ test('public menu replaces an oversized response declared at headers with a read
  }finally{await f.close();}
 });
 
-test('gateway refuses public menu with signed metering before network startup',()=>{
- const result=spawnSync(process.execPath,[new URL('../src/gateway-cli.ts',import.meta.url).pathname],{
-  encoding:'utf8',timeout:5000,env:{PATH:process.env.PATH,GATEWAY_LIVE_GUEST_MENU:'1',
-   GATEWAY_CELL_ID:'00000000-0000-0000-0000-000000000001',GATEWAY_TRAFFIC_MODE:'test',GATEWAY_TRAFFIC_COUNTRY:'ES',
-   GATEWAY_TRAFFIC_ENVIRONMENT:'test',GATEWAY_TRAFFIC_SOCKET_DIRECTORY:'/state/traffic',GATEWAY_TRAFFIC_OPERATIONAL_SOURCES:'["127.0.0.2"]'},
+test('public menu checks signed venue authority and stops on denial, failure or cancellation',{timeout:5000},async t=>{
+ const requests:string[]=[];
+ let answer=204;
+ const reader=createServer((req,res)=>{
+  requests.push(`${req.method} ${req.url}`);
+  if(answer===0)return;
+  res.writeHead(answer,answer===302?{location:'/elsewhere'}:{}).end();
+ }).listen(0,'127.0.0.1');
+ t.after(()=>{reader.closeAllConnections();reader.close();});
+ await once(reader,'listening');
+ const bound=reader.address();assert.ok(bound&&typeof bound!=='string');
+ const origin='http://127.0.0.1:'+bound.port;
+ const f=await fixture(undefined,{
+  authorize:(route,signal)=>authorizeGuestMenu(route,signal,origin),
+  respond:(_req,res)=>res.end('menu'),
  });
- assert.equal(result.status,1);
- assert.match(result.stderr,/guest_menu_metering_incompatible/);
+ t.after(()=>f.close());
+ const signedRequest='GET /guest-menu/30000000-0000-4000-8000-000000000012';
+ for(const [reply,status,reads] of [[204,200,2],[404,404,1],[200,503,1],[302,503,1],[500,503,1],[0,503,1]] as const){
+  answer=reply;
+  assert.equal((await f.send(menuPath,{'x-waitron-venue-id':'claimed-by-visitor'})).status,status);
+  assert.deepEqual(requests.splice(0),Array(reads).fill(signedRequest));
+  assert.equal(f.count(),1);
+ }
+ const visitor=new AbortController(),reading=once(reader,'request');
+ const rejected=assert.rejects(authorizeGuestMenu({venueId},visitor.signal,origin),{name:'AbortError'});
+ await reading;
+ visitor.abort();
+ await rejected;
+ assert.deepEqual(requests,[signedRequest]);
+});
+
+test('gateway validates the public menu switch before network startup',()=>{
+ const metered={GATEWAY_CELL_ID:'00000000-0000-0000-0000-000000000001',GATEWAY_TRAFFIC_MODE:'test',GATEWAY_TRAFFIC_COUNTRY:'ES',
+  GATEWAY_TRAFFIC_ENVIRONMENT:'test',GATEWAY_TRAFFIC_SOCKET_DIRECTORY:'/state/traffic',GATEWAY_TRAFFIC_OPERATIONAL_SOURCES:'["127.0.0.2"]'};
+ for(const [environment,expected] of [
+  [metered,/guest_menu_metering_incompatible/],
+  [{NODE_ENV:'production'},/guest_menu_test_mode_required/],
+  [{CLOUD_VENUE_SERVICE_LEVELS:'0'},/guest_menu_test_mode_required/],
+  [{CLOUD_TEST_SERVICE_PLANS:'1'},/guest_menu_test_mode_required/],
+  [{GATEWAY_LIVE_GUEST_MENU:'yes'},/invalid_guest_menu_switch/],
+  [{},/GATEWAY_CELL_ID required/],
+  [{GATEWAY_LIVE_GUEST_MENU:'0',NODE_ENV:'production'},/GATEWAY_CELL_ID required/],
+ ] as const){
+  const result=spawnSync(process.execPath,[new URL('../src/gateway-cli.ts',import.meta.url).pathname],{
+   encoding:'utf8',timeout:5000,env:{PATH:process.env.PATH,GATEWAY_LIVE_GUEST_MENU:'1',CLOUD_VENUE_SERVICE_LEVELS:'test',...environment},
+  });
+  assert.equal(result.status,1);
+  assert.match(result.stderr,expected);
+ }
 });
 
 test('public menu returns readable 429 when the wait expires and keeps availability separate',async()=>{
