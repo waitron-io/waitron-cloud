@@ -426,5 +426,8 @@ async function runKubernetesCli() {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   // The services rehearsal imports the verifier from this module.
-  void runKubernetesCli();
+  runKubernetesCli().catch(error => {
+    console.error(error);
+    process.exitCode = 1;
+  });
 }

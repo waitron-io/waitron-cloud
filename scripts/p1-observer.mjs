@@ -51,7 +51,8 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
     const state = states[name], at = now(), controller = new AbortController();
     const afterStop = stoppedAt !== undefined;
     const nextBackup = name === 'backup' && state.recovered;
-    const secondFresh = nextBackup && secondFreshAfter !== undefined && !state.secondFreshStarted;
+    const secondFresh = nextBackup && secondFreshAfter !== undefined && !state.secondFreshStarted &&
+      at < stoppedAt + finalBackupAfter;
     const fresh = afterStop && (!nextBackup || secondFresh || holdMs === undefined);
     if (secondFresh) state.secondFreshStarted = true;
     const pending = state.pending = {at, controller, ended: false, afterStop, fresh, attempts: []};
@@ -138,11 +139,14 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
         if (recordFailures && stoppedAt !== undefined && name !== 'backup' && name !== 'signup' &&
             at + deadline >= stoppedAt + holdMs) continue;
         if (name === 'signup' && state.recovered) continue;
-        // Leave a full verifier deadline between the second capture and the final retained read.
+        // Keep the final retained read after the second fresh restore.
         if (name === 'backup' && state.recovered) {
           const awaitingSecond = secondFreshAfter !== undefined && !state.secondFreshStarted;
           if (state.finalBackup || at < stoppedAt + (awaitingSecond ? secondFreshAfter : finalBackupAfter)) continue;
-          if (awaitingSecond && probes.secondBackupReady?.() === false) continue;
+          if (awaitingSecond && probes.secondBackupReady) {
+            assert.ok(at < stoppedAt + finalBackupAfter, 'p1.second_backup_window');
+            if (!probes.secondBackupReady()) continue;
+          }
         }
         launch(name);
       }

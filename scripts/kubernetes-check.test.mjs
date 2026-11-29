@@ -401,7 +401,7 @@ test('the Task 12 command starts the outside rehearsal preflight', () => {
 
 test('the Task 12 command reaches Kind with valid image pins', () => {
   const linux = 'data:text/javascript,Object.defineProperty(process,"platform",{value:"linux"})';
-  const env = {...process.env, PATH: '', TEST_CLOUD_INTEGRATION_IMAGE: 'sha256:' + 'a'.repeat(64),
+  const env = {...process.env, PATH: '', NODE_OPTIONS: '--unhandled-rejections=warn', TEST_CLOUD_INTEGRATION_IMAGE: 'sha256:' + 'a'.repeat(64),
     TEST_CLOUD_INTEGRATION_WAITRON_IMAGE: 'sha256:' + 'b'.repeat(64)};
   const run = spawnSync(process.execPath, ['--import', linux, 'scripts/kubernetes-check.mjs', '--outside-baseline', '--task12'],
     {env, encoding: 'utf8', timeout: 10000});
