@@ -347,7 +347,7 @@ async function waitForRelayStage(read,stage,child){
  assert.fail('relay did not reach '+stage);
 }
 
-for(const stage of ['claim','cancelled claim','held admission','released admission','SMTP reply']){
+for(const stage of ['claim','cancelled claim','released claim','held admission','released admission','SMTP reply']){
  test('the email command stops the venue relay during '+stage,{timeout:30000},async t=>{
   const {db,context}=await setup(t);
   const config=await prepareAccount(t,context),issuer=createLeaseIssuer(config.installation.issuerKey);
@@ -368,6 +368,8 @@ for(const stage of ['claim','cancelled claim','held admission','released admissi
    scope:{venueId:grant.venueId,installationId:box.installationId,recipient:body.recipient,from:'staff@venue.example.test'}};
   const lock=await db.pool.connect();
   try{
+   // The session lock keeps admission blocked after the table lock is released.
+   if(stage==='released claim')await lock.query("SELECT pg_advisory_lock(hashtextextended('relay-message:'||$1||':'||$2,0))",[box.installationId,body.messageId]);
    await lock.query('BEGIN');
    if(stage.endsWith('claim'))await lock.query('LOCK TABLE relay_messages IN ACCESS EXCLUSIVE MODE');
    if(stage.endsWith('admission'))await lock.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-message:'||$1||':'||$2,0))",[box.installationId,body.messageId]);
@@ -380,7 +382,7 @@ for(const stage of ['claim','cancelled claim','held admission','released admissi
    }
    const start=performance.now();
    assert.ok(child.stop());
-   if(stage==='cancelled claim'||stage==='released admission'){
+   if(stage==='cancelled claim'||stage.startsWith('released ')){
     await waitForRelayStage(()=>child.stopping,'SIGTERM',child);
     if(stage==='cancelled claim')assert.equal((await db.pool.query('SELECT pg_cancel_backend($1) AS cancelled',[blocked.pid])).rows[0].cancelled,true);
     else await lock.query('ROLLBACK');
@@ -390,14 +392,15 @@ for(const stage of ['claim','cancelled claim','held admission','released admissi
    assert.equal(result.signal,null,result.stderr);
    assert.equal(result.code,0,result.stderr);
    assert.ok(elapsed<10000,'email command exceeded 10 s after SIGTERM: '+elapsed+' ms');
+   if(stage==='released claim')assert.ok(elapsed<3000,'a claim finishing during stop must skip the blocked admission: '+elapsed+' ms');
    assert.equal(result.stderr.includes('Test relay worker failed'),stage==='cancelled claim',result.stderr);
   }finally{
-   try{await lock.query('ROLLBACK');}finally{lock.release();await smtp.close();}
+   try{await lock.query('ROLLBACK');}finally{lock.release(stage==='released claim');await smtp.close();}
   }
   const handedOff=stage==='SMTP reply';
   const row=(await db.pool.query('SELECT state,reason,attempts,payload IS NOT NULL AS retained,claim_id IS NOT NULL AS has_claim FROM relay_messages WHERE message_id=$1',[body.messageId])).rows[0];
   assert.deepEqual(row,handedOff?{state:'uncertain',reason:'uncertain',attempts:1,retained:false,has_claim:false}
-   :{state:'queued',reason:null,attempts:0,retained:true,has_claim:stage.endsWith('admission')});
+   :{state:'queued',reason:null,attempts:0,retained:true,has_claim:stage.endsWith('admission')||stage==='released claim'});
   assert.equal(received,handedOff?1:0);
   if(!handedOff)assert.equal(smtp.connections,0);
  });
