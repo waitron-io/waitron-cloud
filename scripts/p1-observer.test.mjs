@@ -85,6 +85,7 @@ test('the measured Kind leg reports fresh work and checks the retained backup ne
     ready: () => {}, stopped: async () => {}, replacement: async () => {}});
   assert.ok(result.offMs >= 360_000 && result.offMs <= 362_000);
   assert.equal(result.backupsAfterStop, 2);
+  assert.equal(Object.hasOwn(result, 'backupProofs'), false);
   assert.ok(result.samples.some(sample => sample.name === 'backup' && sample.startedMs === 300_000 && sample.ok));
   assert.deepEqual(result.recovery.backup.result, {verifiedAt: 0, verifier: 'verifier-process'});
   assert.deepEqual(result.recovery.signup.result, {deliveredAt: 0, worker: 'email-process'});

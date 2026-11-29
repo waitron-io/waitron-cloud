@@ -1475,6 +1475,8 @@ The [dry run in step 6](#one-owner-started-amazon-experiment) makes the same che
 The observer keeps the hourly signup request allowance and counts signup
 requests and completions together against eight attempts per 15 minutes.
 It checks for room before each stop and records the HTTP outcomes.
+After email delivery, signup retries reuse the same one-use link to preserve the
+daily account allowance. The receipt records success only after the completion response.
 Each 15-minute hold schedules a second fresh restore at seven and a half minutes,
 then reads the retained backup again near the end.
 Before each stop, including the full restart, the rehearsal sends one

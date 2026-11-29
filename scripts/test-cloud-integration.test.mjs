@@ -172,6 +172,31 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
       await new Promise(resolve => server.close(resolve));
     }
   })));
+
+  await t.test('records real signup replies and excludes a request cancelled before sending', async () => {
+    const {requestIntegrationApi} = await load();
+    const {createP1Budget} = await import('./p1-observer.mjs');
+    const budget = createP1Budget(() => 123, 20, {sharedSignupWindow: true});
+    budget.prepareStop('node-one');
+    let received = 0;
+    const server = createServer({key, cert}, (req, res) => {
+      assert.equal(req.url, '/api/account/signup/request');
+      received++;
+      res.writeHead(202).end('{"status":"accepted"}');
+    });
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const options = {hostname: '127.0.0.1', servername: 'localhost', ca: cert, port: server.address().port,
+      path: '/api/account/signup/request', budget};
+    try {
+      assert.equal((await requestIntegrationApi(options, {email: 'probe@example.test'})).status, 202);
+      await assert.rejects(async () => requestIntegrationApi({...options, signal: AbortSignal.abort()}, {email: 'probe@example.test'}),
+        {name: 'AbortError'});
+      assert.equal(received, 1);
+      assert.deepEqual(budget.attempts(), [{name: 'signup-request', atMs: 123, stopped: 'node-one', status: 202}]);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
 });
 
 test('measured activity renews the original session and leaves subsequent reads passive', async t => {
@@ -570,13 +595,13 @@ test('a fresh outside backup keeps the original verification bound to its origin
 });
 
 test('the service-stop signup completes with the delivered token and reports only the worker', async () => {
-  const {completeOutsideSignup} = await load();
+  const {createOutsideSignupProbe} = await load();
   const origin = 'https://cloud.example.test', recipient = 'rehearsal@example.test';
   const signal = AbortSignal.timeout(5000);
   const token = 'a'.repeat(43);
   const run = async status => {
     const posted = [];
-    const result = await completeOutsideSignup({origin, recipient, signal, password: 'Fixture password',
+    const signup = createOutsideSignupProbe({origin, recipient, password: 'Fixture password',
       readMail: async email => {
         assert.equal(email, recipient);
         assert.deepEqual(posted, ['/api/account/signup/request']);
@@ -594,11 +619,33 @@ test('the service-stop signup completes with the delivered token and reports onl
         return {status, body: {accountId: 'synthetic-account'}};
       },
     });
+    const result = await signup(signal);
     assert.deepEqual(posted, ['/api/account/signup/request', '/api/account/signup/complete']);
     return result;
   };
   assert.deepEqual(await run(201), {worker: 'node-one'});
   await assert.rejects(run(503), /integration\.fault_signup_complete/);
+});
+
+test('sign-up retry keeps the same confirmation after an uncertain reply', async () => {
+  const {createOutsideSignupProbe} = await load();
+  const origin = 'https://cloud.example.test', token = 'b'.repeat(43);
+  const results = [], lost = Error('connection lost after submission');
+  const signup = createOutsideSignupProbe({origin, recipient: 'probe@example.test', password: 'Fixture password',
+    readMail: async () => ({Text: origin + '/signup#token=' + token, Username: 'node-two'}),
+    api: async (path, body) => {
+      results.push([path, body]);
+      if (path === '/api/account/signup/request') return {status: 202};
+      if (results.length === 2) throw lost;
+      return {status: 201};
+    }});
+  await assert.rejects(signup(), error => error === lost);
+  assert.deepEqual(await signup(), {worker: 'node-two'});
+  assert.deepEqual(results, [
+    ['/api/account/signup/request', {email: 'probe@example.test'}],
+    ['/api/account/signup/complete', {token, password: 'Fixture password'}],
+    ['/api/account/signup/complete', {token, password: 'Fixture password'}],
+  ]);
 });
 
 test('the signed upload rehearsal checks the first fresh reply and any later reserve failures', async () => {

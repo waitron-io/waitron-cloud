@@ -117,7 +117,7 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
               }
               state.recovered = true; state.count++;
               if (name === 'backup') {
-                if (pending.fresh && holdMs !== undefined) {
+                if (pending.fresh && secondFreshAfter !== undefined) {
                   freshBackups.push({...pending.result, completedMs});
                 }
                 if (pending.at >= stoppedAt + finalBackupAfter && (holdMs === undefined || !pending.fresh)) {
@@ -151,7 +151,7 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
       if (holdEnded || (replacementReady && (!reconcile || repair?.done) && states.backup.finalBackup && at >= stoppedAt + (holdMs ?? 0) &&
           names.every(name => states[name].recovered && !states[name].pending))) {
         return {samples, faultAtMs: faultAt, backupsAfterStop: states.backup.count,
-          ...(holdMs !== undefined && {backupProofs: {fresh: freshBackups, retained: states.backup.retained ?? false}}),
+          ...(secondFreshAfter !== undefined && {backupProofs: {fresh: freshBackups, retained: states.backup.retained ?? false}}),
           reconciliation: reconcile ? repair?.result : 'unavailable',
           stoppedMs: stoppedAt - faultAt, offMs: at - stoppedAt,
           ...(recordFailures && {failures: [...failures].map(([check, count]) => ({check, count}))}),
