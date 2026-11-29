@@ -25,7 +25,7 @@ seconds after adding a passkey during box recovery. The email recovery case hit 
 [#1495](https://github.com/waitron-io/waitron-cloud/actions/runs/46202416323/job/141157454608).
 A Linux browser test reproduced the email timeout when the passkey list started between pressing
 and releasing Add a passkey. The list returned successfully and no registration request reached
-the server. The Add button now stays available during the list read. The box test still covers
+the server. The Add button now stays available during the first list read. The box test still covers
 late proof-status and passkey-list replies. The original CI jobs lacked passkey response traces,
 so their exact cause remains open. The email case now records passkey responses on failure, and
 both cases record recovery completion responses.

@@ -74,8 +74,8 @@ export class PasskeyController {
   }
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
-  // The Add button can accept a press while the list loads because enrolment waits for that read.
-  get actionPending() { return this.pending && (!this.#listRead || this.#enrollingAfter === this.#listRead); }
+  // A press during the first list read can wait for it. Subsequent reads keep the controls busy.
+  get actionPending() { return this.pending && (this.loaded || !this.#listRead || this.#enrollingAfter === this.#listRead); }
 
   fence() { this.#generation++; this.#listRead = undefined; this.#browser.cancel?.(); this.#autofill = false; this.pending = false; this.error = undefined; this.notice = undefined; }
 
