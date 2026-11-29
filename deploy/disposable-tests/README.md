@@ -144,7 +144,15 @@ You receive the command’s verified exit status after independent cleanup verif
 
 The version-2 `manual-one-slot` configuration retains its original single slot, automatic host startup and background Mac recovery. To enable a reviewed pool, use `mode: "manual-slots"` and an integer `slots` from 2 through 16 in a new immutable configuration; this format limit is not measured host capacity. Do not erase a gate or free a lease because it is old. Retired releases stay gated; never invoke their old recovery commands directly. The current entry point does not accept `--recover RESOURCE_ID`; background `--once` uses only the recorded resource. Current guest tools have direct version pins but still resolve transitives from signed Debian indexes. Choose the operating count from the recorded real-job memory measurements, not the format limit.
 
-Only source receipt allows up to five seconds of incoming clock skew. It uses one host timestamp, clamps the deadline to at most 55 minutes, and atomically persists that strict value before arming the turn timer. Preparation, execution, the VM and guest retain strict deadlines. SIGTERM, SIGINT and SIGHUP report 143 during a handled cancellation; a closed terminal pipe cannot abort cleanup.
+### Request a longer manual turn
+
+A manual turn has a 55-minute limit from reservation. For a turn cleared to run longer, prefix
+the installed shared helper command with `DISPOSABLE_TEST_MINUTES=65` so the setting applies
+only to that invocation. The helper accepts whole minutes from 1 to 65. Publish the matching
+helper, server controller and host recipe before requesting a longer turn. An older server
+controller refuses the option with a usage error.
+
+Only source receipt allows up to five seconds of incoming clock skew. It uses one host timestamp, clamps the deadline to at most 65 minutes, and atomically persists that strict value before arming the turn timer. Preparation, execution, the VM and guest retain strict deadlines. SIGTERM, SIGINT and SIGHUP report 143 during a handled cancellation; a closed terminal pipe cannot abort cleanup.
 
 ## Recover interrupted Mac turns automatically
 
@@ -335,7 +343,7 @@ to NEW. Upload reception holds no slot;
 admission starts after reception and rechecks capacity. Its counted upload lets a
 command finish while stdin stays open; observed EOF or a signal cancels the turn
 and retains independent guest cleanup. A sleeping Mac leaves the guest's existing
-55-minute command bound in force. The status adapter streams the canonical reader
+turn deadline in force. The status adapter streams the canonical reader
 over the shared SSH connection. An unreachable controller reports unknown capacity.
 Qualify real CI, restart and Mac-sleep behavior on the installed service before
 retiring the previous CI host's startup service.

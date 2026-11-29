@@ -18,11 +18,21 @@ test('the host refuses candidate-controlled sockets, mounts, images, ports and s
 });
 
 test('escaping resource IDs, out-of-range slots, expired deadlines and overlong turns are refused', () => {
-  for (const changed of [{resourceId: '../peer'}, {resourceId: 'dt-bridge-1-16-1'}, {resourceId: 'dt-bridge-1-0-0'}, {resourceId: 'dt-bridge-1-0-1;id'}, {deadline: Date.now() - 1}, {deadline: Date.now() + 3600000}, {deadline: 'later'}, {sshPublicKey: key + '\ncommand="id"'}]) {
+  for (const changed of [{resourceId: '../peer'}, {resourceId: 'dt-bridge-1-16-1'}, {resourceId: 'dt-bridge-1-0-0'}, {resourceId: 'dt-bridge-1-0-1;id'}, {deadline: Date.now() - 1}, {deadline: Date.now() + 3960000}, {deadline: 'later'}, {sshPublicKey: key + '\ncommand="id"'}]) {
     const result = plan({...request(), ...changed});
     assert.notEqual(result.status, 0); assert.match(result.stderr, /invalid|deadline/i);
     assert.equal(result.stdout, '');
   }
+});
+
+test('the host VM uses the remaining time on a 65-minute turn', () => {
+  const deadline = Date.now() + 3900000;
+  const result = plan({...request(), deadline});
+  assert.equal(result.status, 0, result.stderr);
+  const host = JSON.parse(result.stdout);
+  assert.equal(host.deadline, deadline);
+  const runtime = Number(host.service.find(value => value.startsWith('RuntimeMaxSec=')).split('=')[1]);
+  assert.ok(runtime >= Math.floor((deadline - Date.now()) / 1000) && runtime <= 3900);
 });
 
 test('a local guest uses a private disk, bounded unprivileged service and loopback-only management', () => {

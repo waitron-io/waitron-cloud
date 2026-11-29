@@ -25,6 +25,7 @@ IMAGE_SHA512 = 'd25999de0770d4cde1be72c299ba3ad94eac7ea8fd4d18f8cc86c69df69337e2
 
 GUEST_MEMORY_MIB = 16384
 HOST_CAP_MIB = 18432
+MAX_TURN_MS = 65 * 60 * 1000
 PEER_ADDRESSES = Path(__file__).with_name('peer-addresses.json')
 
 
@@ -313,7 +314,7 @@ def plan(request):
     resource = resource_id(request['resourceId'])
     deadline = request['deadline']
     now = int(time.time() * 1000)
-    if type(deadline) is not int or not now < deadline <= now + 3300000:
+    if type(deadline) is not int or not now < deadline <= now + MAX_TURN_MS:
         raise ValueError('Invalid absolute turn deadline')
     key = request['sshPublicKey']
     if not isinstance(key, str) or not re.fullmatch(r'ssh-ed25519 [A-Za-z0-9+/]{68}', key):

@@ -18,7 +18,7 @@ def execute(request, directory, environment=None, user=None, group=None, extra_g
     if (not isinstance(argv, list) or not 1 <= len(argv) <= 256 or
             any(not isinstance(v, str) or len(v) > 16384 or '\0' in v for v in argv) or not argv[0]):
         raise ValueError('Invalid command arguments')
-    if type(deadline) is not int or not now < deadline <= now+3300000:
+    if type(deadline) is not int or not now < deadline <= now+65*60*1000:
         raise ValueError('Invalid absolute command deadline')
     cancelled = 0
     def cancel(signum, frame):

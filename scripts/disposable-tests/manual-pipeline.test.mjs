@@ -46,7 +46,9 @@ if mode=='health':
  print(json.dumps({'healthy':os.environ['FIXTURE_MODE']!='unhealthy' and os.environ.get('FIXTURE_DOWN_HOST','') not in sys.argv}))
 elif mode=='transfer':
  import io,tarfile
- with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()),mode='r:') as archive:(root/'members.json').write_text(json.dumps(archive.getnames()))
+ with tarfile.open(fileobj=io.BytesIO(sys.stdin.buffer.read()),mode='r:') as archive:
+  (root/'members.json').write_text(json.dumps(archive.getnames()))
+  (root/'received-turn.json').write_bytes(archive.extractfile('request.json').read())
  (root/rid).touch();print('{}')
 elif mode=='prepare':
  if os.environ['FIXTURE_MODE']=='work':(root/'work.pid').write_text(str(os.getpid()));print('WORK-READY',flush=True);time.sleep(60)
@@ -65,6 +67,7 @@ elif mode=='inspect':
 else:sys.exit(125)
 `,{mode:0o700});
  const env={...process.env,PATH:join(root,'bin')+':'+process.env.PATH,FIXTURE_ROOT:root,FIXTURE_MODE:mode,TMPDIR:join(root,'tmp'),XDG_CACHE_HOME:join(root,'cache')};
+ delete env.DISPOSABLE_TEST_MINUTES;
  writeFileSync(join(root,'state/mac-controller.lock'),'',{mode:0o600});
  new LocalLeases(join(root,'state/ledger'),{hostGeneration:'fixture',slots:1,bootstrap:true});
  writeFileSync(join(root,'tmp/global-sentinel'),'unrelated');
@@ -584,8 +587,8 @@ for(const mode of ['normal','work'])test(`a framed manual upload ${mode==='norma
  assert.match(stdout,/"cleanup":"absent"/);assertNoTemporaries(f);assertControllerReleased(f);
 });
 
-for(const free of [0,1,'unknown'])test(`remote manual capture checks capacity before capture and leaves the retired Mac ledger untouched: ${free}`,async t=>{
- const admitted=free!==0;const f=fixture(t),remote=JSON.parse(readFileSync(f.config,'utf8'));remote.state=join(f.root,'remote-state');
+for(const [free,minutes,want] of [[0,undefined,75],[1,undefined,3],['unknown',undefined,3],[1,65,3],[1,66,125]])test(`remote manual capture with capacity ${free} and duration ${minutes??'default'}`,t=>{
+ const admitted=want===3;const f=fixture(t),remote=JSON.parse(readFileSync(f.config,'utf8'));remote.state=join(f.root,'remote-state');
  mkdirSync(remote.state,{mode:0o700});writeFileSync(join(remote.state,'mac-controller.lock'),'',{mode:0o600});
  new LocalLeases(join(remote.state,'ledger'),{hostGeneration:'fixture',slots:1,bootstrap:true});
  const remoteConfig=join(f.root,'remote.json');writeFileSync(remoteConfig,JSON.stringify(remote));
@@ -593,9 +596,25 @@ for(const free of [0,1,'unknown'])test(`remote manual capture checks capacity be
  const ssh=join(f.root,'bin/ssh'),body=readFileSync(ssh,'utf8');
  writeFileSync(ssh,body.replace("root=Path(os.environ['FIXTURE_ROOT']);parts=",`if '--systemd' in sys.argv[-1]:
  sys.stdin.read();print(${JSON.stringify(JSON.stringify({slots:{total:1,busy:free==='unknown'?'unknown':1-free,free},controller:{registered:true},jobs:[]}))});sys.exit(0)
-if '--bundle' in sys.argv[-1]:os.execv(${JSON.stringify(process.execPath)},[${JSON.stringify(process.execPath)},${JSON.stringify(script)},${JSON.stringify(remoteConfig)},'--bundle','I'])\nroot=Path(os.environ['FIXTURE_ROOT']);parts=`));
- const result=spawnSync('python3',['-I','-B',new URL('../../deploy/disposable-tests/mac-controller.py',import.meta.url).pathname,process.execPath,f.config,'remote','fixture.invalid','/opt/waitron-disposable-controller-fixture/config.json','I','repo','--','false'],{cwd:f.root,env:f.env,encoding:'utf8',timeout:10000});
- assert.equal(result.status,admitted?3:75,result.stdout+result.stderr);if(admitted)assert.match(result.stdout,/"cleanup":"absent"/);
+if '--bundle' in sys.argv[-1]:
+ parts=sys.argv[-1].split();args=parts[parts.index('--bundle'):]
+ (Path(os.environ['FIXTURE_ROOT'])/'remote-bundle-args.json').write_text(json.dumps(args))
+ os.execv(${JSON.stringify(process.execPath)},[${JSON.stringify(process.execPath)},${JSON.stringify(script)},${JSON.stringify(remoteConfig)},*args])\nroot=Path(os.environ['FIXTURE_ROOT']);parts=`));
+ const env={...f.env};
+ if(minutes!==undefined)env.DISPOSABLE_TEST_MINUTES=String(minutes);
+ const started=Date.now();
+ const result=spawnSync('python3',['-I','-B',macWrapper,process.execPath,f.config,'remote','fixture.invalid','/opt/waitron-disposable-controller-fixture/config.json','I','repo','--','false','--minutes','99'],{cwd:f.root,env,encoding:'utf8',timeout:10000});
+ assert.equal(result.status,want,result.stdout+result.stderr);
+ if(admitted){
+  assert.match(result.stdout,/"cleanup":"absent"/);
+  const bundleArgs=JSON.parse(readFileSync(join(f.root,'remote-bundle-args.json'),'utf8'));
+  assert.deepEqual(bundleArgs,minutes===65?['--bundle','I','--minutes','65']:['--bundle','I']);
+  const request=JSON.parse(readFileSync(join(f.root,'received-turn.json'),'utf8'));
+  const duration=minutes===65?3900000:3300000;
+  assert.ok(request.deadline>=started+duration && request.deadline<=Date.now()+duration,JSON.stringify(request));
+  assert.deepEqual(request.argv,['false','--minutes','99']);
+ }
+ if(want===125)assert.match(result.stderr,/minutes.*65/i);
  assert.equal(readFileSync(join(f.root,'state/ledger/state.json'),'utf8'),before);assert.equal(existsSync(join(f.root,'state/manual.lock')),true);
  assert.equal(existsSync(join(f.root,'packaged')),admitted);
  const ledger=JSON.parse(readFileSync(join(remote.state,'ledger/state.json'),'utf8'));assert.equal(Object.keys(ledger.turns).length,admitted?1:0);assert.equal(ledger.slots[0].state,'free');

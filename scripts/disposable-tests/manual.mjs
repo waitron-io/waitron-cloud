@@ -5,7 +5,7 @@ import {join, resolve, isAbsolute} from 'node:path';
 import {tmpdir} from 'node:os';
 import {randomUUID} from 'node:crypto';
 import {pathToFileURL} from 'node:url';
-import {LocalLeases,configuredSlots,configuredMemory,refuseLegacy,withAvailableSlot} from './leases.mjs';
+import {LocalLeases,configuredSlots,configuredMemory,refuseLegacy,withAvailableSlot,DEFAULT_TURN_MINUTES,MAX_TURN_MINUTES} from './leases.mjs';
 export {refuseLegacy,withAvailableSlot} from './leases.mjs';
 import {withKernelLock} from './kernel-lock.mjs';
 import {runLocal} from './local.mjs';
@@ -141,7 +141,7 @@ export async function reconcileManual({state,hostGeneration,slots=1,slot,transpo
 export async function main(args) {
   protectOutputStreams();
   const remote=args.length>=8 && args[1]==='remote' && args[6]==='--';
-  const bundled=args.length===3 && args[1]==='--bundle';
+  const bundled=args[1]==='--bundle' && (args.length===3 || (args.length===5 && args[3]==='--minutes'));
   const bootstrap=args.length===2 && args[1]==='--bootstrap';
   const reconciling=args.length===2 && args[1]==='--once';
   assert.ok(bootstrap || reconciling || bundled || remote || (args.length>=5 && args[3]==='--'),
@@ -150,6 +150,10 @@ export async function main(args) {
   let remoteHost,remoteConfiguration;
   if(remote){[,,remoteHost,remoteConfiguration,lane,checkout,,...argv]=args;assert.match(remoteHost,/^[a-zA-Z0-9][a-zA-Z0-9.:-]*$/);assert.match(remoteConfiguration,/^\/opt\/waitron-disposable-controller-[a-zA-Z0-9_-]+\/config\.json$/);}
   if(bundled){lane=args[2];argv=[];}
+  const requestedMinutes = bundled ? args[4] : bootstrap || reconciling ? undefined : process.env.DISPOSABLE_TEST_MINUTES;
+  const minutes = requestedMinutes === undefined ? DEFAULT_TURN_MINUTES : Number(requestedMinutes);
+  assert.ok(requestedMinutes === undefined || (/^[1-9][0-9]?$/.test(requestedMinutes) && minutes <= MAX_TURN_MINUTES),
+    `Turn minutes must be a whole number from 1 to ${MAX_TURN_MINUTES}`);
   if (!bootstrap && !reconciling) {
     assert.match(lane,/^[A-K]$/,'Invalid campaign lane');
     if(!bundled)assert.ok(argv.length>0 && argv[0] && argv.every(v=>!v.includes('\0')),'A literal command argument list is required');
@@ -243,14 +247,15 @@ export async function main(args) {
           const packaged=await runProcess('python3',['-I','-B',new URL('./bundle.py',import.meta.url).pathname,source,bundle,...privatePackages],{input:JSON.stringify({snapshot,argv}),capture:true,signal:cancellation.signal});
           assert.equal(packaged.code,0,'Manual bundle preparation failed');
           const release=remoteConfiguration.slice(0,-'/config.json'.length);
-          const command=`python3 -I -B ${release}/deploy/disposable-tests/mac-controller.py /opt/waitron-controller-node-v26.13.0/bin/node ${remoteConfiguration} --bundle ${lane}`;
+          const durationOption = requestedMinutes === undefined ? '' : ` --minutes ${minutes}`;
+          const command=`python3 -I -B ${release}/deploy/disposable-tests/mac-controller.py /opt/waitron-controller-node-v26.13.0/bin/node ${remoteConfiguration} --bundle ${lane}${durationOption}`;
           const result=await runProcess('bash',[new URL('../../deploy/disposable-tests/ssh.sh',import.meta.url).pathname,remoteHost,command],{input:statSync(bundle).size+'\n',inputPath:bundle,keepStdinOpen:true,signal:cancellation.signal,terminationGraceMs:500000});
           return {code:result.code};
         }
         transport.source = source;
         transport.privatePackages = privatePackages;
-        console.log(`Source ${snapshot}; command starts in a fresh VM, maximum 55 minutes.`);
-        return await runLocal({leases, transport, signal: cancellation.signal,
+        console.log(`Source ${snapshot}; command starts in a fresh VM, maximum ${minutes} minutes.`);
+        return await runLocal({leases, transport, signal: cancellation.signal, durationMs: minutes * 60_000,
           request: {lane, turn: 'manual-'+randomUUID(), snapshot, argv}});
       } finally { rmSync(temporary, {recursive: true, force: true}); }
     });

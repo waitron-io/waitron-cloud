@@ -157,9 +157,9 @@ test('pool admission skips unhealthy server slots without changing their leases'
   assert.equal(down.code,75);
 });
 
-test('lease duration cannot exceed 55 minutes and invalid requests never reserve', async t => {
+test('leases default to 55 minutes and accept an explicit duration up to 65 minutes', async t => {
   const {leases} = await setup(t);
-  for (const budget of [{durationMs: 3300001}, {durationMs: 0}, {durationMs: NaN}]) {
+  for (const budget of [{durationMs: 3900001}, {durationMs: 3960000}, {durationMs: 0}, {durationMs: NaN}]) {
     assert.throws(() => leases.reserveLocal(request(), budget), /duration/i);
   }
   for (const bad of [{lane: '../I'}, {turn: ''}, {snapshot: 'not-a-digest'}, {argv: []}, {argv: ['node', '\0']}]) {
@@ -167,6 +167,10 @@ test('lease duration cannot exceed 55 minutes and invalid requests never reserve
   }
   const lease = leases.reserveLocal(request()).lease;
   assert.equal(lease.deadline - lease.createdAt, 3300000);
+  assert.equal(leases.release(lease, {resourceId: lease.resourceId, absent: true}), true);
+  const longer = leases.reserveLocal(request('long-turn'), {durationMs: 3900000}).lease;
+  assert.equal(longer.deadline - longer.createdAt, 3900000);
+  assert.deepEqual(leases.inspect().slots[0].lease, longer);
 });
 
 test('host generation or slot budget changes refuse an existing ledger', async t => {

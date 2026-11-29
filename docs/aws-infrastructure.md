@@ -1464,8 +1464,9 @@ has fewer than six email requests left. The rehearsal sets this allowance to
 20 requests per hour to cover two setup accounts and three recovery windows
 with up to six attempts each.
 That pause happens before the 90-second recovery clock starts. The local
-machine-stop test has a 54-minute timeout. The guest’s separate 55-minute
-limit also covers setup.
+machine-stop test has a 54-minute timeout. The guest's separate deadline
+also covers setup. It defaults to 55 minutes and can be set up to 65 minutes
+when you start a [manual test turn](../deploy/disposable-tests/README.md#request-a-longer-manual-turn).
 
 Before writing the database witness row, the outside rehearsal waits up to
 180 seconds for the database controller to report three ready copies and
