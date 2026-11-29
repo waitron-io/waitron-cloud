@@ -207,18 +207,65 @@ export async function readStockholmWriter(bindKube, signal) {
 function livenessErrorClass(error) {
   if (typeof error !== 'string' || !error) return 'missing';
   if (/failed to build instance reachability checker|isolation check configuration/i.test(error)) return 'checker_setup';
-  if (/deadline exceeded|timed? ?out|timeout/i.test(error.replace(/\(requestTimeout:.*?\):/, ''))) return 'timeout';
   if (/connection refused/i.test(error)) return 'refused';
   if (/connection reset/i.test(error)) return 'reset';
   if (/no route to host|network is unreachable/i.test(error)) return 'unreachable';
+  if (/deadline exceeded|timed out|i\/o timeout|timeout awaiting|Client\.Timeout/i.test(error)) return 'timeout';
   if (/tls:|x509:/i.test(error)) return 'tls';
   return 'unknown';
 }
 
+const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value)) ? value : undefined;
+
+async function readWriterRestart(bindKube, limit, {pod, uid, restartCount, since, at: observedAt}) {
+  const identity = {pod, uid, restartCount};
+  const result = fields => ({writerRestart: {...identity, ...fields}});
+  try {
+    const kube = await bindKube(limit);
+    const inNamespace = (...args) => kube(['-n', servicesNamespace, ...args], {signal: limit});
+    const {items} = parseIntegrationJson(await inNamespace('get', 'events', '--field-selector', 'involvedObject.uid=' + uid, '-o', 'json'));
+    const events = items.filter(({involvedObject: object, message, source, reportingComponent}) =>
+      object?.uid === uid && object.name === pod && object.fieldPath === 'spec.containers{postgres}' &&
+      (reportingComponent || source?.component) === 'kubelet' && /liveness probe/i.test(message));
+    const lastAt = event => timestamp(event.lastTimestamp || event.series?.lastObservedTime || event.eventTime);
+    const restartAt = events.filter(event => event.reason === 'Killing').map(lastAt).filter(Boolean).sort().at(-1);
+    const firstAt = event => timestamp(event.firstTimestamp || event.eventTime);
+    const start = Math.floor(Date.parse(since) / 1000) * 1000;
+    const first = events.filter(event => event.reason === 'Unhealthy' && Date.parse(firstAt(event)) >= start &&
+      Date.parse(lastAt(event)) <= Date.parse(restartAt))
+      .sort((a, b) => Date.parse(firstAt(a)) - Date.parse(firstAt(b)))[0];
+    const firstProbeAt = first ? firstAt(first) : null;
+    const httpStatus = Number(first?.message.match(/statuscode: (\d{3})\b/)?.[1]) || null;
+    const from = firstProbeAt ?? since;
+    // Keep the whole event second because a probe can log fractional seconds.
+    const end = first ? Math.floor(Date.parse(restartAt) / 1000) * 1000 + 1000 : Date.parse(observedAt);
+    const read = async (...args) => {
+      try {
+        const raw = await inNamespace('logs', pod, '-c', 'postgres', '--timestamps', '--since-time=' + from, ...args);
+        const rows = raw.split('\n').flatMap(line => {
+          const at = timestamp(line.split(' ')[0]);
+          if (!at || Date.parse(at) < Date.parse(from) || Date.parse(at) >= end) return [];
+          try {
+            const {msg, apiServerErr, error} = JSON.parse(line.slice(line.indexOf('{')));
+            if (msg !== 'Instance connectivity error - liveness probe failing') return [];
+            const peer = typeof error === 'string' && error.match(/for instance \[(cloud-db-\d+)\]/)?.[1];
+            return [{at, apiError: livenessErrorClass(apiServerErr), isolationError: livenessErrorClass(error),
+              peerRole: peer ? (peer === pod ? 'writer' : 'replica') : 'unknown'}];
+          } catch {return [];}
+        });
+        return rows.length ? rows : {gap: 'liveness_log_missing'};
+      } catch {return {gap: 'liveness_log_unavailable'};}
+    };
+    if (!first) return result({firstProbeAt, httpStatus, gap: 'liveness_event_missing', previous: await read('--previous')});
+    const [current, previous] = await Promise.all([read(), read('--previous')]);
+    return result({firstProbeAt, restartAt, httpStatus, current, previous});
+  } catch {return result({gap: 'liveness_events_unavailable'});}
+}
+
 export async function readStockholmDiagnostics(bindKube, signal, writer) {
   const limit = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
+  if (writer) return readWriterRestart(bindKube, limit, writer);
   const token = value => typeof value === 'string' && /^[\w./-]{1,80}$/.test(value) ? value : undefined;
-  const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value)) ? value : undefined;
   const fields = row => Object.fromEntries(Object.entries(row).filter(([, value]) => value !== undefined));
   const logRows = raw => raw.split('\n').flatMap(line => {
     try {
@@ -239,49 +286,6 @@ export async function readStockholmDiagnostics(bindKube, signal, writer) {
     flux: log('flux-system', 'app in (source-controller,kustomize-controller)'), events: ['get', 'events', '-A', '-o', 'json']};
   try {
     const kube = await bindKube(limit);
-    if (writer) {
-      const {pod, uid, restartCount, since} = writer;
-      const identity = {pod, uid, restartCount};
-      const result = fields => ({writerRestart: {...identity, ...fields}});
-      const inNamespace = (...args) => kube(['-n', servicesNamespace, ...args], {signal: limit});
-      try {
-        const {items} = parseIntegrationJson(await inNamespace('get', 'events', '--field-selector', 'involvedObject.uid=' + uid, '-o', 'json'));
-        const events = items.filter(({involvedObject: object, message, source, reportingComponent}) =>
-          object?.uid === uid && object.name === pod && object.fieldPath === 'spec.containers{postgres}' &&
-          (reportingComponent || source?.component) === 'kubelet' && /liveness probe/i.test(message));
-        const lastAt = event => timestamp(event.lastTimestamp || event.series?.lastObservedTime || event.eventTime);
-        const restartAt = events.filter(event => event.reason === 'Killing').map(lastAt).filter(Boolean).sort().at(-1);
-        const firstAt = event => timestamp(event.firstTimestamp || event.eventTime);
-        const start = Math.floor(Date.parse(since) / 1000) * 1000;
-        const first = events.filter(event => event.reason === 'Unhealthy' && Date.parse(firstAt(event)) >= start &&
-          Date.parse(lastAt(event)) <= Date.parse(restartAt))
-          .sort((a, b) => Date.parse(firstAt(a)) - Date.parse(firstAt(b)))[0];
-        if (!first) return result({gap: 'liveness_event_missing'});
-        const firstProbeAt = firstAt(first);
-        const httpStatus = Number(first.message.match(/statuscode: (\d{3})\b/)?.[1]) || null;
-        // Kubelet reports event times to the second, so keep the entire restart second.
-        const end = Math.floor(Date.parse(restartAt) / 1000) * 1000 + 1000;
-        const read = async (...args) => {
-          try {
-            const raw = await inNamespace('logs', pod, '-c', 'postgres', '--timestamps', '--since-time=' + firstProbeAt, ...args);
-            const rows = raw.split('\n').flatMap(line => {
-              const at = timestamp(line.split(' ')[0]);
-              if (!at || Date.parse(at) < Date.parse(firstProbeAt) || Date.parse(at) >= end) return [];
-              try {
-                const {msg, apiServerErr, error} = JSON.parse(line.slice(line.indexOf('{')));
-                if (msg !== 'Instance connectivity error - liveness probe failing') return [];
-                const peer = typeof error === 'string' && error.match(/for instance \[(cloud-db-\d+)\]/)?.[1];
-                return [{at, apiError: livenessErrorClass(apiServerErr), isolationError: livenessErrorClass(error),
-                  peerRole: peer ? (peer === pod ? 'writer' : 'replica') : 'unknown'}];
-              } catch {return [];}
-            });
-            return rows.length ? rows : {gap: 'liveness_log_missing'};
-          } catch {return {gap: 'liveness_log_unavailable'};}
-        };
-        const [current, previous] = await Promise.all([read(), read('--previous')]);
-        return result({firstProbeAt, restartAt, httpStatus, current, previous});
-      } catch {return result({gap: 'liveness_events_unavailable'});}
-    }
     return Object.fromEntries(await Promise.all(Object.entries(commands).map(async ([name, args]) => {
       try {
         const raw = await kube(args, {signal: limit});
@@ -303,7 +307,7 @@ async function monitorStockholmDatabase({bindKube, signal, stage}, work) {
     if (!sample.uid || !Number.isInteger(sample.restartCount)) return;
     if (writer?.uid === sample.uid && sample.restartCount > writer.restartCount) {
       const observed = {...sample, since};
-      // The kubelet keeps only the last terminated container's logs. Read them before the hold ends.
+      // Start the read during the hold because the kubelet keeps only the last terminated container's logs.
       diagnostics = diagnostics.then(async () => write('diagnostics', {point: 'writer-restart', at: sample.at,
         ...await readStockholmDiagnostics(bindKube, signal, observed)}));
       since = sample.at;
