@@ -965,7 +965,7 @@ test('source qualification and reused main readback require every page of a legi
     const readback = () => readbackDecision(decision, {api: f.api, git: variantGit, now: f.now});
     const observed = readback();
     assert.equal(observed.mode, 'reused');
-    assert.equal(observed.inherited.succeeded.length, 43);
+    assert.equal(observed.inherited.succeeded.length, 44);
     assert.equal(observed.inherited.skipped.length, 2);
     assert.equal(observed.newlyExecutedProductChecks, 0);
     f.data.jobs[31].conclusion = 'failure';
