@@ -132,8 +132,7 @@ if (target === 'kind-node-loss') return runKubernetesNodeLoss();
 if (target === 'kind-services' || target === 'kind-remote' || target === 'kind-baseline') {
   const baseline = target === 'kind-baseline', remote = target === 'kind-remote';
   const stage = baseline ? 'baseline' : remote ? 'remote' : 'services';
-  const {TEST_CLOUD_INTEGRATION_IMAGE: image, TEST_CLOUD_INTEGRATION_WAITRON_IMAGE: waitronImage,
-    TEST_KUBERNETES_OUTSIDE_VERIFIER_IMAGE: verifierImage} = process.env;
+  const {TEST_CLOUD_INTEGRATION_IMAGE: image, TEST_CLOUD_INTEGRATION_WAITRON_IMAGE: waitronImage} = process.env;
   assert.match(image ?? '', /^sha256:[a-f0-9]{64}$/, stage + '.cloud_image_id');
   assert.match(waitronImage ?? '', /^sha256:[a-f0-9]{64}$/, stage + '.waitron_image_id');
   assert.equal(process.platform, 'linux', stage + '.requires_linux');
@@ -142,7 +141,7 @@ if (target === 'kind-services' || target === 'kind-remote' || target === 'kind-b
   const prepare = baseline ? (await import('./kubernetes-outside.mjs')).prepareKindOutsideBaseline : prepareOutside;
   const holdMs = task12 ? 900_000 : undefined;
   const rehearse = context => runKubernetesServices({...context, image, waitronImage, verificationTarget, holdMs,
-    ...(task12 && {workerClaim: true, verifierImage}),
+    ...(task12 && {workerClaim: true}),
     remote, stopGatewayNode, stopServiceNodes, restartAll: stopServiceNodes ? context.restartAll : undefined,
     baseline, prepareOutside: prepare});
   return runKubernetesNodeLoss(remote ? {remote: rehearse} : {services: rehearse, outsideServices: baseline, holdMs});
@@ -407,7 +406,7 @@ try {
 return result;
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+async function runKubernetesCli() {
   const [mode, file, ...extra] = process.argv.slice(2);
   const localTargets = new Map([['--worker-loss', 'kind-worker-loss'], ['--observer-worker-loss', 'kind-worker-observer'],
     ['--node-loss', 'kind-node-loss'], ['--database-loss', 'kind-database-loss'], ['--storage-loss', 'kind-storage-loss'],
@@ -423,4 +422,9 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     if (error.diagnostic) {process.stderr.write('Kubernetes command failure ' + JSON.stringify(error.diagnostic) + '\n'); delete error.diagnostic;}
     throw error;
   }
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  // The services rehearsal imports the verifier from this module.
+  void runKubernetesCli();
 }

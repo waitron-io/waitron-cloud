@@ -15,6 +15,7 @@ import {runKubernetesNodeLoss} from './kubernetes-node-loss.mjs';
 import {readRehearsalVerificationTarget} from '../deploy/test-cloud/test-fixtures/integration-verification-target.mjs';
 import {servicesNamespace} from '../deploy/kubernetes/services.mjs';
 import {createP1Budget} from './p1-observer.mjs';
+import {checkSignedBackupReservations} from './test-cloud-integration.mjs';
 
 import * as servicesScript from './kubernetes-services.mjs';
 const {installServicesDatabase, servicesCredentialFiles, servicesStorageSettings} = servicesScript;
@@ -188,27 +189,39 @@ test('measured stops cover all three machines and the live roles before returnin
   await assert.rejects(async () => run('b', undefined), /services\.stop_publication/);
   const publication = {worker: 'publication', completedMs: 1200};
   await t.test('the measured writer stop records recovery of the interrupted claim alongside fresh restores', async () => {
-    const events = [];
+    const events = [], reservations = [];
+    const reclaimed = Promise.withResolvers();
     const faultEpochMs = Math.round(performance.timeOrigin + 1_000);
     const recovered = {jobId: 'interrupted-job', replacementJobId: 'interrupted-job', restore: {pointId: 'interrupted-point'},
       claimedMs: faultEpochMs - 300, expiresMs: faultEpochMs + 359_700, reclaimedMs: faultEpochMs + 361_100};
-    const legs = await run('b', publication, {context: {probes: {
+    const legs = await run('a', publication, {context: {requireSignedUpload: true, probes: {
+      async signedBackupReservations() {
+        const from = reservations.length;
+        return () => assert.equal(checkSignedBackupReservations(reservations.slice(from)).reserves, 2);
+      },
       async prepareWorkerClaim(node) {
         assert.equal(node, 'b');
         events.push('claim before stop');
-        return async () => {events.push('reclaim while down'); return recovered;};
+        reservations.push({status: 200, uploadMethod: 'signed-put'});
+        return async () => {events.push('reclaim while down'); return reclaimed.promise;};
       },
       async backup() {
         events.push('fresh restore');
+        reservations.push({status: 200, uploadMethod: 'signed-put'});
       },
     }}, async inHold(probes) {
       if (changes.at(-1) !== 'off:b') return;
       await probes.backup(undefined, true);
+      const readyWhileBusy = probes.secondBackupReady?.();
+      reclaimed.resolve(recovered);
+      await new Promise(setImmediate);
+      assert.equal(readyWhileBusy, false);
+      assert.equal(probes.secondBackupReady?.(), true);
       await probes.backup(undefined, true);
     }});
     assert.deepEqual(events, ['claim before stop', 'fresh restore', 'reclaim while down', 'fresh restore']);
     assert.deepEqual(legs.map(leg => leg.workerClaim), [
-      {...recovered, claimedMs: -300, expiresMs: 359_700, reclaimedMs: 361_100}, undefined, undefined,
+      undefined, undefined, {...recovered, claimedMs: -300, expiresMs: 359_700, reclaimedMs: 361_100},
     ]);
   });
   await assert.rejects(run('b', publication, {mail: ''}), /services\.stop_mail_worker/);

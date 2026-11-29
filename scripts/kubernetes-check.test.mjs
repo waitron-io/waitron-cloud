@@ -399,6 +399,16 @@ test('the Task 12 command starts the outside rehearsal preflight', () => {
   assert.match(run.stderr, /baseline\.cloud_image_id/);
 });
 
+test('the Task 12 command reaches Kind with valid image pins', () => {
+  const linux = 'data:text/javascript,Object.defineProperty(process,"platform",{value:"linux"})';
+  const env = {...process.env, PATH: '', TEST_CLOUD_INTEGRATION_IMAGE: 'sha256:' + 'a'.repeat(64),
+    TEST_CLOUD_INTEGRATION_WAITRON_IMAGE: 'sha256:' + 'b'.repeat(64)};
+  const run = spawnSync(process.execPath, ['--import', linux, 'scripts/kubernetes-check.mjs', '--outside-baseline', '--task12'],
+    {env, encoding: 'utf8', timeout: 10000});
+  assert.equal(run.status, 1, run.stderr);
+  assert.match(run.stderr, /spawn (kind|docker) ENOENT/);
+});
+
 test('nested verifier adapter binds the captured point and pinned image to its own Pod', async () => {
   let api;
   await assert.doesNotReject(async () => {api = await import('./kubernetes-check.mjs');}, 'import must not launch a cluster');
@@ -466,6 +476,7 @@ test('nested verifier adapter binds the captured point and pinned image to its o
   await adapter.start(point, {image, revision, holdOnNode: 'owned-stop'});
   assert.equal(applied.spec.nodeName, 'owned-stop');
   assert.equal(await adapter.placement(), 'owned-stop');
+  assert.match(applied.spec.containers.find(row => row.name === 'verifier').command[2], /^export PATH=\/run\/backup-verifier:\$PATH\n/);
   const wrapper = calls.findIndex(args => args.some(arg => arg.includes('worker-claim-held')));
   assert.ok(wrapper >= 0 && wrapper < calls.findIndex(args => args.some(arg => arg.includes('image-loaded'))));
   calls.length = 0;

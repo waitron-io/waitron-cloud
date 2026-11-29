@@ -124,23 +124,24 @@ test('the final measured backup probe reads retained data without starting anoth
   assert.equal(result.backupsAfterStop, 2);
 });
 
-test('a fifteen-minute hold records two fresh restores and a separate final retained read', async () => {
+for (const secondReadyAfter of [450_000, 760_000]) test(`a fifteen-minute hold records two fresh restores with the verifier free at ${secondReadyAfter / 1000} seconds`, async () => {
   let clock = 12_000;
   const backupCalls = [];
   const healthy = async () => true;
   const observe = await api.observeP1({holdMs: 900_000, recordFailures: true, now: () => clock,
     sleep: async ms => {clock += ms; await new Promise(setImmediate);},
     ready() {}, stopped: async () => {}, replacement: async () => {},
-    probes: {session: healthy, remote: healthy, login: healthy, signup: healthy, backup: async (_signal, fresh) => {
+    probes: {session: healthy, remote: healthy, login: healthy, signup: healthy,
+      ...(secondReadyAfter !== 450_000 && {secondBackupReady: () => clock >= 12_000 + secondReadyAfter}), backup: async (_signal, fresh) => {
       backupCalls.push([clock, fresh]);
       return fresh ? {pointId: 'point-' + clock, attemptId: 'attempt-' + clock, retained: true} : {retained: true};
     }},
   });
-  assert.deepEqual(backupCalls, [[12_000, false], [12_000, true], [462_000, true], [852_000, false]]);
+  assert.deepEqual(backupCalls, [[12_000, false], [12_000, true], [12_000 + secondReadyAfter, true], [852_000, false]]);
   assert.equal(observe.faultAtMs, 12_000);
   assert.deepEqual(observe.backupProofs, {fresh: [
     {pointId: 'point-12000', attemptId: 'attempt-12000', retained: true, completedMs: 1000},
-    {pointId: 'point-462000', attemptId: 'attempt-462000', retained: true, completedMs: 451_000},
+    {pointId: `point-${12_000 + secondReadyAfter}`, attemptId: `attempt-${12_000 + secondReadyAfter}`, retained: true, completedMs: secondReadyAfter + 1000},
   ], retained: true});
   assert.deepEqual(observe.failures, []);
 });

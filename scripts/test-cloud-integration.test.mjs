@@ -547,7 +547,7 @@ test('the worker recovery records both attempts and restores the original point 
   const replacement = {id: 'new-attempt', claimId: 'new-claim', scope: 'new-scope', createdMs: 481_000};
   const state = {jobId: 'job', claimId: 'old-claim', leaseMs: 480_000, verification: 'pending', status: 'running'};
   const restore = {...point, attemptId: 'new-attempt', controllerScope: 'new-scope', status: 'passed', childAbsent: true};
-  for (const jobId of ['job', 'different-job']) {
+  for (const [jobId, replacementNode] of [['job', 'survivor'], ['different-job', 'survivor'], ['job', 'lost']]) {
     const observations = [
       {...state, nowMs: 123_000, attempts: [original]},
       {...state, nowMs: 479_999},
@@ -561,10 +561,10 @@ test('the worker recovery records both attempts and restores the original point 
       verify: async candidate => {
         assert.equal(candidate.pointId, 'held-point');
         assert.equal(observations.length, 1, 'the database clock must reach expiry before restore');
-        return {node: 'survivor', restore};
+        return {node: replacementNode, restore};
       },
     }, 'lost');
-    if (jobId !== 'job') {
+    if (jobId !== 'job' || replacementNode === 'lost') {
       await assert.rejects(() => recover(), /integration\.worker_claim_replacement/);
     } else {
       assert.deepEqual(await recover?.(), {node: 'lost', replacementNode: 'survivor', jobId: 'job', replacementJobId: 'job',

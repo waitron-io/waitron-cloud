@@ -360,8 +360,6 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
     if (failures) recordEvidence?.('stop:' + node, failures);
     const check = (name, work) => measureCheck(failures, signal, 'services.stop_' + name, work);
     const checkInbox = await check('inbox_before', () => probes?.inboxWitness?.(signal));
-    const checkReservations = requireSignedUpload && roles.primary === node ?
-      await check('signed_reservations_before', () => probes.signedBackupReservations()) : undefined;
     process.stderr.write('D621 stop inventory ' + JSON.stringify({node, roles}) + '\n');
     const survivors = nodes.filter(name => name !== node);
     const stopped = Promise.withResolvers();
@@ -371,13 +369,14 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
     const limit = AbortSignal.any([leg.signal, ...[signal].filter(Boolean)]);
     const witness = await prepareStopWitness?.(node, signal);
     const reclaim = roles.primary === node && !legs.some(leg => leg.workerClaim) && await probes?.prepareWorkerClaim?.(node, limit);
-    const stopProbes = reclaim ? {...probes, async backup(active, fresh) {
-      // Finish the first fresh restore before the same verifier picks up the expired claim.
-      if (fresh) await recovery;
-      const verified = await probes.backup(active, fresh);
+    const checkReservations = requireSignedUpload && roles.primary === node ?
+      await check('signed_reservations_before', () => probes.signedBackupReservations()) : undefined;
+    const stopProbes = reclaim ? {...probes, secondBackupReady: () => Boolean(workerClaim), async backup(signal, fresh, record) {
+      const verified = await probes.backup(signal, fresh, record);
       if (fresh && !recovery) {
-        recovery = reclaim(limit);
-        recovery.catch(() => {});
+        // The fresh restore and the interrupted claim share one verifier pod.
+        recovery = reclaim(limit).then(result => {workerClaim = result;});
+        recovery.catch(error => leg.abort(error));
       }
       return verified;
     }} : probes;
@@ -414,7 +413,7 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
       try {
         const observed = await observation;
         if (reclaim) {
-          workerClaim = await recovery;
+          await recovery;
           assert.ok(workerClaim, 'services.worker_claim_missing');
         }
         if (failures) failures.push(...(observed.failures ?? []));
