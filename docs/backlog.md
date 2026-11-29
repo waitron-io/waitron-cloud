@@ -838,8 +838,10 @@ implementation or production evidence.
   - The [offline receipt checker](aws-infrastructure.md#check-a-saved-task-12-rehearsal-result)
     rejects incomplete Task 12 evidence, including older runs. The measured service observer
     records completed signup, actual account attempts and, in a 15-minute hold, two fresh restores
-    followed by the retained read. The machine-state witness, interrupted worker claim and
-    source and cleanup evidence still need to come from the same run.
+    followed by the retained read. Each measured stop records fingerprints of the database row,
+    retained backup bytes and keys, along with the tunnel identity before the cut, during it
+    and after rejoin. The combined run still needs the interrupted worker claim and source and cleanup
+    evidence.
   - Run the [launch-host dry run](aws-infrastructure.md#rehearse-the-full-service-journey-from-outside-the-cell)
     before each paid run. It checks the local tools, imports, image bundle and public IPv4.
     The paid launcher also refuses a stale allowed address before creating a stack. Synthetic

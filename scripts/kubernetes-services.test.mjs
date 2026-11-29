@@ -206,6 +206,46 @@ test('measured stops cover all three machines and the live roles before returnin
   }}}), /p1\.signup_budget/);
   assert.deepEqual(changes, [], 'refused budget must prevent the stop');
 
+  await t.test('samples acknowledged state before the cut, on survivors and after the rejoin', async () => {
+    changes.length = 0;
+    const stages = [];
+    const evidence = await run('b', publication, {stages, context: {
+      async prepareStopWitness(node) {
+        assert.equal(changes.at(-1)?.startsWith('off:'), changes.length ? false : undefined);
+        stages.push('before:' + node);
+        return {before: {database: node},
+          async during(survivors) {
+            assert.equal(changes.at(-1), 'off:' + node);
+            return {database: survivors.join('')};
+          },
+          async after() {
+            assert.equal(stages.at(-1), 'healthy:' + node);
+            return {database: node + '-returned'};
+          }};
+      },
+    }});
+    assert.deepEqual(evidence[0].stateWitness, {
+      before: {database: 'b'}, during: {database: 'ac'}, after: {database: 'b-returned'},
+    });
+    assert.deepEqual(stages.filter(row => row.startsWith('before:')), ['before:b', 'before:c', 'before:a']);
+  });
+
+  await t.test('refuses a machine cut when one machine is unhealthy or unschedulable', async () => {
+    changes.length = 0;
+    const expected = {Ready: 'True', DiskPressure: 'False', MemoryPressure: 'False', PIDPressure: 'False'};
+    for (const fault of [...Object.keys(expected), 'cordoned', 'missing readiness']) {
+      const rejectedStatus = fault === 'Ready' ? 'False' : 'True';
+      const items = nodes.map(name => ({metadata: {name}, spec: {unschedulable: name === 'b' && fault === 'cordoned'},
+        status: {conditions: Object.entries(expected)
+          .filter(([type]) => !(name === 'b' && type === 'Ready' && fault === 'missing readiness'))
+          .map(([type, value]) => ({type, status: name === 'b' && type === fault ? rejectedStatus : value}))}}));
+      await assert.rejects(run('b', publication, {context: {recordFailures: true,
+        prepareStopWitness: () => servicesScript.checkStopCapacity(items, nodes),
+      }}), /services\.stop_capacity/, fault);
+      assert.deepEqual(changes, [], fault);
+    }
+  });
+
   await t.test('Stockholm retains failed checks across stops, after verifying each rejoin', async () => {
     changes.length = 0;
     const legs = await run('b', undefined, {mail: '', failures: [{check: 'p1.session_after_recovery', count: 1}], context: {recordFailures: true,
@@ -738,6 +778,9 @@ test('one outside Linux venue signs in, pairs, reaches both HTTPS routes and res
       assert.notEqual(leg.recovery.backup.result.attemptId, services.backup.workerVerification.attemptId);
       assert.equal(leg.reconciliation.outsideStore, true);
       assert.match(leg.reconciliation.flux.appliedRevision, /^[a-f0-9]{40}$/);
+      for (const field of ['database', 'storage', 'keys']) assert.match(leg.stateWitness.before[field], /^[a-f0-9]{64}$/);
+      assert.deepEqual(leg.stateWitness.during, leg.stateWitness.before);
+      assert.deepEqual(leg.stateWitness.after, leg.stateWitness.before);
       assert.equal(leg.rejoin.storeRepairedOn, leg.stopped);
       assert.ok(Number.isInteger(leg.rejoin.storeRepairAttempts) && leg.rejoin.storeRepairAttempts > 0);
       if (leg.roles.primary === leg.stopped) assert.ok(leg.reconciliation.publication.worker.uid);

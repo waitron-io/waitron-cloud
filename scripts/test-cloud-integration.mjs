@@ -471,6 +471,13 @@ export async function readOutsideRetainedBackup(read, signal) {
   }
 }
 
+export async function measureOutsideRetainedState({original, inspect, routeWitness}, signal) {
+  const [{storage, keys}, route] = await Promise.all([
+    readOutsideRetainedBackup(() => inspect(original, 'inspect-machine-stop-snapshot'), signal), routeWitness(signal),
+  ]);
+  return {storage, keys, route};
+}
+
 export async function measureOutsideBackup({original, capture, verify, inspect}, signal, stopped) {
   let evidence = original.workerVerification;
   if (stopped) {
@@ -1090,7 +1097,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
                 lastAcknowledged = {...point, workerVerification};
                 return workerVerification;
               },
-              inspect: async point => parseIntegrationJson(await accountPhase('inspect-retained-snapshot', {
+              inspect: async (point, phase = 'inspect-retained-snapshot') => parseIntegrationJson(await accountPhase(phase, {
                 points: [{...point, attemptId: point.workerVerification.attemptId}],
               })),
             };
@@ -1106,7 +1113,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
               };
             };
             let signupDuringStop;
-            proveServiceStops = (remote, publication, cold) => observeRetainedClients({paid: {id}, browser, api, docker, control, login,
+            proveServiceStops = (remote, publication, cold, routeWitness) => observeRetainedClients({paid: {id}, browser, api, docker, control, login,
               remote: signal => remote(signal),
               signupMail: signal => signupDuringStop(signal),
               backup: (signal, stopped) => withLimit(signal, () => measureOutsideBackup({original, ...backupOperations}, signal, stopped)),
@@ -1127,7 +1134,9 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
                       recipient: 'integration-stop-' + randomUUID() + '@example.test', password: 'Disposable signup ' + randomUUID()});
                     return () => {signupDuringStop = undefined; finish();};
                   },
-                  inboxWitness, publication, signedBackupReservations}, spaceSignup);
+                  inboxWitness, publication, signedBackupReservations,
+                  stateWitness: signal => withLimit(signal, () => measureOutsideRetainedState({original, ...backupOperations, routeWitness}, signal)),
+                }, spaceSignup);
                 const coldRestart = kubernetes.restartServices && await kubernetes.restartServices({...probes, session, sessionActivity, inboxWitness, remote: cold.healthy,
                   outage: {...cold.outage, account: signal => api('/api/account/session', undefined, browser, ca, cloudHostname, signal, true)},
                   backupAfterRestart: signal => withLimit(signal, () => measureOutsideColdBackup({

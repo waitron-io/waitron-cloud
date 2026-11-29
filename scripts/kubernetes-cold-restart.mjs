@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {createHash, randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {setTimeout as delay} from 'node:timers/promises';
 import {installStockholmDatabase} from './kubernetes-data.mjs';
@@ -9,22 +9,55 @@ const namespace = 'd621-data', database = 'cloud-db';
 const recoveryLimitMs = 240_000;
 const before = 'before-restart', after = 'after-restart';
 
-export async function prepareDatabaseWitness({kube, signal, initialReadiness}) {
-  const table = 'cold_restart_probe_' + randomUUID().replaceAll('-', '');
+function databaseWitness(kube) {
+  const marker = randomUUID();
+  const table = 'cold_restart_probe_' + marker.replaceAll('-', '');
   const insert = marker => `INSERT INTO ${table} VALUES ('${marker}') RETURNING marker`;
   const select = marker => `SELECT marker FROM ${table} WHERE marker = '${marker}'`;
   const command = (args, active) => kube(['-n', namespace, ...args], {signal: active});
   const sql = (pod, query, active) => command(['exec', pod, '-c', 'postgres', '--', 'psql',
     '-XAtq', '-v', 'ON_ERROR_STOP=1', '-U', 'postgres', '-d', 'app', '-c', query], active);
-  async function findPrimary(active, readiness = "SELECT NOT pg_is_in_recovery()", observe) {
+  async function findPrimary(active, readiness = "SELECT NOT pg_is_in_recovery()", observe, copies = [3]) {
     const {status} = JSON.parse(await command(['get', 'clusters.postgresql.cnpg.io', database, '-o', 'json'], active));
     const primary = status?.currentPrimary;
     observe?.({ready: status?.readyInstances ?? null, primary: primary ?? null, writable: null});
-    if (status?.readyInstances !== 3 || !/^cloud-db-\d+$/.test(primary)) return;
+    if (!copies.includes(status?.readyInstances) || !/^cloud-db-\d+$/.test(primary)) return;
     const writable = await sql(primary, readiness, active) === 't';
     observe?.({writable});
     if (writable) return primary;
   }
+  const create = (primary, value, active) => sql(primary, `CREATE TABLE ${table} (marker text PRIMARY KEY); ${insert(value)}`, active);
+  const drop = (primary, active) => sql(primary, `DROP TABLE ${table}`, active);
+  return {marker, insert, select, findPrimary, sql, create, drop};
+}
+
+const streaming = copies => `SELECT NOT pg_is_in_recovery() AND (SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming') = ${copies - 1}`;
+
+export async function prepareDatabaseStopWitness({kube, signal}) {
+  const {marker, select, findPrimary, sql, create, drop} = databaseWitness(kube);
+  const writer = await untilRemote(active => findPrimary(active, streaming(3)), 180_000, signal, 'stop_replication');
+  const digest = value => createHash('sha256').update(value).digest('hex');
+  const acknowledged = await create(writer, marker, signal);
+  assert.equal(acknowledged, marker, 'services.stop_acknowledged_row');
+  const read = async (primary, limit) => {
+    const value = await sql(primary, select(marker), limit);
+    return {fingerprint: value ? digest(value) : null};
+  };
+  return {before: digest(acknowledged),
+    during: limit => untilRemote(async active => {
+      const primary = await findPrimary(active, undefined, undefined, [2, 3]);
+      return primary && read(primary, active);
+    }, 90_000, limit, 'stop_database_witness').then(({fingerprint}) => fingerprint),
+    async after(limit) {
+      const primary = await untilRemote(active => findPrimary(active, streaming(3)), 180_000, limit, 'stop_replication');
+      const {fingerprint} = await read(primary, limit);
+      await drop(primary, limit);
+      return fingerprint;
+    }};
+}
+
+export async function prepareDatabaseWitness({kube, signal, initialReadiness}) {
+  const {insert, select, findPrimary, sql, create, drop} = databaseWitness(kube);
   let primary, preparation = signal;
   if (initialReadiness) {
     preparation = AbortSignal.any([signal, initialReadiness.signal].filter(Boolean));
@@ -56,14 +89,13 @@ export async function prepareDatabaseWitness({kube, signal, initialReadiness}) {
     primary = await findPrimary(signal);
     assert.ok(primary, 'cold_restart.initial_primary');
   }
-  assert.equal(await sql(primary, `CREATE TABLE ${table} (marker text PRIMARY KEY); ${insert(before)}`,
-    preparation), before, 'cold_restart.acknowledged_row');
+  assert.equal(await create(primary, before, preparation), before, 'cold_restart.acknowledged_row');
 
   return async () => {
     const started = performance.now();
     const active = AbortSignal.any([signal, AbortSignal.timeout(recoveryLimitMs)]);
     // The saved operator status can outlive a full stop. Confirm the standbys are streaming now.
-    const readiness = "SELECT NOT pg_is_in_recovery() AND (SELECT count(*) FROM pg_stat_replication WHERE state = 'streaming') = 2";
+    const readiness = streaming(3);
     let current, lastError;
     try {
       while (!current) {
@@ -81,7 +113,7 @@ export async function prepareDatabaseWitness({kube, signal, initialReadiness}) {
     assert.equal(await sql(current, insert(after), active), after, 'cold_restart.new_write');
     assert.equal(await sql(current, select(after), active), after, 'cold_restart.new_row');
     const databaseRecoveryMs = Math.round(performance.now() - started);
-    await sql(current, `DROP TABLE ${table}`, active);
+    await drop(current, active);
     return {primary: current, databaseRecoveryMs};
   };
 }

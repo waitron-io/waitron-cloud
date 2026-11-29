@@ -21,7 +21,7 @@ import {kindHoldMs} from './kubernetes-node-loss.mjs';
 import {startRemoteRehearsal, untilRemote} from './kubernetes-remote.mjs';
 import {createKubernetesVerifier, forwardKubernetesPod, loadVerifierImage} from './kubernetes-check.mjs';
 import {parseIntegrationJson, runTestCloudClients} from './test-cloud-integration.mjs';
-import {prepareDatabaseWitness} from './kubernetes-cold-restart.mjs';
+import {prepareDatabaseWitness, prepareDatabaseStopWitness} from './kubernetes-cold-restart.mjs';
 import {measureP1Check as measureCheck, observeP1, p1SignupLimits} from './p1-observer.mjs';
 
 const require = createRequire(new URL('../packages/backups/package.json', import.meta.url));
@@ -336,8 +336,17 @@ async function monitorStockholmDatabase({bindKube, signal, stage}, work) {
   }
 }
 
+export function checkStopCapacity(items, names) {
+  const available = items.filter(({spec, status}) => !spec?.unschedulable &&
+    status.conditions.some(row => row.type === 'Ready' && row.status === 'True') &&
+    ['DiskPressure', 'MemoryPressure', 'PIDPressure'].every(type =>
+      status.conditions.some(row => row.type === type && row.status === 'False'))).map(row => row.metadata.name);
+  assert.ok(names.every(name => available.includes(name)), 'services.stop_capacity');
+  return available;
+}
+
 export async function measureServiceStops({nodes, inventory, stopNode, restore, healthy, reconcile, probes, holdMs,
-  signal, spaceSignup, requireSignedUpload = false, recordFailures = false, recordEvidence, bindEvidenceKube, observe = observeP1}) {
+  signal, spaceSignup, prepareStopWitness, requireSignedUpload = false, recordFailures = false, recordEvidence, bindEvidenceKube, observe = observeP1}) {
   assert.ok(nodes.length === 3 && new Set(nodes).size === 3, 'services.stop_three_nodes');
   if (requireSignedUpload) assert.equal(typeof probes?.signedBackupReservations, 'function', 'services.signed_backup_probe_missing');
   const uncovered = new Set(['primary', 'gateway', 'operator', 'fluxSource', 'fluxApply']);
@@ -360,6 +369,8 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
     let stopping, fault, finishStop;
     const leg = new AbortController();
     const limit = AbortSignal.any([leg.signal, ...[signal].filter(Boolean)]);
+    const witness = await prepareStopWitness?.(node, signal);
+    let during;
     const sessionBeforeStop = await check('session_activity', () => probes?.sessionActivity?.(limit));
     await monitorStockholmDatabase({bindKube: bindEvidenceKube, signal: limit, stage: 'stop:' + node}, async snapshot => {
       const observation = observe({probes, holdMs, recordFailures, signal: limit, stopped: () => stopped.promise, replacement: () => stopped.promise,
@@ -368,6 +379,8 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
             reconcile(node, roles, survivors, {...fault, signal: repairSignal ?? limit}),
             measureCheck(failures, repairSignal ?? limit, 'services.stop_inbox', () => checkInbox?.(repairSignal ?? limit)),
           ]);
+          during = await measureCheck(failures, repairSignal ?? limit, 'services.stop_state_during',
+            () => witness?.during(survivors, repairSignal ?? limit));
           return {...result, ...(mailRetained && {mailRetained})};
         },
         ready() {
@@ -411,7 +424,9 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
       const rejoin = await healthy(node, signal);
       await snapshot('rejoined');
       await check('signed_reservations_after', () => checkReservations?.());
-      legs.push({...receipt, roles, rejoin, ...(failures && {failures}), ...(sessionBeforeStop && {sessionBeforeStop})});
+      const after = await check('state_after', () => witness?.after(signal));
+      const stateWitness = witness && {before: witness.before, during, after};
+      legs.push({...receipt, roles, rejoin, ...(stateWitness && {stateWitness, preflight: witness.preflight}), ...(failures && {failures}), ...(sessionBeforeStop && {sessionBeforeStop})});
     });
     if (remaining.length && spaceSignup) {
       await spaceSignup(signal);
@@ -704,6 +719,20 @@ export async function runKubernetesServices(context) {
         ...(stopServiceNodes && {stopServices: (probes, spaceSignup) => measureServiceStops({nodes: names, inventory, signal: stopSignal, probes, holdMs,
           spaceSignup, recordFailures: amazon?.measuredStops === true, requireSignedUpload: process.env.TEST_CLOUD_INTEGRATION_REQUIRE_SIGNED_UPLOAD === '1',
           recordEvidence: context.recordEvidence, bindEvidenceKube: context.bindEvidenceKube,
+          async prepareStopWitness(node, signal) {
+            const limit = AbortSignal.any([signal, AbortSignal.timeout(databaseRejoinMs)]);
+            const {items} = parseIntegrationJson(await context.kube(['get', 'nodes', '-o', 'json'], {signal: limit}));
+            const available = checkStopCapacity(items, names);
+            const machine = nodes.find(row => row.name === node), ordinal = names.indexOf(node) * 2;
+            const drives = await waitForStoreDrives(active => storeMetrics(machine.ip, store, active),
+              ['store-' + ordinal, 'store-' + (ordinal + 1)], limit);
+            const database = await prepareDatabaseStopWitness({kube: context.kube, signal: limit});
+            const sample = async (query, active) => ({...await probes.stateWitness(active), database: await query(active)});
+            const before = {...await probes.stateWitness(limit), database: database.before};
+            return {before, preflight: {available, drives, databaseCopies: 3},
+              during: (_survivors, active) => sample(database.during, active),
+              after: active => sample(database.after, active)};
+          },
           stopNode: (node, options) => stopNode(node, {...options, whileStopped(fault) {
             stopped = node;
             return options.whileStopped(fault);
