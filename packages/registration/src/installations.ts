@@ -89,8 +89,10 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 /** Machine proofs are checked against the stored key while holding the same lock as revocation. */
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
-  readonly #staffEmailPilot:string|undefined;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string){this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;}
+  readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false){
+    this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;this.#paidRelay=paidRelay;
+  }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
   async authenticate(action:MachineAction,envelope:unknown) {
     const routing=readMachineClaims(envelope);
@@ -110,7 +112,8 @@ export class InstallationStore {
       const body=readBody(action,c.body,now,row.environment),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
-        const grant=await readRelayGrantHint(client,row.id);
+        const paid=this.#paidRelay&&this.#planMode==='test-venue-levels'&&paidInstallationPlan(plan,this.#planMode);
+        const grant=await readRelayGrantHint(client,row.id,paid);
         verifyMachine(envelope,row.public_key,this.#origin,action);
         const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
           &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();

@@ -9,6 +9,7 @@ import {loadTestSesRuntime,loadTestVenueSesRuntime} from './ses-runtime.mjs';
 import {checkConsumerDatabase,loadRuntime} from '../local-stack/runtime.mjs';
 import {testRuntimeEnvironment} from './runtime.mjs';
 import {parsePlanMode} from '../../packages/registration/src/organisation-plans.ts';
+import {allowanceOptionsFromEnv} from '../../packages/registration/src/billing-allowance-rules.ts';
 import {readVenueMailSigningConfig} from '../../packages/remote-access/src/venue-mail-signing-config.ts';
 const {Pool}=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('pg');
 export async function runTestEmailQueues({account,relay,signing,signal,once=false}){
@@ -50,10 +51,11 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
   const captureMailer=createTestCaptureMailer({origin:environment.CLOUD_PORTAL_ORIGIN,port:1025},process.env.TEST_CLOUD_ORIGIN??'https://waitron.local:3000');
   const worker=createTestAccountWorker(pool,outbox,captureMailer,pilot);
   const mode=parsePlanMode(environment.CLOUD_TEST_SERVICE_PLANS,environment.CLOUD_VENUE_SERVICE_LEVELS);let relayRuntime;
+  const allowances=allowanceOptionsFromEnv(environment,mode);
   if(venueSes&&(mode!=='test-venue-levels'||environment.CLOUD_TEST_VENUE_MAIL_SIGNING==='1'))throw Error('test_cloud.ses_configuration');
   const relay=mode==='test-venue-levels'?{async runOnce(shutdown){
    const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
-   relayRuntime??=await openTestRelayRuntime({pool,directory,issuer:createLeaseIssuer(config.installation.issuerKey),origin:environment.CLOUD_PORTAL_ORIGIN,mode,venueSes});
+   relayRuntime??=await openTestRelayRuntime({pool,directory,issuer:createLeaseIssuer(config.installation.issuerKey),origin:environment.CLOUD_PORTAL_ORIGIN,mode,venueSes,allowances});
    return relayRuntime.worker.runOnce(shutdown);
   }}:undefined;
   let signing;

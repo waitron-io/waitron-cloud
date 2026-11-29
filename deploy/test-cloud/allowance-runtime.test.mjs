@@ -26,13 +26,13 @@ test('allowance runtime requires both explicit test mode and UTC without fallbac
  ])assert.throws(()=>parse(environment),{code:'invalid_allowance_input'});
 });
 
-test('test runtime forwards allowance options only to existing service consumers',async t=>{
+test('test runtime forwards allowance options only to the services that enforce them',async t=>{
  const directory=await mkdtemp(join(tmpdir(),'allowance-runtime-'));t.after(()=>rm(directory,{recursive:true,force:true}));const config=await bootstrap(directory);
  for(const role of ['account','translation','storage','backup','manifest','reconcile','email','migrate','monitor','usage','probe','gateway']){
   const absent=testRuntimeEnvironment(role,config,{CLOUD_VENUE_SERVICE_LEVELS:'test'});
   const off=testRuntimeEnvironment(role,config,{CLOUD_VENUE_SERVICE_LEVELS:'test',CLOUD_TEST_ALLOWANCES:'0'});assert.deepEqual(off,absent);
   const value=testRuntimeEnvironment(role,config,{...enabled,CLOUD_TRANSLATION:'1',CLOUD_OPENAI_API_KEY:'fixture-only',CLOUD_SMTP_HOST:'outside.invalid'});
-  if(['account','translation'].includes(role)){assert.equal(value.CLOUD_TEST_ALLOWANCES,'1');assert.equal(value.CLOUD_ALLOWANCE_CALENDAR,'UTC');assert.deepEqual(parse(value),{mode:'test',calendar:'UTC'});}
+  if(['account','translation','email'].includes(role)){assert.equal(value.CLOUD_TEST_ALLOWANCES,'1');assert.equal(value.CLOUD_ALLOWANCE_CALENDAR,'UTC');assert.deepEqual(parse(value),{mode:'test',calendar:'UTC'});}
   else {assert.equal(value.CLOUD_TEST_ALLOWANCES,undefined);assert.equal(value.CLOUD_ALLOWANCE_CALENDAR,undefined);}
   assert.equal(value.CLOUD_OPENAI_API_KEY,undefined);assert.equal(value.CLOUD_SMTP_HOST,undefined);assert.notEqual(value.CLOUD_TRANSLATION,'1');
  }

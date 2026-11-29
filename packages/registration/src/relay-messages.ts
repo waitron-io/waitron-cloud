@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
-import {RelayKeys,relayBody,messageError,type RelayBody,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {RelayKeys,relayBody,relayHoursLink,paidRelayMessage,messageError,type RelayBody,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
@@ -16,12 +16,12 @@ function view(row:MessageRow){return {version:1,messageId:row.message_id,state:r
 export class RelayMessages {
  readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;
  readonly #bounds:RelayBounds;readonly #grants:RelayGrantStore;readonly #payload:RelayKeys;readonly #replay:RelayKeys;
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,config:RelayAdmissionConfig,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',allowances?:AllowanceOptions){
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,config:RelayAdmissionConfig,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',allowances?:AllowanceOptions,paidCapture=config?.testInbox===true){
   allowances=validateAllowanceOptions(allowances,planMode);
   requireTestPlanVenue('test',planMode);
   if(config?.mode!=='local-proof')messageError('relay_unavailable');
   this.#pool=pool;this.#origin=origin;this.#trusted=trusted;this.#installations=new InstallationStore(pool,issuer,origin,trusted,planMode);
-  this.#bounds=new RelayBounds(pool,config.bounds);this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances);this.#payload=new RelayKeys(config.payloadKeys);this.#replay=new RelayKeys(config.replayKeys);
+  this.#bounds=new RelayBounds(pool,config.bounds);this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances,paidCapture);this.#payload=new RelayKeys(config.payloadKeys);this.#replay=new RelayKeys(config.replayKeys);
  }
  authenticate(action:RelayAction,envelope:unknown){return this.#installations.authenticate(action,envelope);}
  async execute(action:RelayAction,envelope:unknown){
@@ -42,7 +42,9 @@ export class RelayMessages {
    // Status/cancel reuse the stored reservation and never mint an allowance unit.
    const replayKey=row?.replay_key_id??this.#replay.active;
    const binding=action==='email-submit'?this.#replay.fingerprint(replayKey,claims.installationId,body.messageId,claims.body):row!.binding;
-   const reservation=await this.#grants.reserve(client,{installationId:claims.installationId,publicKey:current.public_key},{grantId,grantRevision:revision,messageId:body.messageId,binding});
+   const intent=action!=='email-submit'?'status':paidRelayMessage(submitted)?'paid-submit':'free-submit';
+   const reservation=await this.#grants.reserve(client,{installationId:claims.installationId,publicKey:current.public_key},
+    {grantId,grantRevision:revision,messageId:body.messageId,binding},intent);
    // reserve holds account, membership, venue, installation and grant locks through this commit.
    const installation=(await client.query('SELECT i.*,v.environment FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1',[claims.installationId])).rows[0];
    let now=(await client.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
@@ -75,6 +77,7 @@ export class RelayMessages {
     await recheck();
     if(expiry<=now)messageError('invalid_message');
     const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];
+    relayHoursLink(submitted,grant.management_origin);
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
     const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin});
     row=(await client.query<MessageRow>(`INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,payload,expires_at)

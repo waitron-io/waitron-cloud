@@ -4,6 +4,7 @@ import {sameVenueDnsRecords,type VenueEmailSettings} from './remote-types.ts';
 
 export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boolean){
  const c=app.copy,r=app.remote,result=r.venueEmailField==='replyTo'?r.venueEmailResult:undefined;
+ const paidResult=r.venueEmailField==='paid'?r.venueEmailResult:undefined;
  const sender=settings.sender;
  const signing=sender?.signing?c.venueSigning[sender.signing]:nothing;
  const defaultReply=!settings.replyTo&&!!settings.domain?.address;
@@ -40,6 +41,24 @@ export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disab
      <p role="status">${result==='saved'?c.venueEmailSaved:result==='cleared'?c.venueEmailCleared:nothing}</p>
      ${result==='invalid'||result==='failed'?html`<p id="venue-email-refusal" role="alert">${result==='invalid'?c.venueEmailInvalid:c.venueEmailFailed}</p>`:nothing}
     </form>
+    ${settings.paid!==undefined?html`<form class="business-choice" aria-labelledby="venue-email-paid-label"
+     method="post" action="/api/account/venue-email/paid-consent" @submit=${async(event:SubmitEvent)=>{
+      event.preventDefault();
+      const form=event.currentTarget as HTMLFormElement;
+      const input=form.elements.namedItem('paid') as HTMLInputElement;
+      await r.saveVenueEmail(String(input.checked),'paid');
+      if(form.isConnected)input.checked=r.view?.venueEmail?.paid===true;
+     }}>
+     <label class="alert-choice" id="venue-email-paid-label">
+      <input name="paid" type="checkbox" .checked=${settings.paid} ?disabled=${disabled} aria-describedby="venue-email-paid-help">
+      ${c.venuePaidChoice}
+     </label>
+     <p class="help" id="venue-email-paid-help">${c.venuePaidHelp}</p>
+     <wt-form-actions><wt-button .disabled=${disabled} @click=${(event:MouseEvent)=>(event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>
+      ${c.venuePaidSave}</wt-button></wt-form-actions>
+     <p role="status">${paidResult==='saved'?c.venuePaidSaved:nothing}</p>
+     ${paidResult==='invalid'||paidResult==='failed'?html`<p role="alert">${c.venueEmailFailed}</p>`:nothing}
+    </form>`:nothing}
     ${settings.domain?domainForm(app,disabled):nothing}
    </div>
   </div>

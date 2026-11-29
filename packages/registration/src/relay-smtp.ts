@@ -1,6 +1,6 @@
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
-import {relayBody,type RelayBody} from './relay-payload.ts';
+import {relayBody,relayHoursLink,type RelayBody} from './relay-payload.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {testInboxFrom} from './venue-mail-sender.ts';
 export type RelayDelivery='accepted'|'temporary'|'refused'|'uncertain';
@@ -15,8 +15,12 @@ export function relayTemplate(content:RelayContent){
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
  if(body.version===2){
   const {subject,text}=relayStaffNotice(body);
-  const escaped=text.trimEnd().replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
-  return {subject,text,html:'<p>'+escaped.replaceAll('\n\n','</p><p>')+'</p>'};
+  const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+  const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
+  const link=relayHoursLink(body,managementOrigin);
+  if(!link)return {subject,text,html};
+  const label=body.locale.startsWith('es')?'Revisar horas':'Review hours';
+  return {subject,text:text+'\n'+label+': '+link+'\n',html:html+'<p><a href="'+escape(link)+'">'+label+'</a></p>'};
  }
  const spanish=body.locale.startsWith('es');
  const subject=body.class==='invitation'?(spanish?'Invitación a Waitron':'Your Waitron invitation')

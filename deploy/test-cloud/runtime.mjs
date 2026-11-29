@@ -22,7 +22,7 @@ export function testRuntimeEnvironment(role,config,environment={}){
  if(environment.TEST_CLOUD_ORIGIN!==undefined)result.TEST_CLOUD_ORIGIN=environment.TEST_CLOUD_ORIGIN;
  if(role==='manifest')for(const name of ['TEST_CLOUD_PUBLIC_REMOTE','TEST_CLOUD_ACME_DIRECTORY','TEST_CLOUD_CHALLENGE_DIR'])if(environment[name]!==undefined)result[name]=environment[name];
  if(venueFlag!==undefined)result.CLOUD_VENUE_SERVICE_LEVELS=venueFlag;
- if(allowances&&['account','translation'].includes(role)){result.CLOUD_TEST_ALLOWANCES='1';result.CLOUD_ALLOWANCE_CALENDAR=allowances.calendar;}
+ if(allowances&&['account','translation','email'].includes(role)){result.CLOUD_TEST_ALLOWANCES='1';result.CLOUD_ALLOWANCE_CALENDAR=allowances.calendar;}
  if(['account','storage','backup'].includes(role))result.NODE_EXTRA_CA_CERTS='/run/local-stack/lan/ca.pem';
  if(['account','action-demo'].includes(role)&&demo){result.CLOUD_ACTION_DEMO='1';result.CLOUD_ACTION_DEMO_DIR=environment.CLOUD_ACTION_DEMO_DIR??'/run/cloud-action-demo';}
  if(role==='account'&&demo&&environment.TEST_CLOUD_AMAZON==='1')result.TEST_CLOUD_AMAZON='1';

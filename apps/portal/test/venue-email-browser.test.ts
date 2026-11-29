@@ -39,7 +39,8 @@ test('a venue owner can save a reply address from Remote access',async t=>{
   await page.context().addCookies([{name:'__Host-cloud_csrf',value:csrf,url:'https://portal.test',secure:true}]);
   try{
    const c=labels[locale],signing=signingLabels[locale],requests:unknown[]=[],tokens:(string|null)[]=[],clears:unknown[]=[];
-   let savedReplyTo:string|null=null,address:string|null=null,pdfLoads=0,dnsLimited=false,domainEnabled=true;
+   let savedReplyTo:string|null=null,address:string|null=null,pdfLoads=0,dnsLimited=false,domainEnabled=true,paid=false;
+   const paidRequests:unknown[]=[];
    const currentSigning='not_started';
    let checkedSigning=currentSigning,differentDnsChoice=false;
    let delayedDns:ReturnType<typeof deferred>|undefined;
@@ -48,7 +49,7 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    const remoteAlias={type:'CNAME',name:'staff.cafe.example.test',value:'staff.venue.example.test'};
    const domain=()=>({address,records:address?[emailAlias,remoteAlias]:[remoteAlias]});
    const selected=(state:string)=>({address:state==='verified'&&address?address:'relay@example.test',signing:address?state:null});
-   const settings=()=>domainEnabled?{replyTo:savedReplyTo,domain:domain(),sender:selected(currentSigning)}:{replyTo:savedReplyTo??address};
+   const settings=()=>domainEnabled?{replyTo:savedReplyTo,domain:domain(),sender:selected(currentSigning),paid}:{replyTo:savedReplyTo??address};
    await page.context().grantPermissions(['clipboard-read','clipboard-write']);
    await page.route('**/venue-dns-pdf.js',async route=>{
     pdfLoads++;
@@ -66,6 +67,13 @@ test('a venue owner can save a reply address from Remote access',async t=>{
      services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}))}]}});
     if(endpoint==='/remote-access/status')return route.fulfill({json:{installationId:id,revision:1,revoked:false,names:null,
      service:{state:'unconfigured',health:'unknown',observedAt:null,validUntil:null},venueEmail:settings()}});
+    if(endpoint==='/venue-email/paid-consent'){
+     const value=request.postDataJSON();
+     paidRequests.push(value);
+     assert.equal(await request.headerValue('x-csrf-token'),csrf);
+     paid=value.paid==='true';
+     return route.fulfill({json:settings()});
+    }
     if(endpoint==='/venue-email/check-dns'){
      if(dnsLimited)return route.fulfill({status:429,headers:{'retry-after':'60'},json:{error:'rate_limited'}});
      if(delayedDns){dnsStarted.resolve();await delayedDns.promise;}
@@ -96,6 +104,23 @@ test('a venue owner can save a reply address from Remote access',async t=>{
    await page.goto(url);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    await page.getByRole('button',{name:c.open,exact:true}).click();
    const sender=page.getByRole('region',{name:c.title,exact:true}),reply=sender.getByRole('textbox',{name:c.reply,exact:true});
+   const choice=sender.getByRole('checkbox',{name:locale==='en'?'Waitron sends venue email':'Waitron envía el correo del local'});
+   const saveChoice=sender.getByRole('button',{name:locale==='en'?'Save sending choice':'Guardar opción de envío'});
+   await reply.waitFor();
+   assert.equal(await choice.isVisible(),true);
+   assert.equal(await choice.isChecked(),false);
+   await choice.check();
+   assert.deepEqual(paidRequests,[]);
+   await saveChoice.click();
+   const paidStatus=sender.getByRole('status').filter({hasText:locale==='en'?'Sending choice saved.':'Opción de envío guardada.'});
+   await paidStatus.waitFor();
+   assert.deepEqual(paidRequests,[{installationId:id,paid:'true'}]);
+   if(receipts){
+    await choice.scrollIntoViewIfNeeded();
+    await page.screenshot({path:`${receipts}/paid-${locale}-${colorScheme}-${width}.png`,fullPage:true});
+   }
+   await choice.uncheck();await saveChoice.click();await paidStatus.waitFor();
+   assert.deepEqual(paidRequests,[{installationId:id,paid:'true'},{installationId:id,paid:'false'}]);
    await reply.fill('office@example.test');await reply.press('Enter');
    const confirmation=sender.getByRole('status').filter({hasText:c.saved});
    await confirmation.waitFor();

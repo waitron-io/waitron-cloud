@@ -9,10 +9,17 @@ import type {AllowanceVersion} from '../src/billing-allowance-rules.ts';
 import {RelayGrantStore} from '../src/relay-grants.ts';
 import {transaction} from '../src/transaction.ts';
 import {fixture} from './fixtures/relay-worker.ts';
+import {captured} from './fixtures/captured-mail.ts';
+import {config as sesConfig,keys as recipientKeys} from './fixtures/mail-attempt.ts';
+import {smtpConfig,tlsSmtp} from './fixtures/ses-smtp.ts';
 import {createAccountApp} from '../../account-http/src/app.ts';
 
 const mode='test-venue-levels',options={mode:'test',calendar:'UTC'} as const;
 const api={RelayGrantStore,RelayMessages,RelayWorker} as any;
+function paidAlert<T extends {token:string}>(body:T) {
+ const {token,...details}=body;
+ return {...details,version:2,class:'box_alert',facts:{code:'start.selling_unconfirmed'}};
+}
 const version:AllowanceVersion={revision:1,effectiveFrom:'2020-01-01',limits:{
  registered:{transactional_email:'2',sms:'0',address_lookup:'2',content_translation:'0',rota_solver:'0'},
  connected:{transactional_email:'4',sms:'0',address_lookup:'4',content_translation:'6',rota_solver:'4'},
@@ -23,7 +30,7 @@ async function setup(t:any,{allowances=options as unknown,configured=true,policy
  if(allowances===null)allowances=undefined;
  const f=await fixture();t.after(()=>f.close());const store=new BillingStore(f.pool);
  const grants={...f.config.grants,policy:{...f.config.grants.policy,units:policyUnits}};
- const relay={...f.relay,grants},config={...f.config,grants};
+ const relay={...f.relay,grants,testInbox:true as const},config={...f.config,grants};
  const messages:RelayMessages=new api.RelayMessages(f.pool,f.issuer,'http://localhost',relay,undefined,planMode,allowances);
  if(configured)await new AllowanceConfigStore(f.pool).publish(version);
  async function venue(accountId?:string){
@@ -36,7 +43,12 @@ async function setup(t:any,{allowances=options as unknown,configured=true,policy
   const row=(await f.pool.query('SELECT v.* FROM venues v JOIN installations i ON i.venue_id=v.id WHERE i.id=$1',[v.installation])).rows[0];
   await store.execute({organisationId:row.organisation_id,legalBusinessId:row.legal_business_id},{key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},{type:'ensure_business'});
   const body=()=>({version:1,messageId:randomUUID(),grantId:v.grant.id,grantRevision:1,class:'password_reset',recipient:`${randomUUID()}@example.test`,displayName:'Ana',locale:'es-ES',timeZone:'Europe/Madrid',expiresAt:new Date(Date.now()+1800000).toISOString(),token:randomBytes(32).toString('base64url')});
-  return {...v,account:accountId??v.account,venueId:row.id,body,submit:(value=body())=>messages.execute('email-submit',v.proof('email-submit',value)),status:(messageId:string,action:'email-status'|'email-cancel'='email-status')=>messages.execute(action,v.proof(action,{version:1,messageId}))};
+  const scope={organisationId:row.organisation_id,legalBusinessId:row.legal_business_id};
+  const trial=()=>store.transition(scope,{key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}},
+   {type:'start_trial',venueId:row.id,level:'connected',on:new Date().toISOString().slice(0,10)});
+  return {...v,account:accountId??v.account,venueId:row.id,body,trial,
+   submit:(value:unknown=body())=>messages.execute('email-submit',v.proof('email-submit',value)),
+   status:(messageId:string,action:'email-status'|'email-cancel'='email-status')=>messages.execute(action,v.proof(action,{version:1,messageId}))};
  }
  const rows=async()=>(await f.pool.query('SELECT *,month::text FROM billing_allowance_reservations ORDER BY id')).rows;
  const total=async()=>BigInt((await f.pool.query("SELECT coalesce(sum(units),0)::text AS used FROM billing_allowance_reservations WHERE state IN ('held','spent')")).rows[0].used);
@@ -83,6 +95,89 @@ test('relay legacy policy remains an independent admission ceiling',async t=>{
  const f=await setup(t,{policyUnits:1}),v=await f.venue();await v.submit();
  await assert.rejects(v.submit(),{code:'allowance_exhausted'});assert.equal(await f.total(),1n);
  assert.equal((await f.pool.query('SELECT count(*) FROM relay_messages')).rows[0].count,'1');
+});
+
+test('paid relay requires consent and a Connected trial, bypasses the free account cap, and retains the venue debit',async t=>{
+ const f=await setup(t,{policyUnits:1}),v=await f.venue(),paid=paidAlert(v.body());
+ const consent=(on:boolean)=>f.pool.query('UPDATE venues SET waitron_mail_paid=$2 WHERE id=$1',[v.venueId,on]);
+ await assert.rejects(v.submit(paid),{code:'grant_unavailable'});
+ await consent(true);
+ await assert.rejects(v.submit(paid),{code:'grant_unavailable'});
+ await v.trial();
+ assert.equal((await v.submit(paid)).created,true);
+ assert.equal((await v.submit(paid)).created,false);
+ const provider=await tlsSmtp();t.after(()=>provider.close());
+ const worker=new RelayWorker(f.pool,{...f.config,ses:{config:sesConfig(),recipientKeys},
+  sesSmtp:{smtp:{...smtpConfig,port:provider.port},trust:{ca:provider.cert},
+   scope:{venueId:v.venueId,installationId:v.installation,recipient:paid.recipient,from:'orders@cafe.example.test'}}},mode,options);
+ assert.equal(await worker.runOnce(),true);
+ assert.equal(await worker.runOnce(),false);
+ assert.equal(provider.connections,0);
+ assert.equal((await f.pool.query('SELECT count(*) FROM mail_attempts')).rows[0].count,'0');
+ const inbox=await captured(process.env.MAILPIT_TEST_URL!,'El servidor arrancó sin confirmación de la copia',paid.recipient);
+ assert.match(inbox.Text,/no pudo confirmar que seguía siendo el principal/);
+ assert.equal((await f.row(paid.messageId)).payload,null);
+ const {facts,...hourDetails}=paid;
+ const hours={...hourDetails,messageId:randomUUID(),class:'monthly_hours_reminder',
+  facts:{periodStart:'2026-11-01',scheduledCloseAt:'2026-12-01T00:00:00Z',count:1,hoursUrl:'https://unverified.example.test/hours'}};
+ await assert.rejects(v.submit(hours),{code:'invalid_message'});
+ assert.equal(await f.total(),1n);
+ await f.pool.query('DELETE FROM relay_messages WHERE message_id=$1',[paid.messageId]);
+ await v.submit();
+ await v.submit(paidAlert(v.body()));
+ await v.submit(paidAlert(v.body()));
+ await assert.rejects(v.submit(paidAlert(v.body())),{code:'allowance_exhausted'});
+ assert.equal(await f.total(),4n);
+});
+
+test('test venue owners can give and withdraw paid mail consent without DNS',async t=>{
+ const f=await setup(t),v=await f.venue(),other=await f.venue();
+ const app=createAccountApp({pool:f.pool,outbox:{} as never,leaseIssuer:f.issuer,planMode:mode,allowances:options,
+  relay:f.relay,config:{portalOrigin:'http://localhost',production:false,rateKey:'aa'.repeat(32),trustedProxyIps:[]}});
+ const request=(session:typeof v.session,value:string)=>app.request('http://localhost/api/account/venue-email/paid-consent',{
+  method:'POST',headers:{origin:'http://localhost','content-type':'application/json',cookie:'cloud_session='+session.token,
+   'x-csrf-token':session.csrfToken},body:JSON.stringify({installationId:v.installation,paid:value})},
+  {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
+ const envelope=v.proof('configuration',{servicesVersion:2});
+ const discover=async()=>{
+  const response=await app.request('http://localhost/api/installations/configuration',{
+   method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(envelope)},
+   {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
+  assert.equal(response.status,200);
+  return (await response.json() as {emailRelay:{version:number;grant:{enabled:boolean;paid?:boolean}}}).emailRelay;
+ };
+ assert.equal((await request(v.session,'true')).status,403);
+ await v.trial();
+ const free=await discover();assert.equal(free.version,1);assert.equal(free.grant.enabled,true);assert.equal(free.grant.paid,undefined);
+ assert.equal((await request(v.session,'true')).status,200);
+ assert.equal((await request(other.session,'false')).status,403);
+ assert.deepEqual(await discover(),{version:1,grant:{...free.grant,paid:true}});
+ assert.deepEqual(await (await request(v.session,'true')).json(),{replyTo:null,paid:true});
+ assert.deepEqual(await (await request(v.session,'false')).json(),{replyTo:null,paid:false});
+ assert.deepEqual(await discover(),free);
+});
+
+for(const lost of ['consent','level','allowances'] as const)test('paid handoff cancels after losing '+lost+' while free alerts still send',async t=>{
+ const f=await setup(t),v=await f.venue(),s=await smtp(t);
+ await v.trial();await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[v.venueId]);
+ const paid=paidAlert(v.body()),cancelled=paidAlert(v.body()),{token,...details}=v.body();
+ await v.submit(paid);await v.submit(cancelled);
+ await v.submit({...details,version:2,class:'box_alert',facts:{code:'storage.space_low'}});
+ if(lost==='consent')await f.pool.query('UPDATE venues SET waitron_mail_paid=false WHERE id=$1',[v.venueId]);
+ if(lost==='level')await f.pool.query("UPDATE billing_trials SET state='lapsed' WHERE venue_id=$1",[v.venueId]);
+ const withoutAllowance=new RelayMessages(f.pool,f.issuer,'http://localhost',f.relay,undefined,mode);
+ if(lost==='allowances')await assert.rejects(withoutAllowance.execute('email-submit',v.proof('email-submit',paid)),{code:'grant_unavailable'});
+ else await assert.rejects(v.submit(paid),{code:'grant_unavailable'});
+ const status=lost==='allowances'?(messageId:string,action:'email-status'|'email-cancel'='email-status')=>
+  withoutAllowance.execute(action,v.proof(action,{version:1,messageId})):v.status;
+ assert.equal((await status(paid.messageId)).status.state,'queued');
+ assert.equal((await status(cancelled.messageId,'email-cancel')).status.state,'cancelled');
+ const worker=lost==='allowances'?new RelayWorker(f.pool,{...f.config,smtpPort:s.port},mode):f.worker(s.port);
+ while(await worker.runOnce()){}
+ assert.equal((await f.row(paid.messageId)).state,'cancelled');
+ assert.equal((await f.row(paid.messageId)).payload,null);
+ assert.equal(s.captured.length,1);
+ assert.match(s.captured[0]!,/disco/i);
 });
 
 for(const ending of ['cancelled','expired','refused','uncertain'] as const)test('relay '+ending+' retains spent monthly allowance',async t=>{
@@ -246,7 +341,7 @@ for(const monthly of [false,true])test('relay admission records its checked peri
    if(key==='query')return async(sql:string,values?:unknown[])=>{
     const result=await target.query(sql,values);
     if(sql==='SELECT clock_timestamp() AS now')checkedAt=result.rows[0].now;
-    if(sql==='SELECT count(*) FROM relay_reservations WHERE account_id=$1 AND period_start=$2')await target.query('SELECT pg_sleep(1.1)');
+    if(sql.startsWith('SELECT count(*) FROM relay_reservations r WHERE account_id=$1 AND period_start=$2'))await target.query('SELECT pg_sleep(1.1)');
     return result;
    };
    const value=Reflect.get(target,key);return typeof value==='function'?value.bind(target):value;

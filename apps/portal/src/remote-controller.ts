@@ -6,7 +6,7 @@ import {remoteHostname,validRemoteView,validRemoteDns,validGuestMenuView,validVe
 export class RemoteController {
  installationId:string|undefined;view:RemoteView|undefined;kind:RemoteKind='staff';hostname='';confirmation:{kind:RemoteKind;hostname:string;revision:number;records:[]|RemoteDns['records']}|undefined;
  venueEmailDraft='';venueDomainDraft='';
- venueEmailField:'replyTo'|'address'='replyTo';
+ venueEmailField:'replyTo'|'address'|'paid'='replyTo';
  venueEmailResult:'saved'|'cleared'|'invalid'|'failed'|undefined;
  error:keyof Copy|undefined;notice:keyof Copy|undefined;pending=false;
  #account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
@@ -22,23 +22,26 @@ export class RemoteController {
   else{this.view=undefined;this.error='unavailable';}
   this.#changed();
  }
- async saveVenueEmail(value:string,field:'replyTo'|'address'|'reset'='replyTo'){
+ async saveVenueEmail(value:string,field:'replyTo'|'address'|'reset'|'paid'='replyTo'){
   const id=this.installationId;
   if(!this.#account||!id||!this.view?.venueEmail||this.pending||this.waiting)return;
   this.venueEmailField=field==='reset'?'replyTo':field;
-  if((value!==''||field==='address')&&!validEmail(value)){this.venueEmailResult='invalid';this.#changed();return;}
+  if(field!=='paid'&&(value!==''||field==='address')&&!validEmail(value)){this.venueEmailResult='invalid';this.#changed();return;}
   const generation=this.#generation;
   this.pending=true;this.error=undefined;this.venueEmailResult=undefined;this.#changed();
   const useDomainReply=field==='replyTo'&&value===''&&!!this.view.venueEmail.domain?.address;
-  const action=field==='address'?'save-domain':useDomainReply?'clear-reply':'save';
-  const body=field==='address'?{installationId:id,address:value}:action==='clear-reply'?{installationId:id}:{installationId:id,replyTo:value};
+  const action=field==='paid'?'paid-consent':field==='address'?'save-domain':useDomainReply?'clear-reply':'save';
+  const body=field==='paid'?{installationId:id,paid:value}:field==='address'?{installationId:id,address:value}
+   :action==='clear-reply'?{installationId:id}:{installationId:id,replyTo:value};
   const result=await this.#request<VenueEmailSettings>(`/venue-email/${action}`,body);
   if(generation!==this.#generation)return;
   this.pending=false;
   if(result.ok&&this.view){
    this.view={...this.view,venueEmail:result.value};
-   this.venueEmailDraft=result.value.replyTo??'';
-   this.venueDomainDraft=result.value.domain?.address??'';
+   if(field!=='paid'){
+    this.venueEmailDraft=result.value.replyTo??'';
+    this.venueDomainDraft=result.value.domain?.address??'';
+   }
    this.venueEmailResult=action==='save'&&value===''?'cleared':'saved';
   }else if(!result.ok){
    if(result.status===401||result.status===403||result.status===429)this.#failure(result);
@@ -48,7 +51,7 @@ export class RemoteController {
    }
   }
   this.#changed();
-  if(result.ok)await this.#checkVenueDns();
+  if(result.ok&&field!=='paid')await this.#checkVenueDns();
  }
  editVenueEmail(value:string,field:'replyTo'|'address'='replyTo'){
   if(field==='replyTo')this.venueEmailDraft=value;else this.venueDomainDraft=value;this.venueEmailResult=undefined;this.error=undefined;this.#changed();

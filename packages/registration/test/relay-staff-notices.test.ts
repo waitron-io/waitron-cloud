@@ -219,3 +219,63 @@ test('new notice classes refuse invalid facts and fields', () => {
       RelayMessageError, JSON.stringify(facts));
   }
 });
+
+const hoursOrigin = 'https://manage.example.test';
+const attendance = {class: 'attendance_question', facts: {businessDay: '2026-01-02', missing: 'both'}};
+const hours = {class: 'monthly_hours_reminder', facts: {
+  periodStart: '2026-01-01', scheduledCloseAt: '2026-01-02T00:15:00Z', count: 2, hoursUrl: hoursOrigin + '/hours',
+}};
+const paidAlerts = [
+  [{code: 'start.unplanned_stop', lastRunningAt: '2026-01-02T00:15:00Z', lastRunningOffsetMinutes: 60},
+    /unexpectedly.*2 Jan 2026, 01:15/s, /inesperada.*2 ene 2026, 1:15/s],
+  [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /backup.destination_timed_out/, /backup.destination_timed_out/],
+  [{code: 'start.shutdown_upload_stalled'}, /upload/i, /subida/i],
+  [{code: 'start.selling_unconfirmed'}, /could not confirm.*main box/s, /no pudo confirmar.*seguía siendo el principal/s],
+  [{code: 'venue.bank_account_changed', editorName: 'Ana <admin>', previousAccount: null,
+    newAccount: 'ES91 •••• •••• •••• •••• 1234 (A & B)', changedAt: '2026-01-02T00:15:00Z', changedAtOffset: -240},
+    /Ana <admin>.*1 Jan 2026, 20:15.*ES91/s, /Ana <admin>.*1 ene 2026, 20:15.*ES91/s],
+] as const;
+
+function renderPaid(notice: {class: string; facts: unknown}, locale = 'en-GB') {
+  const submitted = {...common, locale, ...notice};
+  const body = relayBody(JSON.stringify(submitted), true) as RelayBody;
+  assert.deepEqual(body, submitted);
+  return relayTemplate({...body, managementOrigin: hoursOrigin});
+}
+
+test('paid notices render their declared facts in both languages', () => {
+  for (const [locale, en] of [['en-GB', true], ['es-ES', false]] as const) {
+    assert.match(renderPaid(attendance, locale).text,
+      en ? /Cafe Norte.*2 Jan 2026.*clock-in.*clock-out/s : /Cafe Norte.*2 ene 2026.*entrada.*salida/s);
+    const renderedHours = renderPaid(hours, locale);
+    assert.match(renderedHours.text, en ? /2.*1 Jan 2026/s : /2.*1 ene 2026/s);
+    assert.ok(renderedHours.html?.includes('href="https://manage.example.test/hours"'));
+    for (const [facts, english, spanish] of paidAlerts) {
+      const rendered = renderPaid({class: 'box_alert', facts}, locale);
+      assert.match(rendered.text, en ? english : spanish);
+      if (facts.code === 'venue.bank_account_changed') {
+        assert.match(rendered.html!, /Ana &lt;admin&gt;.*A &amp; B/s);
+      }
+    }
+  }
+});
+
+test('paid notices reject misplaced links and malformed facts', () => {
+  assert.throws(() => renderPaid({...hours, facts: {...hours.facts, hoursUrl: 'https://elsewhere.example.test/hours'}}),
+    {code: 'invalid_message'});
+  assert.throws(() => renderPaid({...hours, facts: {...hours.facts, hoursUrl: hoursOrigin + '/hours?extra=1'}}),
+    {code: 'invalid_message'});
+  const invalid = [
+    {...attendance, facts: {...attendance.facts, missing: 'unknown'}},
+    {...hours, facts: {...hours.facts, scheduledCloseAt: '2026-02-30T00:15:00Z'}},
+    {...hours, facts: {...hours.facts, count: 0}},
+    {class: 'box_alert', facts: {...paidAlerts[0][0], lastRunningOffsetMinutes: 841}},
+    {class: 'box_alert', facts: {...paidAlerts[1][0], errorCode: 'line\nbreak'}},
+    {class: 'box_alert', facts: {...paidAlerts[2][0], text: 'extra'}},
+    {class: 'box_alert', facts: {...paidAlerts[4][0], changedAtOffset: 0.5}},
+    {class: 'box_alert', facts: {...paidAlerts[4][0], newAccount: 'ES91 0000 0000 0000 0000 1234'}},
+  ];
+  for (const notice of invalid) {
+    assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true), RelayMessageError);
+  }
+});

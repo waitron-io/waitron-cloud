@@ -457,6 +457,11 @@ Gmail inbox. A direct invitation still needs the live route and feedback check.
 In **Remote access**, test owners can see the signing
 status and the From address used for new staff mail in Mailpit. Sending from
 each venue's own identity in a shared worker and key rotation remain open.
+Connected and Hosted test venues can choose Waitron sending in **Remote access**.
+The signed relay can deliver attendance questions, monthly hours reminders and
+five more box alerts to Mailpit in English or Spanish. These messages use the
+venue’s monthly allowance. Full daily reports, invoice PDFs, production
+processor terms and production sending remain open.
 [Cloud build plan](superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
 [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
 [Decisions and open work](backlog/venue-email.md).

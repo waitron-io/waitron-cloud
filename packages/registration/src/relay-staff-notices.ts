@@ -22,6 +22,26 @@ export const builtInRoles = {
 export function relayStaffNotice(body: RelayStaffNotice) {
   const language = body.locale.startsWith('es') ? 'es' : 'en';
   if (body.class === 'box_alert' || body.class === 'certificate_reminder') return relayBoxNotice(body);
+  if (body.class === 'attendance_question') {
+    const day = noticeDay(body.locale, body.facts.businessDay);
+    const missing = {
+      in: {en: 'a clock-in', es: 'el fichaje de entrada'},
+      out: {en: 'a clock-out', es: 'el fichaje de salida'},
+      both: {en: 'a clock-in and a clock-out', es: 'los fichajes de entrada y salida'},
+    }[body.facts.missing][language];
+    return language === 'es'
+      ? {subject: 'Revisa tus fichajes', text: `${body.displayName}\n\nEl ${day} ${body.facts.missing==='both'?'faltan':'falta'} ${missing}. Revisa tus fichajes en Waitron.\n`}
+      : {subject: 'Check your timesheet', text: `${body.displayName}\n\nOn ${day}, you’re missing ${missing}. Check your timesheet in Waitron.\n`};
+  }
+  if (body.class === 'monthly_hours_reminder') {
+    const {periodStart, scheduledCloseAt, count} = body.facts;
+    const day = noticeDay(body.locale, periodStart);
+    const closes = noticeTime(body.locale, body.timeZone, scheduledCloseAt);
+    const number = new Intl.NumberFormat(body.locale).format(count);
+    return language === 'es'
+      ? {subject: 'Revisa las horas del mes', text: `${body.displayName}\n\nFichajes pendientes de revisar: ${number}. Periodo desde el ${day}. El cierre está previsto para el ${closes}.\n`}
+      : {subject: 'Review the month’s hours', text: `${body.displayName}\n\nClock entries to review: ${number}. The period started on ${day}. It is due to close on ${closes}.\n`};
+  }
   const at = noticeTime(body.locale, body.timeZone, body.facts.at);
   const venue = body.displayName;
   switch (body.class) {
@@ -66,6 +86,10 @@ type ClockFacts = Extract<Extract<BoxNotice, {class: 'box_alert'}>['facts'], {co
 function noticeTime(locale: string, timeZone: string, timestamp: string): string {
   return new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'short', timeZone})
     .format(new Date(timestamp));
+}
+
+function noticeDay(locale: string, date: string): string {
+  return new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(date + 'T00:00:00.000Z'));
 }
 
 function observedTime(locale: string, timestamp: string, offset: number): string {
@@ -131,8 +155,7 @@ function clockNotice(locale: string, spanish: boolean, facts: ClockFacts): [stri
 
 function relayBoxNotice(body: BoxNotice) {
   const spanish = body.locale.startsWith('es');
-  const day = (date: string) => new Intl.DateTimeFormat(body.locale, {dateStyle: 'medium', timeZone: 'UTC'})
-    .format(new Date(date + 'T00:00:00.000Z'));
+  const day = (date: string) => noticeDay(body.locale, date);
   const render = (subject: string, message: string) => ({subject, text: `${body.displayName}\n\n${message}\n`});
   if (body.class === 'certificate_reminder') {
     const {facts} = body;
@@ -183,5 +206,30 @@ function relayBoxNotice(body: BoxNotice) {
     }
     case 'clock.corrected':
       return render(...clockNotice(body.locale, spanish, body.facts));
+    case 'start.unplanned_stop': {
+      const at = observedTime(body.locale, body.facts.lastRunningAt, body.facts.lastRunningOffsetMinutes);
+      return spanish
+        ? render('El servidor se detuvo de forma inesperada', `El servidor se detuvo de forma inesperada. Última hora en funcionamiento: ${at}.`)
+        : render('The box stopped unexpectedly', `The box stopped unexpectedly. It was last running at ${at}.`);
+    }
+    case 'start.shutdown_paused':
+      return spanish
+        ? render('Se pausó el apagado del servidor', `El servidor sigue encendido. Consulta Sistema → Estado del servidor (${body.facts.errorCode}).`)
+        : render('The box shutdown paused', `The box is still running. See System → Box status (${body.facts.errorCode}).`);
+    case 'start.shutdown_upload_stalled':
+      return spanish
+        ? render('La subida de la copia se ha detenido', 'El servidor sigue encendido porque la subida se ha detenido. Consulta Sistema → Estado del servidor.')
+        : render('The backup upload stalled', 'The box is still running because the upload stalled. See System → Box status.');
+    case 'start.selling_unconfirmed':
+      return spanish
+        ? render('El servidor arrancó sin confirmación de la copia', 'Al arrancar, el servidor no pudo confirmar que seguía siendo el principal. Seguirá comprobándolo. Si trasladaste el servicio a otro servidor, usa ese servidor y deja este apagado.')
+        : render('The box started without backup confirmation', 'At startup, the box could not confirm it was still the main box. It will keep checking. If you moved service to another box, use that box and leave this one switched off.');
+    case 'venue.bank_account_changed': {
+      const {editorName, previousAccount, newAccount, changedAt, changedAtOffset} = body.facts;
+      const at = observedTime(body.locale, changedAt, changedAtOffset);
+      return spanish
+        ? render('Cambió la cuenta bancaria del local', `${editorName ?? 'Un administrador'} cambió la cuenta bancaria el ${at}. Cuenta anterior: ${previousAccount ?? 'ninguna'}. Cuenta nueva: ${newAccount ?? 'ninguna'}. Si no esperabas este cambio, revisa los ajustes del local.`)
+        : render('The venue’s bank account changed', `${editorName ?? 'An administrator'} changed the bank account on ${at}. Previous account: ${previousAccount ?? 'none'}. New account: ${newAccount ?? 'none'}. If you weren’t expecting this change, check the venue settings.`);
+    }
   }
 }
