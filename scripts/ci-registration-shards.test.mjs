@@ -8,7 +8,7 @@ import {registrationFiles} from './ci-run-registration-shard.mjs';
 
 test('measured packing separates heavy files that shared the old name-order job', () => {
   const durations = {'a.test.ts': 600, 'b.test.ts': 10, 'c.test.ts': 10, 'd.test.ts': 10,
-    'e.test.ts': 10, 'f.test.ts': 10, 'g.test.ts': 600, 'h.test.ts': 10};
+    'e.test.ts': 10, 'f.test.ts': 10, 'g.test.ts': 600, 'h.test.ts': 10, 'i.test.ts': 10, 'j.test.ts': 600};
   const files = Object.keys(durations);
   const groups = Array.from({length: 9}, (_, index) => registrationFiles(index + 1, files, durations));
   const totals = groups.map(group => group.reduce((sum, file) => sum + durations[file], 0));
