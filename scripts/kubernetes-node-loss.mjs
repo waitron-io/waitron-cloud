@@ -324,7 +324,8 @@ export async function runKubernetesNodeLoss({execute = executeCommand, database,
       return {cluster, networkId, balancer: balancer.Id, nodes, nodeUids, members, remote: result};
     }
     if (services) {
-      const result = await services({nodes, cluster, directory, run, kube, env, kubeconfig, kubeTarget, stopNode, ...(outsideServices && {restartAll}), signal: stop.signal});
+      const result = await services({nodes, cluster, directory, run, kube, env, kubeconfig, kubeTarget, stopNode,
+        ...(outsideServices && {restartAll, bindEvidenceKube: async () => kube}), signal: stop.signal});
       return {cluster, networkId, balancer: balancer.Id, nodes, nodeUids, members,
         services: {...result, verifierScratchBytes: (await stat(scratchDisk)).size}};
     }
