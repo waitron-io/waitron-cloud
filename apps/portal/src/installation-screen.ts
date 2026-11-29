@@ -15,6 +15,10 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
  const title=(i:AccountInstallation)=>i.overview?.venueName??`${c.venueTitle} · ${i.venueId.slice(0,8)}`;
  const venues=controller.visible.sort((a,b)=>title(a).localeCompare(title(b),app.locale)||a.venueId.localeCompare(b.venueId));
+ const canWithdrawPaidMail=(i:AccountInstallation)=>i.revokedAt&&i.canRevoke&&i.paidMailConsent;
+ const removedPaidMail=remoteOnly?controller.installations.filter(i=>i.portalRemovedAt&&canWithdrawPaidMail(i)):[];
+ const withdrawPaidMail=(i:AccountInstallation)=>html`<p>${c.venuePaidNoBox}</p>
+  <wt-button .disabled=${disabled} @click=${()=>void controller.withdrawPaidMail(i.installationId)}>${c.venuePaidTurnOff}</wt-button>`;
  const consent=app.translationConsent,session=app.session.state;
  const billingAvailable=session.kind==='authenticated'&&session.billingTrialAvailable===true;
  const translationReadError=!remoteOnly&&!consent.errorVenueId&&venues.some(i=>i.canRevoke)?consent.error:undefined;
@@ -32,6 +36,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     ${remoteOnly ? html`
       ${i.revokedAt ? html`<p role="status">${c.accessStopped}</p><p>${c.remoteRevoked}</p>` : nothing}
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
+      ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
     ` : html`
     <p role="status">${i.revokedAt?c.accessStopped:!i.lastContactAt?c.accessPending:!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=Date.now()||Date.parse(i.lastContactAt)<Date.now()-300000?c.accessStale:c.accessActive}</p>
     ${i.revokedAt?html`<p>${c.remoteRevoked}</p>`:nothing}
@@ -55,6 +60,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
     `}
   </article>`)}
+  ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${title(i)}</h3>${withdrawPaidMail(i)}</article>`)}
+  ${remoteOnly?html`<p role="status">${controller.paidMailWithdrawn?c.venuePaidSaved:nothing}</p>`:nothing}
   <wt-button .disabled=${disabled} @click=${()=>{void controller.load();}}>${c.refreshStatus}</wt-button>
   ${remoteOnly ? nothing : usageScreen(app)}
  </section>${remoteOnly ? nothing : alertScreen(app)}`;

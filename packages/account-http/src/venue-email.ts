@@ -72,9 +72,12 @@ export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:st
   // Hold venue policy and active installation through the write or read, in that order.
   const permission=await readVenuePermissions(client,venue.id,'test-venue-levels');
   const active=await hasActiveVenueMailInstallation(client,venue.id,installationId);
-  if(!active||permission.organisationId!==venue.organisation_id)throw new AccountHttpError(403,'permission_denied');
-  const withdrawOnly=permission.level==='registered';
-  if(withdrawOnly&&!(action==='paid-consent'&&body.paid==='false'))throw new AccountHttpError(403,'venue_email_connected_required');
+  if(permission.organisationId!==venue.organisation_id)throw new AccountHttpError(403,'permission_denied');
+  // A retired installation can identify the owner's venue for withdrawal only.
+  const withdrawOnly=!active||permission.level==='registered';
+  if(withdrawOnly&&!(action==='paid-consent'&&body.paid==='false')){
+   throw new AccountHttpError(403,active?'venue_email_connected_required':'permission_denied');
+  }
   return {venueId:venue.id,accountId:session.accountId,withdrawOnly};
  };
  if(action==='check-dns'){

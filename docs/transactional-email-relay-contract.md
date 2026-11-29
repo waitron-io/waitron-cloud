@@ -362,7 +362,8 @@ Keep your own SMTP server in the box settings when you want it to send your
 venue mail. The existing staff relay consent is separate. A new owner must
 choose paid sending again after a transfer.
 If your venue drops to Registered, paid sending pauses. You can still turn off
-your saved choice in **Remote access**. You can turn it on at Connected or Hosted.
+your saved choice in **Remote access**, including after you remove the last paired
+box. You can turn it on at Connected or Hosted with a paired box.
 
 For the templates below, require an enabled grant with `paid: true` in the
 existing version 1 configuration response. Cloud includes that flag when the

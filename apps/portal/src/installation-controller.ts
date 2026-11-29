@@ -2,12 +2,14 @@ import {bodyRefusal} from './body-refusal.ts';
 import {accountRequest,type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
 import type {AccountInstallation} from './installation-types.ts';
+import type {VenueEmailSettings} from './remote-types.ts';
 export class InstallationController {
  selectedOrganisation:string|undefined;
  installations:AccountInstallation[]=[];confirming:string|undefined;pending=false;loaded=false;error:keyof Copy|undefined;
+ paidMailWithdrawn=false;
  #account:string|undefined;#recovery=false;#recoveryOrganisation:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
  constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
- account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.installations=[];this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;this.pending=false;this.loaded=false;this.error=undefined;}}
+ account(id:string|undefined){if(id!==this.#account){this.#account=id;this.#generation++;this.installations=[];this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;this.pending=false;this.loaded=false;this.error=undefined;this.paidMailWithdrawn=false;}}
  get #offered(){return this.#recovery?this.installations:this.installations.filter(i=>!i.portalRemovedAt);}
  showRecovery(recovery:boolean){
   if(recovery===this.#recovery)return;
@@ -35,7 +37,7 @@ export class InstallationController {
  choose(id?:string){if(this.pending)return;this.confirming=this.installations.some(i=>i.installationId===id&&i.canRevoke&&!i.portalRemovedAt)?id:undefined;this.error=undefined;this.#changed();}
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>,write=false){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);const cause=write&&bodyRefusal(result);this.error=cause?`installationsRequest${cause}`:result.code==='guest_menu_takedown_failed'?'removeMenuTakedownFailed':result.status===429?'limited':result.status===401?'pairSession':result.status===403?(result.code==='permission_denied'?'permissionBusiness':'forbidden'):write?'removeUncertain':'unavailable';}
  async load(){
-  if(!this.#account||this.pending||this.waiting)return;const generation=this.#generation;this.pending=true;this.error=undefined;this.#changed();
+  if(!this.#account||this.pending||this.waiting)return;const generation=this.#generation;this.pending=true;this.error=undefined;this.paidMailWithdrawn=false;this.#changed();
   const result=await this.#request<{installations:AccountInstallation[]}>('/installations');if(generation!==this.#generation)return;this.pending=false;this.loaded=true;
   if(result.ok){this.installations=result.value.installations;this.#reconcile();}else{if(result.status===401||result.status===403){this.installations=[];this.selectedOrganisation=undefined;this.#recoveryOrganisation=undefined;this.confirming=undefined;}this.#failure(result);}this.#changed();
  }
@@ -48,10 +50,25 @@ export class InstallationController {
    if(!v.revokedAt||!v.portalRemovedAt||v.installationId!==selected.installationId||v.venueId!==selected.venueId
       ||v.organisationId!==selected.organisationId||v.legalBusinessId!==selected.legalBusinessId)this.error='unavailable';
    else{
-    this.installations=this.installations.map(i=>i===selected?{...i,revokedAt:v.revokedAt,portalRemovedAt:v.portalRemovedAt}:i);
+    this.installations=this.installations.map(i=>i===selected?{...i,revokedAt:v.revokedAt,portalRemovedAt:v.portalRemovedAt,paidMailConsent:v.paidMailConsent}:i);
     this.confirming=undefined;this.#reconcile();
    }
   }
   else this.#failure(result,true);this.#changed();
+ }
+ async withdrawPaidMail(installationId:string){
+  if(!this.#account||this.pending||this.waiting||!this.installations.some(i=>i.installationId===installationId
+   &&i.canRevoke&&i.revokedAt&&i.paidMailConsent))return;
+  const generation=this.#generation;
+  this.pending=true;this.error=undefined;this.paidMailWithdrawn=false;this.#changed();
+  const result=await this.#request<VenueEmailSettings>('/venue-email/paid-consent',{installationId,paid:'false'});
+  if(generation!==this.#generation)return;
+  this.pending=false;
+  if(result.ok&&result.value.paid===false){
+   this.installations=this.installations.map(i=>i.installationId===installationId?{...i,paidMailConsent:undefined}:i);
+   this.paidMailWithdrawn=true;
+  }else if(!result.ok)this.#failure(result);
+  else this.error='venueEmailFailed';
+  this.#changed();
  }
 }

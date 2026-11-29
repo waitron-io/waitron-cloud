@@ -219,6 +219,35 @@ for(const lost of ['consent','level','allowances'] as const)test('paid handoff c
  assert.match(s.captured[0]!,/disco/i);
 });
 
+test('an owner can withdraw paid mail after removing the venue’s last paired box',async t=>{
+ const f=await setup(t),v=await f.venue();
+ await v.trial();
+ const app=createAccountApp({pool:f.pool,outbox:{} as never,leaseIssuer:f.issuer,planMode:mode,allowances:options,
+  relay:f.relay,config:{portalOrigin:'http://localhost',production:false,rateKey:'aa'.repeat(32),trustedProxyIps:[]}});
+ const request=(route:string,body?:object)=>app.request('http://localhost/api/account/'+route,{
+  method:body?'POST':'GET',headers:{origin:'http://localhost','content-type':'application/json',cookie:'cloud_session='+v.session.token,
+   'x-csrf-token':v.session.csrfToken},body:body&&JSON.stringify({installationId:v.installation,...body})},
+  {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
+ const consent=(paid:string)=>request('venue-email/paid-consent',{paid});
+ assert.equal((await consent('true')).status,200);
+ const removed=await request('installations/remove',{});
+ assert.equal(removed.status,200);
+ const change=await removed.json() as {portalRemovedAt?:string;paidMailConsent?:true};
+ assert.ok(change.portalRemovedAt);
+ assert.equal(change.paidMailConsent,true);
+ const listed=async()=>{
+  const response=await request('installations');
+  assert.equal(response.status,200);
+  return (await response.json() as {installations:{paidMailConsent?:true}[]}).installations[0]!.paidMailConsent;
+ };
+ assert.equal(await listed(),true);
+ assert.equal((await consent('true')).status,403);
+ const off=await consent('false');
+ assert.equal(off.status,200);
+ assert.deepEqual(await off.json(),{replyTo:null,paid:false});
+ assert.equal(await listed(),undefined);
+});
+
 for(const ending of ['cancelled','expired','refused','uncertain'] as const)test('relay '+ending+' retains spent monthly allowance',async t=>{
  const f=await setup(t),v=await f.venue(),body=v.body();await v.submit(body);const saved=await f.rows();assert.equal(saved.length,1);assert.equal(saved[0].state,'spent');
  if(ending==='cancelled')await v.status(body.messageId,'email-cancel');
