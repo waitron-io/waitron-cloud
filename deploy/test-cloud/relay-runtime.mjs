@@ -47,6 +47,8 @@ export async function openTestRelayRuntime({pool,directory,issuer,origin,mode,se
  const grants=testRelayGrantConfig({issuer,origin,setupExpiresAt}),keys=await loadKeys(pool,directory);
  const admission={mode:'local-proof',testInbox:true,grants,payloadKeys:keys.payload,replayKeys:keys.replay,
   bounds:{version:'local-v1',epoch:testRelaySettings.policy.epoch,windowSeconds:3600,recipientLimit:100,grantLimit:100,queuedPayloadBytes:1000000,maxCounterRows:1000,recipientKeys:keys.bounds}};
- const worker=new RelayWorker(pool,{mode:'local-proof',grants,payloadKeys:keys.payload,suppressionKeys:keys.suppression,smtpPort,...venueSes},mode,allowances);
+ // Free test mail may already be queued without a monthly debit.
+ const worker=new RelayWorker(pool,{mode:'local-proof',grants,payloadKeys:keys.payload,suppressionKeys:keys.suppression,smtpPort,
+  freeAllowanceRequired:false,...venueSes},mode,allowances);
  return {admission,worker};
 }

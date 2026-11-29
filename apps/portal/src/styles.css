@@ -86,6 +86,7 @@ summary { cursor: pointer; }
 .remote-setup details { margin-block: 1rem; }
 .venue-email-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .venue-email-options h6 { font-size: 1rem; margin-block: .5rem; }
+.venue-email-options .alert-choice { align-items: center; min-block-size: 2.75rem; margin-block: 0; }
 .venue-email-options input[type="email"] {
   box-sizing: border-box; width: 100%; min-width: 0; padding: .5rem; font: inherit;
   color: var(--wt-color-text); background: var(--wt-color-bg); border: 1px solid var(--wt-color-text-muted); border-radius: .35rem;

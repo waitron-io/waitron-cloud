@@ -5,6 +5,13 @@ import {sameVenueDnsRecords,type VenueEmailSettings} from './remote-types.ts';
 export function venueEmailScreen(app:PortalApp,settings:VenueEmailSettings,disabled:boolean){
  const c=app.copy,r=app.remote,result=r.venueEmailField==='replyTo'?r.venueEmailResult:undefined;
  const paidResult=r.venueEmailField==='paid'?r.venueEmailResult:undefined;
+ if(r.view?.connectedRequired)return html`<section aria-labelledby="venue-email-title">
+  <h5 id="venue-email-title">${c.venueEmailTitle}</h5>
+  ${settings.paid?html`<p>${c.venuePaidPaused}</p>
+   <wt-button .disabled=${disabled} @click=${()=>void r.saveVenueEmail('false','paid')}>${c.venuePaidTurnOff}</wt-button>`:nothing}
+  <p role="status">${paidResult==='saved'?c.venuePaidSaved:nothing}</p>
+  ${paidResult==='invalid'||paidResult==='failed'?html`<p role="alert">${c.venueEmailFailed}</p>`:nothing}
+ </section>`;
  const sender=settings.sender;
  const signing=sender?.signing?c.venueSigning[sender.signing]:nothing;
  const defaultReply=!settings.replyTo&&!!settings.domain?.address;

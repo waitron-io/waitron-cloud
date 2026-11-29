@@ -73,8 +73,9 @@ export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:st
   const permission=await readVenuePermissions(client,venue.id,'test-venue-levels');
   const active=await hasActiveVenueMailInstallation(client,venue.id,installationId);
   if(!active||permission.organisationId!==venue.organisation_id)throw new AccountHttpError(403,'permission_denied');
-  if(permission.level!=='connected'&&permission.level!=='hosted')throw new AccountHttpError(403,'venue_email_connected_required');
-  return {venueId:venue.id,accountId:session.accountId};
+  const withdrawOnly=permission.level==='registered';
+  if(withdrawOnly&&!(action==='paid-consent'&&body.paid==='false'))throw new AccountHttpError(403,'venue_email_connected_required');
+  return {venueId:venue.id,accountId:session.accountId,withdrawOnly};
  };
  if(action==='check-dns'){
   const read=()=>transaction(pool,async client=>{
@@ -90,9 +91,10 @@ export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:st
   return c.json({...settings,domain:{...domain,records}});
  }
  return c.json(await transaction(pool,async client=>{
-  const {venueId}=await authorize(client);
+  const {venueId,withdrawOnly}=await authorize(client);
   if(action==='paid-consent'){
    await client.query('UPDATE venues SET waitron_mail_paid=$2 WHERE id=$1',[venueId,body.paid==='true']);
+   if(withdrawOnly)return {replyTo:null,paid:false};
   }else if(domain&&suffix){
    const reserved=['waitron.io','waitron.cloud',suffix].some(zone=>under(domain,zone));
    if(reserved||(await client.query(`SELECT suffix FROM remote_cells WHERE $1=suffix OR right($1,length(suffix)+1)='.'||suffix

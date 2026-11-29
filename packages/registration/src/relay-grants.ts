@@ -283,7 +283,7 @@ export class RelayGrantStore {
 
  /** Call inside a transaction; the caller authenticates this installation, never the message body. */
  async reserve(client:PoolClient,authenticated:RelayInstallation,input:RelayReservationInput,
-  intent:'free-submit'|'paid-submit'|'status'|'handoff'='free-submit'):Promise<RelayReservation>{
+  intent:'free-submit'|'paid-submit'|'status'|'handoff'|'handoff-paid-only'='free-submit'):Promise<RelayReservation>{
   const config=this.#configured();
   if(!exact(authenticated,['installationId','publicKey'])||!id(authenticated.installationId)||typeof authenticated.publicKey!=='string'
    ||!exact(input,['grantId','grantRevision','messageId','binding'])||!id(input.grantId)||!id(input.messageId)
@@ -295,8 +295,9 @@ export class RelayGrantStore {
   const candidate=(await client.query<GrantRow>('SELECT * FROM relay_grants WHERE id=$1 AND installation_id=$2',[input.grantId,authenticated.installationId])).rows[0];
   if(!candidate)fail('grant_unavailable');
   await account(client,candidate.account_id);
+  const handoff=intent==='handoff'||intent==='handoff-paid-only';
   const installation=await authority(client,candidate.account_id,authenticated.installationId,this.#planMode,this.#allowances,false,
-   this.#paidCapture&&(intent==='paid-submit'||intent==='handoff'));
+   this.#paidCapture&&(intent==='paid-submit'||handoff));
   const grant=(await client.query<GrantRow>('SELECT * FROM relay_grants WHERE id=$1 FOR SHARE',[candidate.id])).rows[0];
   if(!grant||grant.account_id!==candidate.account_id||grant.installation_id!==installation.id||grant.venue_id!==installation.venue_id
    ||grant.organisation_id!==installation.organisation_id||grant.environment!==installation.environment||grant.public_key!==installation.public_key
@@ -314,13 +315,13 @@ export class RelayGrantStore {
   let time=await now(client);liveInstallation(installation,time);
   if(grant.expires_at.getTime()<=time||grant.origin_verified_until.getTime()<=time)fail('grant_unavailable');
   const prior=(await client.query<ReservationRow>('SELECT * FROM relay_reservations WHERE installation_id=$1 AND message_id=$2',[installation.id,input.messageId])).rows[0];
-  const paid=intent==='paid-submit'||((intent==='handoff'||intent==='status')&&prior?.paid===true);
+  const paid=intent==='paid-submit'||((handoff||intent==='status')&&prior?.paid===true);
   if(paid&&intent!=='status'&&(!installation.paidMail||!await hasPaidAllowance(client)))fail('grant_unavailable');
-  if(!prior&&(intent==='status'||intent==='handoff'))fail('grant_unavailable');
+  if(!prior&&(intent==='status'||handoff))fail('grant_unavailable');
   if(prior){
    if(prior.binding!==input.binding||prior.grant_id!==grant.id||prior.grant_revision!==grant.revision||prior.account_id!==grant.account_id
     ||(prior.paid===true)!==paid)fail('message_conflict');
-   if(this.#allowances||paid){
+   if(paid||this.#allowances&&intent!=='handoff-paid-only'){
     const saved=(await client.query(`SELECT account_id,venue_id,binding,units::text,state FROM billing_allowance_reservations
      WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2 FOR SHARE`,[installation.id,input.messageId])).rows[0];
     if(!saved)throw new AllowanceError('allowance_unavailable');

@@ -97,6 +97,17 @@ test('relay legacy policy remains an independent admission ceiling',async t=>{
  assert.equal((await f.pool.query('SELECT count(*) FROM relay_messages')).rows[0].count,'1');
 });
 
+test('starting the paid test worker keeps free messages already queued with allowances off',async t=>{
+ const f=await setup(t,{allowances:null}),v=await f.venue(),body=v.body(),local=await smtp(t);
+ await v.submit(body);
+ assert.deepEqual(await f.rows(),[]);
+ const worker=new RelayWorker(f.pool,{...f.config,smtpPort:local.port,freeAllowanceRequired:false},mode,options);
+ assert.equal(await worker.runOnce(),true);
+ assert.equal((await f.row(body.messageId)).state,'accepted');
+ assert.equal(local.captured.length,1);
+ assert.deepEqual(await f.rows(),[]);
+});
+
 test('paid relay requires consent and a Connected trial, bypasses the free account cap, and retains the venue debit',async t=>{
  const f=await setup(t,{policyUnits:1}),v=await f.venue(),paid=paidAlert(v.body());
  const consent=(on:boolean)=>f.pool.query('UPDATE venues SET waitron_mail_paid=$2 WHERE id=$1',[v.venueId,on]);
@@ -134,10 +145,11 @@ test('test venue owners can give and withdraw paid mail consent without DNS',asy
  const f=await setup(t),v=await f.venue(),other=await f.venue();
  const app=createAccountApp({pool:f.pool,outbox:{} as never,leaseIssuer:f.issuer,planMode:mode,allowances:options,
   relay:f.relay,config:{portalOrigin:'http://localhost',production:false,rateKey:'aa'.repeat(32),trustedProxyIps:[]}});
- const request=(session:typeof v.session,value:string)=>app.request('http://localhost/api/account/venue-email/paid-consent',{
+ const accountRequest=(route:string,session:typeof v.session,fields={})=>app.request('http://localhost/api/account/'+route,{
   method:'POST',headers:{origin:'http://localhost','content-type':'application/json',cookie:'cloud_session='+session.token,
-   'x-csrf-token':session.csrfToken},body:JSON.stringify({installationId:v.installation,paid:value})},
+   'x-csrf-token':session.csrfToken},body:JSON.stringify({installationId:v.installation,...fields})},
   {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
+ const request=(session:typeof v.session,paid:string)=>accountRequest('venue-email/paid-consent',session,{paid});
  const envelope=v.proof('configuration',{servicesVersion:2});
  const discover=async()=>{
   const response=await app.request('http://localhost/api/installations/configuration',{
@@ -155,6 +167,21 @@ test('test venue owners can give and withdraw paid mail consent without DNS',asy
  assert.deepEqual(await (await request(v.session,'true')).json(),{replyTo:null,paid:true});
  assert.deepEqual(await (await request(v.session,'false')).json(),{replyTo:null,paid:false});
  assert.deepEqual(await discover(),free);
+ assert.equal((await request(v.session,'true')).status,200);
+ await f.pool.query("UPDATE billing_trials SET state='lapsed' WHERE venue_id=$1",[v.venueId]);
+ const view=await accountRequest('remote-access/status',v.session);
+ assert.equal(view.status,200);
+ const status=await view.json() as {connectedRequired?:boolean;venueEmail?:unknown};
+ assert.equal(status.connectedRequired,true);
+ assert.deepEqual(status.venueEmail,{replyTo:null,paid:true});
+ assert.equal((await request(v.session,'true')).status,403);
+ assert.equal((await request(other.session,'false')).status,403);
+ const withdrawn=await request(v.session,'false');
+ assert.equal(withdrawn.status,200);
+ assert.deepEqual(await withdrawn.json(),{replyTo:null,paid:false});
+ const refreshed=await accountRequest('remote-access/status',v.session);
+ assert.equal(refreshed.status,200);
+ assert.equal(Object.hasOwn(await refreshed.json() as object,'venueEmail'),false);
 });
 
 for(const lost of ['consent','level','allowances'] as const)test('paid handoff cancels after losing '+lost+' while free alerts still send',async t=>{

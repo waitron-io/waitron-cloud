@@ -361,11 +361,16 @@ the **Waitron sends venue email** choice. The choice works without DNS setup.
 Keep your own SMTP server in the box settings when you want it to send your
 venue mail. The existing staff relay consent is separate. A new owner must
 choose paid sending again after a transfer.
+If your venue drops to Registered, paid sending pauses. You can still turn off
+your saved choice in **Remote access**. You can turn it on at Connected or Hosted.
 
 For the templates below, require an enabled grant with `paid: true` in the
 existing version 1 configuration response. Cloud includes that flag when the
 venue has consent, a current paid level or trial, local capture and a configured
 allowance. Use the version 2 signed submit with these exact facts.
+In a local Test Cloud process, set `CLOUD_TEST_ALLOWANCES=1` and
+`CLOUD_ALLOWANCE_CALENDAR=UTC` on the account and email workers, and publish
+the test allowance before sending paid mail.
 
 | Class or alert code | Facts |
 | --- | --- |
@@ -381,9 +386,10 @@ Both offsets are whole minutes from −840 to 840. The caller still has the
 4,096-byte signed-body limit.
 
 Cloud checks paid consent and authority at submit, including exact retries, and
-again before handoff. Each admitted message spends one unit from the venue's
-monthly allowance. Paid reservations leave the free account period cap available
-for free mail. You can still read status or cancel an existing message under the
+again before handoff. Each admitted paid message spends one unit from the venue's
+monthly mail allowance. Existing staff mail at the same paid venue shares that
+monthly allowance and can run out of units. The separate free account period
+cap still counts only free mail. You can still read status or cancel an existing message under the
 ordinary grant checks after you withdraw the paid choice. The worker cancels
 queued paid mail that loses authority and clears its encrypted payload. It sends
 paid mail only to loopback capture, including when a provider trial is configured.

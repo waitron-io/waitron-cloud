@@ -19,6 +19,7 @@ import {venueMailSigningJoin} from './venue-mail-sender.ts';
 interface RelaySesTrialScope {venueId:string;installationId:string;recipient:string;from:string}
 export interface RelayWorkerConfig {
  mode:'local-proof';grants:RelayConfig;payloadKeys:RelayKeyConfig;suppressionKeys:RelayKeyConfig;smtpPort:number;sendTimeoutMs?:number;ses?:SesHandoffConfig;
+ freeAllowanceRequired?:false;
  sesSmtp?:{smtp:SmtpAccountMailConfig;trust?:{ca?:string|Buffer};scope?:RelaySesTrialScope};
 }
 interface Row extends RelayPayloadBinding {
@@ -37,10 +38,12 @@ export class RelayWorker {
  readonly #send:((content:RelayContent,signal:AbortSignal,admission?:HandoffAdmission,sender?:RelaySender)=>Promise<RelaySesResult>)|undefined;readonly #timeout:number;
  readonly #ses:SesHandoffConfig|undefined;readonly #planMode:PlanMode;
  readonly #usesSesSmtp:boolean;readonly #trial:RelaySesTrialScope|undefined;
+ readonly #handoffIntent:'handoff'|'handoff-paid-only';
  constructor(pool:Pool,config?:RelayWorkerConfig,planMode:PlanMode='existing',allowances?:AllowanceOptions){
   allowances=validateAllowanceOptions(allowances,planMode);
   requireTestPlanVenue('test',planMode);
   this.#pool=pool;this.#planMode=planMode;this.#timeout=config?.sendTimeoutMs??20000;this.#usesSesSmtp=!!config?.sesSmtp;
+  this.#handoffIntent=config?.freeAllowanceRequired===false?'handoff-paid-only':'handoff';
   if(!config)return;
   this.#trial=config.sesSmtp?.scope&&{...config.sesSmtp.scope};
   this.#ses=config.ses&&{config:config.ses.config,recipientKeys:{activeKeyId:config.ses.recipientKeys.activeKeyId,keys:{...config.ses.recipientKeys.keys}}};
@@ -163,7 +166,7 @@ export class RelayWorker {
     const installation=(await c.query('SELECT public_key FROM installations WHERE id=$1',[claim.installation_id])).rows[0];
     if(!installation)throw new RelayError('grant_unavailable');
     const reserved=await this.#grants!.reserve(c,{installationId:claim.installation_id,publicKey:installation.public_key},
-     {grantId:claim.grant_id,grantRevision:claim.grant_revision,messageId:claim.message_id,binding:claim.binding},'handoff');
+     {grantId:claim.grant_id,grantRevision:claim.grant_revision,messageId:claim.message_id,binding:claim.binding},this.#handoffIntent);
     if(!reserved.replay)messageError('relay_unavailable');
     paid=reserved.paid;
    }catch(e){if(e instanceof RelayError&&e.code==='grant_unavailable')authorised=false;else throw e;}

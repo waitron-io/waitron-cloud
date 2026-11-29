@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
+import {paidRelayMessage, relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
 import {relayTemplate} from '../src/relay-smtp.ts';
 
 const at = '2026-01-02T00:15:00.000Z';
@@ -260,6 +260,25 @@ test('paid notices render their declared facts in both languages', () => {
   }
 });
 
+test('only the new templates and alert codes require paid relay', () => {
+  const isPaid = (notice: {class: string; facts: unknown}) =>
+    paidRelayMessage(relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true) as RelayBody);
+  for (const notice of [attendance, hours, ...paidAlerts.map(([facts]) => ({class: 'box_alert', facts}))]) {
+    assert.equal(isPaid(notice), true, JSON.stringify(notice));
+  }
+  const free = [
+    warning, security, {...role, facts: {...role.facts, builtInKey: 'manager'}},
+    {class: 'certificate_reminder', facts: {stage: 'expired', date: '2026-01-02'}},
+    ...[
+      {code: 'storage.space_low'}, {code: 'storage.disk_full'},
+      {code: 'backup.archives_deleted', count: 1, date: '2026-01-02', lastDate: '2026-01-02'},
+      {code: 'backup.run_stopped', neededBytes: 2, availableBytes: 1},
+      {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, clock,
+    ].map(facts => ({class: 'box_alert', facts})),
+  ];
+  for (const notice of free) assert.equal(isPaid(notice), false, JSON.stringify(notice));
+});
+
 test('paid notices reject misplaced links and malformed facts', () => {
   assert.throws(() => renderPaid({...hours, facts: {...hours.facts, hoursUrl: 'https://elsewhere.example.test/hours'}}),
     {code: 'invalid_message'});
@@ -274,6 +293,10 @@ test('paid notices reject misplaced links and malformed facts', () => {
     {class: 'box_alert', facts: {...paidAlerts[2][0], text: 'extra'}},
     {class: 'box_alert', facts: {...paidAlerts[4][0], changedAtOffset: 0.5}},
     {class: 'box_alert', facts: {...paidAlerts[4][0], newAccount: 'ES91 0000 0000 0000 0000 1234'}},
+    ...['ES91 •••• •••• •••• •••• 1234 (ES9100000000000000001234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES91 0000 0000 0000 0000 1234)',
+      'ES91 •••••••••••••••• 1234', 'ES91 •123 4',
+    ].map(newAccount => ({class: 'box_alert', facts: {...paidAlerts[4][0], newAccount}})),
   ];
   for (const notice of invalid) {
     assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true), RelayMessageError);
