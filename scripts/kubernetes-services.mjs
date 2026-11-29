@@ -204,7 +204,18 @@ export async function readStockholmWriter(bindKube, signal) {
   }
 }
 
-export async function readStockholmDiagnostics(bindKube, signal) {
+function livenessErrorClass(error) {
+  if (typeof error !== 'string' || !error) return 'missing';
+  if (/failed to build instance reachability checker|isolation check configuration/i.test(error)) return 'checker_setup';
+  if (/deadline exceeded|timed? ?out|timeout/i.test(error.replace(/\(requestTimeout:.*?\):/, ''))) return 'timeout';
+  if (/connection refused/i.test(error)) return 'refused';
+  if (/connection reset/i.test(error)) return 'reset';
+  if (/no route to host|network is unreachable/i.test(error)) return 'unreachable';
+  if (/tls:|x509:/i.test(error)) return 'tls';
+  return 'unknown';
+}
+
+export async function readStockholmDiagnostics(bindKube, signal, writer) {
   const limit = AbortSignal.any([signal, AbortSignal.timeout(8_000)]);
   const token = value => typeof value === 'string' && /^[\w./-]{1,80}$/.test(value) ? value : undefined;
   const timestamp = value => typeof value === 'string' && /^\d{4}-\d\d-\d\dT/.test(value) && Number.isFinite(Date.parse(value)) ? value : undefined;
@@ -228,6 +239,49 @@ export async function readStockholmDiagnostics(bindKube, signal) {
     flux: log('flux-system', 'app in (source-controller,kustomize-controller)'), events: ['get', 'events', '-A', '-o', 'json']};
   try {
     const kube = await bindKube(limit);
+    if (writer) {
+      const {pod, uid, restartCount, since} = writer;
+      const identity = {pod, uid, restartCount};
+      const result = fields => ({writerRestart: {...identity, ...fields}});
+      const inNamespace = (...args) => kube(['-n', servicesNamespace, ...args], {signal: limit});
+      try {
+        const {items} = parseIntegrationJson(await inNamespace('get', 'events', '--field-selector', 'involvedObject.uid=' + uid, '-o', 'json'));
+        const events = items.filter(({involvedObject: object, message, source, reportingComponent}) =>
+          object?.uid === uid && object.name === pod && object.fieldPath === 'spec.containers{postgres}' &&
+          (reportingComponent || source?.component) === 'kubelet' && /liveness probe/i.test(message));
+        const lastAt = event => timestamp(event.lastTimestamp || event.series?.lastObservedTime || event.eventTime);
+        const restartAt = events.filter(event => event.reason === 'Killing').map(lastAt).filter(Boolean).sort().at(-1);
+        const firstAt = event => timestamp(event.firstTimestamp || event.eventTime);
+        const start = Math.floor(Date.parse(since) / 1000) * 1000;
+        const first = events.filter(event => event.reason === 'Unhealthy' && Date.parse(firstAt(event)) >= start &&
+          Date.parse(lastAt(event)) <= Date.parse(restartAt))
+          .sort((a, b) => Date.parse(firstAt(a)) - Date.parse(firstAt(b)))[0];
+        if (!first) return result({gap: 'liveness_event_missing'});
+        const firstProbeAt = firstAt(first);
+        const httpStatus = Number(first.message.match(/statuscode: (\d{3})\b/)?.[1]) || null;
+        // Kubelet reports event times to the second, so keep the entire restart second.
+        const end = Math.floor(Date.parse(restartAt) / 1000) * 1000 + 1000;
+        const read = async (...args) => {
+          try {
+            const raw = await inNamespace('logs', pod, '-c', 'postgres', '--timestamps', '--since-time=' + firstProbeAt, ...args);
+            const rows = raw.split('\n').flatMap(line => {
+              const at = timestamp(line.split(' ')[0]);
+              if (!at || Date.parse(at) < Date.parse(firstProbeAt) || Date.parse(at) >= end) return [];
+              try {
+                const {msg, apiServerErr, error} = JSON.parse(line.slice(line.indexOf('{')));
+                if (msg !== 'Instance connectivity error - liveness probe failing') return [];
+                const peer = typeof error === 'string' && error.match(/for instance \[(cloud-db-\d+)\]/)?.[1];
+                return [{at, apiError: livenessErrorClass(apiServerErr), isolationError: livenessErrorClass(error),
+                  peerRole: peer ? (peer === pod ? 'writer' : 'replica') : 'unknown'}];
+              } catch {return [];}
+            });
+            return rows.length ? rows : {gap: 'liveness_log_missing'};
+          } catch {return {gap: 'liveness_log_unavailable'};}
+        };
+        const [current, previous] = await Promise.all([read(), read('--previous')]);
+        return result({firstProbeAt, restartAt, httpStatus, current, previous});
+      } catch {return result({gap: 'liveness_events_unavailable'});}
+    }
     return Object.fromEntries(await Promise.all(Object.entries(commands).map(async ([name, args]) => {
       try {
         const raw = await kube(args, {signal: limit});
@@ -242,7 +296,20 @@ async function monitorStockholmDatabase({bindKube, signal, stage}, work) {
   const controller = new AbortController();
   const limit = AbortSignal.any([signal, controller.signal]);
   const write = (kind, record) => process.stderr.write('D621 database ' + kind + ' ' + JSON.stringify({stage, ...record}) + '\n');
-  const takeSample = async () => write('sample', await readStockholmWriter(bindKube, limit));
+  let writer, since = new Date().toISOString(), diagnostics = Promise.resolve();
+  const takeSample = async () => {
+    const sample = await readStockholmWriter(bindKube, limit);
+    write('sample', sample);
+    if (!sample.uid || !Number.isInteger(sample.restartCount)) return;
+    if (writer?.uid === sample.uid && sample.restartCount > writer.restartCount) {
+      const observed = {...sample, since};
+      // The kubelet keeps only the last terminated container's logs. Read them before the hold ends.
+      diagnostics = diagnostics.then(async () => write('diagnostics', {point: 'writer-restart', at: sample.at,
+        ...await readStockholmDiagnostics(bindKube, signal, observed)}));
+      since = sample.at;
+    }
+    writer = sample;
+  };
   let next = performance.now() + 1000;
   await takeSample();
   const polling = (async () => {
@@ -260,6 +327,7 @@ async function monitorStockholmDatabase({bindKube, signal, stage}, work) {
   } finally {
     controller.abort();
     await polling;
+    await diagnostics;
   }
 }
 

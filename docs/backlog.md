@@ -837,7 +837,9 @@ implementation or production evidence.
     before each paid run. It checks the local tools, imports, image bundle and public IPv4.
     The paid launcher also refuses a stale allowed address before creating a stack. Synthetic
     checks cover recording the database writer's process start time and keeping measurements
-    when a rehearsal fails. The 26 November rehearsal completed all three stops and rejoins.
+    when a rehearsal fails. The next free rehearsal needs to capture the API and isolation errors
+    if the writer restarts again. The collector reads from the first failed probe for that writer.
+    The 26 November rehearsal completed all three stops and rejoins.
     The full restart reached the scratch marker check, which timed out before restore. A free
     Linux probe confirmed that the marker remained readable after verifier startup and cleanup.
     [Rehearsal and Linux probe evidence](superpowers/plans/2026-11-27-d621-scratch-witness.md#verification)

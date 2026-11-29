@@ -61,6 +61,38 @@ test('Stockholm diagnostics keep the previous database shutdown code and omit lo
   assert.deepEqual(diagnostic.events, [{at, reason: 'Killing', component: 'kubelet'}, {at, reason: 'NodeNotReady', component: 'kubelet'}]);
 });
 
+test('Stockholm reads writer liveness errors from the first failed probe through the restart', async () => {
+  const first = '2026-11-27T04:31:23Z', last = '2026-11-27T04:31:43Z';
+  const writer = {pod: 'cloud-db-2', uid: 'writer-uid', restartCount: 1, since: '2026-11-27T04:30:00Z'};
+  const object = {kind: 'Pod', name: writer.pod, uid: writer.uid, fieldPath: 'spec.containers{postgres}'};
+  const event = {involvedObject: object, source: {component: 'kubelet'}, reason: 'Unhealthy', firstTimestamp: first,
+    lastTimestamp: last, message: 'Liveness probe failed: HTTP probe failed with statuscode: 500', count: 3};
+  const killing = {...event, reason: 'Killing', firstTimestamp: last, message: 'Container postgres failed liveness probe, will be restarted'};
+  const failure = 'Instance connectivity error - liveness probe failing';
+  const privateEndpoint = 'https://10.0.0.42:8000/private';
+  const log = (at, fields) => `${at} ${JSON.stringify({msg: failure, ...fields})}`;
+  const current = log(last, {apiServerErr: 'private unfamiliar error'});
+  const previous = log(first, {apiServerErr: `Get ${privateEndpoint}: context deadline exceeded`,
+    error: `liveness check failed: instance connectivity error for instance [cloud-db-3] with ip [10.0.0.42] (requestTimeout:1000 connectionTimeout:500): connection refused`});
+  const late = log('2026-11-27T04:31:44Z', {apiServerErr: 'connection reset'});
+  const events = ['-n', servicesNamespace, 'get', 'events', '--field-selector', 'involvedObject.uid=writer-uid', '-o', 'json'];
+  const logs = ['-n', servicesNamespace, 'logs', writer.pod, '-c', 'postgres', '--timestamps', '--since-time=' + first];
+  const signal = new AbortController().signal;
+  const read = async items => servicesScript.readStockholmDiagnostics(async () => async args => {
+    if (JSON.stringify(args) === JSON.stringify(events)) return JSON.stringify({items});
+    if (JSON.stringify(args) === JSON.stringify(logs)) return [current, late].join('\n');
+    if (JSON.stringify(args) === JSON.stringify([...logs, '--previous'])) return previous;
+    return args.includes('events') ? '{"items":[]}' : '';
+  }, signal, writer);
+  const unrelated = {...event, firstTimestamp: writer.since, involvedObject: {...object, fieldPath: 'spec.containers{init}'}};
+  const evidence = (await read([unrelated, event, killing])).writerRestart;
+  assert.deepEqual(evidence, {pod: writer.pod, uid: writer.uid, restartCount: 1, firstProbeAt: first, restartAt: last,
+    httpStatus: 500, current: [{at: last, apiError: 'unknown', isolationError: 'missing', peerRole: 'unknown'}],
+    previous: [{at: first, apiError: 'timeout', isolationError: 'refused', peerRole: 'replica'}]});
+  assert.deepEqual((await read([unrelated, killing])).writerRestart,
+    {pod: writer.pod, uid: writer.uid, restartCount: 1, gap: 'liveness_event_missing'});
+});
+
 test('only the outside account proxy identifies itself on session replies, including its own errors', async () => {
   const source = await readFile(new URL('../deploy/test-cloud/proxy.cfg', import.meta.url), 'utf8');
   const legacy = source.replace('bind :3000', 'bind :3443').replace('server account account:3000', 'server account 127.0.0.1:3000');
@@ -99,6 +131,7 @@ test('measured stops cover all three machines and the live roles before returnin
         overrides.stages?.push('observe');
         assert.equal(holdMs, 360_000);
         ready(); assert.equal(await stopped(), 2000); await replacement();
+        await overrides.inHold?.();
         const reconciliation = await reconcile();
         return {recovery: {signup: {result: {worker: overrides.mail ?? reconciliation.primary}},
           backup: {result: {controllerScope: 'verifier', attemptId: 'attempt', retained: overrides.retained ?? true}}},
@@ -163,6 +196,35 @@ test('measured stops cover all three machines and the live roles before returnin
       bindEvidenceKube: async () => {throw Object.assign(Error('offline'), {code: 'ETIMEDOUT'});},
     }});
     assert.deepEqual(stages.slice(0, 6), ['inventory', 'sample', 'observe', 'hold', 'healthy:b', 'rejoined']);
+  });
+
+  await t.test('Stockholm collects exact writer evidence while the stop is still in progress', async t => {
+    const observed = Promise.withResolvers();
+    const expiry = AbortSignal.timeout(3_000);
+    t.mock.method(process.stderr, 'write', line => {
+      if (line.startsWith('D621 database diagnostics ')) {
+        const report = JSON.parse(line.slice(line.indexOf('{')));
+        if (report.writerRestart) observed.resolve({report, change: changes.at(-1)});
+      }
+      return true;
+    });
+    const signal = new AbortController().signal;
+    const kube = async args => {
+      if (args.includes('cluster')) return '{"status":{"currentPrimary":"cloud-db-2"}}';
+      if (args.includes('pod')) return JSON.stringify({metadata: {uid: 'writer-uid'}, spec: {nodeName: 'c'},
+        status: {containerStatuses: [{name: 'postgres', restartCount: Number(changes.at(-1) === 'off:b')}]}});
+      if (args.includes('exec')) return '2026-11-27 04:31:43+00';
+      return args.includes('events') ? '{"items":[]}' : '';
+    };
+    let duringStop;
+    await run('b', publication, {context: {signal, bindEvidenceKube: async () => kube}, async inHold() {
+      if (changes.at(-1) === 'off:b') {
+        duringStop = await Promise.race([observed.promise, once(expiry, 'abort').then(() => null)]);
+      }
+    }});
+    assert.equal(duringStop?.change, 'off:b');
+    assert.deepEqual(duringStop.report.writerRestart,
+      {pod: 'cloud-db-2', uid: 'writer-uid', restartCount: 1, gap: 'liveness_event_missing'});
   });
 
   await t.test('the inbox witness is captured before each stop and read during it', async () => {

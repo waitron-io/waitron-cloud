@@ -1151,8 +1151,10 @@ spending authority:
    Open the stderr log with `umask 077` outside the launcher's scratch folder. It records the
    database writer's process start time and restart count. It keeps timestamps, levels, component
    names, reasons and PostgreSQL error codes from current and previous database logs, operator and Flux
-   logs, and cluster events. A failed service check keeps the measured
-   results in that private log and makes the rehearsal fail. The launcher continues through
+   logs, and cluster events. When the same writer restarts, look for `writerRestart`. It records the
+   liveness probe status and classifies the API and isolation errors between the first failed probe
+   and the restart. If the event or log is unavailable, the record gives the reason. A failed service
+   check keeps the measured results in that private log and makes the rehearsal fail. The launcher continues through
    the remaining checks as long as it can verify each machine rejoined and meet the deadlines.
    The final retained backup read starts one minute before the hold ends. If it is still
    pending at the end, the launcher records it as failed and restarts the machine.
