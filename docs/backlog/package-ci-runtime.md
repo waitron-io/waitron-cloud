@@ -16,9 +16,11 @@ registration job in a healthy, passing hosted run. Use only complete file
 inventories with passing case totals. Keep sorted basenames and the largest
 reported `durationMs` per file across comparable runs. The current table uses
 [#1497](https://github.com/waitron-io/waitron-cloud/actions/runs/46206878688),
-[#1493](https://github.com/waitron-io/waitron-cloud/actions/runs/46197743249) and
-[#1492](https://github.com/waitron-io/waitron-cloud/actions/runs/46197256169).
-Their longest jobs took 320, 361 and 356 seconds. The
+[#1493](https://github.com/waitron-io/waitron-cloud/actions/runs/46197743249),
+[#1492](https://github.com/waitron-io/waitron-cloud/actions/runs/46197256169), and
+the [eight-job](https://github.com/waitron-io/waitron-cloud/actions/runs/46213125556)
+and [nine-job](https://github.com/waitron-io/waitron-cloud/actions/runs/46217331075)
+trials. Their longest jobs took 320, 361, 356, 283 and 277 seconds respectively. The
 [D659 measurement](../superpowers/plans/2026-11-29-d659-registration-balance.md)
 gives the timing by area and compares allocations before a package split.
 
