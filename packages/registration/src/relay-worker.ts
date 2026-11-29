@@ -6,7 +6,8 @@ import {normaliseEmail} from './account-input.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
 import {RelayKeys,messageError,validRelayDisplayName,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {localRelaySmtp,relayTemplate,type RelayContent,type RelayDelivery,type RelaySender} from './relay-smtp.ts';
-import {transaction} from './transaction.ts';
+import {transaction,TransactionDrainExpired} from './transaction.ts';
+import type {MailWorkerShutdown} from './mail-worker-loop.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
 import {admitMailAttempt,mailRecipientRefs,type SesHandoffConfig,type HandoffAdmission} from './mail-attempts.ts';
@@ -94,8 +95,8 @@ export class RelayWorker {
   return {counts,attempts};
  }
  /** One bounded database claim and at most one configured SMTP handoff. No config means no work. */
- async runOnce():Promise<boolean>{
-  if(!this.#send)return false;
+ async runOnce(shutdown?:MailWorkerShutdown):Promise<boolean>{
+  if(!this.#send||shutdown?.stop.aborted)return false;
   const claimed=await transaction(this.#pool,async c=>{
    const control=await new RelayControl(this.#pool).lock(c);
    // Serialize capacity decisions across instances; row locks alone do not bound distinct messages.
@@ -111,16 +112,24 @@ export class RelayWorker {
    if(!row)return undefined;
    return (await c.query<Row>(`UPDATE relay_messages SET claim_id=$3,lease_until=clock_timestamp()+interval '60 seconds'
     WHERE installation_id=$1 AND message_id=$2 RETURNING *`,[...key(row),randomUUID()])).rows[0]!;
+  },{drain:shutdown?.drain}).catch(error=>{
+   if(error instanceof TransactionDrainExpired)return undefined;
+   throw error;
   });
-  if(claimed===undefined)return false;if(claimed===null)return true;
-  const handoff=await this.#handoff(claimed);
+  if(claimed===undefined)return false;if(claimed===null||shutdown?.stop.aborted)return true;
+  const handoff=await this.#handoff(claimed,shutdown).catch(error=>{
+   if(error instanceof TransactionDrainExpired)return undefined;
+   throw error;
+  });
   if(!handoff)return true;
   const {content,admission,sender}=handoff;
-  const controller=new AbortController();let timer:ReturnType<typeof setTimeout>|undefined;
+  const controller=new AbortController();
+  const signal=shutdown?AbortSignal.any([controller.signal,shutdown.drain]):controller.signal;
+  let timer:ReturnType<typeof setTimeout>|undefined;
   let result:RelaySesResult;
   try{
    const timeout=new Promise<RelaySesResult>(resolve=>{timer=setTimeout(()=>{controller.abort();resolve({outcome:'uncertain'});},this.#timeout);});
-   result=await Promise.race([this.#send(content,controller.signal,admission,sender),timeout]);
+   result=await Promise.race([this.#send(content,signal,admission,sender),timeout]);
   }catch{result={outcome:'uncertain'};}
   finally{clearTimeout(timer);controller.abort();}
   // Database failure leaves durable sending for conservative recovery; never retry SMTP here.
@@ -131,7 +140,7 @@ export class RelayWorker {
   await c.query(`UPDATE relay_messages SET state=$3,reason=$4,payload=NULL,claim_id=NULL,lease_until=NULL,status_revision=status_revision+1
    WHERE installation_id=$1 AND message_id=$2`,[...key(row),state,reason]);
  }
- async #handoff(claim:Row):Promise<{content:RelayContent;admission?:HandoffAdmission;sender?:RelaySender}|undefined>{
+ async #handoff(claim:Row,shutdown?:MailWorkerShutdown):Promise<{content:RelayContent;admission?:HandoffAdmission;sender?:RelaySender}|undefined>{
   return transaction(this.#pool,async c=>{
    const control=await new RelayControl(this.#pool).lock(c);
    await lockMessage(c,claim);
@@ -199,6 +208,7 @@ export class RelayWorker {
       replyTo:saved.reply_to,from:normaliseEmail(saved.verified_from)};
     }
    }
+   if(shutdown?.stop.aborted)return;
    // This commit is the handoff boundary. Later revoke/cancel cannot recall SMTP.
    await c.query('SAVEPOINT relay_mail_admission');
    const changed=await c.query(`UPDATE relay_messages SET state='sending',attempts=attempts+1,status_revision=status_revision+1
@@ -220,7 +230,7 @@ export class RelayWorker {
     if(!stillLive){await c.query('ROLLBACK TO SAVEPOINT relay_mail_admission');await this.#terminal(c,row,'cancelled','cancelled');return;}
    }
    return {content,admission,sender};
-  });
+  },{drain:shutdown?.drain});
  }
  async #settle(claim:Row,result:RelayDelivery,fallback:boolean){
   await transaction(this.#pool,async c=>{

@@ -10,6 +10,7 @@ import type { PasswordRecoveryMailer } from './password-recovery.ts';
 import { validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 import { EmailDeliveryError, type EmailDeliveryFailure, type EmailDeliveryReceipt, type EmailDeliveryContext } from './email-delivery.ts';
 import {transaction,TransactionDrainExpired,type TransactionOptions} from './transaction.ts';
+import type {MailWorkerShutdown} from './mail-worker-loop.ts';
 import {admitMailAttempt,type SesHandoffConfig,type HandoffAdmission} from './mail-attempts.ts';
 import {bindSesProviderReceipt} from './ses-smtp-receipt.ts';
 import {lockMailScope} from './recipient-suppression.ts';
@@ -174,7 +175,7 @@ export class EmailWorker {
   }
 
   /** True means one row was handled; false means no claimable work exists right now. */
-  async runOnce(shutdown?:{stop:AbortSignal;drain:AbortSignal}): Promise<boolean> {
+  async runOnce(shutdown?:MailWorkerShutdown): Promise<boolean> {
     if(shutdown?.stop.aborted)return false;
     const claim = await transaction(this.#pool,async client=>{
       // Finish an existing send even when a new connection cannot take another claim.
