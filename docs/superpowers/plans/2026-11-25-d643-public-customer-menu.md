@@ -61,8 +61,9 @@ Read back the designated installation’s signed route and peer handshake, staff
    `favicon.ico`, `favicon.svg`, `apple-touch-icon.png` and `photos/v1/<64-lowercase-hex>.<jpg|png|webp>/<square|display>/<x>-<y>-<zoom>.webp`.
    Use unsigned decimal integers without leading zeroes except `0`. Refuse asset and photo queries. The box checks exact files and recipes.
 
-2. In `packages/remote-access/src/{gateway-cli,config}.ts`, use the signed tunnel address on 8443 with the existing CA verification,
-   staff TLS name and staff Host. Reuse the gate’s checks before forwarding and at box response headers. Each sends private GET to
+2. In `packages/remote-access/src/{gateway-cli,config}.ts`, wire the menu to the signed tunnel address on its dedicated port 8443.
+   Use the existing CA verification, staff TLS name and staff Host. Keep `route.port` for staff and availability.
+   Add `authorizeGuestMenu` in `public-gate.ts` and use it for both existing authority checks. It sends private GET to
    `http://10.79.0.3:3445/guest-menu/<signed venue ID>` with the request cancellation signal, a one-second deadline and `redirect: 'error'`.
    Map 204 to allow, 404 to deny and all other results, redirects and timeouts to 503. Pin those HTTP outcomes in one gateway adapter test in
    `public-gate.test.ts`, including the signed venue ID and cancellation. Keep eligibility outcomes in `packages/remote-access/test/guest-menu.test.ts`
@@ -79,21 +80,18 @@ Read back the designated installation’s signed route and peer handshake, staff
    `node scripts/test-postgres.mjs exec pnpm --dir packages/remote-access exec node --test test/guest-menu.test.ts`,
    `node --test deploy/test-cloud/runtime.test.mjs deploy/test-cloud/deployment.test.mjs` and `pnpm typecheck`.
 
-4. Gate the code PR on the LAN check. Reuse the worker, private CA, loopback gateway and signed peer setup in `deploy/test-cloud/remote-proof.test.mjs`.
-   Its `TEST_CLOUD_REMOTE_PROOF_IMAGE=<local-image> node --test deploy/test-cloud/remote-proof.test.mjs` proves routing with stub peers.
-   For a one-time menu check use a disposable test-venue-mode project and a synthetic venue from the exact Waitron pin above. Reuse the paired
-   client and native staff certificate setup from `scripts/test-cloud-paid-remote.test.mjs`, whose stock run uses the verifier pin and a staff adapter.
-   Exercise the real customer listener and the exact-pin tunnel companion on 8443. Use per-client name mapping and the private CA with TLS verification on.
-   For the isolated custom name, reuse local name and certificate setup from the [two-cell proof](../../local-remote-access.md#run-the-proof).
-   The [LAN gateway proof](../../test-cloud.md#local-remote-authority) binds HTTPS and WireGuard to loopback, so it can prove the isolated
-   menu path only. If the readbacks cannot establish a link on the designated pairing, ask the watcher whether the isolated result satisfies the
-   code-PR gate or the PR waits for a separately coordinated designated-route check. Preserve the shared box, its pairing and deployment during the LAN gate.
+4. Use a disposable LAN project in test venue mode with a synthetic photo menu on the exact Waitron pin above. Reuse the loopback worker, CA and
+   gateway from `deploy/test-cloud/remote-proof.test.mjs` and the pairing and staff certificate setup from `scripts/test-cloud-paid-remote.test.mjs`.
+   Run the real customer listener and tunnel companion on 8443. Check the page and photos return 200 on each active name in turn, assigned then custom.
+   Reuse the [local name and certificate setup](../../local-remote-access.md#run-the-proof). Check the query gets 302, the owner block gives 404 and
+   switching sharing off gives a fresh 404 within 60 seconds. Save the commands, statuses, elapsed time and one photo-menu visit’s request count
+   against 120 per minute per address in Lane G’s `d643-menu-lan` receipt. Budget 40–80 lines for one-off commands kept with that receipt.
+   The loopback proof uses its own pairing. Before building, settle with the watcher whether it gates the code PR or the PR waits for a coordinated
+   run on the designated pairing. Preserve the shared box and deployment during the isolated check.
 
-5. With a synthetic photo menu, open the assigned and custom active HTTPS names in turn if the route carries one public name at a time.
-   Check a query redirect, the Cloud owner block and a fresh 404 within one minute of switching sharing off on the box. Record status, elapsed time
-   and requests for one photo-menu open against 120 per minute per address. Record any missing name as unproved. Use existing names and trust.
-   Repeat on the owner’s phone over mobile data on the shared Amazon Test Cloud, after D621’s first Prepare capture and in a window coordinated
-   with Lane J’s email trial on the same pairing. On that venue, open the URL from Copy link, scan the dashboard QR and load its Embed on a separate page.
+5. After D621’s first Prepare capture, repeat the visitor checks on the owner’s phone over mobile data in a shared Test Cloud window coordinated
+   with D621 and Lane J’s email trial. Use each already configured HTTPS name in turn and record any unavailable name as unproved. On that venue,
+   open the URL from Copy link, scan the dashboard QR and load its Embed on a separate page.
    Check that all three use the saved menu’s active HTTPS address. Wider enablement waits for upgrade, takeover (including cached assets) and outage checks,
    four phones on shared Wi-Fi, and sale and till image timing. Use the [Amazon layout](../../test-cloud.md#configure-a-separate-https-test-name)
    with existing reachability and certificates. Any new DNS, public issuance or AWS access needs its own authority.
