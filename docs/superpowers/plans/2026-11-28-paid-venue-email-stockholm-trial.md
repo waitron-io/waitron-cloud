@@ -1,6 +1,8 @@
 # Paid venue email in Stockholm
 
-Qualify Stockholm SES, deliver one box-signed invitation to the owner, and show how to return to Mailpit. The watcher recorded the owner’s “Yes, the trial (Recommended)” at 05:40 CET on 28 November under `VENUE-EMAIL-PAID`. Use the sender domain and sole verified owner inbox from the 27 November 16:08 signing receipt. Confirm its private test venue and paired installation before generating settings. The venue switch sends only this box’s staff mail to that inbox. [Qualification guide](../../ses-feedback-qualification.md) · [Offline rehearsal](2026-11-28-paid-venue-email-ses-delivery.md)
+Qualify Stockholm SES, deliver one box-signed invitation to the owner and show how to return to Mailpit. The watcher recorded the owner’s “Yes, the trial (Recommended)” at 05:40 CET on 28 November under `VENUE-EMAIL-PAID`. Use the trial sender domain and confirm its private test venue and paired installation before generating settings. The venue switch sends only this box’s staff mail to the approved inbox. [Qualification guide](../../ses-feedback-qualification.md) · [Offline rehearsal](2026-11-28-paid-venue-email-ses-delivery.md)
+
+For the direct retest, use the Gmail inbox the owner approved at 16:43 CET on 29 November in Lane J’s questions log. The watcher recorded the owner’s Stockholm identity screenshot at 16:44. Use that exact lowercase address, with the same dots and no added suffix, in the permission readback, the settings pin and the invitation. Repeat steps 3–4 for the one invitation and the return to Mailpit.
 
 ## Land offline PR A, then B, after watcher clearance
 
