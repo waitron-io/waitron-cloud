@@ -232,27 +232,13 @@ test('measured stops cover all three machines and the live roles before returnin
 
   await t.test('refuses a machine cut when preflight has no healthy capacity', async () => {
     changes.length = 0;
+    const items = nodes.map(name => ({metadata: {name}, spec: {}, status: {conditions:
+      ['Ready', 'DiskPressure', 'MemoryPressure', 'PIDPressure'].map(type => ({type,
+        status: type === 'Ready' || (type === 'DiskPressure' && name === 'b') ? 'True' : 'False'}))}}));
     await assert.rejects(run('b', publication, {context: {recordFailures: true,
-      prepareStopWitness: () => {throw Error('services.stop_capacity');},
+      prepareStopWitness: () => servicesScript.checkStopCapacity(items, nodes),
     }}), /services\.stop_capacity/);
     assert.deepEqual(changes, []);
-  });
-
-  await t.test('moves a writer back on the gateway machine to an untested machine before its own cut', async () => {
-    changes.length = 0;
-    let primary = 'b';
-    const legs = await run('b', publication, {context: {
-      inventory: async () => ({primary, gateway: 'b', operator: 'b', fluxSource: 'c', fluxApply: 'c'}),
-      async movePrimary(visited, available) {
-        assert.deepEqual(changes, ['off:b', 'return:b']);
-        assert.deepEqual(visited, ['b']);
-        assert.deepEqual(available, ['a', 'c']);
-        primary = 'c';
-      },
-    }});
-    assert.equal(legs[0].stopped, legs[0].roles.gateway);
-    assert.equal(legs[1].stopped, legs[1].roles.primary);
-    assert.deepEqual(legs.map(row => row.stopped), ['b', 'c', 'a']);
   });
 
   await t.test('Stockholm retains failed checks across stops, after verifying each rejoin', async () => {

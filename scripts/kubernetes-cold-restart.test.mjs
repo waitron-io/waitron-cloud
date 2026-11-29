@@ -3,7 +3,7 @@ import test from 'node:test';
 import * as databaseWitness from './kubernetes-cold-restart.mjs';
 const {prepareDatabaseWitness} = databaseWitness;
 
-function databaseFixture({missing = false, recovering = false, staleReadiness = false} = {}) {
+function databaseFixture({missing = false, recovering = false, staleReadiness = false, machineStop = false} = {}) {
   const oldRow = 'before-restart', newRow = 'after-restart';
   let restarted = false, wrote = false;
   const signals = [], replicationQueries = [], created = new Set(), tables = new Map();
@@ -31,6 +31,7 @@ function databaseFixture({missing = false, recovering = false, staleReadiness = 
     if (createdTable) {
       if (tables.has(createdTable)) throw Error('relation already exists');
       const marker = /VALUES \('([^']+)'\)/.exec(sql)[1];
+      if (!machineStop) assert.equal(marker, oldRow);
       tables.set(createdTable, marker);
       created.add(createdTable);
       return marker;
@@ -44,8 +45,9 @@ function databaseFixture({missing = false, recovering = false, staleReadiness = 
       wrote = true;
       return newRow;
     }
-    assert.ok(sql.startsWith('SELECT'));
-    return sql.includes(newRow) ? (wrote ? newRow : '') : (missing ? '' : tables.get(/FROM (\w+)/.exec(sql)[1]));
+    const [, table, marker] = /^SELECT marker FROM (\w+) WHERE marker = '([^']+)'$/.exec(sql);
+    if (marker === newRow) return wrote ? newRow : '';
+    return !missing && tables.get(table) === marker ? marker : '';
   };
   return {kube, restart: () => {restarted = true;}, rejoin: () => {recovering = false;}, wrote: () => wrote, signals, created, tables,
     replicationQueries};
@@ -62,7 +64,7 @@ test('the database witness reads the old row and confirms a fresh write on a dif
 });
 
 test('a machine stop reads the acknowledged database row with two copies before cleaning it up with three', async () => {
-  const f = databaseFixture({recovering: true});
+  const f = databaseFixture({recovering: true, machineStop: true});
   const signal = new AbortController().signal;
   const witness = await databaseWitness.prepareDatabaseStopWitness({kube: f.kube, signal});
   assert.match(witness.before, /^[a-f0-9]{64}$/);
@@ -73,6 +75,16 @@ test('a machine stop reads the acknowledged database row with two copies before 
   const recovered = await witness.after(signal);
   assert.equal(recovered, witness.before);
   assert.equal(f.tables.size, 0);
+  assert.equal(f.replicationQueries.length, 2);
+  for (const query of f.replicationQueries) assert.match(query, /WHERE state = 'streaming'\) = 2$/);
+});
+
+test('a missing row during a stop is recorded as absent', async () => {
+  const f = databaseFixture({missing: true, machineStop: true});
+  const signal = new AbortController().signal;
+  const witness = await databaseWitness.prepareDatabaseStopWitness({kube: f.kube, signal});
+  f.restart();
+  assert.equal(await witness.during(signal), null);
 });
 
 test('two database witnesses use distinct tables and remove them on success', async () => {

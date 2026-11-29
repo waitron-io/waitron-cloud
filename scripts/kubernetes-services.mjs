@@ -336,23 +336,25 @@ async function monitorStockholmDatabase({bindKube, signal, stage}, work) {
   }
 }
 
+export function checkStopCapacity(items, names) {
+  const available = items.filter(({spec, status}) => !spec?.unschedulable &&
+    status.conditions.some(row => row.type === 'Ready' && row.status === 'True') &&
+    ['DiskPressure', 'MemoryPressure', 'PIDPressure'].every(type =>
+      status.conditions.some(row => row.type === type && row.status === 'False'))).map(row => row.metadata.name);
+  assert.ok(names.every(name => available.includes(name)), 'services.stop_capacity');
+  return available;
+}
+
 export async function measureServiceStops({nodes, inventory, stopNode, restore, healthy, reconcile, probes, holdMs,
-  signal, spaceSignup, prepareStopWitness, movePrimary, requireSignedUpload = false, recordFailures = false, recordEvidence, bindEvidenceKube, observe = observeP1}) {
+  signal, spaceSignup, prepareStopWitness, requireSignedUpload = false, recordFailures = false, recordEvidence, bindEvidenceKube, observe = observeP1}) {
   assert.ok(nodes.length === 3 && new Set(nodes).size === 3, 'services.stop_three_nodes');
   if (requireSignedUpload) assert.equal(typeof probes?.signedBackupReservations, 'function', 'services.signed_backup_probe_missing');
   const uncovered = new Set(['primary', 'gateway', 'operator', 'fluxSource', 'fluxApply']);
   const remaining = [...nodes], legs = [];
   while (remaining.length) {
-    let roles = await inventory(signal);
-    const priorGatewayCut = legs.some(leg => leg.roles.gateway === leg.stopped);
-    if (movePrimary && priorGatewayCut && uncovered.has('primary') && !remaining.includes(roles.primary)) {
-      await movePrimary(nodes.filter(node => !remaining.includes(node)), remaining, signal);
-      roles = await inventory(signal);
-      assert.ok(remaining.includes(roles.primary), 'services.stop_primary_placement');
-    }
+    const roles = await inventory(signal);
     const score = node => [...uncovered].filter(role => roles[role] === node).length;
-    const node = movePrimary && priorGatewayCut && uncovered.has('primary') ? roles.primary :
-      remaining.reduce((best, candidate) => score(candidate) > score(best) ? candidate : best);
+    const node = remaining.reduce((best, candidate) => score(candidate) > score(best) ? candidate : best);
     remaining.splice(remaining.indexOf(node), 1);
     const failures = recordFailures ? [] : undefined;
     if (failures) recordEvidence?.('stop:' + node, failures);
@@ -418,10 +420,7 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
       if (roles.primary === node) {
         await check('publication', () => assert.ok(publication?.worker && Number.isFinite(publication.completedMs), 'services.stop_publication'));
       }
-      for (const role of uncovered) {
-        if (movePrimary && role === 'primary' && !priorGatewayCut && roles.gateway === node) continue;
-        if (roles[role] === node) uncovered.delete(role);
-      }
+      for (const role of uncovered) if (roles[role] === node) uncovered.delete(role);
       const rejoin = await healthy(node, signal);
       await snapshot('rejoined');
       await check('signed_reservations_after', () => checkReservations?.());
@@ -720,23 +719,10 @@ export async function runKubernetesServices(context) {
         ...(stopServiceNodes && {stopServices: (probes, spaceSignup) => measureServiceStops({nodes: names, inventory, signal: stopSignal, probes, holdMs,
           spaceSignup, recordFailures: amazon?.measuredStops === true, requireSignedUpload: process.env.TEST_CLOUD_INTEGRATION_REQUIRE_SIGNED_UPLOAD === '1',
           recordEvidence: context.recordEvidence, bindEvidenceKube: context.bindEvidenceKube,
-          async movePrimary(visited, available, signal) {
-            await writablePrimary(names, signal);
-            try {
-              await context.kube(['cordon', ...visited], {signal});
-              await untilRemote(async active => available.includes((await primary(active)).node), databaseRejoinMs, signal, 'stop_planned_switchover');
-            } finally {
-              await context.kube(['uncordon', ...visited], {signal: null, timeout: 15_000});
-            }
-          },
           async prepareStopWitness(node, signal) {
             const limit = AbortSignal.any([signal, AbortSignal.timeout(databaseRejoinMs)]);
             const {items} = parseIntegrationJson(await context.kube(['get', 'nodes', '-o', 'json'], {signal: limit}));
-            const available = items.filter(({spec, status}) => !spec?.unschedulable &&
-              status.conditions.some(row => row.type === 'Ready' && row.status === 'True') &&
-              ['DiskPressure', 'MemoryPressure', 'PIDPressure'].every(type =>
-                status.conditions.some(row => row.type === type && row.status === 'False'))).map(row => row.metadata.name);
-            assert.ok(names.every(name => available.includes(name)), 'services.stop_capacity');
+            const available = checkStopCapacity(items, names);
             const machine = nodes.find(row => row.name === node), ordinal = names.indexOf(node) * 2;
             const drives = await waitForStoreDrives(active => storeMetrics(machine.ip, store, active),
               ['store-' + ordinal, 'store-' + (ordinal + 1)], limit);

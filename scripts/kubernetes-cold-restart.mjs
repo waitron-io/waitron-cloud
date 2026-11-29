@@ -39,17 +39,20 @@ export async function prepareDatabaseStopWitness({kube, signal}) {
   const digest = value => createHash('sha256').update(value).digest('hex');
   const acknowledged = await create(writer, marker, signal);
   assert.equal(acknowledged, marker, 'services.stop_acknowledged_row');
-  const read = (primary, limit) => sql(primary, select(marker), limit).then(digest);
+  const read = async (primary, limit) => {
+    const value = await sql(primary, select(marker), limit);
+    return {fingerprint: value ? digest(value) : null};
+  };
   return {before: digest(acknowledged),
     during: limit => untilRemote(async active => {
       const primary = await findPrimary(active, undefined, undefined, [2, 3]);
       return primary && read(primary, active);
-    }, 90_000, limit, 'stop_database_witness'),
+    }, 90_000, limit, 'stop_database_witness').then(({fingerprint}) => fingerprint),
     async after(limit) {
       const primary = await untilRemote(active => findPrimary(active, streaming(3)), 180_000, limit, 'stop_replication');
-      const evidence = await read(primary, limit);
+      const {fingerprint} = await read(primary, limit);
       await drop(primary, limit);
-      return evidence;
+      return fingerprint;
     }};
 }
 
