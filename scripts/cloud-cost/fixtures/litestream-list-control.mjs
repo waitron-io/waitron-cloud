@@ -112,7 +112,8 @@ async function run() {
     front = await createLitestreamTransport({ target: 'http://127.0.0.1:' + gate.address().port, meter: counter, phase: 'workload', afterStop });
     checkpoint = () => front.checkpoint();
     const file = join(root, 'config.json'), socketPath = join(root, 'control.sock');
-    writeFileSync(file, JSON.stringify({ socket: { enabled: true, path: socketPath }, dbs: [{ path, 'monitor-interval': '10ms',
+    // Releasing the held snapshot LIST must not start lower-level retention during shutdown.
+    writeFileSync(file, JSON.stringify({ levels: [], socket: { enabled: true, path: socketPath }, dbs: [{ path, 'monitor-interval': '10ms',
       replica: { type: 's3', bucket: 'synthetic', path: 'stream', endpoint: front.url, region: 'eu-north-1',
         'force-path-style': true, 'sync-interval': '10ms' } }] }), { mode: 0o600 });
     const env = { PATH: process.env.PATH, HOME: root, AWS_ACCESS_KEY_ID: 'SYNTHETIC', AWS_SECRET_ACCESS_KEY: 'SYNTHETIC',

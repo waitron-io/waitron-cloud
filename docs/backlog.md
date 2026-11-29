@@ -1282,10 +1282,12 @@ wait passes one controlled ordering only. Controls:
 
 **Open.** In [PR633's merge cost run](https://github.com/waitron-io/waitron-cloud/actions/runs/40631222000/job/122627856885)
 the first LIST was interrupted at the transport while the storage observer reported success.
-Failure-only records now order up to sixteen LISTs against stop and acknowledgement. The genuine
-case passes on Linux with one permitted late LIST interrupted, which does not reproduce the
-historical event. Use a labelled recurrence to establish the cause before changing any shutdown
-rule.
+Failure records now order up to sixteen LISTs against stop and acknowledgement. In the
+[29 November nightly](https://github.com/waitron-io/waitron-cloud/actions/runs/46259863948/job/141336918107),
+the held LIST completed on both sides after acknowledgement. A second LIST arrived after SIGTERM.
+The native reproduction counted two late admissions with one intermediate compaction level and
+one with none. The fixture now uses no intermediate levels. The October attempt-one failure still
+needs a recurrence with ordering evidence before any shutdown rule changes.
 
 ## Recovery deployment qualification
 
