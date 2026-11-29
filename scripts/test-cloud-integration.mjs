@@ -439,7 +439,7 @@ export async function readOutsideSignupMail(readMail, recipient, origin, signal,
 }
 
 export function createOutsideSignupProbe({api, readMail, recipient, origin, password}) {
-  let confirmation;
+  let confirmation, completionUnanswered = false;
   return async signal => {
     if (!confirmation) {
       const requested = await api('/api/account/signup/request', {email: recipient}, {}, undefined, undefined, signal);
@@ -448,7 +448,13 @@ export function createOutsideSignupProbe({api, readMail, recipient, origin, pass
     }
     // The one-use link also protects the daily account allowance if the reply is lost after commit.
     const {token, worker} = confirmation;
-    const completed = await api('/api/account/signup/complete', {token, password}, {}, undefined, undefined, signal);
+    const completed = await api('/api/account/signup/complete', {token, password}, {}, undefined, undefined, signal)
+      .catch(error => {completionUnanswered = true; throw error;});
+    if (completionUnanswered && completed.status === 400 && completed.body?.error === 'link_unavailable') {
+      const failure = 'integration.fault_signup_unacknowledged';
+      process.stderr.write(failure + '\n');
+      throw Error(failure);
+    }
     assert.equal(completed.status, 201, 'integration.fault_signup_complete');
     return {worker};
   };

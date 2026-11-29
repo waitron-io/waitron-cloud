@@ -648,6 +648,24 @@ test('sign-up retry keeps the same confirmation after an uncertain reply', async
   ]);
 });
 
+test('a refused one-use link after a lost completion reply names the missing acknowledgement', async t => {
+  const {createOutsideSignupProbe} = await load();
+  const origin = 'https://cloud.example.test', token = 'c'.repeat(43);
+  const output = t.mock.method(process.stderr, 'write', () => true);
+  const lost = Error('connection lost');
+  let completions = 0;
+  const signup = createOutsideSignupProbe({origin, recipient: 'probe@example.test', password: 'Fixture password',
+    readMail: async () => ({Text: origin + '/signup#token=' + token, Username: 'node-two'}),
+    api: async path => {
+      if (path === '/api/account/signup/request') return {status: 202};
+      if (++completions === 1) throw lost;
+      return {status: 400, body: {error: 'link_unavailable'}};
+    }});
+  await assert.rejects(signup(), error => error === lost);
+  await assert.rejects(signup(), /integration\.fault_signup_unacknowledged/);
+  assert.deepEqual(output.mock.calls.map(call => call.arguments[0]), ['integration.fault_signup_unacknowledged\n']);
+});
+
 test('the signed upload rehearsal checks the first fresh reply and any later reserve failures', async () => {
   const {checkSignedBackupReservations} = await load();
   const signed = {status: 200, uploadMethod: 'signed-put'};

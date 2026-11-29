@@ -1477,8 +1477,11 @@ requests and completions together against eight attempts per 15 minutes.
 It checks for room before each stop and records the HTTP outcomes.
 After email delivery, signup retries reuse the same one-use link to preserve the
 daily account allowance. The receipt records success only after the completion response.
+If the reply goes missing and the retry finds the link unavailable, look for
+`integration.fault_signup_unacknowledged` in stderr.
 Each 15-minute hold schedules a second fresh restore at seven and a half minutes,
-then reads the retained backup again near the end.
+then reads the retained backup again near the end. The next stop can begin after
+the returning machine passes its health checks.
 Before each stop, including the full restart, the rehearsal sends one
 activity request on the original account session and records the deadline in
 the receipt. Recovery checks read that same session without renewing it. If a read
