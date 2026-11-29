@@ -1,6 +1,7 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
+import {gatewayLiveGuestMenu,guestMenuAuthority} from './config.ts';
 import {request} from 'node:https';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -60,6 +61,30 @@ const menuRefusals:Record<number,[string,string]>={
  503:['Try again shortly.','Inténtalo de nuevo en unos instantes.'],
 };
 const availabilityPaths=['/public/availability','/_cloud/challenge','/_cloud/solve','/_cloud/challenge.js','/_cloud/worker.js'];
+const menuPage=/^\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/[A-Za-z0-9-]+)?$/;
+const menuAsset=/^\/_customer-menu\/(?:assets\/(?!\.{1,2}$)[A-Za-z0-9._-]+|favicon\.(?:ico|svg)|apple-touch-icon\.png)$/;
+const menuPhoto=/^\/_customer-menu\/photos\/(v[12])\/[a-f0-9]{64}\.(?:jpg|png|webp)\/(square|display|till)\/(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)\.webp$/;
+function matchGuestMenu(target:string):MenuKind|undefined{
+ const query=target.indexOf('?');
+ const path=query===-1?target:target.slice(0,query);
+ if(path==='/'||menuPage.test(path))return 'page';
+ if(query!==-1)return;
+ if(menuAsset.test(path))return 'asset';
+ const photo=menuPhoto.exec(path);
+ if(photo&&(photo[1]==='v2')===(photo[2]==='till'))return 'asset';
+}
+async function authorizeGuestMenu(route:Readonly<{venueId:string}>,signal:AbortSignal):Promise<boolean>{
+ const response=await fetch(`http://${guestMenuAuthority.host}:${guestMenuAuthority.port}/guest-menu/${route.venueId}`,{
+  method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(1000)]),
+ });
+ await response.body?.cancel();
+ if(response.status===204)return true;
+ if(response.status===404)return false;
+ throw new Error('guest_menu_authority_unavailable');
+}
+export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string}>|undefined{
+ if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,authorize:authorizeGuestMenu};
+}
 const menuBytes=2*1024*1024;
 function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=true):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
@@ -196,7 +221,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(typeof ip!=='string'||!isIP(ip)||typeof sni!=='string'||host!==sni||![sni,sni+':443'].includes(req.headers.host??'')){counters.rejected++;reply(421);return;}
    const route=options.routes().find(r=>r.publicHostname===host);if(!route){counters.rejected++;reply(421);return;}
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
-   const menuKind=!availability&&path.startsWith('/')&&!path.startsWith('//')?menu?.match(path):undefined;
+   // A query must never turn a Cloud endpoint into a menu route.
+   const menuKind=menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
    const source=sourceBucket(ip);
    if(menu&&menuKind){
     const refuse=(status:number)=>{menuCounters.rejected++;reply(status,undefined,undefined,status===503?{'Retry-After':'1'}:{},true);};

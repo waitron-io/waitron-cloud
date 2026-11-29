@@ -411,11 +411,11 @@ until release qualification. Recheck active migration reservations before new da
 
 In the [test Cloud](test-cloud-service-controls.md), an owner can block sharing before
 the venue publishes a menu. The private eligibility check applies the same block.
-The gateway forwards menus and relative page redirects in a loopback test with
-a synthetic box. Live menu forwarding stays disabled.
-The [Cloud plan](superpowers/plans/2026-11-25-d643-public-customer-menu.md) still calls for
-pairing and enabling the gateway on test installations, then retiring the
-[hosted copy](backlog/guest-menu.md) after the paired test.
+With the test gateway switch on, a stand-in box served menu pages, photos and
+relative redirects in `packages/remote-access/test/public-gate.test.ts`. The gateway
+switch defaults to off. The [paired rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
+still needs to check the menu on mobile data, including photos, links and removal.
+Retire the [hosted copy](backlog/guest-menu.md) after that rehearsal.
 Cloud caching, including photos, is due before production. Production DNS, certificates
 and rollout remain open.
 

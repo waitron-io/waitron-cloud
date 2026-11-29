@@ -447,3 +447,17 @@ test('guest menu authority opt-in stays inside the test account worker',async t=
  assert.throws(()=>testRuntimeEnvironment('account',config,{...enabled,NODE_ENV:'production'}),/test_cloud.live_guest_menu/);
  assert.throws(()=>testRuntimeEnvironment('account',config,{TEST_CLOUD_LIVE_GUEST_MENU:'1'}),/test_cloud.live_guest_menu/);
 });
+
+test('guest menu forwarding opt-in reaches only the gateway child in test venue mode',async t=>{
+ const {testRuntimeEnvironment}=await import('./runtime.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'cloud-menu-gateway-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const config=await bootstrap(dir);
+ const enabled={CLOUD_VENUE_SERVICE_LEVELS:'test',GATEWAY_LIVE_GUEST_MENU:'1'};
+ assert.equal(testRuntimeEnvironment('gateway',config,enabled).GATEWAY_LIVE_GUEST_MENU,'1');
+ for(const role of ['account','manifest'])
+  assert.equal(testRuntimeEnvironment(role,config,enabled).GATEWAY_LIVE_GUEST_MENU,undefined);
+ for(const flag of [undefined,'0'])
+  assert.equal(testRuntimeEnvironment('gateway',config,{...enabled,GATEWAY_LIVE_GUEST_MENU:flag}).GATEWAY_LIVE_GUEST_MENU,undefined);
+ for(const change of [{NODE_ENV:'production'},{CLOUD_VENUE_SERVICE_LEVELS:undefined},{GATEWAY_LIVE_GUEST_MENU:'yes'}])
+  assert.throws(()=>testRuntimeEnvironment('gateway',config,{...enabled,...change}),/test_cloud.live_guest_menu/);
+});

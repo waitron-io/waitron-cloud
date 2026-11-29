@@ -2,11 +2,16 @@ import {isAddress,isHostname,isPeerKey,isUuid,type GatewayRoute} from './manifes
 import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
+export const guestMenuAuthority={host:'10.79.0.3',port:3445};
 interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string}
-export function requireDisabledGuestMenu(value:string|undefined,metered:boolean):void{
- if(value===undefined||value==='0')return;
- if(value==='1')throw new Error(metered?'guest_menu_metering_incompatible':'guest_menu_pairing_required');
- throw new Error('invalid_guest_menu_switch');
+export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
+ const value=env.GATEWAY_LIVE_GUEST_MENU??'0';
+ if(value==='0')return false;
+ if(value!=='1')throw new Error('invalid_guest_menu_switch');
+ if(metered)throw new Error('guest_menu_metering_incompatible');
+ if(env.NODE_ENV==='production'||env.CLOUD_VENUE_SERVICE_LEVELS!=='test'||(env.CLOUD_TEST_SERVICE_PLANS??'0')!=='0')
+  throw new Error('guest_menu_test_mode_required');
+ return true;
 }
 export function validateTrafficRenderOptions(value:TrafficRenderOptions):void{
  if(!value||typeof value.socket!=='string'||value.socket.length>100||!/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.sock$/.test(value.socket)
