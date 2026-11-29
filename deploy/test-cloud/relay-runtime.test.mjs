@@ -8,6 +8,7 @@ import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createSession} from '../../packages/identity/src/index.ts';
 import {BillingStore,createLeaseIssuer,EmailOutbox,InstallationStore,RelayMessages,transaction} from '../../packages/registration/src/index.ts';
 import {RelayGrantStore} from '../../packages/registration/src/relay-grants.ts';
@@ -311,20 +312,95 @@ test('one-shot drains account capture before reporting a relay failure and watch
 });
 
 async function runEmailEntrypoint(t,db,context,sesSmtp){
+ const child=startEmailEntrypoint(t,db,context,sesSmtp);
+ const result=await child.exited;
+ assert.equal(result.code,0,result.stderr);return result.stdout.trim();
+}
+
+function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false}={}){
  const connection=new URL(process.env.TEST_DATABASE_URL);connection.searchParams.set('options','-c search_path='+db.schema);
+ connection.searchParams.set('application_name','test-relay-email-entrant');
  const url=relative=>JSON.stringify(new URL(relative,import.meta.url).href);
  const script=`import{mock}from'node:test';const local=await import(${url('../local-stack/runtime.mjs')});
-  mock.module(${url('../local-stack/runtime.mjs')},{namedExports:{...local,runtimeEnvironment:(...args)=>({...local.runtimeEnvironment(...args),DATABASE_URL:process.env.TEST_RELAY_DATABASE})}});
+  mock.module(${url('../local-stack/runtime.mjs')},{namedExports:{...local,runtimeEnvironment:(...args)=>({...local.runtimeEnvironment(...args),DATABASE_URL:process.env.TEST_RELAY_DATABASE}),checkConsumerDatabase:(url)=>local.checkConsumerDatabase(url,process.cwd())}});
   const capture=await import(${url('./capture-mailer.mjs')});mock.module(${url('./capture-mailer.mjs')},{namedExports:{...capture,createTestCaptureMailer:(options,origin)=>capture.createTestCaptureMailer({...options,port:Number(process.env.TEST_RELAY_SMTP_PORT)},origin)}});
   const relay=await import(${url('./relay-runtime.mjs')});mock.module(${url('./relay-runtime.mjs')},{namedExports:{...relay,openTestRelayRuntime:options=>relay.openTestRelayRuntime({...options,smtpPort:Number(process.env.TEST_RELAY_SMTP_PORT)})}});
   ${sesSmtp?`const ses=await import(${url('./ses-runtime.mjs')});const {config,keys}=await import(${url('../../packages/registration/test/fixtures/mail-attempt.ts')});
   mock.module(${url('./ses-runtime.mjs')},{namedExports:{...ses,loadTestVenueSesRuntime:()=>({ses:{config:config(),recipientKeys:keys},sesSmtp:${JSON.stringify(sesSmtp)}})}});`:''}
-  const{runTestEmailWorker}=await import(${url('./email-worker.mjs')});try{await runTestEmailWorker({directory:process.env.LOCAL_STACK_CONFIG_DIR,root:process.cwd(),once:true});console.log('completed');}catch{console.log('refused');}`;
+  ${continuous?`process.once('SIGTERM',()=>console.log('stopping'));process.argv[1]=(await import('node:url')).fileURLToPath(${url('./email-worker.mjs')});
+  await import(${url('./email-worker.mjs')});`:`const{runTestEmailWorker}=await import(${url('./email-worker.mjs')});try{await runTestEmailWorker({directory:process.env.LOCAL_STACK_CONFIG_DIR,root:process.cwd(),once:true});console.log('completed');}catch{console.log('refused');}`}`;
  const child=spawn(process.execPath,['--experimental-test-module-mocks','--input-type=module'],{cwd:new URL('../../',import.meta.url),env:{PATH:process.env.PATH,LOCAL_STACK_CONFIG_DIR:context.directory,TEST_CLOUD_ORIGIN:origin,CLOUD_VENUE_SERVICE_LEVELS:'test',CLOUD_TEST_SERVICE_PLANS:'0',TEST_RELAY_DATABASE:connection.href,TEST_RELAY_SMTP_PORT:String(context.smtpPort)},stdio:['pipe','pipe','pipe']});
  let stdout='',stderr='';child.stdout.on('data',bytes=>stdout+=bytes);child.stderr.on('data',bytes=>stderr+=bytes);
- const exited=new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',resolve);});
- t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGTERM');await exited;});child.stdin.end(script);
- assert.equal(await exited,0,stderr);return stdout.trim();
+ const watchdog=setTimeout(()=>child.kill('SIGKILL'),23000).unref();
+ const exited=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>{clearTimeout(watchdog);resolve({code,signal,stdout,stderr});});});
+ t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;});child.stdin.end(script);
+ return {exited,stop:()=>child.kill('SIGTERM'),get stopping(){return stdout.includes('stopping');}};
+}
+
+async function waitForRelayStage(read,stage,child){
+ const until=performance.now()+8000;
+ do{
+  const value=await Promise.race([read(),child.exited.then(({code,signal,stderr})=>assert.fail('email command exited before '+stage+': '+(signal??code)+' '+stderr))]);
+  if(value)return value;
+  await delay(25);
+ }while(performance.now()<until);
+ assert.fail('relay did not reach '+stage);
+}
+
+for(const stage of ['claim','cancelled claim','held admission','released admission','SMTP reply']){
+ test('the email command stops the venue relay during '+stage,{timeout:30000},async t=>{
+  const {db,context}=await setup(t);
+  const config=await prepareAccount(t,context),issuer=createLeaseIssuer(config.installation.issuerKey);
+  const runtime=await (await api()).openTestRelayRuntime({...context,issuer});
+  const box=await connectedVenue(db,issuer,origin),session=await transaction(db.pool,c=>createSession(c,box.accountId));
+  const managementOrigin='https://waitron.local:3000',expiresAt=new Date(Date.now()+1800000).toISOString();
+  const proof=box.proof('configuration',{servicesVersion:2,managementOrigin},randomUUID(),box.lease);
+  await new InstallationStore(db.pool,issuer,origin).execute('configuration',proof);
+  const grant=await new RelayGrantStore(db.pool,runtime.admission.grants,mode).approve(session.token,session.csrfToken,
+   {installationId:box.installationId,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin,expiresAt},proof);
+  const body={version:1,messageId:randomUUID(),grantId:grant.id,grantRevision:grant.revision,class:'invitation',
+   recipient:'relay-stop@example.test',displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,token:randomBytes(32).toString('base64url')};
+  await new RelayMessages(db.pool,issuer,origin,runtime.admission,undefined,mode)
+   .execute('email-submit',box.proof('email-submit',body,body.messageId,box.lease));
+  let received=0;
+  const smtp=await tlsSmtp({onData(stream){stream.resume();stream.once('end',()=>received++);}});
+  const sesSmtp={smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert.toString()},
+   scope:{venueId:grant.venueId,installationId:box.installationId,recipient:body.recipient,from:'staff@venue.example.test'}};
+  const lock=await db.pool.connect();
+  try{
+   await lock.query('BEGIN');
+   if(stage.endsWith('claim'))await lock.query('LOCK TABLE relay_messages IN ACCESS EXCLUSIVE MODE');
+   if(stage.endsWith('admission'))await lock.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-message:'||$1||':'||$2,0))",[box.installationId,body.messageId]);
+   const child=startEmailEntrypoint(t,db,context,sesSmtp,{continuous:true});
+   let blocked;
+   if(stage==='SMTP reply')await waitForRelayStage(()=>received,'SMTP DATA',child);
+   else {
+    const blocker=(await lock.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+    blocked=await waitForRelayStage(async()=>(await db.pool.query("SELECT pid FROM pg_stat_activity WHERE application_name='test-relay-email-entrant' AND $1=ANY(pg_blocking_pids(pid))",[blocker])).rows[0],stage,child);
+   }
+   const start=performance.now();
+   assert.ok(child.stop());
+   if(stage==='cancelled claim'||stage==='released admission'){
+    await waitForRelayStage(()=>child.stopping,'SIGTERM',child);
+    if(stage==='cancelled claim')assert.equal((await db.pool.query('SELECT pg_cancel_backend($1) AS cancelled',[blocked.pid])).rows[0].cancelled,true);
+    else await lock.query('ROLLBACK');
+   }
+   const result=await child.exited,elapsed=Math.round(performance.now()-start);
+   t.diagnostic('venue relay '+stage+' exited after '+elapsed+' ms');
+   assert.equal(result.signal,null,result.stderr);
+   assert.equal(result.code,0,result.stderr);
+   assert.ok(elapsed<10000,'email command exceeded 10 s after SIGTERM: '+elapsed+' ms');
+   assert.equal(result.stderr.includes('Test relay worker failed'),stage==='cancelled claim',result.stderr);
+  }finally{
+   try{await lock.query('ROLLBACK');}finally{lock.release();await smtp.close();}
+  }
+  const handedOff=stage==='SMTP reply';
+  const row=(await db.pool.query('SELECT state,reason,attempts,payload IS NOT NULL AS retained,claim_id IS NOT NULL AS has_claim FROM relay_messages WHERE message_id=$1',[body.messageId])).rows[0];
+  assert.deepEqual(row,handedOff?{state:'uncertain',reason:'uncertain',attempts:1,retained:false,has_claim:false}
+   :{state:'queued',reason:null,attempts:0,retained:true,has_claim:stage.endsWith('admission')});
+  assert.equal(received,handedOff?1:0);
+  if(!handedOff)assert.equal(smtp.connections,0);
+ });
 }
 
 test('actual email entrypoint drains account mail before reporting lost relay keys',async t=>{

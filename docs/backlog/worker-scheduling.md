@@ -17,19 +17,25 @@ without returning its acknowledgement, so a retry may duplicate it. A claim
 committed before shutdown uses one attempt and becomes available after its
 60-second lease if the worker stopped before starting admission.
 
+The Test Cloud venue relay uses the same five-second drain during a claim,
+admission or SMTP reply. A claimed message still waiting for admission keeps
+its payload and becomes available after its lease. A silent reply after sending
+leaves delivery uncertain, so the relay avoids sending that message again.
+
 | Deployment | Stop allowance | Local check |
 | --- | --- | --- |
 | [Compose account worker](../../compose.yaml#L118-L128) | 10 seconds | Locked claim and silent local capture reply |
 | [Kubernetes services pod](../../deploy/kubernetes/services.mjs#L32-L35) | 30 seconds | The account command with silent TLS SMTP, under a 10-second test limit |
-| Test Cloud in Compose and the [local capture pod](../../deploy/kubernetes/local-checks.yaml#L15-L19) | 10 and 15 seconds respectively | A locked account claim with venue relay and signing idle |
+| Test Cloud in Compose and the [local capture pod](../../deploy/kubernetes/local-checks.yaml#L15-L19) | 10 and 15 seconds respectively | A locked account claim with the other queues idle. With venue relay enabled and signing idle, the command also passed a locked relay claim, blocked admission and silent TLS reply under the 10-second limit. |
 
 Run the account checks against disposable PostgreSQL with
 `node scripts/test-postgres.mjs exec node --test --test-concurrency=1 packages/registration/test/email-worker-shutdown.test.ts packages/registration/test/email-worker-disconnect-shutdown.test.ts packages/registration/test/email-worker-reconnect.test.ts`.
 `deploy/test-cloud/free-services-relay.test.mjs` exercises the Test Cloud account loop.
+`deploy/test-cloud/relay-runtime.test.mjs` exercises the venue relay in the email command.
 
-**Open:** measure shutdown in each deployment, including early signals before
-`deploy/local-stack/schema-consumer.mjs` starts its child. Bound the Test Cloud
-venue relay and signing queues separately. Check explicit pool cleanup, other
+**Open.** Measure shutdown in each deployment, including early signals before
+`deploy/local-stack/schema-consumer.mjs` starts its child and while relay keys
+load. Bound the Test Cloud signing queue. Check explicit pool cleanup, other
 SMTP stages, a real relay, blocked delivery settlement and a database-wide
 interruption. A blocked write recording a timeout can add the 10-second
 statement limit after the five-second drain. PostgreSQL can still commit a

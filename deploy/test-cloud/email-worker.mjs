@@ -2,7 +2,7 @@ import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {EmailOutbox,EmailWorker} from '../../packages/registration/src/email-outbox.ts';
 import {createLeaseIssuer} from '../../packages/registration/src/installation-proof.ts';
-import {runAccountMailLoop} from '../../packages/registration/src/account-mail-loop.ts';
+import {runMailWorkerLoop} from '../../packages/registration/src/mail-worker-loop.ts';
 import {runWorkerLoop} from '../../packages/registration/src/worker-loop.ts';
 import {createTestCaptureMailer} from './capture-mailer.mjs';
 import {loadTestSesRuntime,loadTestVenueSesRuntime} from './ses-runtime.mjs';
@@ -26,8 +26,8 @@ export async function runTestEmailQueues({account,relay,signing,signal,once=fals
   return results.some(result=>result.value);
  }
  const stop=new AbortController(),combined=AbortSignal.any([signal,stop.signal]);
- const loops=[runAccountMailLoop(account,{signal:combined,concurrency:relay?3:4}).finally(()=>stop.abort())];
- if(relay)loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:60000,pollIntervalMs:1000,runOnce:()=>relay.runOnce(),
+ const loops=[runMailWorkerLoop(account,{signal:combined,concurrency:relay?3:4}).finally(()=>stop.abort())];
+ if(relay)loops.push(runMailWorkerLoop(relay,{signal:combined,concurrency:1,
   onError:()=>console.error('Test relay worker failed; check private configuration and schema')}).finally(()=>stop.abort()));
  if(signing)loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:60000,pollIntervalMs:60000,
   runOnce:runSigning}).finally(()=>stop.abort()));
@@ -51,10 +51,10 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
   const worker=createTestAccountWorker(pool,outbox,captureMailer,pilot);
   const mode=parsePlanMode(environment.CLOUD_TEST_SERVICE_PLANS,environment.CLOUD_VENUE_SERVICE_LEVELS);let relayRuntime;
   if(venueSes&&(mode!=='test-venue-levels'||environment.CLOUD_TEST_VENUE_MAIL_SIGNING==='1'))throw Error('test_cloud.ses_configuration');
-  const relay=mode==='test-venue-levels'?{async runOnce(){
+  const relay=mode==='test-venue-levels'?{async runOnce(shutdown){
    const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
    relayRuntime??=await openTestRelayRuntime({pool,directory,issuer:createLeaseIssuer(config.installation.issuerKey),origin:environment.CLOUD_PORTAL_ORIGIN,mode,venueSes});
-   return relayRuntime.worker.runOnce();
+   return relayRuntime.worker.runOnce(shutdown);
   }}:undefined;
   let signing;
   if(environment.CLOUD_TEST_VENUE_MAIL_SIGNING==='1'){
