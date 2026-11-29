@@ -2,10 +2,10 @@
 
 Use `remote-access` and `backups` for a paired installation, `guest-menu` for one
 venue, and `relay-stop` or `relay-resume` for all box email on this test Cloud.
-Run these commands inside the test account container,
-where it can read the private configuration and database. Start the test Cloud with
-`CLOUD_VENUE_SERVICE_LEVELS=test` and `CLOUD_TEST_SERVICE_PLANS=0`; the command
-reads those existing container settings and refuses other modes. Translation stays
+Run these commands inside the Amazon test layout’s account container, where
+they can read the private configuration and database. That layout sets
+`CLOUD_VENUE_SERVICE_LEVELS=test` and `CLOUD_TEST_SERVICE_PLANS=0`. The commands
+read those existing container settings and refuse other modes. Translation stays
 refused.
 
 For example, save this synthetic command as a private file outside the checkout:
