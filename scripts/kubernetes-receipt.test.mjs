@@ -59,10 +59,13 @@ test('accepts the same complete evidence from Kind and Stockholm', () => {
 test('refuses a legacy run even if its launcher reported cleanup', () => {
   assert.throws(() => verifyReceipt({baseline: {serviceStops: [{offMs: 900_000}]}, removed: true}, expected), /source/);
 });
-test('refuses a tag when both sides repeat it as the Waitron image pin', () => {
-  const receipt = fixture();
-  receipt.source.waitronImage = 'waitron:latest';
-  assert.throws(() => verifyReceipt(receipt, {...expected, expectedWaitronImage: 'waitron:latest'}), /source.waitronImage/);
+test('refuses non-digest pins even if the receipt agrees with the supplied values', () => {
+  for (const [field, option, value] of [['head', 'expectedHead', 'main'], ['tree', 'expectedTree', 'HEAD^{tree}'],
+    ['waitronImage', 'expectedWaitronImage', 'waitron:latest'], ['archiveSha256', 'expectedArchiveSha256', 'bundle.tar']]) {
+    const receipt = fixture();
+    receipt.source[field] = value;
+    assert.throws(() => verifyReceipt(receipt, {...expected, [option]: value}), new RegExp('source.' + field));
+  }
 });
 for (const [label, change, check] of [
   ['wrong Cloud tree', r => {r.source.tree = 'c'.repeat(40);}, /source.tree/],
@@ -86,10 +89,16 @@ for (const [label, change, check] of [
   ['missing scheduled remote probe', (_, run, leg) => {leg.samples = leg.samples.filter(row => row.name !== 'remote' || row.startedMs !== 601_000);}, /remote/],
   ['failed session after recovery', (_, run, leg) => {leg.samples.find(row => row.name === 'session' && row.startedMs === 601_000).ok = false;}, /session/],
   ['signup email without completion', (_, run) => {run.probeAttempts.find(row => row.name === 'signup-complete').status = 400;}, /signup/],
-  ['signup completed outside its hold', (_, run) => {
-    const index = run.probeAttempts.findIndex(row => row.name === 'signup-complete');
-    const [completion] = run.probeAttempts.splice(index, 1);
-    run.probeAttempts.push({...completion, atMs: 50_000_000});
+  ['signup completed after its recovery window', (_, run) => {
+    run.probeAttempts.find(row => row.name === 'signup-complete').atMs = 2001;
+  }, /signup/],
+  ['signup request outside its recovery window', (_, run) => {
+    run.probeAttempts.find(row => row.name === 'signup-request').atMs = 999;
+    run.probeAttempts.sort((a, b) => a.atMs - b.atMs);
+  }, /signup/],
+  ['signup request after completion', (_, run) => {
+    run.probeAttempts.find(row => row.name === 'signup-request').atMs = 1900;
+    run.probeAttempts.sort((a, b) => a.atMs - b.atMs);
   }, /signup/],
   ['more than one completed signup for one hold', (_, run) => {
     run.probeAttempts.splice(3, 0, {...run.probeAttempts[2], atMs: 1900});
@@ -102,6 +111,7 @@ for (const [label, change, check] of [
   }, /probeAttempts/],
   ['late repository repair', (_, run, leg) => {leg.reconciliation.flux.driftMs = 180_000;}, /reconciliation/],
   ['first fresh restore outside the hold', (_, run, leg) => {leg.backupProofs.fresh[0].completedMs = 5_000_000;}, /backupProofs/],
+  ['second restore finished before the first', (_, run, leg) => {leg.backupProofs.fresh[1].completedMs = 1999;}, /backupProofs/],
   ['missing database rejoin', (_, run, leg) => {delete leg.rejoin.primary;}, /rejoin/],
   ['retained read instead of a second fresh restore', (_, run, leg) => {leg.backupProofs.fresh[1] = {...leg.backupProofs.fresh[0], completedMs: 400_000};}, /backupProofs/],
   ['malformed restore list', (_, run, leg) => {leg.backupProofs.fresh = {};}, /backupProofs/],
