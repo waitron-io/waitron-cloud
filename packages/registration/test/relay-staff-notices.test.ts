@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
+import {paidRelayMessage, relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
 import {relayTemplate} from '../src/relay-smtp.ts';
 
 const at = '2026-01-02T00:15:00.000Z';
@@ -217,5 +217,96 @@ test('new notice classes refuse invalid facts and fields', () => {
   for (const [kind, facts] of invalid) {
     assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', class: kind, facts}), true),
       RelayMessageError, JSON.stringify(facts));
+  }
+});
+
+const hoursOrigin = 'https://manage.example.test';
+const attendance = {class: 'attendance_question', facts: {businessDay: '2026-01-02', missing: 'both'}};
+const hours = {class: 'monthly_hours_reminder', facts: {
+  periodStart: '2026-01-01', scheduledCloseAt: '2026-01-02T00:15:00Z', count: 2, hoursUrl: hoursOrigin + '/hours',
+}};
+const paidAlerts = [
+  [{code: 'start.unplanned_stop', lastRunningAt: '2026-01-02T00:15:00Z', lastRunningOffsetMinutes: 60},
+    /unexpectedly.*2 Jan 2026, 01:15/s, /inesperada.*2 ene 2026, 1:15/s],
+  [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /backup.destination_timed_out/, /backup.destination_timed_out/],
+  [{code: 'start.shutdown_upload_stalled'}, /upload/i, /subida/i],
+  [{code: 'start.selling_unconfirmed'}, /could not confirm.*main box/s, /no pudo confirmar.*seguía siendo el principal/s],
+  [{code: 'venue.bank_account_changed', editorName: 'Ana <admin>', previousAccount: null,
+    newAccount: 'ES91 •••• •••• •••• •••• 1234 (A & B)', changedAt: '2026-01-02T00:15:00Z', changedAtOffset: -240},
+    /Ana <admin>.*1 Jan 2026, 20:15.*ES91/s, /Ana <admin>.*1 ene 2026, 20:15.*ES91/s],
+] as const;
+
+function renderPaid(notice: {class: string; facts: unknown}, locale = 'en-GB') {
+  const submitted = {...common, locale, ...notice};
+  const body = relayBody(JSON.stringify(submitted), true) as RelayBody;
+  assert.deepEqual(body, submitted);
+  return relayTemplate({...body, managementOrigin: hoursOrigin});
+}
+
+test('paid notices render their declared facts in both languages', () => {
+  for (const [locale, en] of [['en-GB', true], ['es-ES', false]] as const) {
+    assert.match(renderPaid(attendance, locale).text,
+      en ? /Cafe Norte.*2 Jan 2026.*clock-in.*clock-out/s : /Cafe Norte.*2 ene 2026.*entrada.*salida/s);
+    const renderedHours = renderPaid(hours, locale);
+    assert.match(renderedHours.text, en ? /2.*1 Jan 2026/s : /2.*1 ene 2026/s);
+    assert.ok(renderedHours.html?.includes('href="https://manage.example.test/hours"'));
+    for (const [facts, english, spanish] of paidAlerts) {
+      const rendered = renderPaid({class: 'box_alert', facts}, locale);
+      assert.match(rendered.text, en ? english : spanish);
+      if (facts.code === 'venue.bank_account_changed') {
+        assert.match(rendered.html!, /Ana &lt;admin&gt;.*A &amp; B/s);
+      }
+    }
+  }
+});
+
+test('only the new templates and alert codes require paid relay', () => {
+  const isPaid = (notice: {class: string; facts: unknown}) =>
+    paidRelayMessage(relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true) as RelayBody);
+  for (const notice of [attendance, hours, ...paidAlerts.map(([facts]) => ({class: 'box_alert', facts}))]) {
+    assert.equal(isPaid(notice), true, JSON.stringify(notice));
+  }
+  const free = [
+    warning, security, {...role, facts: {...role.facts, builtInKey: 'manager'}},
+    {class: 'certificate_reminder', facts: {stage: 'expired', date: '2026-01-02'}},
+    ...[
+      {code: 'storage.space_low'}, {code: 'storage.disk_full'},
+      {code: 'backup.archives_deleted', count: 1, date: '2026-01-02', lastDate: '2026-01-02'},
+      {code: 'backup.run_stopped', neededBytes: 2, availableBytes: 1},
+      {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, clock,
+    ].map(facts => ({class: 'box_alert', facts})),
+  ];
+  for (const notice of free) assert.equal(isPaid(notice), false, JSON.stringify(notice));
+});
+
+test('a masked account can still name a bank with a year in its label', () => {
+  const facts = {...paidAlerts[4][0], newAccount: 'ES91 •••• •••• •••• •••• 1234 (Caja Rural 2024 Oficina principal)'};
+  assert.match(renderPaid({class: 'box_alert', facts}).text, /Caja Rural 2024 Oficina principal/);
+});
+
+test('paid notices reject misplaced links and malformed facts', () => {
+  assert.throws(() => renderPaid({...hours, facts: {...hours.facts, hoursUrl: 'https://elsewhere.example.test/hours'}}),
+    {code: 'invalid_message'});
+  assert.throws(() => renderPaid({...hours, facts: {...hours.facts, hoursUrl: hoursOrigin + '/hours?extra=1'}}),
+    {code: 'invalid_message'});
+  const invalid = [
+    {...attendance, facts: {...attendance.facts, missing: 'unknown'}},
+    {...hours, facts: {...hours.facts, scheduledCloseAt: '2026-02-30T00:15:00Z'}},
+    {...hours, facts: {...hours.facts, count: 0}},
+    {class: 'box_alert', facts: {...paidAlerts[0][0], lastRunningOffsetMinutes: 841}},
+    {class: 'box_alert', facts: {...paidAlerts[1][0], errorCode: 'line\nbreak'}},
+    {class: 'box_alert', facts: {...paidAlerts[2][0], text: 'extra'}},
+    {class: 'box_alert', facts: {...paidAlerts[4][0], changedAtOffset: 0.5}},
+    {class: 'box_alert', facts: {...paidAlerts[4][0], newAccount: 'ES91 0000 0000 0000 0000 1234'}},
+    ...['ES91 •••• •••• •••• •••• 1234 (ES9100000000000000001234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES91 0000 0000 0000 0000 1234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES91.0000.0000.0000.0000.1234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES91/0000/0000/0000/0000/1234)',
+      'ES91 •••• •••• •••• •••• 1234 (ES９１/００００/００００/００００/００００/１２３４)',
+      'ES91 •••••••••••••••• 1234', 'ES91 •123 4',
+    ].map(newAccount => ({class: 'box_alert', facts: {...paidAlerts[4][0], newAccount}})),
+  ];
+  for (const notice of invalid) {
+    assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true), RelayMessageError);
   }
 });

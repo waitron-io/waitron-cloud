@@ -11,20 +11,21 @@ import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
 import {readAccountBody} from './request.ts';
 
-interface VenueEmailRow {waitron_mail_reply_to:string|null;waitron_mail_from:string|null;waitron_mail_dns_token:string|null}
+interface VenueEmailRow {waitron_mail_reply_to:string|null;waitron_mail_from:string|null;waitron_mail_dns_token:string|null;waitron_mail_paid?:boolean}
 interface DnsAlias {type:'CNAME';name:string;value:string}
 interface VenueEmailSettings {
- replyTo:string|null;domain?:{address:string|null;records:DnsAlias[]};
+ replyTo:string|null;paid?:boolean;domain?:{address:string|null;records:DnsAlias[]};
  sender?:{address:string;signing:'not_started'|'waiting'|'failed'|'verified'|null};
 }
 const under=(name:string,suffix:string)=>name===suffix||name.endsWith('.'+suffix);
 
-export async function readVenueEmailSettings(client:PoolClient,venueId:string,installationId:string,suffix?:string,testInbox?:true):Promise<VenueEmailSettings>{
+export async function readVenueEmailSettings(client:PoolClient,venueId:string,installationId:string,suffix?:string,testInbox?:true,paidRelay=false):Promise<VenueEmailSettings>{
  const row=(await client.query<VenueEmailRow&{verified?:boolean|null;ses_failed?:boolean|null}>(`SELECT
-  v.waitron_mail_reply_to,v.waitron_mail_from,v.waitron_mail_dns_token${testInbox?',s.verified,s.ses_failed':''}
+  v.waitron_mail_reply_to,v.waitron_mail_from,v.waitron_mail_dns_token${testInbox?',s.verified,s.ses_failed':''}${paidRelay?',v.waitron_mail_paid':''}
   FROM venues v ${testInbox?venueMailSigningJoin:''} WHERE v.id=$1`,[venueId])).rows[0]!;
- if(!suffix)return {replyTo:row.waitron_mail_reply_to??row.waitron_mail_from};
- const settings={replyTo:row.waitron_mail_reply_to};
+ const settings={replyTo:row.waitron_mail_reply_to??(suffix?null:row.waitron_mail_from),
+  ...(paidRelay?{paid:row.waitron_mail_paid===true}:{})};
+ if(!suffix)return settings;
  const address=row.waitron_mail_from,token=row.waitron_mail_dns_token,records:DnsAlias[]=[];
  if(address&&token)records.push(venueMailAlias(venueMailDomain(address),token,suffix));
  const aliases=(await client.query<{hostname:string;assigned_hostname:string}>(`SELECT h.hostname,h.assigned_hostname
@@ -46,17 +47,20 @@ async function checkAlias(record:DnsAlias,resolve?:ResolveCname){
  }
 }
 
-export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:string;secure:boolean;ip:string;suffix?:string;testInbox?:true;resolve?:ResolveCname;consume:(rules:RateRule[])=>Promise<void>}):Promise<Response>{
- const {pool,origin,secure,ip,consume,suffix,testInbox,resolve}=options,action=c.req.path.slice('/api/account/venue-email/'.length);
- if(action!=='save'&&action!=='clear-reply'&&(!suffix||(action!=='save-domain'&&action!=='check-dns')))throw new AccountHttpError(404,'not_found');
+export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:string;secure:boolean;ip:string;suffix?:string;testInbox?:true;paidRelay?:boolean;resolve?:ResolveCname;consume:(rules:RateRule[])=>Promise<void>}):Promise<Response>{
+ const {pool,origin,secure,ip,consume,suffix,testInbox,paidRelay,resolve}=options,action=c.req.path.slice('/api/account/venue-email/'.length);
+ const actions=['save','clear-reply',...(suffix?['save-domain','check-dns']:[]),...(paidRelay?['paid-consent']:[])];
+ if(!actions.includes(action))throw new AccountHttpError(404,'not_found');
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
  await consume([{scope:'venue-email-ip',subject:ip,limit:60,windowSeconds:60}]);
- const body=await readAccountBody(c.req.raw,action==='save'?['installationId','replyTo']:action==='save-domain'?['installationId','address']:['installationId']);
+ const field=action==='save'?'replyTo':action==='save-domain'?'address':action==='paid-consent'?'paid':undefined;
+ const body=await readAccountBody(c.req.raw,field?['installationId',field]:['installationId']);
  const installationId=body.installationId!,address=action==='save-domain'?normaliseEmail(body.address):undefined;
  const replyTo=body.replyTo===''?null:normaliseEmail(body.replyTo);
  const domain=address?venueMailDomain(address):undefined;
- if(!isUuid(installationId)||(action==='save'&&replyTo===undefined)||(action==='save-domain'&&(!domain||!isHostname(domain)||domain.length>205)))throw new AccountHttpError(400,'invalid_input');
+ if(!isUuid(installationId)||(action==='save'&&replyTo===undefined)||(action==='save-domain'&&(!domain||!isHostname(domain)||domain.length>205))
+  ||action==='paid-consent'&&body.paid!=='true'&&body.paid!=='false')throw new AccountHttpError(400,'invalid_input');
  const token=readSessionCookie(c,secure)??'',csrfToken=c.req.header('x-csrf-token')??'';
  const authorize=async(client:PoolClient)=>{
   const session=await resolveSession(client,token,{csrfToken,touch:false});
@@ -68,14 +72,18 @@ export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:st
   // Hold venue policy and active installation through the write or read, in that order.
   const permission=await readVenuePermissions(client,venue.id,'test-venue-levels');
   const active=await hasActiveVenueMailInstallation(client,venue.id,installationId);
-  if(!active||permission.organisationId!==venue.organisation_id)throw new AccountHttpError(403,'permission_denied');
-  if(permission.level!=='connected'&&permission.level!=='hosted')throw new AccountHttpError(403,'venue_email_connected_required');
-  return {venueId:venue.id,accountId:session.accountId};
+  if(permission.organisationId!==venue.organisation_id)throw new AccountHttpError(403,'permission_denied');
+  // A retired installation can identify the owner's venue for withdrawal only.
+  const withdrawOnly=!active||permission.level==='registered';
+  if(withdrawOnly&&!(action==='paid-consent'&&body.paid==='false')){
+   throw new AccountHttpError(403,active?'venue_email_connected_required':'permission_denied');
+  }
+  return {venueId:venue.id,accountId:session.accountId,withdrawOnly};
  };
  if(action==='check-dns'){
   const read=()=>transaction(pool,async client=>{
    const {venueId,accountId}=await authorize(client);
-   return {accountId,settings:await readVenueEmailSettings(client,venueId,installationId,suffix,testInbox)};
+   return {accountId,settings:await readVenueEmailSettings(client,venueId,installationId,suffix,testInbox,paidRelay)};
   });
   const before=await read();
   await consume([{scope:'venue-email-dns-account',subject:before.accountId,limit:15,windowSeconds:60}]);
@@ -86,8 +94,11 @@ export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:st
   return c.json({...settings,domain:{...domain,records}});
  }
  return c.json(await transaction(pool,async client=>{
-  const {venueId}=await authorize(client);
-  if(domain&&suffix){
+  const {venueId,withdrawOnly}=await authorize(client);
+  if(action==='paid-consent'){
+   await client.query('UPDATE venues SET waitron_mail_paid=$2 WHERE id=$1',[venueId,body.paid==='true']);
+   if(withdrawOnly)return {replyTo:null,paid:false};
+  }else if(domain&&suffix){
    const reserved=['waitron.io','waitron.cloud',suffix].some(zone=>under(domain,zone));
    if(reserved||(await client.query(`SELECT suffix FROM remote_cells WHERE $1=suffix OR right($1,length(suffix)+1)='.'||suffix
     UNION ALL SELECT suffix FROM remote_country_zones WHERE $1=suffix OR right($1,length(suffix)+1)='.'||suffix`,[domain])).rowCount){
@@ -103,6 +114,6 @@ export async function venueEmailResponse(c:Context, options:{pool:Pool;origin:st
   }else{
    await client.query('UPDATE venues SET waitron_mail_reply_to=$2 WHERE id=$1',[venueId,replyTo]);
   }
-  return readVenueEmailSettings(client,venueId,installationId,suffix,testInbox);
+  return readVenueEmailSettings(client,venueId,installationId,suffix,testInbox,paidRelay);
  }));
 }

@@ -44,7 +44,12 @@ type BoxAlertFacts =
   | {code: 'backup.archives_deleted'; count: number; date: string; lastDate: string}
   | {code: 'backup.run_stopped'; neededBytes: number; availableBytes: number}
   | {code: 'upgrade.rolled_back'; fromVersion: string; toVersion: string}
-  | ClockFacts;
+  | ClockFacts
+  | {code: 'start.unplanned_stop'; lastRunningAt: string; lastRunningOffsetMinutes: number}
+  | {code: 'start.shutdown_paused'; errorCode: string}
+  | {code: 'start.shutdown_upload_stalled' | 'start.selling_unconfirmed'}
+  | {code: 'venue.bank_account_changed'; editorName: string | null; previousAccount: string | null;
+      newAccount: string | null; changedAt: string; changedAtOffset: number};
 type CertificateFacts = {date: string}
   & ({stage: 'due'; daysLeft: number} | {stage: 'expired'});
 export type RelayStaffNotice = RelayRequest & {version: 2} & (
@@ -53,9 +58,25 @@ export type RelayStaffNotice = RelayRequest & {version: 2} & (
   | {class: 'role_membership_changed'; facts: RoleFacts}
   | {class: 'box_alert'; facts: BoxAlertFacts}
   | {class: 'certificate_reminder'; facts: CertificateFacts}
+  | {class: 'attendance_question'; facts: {businessDay: string; missing: 'in' | 'out' | 'both'}}
+  | {class: 'monthly_hours_reminder'; facts: {periodStart: string; scheduledCloseAt: string; count: number; hoursUrl: string}}
 );
 export type RelayBody = RelayV1Body | RelayStaffNotice;
 export type RelayClass = RelayBody['class'];
+
+export function paidRelayMessage(body: RelayBody): boolean {
+  return body.version === 2 && (body.class === 'attendance_question' || body.class === 'monthly_hours_reminder'
+    || body.class === 'box_alert' && [
+      'start.unplanned_stop', 'start.shutdown_paused', 'start.shutdown_upload_stalled', 'start.selling_unconfirmed', 'venue.bank_account_changed',
+    ].includes(body.facts.code));
+}
+
+export function relayHoursLink(body: RelayBody, managementOrigin: string): string | undefined {
+  if (body.class !== 'monthly_hours_reminder') return;
+  const link = new URL('/hours', managementOrigin).href;
+  if (link !== body.facts.hoursUrl) messageError('invalid_message');
+  return link;
+}
 
 function object(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -67,6 +88,10 @@ function exact(value: unknown, fields: string[]): value is Record<string, unknow
 function date(value: unknown): value is string {
   return typeof value === 'string' && Number.isFinite(Date.parse(value))
     && new Date(value).toISOString() === value;
+}
+function paidTimestamp(value: unknown): boolean {
+  return date(typeof value === 'string' && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(value)
+    ? value.slice(0, -1) + '.000Z' : value);
 }
 export function validRelayDisplayName(value: unknown): value is string {
   return typeof value === 'string' && [...value].length <= 200 && !/[\p{Cc}\p{Cf}<>]/u.test(value);
@@ -87,12 +112,37 @@ function releaseVersion(value: unknown): boolean {
   return typeof value === 'string' && value.length <= 50
     && /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-(?:alpha|beta|rc)\.(?:0|[1-9]\d*))?$/.test(value);
 }
+function maskedAccount(value: unknown): boolean {
+  if (value === null) return true;
+  if (typeof value !== 'string' || value.length > 130) return false;
+  const parts = /^([A-Z0-9• ]+?)(?: \((.+)\))?$/u.exec(value);
+  if (!parts) return false;
+  const bank = parts[2];
+  if (bank !== undefined && (!noticeLabel(bank)
+    || /\p{Nd}{5,}/u.test(bank.replace(/[^\p{L}\p{N}]/gu, '')))) return false;
+  const compact = parts[1]!.replaceAll(' ', '');
+  return /^[A-Z]{2}\d{2}•{7,26}[A-Z0-9]{4}$/u.test(compact)
+    && compact.match(/.{1,4}/gu)!.join(' ') === parts[1];
+}
 function validBoxAlert(facts: unknown): boolean {
   if (!object(facts)) return false;
   switch (facts.code) {
     case 'storage.space_low':
     case 'storage.disk_full':
+    case 'start.shutdown_upload_stalled':
+    case 'start.selling_unconfirmed':
       return exact(facts, ['code']);
+    case 'start.unplanned_stop':
+      return exact(facts, ['code', 'lastRunningAt', 'lastRunningOffsetMinutes'])
+        && paidTimestamp(facts.lastRunningAt) && whole(facts.lastRunningOffsetMinutes, -840, 840);
+    case 'start.shutdown_paused':
+      return exact(facts, ['code', 'errorCode']) && typeof facts.errorCode === 'string'
+        && /^[a-z0-9_.-]{1,100}$/i.test(facts.errorCode);
+    case 'venue.bank_account_changed':
+      return exact(facts, ['code', 'editorName', 'previousAccount', 'newAccount', 'changedAt', 'changedAtOffset'])
+        && (facts.editorName === null || noticeLabel(facts.editorName))
+        && maskedAccount(facts.previousAccount) && maskedAccount(facts.newAccount)
+        && paidTimestamp(facts.changedAt) && whole(facts.changedAtOffset, -840, 840);
     case 'backup.archives_deleted':
       return exact(facts, ['code', 'count', 'date', 'lastDate']) && whole(facts.count, 1)
         && calendarDate(facts.date) && calendarDate(facts.lastDate) && facts.date <= facts.lastDate;
@@ -125,6 +175,13 @@ function validBoxAlert(facts: unknown): boolean {
 }
 function validNotice(kind: unknown, facts: unknown): boolean {
   switch (kind) {
+    case 'attendance_question':
+      return exact(facts, ['businessDay', 'missing']) && calendarDate(facts.businessDay)
+        && (facts.missing === 'in' || facts.missing === 'out' || facts.missing === 'both');
+    case 'monthly_hours_reminder':
+      return exact(facts, ['periodStart', 'scheduledCloseAt', 'count', 'hoursUrl'])
+        && calendarDate(facts.periodStart) && paidTimestamp(facts.scheduledCloseAt) && whole(facts.count, 1)
+        && typeof facts.hoursUrl === 'string' && facts.hoursUrl.length <= 259;
     case 'email_changed':
       return exact(facts, ['editorName', 'at']) && noticeLabel(facts.editorName) && date(facts.at);
     case 'security_change':

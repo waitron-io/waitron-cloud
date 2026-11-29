@@ -21,6 +21,7 @@ export interface InstallationView {
   revision:number;revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
   lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;guestMenuShared?:boolean;
+  paidMailConsent?:true;
   emailRelay?:{version:1;grant:RelayGrantHint|null};staffEmailApproval?:true;
 }
 interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production'}
@@ -89,8 +90,10 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 /** Machine proofs are checked against the stored key while holding the same lock as revocation. */
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
-  readonly #staffEmailPilot:string|undefined;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string){this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;}
+  readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false){
+    this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;this.#paidRelay=paidRelay;
+  }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
   async authenticate(action:MachineAction,envelope:unknown) {
     const routing=readMachineClaims(envelope);
@@ -110,7 +113,8 @@ export class InstallationStore {
       const body=readBody(action,c.body,now,row.environment),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
-        const grant=await readRelayGrantHint(client,row.id);
+        const paid=this.#paidRelay&&this.#planMode==='test-venue-levels'&&paidInstallationPlan(plan,this.#planMode);
+        const grant=await readRelayGrantHint(client,row.id,paid);
         verifyMachine(envelope,row.public_key,this.#origin,action);
         const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
           &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();
@@ -202,10 +206,16 @@ export class InstallationStore {
         const v=await view(client,i.id,1,true);
         if(this.#planMode==='test-venue-levels'&&(v.venueId!==i.venue_id||v.organisationId!==i.organisation_id||v.legalBusinessId!==i.legal_business_id))fail('permission_denied');
         maskPlan(v,plan,this.#planMode);v.canRevoke=memberships.rows.find(m=>m.organisation_id===i.organisation_id).is_owner;
+        if(v.canRevoke)await this.#includeSavedPaidMailConsent(client,v);
         // Provisioning values may contain adapter authority; account screens receive status only.
         for(const s of v.services)s.configuration={};result.push(v);}
       await resolveSession(client,token,{touch:false});return result;
     });
+  }
+  async #includeSavedPaidMailConsent(client:PoolClient,result:InstallationView){
+    if(!this.#paidRelay||result.environment!=='test'||!result.revokedAt)return;
+    const saved=(await client.query('SELECT waitron_mail_paid FROM venues WHERE id=$1',[result.venueId])).rows[0];
+    if(saved?.waitron_mail_paid===true)result.paidMailConsent=true;
   }
   async revokeWithSession(token:string,csrfToken:string,id:string,takeDownMenu?:(client:PoolClient,venueId:string)=>Promise<void>):Promise<InstallationView> {
     const removeFromPortal=takeDownMenu!==undefined;
@@ -241,6 +251,7 @@ export class InstallationStore {
         const revocation=(await client.query<{actor_kind:SecurityAuditActorKind;actor_id:string}>('SELECT actor_kind,actor_id FROM installation_revocations WHERE installation_id=$1',[id])).rows[0]!;
         await recordSecurityAuditEvent(client,{organisationId:membership.organisation_id,venueId:result.venueId,type:'installation.revoked',actorKind:revocation.actor_kind,actorId:revocation.actor_id,subjectKind:'installation',subjectId:id,sourceId:id});
       }
+      if(removeFromPortal)await this.#includeSavedPaidMailConsent(client,result);
       return result;
     });
   }

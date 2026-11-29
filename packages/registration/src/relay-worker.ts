@@ -4,7 +4,7 @@ import {createHmac,randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {normaliseEmail} from './account-input.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
-import {RelayKeys,messageError,validRelayDisplayName,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {RelayKeys,messageError,paidRelayMessage,validRelayDisplayName,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {localRelaySmtp,relayTemplate,type RelayContent,type RelayDelivery,type RelaySender} from './relay-smtp.ts';
 import {transaction,TransactionDrainExpired} from './transaction.ts';
 import type {MailWorkerShutdown} from './mail-worker-loop.ts';
@@ -19,6 +19,7 @@ import {venueMailSigningJoin} from './venue-mail-sender.ts';
 interface RelaySesTrialScope {venueId:string;installationId:string;recipient:string;from:string}
 export interface RelayWorkerConfig {
  mode:'local-proof';grants:RelayConfig;payloadKeys:RelayKeyConfig;suppressionKeys:RelayKeyConfig;smtpPort:number;sendTimeoutMs?:number;ses?:SesHandoffConfig;
+ freeAllowanceRequired?:false;
  sesSmtp?:{smtp:SmtpAccountMailConfig;trust?:{ca?:string|Buffer};scope?:RelaySesTrialScope};
 }
 interface Row extends RelayPayloadBinding {
@@ -37,25 +38,31 @@ export class RelayWorker {
  readonly #send:((content:RelayContent,signal:AbortSignal,admission?:HandoffAdmission,sender?:RelaySender)=>Promise<RelaySesResult>)|undefined;readonly #timeout:number;
  readonly #ses:SesHandoffConfig|undefined;readonly #planMode:PlanMode;
  readonly #usesSesSmtp:boolean;readonly #trial:RelaySesTrialScope|undefined;
+ readonly #handoffIntent:'handoff'|'handoff-paid-only';
  constructor(pool:Pool,config?:RelayWorkerConfig,planMode:PlanMode='existing',allowances?:AllowanceOptions){
   allowances=validateAllowanceOptions(allowances,planMode);
   requireTestPlanVenue('test',planMode);
   this.#pool=pool;this.#planMode=planMode;this.#timeout=config?.sendTimeoutMs??20000;this.#usesSesSmtp=!!config?.sesSmtp;
+  this.#handoffIntent=config?.freeAllowanceRequired===false?'handoff-paid-only':'handoff';
   if(!config)return;
   this.#trial=config.sesSmtp?.scope&&{...config.sesSmtp.scope};
   this.#ses=config.ses&&{config:config.ses.config,recipientKeys:{activeKeyId:config.ses.recipientKeys.activeKeyId,keys:{...config.ses.recipientKeys.keys}}};
   if(config.mode!=='local-proof'||!Number.isInteger(this.#timeout)||this.#timeout<1||this.#timeout>20000)messageError('relay_unavailable');
-  this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances);this.#payload=new RelayKeys(config.payloadKeys);
+  const paidCapture=planMode==='test-venue-levels'&&!!allowances;
+  this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances,paidCapture);this.#payload=new RelayKeys(config.payloadKeys);
   new RelayKeys(config.suppressionKeys);
   for(const [id,value] of Object.entries(config.suppressionKeys.keys))this.#suppression.set(id,Buffer.from(value,'hex'));
   this.#active=config.suppressionKeys.activeKeyId;
-  const capture=!config.sesSmtp||this.#trial?localRelaySmtp(config.smtpPort):undefined;
+  const capture=!config.sesSmtp||this.#trial||paidCapture?localRelaySmtp(config.smtpPort):undefined;
   if(config.sesSmtp){
    if(!this.#ses||!isValidatedSesFeedbackConfig(this.#ses.config)||!this.#ses.config.purposes.includes('venue-email'))messageError('relay_unavailable');
    try{
     const send=createSesRelaySender(this.#ses.config,config.sesSmtp.smtp,config.sesSmtp.trust);
-    this.#send=(content,signal,admission,sender)=>capture&&!admission?capture(content,signal,sender).then(outcome=>({outcome})):
-     send(content,admission!,signal,sender);
+    this.#send=async(content,signal,admission,sender)=>{
+     if(paidRelayMessage(content))return {outcome:capture?await capture(content,signal,sender):'refused'};
+     if(this.#trial&&capture&&!admission)return {outcome:await capture(content,signal,sender)};
+     return send(content,admission!,signal,sender);
+    };
    }catch{messageError('relay_unavailable');}
   }else this.#send=async(content,signal,_admission,sender)=>({outcome:await capture!(content,signal,sender)});
  }
@@ -154,13 +161,14 @@ export class RelayWorker {
    // A cancelled row needs no authority and must not mint a reservation.
    const candidate=(await c.query<Row>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2',key(claim))).rows[0];
    if(!candidate||candidate.state!=='queued'||candidate.claim_id!==claim.claim_id)return;
-   let authorised=true;
+   let authorised=true,paid=false;
    try{
     const installation=(await c.query('SELECT public_key FROM installations WHERE id=$1',[claim.installation_id])).rows[0];
     if(!installation)throw new RelayError('grant_unavailable');
     const reserved=await this.#grants!.reserve(c,{installationId:claim.installation_id,publicKey:installation.public_key},
-     {grantId:claim.grant_id,grantRevision:claim.grant_revision,messageId:claim.message_id,binding:claim.binding});
+     {grantId:claim.grant_id,grantRevision:claim.grant_revision,messageId:claim.message_id,binding:claim.binding},this.#handoffIntent);
     if(!reserved.replay)messageError('relay_unavailable');
+    paid=reserved.paid;
    }catch(e){if(e instanceof RelayError&&e.code==='grant_unavailable')authorised=false;else throw e;}
    // The message identity and grant locks cover the sealed recipient used to choose the provider lock.
    const grant=authorised&&(await c.query('SELECT management_origin,venue_id FROM relay_grants WHERE id=$1',[candidate.grant_id])).rows[0];
@@ -168,10 +176,10 @@ export class RelayWorker {
    if(grant)try{
     const opened=this.#payload!.open(candidate);relayTemplate(opened);
     if(opened.managementOrigin===grant.management_origin&&opened.messageId===candidate.message_id&&opened.grantId===candidate.grant_id&&
-      opened.grantRevision===candidate.grant_revision&&opened.class===candidate.class)content=opened;
+      opened.grantRevision===candidate.grant_revision&&opened.class===candidate.class&&paidRelayMessage(opened)===paid)content=opened;
    }catch{/* The queue row is checked again before settling unreadable payloads. */}
    const trial=this.#trial;
-   const ses=this.#ses&&(!trial||(grant&&grant.venue_id===trial.venueId&&candidate.installation_id===trial.installationId&&
+   const ses=!paid&&this.#ses&&(!trial||(grant&&grant.venue_id===trial.venueId&&candidate.installation_id===trial.installationId&&
     content?.recipient===trial.recipient))?this.#ses:undefined;
    const usesSesSmtp=this.#usesSesSmtp&&!!ses;
    await c.query(suppressionLock);

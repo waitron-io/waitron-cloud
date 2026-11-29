@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {randomBytes} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:net';
 import {migrate} from '../src/migrate.ts';
@@ -256,15 +256,27 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  await migrate(f.pool);
  const upgraded=await ledger();
  assert.deepEqual(upgraded.slice(0,80),old);
- assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql']);
+ assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql','096_paid_venue_mail.sql']);
  const after=await f.row(body.messageId);
  assert.deepEqual(after.payload,before.payload);
  assert.equal(after.binding,before.binding);
  const replay=await f.messages.execute('email-submit',v.proof('email-submit',body));
  assert.equal(replay.created,false);assert.equal(replay.status.state,'queued');
- assert.equal((await f.pool.query('SELECT count(*) FROM relay_reservations')).rows[0].count,'1');
+ assert.deepEqual((await f.pool.query('SELECT paid FROM relay_reservations')).rows,[{paid:false}]);
  assert.equal(await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce(),true);
  assert.equal((await f.row(body.messageId)).state,'accepted');
  assert.equal(s.captured.length,1);
  assert.match(readable(s.captured[0]!),new RegExp(body.token));
+});
+
+test('the paid relay migration reserves invoice and report kinds while signed submit refuses incomplete facts',async t=>{
+ const f=await fixture();t.after(()=>f.close());
+ const v=await f.venue(),queued=await v.submit();
+ const {token,...details}=queued;
+ for(const kind of ['invoice','daily_report']){
+  const message={...details,messageId:randomUUID(),version:2,class:kind,facts:{}};
+  await assert.rejects(f.messages.execute('email-submit',v.proof('email-submit',message)),{code:'invalid_message'});
+  assert.equal((await f.pool.query('UPDATE relay_messages SET class=$2 WHERE message_id=$1 RETURNING class',
+   [queued.messageId,kind])).rows[0].class,kind);
+ }
 });

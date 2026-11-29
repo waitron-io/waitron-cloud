@@ -62,7 +62,7 @@ export async function fixture(initialise=migrate){
   const issuedAt=Date.now();
   const leaseInput={origin:'http://localhost',leaseId:randomUUID(),installationId:installation,venueId:venue,environment:'test' as const,publicKey,issuedAt,expiresAt:issuedAt+3600000};
   const lease=issuer.issue(leaseInput);
-  function proof(action:'email-submit'|'email-status'|'email-cancel',body:any,overrides:{issuedAt?:number;leaseExpiresAt?:number}={}){
+  function proof(action:'email-submit'|'email-status'|'email-cancel'|'configuration',body:any,overrides:{issuedAt?:number;leaseExpiresAt?:number}={}){
    const payload=encodeMachine({origin:'http://localhost',action,installationId:installation,operationId:action==='email-submit'?body.messageId:randomUUID(),issuedAt:overrides.issuedAt??Date.now(),lease:JSON.stringify(overrides.leaseExpiresAt?issuer.issue({...leaseInput,expiresAt:overrides.leaseExpiresAt}):lease),body:JSON.stringify(body)});
    return {payload:payload.toString('base64url'),signature:sign(null,payload,key.privateKey).toString('base64url')};
   }

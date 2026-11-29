@@ -102,8 +102,9 @@ traffic reduce that abuse; they do not eliminate it. Suspend the grant when dete
 
 Send the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
-Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with only
-`id`, `revision`, `expiresAt` and `enabled`. The service array keeps its existing
+Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with
+`id`, `revision`, `expiresAt`, `enabled` and optional `paid: true`.
+The service array keeps its existing
 version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
 renewal keep their existing shapes.
 
@@ -352,6 +353,48 @@ cancel them. An older worker can fail such a message as `payload_unavailable`
 after admission has charged for it. An older API returns `400 invalid_message`
 for classes it cannot read before charging allowance. Check both new classes
 against the synthetic test inbox before widening use.
+
+### Paid venue notices in Test Cloud
+
+If you own a Connected or Hosted test venue, open **Remote access** and save
+the **Waitron sends venue email** choice. The choice works without DNS setup.
+Keep your own SMTP server in the box settings when you want it to send your
+venue mail. The existing staff relay consent is separate. A new owner must
+choose paid sending again after a transfer.
+If your venue drops to Registered, paid sending pauses. You can still turn off
+your saved choice in **Remote access**, including after you remove the last paired
+box. You can turn it on at Connected or Hosted with a paired box.
+
+For the templates below, require an enabled grant with `paid: true` in the
+existing version 1 configuration response. Cloud includes that flag when the
+venue has consent, a current paid level or trial, local capture and a configured
+allowance. Use the version 2 signed submit with these exact facts.
+In a local Test Cloud process, set `CLOUD_TEST_ALLOWANCES=1` and
+`CLOUD_ALLOWANCE_CALENDAR=UTC` on the account and email workers, and publish
+the test allowance before sending paid mail.
+
+| Class or alert code | Facts |
+| --- | --- |
+| `attendance_question` | `businessDay` as YYYY-MM-DD and `missing` as `in`, `out` or `both`. Cloud uses the envelope’s `displayName` for the venue. |
+| `monthly_hours_reminder` | `periodStart` as YYYY-MM-DD, `scheduledCloseAt`, positive whole `count` and `hoursUrl`. Send the grant’s verified HTTPS origin followed by exactly `/hours`. |
+| `box_alert` / `start.unplanned_stop` | `code`, `lastRunningAt` and `lastRunningOffsetMinutes`. |
+| `box_alert` / `start.shutdown_paused` | `code` and `errorCode`. |
+| `box_alert` / `start.shutdown_upload_stalled` or `start.selling_unconfirmed` | `code` alone. |
+| `box_alert` / `venue.bank_account_changed` | `code`, nullable `editorName`, nullable `previousAccount` and `newAccount`, `changedAt` and `changedAtOffset`. For an account, send a spaced IBAN mask with only the first and last four characters visible. A bank name in parentheses is optional. |
+
+Use UTC timestamps with seconds or milliseconds for the three paid time fields.
+Both offsets are whole minutes from −840 to 840. The caller still has the
+4,096-byte signed-body limit.
+
+Cloud checks paid consent and authority at submit, including exact retries, and
+again before handoff. Each admitted paid message spends one unit from the venue's
+monthly mail allowance. Existing staff mail at the same paid venue shares that
+monthly allowance and can run out of units. The separate free account period
+cap still counts only free mail. You can still read status or cancel an existing message under the
+ordinary grant checks after you withdraw the paid choice. The worker cancels
+queued paid mail that loses authority and clears its encrypted payload. It sends
+paid mail only to loopback capture, including when a provider trial is configured.
+Full daily reports and invoice PDFs require the next slice.
 
 ## Queueing and uncertain delivery
 

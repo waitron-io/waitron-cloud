@@ -8,7 +8,7 @@ export interface GuestMenuView {version:1;venueId:string;live?:true;url:string|n
 interface RemoteName {assigned:string;current:string;recordMoved?:boolean;}
 export interface VenueDnsAlias {type:'CNAME';name:string;value:string;status?:'verified'|'unverified'|'unknown'}
 export interface VenueEmailSettings {
- replyTo:string|null;domain?:{address:string|null;records:VenueDnsAlias[]};
+ replyTo:string|null;paid?:boolean;domain?:{address:string|null;records:VenueDnsAlias[]};
  sender?:{address:string;signing:'not_started'|'waiting'|'failed'|'verified'|null};
 }
 export interface RemoteView {venueEmail?:VenueEmailSettings;guestMenu?:GuestMenuView;publicForward?:PublicForwardView|null;connectedRequired?:true;installationId:string;revision:number;revoked:boolean;names:Record<RemoteKind,RemoteName>|null;service:{state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';observedAt:string|null;validUntil:string|null};}
@@ -43,7 +43,8 @@ export function sameVenueDnsRecords(expected:VenueDnsAlias[],current?:VenueDnsAl
   record.name===current[index]!.name&&record.value===current[index]!.value);
 }
 export function validVenueEmail(v:unknown):v is VenueEmailSettings{
- if(!object(v)||!(v.replyTo===null||typeof v.replyTo==='string'&&validEmail(v.replyTo)))return false;
+ if(!object(v)||!(v.replyTo===null||typeof v.replyTo==='string'&&validEmail(v.replyTo))
+  ||v.paid!==undefined&&typeof v.paid!=='boolean')return false;
  const {domain,sender}=v;
  if(sender!==undefined&&(!object(sender)||typeof sender.address!=='string'||!validEmail(sender.address)
   ||!(sender.signing===null||sender.signing==='not_started'||sender.signing==='waiting'||sender.signing==='failed'||sender.signing==='verified')))return false;

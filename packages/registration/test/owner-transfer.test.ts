@@ -167,13 +167,15 @@ test('accept revokes the former owner’s grants and consent without changing ma
  const back=await store.create(recipient.token,recipient.csrfToken,sender.organisationId,sender.email);await store.decide(sender.token,sender.csrfToken,back.id,'accept');
  assert.ok((await db.pool.query('SELECT revoked_at FROM support_grants WHERE id=$1',[grant])).rows[0].revoked_at,'handover back never revives an old approval');
 });
-test('acceptance clears only the transferred business’s saved sender and reply address',async()=>{
+test('acceptance clears only the transferred business’s saved sender, reply address and paid consent',async()=>{
  const sender=await signedAccount(),recipient=await signedAccount(),v=await venueFor(sender),other=await venueFor(recipient);
+ const withoutDns=await venueFor(sender);
  const store=new OwnerTransferStore(db.pool,db.outbox),token=randomUUID(),otherToken=randomUUID();
  const settings=async(venueId:string,reply:string,from:string,selector:string)=>db.pool.query(`UPDATE venues
-  SET waitron_mail_reply_to=$2,waitron_mail_from=$3,waitron_mail_dns_token=$4 WHERE id=$1`,[venueId,reply,from,selector]);
+  SET waitron_mail_reply_to=$2,waitron_mail_from=$3,waitron_mail_dns_token=$4,waitron_mail_paid=true WHERE id=$1`,[venueId,reply,from,selector]);
  await settings(v.venueId,'owner@example.test','office@cafe.example.test',token);
  await settings(other.venueId,'other@example.test','office@bistro.example.test',otherToken);
+ await db.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[withoutDns.venueId]);
  const billing=new BillingStore(db.pool),scope={organisationId:sender.organisationId,legalBusinessId:sender.legalBusinessId};
  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
  await billing.execute(scope,event(),{type:'ensure_business'});
@@ -185,11 +187,12 @@ test('acceptance clears only the transferred business’s saved sender and reply
  assert.equal(await runVenueMailSigning(db.pool,v.venueId,signingOptions),'verified');
  const offer=await store.create(sender.token,sender.csrfToken,sender.organisationId,recipient.email);
  const address=async(venueId:string)=>(await db.pool.query(`SELECT waitron_mail_reply_to AS reply,waitron_mail_from AS sender,
-  waitron_mail_dns_token AS token FROM venues WHERE id=$1`,[venueId])).rows[0];
- assert.deepEqual(await address(v.venueId),{reply:'owner@example.test',sender:'office@cafe.example.test',token});
+  waitron_mail_dns_token AS token,waitron_mail_paid AS paid FROM venues WHERE id=$1`,[venueId])).rows[0];
+ assert.deepEqual(await address(v.venueId),{reply:'owner@example.test',sender:'office@cafe.example.test',token,paid:true});
  assert.equal((await store.decide(recipient.token,recipient.csrfToken,offer.id,'accept')).state,'accepted');
- assert.deepEqual(await address(v.venueId),{reply:null,sender:null,token:null});
- assert.deepEqual(await address(other.venueId),{reply:'other@example.test',sender:'office@bistro.example.test',token:otherToken});
+ assert.deepEqual(await address(v.venueId),{reply:null,sender:null,token:null,paid:false});
+ assert.deepEqual(await address(withoutDns.venueId),{reply:null,sender:null,token:null,paid:false});
+ assert.deepEqual(await address(other.venueId),{reply:'other@example.test',sender:'office@bistro.example.test',token:otherToken,paid:true});
  assert.equal(await runVenueMailSigning(db.pool,v.venueId,signingOptions),'retired');
  assert.deepEqual(signing.writes,['ses create','dns create','ses delete','dns delete']);
 });
@@ -239,7 +242,7 @@ test('upgrade refuses duplicate owners and preserves both rows until the duplica
   assert.deepEqual((await legacy.pool.query('SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner ORDER BY account_id',[org])).rows,[first,second].sort().map(account_id=>({account_id})));
   assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'67');
   await legacy.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1',[second]);await migrate(legacy.pool);
-  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'95');
+  assert.equal((await legacy.pool.query('SELECT count(*) FROM schema_migrations')).rows[0].count,'96');
  }finally{await legacy.close();await old.close();}
 });
 

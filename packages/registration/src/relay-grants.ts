@@ -2,14 +2,14 @@ import {organisationScopeSql} from '@waitron-cloud/identity';
 import {privateManagementOrigin,testRelayInstallationProof,testRelayOriginProof,type TestRelayOrigin} from './test-relay-origin.ts';
 import {readMachineClaims,type MachineClaims,type SignedEnvelope} from './installation-proof.ts';
 import {PairingError} from './pairing-proof.ts';
-import {requireVenueService} from './venue-service-permissions.ts';
+import {readVenuePermissions,requireVenueService} from './venue-service-permissions.ts';
 import {requireTestPlanVenue,type PlanMode} from './organisation-plans.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
 import {transaction} from './transaction.ts';
-import {AllowanceError,validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
-import {reserveAllowance,spendAllowance} from './billing-allowances.ts';
+import {AllowanceError,allowanceMonth,validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
+import {readAllowanceVersion,reserveAllowance,spendAllowance} from './billing-allowances.ts';
 import {RelayControl} from './relay-control.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -32,7 +32,7 @@ export interface OriginEvidence extends OriginChallenge {domainControl:true;http
 export interface RelayConfig {testOrigin?:TestRelayOrigin;setupExpiresAt?:string;mode:'local-proof';consentVersion:string;policy:RelayPolicy;verifyOrigin:(request:OriginChallenge)=>Promise<OriginEvidence>}
 export interface RelayApproval {installationId:string;expectedRevision:number;consent:true;consentVersion:string;managementOrigin:string;expiresAt:string}
 export interface RelayGrant {id:string;installationId:string;accountId:string;organisationId:string;venueId:string;environment:string;managementOrigin:string;revision:number;expiresAt:string;enabled:boolean}
-export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>;
+export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>&{paid?:true};
 export interface RelayAfterSetupConsent {consent:true;consentVersion:string;expectedRevision:number;expectedRevoked:boolean}
 interface SetupGrantBinding {requestId:string;accountId:string;installationId:string;venueId:string;managementOrigin:string;expiresAt:Date}
 
@@ -42,9 +42,10 @@ export function setupEmailConsentBody(requestId:string,consentVersion:string) {
 
 // Configuration holds the installation lock already. This projection takes no
 // policy or owner locks and is only a hint; submit rechecks sending authority.
-export async function readRelayGrantHint(client:PoolClient,installationId:string):Promise<RelayGrantHint|null>{
+export async function readRelayGrantHint(client:PoolClient,installationId:string,paidRelay=false):Promise<RelayGrantHint|null>{
  const row=(await client.query(`SELECT g.id,g.revision,g.expires_at,
    (g.enabled AND g.revoked_at IS NULL AND NOT c.stopped) AS enabled
+   ${paidRelay?',(v.waitron_mail_paid AND g.origin_verified_until>clock_timestamp() AND i.superseded_by IS NULL) AS paid':''}
    FROM relay_grants g JOIN installations i ON i.id=g.installation_id
    JOIN venues v ON v.id=i.venue_id
    JOIN cloud_accounts a ON a.id=g.account_id AND a.disabled_at IS NULL
@@ -55,13 +56,14 @@ export async function readRelayGrantHint(client:PoolClient,installationId:string
    AND i.revoked_at IS NULL AND i.lease_expires_at>clock_timestamp()
    AND g.public_key=i.public_key AND g.venue_id=v.id AND g.organisation_id=v.organisation_id AND g.environment=v.environment
    AND g.expires_at>clock_timestamp()`,[installationId])).rows[0];
- return row?{id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled:row.enabled}:null;
+ const paid=row?.enabled&&row.paid&&await hasPaidAllowance(client);
+ return row?{id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled:row.enabled,...(paid?{paid:true}:{})}:null;
 }
 interface GrantRow {
  id:string;installation_id:string;account_id:string;organisation_id:string;venue_id:string;environment:string;public_key:string;
  management_origin:string;consent_version:string;revision:number;expires_at:Date;origin_verified_until:Date;enabled:boolean;revoked_at:Date|null;
 }
-interface InstallationRow {id:string;venue_id:string;organisation_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null}
+interface InstallationRow {id:string;venue_id:string;organisation_id:string;environment:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;lease_expires_at:Date|null;setup_pairing_account_id:string|null;paidMail?:boolean}
 function view(g:GrantRow):RelayGrant{return {id:g.id,installationId:g.installation_id,accountId:g.account_id,organisationId:g.organisation_id,venueId:g.venue_id,environment:g.environment,managementOrigin:g.management_origin,revision:g.revision,expiresAt:g.expires_at.toISOString(),enabled:g.enabled&&g.revoked_at===null};}
 async function now(client:PoolClient):Promise<number>{return (await client.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();}
 async function session(client:PoolClient,token:string,csrfToken:string){
@@ -71,7 +73,7 @@ async function account(client:PoolClient,accountId:string){
  if(!(await client.query('SELECT id FROM cloud_accounts WHERE id=$1 AND disabled_at IS NULL FOR SHARE',[accountId])).rowCount)fail('grant_unavailable');
  if(!(await client.query('SELECT account_id FROM cloud_credentials WHERE account_id=$1 AND email_verified_at IS NOT NULL FOR SHARE',[accountId])).rowCount)fail('grant_unavailable');
 }
-async function authority(client:PoolClient,accountId:string,installationId:string,planMode:PlanMode,allowances?:AllowanceOptions,sessionAuthority=false):Promise<InstallationRow>{
+async function authority(client:PoolClient,accountId:string,installationId:string,planMode:PlanMode,allowances?:AllowanceOptions,sessionAuthority=false,paidCapture=false):Promise<InstallationRow>{
  const candidate=(await client.query('SELECT v.organisation_id,v.legal_business_id,i.venue_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1',[installationId])).rows[0];
  if(!candidate)fail('grant_unavailable');
  if(!(await client.query(`SELECT account_id FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2 AND is_owner AND ${sessionAuthority?organisationScopeSql('account_id','organisation_id'):'true'} FOR SHARE`,[accountId,candidate.organisation_id])).rowCount)fail('grant_unavailable');
@@ -82,14 +84,26 @@ async function authority(client:PoolClient,accountId:string,installationId:strin
   await client.query('SELECT legal_business_id FROM billing_businesses WHERE legal_business_id=$1 AND organisation_id=$2 FOR SHARE',[candidate.legal_business_id,candidate.organisation_id]);
  }
  // Policy can synchronise expired setup, so it precedes every installation lock.
- try{await requireVenueService(client,candidate.venue_id,'transactional_email',planMode);}
+ let paidLevel=false;
+ try{
+  if(paidCapture&&planMode==='test-venue-levels'){
+   const {level}=await readVenuePermissions(client,candidate.venue_id,planMode);
+   paidLevel=level==='connected'||level==='hosted';
+  }else await requireVenueService(client,candidate.venue_id,'transactional_email',planMode);
+ }
  catch(error){if(error instanceof Error&&error.message==='permission_denied')fail('grant_unavailable');throw error;}
- const venue=(await client.query('SELECT organisation_id,legal_business_id,environment FROM venues WHERE id=$1 FOR SHARE',[candidate.venue_id])).rows[0];
+ const venue=(await client.query(`SELECT organisation_id,legal_business_id,environment${paidLevel?',waitron_mail_paid':''}
+  FROM venues WHERE id=$1 FOR SHARE`,[candidate.venue_id])).rows[0];
  if(!venue||venue.organisation_id!==candidate.organisation_id||venue.environment!=='test')fail('grant_unavailable');
  if(allowances&&venue.legal_business_id!==candidate.legal_business_id)fail('grant_unavailable');
  const row=(await client.query('SELECT * FROM installations WHERE id=$1 FOR SHARE',[installationId])).rows[0];
  if(!row||row.venue_id!==candidate.venue_id||row.revoked_at||row.superseded_by)fail('grant_unavailable');
- return {...row,...venue};
+ return {...row,...venue,paidMail:paidLevel&&venue.waitron_mail_paid===true};
+}
+async function hasPaidAllowance(client:PoolClient):Promise<boolean>{
+ const day=(await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;
+ try{await readAllowanceVersion(client,allowanceMonth(day).from);return true;}
+ catch(error){if(error instanceof AllowanceError&&error.code==='allowance_unavailable')return false;throw error;}
 }
 function liveInstallation(row:InstallationRow,time:number){if(!row.lease_expires_at||row.lease_expires_at.getTime()<=time)fail('grant_unavailable');}
 async function lockGrant(client:PoolClient,installationId:string){
@@ -112,10 +126,11 @@ async function writeGrant(client:PoolClient,installation:InstallationRow,account
 /** A test relay grant binds an owner to one installed box. */
 export class RelayGrantStore {
  readonly #pool:Pool;readonly #config:RelayConfig|undefined;readonly #planMode:PlanMode;readonly #allowances:AllowanceOptions|undefined;
- constructor(pool:Pool,config?:RelayConfig,planMode:PlanMode='existing',allowances?:AllowanceOptions){
+ readonly #paidCapture:boolean;
+ constructor(pool:Pool,config?:RelayConfig,planMode:PlanMode='existing',allowances?:AllowanceOptions,paidCapture=false){
   this.#allowances=validateAllowanceOptions(allowances,planMode);
   requireTestPlanVenue('test',planMode);
-  this.#pool=pool;this.#planMode=planMode;
+  this.#pool=pool;this.#planMode=planMode;this.#paidCapture=paidCapture&&!!this.#allowances;
   if(config!==undefined){
    const p=config?.policy;
    if(config?.mode!=='local-proof'||typeof config.consentVersion!=='string'||!version.test(config.consentVersion)||typeof config.verifyOrigin!=='function'
@@ -267,7 +282,8 @@ export class RelayGrantStore {
  }
 
  /** Call inside a transaction; the caller authenticates this installation, never the message body. */
- async reserve(client:PoolClient,authenticated:RelayInstallation,input:RelayReservationInput):Promise<RelayReservation>{
+ async reserve(client:PoolClient,authenticated:RelayInstallation,input:RelayReservationInput,
+  intent:'free-submit'|'paid-submit'|'status'|'handoff'|'handoff-paid-only'='free-submit'):Promise<RelayReservation>{
   const config=this.#configured();
   if(!exact(authenticated,['installationId','publicKey'])||!id(authenticated.installationId)||typeof authenticated.publicKey!=='string'
    ||!exact(input,['grantId','grantRevision','messageId','binding'])||!id(input.grantId)||!id(input.messageId)
@@ -279,7 +295,9 @@ export class RelayGrantStore {
   const candidate=(await client.query<GrantRow>('SELECT * FROM relay_grants WHERE id=$1 AND installation_id=$2',[input.grantId,authenticated.installationId])).rows[0];
   if(!candidate)fail('grant_unavailable');
   await account(client,candidate.account_id);
-  const installation=await authority(client,candidate.account_id,authenticated.installationId,this.#planMode,this.#allowances);
+  const handoff=intent==='handoff'||intent==='handoff-paid-only';
+  const installation=await authority(client,candidate.account_id,authenticated.installationId,this.#planMode,this.#allowances,false,
+   this.#paidCapture&&(intent==='paid-submit'||handoff));
   const grant=(await client.query<GrantRow>('SELECT * FROM relay_grants WHERE id=$1 FOR SHARE',[candidate.id])).rows[0];
   if(!grant||grant.account_id!==candidate.account_id||grant.installation_id!==installation.id||grant.venue_id!==installation.venue_id
    ||grant.organisation_id!==installation.organisation_id||grant.environment!==installation.environment||grant.public_key!==installation.public_key
@@ -297,13 +315,17 @@ export class RelayGrantStore {
   let time=await now(client);liveInstallation(installation,time);
   if(grant.expires_at.getTime()<=time||grant.origin_verified_until.getTime()<=time)fail('grant_unavailable');
   const prior=(await client.query<ReservationRow>('SELECT * FROM relay_reservations WHERE installation_id=$1 AND message_id=$2',[installation.id,input.messageId])).rows[0];
+  const paid=intent==='paid-submit'||((handoff||intent==='status')&&prior?.paid===true);
+  if(paid&&intent!=='status'&&(!installation.paidMail||!await hasPaidAllowance(client)))fail('grant_unavailable');
+  if(!prior&&(intent==='status'||handoff))fail('grant_unavailable');
   if(prior){
-   if(prior.binding!==input.binding||prior.grant_id!==grant.id||prior.grant_revision!==grant.revision||prior.account_id!==grant.account_id)fail('message_conflict');
-   if(this.#allowances){
+   if(prior.binding!==input.binding||prior.grant_id!==grant.id||prior.grant_revision!==grant.revision||prior.account_id!==grant.account_id
+    ||(prior.paid===true)!==paid)fail('message_conflict');
+   if(paid||this.#allowances){
     const saved=(await client.query(`SELECT account_id,venue_id,binding,units::text,state FROM billing_allowance_reservations
      WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2 FOR SHARE`,[installation.id,input.messageId])).rows[0];
-    if(!saved)throw new AllowanceError('allowance_unavailable');
-    if(saved.account_id!==grant.account_id||saved.venue_id!==installation.venue_id||saved.binding!==input.binding||saved.units!=='1'||saved.state!=='spent')throw new AllowanceError('allowance_conflict');
+    if(!saved&&(paid||intent!=='handoff-paid-only'))throw new AllowanceError('allowance_unavailable');
+    if(saved&&(saved.account_id!==grant.account_id||saved.venue_id!==installation.venue_id||saved.binding!==input.binding||saved.units!=='1'||saved.state!=='spent'))throw new AllowanceError('allowance_conflict');
     const replayedAt=await now(client);liveInstallation(installation,replayedAt);
     if(grant.expires_at.getTime()<=replayedAt||grant.origin_verified_until.getTime()<=replayedAt)fail('grant_unavailable');
    }
@@ -322,12 +344,16 @@ export class RelayGrantStore {
   const epoch=Date.parse(policy.epoch),duration=policy.periodSeconds*1000;
   if(time<epoch)fail('policy_conflict');
   const start=epoch+Math.floor((time-epoch)/duration)*duration;
-  const used=Number((await client.query('SELECT count(*) FROM relay_reservations WHERE account_id=$1 AND period_start=$2',[grant.account_id,new Date(start)])).rows[0].count);
-  if(used>=policy.units)fail('allowance_exhausted');
+  if(!paid){
+   // Historical schemas have no paid field and every reservation on them is free.
+   const used=Number((await client.query(`SELECT count(*) FROM relay_reservations r WHERE account_id=$1 AND period_start=$2
+    AND NOT (to_jsonb(r) @> '{"paid":true}')`,[grant.account_id,new Date(start)])).rows[0].count);
+   if(used>=policy.units)fail('allowance_exhausted');
+  }
   // Persist the checked admission instant so a later insert cannot move it outside its period.
   const saved=(await client.query<ReservationRow>(`INSERT INTO relay_reservations
-   (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,created_at)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,
+   (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,created_at${paid?',paid':''})
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10${paid?',true':''}) RETURNING *`,
    [installation.id,input.messageId,grant.id,grant.revision,grant.account_id,policy.version,new Date(start),new Date(start+duration),input.binding,new Date(time)])).rows[0]!;
   return reservationView(saved,false);
  }
@@ -337,6 +363,6 @@ export class RelayGrantStore {
 
 export interface RelayInstallation {installationId:string;publicKey:string}
 export interface RelayReservationInput {grantId:string;grantRevision:number;messageId:string;binding:string}
-export interface RelayReservation {accountId:string;messageId:string;policyVersion:string;periodStart:string;periodEnd:string;replay:boolean}
-interface ReservationRow {account_id:string;message_id:string;policy_version:string;period_start:Date;period_end:Date;binding:string;grant_id:string;grant_revision:number}
-function reservationView(r:ReservationRow,replay:boolean):RelayReservation{return {accountId:r.account_id,messageId:r.message_id,policyVersion:r.policy_version,periodStart:r.period_start.toISOString(),periodEnd:r.period_end.toISOString(),replay};}
+export interface RelayReservation {accountId:string;messageId:string;policyVersion:string;periodStart:string;periodEnd:string;replay:boolean;paid:boolean}
+interface ReservationRow {account_id:string;message_id:string;policy_version:string;period_start:Date;period_end:Date;binding:string;grant_id:string;grant_revision:number;paid?:boolean}
+function reservationView(r:ReservationRow,replay:boolean):RelayReservation{return {accountId:r.account_id,messageId:r.message_id,policyVersion:r.policy_version,periodStart:r.period_start.toISOString(),periodEnd:r.period_end.toISOString(),replay,paid:r.paid===true};}
