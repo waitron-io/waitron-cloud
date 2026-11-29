@@ -52,6 +52,7 @@ export class PasskeyController {
   #account: string | undefined;
   #generation = 0;
   #listRead?: Promise<void>;
+  #enrollingAfter?: Promise<void>;
   #changed: () => void;
   #request: Request;
   #browser: PasskeyBrowser;
@@ -73,6 +74,8 @@ export class PasskeyController {
   }
 
   get waiting() { return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000)); }
+  // A press during the first list read can wait for it. Subsequent reads keep the controls busy.
+  get actionPending() { return this.pending && (this.loaded || !this.#listRead || this.#enrollingAfter === this.#listRead); }
 
   fence() { this.#generation++; this.#listRead = undefined; this.#browser.cancel?.(); this.#autofill = false; this.pending = false; this.error = undefined; this.notice = undefined; }
 
@@ -124,7 +127,7 @@ export class PasskeyController {
   async load() {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
-    this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
+    this.pending = true; this.error = undefined; this.notice = undefined;
     const read = this.#list(generation).then(() => {
       if (generation !== this.#generation) return;
       this.pending = false; this.#changed();
@@ -132,6 +135,7 @@ export class PasskeyController {
       if (this.#listRead === read) this.#listRead = undefined;
     });
     this.#listRead = read;
+    this.#changed();
     await read;
   }
 
@@ -186,9 +190,14 @@ export class PasskeyController {
   }
 
   async enrollAfterList() {
-    const generation = this.#generation;
+    const generation = this.#generation, list = this.#listRead;
     // The list owns pending state until it finishes. Drop the click if the page or account changes while it waits.
-    if (this.#listRead) await this.#listRead;
+    if (list) {
+      this.#enrollingAfter = list;
+      this.#changed();
+      try { await list; }
+      finally { if (this.#enrollingAfter === list) this.#enrollingAfter = undefined; }
+    }
     if (generation === this.#generation) await this.enroll();
   }
 

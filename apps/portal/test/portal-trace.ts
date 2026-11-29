@@ -4,7 +4,7 @@ import type {Page,Request} from 'playwright';
 export function portalTrace(page:Page) {
  const started=performance.now(),events:object[]=[],requests=new WeakMap<Request,number>();
  const paths=new Set(['/api/account/session','/api/account/session/activity','/api/account/login','/api/account/password-reset/request','/api/account/password-reset/complete','/api/account/translation-consent','/api/account/signup/complete','/api/account/usage/read','/api/account/installations','/api/account/backups/list','/api/account/recovery/inspect','/api/account/recovery/approve','/api/account/recovery/replace','/api/account/recovery/close','/api/account/remote-access/status','/api/account/remote-access/dns','/api/account/remote-access/apply',
-  '/api/account/action-proof','/api/account/sessions','/api/account/security/email/verify','/api/account/passkeys','/api/account/passkeys/registration/options','/api/account/passkeys/registration/verify']);
+  '/api/account/owner-recovery/complete','/api/account/owner-recovery/email-complete','/api/account/action-proof','/api/account/sessions','/api/account/security/email/verify','/api/account/passkeys','/api/account/passkeys/registration/options','/api/account/passkeys/registration/verify']);
  const record=(event:object)=>{events.push({ms:Math.round(performance.now()-started),...event});if(events.length>100)events.shift();};
  const details=(request:Request)=>{const path=new URL(request.url()).pathname;return paths.has(path)?{method:request.method(),path}:undefined;};
  page.on('request',request=>{const data=details(request);if(data){requests.set(request,performance.now());record({event:'request',...data});}});
@@ -51,6 +51,13 @@ export async function failPortalWait(page:Page,trace:ReturnType<typeof portalTra
    return {clock:new Date().toISOString(),
     path:['/account','/account/venues','/account/remote-access','/account/billing','/recover','/login'].includes(app?.path)?app.path:'other',
     session:['checking','unavailable','anonymous','authenticated'].includes(session)?session:'other',
+    enrollment:panel(()=>{
+     const add=document.querySelector('#passkey-add')?.shadowRoot?.querySelector('button');
+     const role=document.querySelector('#passkey-feedback')?.getAttribute('role');
+     return {panel:!!document.querySelector('#enrollment-security-heading'),
+      add:add?add.disabled?'disabled':'enabled':'absent',busy:add?.getAttribute('aria-busy')==='true',
+      feedback:role==='alert'||role==='status'?role:'absent'};
+    }),
     recovery:panel(()=>{const recovery=app?.recovery;return recovery?{pending:flag(recovery.pending),uncertain:flag(recovery.uncertain),codePresent:typeof recovery.code==='string'&&recovery.code.length>0,viewPresent:recovery.view!==undefined}:{unavailable:true};}),
     remote:panel(()=>{const remote=app?.remote;return remote?{pending:flag(remote.pending),viewPresent:remote.view!==undefined,confirmationPresent:remote.confirmation!==undefined,errorPresent:remote.error!==undefined,hostnameChanged:flag(remote.hostnameChanged)}:{unavailable:true};}),
     installations:panel(()=>{const installations=app?.installations;return installations?{loaded:flag(installations.loaded),pending:flag(installations.pending)}:{unavailable:true};}),
