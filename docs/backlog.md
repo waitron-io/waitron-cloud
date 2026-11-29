@@ -821,7 +821,7 @@ implementation or production evidence.
   for local building and rehearsal. D110's
   [P1 country-cell plan](superpowers/plans/2026-10-22-cloud-country-cell.md) is rehearsed in
   private Kind ([guide and commands](aws-infrastructure.md)); full service and fault proof, the
-  strict common verifier and P1's production-mode acceptance remain open. The owner moved the
+  P1 production-mode acceptance and a complete receipt from one run remain open. The owner moved the
   remaining checks to the owner-started Amazon session on 14 November, and dropped D570's
   first-machine proposal on 9 November.
 
@@ -833,6 +833,9 @@ implementation or production evidence.
   hold the detail. The full saved-image Linux rehearsal passed all three stops, the repairs and
   a restore after the all-machine restart; paid Stockholm qualification remains open:
 
+  - The [offline receipt checker](aws-infrastructure.md#check-a-saved-task-12-rehearsal-result)
+    rejects incomplete Task 12 evidence, including older runs. Kind and Stockholm still need
+    to record all the evidence it requires in one run.
   - Run the [launch-host dry run](aws-infrastructure.md#rehearse-the-full-service-journey-from-outside-the-cell)
     before each paid run. It checks the local tools, imports, image bundle and public IPv4.
     The paid launcher also refuses a stale allowed address before creating a stack. Synthetic

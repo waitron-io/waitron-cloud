@@ -1504,6 +1504,23 @@ minute 143, scheduled deletion is at 145, and confirmation has five minutes.
 Cleanup commands can still run after the ordinary command deadline. Before starting a paid rehearsal, follow the gates in
 the [run 9 decision](superpowers/plans/2026-11-18-d621-run9-qualification.md).
 
+### Check a saved Task 12 rehearsal result
+
+You can check a saved Kind or Stockholm receipt offline. Supply the Cloud commit
+and tree, Waitron image ID, and rehearsal archive SHA-256 from the candidate you
+intended to run. Using independently recorded values lets the checker detect a
+receipt from a different candidate.
+
+```sh
+node scripts/kubernetes-receipt.mjs receipt.json \
+  --head "$CLOUD_HEAD" --tree "$CLOUD_TREE" \
+  --waitron-image "$WAITRON_IMAGE_ID" --archive-sha256 "$ARCHIVE_SHA256"
+```
+
+A complete receipt prints `PASS Kubernetes receipt`. A refusal names the first
+failed check and exits with status 1. The current Kind and Stockholm launchers
+still need to record the full evidence in one run. Older receipts are refused.
+
 ### Rehearse a gateway handover on a private Kind cell
 
 Use the same disposable Linux host and pinned images as the services rehearsal.
