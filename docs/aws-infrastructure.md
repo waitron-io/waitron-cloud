@@ -1069,7 +1069,11 @@ to that file. Its keys are `region` (explicitly `eu-north-1` for tonight; no def
 (the private key path on the test box), `operatorCidr` (that box’s public IPv4 `/32`),
 `stackRole` and `schedulerRole` (the two external role ARNs). For `measured-stops`,
 set `rehearsedWaitronImage` to the full Docker image ID loaded from the passing
-Linux rehearsal. The outside helpers use the launch host's inspected Docker
+Linux rehearsal. For a Task 12 receipt, also set `rehearsedHead`, `rehearsedTree`
+and `rehearsedArchiveSha256` to the same pins you used for Kind. Supply all
+three on the dry run too. The launcher checks the committed source and the
+archive it will send before building images or creating machines. The outside
+helpers use the launch host's inspected Docker
 image IDs. Kubernetes imports and the classic backup verifier use the saved
 bundle's configuration digests. For other launch modes, set `waitronCheckout` to the Waitron
 checkout containing the pinned verifier revision.
@@ -1417,9 +1421,23 @@ address. Each peer must also read all six drives for a small synthetic object
 within the 180-second rejoin deadline. The run fails if any reported object
 shard still needs repair after three attempts.
 
-For the three 15-minute Task 12 stops, use the same pinned images and run
-`node scripts/kubernetes-check.mjs --outside-baseline --task12`. The writer
-stop interrupts a backup verifier holding a live claim. The rehearsal reads
+For the three 15-minute Task 12 stops, build the Cloud image from the selected
+clean checkout and use the same pinned Waitron image. From the checkout root,
+record the commit, tree and SHA-256 of the committed Cloud source archive.
+
+```sh
+CLOUD_HEAD=$(git rev-parse HEAD)
+CLOUD_TREE=$(git rev-parse "${CLOUD_HEAD}^{tree}")
+ARCHIVE_SHA256=$(set -o pipefail; git -c tar.umask=0022 archive --format=tar "$CLOUD_HEAD" |
+  sha256sum | cut -d ' ' -f 1)
+
+TEST_CLOUD_TASK12_HEAD="$CLOUD_HEAD" \
+TEST_CLOUD_TASK12_TREE="$CLOUD_TREE" \
+TEST_CLOUD_TASK12_ARCHIVE_SHA256="$ARCHIVE_SHA256" \
+  node scripts/kubernetes-check.mjs --outside-baseline --task12 > "$RECEIPT_FILE"
+```
+
+Set `RECEIPT_FILE` to a path outside the checkout so it stays clean. The writer stop interrupts a backup verifier holding a live claim. The rehearsal reads
 that claim from the surviving database and records the replacement's restore
 of the same point after the six-minute lease expires. Its result is separate
 from the two fresh backup checks during the hold.
@@ -1534,8 +1552,9 @@ node scripts/kubernetes-receipt.mjs receipt.json \
 ```
 
 A complete receipt prints `PASS Kubernetes receipt`. A refusal names the first
-failed check and exits with status 1. The current Kind and Stockholm launchers
-still need to record the full evidence in one run. Older receipts are refused.
+failed check and exits with status 1. The Task 12 launchers write the receipt
+after their owned cleanup checks finish. Earlier runs without source,
+machine identity and cleanup evidence are refused.
 
 ### Rehearse a gateway handover on a private Kind cell
 

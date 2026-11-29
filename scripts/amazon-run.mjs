@@ -6,6 +6,7 @@ import {meshNodeAddress, outsideNodePeer, outsidePublication, startOutsideMesh} 
 import {cleanUp} from './kubernetes-database.mjs';
 import {servicesNamespace} from '../deploy/kubernetes/services.mjs';
 import {readRehearsalVerificationTarget} from '../deploy/test-cloud/test-fixtures/integration-verification-target.mjs';
+import {checkTask12Archive, checkTask12Checkout, recordTask12Receipt} from './kubernetes-check.mjs';
 import {spreadCoreDns} from './kubernetes-placement.mjs';
 import {selectSurvivingNode, untilRemote} from './kubernetes-remote.mjs';
 
@@ -192,6 +193,9 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
   if (config.measuredStops) assert.match(config.rehearsedWaitronImage ?? '', /^sha256:[a-f0-9]{64}$/,
     'Set rehearsedWaitronImage to the loaded rehearsal image ID');
   assert.match(config.region ?? '', /^[a-z]{2}-[a-z]+-\d$/, 'Set an explicit AWS region');
+  const {rehearsedHead: head, rehearsedTree: tree, rehearsedArchiveSha256: archiveSha256, rehearsedWaitronImage: waitronImage} = config;
+  const source = config.measuredStops && [head, tree, archiveSha256].some(value => value !== undefined)
+    ? {head, tree, archiveSha256, waitronImage} : undefined;
   let runDeadline, runSignal;
   const active = (cleanup, request) => {
     if (cleanup || !runSignal) return request;
@@ -217,7 +221,8 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
     assert.ok(quota >= 12, `D618 needs a Running On-Demand Standard instances quota of at least 12 vCPUs; current quota is ${quota}. Request an increase in ${config.region} before retrying.`);
   }
   assert.equal(await run('uname', ['-m']), 'x86_64', 'Use the x86 test-box builder');
-  assert.equal(await run('git', ['status', '--porcelain']), '', 'Use a clean, committed Cloud checkout');
+  if (source) await checkTask12Checkout(run, source);
+  else assert.equal(await run('git', ['status', '--porcelain']), '', 'Use a clean, committed Cloud checkout');
   if (config.measuredStops) {
     await run('kubectl', ['version', '--client=true']);
     const privateKey = await run('wg', ['genkey']);
@@ -231,7 +236,7 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
   const directory = await mkdtemp(join(tmpdir(), 'd618-')), ownedImages = [];
   const sourceArchive = join(directory, 'source.tar'), sourceDirectory = join(directory, 'source');
   const cloud = name + ':cloud', waitron = name + ':waitron', store = name + ':store';
-  let hosts, mesh, networkId, failure;
+  let hosts, mesh, networkId, createdNetwork, failure;
   const evidence = config.measuredStops ? [] : undefined;
   const closeHost = async () => {
     let failure;
@@ -248,7 +253,8 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
     '-o', 'ControlMaster=auto', '-o', 'ControlPath=' + join(directory, '%C'), '-o', 'ControlPersist=yes', '-o', 'ServerAliveInterval=15', '-o', 'ServerAliveCountMax=4'];
   try {
     // The relay reads the image as user 1000 even when the launch checkout is private.
-    await run('git', ['-c', 'tar.umask=0022', 'archive', '--format=tar', '-o', sourceArchive, 'HEAD']);
+    await run('git', ['-c', 'tar.umask=0022', 'archive', '--format=tar', '-o', sourceArchive, source?.head ?? 'HEAD']);
+    if (source) checkTask12Archive(await run('sha256sum', [sourceArchive]), archiveSha256);
     await mkdir(sourceDirectory, {mode: 0o700});
     await run('tar', ['-xpf', sourceArchive, '-C', sourceDirectory]);
     if (config.measuredStops) {
@@ -609,7 +615,7 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
         const context = {cluster: name, nodes, directory, kube: outsideKube, run: local,
           image: localIds[cloud], waitronImage: localIds[waitron], verifierImage: archiveIds[waitron],
           signal: limit, verificationTarget, amazon: {...target, phase: 'baseline', ...(config.measuredStops && {measuredStops: true})},
-          baseline: true, databasePrepared: true,
+          baseline: true, databasePrepared: true, ...(source && {workerClaim: true}),
           ...(config.measuredStops && {stopServiceNodes: true, stopNode, stopSignal, restartAll, holdMs: stockholmHoldMs,
             bindEvidenceKube, recordEvidence: (stage, failures) => evidence.push({stage, failures})})};
         const execute = (binary, args, input, cleanup, request) =>
@@ -653,7 +659,7 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
     if (config.baseline) {
       const id = await run('docker', ['network', 'create', '--subnet', '172.30.250.0/24', name]);
       assert.match(id, /^[a-f0-9]{64}$/, 'amazon.outside_network');
-      networkId = id;
+      networkId = createdNetwork = id;
     }
     if (config.measuredStops) {
       const address = await run('curl', ['-q', '-4', '--noproxy', '*', '--fail', '--silent',
@@ -661,9 +667,14 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
       assert.ok(isIPv4(address) && address + '/32' === config.operatorCidr,
         'amazon.launch_address: the launch host public IPv4 must match the single address in D618_CONFIG');
     }
-    if (config.dryRun) return {dryRun: true, revision: await run('git', ['rev-parse', 'HEAD']), images: archiveIds};
-    const outcome = await runAmazonExperiment(operations, {sleep, evidence, waitExpiry: () => sleep(Math.max(0, expiry - now()))});
-    return {stack: name, ...outcome};
+    if (config.dryRun) return {dryRun: true, revision: source?.head ?? await run('git', ['rev-parse', 'HEAD']),
+      images: archiveIds, ...(source && {source})};
+    const outcome = {stack: name, ...await runAmazonExperiment(operations, {sleep, evidence, waitExpiry: () => sleep(Math.max(0, expiry - now()))})};
+    if (!source) return outcome;
+    const machines = Object.fromEntries(target.nodes.map((node, index) => [node, target.instances[index]]));
+    const resources = [{kind: 'stack', id: name}, {kind: 'network', id: createdNetwork},
+      ...ownedImages.map(id => ({kind: 'image', id}))];
+    return recordTask12Receipt(outcome, 'baseline', source, name, machines, resources);
   } catch (error) {
     failure = error;
     throw error;
@@ -674,7 +685,13 @@ export async function startAmazon(config, {run: execute, aws: provider, sleep = 
       // A stopped worker or disconnected master may already have no socket to close.
       try {await run('ssh', [...sshOptions, '-O', 'exit', 'admin@' + host], undefined, true);} catch {}
     }
-    for (const image of ownedImages) {try {await run('docker', ['image', 'rm', image], undefined, true);} catch {process.stderr.write('Owned image cleanup failed\n');}}
+    for (const image of new Set(ownedImages)) {
+      try {await run('docker', ['image', 'rm', image], undefined, true);}
+      catch (error) {
+        process.stderr.write('Owned image cleanup failed\n');
+        if (source && !failure) cleanupFailure ??= Error('amazon.owned_image_cleanup:' + image, {cause: error});
+      }
+    }
     if (cleanupFailure && mesh) process.stderr.write('Outside tunnel or firewall cleanup needs its private configuration in ' + directory + '\n');
     else await rm(directory, {recursive: true, force: true});
     if (cleanupFailure) await cleanUp(failure, async () => {throw cleanupFailure;});
