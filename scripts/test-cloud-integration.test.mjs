@@ -31,12 +31,14 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
     const api = (path, body, headers, _trust, _servername, signal, _fresh, onHeaders) =>
       requestIntegrationApi({...options, path, signal, headers}, body, false, onHeaders);
     const session = createMeasuredSessionProbe(api, browser);
+    const attempts = [];
     try {
       if (retry) {
         await session();
         await session();
         if (retry === 'activity 503') await session.activity();
-        else await session(retry === 'already aborted' ? AbortSignal.abort() : undefined);
+        else await session(retry === 'already aborted' ? AbortSignal.abort() : undefined, false,
+          attempt => attempts.push(attempt));
       } else {
         const healthy = async () => true;
         await observeP1({probes: {session, remote: healthy, login: healthy, backup: healthy, signup: healthy},
@@ -45,6 +47,8 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
     } catch (error) {
       console.error(error.message);
       process.exitCode = 1;
+    } finally {
+      for (const attempt of attempts) console.error('Test session attempt ' + JSON.stringify(attempt));
     }
   `;
   const cases = [
@@ -148,6 +152,10 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
         return;
       }
       assert.equal(calls, 4, result.stderr);
+      const attempts = result.stderr.split('\n').filter(line => line.startsWith('Test session attempt '))
+        .map(line => JSON.parse(line.slice('Test session attempt '.length)));
+      assert.deepEqual(attempts.map(row => row.status), [503, mode === 'second 503' ? 503 : mode === 'late success' ? null : 200]);
+      assert.ok(attempts[1].atMs - attempts[0].atMs >= 950);
       assert.ok(retryAt - firstRefusalAt >= 950, 'the same cookie waits for Retry-After');
       assert.deepEqual({firstStatus, retryAfter, status, expiresAt}, {
         firstStatus: 503, retryAfter: '1', status: mode === 'second 503' ? 503 : mode === 'late success' ? null : 200, expiresAt: expiry,
@@ -164,6 +172,31 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
       await new Promise(resolve => server.close(resolve));
     }
   })));
+
+  await t.test('records real signup replies and excludes a request cancelled before sending', async () => {
+    const {requestIntegrationApi} = await load();
+    const {createP1Budget} = await import('./p1-observer.mjs');
+    const budget = createP1Budget(() => 123, 20, {sharedSignupWindow: true});
+    budget.prepareStop('node-one');
+    let received = 0;
+    const server = createServer({key, cert}, (req, res) => {
+      assert.equal(req.url, '/api/account/signup/request');
+      received++;
+      res.writeHead(202).end('{"status":"accepted"}');
+    });
+    await once(server.listen(0, '127.0.0.1'), 'listening');
+    const options = {hostname: '127.0.0.1', servername: 'localhost', ca: cert, port: server.address().port,
+      path: '/api/account/signup/request', budget};
+    try {
+      assert.equal((await requestIntegrationApi(options, {email: 'probe@example.test'})).status, 202);
+      await assert.rejects(async () => requestIntegrationApi({...options, signal: AbortSignal.abort()}, {email: 'probe@example.test'}),
+        {name: 'AbortError'});
+      assert.equal(received, 1);
+      assert.deepEqual(budget.attempts(), [{name: 'signup-request', atMs: 123, stopped: 'node-one', status: 202}]);
+    } finally {
+      await new Promise(resolve => server.close(resolve));
+    }
+  });
 });
 
 test('measured activity renews the original session and leaves subsequent reads passive', async t => {
@@ -559,6 +592,78 @@ test('a fresh outside backup keeps the original verification bound to its origin
   assert.deepEqual(await run(() => assert.fail('pre-stop read must use the existing capture'), false),
     {attemptId: 'first', retained: true});
   await assert.rejects(async () => run(async () => original, true), /integration\.fault_backup_not_new/);
+});
+
+test('the service-stop signup completes with the delivered token and reports only the worker', async () => {
+  const {createOutsideSignupProbe} = await load();
+  const origin = 'https://cloud.example.test', recipient = 'rehearsal@example.test';
+  const signal = AbortSignal.timeout(5000);
+  const token = 'a'.repeat(43);
+  const run = async status => {
+    const posted = [];
+    const signup = createOutsideSignupProbe({origin, recipient, password: 'Fixture password',
+      readMail: async email => {
+        assert.equal(email, recipient);
+        assert.deepEqual(posted, ['/api/account/signup/request']);
+        return {Username: 'node-one', Text: origin + '/signup#token=' + token};
+      },
+      api: async (path, body, _credentials, _ca, _hostname, limit) => {
+        posted.push(path);
+        assert.equal(limit, signal);
+        if (path === '/api/account/signup/request') {
+          assert.deepEqual(body, {email: recipient});
+          return {status: 202};
+        }
+        assert.equal(path, '/api/account/signup/complete');
+        assert.deepEqual(body, {token, password: 'Fixture password'});
+        return {status, body: {accountId: 'synthetic-account'}};
+      },
+    });
+    const result = await signup(signal);
+    assert.deepEqual(posted, ['/api/account/signup/request', '/api/account/signup/complete']);
+    return result;
+  };
+  assert.deepEqual(await run(201), {worker: 'node-one'});
+  await assert.rejects(run(503), /integration\.fault_signup_complete/);
+});
+
+test('sign-up retry keeps the same confirmation after an uncertain reply', async () => {
+  const {createOutsideSignupProbe} = await load();
+  const origin = 'https://cloud.example.test', token = 'b'.repeat(43);
+  const results = [], lost = Error('connection lost after submission');
+  const signup = createOutsideSignupProbe({origin, recipient: 'probe@example.test', password: 'Fixture password',
+    readMail: async () => ({Text: origin + '/signup#token=' + token, Username: 'node-two'}),
+    api: async (path, body) => {
+      results.push([path, body]);
+      if (path === '/api/account/signup/request') return {status: 202};
+      if (results.length === 2) throw lost;
+      return {status: 201};
+    }});
+  await assert.rejects(signup(), error => error === lost);
+  assert.deepEqual(await signup(), {worker: 'node-two'});
+  assert.deepEqual(results, [
+    ['/api/account/signup/request', {email: 'probe@example.test'}],
+    ['/api/account/signup/complete', {token, password: 'Fixture password'}],
+    ['/api/account/signup/complete', {token, password: 'Fixture password'}],
+  ]);
+});
+
+test('a refused one-use link after a lost completion reply names the missing acknowledgement', async t => {
+  const {createOutsideSignupProbe} = await load();
+  const origin = 'https://cloud.example.test', token = 'c'.repeat(43);
+  const output = t.mock.method(process.stderr, 'write', () => true);
+  const lost = Error('connection lost');
+  let completions = 0;
+  const signup = createOutsideSignupProbe({origin, recipient: 'probe@example.test', password: 'Fixture password',
+    readMail: async () => ({Text: origin + '/signup#token=' + token, Username: 'node-two'}),
+    api: async path => {
+      if (path === '/api/account/signup/request') return {status: 202};
+      if (++completions === 1) throw lost;
+      return {status: 400, body: {error: 'link_unavailable'}};
+    }});
+  await assert.rejects(signup(), error => error === lost);
+  await assert.rejects(signup(), /integration\.fault_signup_unacknowledged/);
+  assert.deepEqual(output.mock.calls.map(call => call.arguments[0]), ['integration.fault_signup_unacknowledged\n']);
 });
 
 test('the signed upload rehearsal checks the first fresh reply and any later reserve failures', async () => {

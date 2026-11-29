@@ -1403,9 +1403,9 @@ backup recovery within 300 seconds, and Git revision and drift repair within
 180 seconds. The test saves a Mailpit message ID before each stop and reads that
 message while the machine is down. A sign-in can finish a challenge issued
 before the stop. Its confirmation events record the Message-ID and the
-authenticated sender. To measure fresh sending, signup requests new mail
-after the stop and requires the sender to be on a surviving machine.
-Read the longest probe gaps alongside the times when signup mail arrives,
+authenticated sender. The signup probe requests a fresh email after the stop,
+uses its link to complete signup, and checks that a surviving machine sent it.
+Read the longest probe gaps alongside the times when signup completes,
 the publication worker completes new work and backup verification finishes.
 The publication check starts after Git finishes
 rolling that worker, and its time is measured from the start of the stop.
@@ -1472,13 +1472,22 @@ The `measured-stops` mode runs the individual Stockholm stops with 15-minute
 holds. Before creating a stack, it reads the launch host’s public IPv4 over
 HTTPS and requires it to match the single `operatorCidr` address in `D618_CONFIG`.
 The [dry run in step 6](#one-owner-started-amazon-experiment) makes the same check.
-The 20-request sign-up allowance covers all three stops within one
-hour. The next stop can begin after the returning machine passes its health
-checks. Before each stop, including the full restart, the rehearsal sends one
+The observer keeps the hourly signup request allowance and counts signup
+requests and completions together against eight attempts per 15 minutes.
+It checks for room before each stop and records the HTTP outcomes.
+After email delivery, signup retries reuse the same one-use link to preserve the
+daily account allowance. The receipt records success only after the completion response.
+If the reply goes missing and the retry finds the link unavailable, look for
+`integration.fault_signup_unacknowledged` in stderr.
+Each 15-minute hold schedules a second fresh restore at seven and a half minutes,
+then reads the retained backup again near the end. The next stop can begin after
+the returning machine passes its health checks.
+Before each stop, including the full restart, the rehearsal sends one
 activity request on the original account session and records the deadline in
 the receipt. Recovery checks read that same session without renewing it. If a read
 receives a temporary 503 with time left to honor `Retry-After`, it tries once more
 within the same five seconds and checks that the session expiry stays the same.
+The scheduled sample retains the individual HTTP attempts and their times.
 Look for `D621 session probe` in stderr for failed or retried checks.
 Each line gives the time, elapsed milliseconds, last known session deadline,
 HTTP status when available, and any recognized public error code or transport error.

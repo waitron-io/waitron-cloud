@@ -42,10 +42,18 @@ export function parseIntegrationJson(text) {
   try {return JSON.parse(text);} catch {throw Error('integration.invalid_json');}
 }
 
-export function requestIntegrationApi({signal, ...options}, body, download, onHeaders) {
+export function requestIntegrationApi({signal, budget, ...options}, body, download, onHeaders) {
   const requestSignal = AbortSignal.any([runSignal(), signal, ...(signal ? [AbortSignal.timeout(5000)] : [])].filter(Boolean));
+  const kind = budget && {
+    '/api/account/login': 'login',
+    '/api/account/signup/request': 'signup-request',
+    '/api/account/signup/complete': 'signup-complete',
+  }[options.path];
+  if (kind) requestSignal.throwIfAborted();
+  const recordStatus = kind && budget.attempt(kind, kind === 'login' ? body.email : undefined);
   return new Promise((resolve, reject) => {
     const req = request({...options, signal: requestSignal, method: body === undefined ? 'GET' : 'POST'}, res => {
+      recordStatus?.(res.statusCode);
       onHeaders?.(res.statusCode, res.headers);
       if (download && res.statusCode === 200) {
         const chunks = []; let bytes = 0;
@@ -70,7 +78,7 @@ const publicSessionCodes = new Set(['session_expired', 'unauthenticated', 'enrol
 
 export function createMeasuredSessionProbe(api, browser) {
   let expiresAt = null;
-  const probe = async (signal, activity) => {
+  const probe = async (signal, activity, record) => {
     const started = performance.now();
     const budget = 5000;
     const probeSignal = AbortSignal.any([runSignal(), signal, AbortSignal.timeout(budget)].filter(Boolean));
@@ -79,16 +87,24 @@ export function createMeasuredSessionProbe(api, browser) {
     const path = activity ? '/api/account/session/activity' : '/api/account/session';
     const read = async () => {
       status = null; node = 'unknown'; publicCode = null;
-      const reply = await api(path, activity ? {} : undefined, browser, undefined, undefined, probeSignal, false, (code, headers) => {
-        receivedAt = performance.now();
-        status = code;
-        const value = headers['x-waitron-test-account-node'];
-        if (typeof value === 'string' && value.length <= 253 &&
-          value.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) node = value;
-      });
-      status = reply.status;
-      if (publicSessionCodes.has(reply.body?.error)) publicCode = reply.body.error;
-      return reply;
+      const atMs = performance.now();
+      const attempt = {atMs, durationMs: null, status: null};
+      if (!probeSignal.aborted) record?.(attempt);
+      try {
+        const reply = await api(path, activity ? {} : undefined, browser, undefined, undefined, probeSignal, false, (code, headers) => {
+          receivedAt = performance.now();
+          status = code;
+          const value = headers['x-waitron-test-account-node'];
+          if (typeof value === 'string' && value.length <= 253 &&
+            value.split('.').every(label => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(label))) node = value;
+        });
+        status = reply.status;
+        if (publicSessionCodes.has(reply.body?.error)) publicCode = reply.body.error;
+        return reply;
+      } finally {
+        attempt.status = status;
+        attempt.durationMs = performance.now() - atMs;
+      }
     };
     try {
       let reply = await read();
@@ -132,7 +148,7 @@ export function createMeasuredSessionProbe(api, browser) {
       }
     }
   };
-  const session = signal => probe(signal, false);
+  const session = (signal, _fresh, record) => probe(signal, false, record);
   session.activity = signal => probe(signal, true);
   return session;
 }
@@ -420,6 +436,28 @@ export async function readOutsideSignupMail(readMail, recipient, origin, signal,
   if (!recordWorker) return token;
   assert.ok(message.Username, 'integration.outside_mail_worker');
   return {token, worker: message.Username};
+}
+
+export function createOutsideSignupProbe({api, readMail, recipient, origin, password}) {
+  let confirmation, completionUnanswered = false;
+  return async signal => {
+    if (!confirmation) {
+      const requested = await api('/api/account/signup/request', {email: recipient}, {}, undefined, undefined, signal);
+      assert.equal(requested.status, 202, 'integration.fault_mail_request');
+      confirmation = await readOutsideSignupMail(readMail, recipient, origin, signal, true);
+    }
+    // The one-use link also protects the daily account allowance if the reply is lost after commit.
+    const {token, worker} = confirmation;
+    const completed = await api('/api/account/signup/complete', {token, password}, {}, undefined, undefined, signal)
+      .catch(error => {completionUnanswered = true; throw error;});
+    if (completionUnanswered && completed.status === 400 && completed.body?.error === 'link_unavailable') {
+      const failure = 'integration.fault_signup_unacknowledged';
+      process.stderr.write(failure + '\n');
+      throw Error(failure);
+    }
+    assert.equal(completed.status, 201, 'integration.fault_signup_complete');
+    return {worker};
+  };
 }
 
 export async function readOutsideRetainedBackup(read, signal) {
@@ -735,13 +773,11 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
     let port = kubernetes?.port ?? Number((await compose(['port', 'proxy', '3000'])).split(':').at(-1));
     const mailPort = kubernetes?.mailPort ?? Number((await compose(['port', 'mailpit', '8025'])).split(':').at(-1));
     const measured = Boolean(kubernetes?.stopServices);
-    const budget = kubernetes?.observe || measured ? createP1Budget(undefined, kubernetes.signupRequestsPerHour) : undefined;
+    const budget = kubernetes?.observe || measured ?
+      createP1Budget(undefined, kubernetes.signupRequestsPerHour, {sharedSignupWindow: measured}) : undefined;
     const api = (path, body, credentials = {}, trust = ca, servername = cloudHostname, signal, fresh = false, onHeaders) => {
-      if (path === '/api/account/login') budget?.attempt('login', body.email);
-      if (path === '/api/account/signup/request') budget?.attempt('signup-request', body.email);
-      if (path === '/api/account/signup/complete') budget?.attempt('signup-complete');
       const download = paidExitDownload && /^\/api\/account\/backups\/download(?:-key|-manifest)?$/.test(path);
-      return requestIntegrationApi({hostname: stockholmBaseline ? kubernetes.proxyIp : '127.0.0.1', port, servername, ca: trust, path, signal,
+      return requestIntegrationApi({hostname: stockholmBaseline ? kubernetes.proxyIp : '127.0.0.1', port, servername, ca: trust, path, signal, budget,
         ...(fresh && {agent: false}), headers: {host: cloudHost, ...(body === undefined ? {} : {origin, 'content-type': 'application/json'}), ...credentials}},
       body, download, onHeaders);
     };
@@ -1069,15 +1105,10 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
                 process.stderr.write('D621 fresh backup reservations ' + JSON.stringify(evidence) + '\n');
               };
             };
+            let signupDuringStop;
             proveServiceStops = (remote, publication, cold) => observeRetainedClients({paid: {id}, browser, api, docker, control, login,
               remote: signal => remote(signal),
-              signupMail: async signal => {
-                const recipient = 'integration-stop-' + randomUUID() + '@example.test';
-                assert.equal((await api('/api/account/signup/request', {email: recipient}, {}, ca, cloudHostname, signal)).status,
-                  202, 'integration.fault_mail_request');
-                const {worker} = await readOutsideSignupMail(readMail, recipient, origin, signal, true);
-                return {worker};
-              },
+              signupMail: signal => signupDuringStop(signal),
               backup: (signal, stopped) => withLimit(signal, () => measureOutsideBackup({original, ...backupOperations}, signal, stopped)),
               observe: async probes => {
                 budget.requireRoom(loginEmail);
@@ -1090,6 +1121,12 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
                 }));
                 const session = createMeasuredSessionProbe(api, browser), sessionActivity = session.activity;
                 const serviceStops = await kubernetes.stopServices({...probes, session, sessionActivity,
+                  prepareStop: node => {
+                    const finish = budget.prepareStop(node, loginEmail);
+                    signupDuringStop = createOutsideSignupProbe({api, readMail, origin,
+                      recipient: 'integration-stop-' + randomUUID() + '@example.test', password: 'Disposable signup ' + randomUUID()});
+                    return () => {signupDuringStop = undefined; finish();};
+                  },
                   inboxWitness, publication, signedBackupReservations}, spaceSignup);
                 const coldRestart = kubernetes.restartServices && await kubernetes.restartServices({...probes, session, sessionActivity, inboxWitness, remote: cold.healthy,
                   outage: {...cold.outage, account: signal => api('/api/account/session', undefined, browser, ca, cloudHostname, signal, true)},
@@ -1283,7 +1320,8 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
         const {serviceStops, coldRestart, ...remoteBaseline} = remote ?? {};
         result = {version: 1, kind: 'stockholm-cloud-services', origin, waitronHead: revision,
           signup: true, signIn: true, emailActionProof: true, inboxRequiresAuthentication: true, pairing: persisted,
-          backup: publishedSnapshot, alteredPublicationRefused: true, ...(stockholmBaseline && {remote: remoteBaseline}), ...(serviceStops && {serviceStops}), ...(coldRestart && {coldRestart})};
+          backup: publishedSnapshot, alteredPublicationRefused: true, ...(stockholmBaseline && {remote: remoteBaseline}),
+          ...(serviceStops && {serviceStops, probeAttempts: budget.attempts()}), ...(coldRestart && {coldRestart})};
         return;
       }
       const beforeRestart = await docker(['inspect', '--format', '{{.State.StartedAt}}', id]);

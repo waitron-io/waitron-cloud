@@ -835,8 +835,10 @@ implementation or production evidence.
   a restore after the all-machine restart; paid Stockholm qualification remains open:
 
   - The [offline receipt checker](aws-infrastructure.md#check-a-saved-task-12-rehearsal-result)
-    rejects incomplete Task 12 evidence, including older runs. Kind and Stockholm still need
-    to record all the evidence it requires in one run.
+    rejects incomplete Task 12 evidence, including older runs. The measured service observer
+    records completed signup, actual account attempts and, in a 15-minute hold, two fresh restores
+    followed by the retained read. The machine-state witness, interrupted worker claim and
+    source and cleanup evidence still need to come from the same run.
   - Run the [launch-host dry run](aws-infrastructure.md#rehearse-the-full-service-journey-from-outside-the-cell)
     before each paid run. It checks the local tools, imports, image bundle and public IPv4.
     The paid launcher also refuses a stale allowed address before creating a stack. Synthetic

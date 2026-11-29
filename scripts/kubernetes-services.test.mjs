@@ -14,6 +14,7 @@ import {loadVerifierImage, runKubernetesCheck} from './kubernetes-check.mjs';
 import {runKubernetesNodeLoss} from './kubernetes-node-loss.mjs';
 import {readRehearsalVerificationTarget} from '../deploy/test-cloud/test-fixtures/integration-verification-target.mjs';
 import {servicesNamespace} from '../deploy/kubernetes/services.mjs';
+import {createP1Budget} from './p1-observer.mjs';
 
 import * as servicesScript from './kubernetes-services.mjs';
 const {installServicesDatabase, servicesCredentialFiles, servicesStorageSettings} = servicesScript;
@@ -172,7 +173,13 @@ test('measured stops cover all three machines and the live roles before returnin
       ...overrides.context,
     });
   };
-  const legs = await run('b', {worker: 'publication', completedMs: 1200});
+  const budget = createP1Budget(() => changes.length, 20, {sharedSignupWindow: true});
+  const legs = await run('b', {worker: 'publication', completedMs: 1200}, {
+    context: {probes: {prepareStop: node => budget.prepareStop(node, 'probe@example.test')}},
+    inHold() {budget.attempt('login', 'probe@example.test')(200);},
+  });
+  budget.attempt('login', 'probe@example.test')(200);
+  assert.deepEqual(budget.attempts().map(row => row.stopped), ['b', 'c', 'a', undefined]);
   assert.deepEqual(legs.map(row => row.stopped), ['b', 'c', 'a']);
   assert.deepEqual(changes, ['off:b', 'return:b', 'off:c', 'return:c', 'off:a', 'return:a']);
   assert.equal(legs[0].roles.primary, 'b');
@@ -192,6 +199,12 @@ test('measured stops cover all three machines and the live roles before returnin
     throw Error('synthetic probe failed during stop');
   }}}), /synthetic probe failed during stop/);
   assert.equal(request.aborted, true);
+
+  changes.length = 0;
+  await assert.rejects(run('b', publication, {context: {probes: {
+    prepareStop(node) {assert.equal(node, 'b'); throw Error('p1.signup_budget');},
+  }}}), /p1\.signup_budget/);
+  assert.deepEqual(changes, [], 'refused budget must prevent the stop');
 
   await t.test('Stockholm retains failed checks across stops, after verifying each rejoin', async () => {
     changes.length = 0;
