@@ -88,6 +88,43 @@ test('only the validation reply supplies the partial draft for a selected place'
  assert.deepEqual(posted,{address:{regionCode:'ES',addressLines:['Calle de Prueba'],postalCode:'28013',locality:'Pruebatown',administrativeArea:'Madrid'}});
 });
 
+test('a town-only place leaves the draft street blank',async()=>{
+ let sentAddress:unknown;
+ const client=createGoogleAddressClient({apiKey:'k',fetcher:async(_url,options)=>{
+  if(options?.method==='GET')return Response.json({postalAddress:{
+   regionCode:'ES',locality:'Villa de Prueba',administrativeArea:'Villa de Prueba',addressLines:['PRIVATE-QUERY'],
+  }});
+  sentAddress=JSON.parse(String(options?.body));
+  return Response.json({result:{address:{postalAddress:{
+   regionCode:'ES',locality:'Villa de Prueba',administrativeArea:'Villa de Prueba',addressLines:['Villa de Prueba'],
+  }}}});
+ }});
+ assert.deepEqual((await client.validate({selectedPlaceId:'test-town'})).fields,{
+  addressLine1:'',addressLine2:null,postalCode:'',city:'Villa de Prueba',province:'Villa de Prueba',countryCode:'ES',
+ });
+ assert.deepEqual(sentAddress,{address:{regionCode:'ES',addressLines:['Villa de Prueba']}});
+});
+
+test('Details and Address Validation share one five-second deadline',async(t)=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ let validationStarted=false;
+ const client=createGoogleAddressClient({apiKey:'k',fetcher:async(_url,options)=>{
+  if(options?.method==='GET'){
+   await new Promise<void>(resolve=>setTimeout(resolve,4000));
+   return Response.json(details);
+  }
+  validationStarted=true;
+  await new Promise<void>(resolve=>setTimeout(resolve,1500));
+  return Response.json(validationReply);
+ }});
+ const pending=refuses(()=>client.validate({selectedPlaceId:'test-id'}),'timeout',true);
+ t.mock.timers.tick(4000);
+ await new Promise<void>(resolve=>setImmediate(resolve));
+ assert.equal(validationStarted,true);
+ t.mock.timers.tick(1500);
+ await pending;
+});
+
 test('unsafe place IDs never dispatch and unusable Details never reach validation',async()=>{
  const forbidden=[
   {...details,postalAddress:{regionCode:'PT'}},

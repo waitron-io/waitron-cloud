@@ -2,6 +2,8 @@ import {validateHeaderValue} from 'node:http';
 
 type SuggestInput={query:string;language:'es'|'en'};
 type ValidationInput={selectedText:string}|{selectedPlaceId:string};
+type RequestOptions=Pick<RequestInit,'method'|'headers'|'body'>;
+type GoogleRequest=(endpoint:string,options:RequestOptions)=>Promise<unknown>;
 type ErrorCode='invalid_input'|'timeout'|'cancelled'|'rate_limited'|'refused'|'unavailable'|'malformed';
 export class AddressLookupError extends Error{
  readonly code:ErrorCode;readonly dispatched:boolean;
@@ -68,16 +70,17 @@ function placeAddress(value:unknown){
  const administrativeArea=components.get('administrative_area_level_2')||text(postal.administrativeArea);
  const route=components.get('route');
  // Build the street line from address components so it cannot inherit the place's display name.
- const addressLines=route?[route,components.get('street_number')].filter(Boolean).join(' '):'';
+ const street=route?[route,components.get('street_number')].filter(Boolean).join(' '):'';
  const unit=components.get('subpremise');
- const address=addressLines
-  ?{regionCode:'ES',addressLines:unit?[addressLines,unit]:[addressLines],postalCode,locality,administrativeArea}
-  :{regionCode:'ES',addressLines:[[postalCode,locality,administrativeArea].filter(Boolean).join(' ')]};
+ // Address Validation requires one address line even for a place that only identifies a locality.
+ const address=street
+  ?{regionCode:'ES',addressLines:unit?[street,unit]:[street],postalCode,locality,administrativeArea}
+  :{regionCode:'ES',addressLines:[[...new Set([postalCode,locality,administrativeArea].filter(Boolean))].join(' ')]};
  if(!address.addressLines[0]||Array.from(Object.values(address).flat().join('')).length>280)fail('malformed',true);
- return address;
+ return {address,hasStreet:!!street};
 }
 
-function draft(value:unknown){
+function draft(value:unknown,hasStreet=true){
  const address=record(record(record(value).result).address),postal=record(address.postalAddress);
  if(postal.regionCode!=='ES')fail('malformed',true);
  const components=new Map<string,string>();
@@ -98,8 +101,9 @@ function draft(value:unknown){
  const postalNumber=route&&!number&&postalLine.startsWith(route)
   ? /^[\s,]+(\d+[a-z]?)$/iu.exec(postalLine.slice(route.length))?.[1] : undefined;
  const street=[route,number||postalNumber].filter(Boolean).join(' ');
+ const addressLine1=route?street:postalLine||street;
  return {provider:'google' as const,fields:{
-  addressLine1:route?street:postalLine||street,
+  addressLine1:hasStreet?addressLine1:'',
   addressLine2:components.get('subpremise')||null,postalCode:text(postal.postalCode),city:text(postal.locality),
   province:components.get('administrative_area_level_2')||text(postal.administrativeArea),countryCode:'ES' as const,
  }};
@@ -108,10 +112,8 @@ function draft(value:unknown){
 export function createGoogleAddressClient(options:{apiKey:string;fetcher:typeof fetch}){
  if(!options||typeof options.apiKey!=='string'||!options.apiKey.trim()||typeof options.fetcher!=='function')fail('invalid_input');
  try{validateHeaderValue('X-Goog-Api-Key',options.apiKey);}catch{fail('invalid_input');}
- async function request(endpoint:string,optionsForRequest:Pick<RequestInit,'method'|'headers'|'body'>,caller?:AbortSignal):Promise<unknown>{
-  if(caller?.aborted)fail('cancelled');
-  const deadline=new AbortController(),signal=caller?AbortSignal.any([caller,deadline.signal]):deadline.signal;
-  const timer=setTimeout(()=>deadline.abort(),5000);timer.unref();
+ async function request(endpoint:string,optionsForRequest:RequestOptions,signal:AbortSignal,caller?:AbortSignal):Promise<unknown>{
+  if(signal.aborted)fail(caller?.aborted?'cancelled':'timeout');
   let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
   const cancel=()=>{void reader?.cancel().catch(()=>{});};
   signal.addEventListener('abort',cancel,{once:true});
@@ -143,19 +145,25 @@ export function createGoogleAddressClient(options:{apiKey:string;fetcher:typeof 
    console.warn('Google address lookup refused',{httpStatus:response.status,...codes});
    fail(response.status===429?'rate_limited':response.status>=500?'unavailable':'refused',true);
   }finally{
-   clearTimeout(timer);signal.removeEventListener('abort',cancel);cancel();deadline.abort();
+   signal.removeEventListener('abort',cancel);cancel();
   }
  }
- function post(endpoint:string,body:unknown,signal?:AbortSignal){
-  return request(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)},signal);
+ async function withinDeadline<T>(caller:AbortSignal|undefined,run:(send:GoogleRequest)=>Promise<T>):Promise<T>{
+  const deadline=new AbortController(),signal=caller?AbortSignal.any([caller,deadline.signal]):deadline.signal;
+  const timer=setTimeout(()=>deadline.abort(),5000);timer.unref();
+  try{return await run((endpoint,init)=>request(endpoint,init,signal,caller));}
+  finally{clearTimeout(timer);deadline.abort();}
+ }
+ function post(body:unknown):RequestOptions{
+  return {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)};
  }
  return {
   async suggest(input:SuggestInput,signal?:AbortSignal){
    checkInput(input?.query);
    if(!['es','en'].includes(input.language))fail('invalid_input');
-   const reply=record(await post('https://places.googleapis.com/v1/places:autocomplete',{
+   const reply=record(await withinDeadline(signal,send=>send('https://places.googleapis.com/v1/places:autocomplete',post({
     input:input.query,includedRegionCodes:['es'],languageCode:input.language,
-   },signal));
+   }))));
    if(reply.suggestions===undefined&&Object.keys(reply).length===0)return {provider:'google' as const,candidates:[]};
    if(!Array.isArray(reply.suggestions))fail('malformed',true);
    const candidates=reply.suggestions.slice(0,5).map(item=>{
@@ -169,16 +177,20 @@ export function createGoogleAddressClient(options:{apiKey:string;fetcher:typeof 
    const endpoint='https://addressvalidation.googleapis.com/v1:validateAddress';
    if(input&&'selectedPlaceId' in input){
     if(!isPlaceId(input.selectedPlaceId))fail('invalid_input');
-    const reply=await request(`https://places.googleapis.com/v1/places/${encodeURIComponent(input.selectedPlaceId)}?languageCode=es`,{
-     method:'GET',headers:{'X-Goog-FieldMask':'addressComponents,postalAddress'},
-    },signal);
-    return draft(await post(endpoint,{address:placeAddress(reply)},signal).catch(error=>{
-     if(error instanceof AddressLookupError&&!error.dispatched)fail(error.code,true);
-     throw error;
-    }));
+    return withinDeadline(signal,async send=>{
+     const reply=await send(`https://places.googleapis.com/v1/places/${encodeURIComponent(input.selectedPlaceId)}?languageCode=es`,{
+      method:'GET',headers:{'X-Goog-FieldMask':'addressComponents,postalAddress'},
+     });
+     const {address,hasStreet}=placeAddress(reply);
+     const validated=await send(endpoint,post({address})).catch(error=>{
+      if(error instanceof AddressLookupError&&!error.dispatched)fail(error.code,true);
+      throw error;
+     });
+     return draft(validated,hasStreet);
+    });
    }
    checkInput(input?.selectedText,true);
-   return draft(await post(endpoint,{address:{regionCode:'ES',addressLines:[input.selectedText]}},signal));
+   return draft(await withinDeadline(signal,send=>send(endpoint,post({address:{regionCode:'ES',addressLines:[input.selectedText]}}))));
   },
  };
 }

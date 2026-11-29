@@ -120,16 +120,17 @@ When you choose a suggestion with a place ID, sign this body:
 ```
 
 Cloud looks up the place’s structured address, then sends it to Google Address
-Validation. The draft comes from Address Validation so you can ask the person
-to confirm or correct it before saving. A suggestion without an ID, or a
-client that only reads the text, uses `selectedText` in place of
-`selectedPlaceId`. That path sends the text directly to Address Validation.
+Validation within one five-second deadline. Ask the person to confirm or correct
+the draft before saving. A suggestion without an ID, or a client that only reads
+the text, uses `selectedText` in place of `selectedPlaceId`. That path sends the
+text directly to Address Validation.
 
 The reply contains `workflowId`, `expiresAt`, `provider` and editable `fields`:
 `addressLine1`, nullable `addressLine2`, `postalCode`, `city`, `province` and
-`countryCode: "ES"`. Missing fields are empty strings, except null line 2. Province
-is Google's label; resolve it through your country pack and keep your existing
-server checks. A draft is not a saved or fiscally accepted address.
+`countryCode: "ES"`. Missing fields are empty strings, except null line 2. If
+the selected place only identifies a town or area, the street stays blank.
+Resolve Google’s province label through your country pack and keep your
+existing checks on Save.
 
 Keep manual text editable and show Google Maps attribution. Choosing a suggestion
 starts validation. Keep every field visible and editable so **Save** confirms the

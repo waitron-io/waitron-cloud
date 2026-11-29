@@ -1,7 +1,7 @@
 # D663 Resolve a selected place to a Spanish address
 
 On a registered test box, search by venue name or street and choose a suggestion to get an editable Spanish address with the street name and number, postcode, city and province.
-Keep manual entry available when Google supplies only part of the address. Live completeness remains unmeasured. See D663 in Lane J’s `queue.md`.
+Keep manual entry available when Google supplies only part of the address. Live completeness remains unmeasured. See D663 in Lane J’s `queue.md` and the owner’s 29 November setup note, “also, we can autocomplete on the venue's name as well, not just the street”.
 
 ## Signed route and Lane E handoff
 
@@ -23,9 +23,10 @@ Send that address to Address Validation and use its existing decoder for the edi
 
 ## Calls, price and trial cap
 
-Each search uses one Autocomplete request. An admitted place selection uses up to one Details Essentials and one Address Validation request. Text selection still uses one Address Validation request. The signed workflow has one selection slot and availability uses no provider calls. Use the existing five-second request deadline and response limits for each request.
+Each search uses one Autocomplete request. An admitted place selection uses up to one Details Essentials and one Address Validation request. Text selection still uses one Address Validation request. The signed workflow has one selection slot and availability uses no provider calls. Share the existing five-second deadline across the selection and keep the response limit for each request.
 
 At the published first paid global tier, 15 searches and 15 selections by place ID cost $0.37245 before tax if the free allowances are exhausted and validation bills at Pro ($0.49245 at Enterprise). The per-1,000 rates are $2.83 for Autocomplete, $5 for Details Essentials and $17 for Address Validation Pro ($25 for Enterprise). [Google pricing](https://developers.google.com/maps/billing-and-pricing/pricing)
+Keep the existing per-request billing for the trial. Google’s session model can waive searches and an interim Essentials call when a session ends with Address Validation Enterprise. Compare that route during billing qualification. [Google session pricing](https://developers.google.com/maps/documentation/places/web-service/session-pricing)
 
 The owner’s 18:23 answer in `desk/done/20261129-1821-J-a1662-private-test-cloud.md` capped the earlier private trial at 15 searches and 15 validations. Its private settings used 3,113 and 18,700 millionths of a euro and a €0.327195 budget ceiling. The watcher’s 22:42 decision keeps the approved ceiling and uses the combined selection price in the existing meter. The ceiling can end the trial before its call limits. Confirm actual billing and key access before seeking separate live-trial clearance. This work uses simulated replies.
 
