@@ -1,6 +1,7 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
+import {gatewayLiveGuestMenu,guestMenuAuthority} from './config.ts';
 import {request} from 'node:https';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -63,7 +64,7 @@ const availabilityPaths=['/public/availability','/_cloud/challenge','/_cloud/sol
 const menuPage=/^\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/[A-Za-z0-9-]+)?$/;
 const menuAsset=/^\/_customer-menu\/(?:assets\/(?!\.{1,2}$)[A-Za-z0-9._-]+|favicon\.(?:ico|svg)|apple-touch-icon\.png)$/;
 const menuPhoto=/^\/_customer-menu\/photos\/(v[12])\/[a-f0-9]{64}\.(?:jpg|png|webp)\/(square|display|till)\/(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)\.webp$/;
-export function matchGuestMenu(target:string):MenuKind|undefined{
+function matchGuestMenu(target:string):MenuKind|undefined{
  const query=target.indexOf('?');
  const path=query===-1?target:target.slice(0,query);
  if(path==='/'||menuPage.test(path))return 'page';
@@ -72,14 +73,17 @@ export function matchGuestMenu(target:string):MenuKind|undefined{
  const photo=menuPhoto.exec(path);
  if(photo&&(photo[1]==='v2')===(photo[2]==='till'))return 'asset';
 }
-export async function authorizeGuestMenu(route:Readonly<{venueId:string}>,signal:AbortSignal,origin='http://10.79.0.3:3445'):Promise<boolean>{
- const response=await fetch(`${origin}/guest-menu/${route.venueId}`,{
+async function authorizeGuestMenu(route:Readonly<{venueId:string}>,signal:AbortSignal):Promise<boolean>{
+ const response=await fetch(`http://${guestMenuAuthority.host}:${guestMenuAuthority.port}/guest-menu/${route.venueId}`,{
   method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(1000)]),
  });
  await response.body?.cancel();
  if(response.status===204)return true;
  if(response.status===404)return false;
  throw new Error('guest_menu_authority_unavailable');
+}
+export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string}>|undefined{
+ if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,authorize:authorizeGuestMenu};
 }
 const menuBytes=2*1024*1024;
 function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=true):Record<string,string>{

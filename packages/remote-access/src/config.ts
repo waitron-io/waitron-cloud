@@ -2,6 +2,7 @@ import {isAddress,isHostname,isPeerKey,isUuid,type GatewayRoute} from './manifes
 import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
+export const guestMenuAuthority={host:'10.79.0.3',port:3445};
 interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
  const value=env.GATEWAY_LIVE_GUEST_MENU??'0';

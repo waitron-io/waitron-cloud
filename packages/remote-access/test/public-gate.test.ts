@@ -13,7 +13,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
-import {authorizeGuestMenu,createPublicGate,matchGuestMenu,type PublicGateOptions,type PublicGateRoute} from '../src/public-gate.ts';
+import {createPublicGate,gatewayGuestMenu,type PublicGateOptions,type PublicGateRoute} from '../src/public-gate.ts';
 const host='sol.example.test';
 const venueId='30000000-0000-4000-8000-000000000012';
 type SignedRoute=PublicGateRoute&{venueId:string};
@@ -431,6 +431,7 @@ for(const locale of ['en','es'])for(const failure of [403,404,503,'disconnect'] 
 });
 
 const menuPath='/synthetic-menu',menuAccept={accept:'text/html'};
+const menuEnabled={CLOUD_VENUE_SERVICE_LEVELS:'test',GATEWAY_LIVE_GUEST_MENU:'1'};
 test('public menu forwards only an allowed GET or HEAD over verified box TLS',async()=>{
  const requests:string[]=[];
  const f=await fixture(undefined,{respond:(req,res)=>{
@@ -464,7 +465,8 @@ test('public menu forwards only an allowed GET or HEAD over verified box TLS',as
 
 test('public menu passes raw page queries to the TLS box and follows only query-free relative redirects',async()=>{
  const targets:string[]=[];
- const f=await fixture(undefined,{match:matchGuestMenu,respond:(req,res)=>{
+ const {match}=gatewayGuestMenu(menuEnabled,false)!;
+ const f=await fixture(undefined,{match,respond:(req,res)=>{
   const target=req.url!;
   targets.push(target);
   if(target.includes('?'))res.writeHead(302,{location:target.split('?')[0]!});
@@ -485,7 +487,8 @@ test('public menu passes raw page queries to the TLS box and follows only query-
 });
 
 test('public menu admits only the box’s public assets and photo recipes',async()=>{
- const f=await fixture(undefined,{match:matchGuestMenu,respond:(_req,res)=>res.end('published')});
+ const {match}=gatewayGuestMenu(menuEnabled,false)!;
+ const f=await fixture(undefined,{match,respond:(_req,res)=>res.end('published')});
  const assets='/_customer-menu/assets/',photos='/_customer-menu/photos/',image='a'.repeat(64)+'.webp';
  const square=`${photos}v1/${image}/square/0-50-100.webp`,dish=`${photos}v2/${image}/till/10-0-125.webp`;
  try{
@@ -495,10 +498,10 @@ test('public menu admits only the box’s public assets and photo recipes',async
   assert.equal(f.count(),7);
   for(const path of ['/public/availability','/_cloud/challenge','/_cloud/challenge.js','/_cloud/worker.js','/_cloud/solve'])
    assert.equal((await f.send(path+'?x=1')).status,404,path);
-  for(const path of ['//synthetic-menu','/synthetic-menu/../es','/synthetic-menu%2fes','/synthetic-menu\\es',
-   '/synthetic-menu-','/Synthetic-menu','/'+ 'a'.repeat(64),assets+'.',assets+'..',assets+'nested/chunk.js',
+  for(const path of ['//synthetic-menu','/synthetic-menu/../es','/synthetic-menu/.','/synthetic-menu/..',
+   '/synthetic-menu%2fes','/synthetic-menu\\es','/synthetic-menu-','/Synthetic-menu','/'+ 'a'.repeat(64),assets+'.',assets+'..',assets+'nested/chunk.js',
    assets+'chunk.js?',square+'?quality=1',dish.replace('/v2/','/v1/'),square.replace('/v1/','/v2/'),
-   square.replace('0-50','00-50'),square.replace(image,image.toUpperCase()),square.replace('.webp/','.svg/')])
+   square.replace('0-50','00-50'),square.replace('a'.repeat(64),'A'.repeat(64)),square.replace('.webp/','.svg/')])
    assert.equal((await f.send(path)).status,404,path);
   assert.equal(f.count(),7);
  }finally{await f.close();}
@@ -628,6 +631,7 @@ test('public menu replaces an oversized response declared at headers with a read
 
 test('public menu checks signed venue authority and stops on denial, failure or cancellation',{timeout:5000},async t=>{
  const requests:string[]=[];
+ const destinations:string[]=[];
  let answer=204;
  const reader=createServer((req,res)=>{
   requests.push(`${req.method} ${req.url}`);
@@ -638,10 +642,13 @@ test('public menu checks signed venue authority and stops on denial, failure or 
  await once(reader,'listening');
  const bound=reader.address();assert.ok(bound&&typeof bound!=='string');
  const origin='http://127.0.0.1:'+bound.port;
- const f=await fixture(undefined,{
-  authorize:(route,signal)=>authorizeGuestMenu(route,signal,origin),
-  respond:(_req,res)=>res.end('menu'),
+ const fetchAuthority=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',(input:string,init:RequestInit)=>{
+  destinations.push(input);
+  return fetchAuthority(origin+new URL(input).pathname,init);
  });
+ const {authorize}=gatewayGuestMenu(menuEnabled,false)!;
+ const f=await fixture(undefined,{authorize,respond:(_req,res)=>res.end('menu')});
  t.after(()=>f.close());
  const signedRequest='GET /guest-menu/30000000-0000-4000-8000-000000000012';
  for(const [reply,status,reads] of [[204,200,2],[404,404,1],[200,503,1],[302,503,1],[500,503,1],[0,503,1]] as const){
@@ -651,11 +658,19 @@ test('public menu checks signed venue authority and stops on denial, failure or 
   assert.equal(f.count(),1);
  }
  const visitor=new AbortController(),reading=once(reader,'request');
- const rejected=assert.rejects(authorizeGuestMenu({venueId},visitor.signal,origin),{name:'AbortError'});
+ const rejected=assert.rejects(authorize({venueId},visitor.signal),{name:'AbortError'});
  await reading;
  visitor.abort();
  await rejected;
  assert.deepEqual(requests,[signedRequest]);
+ assert.deepEqual([...new Set(destinations)],['http://10.79.0.3:3445/guest-menu/30000000-0000-4000-8000-000000000012']);
+});
+
+test('gateway menu options use the box’s dedicated port only with explicit opt-in',()=>{
+ const mode={CLOUD_VENUE_SERVICE_LEVELS:'test'};
+ assert.equal(gatewayGuestMenu(mode,false),undefined);
+ assert.equal(gatewayGuestMenu({...mode,GATEWAY_LIVE_GUEST_MENU:'0'},false),undefined);
+ assert.equal(gatewayGuestMenu(menuEnabled,false)?.port,8443);
 });
 
 test('gateway validates the public menu switch before network startup',()=>{

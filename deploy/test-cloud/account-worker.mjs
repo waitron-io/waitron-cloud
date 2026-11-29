@@ -16,6 +16,7 @@ import { loadPortalAssets } from '../../packages/account-http/src/portal.ts';
 import { startAccountServer } from '../../packages/account-http/src/server.ts';
 import { startGuestMenuServer } from '../../packages/account-http/src/guest-menu-server.ts';
 import { startGuestMenuAuthority } from '../../packages/remote-access/src/guest-menu.ts';
+import { guestMenuAuthority } from '../../packages/remote-access/src/config.ts';
 let captures;let actionDemo;
 let pool;
 let running;
@@ -86,7 +87,8 @@ try {
     }
     if(liveGuestMenu&&!stopRequested){
       const ephemeral=Number(portText)===0;
-      guestAuthority=await startGuestMenuAuthority({connectionString:process.env.DATABASE_URL},ephemeral?'127.0.0.1':'10.79.0.3',ephemeral?0:3445);
+      guestAuthority=await startGuestMenuAuthority({connectionString:process.env.DATABASE_URL},
+        ephemeral?'127.0.0.1':guestMenuAuthority.host,ephemeral?0:guestMenuAuthority.port);
     }
     const addressLookup=addressLookupOptionsFromEnv(process.env);
     running = await startAccountServer({guestOrigin,liveGuestMenu,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:actionDemoEnabled?process.env.CLOUD_OPERATOR_ACCOUNT_ID:undefined,operatorVenues,planMode,allowances,staffCertificates,translation,billingAccount,billingMethods,addressLookup,tunnelProvision,captures:captures?.options,exitRanges,relay:relay?.admission,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
