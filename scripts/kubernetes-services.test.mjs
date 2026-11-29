@@ -193,6 +193,12 @@ test('measured stops cover all three machines and the live roles before returnin
   }}}), /synthetic probe failed during stop/);
   assert.equal(request.aborted, true);
 
+  changes.length = 0;
+  await assert.rejects(run('b', publication, {context: {probes: {
+    prepareStop(node) {assert.equal(node, 'b'); throw Error('p1.signup_budget');},
+  }}}), /p1\.signup_budget/);
+  assert.deepEqual(changes, [], 'refused budget must prevent the stop');
+
   await t.test('Stockholm retains failed checks across stops, after verifying each rejoin', async () => {
     changes.length = 0;
     const legs = await run('b', undefined, {mail: '', failures: [{check: 'p1.session_after_recovery', count: 1}], context: {recordFailures: true,

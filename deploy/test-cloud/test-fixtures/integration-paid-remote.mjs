@@ -158,7 +158,7 @@ export async function proveIntegrationPaidRemote({docker, compose, control, acco
     const pairedPeer = {...peer, gatewayAddress: placement.address.replace(/\.\d+$/, '.1')};
     if (stockholm.baseline) {
       await untilRemote(signal => target.peerTraffic(peer.peerPublicKey, signal), 30000, stockholm.signal, 'baseline_peer_traffic');
-      let serviceStops, coldRestart;
+    let serviceStops, coldRestart, probeAttempts;
       if (stockholm.measureStops) {
         const tunnel = () => docker(['inspect', '--format', '{{.State.Running}} {{.State.StartedAt}}', peerId]);
         const started = await tunnel();
@@ -175,7 +175,7 @@ export async function proveIntegrationPaidRemote({docker, compose, control, acco
             public: signal => probe(placement.publicHostname, '/public/availability', {cookie, signal}),
           },
         };
-        ({serviceStops, coldRestart} = await withFixturePeerTraffic({docker, peerId, peer: pairedPeer, signal: stockholm.signal},
+        ({serviceStops, coldRestart, probeAttempts} = await withFixturePeerTraffic({docker, peerId, peer: pairedPeer, signal: stockholm.signal},
           () => stockholm.measureStops(verifyRoutes, async (survivors, {signal, started}) => {
             const worker = await target.publicationWorker(survivors, signal);
             const {certificate_public: initial} = await phase('stockholm-remote-publication', {}, signal);
@@ -191,7 +191,7 @@ export async function proveIntegrationPaidRemote({docker, compose, control, acco
         assert.equal(await tunnel(), started, 'integration.outside_tunnel_replaced');
       }
       return {staffHttps: true, publicHttps: true, unknownNameRefused: true, wrongCertificateRefused: true,
-        privatePathRefused: true, peerTraffic: true, venueId: paid.venueId, ...(serviceStops && {serviceStops, sameTunnel: true}), ...(coldRestart && {coldRestart})};
+        privatePathRefused: true, peerTraffic: true, venueId: paid.venueId, ...(serviceStops && {serviceStops, probeAttempts, sameTunnel: true}), ...(coldRestart && {coldRestart})};
     }
     if (stockholm.machineLoss) {
       const prepareRoutes = signal => check(signal, publicResponse.certificateSha256, true);

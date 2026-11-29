@@ -15,6 +15,8 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
   now = () => performance.now(), sleep = ms => delay(ms, undefined, {signal})}) {
   const names = ['session', 'remote', 'login', 'backup', 'signup'];
   const finalBackupAfter = holdMs === undefined ? 900_000 : holdMs - 60_000;
+  const secondFreshAfter = holdMs >= 900_000 ? 450_000 : undefined;
+  const freshBackups = [];
   const samples = [], states = Object.fromEntries(names.map(name => [name, {next: 0, count: 0}]));
   const failures = new Map();
   const fail = (check, error = Error(check)) => {
@@ -32,6 +34,10 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
   }
   signal?.throwIfAborted();
   const faultAt = now();
+  const sample = (name, pending, durationMs, ok) => ({
+    name, startedMs: pending.at - faultAt, durationMs, ok,
+    ...(pending.attempts.length && {attempts: pending.attempts.map(attempt => ({...attempt}))}),
+  });
   ready();
   let stoppedAt, replacementReady = false, signalFailure, repair;
   const repairController = recordFailures && new AbortController();
@@ -43,11 +49,15 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
   Promise.resolve().then(replacement).then(() => {replacementReady = true;}, error => {signalFailure = error;});
   const launch = name => {
     const state = states[name], at = now(), controller = new AbortController();
-    state.pending = {at, controller, ended: false, afterStop: stoppedAt !== undefined};
-    const pending = state.pending;
-    // The measured hold ends with a retained read. Its first successful backup already ran the verifier.
-    const fresh = pending.afterStop && !(holdMs !== undefined && name === 'backup' && state.recovered);
-    (async () => probes[name](signal ? AbortSignal.any([signal, controller.signal]) : controller.signal, fresh))()
+    const afterStop = stoppedAt !== undefined;
+    const nextBackup = name === 'backup' && state.recovered;
+    const secondFresh = nextBackup && secondFreshAfter !== undefined && !state.secondFreshStarted &&
+      at < stoppedAt + finalBackupAfter;
+    const fresh = afterStop && (!nextBackup || secondFresh || holdMs === undefined);
+    if (secondFresh) state.secondFreshStarted = true;
+    const pending = state.pending = {at, controller, ended: false, afterStop, fresh, attempts: []};
+    (async () => probes[name](signal ? AbortSignal.any([signal, controller.signal]) : controller.signal,
+      fresh, attempt => pending.attempts.push(attempt)))()
       .then(result => {pending.result = result; pending.ok = true; pending.endedAt = now(); pending.ended = true;}, error => {pending.error = error; pending.endedAt = now(); pending.ended = true;});
   };
   try {
@@ -86,7 +96,7 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
         if (pending?.ended) {
           const ok = pending.ok && !pending.expired && pending.endedAt - pending.at <= deadline;
           const durationMs = (pending.endedAt ?? at) - pending.at;
-          samples.push({name, startedMs: pending.at - faultAt, durationMs, ok: Boolean(ok)});
+          samples.push(sample(name, pending, durationMs, Boolean(ok)));
           state.pending = undefined;
           if (!ok && state.recovered && !pending.expired) {
             fail(afterRecovery, Error(durationMs > deadline ? deadlineMessage(durationMs) : afterRecovery, {cause: pending.error}));
@@ -103,19 +113,32 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
                 state.longestGapMs = Math.max(state.longestGapMs, pending.endedAt - (state.baselineAt ?? faultAt));
               }
               state.recovered = true; state.count++;
-              if (name === 'backup' && pending.at >= stoppedAt + finalBackupAfter) state.finalBackup = true;
+              if (name === 'backup') {
+                if (pending.fresh && holdMs !== undefined) {
+                  freshBackups.push({...pending.result, completedMs: pending.endedAt - faultAt});
+                }
+                if (pending.at >= stoppedAt + finalBackupAfter && (holdMs === undefined || !pending.fresh)) {
+                  state.finalBackup = true;
+                  state.retained = pending.result?.retained === true;
+                }
+              }
             }
           }
           state.next = pending.at + (name === 'session' || name === 'remote' ? 5000 : name === 'login' && state.recovered ? 60000 : 15000);
         }
         if (!state.recovered && stoppedAt !== undefined) recoveryTimeout(at - faultAt);
-        if (holdEnded && state.pending) fail('p1.' + name + '_hold_pending');
+        if (holdEnded && state.pending) {
+          samples.push(sample(name, pending, at - pending.at, false));
+          fail('p1.' + name + '_hold_pending');
+        }
         if (holdEnded) continue;
         if ((stoppedAt === undefined && name === 'signup') || state.pending || at < state.next) continue;
         if (recordFailures && stoppedAt !== undefined && name !== 'backup' && name !== 'signup' &&
             at + deadline >= stoppedAt + holdMs) continue;
         if (name === 'signup' && state.recovered) continue;
-        if (name === 'backup' && state.recovered && (state.finalBackup || at < stoppedAt + finalBackupAfter)) continue;
+        // Leave a full verifier deadline between the second capture and the final retained read.
+        const nextBackupAfter = state.secondFreshStarted ? finalBackupAfter : secondFreshAfter ?? finalBackupAfter;
+        if (name === 'backup' && state.recovered && (state.finalBackup || at < stoppedAt + nextBackupAfter)) continue;
         launch(name);
       }
       if (holdEnded) {
@@ -124,7 +147,9 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
       }
       if (holdEnded || (replacementReady && (!reconcile || repair?.done) && states.backup.finalBackup && at >= stoppedAt + (holdMs ?? 0) &&
           names.every(name => states[name].recovered && !states[name].pending))) {
-        return {samples, backupsAfterStop: states.backup.count, reconciliation: reconcile ? repair?.result : 'unavailable',
+        return {samples, faultAtMs: faultAt, backupsAfterStop: states.backup.count,
+          ...(holdMs !== undefined && {backupProofs: {fresh: freshBackups, retained: states.backup.retained ?? false}}),
+          reconciliation: reconcile ? repair?.result : 'unavailable',
           stoppedMs: stoppedAt - faultAt, offMs: at - stoppedAt,
           ...(recordFailures && {failures: [...failures].map(([check, count]) => ({check, count}))}),
           recovery: Object.fromEntries(names.map(name => {
@@ -150,37 +175,54 @@ export function p1SignupLimits(setting) {
 }
 
 // Both signup endpoints and every login share the real proxy's source identity.
-export function createP1Budget(now = () => performance.now(), signupRequestsPerHour = 5) {
-  const logins = [];
+export function createP1Budget(now = () => performance.now(), signupRequestsPerHour = 5, {sharedSignupWindow = false} = {}) {
+  const logins = [], signupAttempts = [], attempts = [];
+  let stopped;
   const signups = {
     'signup-request': {attempts: [], limit: signupRequestsPerHour, windowMs: 3_600_000, reserve: Math.min(6, signupRequestsPerHour)},
     'signup-complete': {attempts: [], limit: 8, windowMs: 900_000, reserve: 2},
   };
-  const recent = (rows, ms, email) => rows.filter(row => now() - row.at < ms && (!email || row.email === email)).length;
+  const recent = (rows, ms, email) => rows.filter(row => now() - row.atMs < ms && (!email || row.email === email)).length;
+  const requireRoom = email => {
+    assert.ok(recent(logins, 60000) <= 4, 'p1.login_budget');
+    assert.ok(recent(logins, 900000, email) <= 18, 'p1.email_budget');
+    for (const {attempts, limit, windowMs, reserve} of Object.values(signups)) {
+      assert.ok(recent(attempts, windowMs) <= limit - reserve, 'p1.signup_budget');
+    }
+    if (sharedSignupWindow) assert.ok(recent(signupAttempts, 900_000) <= 6, 'p1.signup_budget');
+  };
   return {
-    attempt(kind, email) {
-      if (kind === 'login') {
+    attempt(name, email) {
+      const row = {name, atMs: now(), ...(stopped !== undefined && {stopped}), status: null};
+      if (name === 'login') {
         assert.ok(recent(logins, 60000) < 8, 'p1.login_budget');
         assert.ok(recent(logins, 900000, email) < 24, 'p1.email_budget');
-        logins.push({at: now(), email});
+        row.email = email;
+        logins.push(row);
       } else {
-        const {attempts, limit, windowMs} = signups[kind];
+        const {attempts, limit, windowMs} = signups[name];
         assert.ok(recent(attempts, windowMs) < limit, 'p1.signup_budget');
-        attempts.push({at: now(), email});
+        // A request must leave enough room to send its confirmation.
+        if (sharedSignupWindow) assert.ok(recent(signupAttempts, 900_000) < (name === 'signup-request' ? 7 : 8), 'p1.signup_budget');
+        attempts.push(row);
+        signupAttempts.push(row);
       }
+      attempts.push(row);
+      return status => {row.status = status;};
     },
-    requireRoom(email) {
-      assert.ok(recent(logins, 60000) <= 4, 'p1.login_budget');
-      assert.ok(recent(logins, 900000, email) <= 18, 'p1.email_budget');
-      for (const {attempts, limit, windowMs, reserve} of Object.values(signups)) {
-        assert.ok(recent(attempts, windowMs) <= limit - reserve, 'p1.signup_budget');
-      }
+    requireRoom,
+    prepareStop(node, email) {
+      requireRoom(email);
+      stopped = node;
+      return () => {stopped = undefined;};
     },
+    attempts: () => attempts.map(row => ({...row})),
     signupDelayMs() {
       const at = now();
       const {attempts, limit, windowMs, reserve} = signups['signup-request'];
       const limiting = attempts.at(-(limit - reserve + 1));
-      return limiting ? Math.max(0, limiting.at + windowMs - at) : 0;
+      const shared = sharedSignupWindow ? signupAttempts.at(-7) : undefined;
+      return Math.max(0, limiting ? limiting.atMs + windowMs - at : 0, shared ? shared.atMs + 900_000 - at : 0);
     },
   };
 }

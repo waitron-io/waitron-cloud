@@ -357,7 +357,7 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
     const survivors = nodes.filter(name => name !== node);
     const stopped = Promise.withResolvers();
     stopped.promise.catch(() => {});
-    let stopping, fault;
+    let stopping, fault, finishStop;
     const leg = new AbortController();
     const limit = AbortSignal.any([leg.signal, ...[signal].filter(Boolean)]);
     const sessionBeforeStop = await check('session_activity', () => probes?.sessionActivity?.(limit));
@@ -371,6 +371,7 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
           return {...result, ...(mailRetained && {mailRetained})};
         },
         ready() {
+          finishStop = probes?.prepareStop?.(node);
           stopping = Promise.resolve().then(() => stopNode(node, {measured: true, afterRestart: options => restore(node, options),
             async whileStopped(details) {
               fault = details;
@@ -395,6 +396,7 @@ export async function measureServiceStops({nodes, inventory, stopNode, restore, 
         await stopping?.catch(() => {});
         throw error;
       }
+      finally {finishStop?.();}
       const receipt = await stopping;
       assert.ok(receipt?.stopped === node && receipt.offMs >= holdMs, 'services.stop_missing:' + node);
       const {signup, backup} = receipt.recovery;

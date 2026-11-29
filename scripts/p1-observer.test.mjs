@@ -123,6 +123,61 @@ test('the final measured backup probe reads retained data without starting anoth
   assert.equal(result.backupsAfterStop, 2);
 });
 
+test('a fifteen-minute hold records two fresh restores and a separate final retained read', async () => {
+  let clock = 12_000;
+  const backupCalls = [];
+  const healthy = async () => true;
+  const observe = await api.observeP1({holdMs: 900_000, recordFailures: true, now: () => clock,
+    sleep: async ms => {clock += ms; await new Promise(setImmediate);},
+    ready() {}, stopped: async () => {}, replacement: async () => {},
+    probes: {session: healthy, remote: healthy, login: healthy, signup: healthy, backup: async (_signal, fresh) => {
+      backupCalls.push([clock, fresh]);
+      return fresh ? {pointId: 'point-' + clock, attemptId: 'attempt-' + clock, retained: true} : {retained: true};
+    }},
+  });
+  assert.deepEqual(backupCalls, [[12_000, false], [12_000, true], [462_000, true], [852_000, false]]);
+  assert.equal(observe.faultAtMs, 12_000);
+  assert.deepEqual(observe.backupProofs, {fresh: [
+    {pointId: 'point-12000', attemptId: 'attempt-12000', retained: true, completedMs: 1000},
+    {pointId: 'point-462000', attemptId: 'attempt-462000', retained: true, completedMs: 451_000},
+  ], retained: true});
+  assert.deepEqual(observe.failures, []);
+});
+
+test('the observer retains the transport attempts inside a scheduled probe', async () => {
+  let clock = 0;
+  const healthy = async () => true;
+  const result = await api.observeP1({holdMs: 360_000, recordFailures: true, now: () => clock,
+    sleep: async ms => {clock += ms; await new Promise(setImmediate);},
+    ready() {}, stopped: async () => {}, replacement: async () => {},
+    probes: {remote: healthy, login: healthy, signup: healthy, backup: healthy,
+      session: async (_signal, fresh, record) => {
+        if (fresh && clock === 0) {
+          record?.({atMs: 0, durationMs: 10, status: 503});
+          record?.({atMs: 1000, durationMs: 15, status: 200});
+        }
+      },
+    },
+  });
+  assert.deepEqual(result.samples.find(row => row.name === 'session').attempts, [
+    {atMs: 0, durationMs: 10, status: 503}, {atMs: 1000, durationMs: 15, status: 200},
+  ]);
+});
+
+test('a probe still pending at the hold boundary is recorded and cancelled', async () => {
+  let clock = 0;
+  const healthy = async () => true;
+  const result = await api.observeP1({holdMs: 360_000, recordFailures: true, now: () => clock,
+    sleep: async ms => {clock += ms; await new Promise(setImmediate);},
+    ready() {}, stopped: async () => {}, replacement: async () => {},
+    probes: {session: healthy, remote: healthy, login: healthy, signup: healthy, backup: async signal => {
+      if (clock >= 300_000) await new Promise(resolve => signal.addEventListener('abort', resolve, {once: true}));
+    }},
+  });
+  assert.deepEqual(result.samples.filter(row => row.name === 'backup').at(-1),
+    {name: 'backup', startedMs: 300_000, durationMs: 60_000, ok: false});
+});
+
 // A recovery success cannot excuse a later failure in the same leg.
 test('a scheduled outage after recovery fails the leg', async () => {
   assert.equal(typeof api.observeP1, 'function');
@@ -265,6 +320,34 @@ test('signup spacing reserves six confirmation requests for the next service sto
   clock = 3_605_000;
   assert.equal(budget.signupDelayMs(), 0);
   budget.attempt('signup-request', 'second-stop@example.test');
+});
+
+test('service-stop signup shares the fifteen-minute budget and records setup and actual replies', () => {
+  let clock = 10;
+  const budget = api.createP1Budget(() => clock, 20, {sharedSignupWindow: true});
+  budget.attempt('signup-request', 'setup@example.test')(202);
+  budget.attempt('signup-complete')(201);
+  clock = 30;
+  budget.prepareStop('node-two');
+  budget.attempt('login', 'probe@example.test')(202);
+  for (let i = 0; i < 5; i++) budget.attempt('signup-request', 'unused@example.test')(503);
+  assert.throws(() => budget.attempt('signup-request', 'unused@example.test'), /p1.signup_budget/);
+  budget.attempt('signup-complete')(201);
+  assert.throws(() => budget.prepareStop('node-three'), /p1.signup_budget/);
+  assert.equal(budget.signupDelayMs(), 899_980);
+  assert.deepEqual(budget.attempts().slice(0, 3), [
+    {name: 'signup-request', atMs: 10, status: 202},
+    {name: 'signup-complete', atMs: 10, status: 201},
+    {name: 'login', atMs: 30, stopped: 'node-two', email: 'probe@example.test', status: 202},
+  ]);
+  assert.equal(budget.attempts().length, 9);
+  clock = 900_010;
+  const finish = budget.prepareStop('node-three');
+  budget.attempt('signup-request');
+  assert.deepEqual(budget.attempts().at(-1), {name: 'signup-request', atMs: 900_010, stopped: 'node-three', status: null});
+  finish();
+  budget.attempt('signup-complete')(201);
+  assert.deepEqual(budget.attempts().at(-1), {name: 'signup-complete', atMs: 900_010, status: 201});
 });
 
 test('fragmented stop signals preserve ordering', async () => {

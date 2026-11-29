@@ -31,12 +31,14 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
     const api = (path, body, headers, _trust, _servername, signal, _fresh, onHeaders) =>
       requestIntegrationApi({...options, path, signal, headers}, body, false, onHeaders);
     const session = createMeasuredSessionProbe(api, browser);
+    const attempts = [];
     try {
       if (retry) {
         await session();
         await session();
         if (retry === 'activity 503') await session.activity();
-        else await session(retry === 'already aborted' ? AbortSignal.abort() : undefined);
+        else await session(retry === 'already aborted' ? AbortSignal.abort() : undefined, false,
+          attempt => attempts.push(attempt));
       } else {
         const healthy = async () => true;
         await observeP1({probes: {session, remote: healthy, login: healthy, backup: healthy, signup: healthy},
@@ -45,6 +47,8 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
     } catch (error) {
       console.error(error.message);
       process.exitCode = 1;
+    } finally {
+      for (const attempt of attempts) console.error('Test session attempt ' + JSON.stringify(attempt));
     }
   `;
   const cases = [
@@ -148,6 +152,10 @@ test('measured session logs interruptions and retries over HTTPS', {concurrency:
         return;
       }
       assert.equal(calls, 4, result.stderr);
+      const attempts = result.stderr.split('\n').filter(line => line.startsWith('Test session attempt '))
+        .map(line => JSON.parse(line.slice('Test session attempt '.length)));
+      assert.deepEqual(attempts.map(row => row.status), [503, mode === 'second 503' ? 503 : mode === 'late success' ? null : 200]);
+      assert.ok(attempts[1].atMs - attempts[0].atMs >= 950);
       assert.ok(retryAt - firstRefusalAt >= 950, 'the same cookie waits for Retry-After');
       assert.deepEqual({firstStatus, retryAfter, status, expiresAt}, {
         firstStatus: 503, retryAfter: '1', status: mode === 'second 503' ? 503 : mode === 'late success' ? null : 200, expiresAt: expiry,
@@ -559,6 +567,38 @@ test('a fresh outside backup keeps the original verification bound to its origin
   assert.deepEqual(await run(() => assert.fail('pre-stop read must use the existing capture'), false),
     {attemptId: 'first', retained: true});
   await assert.rejects(async () => run(async () => original, true), /integration\.fault_backup_not_new/);
+});
+
+test('the service-stop signup completes with the delivered token and reports only the worker', async () => {
+  const {completeOutsideSignup} = await load();
+  const origin = 'https://cloud.example.test', recipient = 'rehearsal@example.test';
+  const signal = AbortSignal.timeout(5000);
+  const token = 'a'.repeat(43);
+  const run = async status => {
+    const posted = [];
+    const result = await completeOutsideSignup({origin, recipient, signal, password: 'Fixture password',
+      readMail: async email => {
+        assert.equal(email, recipient);
+        assert.deepEqual(posted, ['/api/account/signup/request']);
+        return {Username: 'node-one', Text: origin + '/signup#token=' + token};
+      },
+      api: async (path, body, _credentials, _ca, _hostname, limit) => {
+        posted.push(path);
+        assert.equal(limit, signal);
+        if (path === '/api/account/signup/request') {
+          assert.deepEqual(body, {email: recipient});
+          return {status: 202};
+        }
+        assert.equal(path, '/api/account/signup/complete');
+        assert.deepEqual(body, {token, password: 'Fixture password'});
+        return {status, body: {accountId: 'synthetic-account'}};
+      },
+    });
+    assert.deepEqual(posted, ['/api/account/signup/request', '/api/account/signup/complete']);
+    return result;
+  };
+  assert.deepEqual(await run(201), {worker: 'node-one'});
+  await assert.rejects(run(503), /integration\.fault_signup_complete/);
 });
 
 test('the signed upload rehearsal checks the first fresh reply and any later reserve failures', async () => {
