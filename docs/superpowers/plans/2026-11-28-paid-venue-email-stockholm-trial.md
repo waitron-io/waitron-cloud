@@ -2,6 +2,8 @@
 
 Qualify Stockholm SES, deliver one box-signed invitation to the owner, and show how to return to Mailpit. The watcher recorded the owner’s “Yes, the trial (Recommended)” at 05:40 CET on 28 November under `VENUE-EMAIL-PAID`. Use the sender domain and sole verified owner inbox from the 27 November 16:08 signing receipt. Confirm its private test venue and paired installation before generating settings. The venue switch sends only this box’s staff mail to that inbox. [Qualification guide](../../ses-feedback-qualification.md) · [Offline rehearsal](2026-11-28-paid-venue-email-ses-delivery.md)
 
+For the direct Gmail retest cleared on 29 November, use the newly approved inbox for the permission readback and the settings pin. Enter the address exactly as approved, including dots. Send one invitation during the reserved turn, then restore Mailpit.
+
 ## Land offline PR A, then B, after watcher clearance
 
 - **A · Routing and startup · 65–90 product / 55–75 test lines.** Adapt the split in `email-outbox.ts` to `relay-worker.ts`. Read the sealed recipient under the existing message identity lock. Match the grant’s locked venue, installation and normalized recipient before the SES scope lock and attempt, for either From. Preserve lock order, row and authority rechecks, local mail capture, Reply-To, retry and settlement. Venue From requires the pinned address and fresh matching signing. Share the reader in `deploy/test-cloud/ses-runtime.mjs`. Load the account pilot’s existing recipient keys even when its sender is off. Refuse an independent venue key set. Wire the new worker-only `deploy/test-cloud/compose.amazon-venue-ses.yaml` through `scripts/test-cloud-deploy.mjs` and `deploy/test-cloud/{email-worker,relay-runtime}.mjs`.
