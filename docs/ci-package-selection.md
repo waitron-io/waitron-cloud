@@ -55,19 +55,23 @@ jobs rather than 28. Its consumers really are broad. An unshared registration
 test selects its five existing partitions. These historical counts describe the earlier PR policy, retained for main
 pushes; current PR source changes run only registration's own partitions.
 
-The same registration source change now selects 30 jobs from the full plan's
-31. An unshared registration test selects all seven registration partitions. The historical sample above keeps
-its original five-partition counts.
+A full plan has 33 package jobs. A PR scoped to registration selects all nine
+registration partitions. The historical sample above keeps its original
+five-partition counts.
 
 ## Keep slow files apart
 
 Filename order can put several slow files in one job. Portal uses six groups,
-registration uses seven and account HTTP uses four. Each uses
-[`ci-measured-shards.mjs`](../scripts/ci-measured-shards.mjs) to put the heaviest
-remaining file in the lightest group and run the current files explicitly.
+registration uses nine and account HTTP uses four. They use
+[`ci-measured-shards.mjs`](../scripts/ci-measured-shards.mjs) to assign the heaviest
+remaining file first and run the current files explicitly. Portal and account
+HTTP pick the lightest group. Registration picks the group estimated to finish
+first with three workers running files in filename order.
 New files use the mean weight of current measured files. Removed files drop out of that mean.
-The file durations omit module loading and overlap under Node’s default concurrency.
-Measure a job’s elapsed time from start to finish, including setup.
+File durations omit module loading and overlap when files run concurrently.
+Measure a job's elapsed time from start to finish, including setup.
+See [registration CI runtime](backlog/package-ci-runtime.md#allocate-work-by-elapsed-file-time)
+for that table's source runs.
 
 To refresh portal’s table, take the basename and `durationMs` from each
 `# File duration:` record in all six portal jobs of one healthy hosted run.

@@ -10,7 +10,7 @@ import {registrationFiles} from './ci-run-registration-shard.mjs';
 
 const {assertSummary} = summary;
 const results = {changes: 'success', typecheck: 'success', root: 'success', packages: 'success', receipts: 'skipped'};
-const partitions = [['registration', 7], ['account-http', 4], ['backups', 7], ['portal', 6], ['remote-access', 4]];
+const partitions = [['registration', 9], ['account-http', 4], ['backups', 7], ['portal', 6], ['remote-access', 4]];
 const rowsFor = (name, count) => Array.from({length: count}, (_, i) => ({package: `@waitron-cloud/${name}`, shard: i + 1, shards: count}));
 
 test('summary policy contains exactly the real workspace packages, including no obsolete names', () => {
@@ -44,7 +44,7 @@ test('summary refuses every omitted shard even when all remaining planned jobs p
 
 test('summary refuses self-consistent plans that change the registered partition count', () => {
   for (const [name, count] of partitions) {
-    for (const declared of new Set([1, count - 1, count + 1, ...(name === 'registration' ? [5, 6, 8] : name === 'portal' ? [3] : [])])) {
+    for (const declared of new Set([1, count - 1, count + 1, ...(name === 'registration' ? [5, 6, 7] : name === 'portal' ? [3] : [])])) {
       assert.throws(() => summarize(rowsFor(name, declared)), /Invalid package allocation/, `${name}: declared ${declared}`);
     }
     assert.throws(() => summarize([{package: `@waitron-cloud/${name}`, shard: 1}]), /Invalid package allocation/);
@@ -75,7 +75,7 @@ test('summary refuses inconsistent shard denominators and mixed valid package al
 test('registration shards discover every current file and a future file exactly once through Node', () => {
   const workspace = loadWorkspace();
   const rows = workPlan({full: false, packages: ['@waitron-cloud/registration']}, workspace).packages;
-  assert.equal(rows.length, 7);
+  assert.equal(rows.length, 9);
   const files = readdirSync(new URL('../packages/registration/test/', import.meta.url))
     .filter(name => name.endsWith('.test.ts')).concat('zz-future-registration.test.ts').sort();
   assert.equal(new Set(files).size, files.length);
@@ -96,6 +96,7 @@ test(${JSON.stringify(name)}, async () => {
     for (const row of rows) {
       const selectedFiles = registrationFiles(row.shard, files);
       assert.ok(selectedFiles.length > 0);
+      assert.deepEqual(selectedFiles, [...selectedFiles].sort());
       const output = execFileSync(process.execPath, ['--test', '--test-reporter=tap', '--test-concurrency=1', '--test-timeout=30000',
         ...selectedFiles], {cwd: root, env, encoding: 'utf8', timeout: 30_000});
       const selected = [...output.matchAll(/^ok \d+ - (.+)$/gm)].map(match => match[1]);
