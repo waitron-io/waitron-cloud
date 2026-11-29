@@ -164,6 +164,32 @@ test('the observer retains the transport attempts inside a scheduled probe', asy
   ]);
 });
 
+test('fractional clock readings agree across samples, recovery and backup proofs', async () => {
+  const faultAt = 59_613.265782, stoppedAt = 113_391.400416, firstBackupAt = 277_303.131158;
+  let clock = faultAt, finishBackup;
+  const healthy = async () => true;
+  const result = await api.observeP1({holdMs: 900_000, recordFailures: true, now: () => clock,
+    sleep: async ms => {
+      if (ms === 0) clock = stoppedAt;
+      else if (finishBackup && clock + ms >= firstBackupAt) {
+        clock = firstBackupAt;
+        finishBackup();
+        finishBackup = undefined;
+      } else clock += ms;
+      await new Promise(setImmediate);
+    },
+    ready() {}, stopped: async () => stoppedAt, replacement: async () => {},
+    probes: {session: healthy, remote: healthy, login: healthy, signup: healthy, backup: async (_signal, fresh) => {
+      if (fresh && clock === stoppedAt) await new Promise(resolve => {finishBackup = resolve;});
+      return {retained: true};
+    }},
+  });
+  const first = result.samples.find(row => row.name === 'backup');
+  assert.equal(first.startedMs + first.durationMs, 217_689.865376);
+  assert.equal(result.recovery.backup.withinMs, first.startedMs + first.durationMs);
+  assert.equal(result.backupProofs.fresh[0].completedMs, result.recovery.backup.withinMs);
+});
+
 test('a probe still pending at the hold boundary is recorded and cancelled', async () => {
   let clock = 0;
   const healthy = async () => true;

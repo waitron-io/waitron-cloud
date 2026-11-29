@@ -96,7 +96,8 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
         if (pending?.ended) {
           const ok = pending.ok && !pending.expired && pending.endedAt - pending.at <= deadline;
           const durationMs = (pending.endedAt ?? at) - pending.at;
-          samples.push(sample(name, pending, durationMs, Boolean(ok)));
+          const entry = sample(name, pending, durationMs, Boolean(ok));
+          samples.push(entry);
           state.pending = undefined;
           if (!ok && state.recovered && !pending.expired) {
             fail(afterRecovery, Error(durationMs > deadline ? deadlineMessage(durationMs) : afterRecovery, {cause: pending.error}));
@@ -106,16 +107,18 @@ export async function observeP1({probes, ready, stopped, replacement, reconcile,
             state.lastSuccess = pending.endedAt;
             // Backup probes only start fresh verification once the stop is confirmed.
             if (pending.afterStop && pending.at >= stoppedAt) {
+              // Use the sample's arithmetic so the offline check agrees for fractional clocks.
+              const completedMs = entry.startedMs + entry.durationMs;
               if (!state.recovered) {
                 recoveryTimeout(pending.endedAt - faultAt);
-                state.withinMs = pending.endedAt - faultAt;
+                state.withinMs = completedMs;
                 state.result = pending.result;
                 state.longestGapMs = Math.max(state.longestGapMs, pending.endedAt - (state.baselineAt ?? faultAt));
               }
               state.recovered = true; state.count++;
               if (name === 'backup') {
                 if (pending.fresh && holdMs !== undefined) {
-                  freshBackups.push({...pending.result, completedMs: pending.endedAt - faultAt});
+                  freshBackups.push({...pending.result, completedMs});
                 }
                 if (pending.at >= stoppedAt + finalBackupAfter && (holdMs === undefined || !pending.fresh)) {
                   state.finalBackup = true;
