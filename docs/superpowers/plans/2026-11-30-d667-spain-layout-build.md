@@ -1,0 +1,33 @@
+# Build the Spain layout for one rehearsal (D667)
+
+Give the operator a reproducible deployment for one synthetic on-site venue on `es-01`, with three private workers, managed PostgreSQL and S3, and cold copies in Paris. Build locally with synthetic inputs and mocked AWS plans. Keep the shared infrastructure deletion protections. [P1 country-cell contract](2026-10-22-cloud-country-cell.md#file-map-and-contracts)
+
+On 30 November 2026 the owner answered “Accept both (Recommended)”, as relayed by the watcher at 13:37 CET in Lane G’s `questions.md`. That accepted the build estimate and the [costed practice run](2026-11-30-d667-real-spain-layout-cost.md). The watcher cleared the revised build at 15:07 CET. Book the paid window separately before accessing AWS.
+
+Use the managed database admin login by reference. Use existing storage setup and package code. Backup and verifier workloads are outside this run. Record that limit in the release PR and the run report. [D115 owns hosted recovery](2026-11-30-d115-first-hosted-venue.md).
+
+## Build checkpoints
+
+Each slice gives the next operator a usable result and opens its PR within three hands-on hours. Stop at 24 hours, 730 added product lines or 485 added test lines across the build. The run script counts toward the product limit. Paths below are relative to `deploy/kubernetes/` or `deploy/aws/` as indicated.
+
+| Slice | Usable output and check |
+| --- | --- |
+| Release input | Kubernetes `render.mjs` takes the selected `es-01` output of AWS `handoff.mjs` in `renderDeployment(infrastructure, release, secretRefs, profile)`. `render.test.mjs` checks stable files and tree digest and rejects the wrong scope, wrong cell and mutable or missing images. Plan for 2.5 hours and 70 product / 45 test lines. |
+| Workloads | Kubernetes `country.yaml` runs the existing account, worker and gateway commands with immutable images, existing probes, one schema gate and placement across zones. `render.test.mjs` checks the generated images and placement. |
+| Identity | Kubernetes `render.mjs` and `country.yaml` bind the exact service accounts and namespace used by `remote.yaml`, `remote-worker.mjs` and `gateway-supervisor.mjs`. Existing worker and supervisor tests cover named Secret and Lease access. |
+| Services | Kubernetes `country-runtime.mjs` supplies existing commands with their credential references and endpoints. `country-runtime.test.mjs` checks verified RDS TLS settings, schema gating, secret references and isolated Mailpit configuration. |
+| Targets | AWS cell outputs, ingress module and country edge attach both target groups to the three worker groups. Kubernetes `country.yaml` and `remote.yaml` wire TCP 30443, UDP 31820 and TCP 30999. `edge.tftest.hcl` checks attachments. Kubernetes `ingress.test.mjs` checks generated ports. |
+| Node alarm | AWS `roots/country/evidence.tf` and Kubernetes `node-metrics.yaml` wire the pinned collector and existing alarm. `evidence.tftest.hcl` and `render.test.mjs` check permissions and the alarm dimension. |
+| Private access | AWS cell module and country root let the operator forward to the private cluster through existing workers using Systems Manager and suspend and resume automatic node replacement. `cell.tftest.hcl` checks the operator permission and the exact API destination on 443. Keep EKS authentication and hostname verification. |
+| Practice DNS | Agree one delegated child before this slice. The AWS DNS module and country edge and handoff use the child’s load-balancer aliases. `edge.tftest.hcl` checks the aliases, authority and existing default. |
+| Trusted HTTPS | Agree one hand-issued certificate before the DNS slice. Mount it as a stored Secret in Kubernetes `country.yaml` and reuse routing from `deploy/test-cloud/proxy.amazon.cfg` in `country-proxy.cfg`. `ingress.test.mjs` checks hostname configuration and the Secret mount. |
+
+Run the named product checks red first and register the Kubernetes tests in `test:local-stack`. Use the affected AWS checks with mocked providers. The paid run checks sign-in, traffic and certificate trust.
+
+## Run once in the booked window
+
+Reuse `observeP1` with `recordFailures`, the existing probes in `scripts/test-cloud-integration.mjs` and `stopAmazonRehearsalNode`. Join them in one script of at most 120 lines, through a surviving worker. Check it against the real deployment. Use one written command to suspend the node group’s automatic replacement before each stop and one to resume it afterwards.
+
+Staff access and sign-in must return within 90 seconds after each of three individual stops. At least 99% of checks after recovery must succeed and all saved data must still be present. Repeat the gateway’s 2-second control and 10-second interruption with operator block and unblock commands while the script samples staff access. If a single command cannot perform one of those actions on this layout, record the gateway result as open.
+
+Follow the [cost and teardown plan](2026-11-30-d667-real-spain-layout-cost.md#cost-and-limit), including the $25 stop with tax, hour-six teardown start and independent deletion check. Book any retry separately.
