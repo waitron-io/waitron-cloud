@@ -1,5 +1,7 @@
 # P1: A country cell on Kubernetes implementation plan
 
+The local phase commands below describe the [historical rehearsal source](https://github.com/waitron-io/waitron-cloud/tree/52081c74b07e6bc95657c353113c27b6002b9b78).
+
 > **For agentic workers:** Use `superpowers:executing-plans` for the authorised inline execution, task by task. Read the TDD skill before writing implementation or tests. Do not spawn agents or ask the owner to choose execution again. The driver reviews and lands this documentation milestone before implementation; this milestone changes documentation only.
 
 **Goal:** Package today's Cloud services, deploy them through an in-cluster repository reconciler, and prove that a genuine synthetic venue retains sign-in, remote access and backups through the loss of each of three local Kubernetes nodes.
@@ -182,23 +184,8 @@ Tasks normally take 30–65 tool calls; no task below budgets 100. Split at a pa
 
 ### Task 7: Deploy API, email, usage, monitor, probe and operations (40–60 calls)
 
-The [healthy Kind service check](2026-11-19-d621-stockholm-cloud-services.md) runs
-one of each role against three PostgreSQL copies and six storage peers. The
-outside rehearsal still checks Stockholm and Flux startup, worker redundancy,
-mail surviving machine loss and a storage address that survives machine loss.
-
-- Carry the [observed storage limits](2026-11-18-d621-stockholm-storage.md#limits-found-in-the-linux-rehearsal)
-  into the run 9 decision. Setup spreads DNS across machines after the cluster
-  nodes are ready. PR 4 remains the step that qualifies scoped access.
-- [ ] Extend the [first-outage repair rehearsal](2026-11-18-d621-stockholm-store-repair.md)
-  through consecutive outages. The first-outage check waits for both serving
-  peers to read both returned disks before requesting repair. Verify an outage
-  object on both returned disks before any client reads it. After verifying the first repair, start a
-  multipart upload and stop the next machine before completing it. Require
-  missing-part refusal, then complete the upload and verify its bytes. Check
-  earlier acknowledged objects and both returned disks after that machine
-  returns. Keep the approved spending check and $10 stop for run 9.
-
+The [accepted Stockholm result](../../launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once)
+records the limits of the retired rehearsal. Qualify the service path on the Spain layout.
 
 **Files:** `base/services/account.yaml`, `base/workers/{email,usage,monitor,probe,operations}.yaml`; mail/runtime/operations adapters and tests; `local/mail/{sink,service}.yaml`.
 **Interfaces:** account uses existing `/api/health/{live,ready}` and portal assets. New `mail-worker.mjs` composes existing `EmailOutbox`, `EmailWorker`, `createSmtpAccountMailer(config,{ca})`, `runWorkerLoop`; `operations.mjs` calls `operationsStatus`/`operationsMetrics` with explicit read-only database/API settings.

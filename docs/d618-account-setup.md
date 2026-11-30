@@ -1,5 +1,7 @@
 # Prepare the practice account for one D618 run
 
+The launch steps below describe the [historical rehearsal](https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#one-owner-started-amazon-experiment).
+
 Tonight's route uses one access key on **`d618-owner-login`**, only to assume
 **`d618-launcher`**. You chose this one-run exception on 10 November. The key
 has no automatic expiry: delete it after the run, including if the run fails.

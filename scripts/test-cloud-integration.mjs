@@ -25,8 +25,7 @@ import {withFixedIntegrationProject} from '../deploy/test-cloud/test-fixtures/in
 import {selectIntegrationVerificationTarget} from '../deploy/test-cloud/test-fixtures/integration-verification-target.mjs';
 import {checkSnapshotGrantRefusal} from '../deploy/test-cloud/test-fixtures/integration-snapshot-exposure.mjs';
 import {servicesOrigin, servicesNamespace, servicesStoreHost} from '../deploy/kubernetes/services.mjs';
-import {createP1Budget, measureP1Check} from './p1-observer.mjs';
-import {untilRemote} from './kubernetes-remote.mjs';
+import {createP1Budget, measureP1Check, untilRemote} from './p1-observer.mjs';
 import {completeCleanup, cleanupTestCloudResources, integrationOwnershipOverride} from './test-cloud-cleanup.mjs';
 export {completeCleanup};
 
