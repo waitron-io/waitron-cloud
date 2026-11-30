@@ -64,6 +64,10 @@ trigger.
 
 **Open; the historical causes are unknown.** The exhaustion fixture's listener shutdown is
 repaired ([limits](storage-cache-fixture.md#admin-owner-probe-draining-d581)).
+The six replay shutdown assertions now check the original servers. In a controlled
+run, another server could take the former writer port without failing the check.
+Leaving the original administration server open still failed it. The CI job did
+not identify what answered on the port.
 Replay shutdown now half-closes used storage sockets and waits for their peers inside the
 existing two-second budget, which repairs one measured ordering and explains none of the
 older CI traces. A request reusing a half-closed socket, the native LIST investigation and
