@@ -350,6 +350,29 @@ test('replayStreamRefusesAnEmptyReplayEvenWhenRestoreAlsoContainsZeroSales', asy
   await assert.rejects(run.finish({ expectedSales: 0 }), bad); clean(f);
 });
 
+function observeReplayListeners(t) {
+  const listeners = [], listen = Server.prototype.listen;
+  t.mock.method(Server.prototype, 'listen', function (...args) {
+    const listener = { server: this };
+    listeners.push(listener);
+    // Keep the original port for cases where opening refuses and closes the server before returning.
+    this.once('listening', () => { listener.port = this.address().port; });
+    return Reflect.apply(listen, this, args);
+  });
+  t.after(async () => {
+    for (const { server } of listeners) server.closeAllConnections();
+    await Promise.all(listeners.map(({ server }) => new Promise(resolve => server.close(resolve))));
+  });
+  return listeners;
+}
+
+function replayListener(listeners, url) {
+  const port = Number(new URL(url).port);
+  const matches = listeners.filter(listener => listener.port === port);
+  assert.equal(matches.length, 1, 'identify the original replay listener');
+  return matches[0].server;
+}
+
 // Observe the real deadline's abort without changing its timing or any other timer.
 function observeDeadline(t) {
   const realTimeout = globalThis.setTimeout, realAbort = AbortController.prototype.abort;
@@ -372,6 +395,7 @@ function observeDeadline(t) {
 // Opening consumes the whole-run budget and may refuse before a writer is ready.
 test('replayStreamRealClockDeadlineRefusesDuringOpeningOrBeforeACompleteLookingResultCanEscape', async t => {
   const f = await fixture(t), original = readFileSync(f.database), began = performance.now();
+  const listeners = observeReplayListeners(t);
   const expired = observeDeadline(t);
   let run, endpoint;
   const observedSdk = { ...sdk, S3Client: class extends sdk.S3Client {
@@ -391,12 +415,13 @@ test('replayStreamRealClockDeadlineRefusesDuringOpeningOrBeforeACompleteLookingR
   clean(f);
   assert.deepEqual(readFileSync(f.database), original, 'deadline collection preserves the source database');
   assert.equal(typeof endpoint, 'string');
-  await assert.rejects(fetch(endpoint), error => error.cause?.code === 'ECONNREFUSED');
+  assert.equal(replayListener(listeners, endpoint).listening, false, 'collect the real administration listener');
 });
 
 // Hold only the 0.7-second callback until a real writer is ready; all other timers remain real.
 test('replayStreamDeadlineStopsTheWriterBeforeACompleteLookingResultCanEscape', { timeout: 10000 }, async t => {
   const f = await fixture(t), original = readFileSync(f.database), realTimeout = globalThis.setTimeout;
+  const listeners = observeReplayListeners(t);
   let expire;
   t.mock.method(globalThis, 'setTimeout', (callback, milliseconds, ...args) => {
     if (milliseconds !== 700) return realTimeout(callback, milliseconds, ...args);
@@ -410,13 +435,14 @@ test('replayStreamDeadlineStopsTheWriterBeforeACompleteLookingResultCanEscape', 
     .filter(entry => entry.kind === 'stream-process' && entry.state === 'started' && entry.operation === 'replicate');
   assert.equal(writers.length, 1); process.kill(writers[0].pid, 0);
   const endpoint = JSON.parse(readFileSync(join(f.root, 'native-stream/stream.json'), 'utf8')).dbs[0].replica.endpoint;
+  const writerListener = replayListener(listeners, endpoint);
   assert.equal(typeof expire, 'function', 'the unchanged 0.7-second deadline must be armed');
   expire();
   for (let n = 0; n < 500 && existsSync(join(f.root, 'native-stream')); n++)
     await new Promise(resolve => realTimeout(resolve, 10));
   // Check before finish or close, which would otherwise hide missing deadline collection.
   clean(f);
-  await assert.rejects(fetch(endpoint), error => error.cause?.code === 'ECONNREFUSED');
+  assert.equal(writerListener.listening, false, 'collect the real writer listener');
   await assert.rejects(run.finish({ expectedSales: 1 }), bad); await run.close(); clean(f);
   assert.deepEqual(readFileSync(f.database), original, 'deadline collection preserves the source database');
 });
@@ -435,21 +461,24 @@ test('replayStreamCleanupRefusesAReplacedScratchDirectory', async t => {
 // Closing the measurement listener before the signalled writer drains its upload breaks collection.
 for (const reason of ['cancel', 'deadline']) test(`replayStreamDrainsAnAdmittedUploadBeforeCollectingTheSession_${reason}`, { timeout: 10000 }, async t => {
   const f = await fixture(t, 'held-upload'), controller = new AbortController();
+  const listeners = observeReplayListeners(t);
   const began = performance.now();
   const run = await open(t, { ...f, signal: controller.signal, windowSeconds: 5 });
   const endpoint = JSON.parse(readFileSync(join(f.root, 'native-stream/stream.json'), 'utf8')).dbs[0].replica.endpoint;
+  const writerListener = replayListener(listeners, endpoint);
   await f.heldUpload;
   if (reason === 'cancel') controller.abort();
   else await wait(Math.max(0, 5100 - (performance.now() - began)));
   f.releaseUpload();
   await assert.rejects(run.finish({ expectedSales: 1 }), bad);
   await run.close(); await run.close(); clean(f);
-  await assert.rejects(fetch(endpoint), error => error.cause?.code === 'ECONNREFUSED');
+  assert.equal(writerListener.listening, false, 'collect the real writer listener');
 });
 
 // A session acquired after cancellation must still be closed by the replay that owns it.
 for (const reason of ['cancel', 'deadline']) test(`replayStreamCollectsASessionStillOpeningAt_${reason}`, { timeout: 10000 }, async t => {
   const f = await fixture(t, 'held-opening'), controller = new AbortController();
+  const listeners = observeReplayListeners(t);
   let adminUrl;
   const observedSdk = { ...sdk, S3Client: class extends sdk.S3Client {
     constructor(options) { super(options); adminUrl = options.endpoint; }
@@ -462,7 +491,7 @@ for (const reason of ['cancel', 'deadline']) test(`replayStreamCollectsASessionS
   else await wait(800);
   f.releaseInventory();
   await refused;
-  await assert.rejects(fetch(adminUrl), error => error.cause?.code === 'ECONNREFUSED', 'collect the real session listener even when it opens after cancellation');
+  assert.equal(replayListener(listeners, adminUrl).listening, false, 'collect the real session listener even when it opens after cancellation');
   clean(f);
   assert.equal(JSON.parse(readFileSync(f.journal.path, 'utf8')).localResources, undefined, 'never admit a native child after cancellation');
 });
@@ -484,21 +513,15 @@ test('cancellationDrainsAnAdmittedUploadBeforeSignallingAFastExitingWriter',asyn
 // Collect the real writer and listeners after a later upload receives only part of its reply.
 test('cancellationCollectsTheFastExitingWriterAfterAnInterruptedLaterUpload', { timeout: 10000 }, async t => {
   const f = await fixture(t, 'held-fast-stop', { interruptQueuedUpload: true }), abort = new AbortController(), trace = [];
-  const listeners = [], listen = Server.prototype.listen;
-  t.mock.method(Server.prototype, 'listen', function (...args) {
-    listeners.push(this); return Reflect.apply(listen, this, args);
-  });
-  // Observe real listeners and recover them independently if a cleanup guard is removed.
-  t.after(async () => {
-    for (const server of listeners) server.closeAllConnections();
-    await Promise.all(listeners.map(server => new Promise(resolve => server.close(resolve))));
-  });
+  const listeners = observeReplayListeners(t);
   let adminUrl;
   const observedSdk = { ...sdk, S3Client: class extends sdk.S3Client {
     constructor(options) { super(options); adminUrl = options.endpoint; }
   } };
   const run = await open(t, { ...f, sdk: observedSdk, signal: abort.signal, onDiagnostic: event => trace.push(event) });
   const writerUrl = JSON.parse(readFileSync(join(f.root, 'native-stream/stream.json'), 'utf8')).dbs[0].replica.endpoint;
+  assert.notEqual(replayListener(listeners, writerUrl), replayListener(listeners, adminUrl),
+    'exercise distinct writer and administration listeners');
   await f.heldUpload; abort.abort();
   const collected = run.closeResources();
   await wait(150); f.releaseUpload();
@@ -510,10 +533,8 @@ test('cancellationCollectsTheFastExitingWriterAfterAnInterruptedLaterUpload', { 
   assert.deepEqual(trace.filter(event => event.kind === 'native' && event.operation === 'replicate')
     .map(({ code, signal }) => ({ code, signal })), [{ code: 0, signal: null }], 'the writer exits itself before forced collection');
   await assert.rejects(run.finish({ expectedSales: 1 }), bad, 'interrupted cancellation cannot publish measurement');
-  for (const url of [writerUrl, adminUrl])
-    await assert.rejects(fetch(url), error => error.cause?.code === 'ECONNREFUSED', 'collect the actual session listeners');
   assert.equal(listeners.length, 3, 'exercise the administration, observer and writer-facing listeners');
-  for (const server of listeners) assert.equal(server.listening, false, 'collect every real session listener');
+  for (const { server } of listeners) assert.equal(server.listening, false, 'collect every real session listener');
   await f.connectionsClosed();
   assert.equal(f.connections(), 0, 'collect all connections to the real backend');
   clean(f);
@@ -715,16 +736,18 @@ test('replayStreamWholeRunDeadlineIncludesOpeningAndCollectsBeforeRefusal', { ti
 
 test('replayStreamIdleDeadlineCollectsWithoutAnotherCallerOperation', { timeout: 10000 }, async t => {
   const f = await fixture(t), realTimeout = globalThis.setTimeout;
+  const listeners = observeReplayListeners(t);
   const expire = deadlineClock(t);
   const run = await open(t, { ...f, windowSeconds: 4.01 });
   await run.setPhase('workload'); await run.setPhase('idle');
   const endpoint = JSON.parse(readFileSync(join(f.root, 'native-stream/stream.json'), 'utf8')).dbs[0].replica.endpoint;
+  const writerListener = replayListener(listeners, endpoint);
   expire();
   for (let n = 0; n < 500 && existsSync(join(f.root, 'native-stream')); n++)
     await new Promise(resolve => realTimeout(resolve, 10));
   // Check before finish/close: either would otherwise hide missing deadline collection.
   clean(f);
-  await assert.rejects(fetch(endpoint), error => error.cause?.code === 'ECONNREFUSED');
+  assert.equal(writerListener.listening, false, 'collect the real writer listener');
   await assert.rejects(run.finish({ expectedSales: 1 }), bad);
 });
 
