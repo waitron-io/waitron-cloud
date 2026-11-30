@@ -40,7 +40,7 @@ Both estimates charge the full $3.36 usage allowance. Prorate the $13.11 fixed d
 
 Allow up to 3 h for apply, deployment and the baseline, 2 h for three machine stops and the gateway’s 2 s and 10 s checks, 1 h of margin and 2 h for teardown. Confirm tax, support version and remaining headroom before launch.
 
-Propose Clinton Gormley for apply and teardown. Have the watcher name a second operator who can stop the run and verify deletion. Subscribe both addresses to the practice budget topic, set its alert threshold to $25 and confirm delivery. AWS only sends alerts, which can arrive after the trial. The operators track time and inventory. Start teardown by hour six, or sooner if the inventory grows or the combined estimate including teardown and tax reaches $25. [Budget notifications](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html) · [Billing timing](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
+Lane G applies the layout, runs the stops and tears it down. The watcher can stop the run and independently verifies deletion in the practice account. As directed by the watcher at 11:34 CET on 30 November, send budget alerts only to the address already on the practice account. Set the alert threshold to $25 and confirm delivery. AWS alerts can arrive after the trial, so both operators track time and inventory. Start teardown by hour six, or sooner if the inventory grows or the combined estimate including teardown and tax reaches $25. [Budget notifications](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html) · [Billing timing](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
 
 ## Teardown
 

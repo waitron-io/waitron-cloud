@@ -839,7 +839,9 @@ implementation or production evidence.
   for local building and rehearsal. D110's
   [P1 country-cell plan](superpowers/plans/2026-10-22-cloud-country-cell.md) was rehearsed in
   private Kind and passed once on three Stockholm machines on 27 November 2026.
-  The production layout in Spain still needs a three-stop rehearsal with managed services. The cause of the
+  The [Spain rehearsal plan](superpowers/plans/2026-11-30-d667-real-spain-layout-cost.md)
+  sizes the missing wiring and prices one three-stop rehearsal with managed services.
+  The build and rehearsal await the owner's decision on time and cost. The cause of the
   staff HTTPS reset after recovery remains open. Keep that gateway investigation separate
   from the rehearsal relay's initial timeout. See the
   [Stockholm result and limits](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
