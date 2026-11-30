@@ -1022,10 +1022,19 @@ imports nor changes a live zone during the local checks. Parent delegation stays
 in the separate delegation root, and P1 still owns venue records and target
 registration.
 
-The fixed integration suite also runs one-cell and two-cell ingress/DNS cases
-for both scopes. These plans use real ingress and DNS modules with distinct
-synthetic load balancer references. They do not prove public reachability,
-DNS propagation, certificate custody or target registration.
+For the booked `es-01` rehearsal, use separate practice state and add
+`practice = true` to the country `dns` input. Supply the verified public
+`d667-practice.waitron.io` zone ID, or set `create_zone = true` with a null ID.
+The plan points the child apex and wildcard at the cell's IPv4 load balancer.
+Read the child nameservers from `edge_topology.dns` for the parent-zone operator.
+The cell handoff carries the public apex and the child zone ID. The parent-zone
+operator publishes the delegation during the approved rehearsal window.
+
+The fixed integration suite runs one-cell and two-cell ingress/DNS cases for
+both scopes. The one-cell Spain case checks the practice aliases and handoff.
+The two-cell case checks the ordinary Spain zone and handoff. These mocked
+plans use synthetic load balancer references. Check public DNS propagation and
+certificate trust during the booked rehearsal.
 
 ### Composed evidence and log delivery
 

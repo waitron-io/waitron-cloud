@@ -63,8 +63,12 @@ variable "recovery_role_arn" {
 }
 
 variable "dns" {
-  type     = object({ create_zone = bool, existing_zone_id = string })
+  type     = object({ create_zone = bool, existing_zone_id = string, practice = optional(bool, false) })
   nullable = false
+  validation {
+    condition     = !var.dns.practice || toset(keys(var.deployment.cells)) == toset(["es-01"])
+    error_message = "Practice DNS requires the standalone Spain rehearsal cell es-01"
+  }
 }
 
 variable "budget_limit_usd" {
