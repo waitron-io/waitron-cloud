@@ -1,5 +1,6 @@
 import {execFile, spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
+import {get} from 'node:http';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {isAbsolute, join} from 'node:path';
@@ -215,11 +216,13 @@ async function releaseExecutor(config, binding) {
     },
     async probe(name) {
       const {port, host} = scopes.get(name);
-      const response = await fetch('http://127.0.0.1:' + port + '/api/health/ready', {
-        headers: {host}, redirect: 'error', signal: AbortSignal.timeout(2000),
+      return new Promise((resolve, reject) => {
+        get({hostname: '127.0.0.1', port, path: '/api/health/ready', headers: {host},
+          signal: AbortSignal.timeout(2000)}, response => {
+          response.resume();
+          resolve(response.statusCode === 200);
+        }).once('error', reject);
       });
-      await response.arrayBuffer();
-      return response.ok;
     },
   };
 }
