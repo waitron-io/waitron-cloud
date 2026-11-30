@@ -2,15 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderDeployment } from './render.mjs';
 
-const rehearsalRoles = ['api', 'registration-worker', 'monitor-worker', 'remote-reconciler', 'remote-gateway'];
-const workloadRoles = Object.fromEntries(rehearsalRoles.map(role => [role, `arn:aws:iam::111122223333:role/waitron-es-es-01-${role}`]));
-const infrastructure = { version: 1, scope: 'country', country: 'es', cells: { 'es-01': {} }, workload_roles: workloadRoles };
-const runtime = `registry.example.test/waitron-cloud/runtime@sha256:${'a'.repeat(64)}`;
-const verifier = `registry.example.test/waitron-cloud/backup-verifier@sha256:${'b'.repeat(64)}`;
-const release = { version: 1, images: {
-  api: runtime, portal: runtime, 'registration-worker': runtime, 'backup-worker': runtime,
-  'backup-verifier': verifier, 'remote-gateway': runtime, 'remote-reconciler': runtime, 'monitor-worker': runtime,
-} };
+import { infrastructure, readManifest, release, runtime, verifier, workloadRoles } from './render-fixture.mjs';
 
 test('the Spain handoff yields a stable file with all pinned release images', () => {
   const result = renderDeployment(infrastructure, release);
@@ -57,7 +49,9 @@ test('the Spain manifests start the existing commands with their release pins an
   const country = files.find(file => file.path === 'country.yaml');
   assert.ok(country, 'the render must include country workloads');
   const { items } = JSON.parse(country.contents);
-  assert.deepEqual(items.map(item => item.metadata.name), ['account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway']);
+  assert.deepEqual(items.map(item => item.metadata.name), [
+    'account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway', 'mailpit', 'mailpit',
+  ]);
 
   const expected = [
     [3, 'api', ['node', 'packages/account-http/src/server-cli.ts']],
@@ -68,7 +62,7 @@ test('the Spain manifests start the existing commands with their release pins an
     [2, 'remote-reconciler', ['node', 'deploy/kubernetes/remote-worker.mjs']],
     [3, 'remote-gateway', ['sh', '-ec', 'mkdir -p /state/certs; cp /identity/default.pem /state/certs/; exec node deploy/kubernetes/gateway-supervisor.mjs']],
   ];
-  for (const [index, deployment] of items.entries()) {
+  for (const [index, deployment] of items.slice(0, expected.length).entries()) {
     const [replicas, role, command] = expected[index];
     const { template, selector } = deployment.spec;
     const [container] = template.spec.containers;
@@ -76,7 +70,8 @@ test('the Spain manifests start the existing commands with their release pins an
     assert.equal(deployment.spec.replicas, replicas);
     assert.equal(container.image, distinctRelease.images[role]);
     assert.equal(container.imagePullPolicy, 'IfNotPresent');
-    assert.deepEqual(container.command, command);
+    const wrapped = index < 5 ? ['node', 'deploy/local-stack/schema-consumer.mjs', ...command.slice(1)] : command;
+    assert.deepEqual(container.command, wrapped);
     assert.deepEqual(selector.matchLabels, { app: deployment.metadata.name });
     assert.deepEqual(template.metadata.labels, selector.matchLabels);
     assert.deepEqual(template.spec.topologySpreadConstraints, [{
@@ -108,7 +103,7 @@ test('the Spain render binds the running pods to their selected cell roles', () 
   assert.deepEqual(Object.fromEntries(accounts.map(({ metadata }) => [metadata.name, metadata.annotations['eks.amazonaws.com/role-arn']])), workloadRoles);
   assert.ok(items.filter(item => item.kind !== 'Namespace').every(item => item.metadata.namespace === 'waitron-cloud-es'));
   const schema = read('schema.yaml');
-  const pods = [...read('country.yaml').items, schema];
+  const pods = [...read('country.yaml').items.filter(item => item.metadata.name !== 'mailpit'), schema];
   assert.ok(pods.every(item => item.metadata.namespace === 'waitron-cloud-es'));
   assert.deepEqual(pods.map(item => item.spec.template.spec.serviceAccountName), [
     'api', 'registration-worker', 'registration-worker', 'monitor-worker', 'monitor-worker',
@@ -148,18 +143,11 @@ test('the Spain gateway and reconciler receive access to just their own named re
   }
 });
 
-function readManifest(files, path) {
-  const file = files.find(file => file.path === path);
-  assert.ok(file, `the render must include ${path}`);
-  return JSON.parse(file.contents);
-}
-
-test('the gateway leaves its deployment cell UUID for service binding', () => {
+test('the gateway mounts its identity Secret', () => {
   const { files } = renderDeployment(infrastructure, release);
   const { items } = JSON.parse(files.find(file => file.path === 'country.yaml').contents);
   const gateway = items.find(item => item.metadata.name === 'remote-gateway');
   const pod = gateway.spec.template.spec;
-  assert.equal(pod.containers[0].env.some(setting => setting.name === 'GATEWAY_CELL_ID'), false);
   assert.equal(pod.volumes.find(volume => volume.name === 'identity')?.secret.secretName, 'remote-gateway-identity');
 });
 

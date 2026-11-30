@@ -38,9 +38,21 @@ node --input-type=module -e '
 ' es-01-handoff.json release-v1.json
 ```
 
-The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json` and four manifests with one digest covering all five files. `identity.yaml` creates `waitron-cloud-es` and binds the running pods to the selected cell's workload roles. The account process serves the portal using the `api` service account. `remote-state.yaml` supplies the initial route Secret and gateway Lease. `country.yaml` describes the workloads. Both probe replicas check the synthetic venue. The services slice supplies the runtime cell UUID, credentials and endpoints before any apply.
+The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json` and four manifests with one digest covering all five files. `identity.yaml` creates `waitron-cloud-es` and binds the running pods to the selected cell's workload roles. The account process serves the portal using the `api` service account. `remote-state.yaml` supplies the initial route Secret and gateway Lease. `country.yaml` describes the workloads. Both probe replicas check the synthetic venue. The migration and database consumers use the selected RDS writer with hostname and CA verification. The consumers check the release migration ledger before starting.
 
-Once that wiring is ready, apply `identity.yaml` first. Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal.
+For the booked rehearsal, apply `identity.yaml` first and place these inputs in `waitron-cloud-es`. Create the Secrets with the private operator session.
+
+| Input | What to supply |
+| --- | --- |
+| ConfigMap `spain-rehearsal` | `portal-origin` is the booked HTTPS origin. `cell-id` is the synthetic runtime UUID used to sign the initial gateway manifest. |
+| Secret `spain-rds` | Set `login` to the URI-encoded username and password, joined with a colon, from the handoff's `database.admin_secret_ref`. Encode both values separately. |
+| ConfigMap `spain-rds-ca` | Put the Spain RDS CA bundle in `ca.pem` for the existing database commands. |
+| Secret `spain-account` | Set `rate-key` and `installation-issuer` from the rehearsal's private account settings. |
+| Secret `spain-email` | Set `active-key-id` and `keys` from the synthetic outbox key ring. |
+| Secrets `spain-remote-worker` and `remote-gateway-identity` | Supply the matching synthetic signing inputs, initial signed manifest and gateway identity files. The manifest, gateway and worker use the same runtime cell UUID. |
+| Secret `spain-mailpit` | Supply `tls.crt`, `tls.key` and `ca.pem` for the private SMTP name `mailpit.waitron-cloud-es.svc.cluster.local`. Put the synthetic SMTP password in `password` and its matching `rehearsal:<password>` line in `auth`. Mailpit captures account mail. To read it, use `kubectl -n waitron-cloud-es port-forward deployment/mailpit 8025:8025`. |
+
+Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal. The practice DNS and trusted HTTPS slices still need to supply the remote hostnames and certificates for the live staff probes.
 
 ## Run once in the booked window
 
