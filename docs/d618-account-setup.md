@@ -1,5 +1,7 @@
 # Prepare the practice account for one D618 run
 
+The launch steps below describe the [historical rehearsal](https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#one-owner-started-amazon-experiment).
+
 Tonight's route uses one access key on **`d618-owner-login`**, only to assume
 **`d618-launcher`**. You chose this one-run exception on 10 November. The key
 has no automatic expiry: delete it after the run, including if the run fails.
@@ -723,8 +725,7 @@ policy from a new part-4 render with the config's image and key, then reopen it
 and compare again. An older Debian image's ARN does not authorise a newer one.
 The launcher has no IAM-policy read permission; you make this comparison.
 
-Return to [the run checklist](aws-infrastructure.md#one-owner-started-amazon-experiment)
-for quota and spend checks and the launch command for your approved rehearsal.
+The [historical run checklist](https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#one-owner-started-amazon-experiment) records the quota checks and approved launch command for that run.
 Confirm the [Paid Plan check](#check-the-account-plan-before-launching),
 then launch in this same terminal so `D618_CONFIG` remains set. Keep Stockholm in the config
 and profile; the launcher deliberately lacks `organizations:DescribeOrganization`.

@@ -128,7 +128,7 @@ come from the private 27 November run 6 receipt (`qualification-summary.json`,
 
 The 30 November review counted roughly fourteen paid attempts across the private run
 records and found one complete pass. No run produced a complete receipt accepted by the
-[Task 12 checker](aws-infrastructure.md#check-a-saved-task-12-rehearsal-result).
+[historical Task 12 checker](https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#check-a-saved-task-12-rehearsal-result).
 A database process restarted on a surviving machine during the passing run. Its trigger, the
 earlier paid request failures, and a later free rehearsal's staff HTTPS reset after recovery
 remain unexplained. A different timeout immediately after a stop came from the rehearsal's

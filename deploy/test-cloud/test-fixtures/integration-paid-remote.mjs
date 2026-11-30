@@ -35,7 +35,7 @@ export async function startRemotePeer({docker, paid, runId, own, image, waitronT
 
 export async function measureWithVenuePeer({docker, peerId, peer, waitronTunnelImage, target, checkRoutes, prepareRoutes, signal}) {
   const measure = () => target.machineLoss(checkRoutes, peer.peerPublicKey, prepareRoutes);
-  const {untilRemote} = await import('../../../scripts/kubernetes-remote.mjs');
+  const {untilRemote} = await import('../../../scripts/p1-observer.mjs');
   if (waitronTunnelImage) {
     const identity = async () => {
       const started = await docker(['inspect', '--format', '{{.State.Running}} {{.State.StartedAt}}', peerId]);
@@ -95,7 +95,7 @@ export async function proveIntegrationPaidRemote({docker, compose, control, acco
     req.setTimeout(2000, () => req.destroy(Error('integration.remote_probe_timeout'))); req.once('error', reject);
     req.end(body ? JSON.stringify(body) : undefined);
   });
-  const {untilRemote} = stockholm ? await import('../../../scripts/kubernetes-remote.mjs') : {};
+  const {untilRemote} = stockholm ? await import('../../../scripts/p1-observer.mjs') : {};
   let staff;
   if (stockholm) staff = await untilRemote(async signal => {
     const reply = await probe(placement.staffHostname, '/public/availability', {signal});

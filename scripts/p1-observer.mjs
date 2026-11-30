@@ -258,3 +258,21 @@ export function readP1Signals(input) {
   return {stopped: stop.promise, replacement: replacement.promise,
     close() {input.off('data', data); input.off('end', end); input.off('error', fail); input.pause();}};
 }
+
+export async function untilRemote(probe, ms, signal, stage) {
+  const end = performance.now() + ms;
+  const limit = AbortSignal.any([AbortSignal.timeout(Math.ceil(ms)), ...[signal].filter(Boolean)]);
+  let last;
+  while (!limit.aborted) {
+    try {
+      const result = await probe(limit);
+      if (result && performance.now() < end) return result;
+    } catch (error) {
+      // A command aborted by the deadline tells us nothing new about the last probe.
+      if (!limit.aborted || last === undefined) last = error;
+    }
+    await delay(250, undefined, {signal: limit}).catch(() => {});
+  }
+  signal?.throwIfAborted();
+  throw Error('remote.' + stage, {cause: last});
+}

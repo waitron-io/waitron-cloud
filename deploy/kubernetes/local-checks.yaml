@@ -14,7 +14,7 @@
     {
       "apiVersion": "v1",
       "kind": "Pod",
-      "metadata": {"name": "cloud", "labels": {"app": "cloud"}, "annotations": {"waitron.io/storage-memory-basis": "519.54 MiB measured peak plus 50%, rounded to 800Mi; docs/aws-infrastructure.md#observe-the-same-clients-while-c-is-stopped"}},
+      "metadata": {"name": "cloud", "labels": {"app": "cloud"}, "annotations": {"waitron.io/storage-memory-basis": "519.54 MiB measured peak plus 50%, rounded to 800Mi; https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#observe-the-same-clients-while-c-is-stopped"}},
       "spec": {
         "terminationGracePeriodSeconds": 15,
         "hostAliases": [{"ip": "127.0.0.1", "hostnames": ["postgres", "storage", "waitron.local"]}],
