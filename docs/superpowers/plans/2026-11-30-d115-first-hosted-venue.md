@@ -1,41 +1,42 @@
 # D115 first hosted venue
 
-Rehearse one synthetic venue in one Spain cell (a group of machines operated together).
-Run its own Waitron server on a shared machine, inside a gVisor sandbox with its own
-namespace, network rules and durable disk. [Production design §5](../specs/2026-10-22-cloud-production-deployment-design.md#5-placing-venues-and-moving-them-before-machines-get-hot)
+Rehearse one synthetic venue in one Spanish country cell, a group of machines operated
+together. Give its Waitron server the approved gVisor sandbox, network rules and durable
+disk. [Hosted runtime design](../specs/2026-10-22-cloud-production-deployment-design.md#5-placing-venues-and-moving-them-before-machines-get-hot)
 
 ## Two must-pass checks
 
-1. **Machine loss mid-service.** Record the saved sales outside the host, then stop it
-   abruptly while the till is trading. Start the clock at machine loss. Pass if within
-   **5 minutes** the till saves a new sale through the normal staff route on a different
-   machine in the same infrastructure zone, using the original durable disk. Waitron must
-   confirm that only the replacement can write, including when the old host returns.
-   Every previously saved sale must appear exactly once with the same ID, amount and
-   fiscal record. Five minutes is a proposed rehearsal target for the owner to decide. [Hosted failure cases](../specs/2026-10-21-cloud-hosted-venue-design.md#failures-must-leave-evidence-not-a-second-primary)
-2. **Sudden power loss.** In a separate run, cut power with a sale request in flight,
-   without a clean shutdown or extra flush. Keep sale IDs, till acknowledgements and cut
-   time outside the affected power supply. Pass if the recovered disk contains every
-   acknowledged sale exactly once with matching amounts and fiscal records. Use existing
-   Waitron checks to resolve requests with no till reply against durable records by original
-   request ID, without replay or fiscal changes. [Waitron recovery checks](../../waitron-integration-contract.md#recovery-verification-and-failure-handling)
+For both checks, record each sale’s identifier, amount and till acknowledgement outside
+the affected machine and power supply, continuously up to the cut. Include a request
+whose reply is lost. The recovered sales must contain every acknowledged sale exactly
+once, with matching amounts and fiscal records. An unacknowledged sale may be absent
+or present once. Reconcile it against the recovered records before making another
+attempt. Keep uncertain payments on Waitron’s existing recovery path.
+[Handover and till rules](../../waitron-integration-contract.md#handover-between-local-and-hosted-machines-a1018)
+
+1. **Machine loss during service.** Stop the host abruptly while the till is trading.
+   For this unreachable-host case, propose the A1018 emergency handover path and
+   a **five-minute** target from the loss. The clock includes the authorised person’s
+   declaration, recovery and activation. Pass when the till saves a new sale through the
+   normal staff route on the authorised replacement within that time, the old server
+   stays restricted, and the sale comparison passes. Missing acknowledged sales fail
+   the check even if the selected recovery copy was eligible. Settle the eligible copy
+   and the proposed time with the owner and Waitron before the run.
+   [Hosted host-loss rules](../specs/2026-10-21-cloud-hosted-venue-design.md#recover-without-creating-two-writers)
+2. **Sudden power loss.** In a separate run, cut power abruptly with a sale in flight.
+   Use ordinary recovery from the surviving durable storage after power returns. Pass
+   if the same sale comparison succeeds, including the last acknowledgement before
+   the cut. [Recovery checks](../../waitron-integration-contract.md#recovery-verification-and-failure-handling)
 
 ## What must be ready
 
-Both runs need P1 packaging, P4 authorised actions, a trading hosted runtime, its disk
-and database journal, a certified till route and spare same-zone capacity. Confirm the
-same-disk restart and writer control with Waitron first. Emergency handover or cold
-restore from backup accepts a possible gap in recent sales and is a separate recovery
-case. Cloud owns placement, storage and routing. Waitron owns restore, writer authority
-and fiscal checks. [Hosted contract](../../waitron-integration-contract.md#hosted-lifecycle-and-promotion-proposed)
+Use one reviewed release for the synthetic rehearsal. D114 release waves are an ordering
+choice for that rehearsal. Real rollout follows the release policy, including widening
+a wave with owner approval and upgrading forward once a venue trades.
+[Build order](2026-10-22-cloud-production-deployment.md#order) · [Release policy](2026-11-17-d114-release-waves.md)
 
-Require jointly accepted A1018 handover formats, compatible A947 amendments and separate
-hosted adapter build authority, then joint runtime qualification before enablement. Keep
-D608's country owner checks, one-owner rule and verified owner swap. A951 access, D101 data
-protection, P7 recovery, isolation and production qualification still apply. Provider access,
-spending and production resources require separate owner permission. [Production gates](../specs/2026-10-22-cloud-production-deployment-design.md#12-what-approving-this-design-allows-and-what-is-left-open)
-
-Use one reviewed release for the one-cell rehearsal. D114 stages releases across cells
-and the P6 build order names P1 and P4 alongside its hosted-specific gates. Recommend treating D114 as a scheduling
-choice for this rehearsal. Keep the current delivery order until the watcher settles it.
-[Build order](2026-10-22-cloud-production-deployment.md#order)
+Keep the P6 gates, including jointly accepted A1018 formats, compatible A947 amendments,
+separate authority to build the hosted adapters, and D608’s country owner checks and
+one-owner rule. Cloud supplies the hosted runtime, storage and route. Waitron supplies
+writer authority, activation and fiscal checks. Provider access, spending and production
+resources need separate owner approval. [P6 gates](2026-10-22-cloud-production-deployment.md#order)
