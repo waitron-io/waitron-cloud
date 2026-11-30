@@ -27,7 +27,8 @@ test('the Spain collector sends only the failed-node count to the existing alarm
   assert.match(template.spec.containers[0].image, /^public\.ecr\.aws\/cloudwatch-agent\/cloudwatch-agent@sha256:[a-f0-9]{64}$/);
   assert.ok(template.spec.volumes.every(volume => !volume.hostPath));
   const security = template.spec.containers[0].securityContext;
-  assert.ok(!template.spec.hostNetwork && !security.privileged);
+  assert.ok(!template.spec.hostNetwork && !template.spec.hostPID && !template.spec.hostIPC);
+  assert.ok(!template.spec.initContainers?.length && template.spec.containers.length === 1 && !security.privileged);
   assert.equal(security.allowPrivilegeEscalation, false);
   const clusterRules = items.find(item => item.kind === 'ClusterRole').rules;
   assert.ok(clusterRules.some(rule =>
@@ -39,8 +40,10 @@ test('the Spain collector sends only the failed-node count to the existing alarm
   assert.equal(config.receivers.awscontainerinsightreceiver.collection_role, 'LEADER');
   assert.deepEqual(config.processors.filter.metrics.include.metric_names, ['cluster_failed_node_count']);
   const lockRules = items.find(item => item.kind === 'Role').rules;
-  assert.deepEqual(lockRules.filter(rule => rule.resources.includes('configmaps')).map(({ resourceNames, verbs }) => [resourceNames, verbs]), [
-    [undefined, ['create']], [['node-metrics-leader'], ['get', 'update']],
+  assert.deepEqual(lockRules, [
+    { apiGroups: [''], resources: ['configmaps'], verbs: ['create'] },
+    { apiGroups: [''], resources: ['configmaps'], resourceNames: ['node-metrics-leader'], verbs: ['get', 'update'] },
+    { apiGroups: [''], resources: ['events'], verbs: ['create', 'patch', 'update'] },
   ]);
   assert.deepEqual(config.service.pipelines, { metrics: {
     receivers: ['awscontainerinsightreceiver'], processors: ['filter'], exporters: ['awsemf'],
