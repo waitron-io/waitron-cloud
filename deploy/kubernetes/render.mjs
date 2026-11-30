@@ -1,6 +1,9 @@
 import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import contract from '../aws/contracts/p1-roles-v1.json' with { type: 'json' };
 
+const countryTemplate = readFileSync(new URL('./country.yaml', import.meta.url), 'utf8');
+const remoteTemplate = readFileSync(new URL('./remote.yaml', import.meta.url), 'utf8');
 const pinnedImage = /^([a-z0-9.-]+)(?::[0-9]+)?\/[a-z0-9]+(?:(?:[._/]|__|-+)[a-z0-9]+)*@sha256:[a-f0-9]{64}$/;
 // The Spain release names real registry hosts. A bare namespace uses the default registry.
 const registryHost = /^[a-z0-9]+(?:-+[a-z0-9]+)*(?:\.[a-z0-9]+(?:-+[a-z0-9]+)*)+$/;
@@ -8,6 +11,47 @@ const registryHost = /^[a-z0-9]+(?:-+[a-z0-9]+)*(?:\.[a-z0-9]+(?:-+[a-z0-9]+)*)+
 function hasPinnedImage(image) {
   const match = typeof image === 'string' ? pinnedImage.exec(image) : null;
   return match !== null && registryHost.test(match[1]);
+}
+
+function countryWorkloads(images) {
+  const country = JSON.parse(countryTemplate);
+  const gateway = JSON.parse(remoteTemplate).items.find(item => item.kind === 'Deployment');
+  gateway.spec.template.spec.containers[0].image = 'remote-gateway';
+  country.items.push(gateway);
+
+  for (const deployment of country.items) {
+    const labels = { app: deployment.metadata.name };
+    const selector = { matchLabels: labels };
+    deployment.spec.selector = selector;
+    const { template } = deployment.spec;
+    template.metadata = { labels };
+    template.spec.topologySpreadConstraints = [{
+      maxSkew: 1, topologyKey: 'topology.kubernetes.io/zone', whenUnsatisfiable: 'DoNotSchedule',
+      nodeTaintsPolicy: 'Honor', labelSelector: selector,
+    }];
+    for (const container of template.spec.containers) {
+      container.image = images[container.image];
+      container.imagePullPolicy = 'IfNotPresent';
+    }
+  }
+  return country;
+}
+
+function schemaJob(image) {
+  const revision = createHash('sha256').update(image).digest('hex').slice(0, 32);
+  return {
+    apiVersion: 'batch/v1', kind: 'Job', metadata: { name: `schema-${revision}` },
+    spec: {
+      parallelism: 1, completions: 1, backoffLimit: 0,
+      template: { spec: {
+        restartPolicy: 'Never', automountServiceAccountToken: false,
+        containers: [{
+          name: 'migrate', image, imagePullPolicy: 'IfNotPresent', workingDir: '/app',
+          command: ['node', 'packages/registration/src/migrate-cli.ts'],
+        }],
+      } },
+    },
+  };
 }
 
 export function renderDeployment(infrastructure, release) {
@@ -26,7 +70,11 @@ export function renderDeployment(infrastructure, release) {
   }
 
   const images = Object.fromEntries(contract.roles.map(role => [role, source[role]]));
-  const files = [{ path: 'release.json', contents: `${JSON.stringify({ version: 1, images }, null, 2)}\n` }];
+  const files = [
+    ['release.json', { version: 1, images }],
+    ['schema.yaml', schemaJob(images['registration-worker'])],
+    ['country.yaml', countryWorkloads(images)],
+  ].map(([path, contents]) => ({ path, contents: `${JSON.stringify(contents, null, 2)}\n` }));
   const treeDigest = createHash('sha256').update(JSON.stringify(files)).digest('hex');
   return { files, treeDigest };
 }

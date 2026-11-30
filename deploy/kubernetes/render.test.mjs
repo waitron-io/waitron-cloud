@@ -14,7 +14,7 @@ test('the Spain handoff yields a stable file with all pinned release images', ()
   const result = renderDeployment(infrastructure, release);
   const reordered = Object.fromEntries(Object.entries(release.images).reverse());
   assert.deepEqual(result, renderDeployment(infrastructure, { ...release, images: reordered }));
-  assert.deepEqual(result.files.map(file => file.path), ['release.json']);
+  assert.deepEqual(result.files.map(file => file.path), ['release.json', 'schema.yaml', 'country.yaml']);
   assert.deepEqual(JSON.parse(result.files[0].contents), release);
   assert.match(result.treeDigest, /^[a-f0-9]{64}$/);
   const changed = { ...release, images: { ...release.images, 'backup-verifier': runtime } };
@@ -46,4 +46,65 @@ test('the renderer refuses a release without an exact pinned image map', () => {
   }
   assert.throws(() => renderDeployment(infrastructure, { ...release, version: 2 }), /Invalid release images/);
   assert.throws(() => renderDeployment(infrastructure, { ...release, config: 'unexpected' }), /Invalid release images/);
+});
+
+test('the Spain manifests start the existing commands with their release pins and place replicas across zones', () => {
+  const distinctRelease = { ...release, images: Object.fromEntries(Object.entries(release.images)
+    .map(([role, image]) => [role, role === 'portal' ? runtime : image.replace('/runtime@', `/${role === 'api' ? 'runtime' : role}@`)])) };
+  const { files } = renderDeployment(infrastructure, distinctRelease);
+  const country = files.find(file => file.path === 'country.yaml');
+  assert.ok(country, 'the render must include country workloads');
+  const { items } = JSON.parse(country.contents);
+  assert.deepEqual(items.map(item => item.metadata.name), ['account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway']);
+
+  const expected = [
+    [3, 'api', ['node', 'packages/account-http/src/server-cli.ts']],
+    [2, 'registration-worker', ['node', 'packages/registration/src/email-worker-cli.ts']],
+    [2, 'registration-worker', ['node', 'packages/registration/src/usage-reconcile-cli.ts', '--watch']],
+    [2, 'monitor-worker', ['node', 'packages/registration/src/monitor-cli.ts']],
+    [2, 'monitor-worker', ['node', 'packages/remote-access/src/probe-cli.ts']],
+    [2, 'remote-reconciler', ['node', 'deploy/kubernetes/remote-worker.mjs']],
+    [3, 'remote-gateway', ['sh', '-ec', 'mkdir -p /state/certs; cp /identity/default.pem /state/certs/; exec node deploy/kubernetes/gateway-supervisor.mjs']],
+  ];
+  for (const [index, deployment] of items.entries()) {
+    const [replicas, role, command] = expected[index];
+    const { template, selector } = deployment.spec;
+    const [container] = template.spec.containers;
+    assert.equal(deployment.kind, 'Deployment');
+    assert.equal(deployment.spec.replicas, replicas);
+    assert.equal(container.image, distinctRelease.images[role]);
+    assert.equal(container.imagePullPolicy, 'IfNotPresent');
+    assert.deepEqual(container.command, command);
+    assert.deepEqual(selector.matchLabels, { app: deployment.metadata.name });
+    assert.deepEqual(template.metadata.labels, selector.matchLabels);
+    assert.deepEqual(template.spec.topologySpreadConstraints, [{
+      maxSkew: 1, topologyKey: 'topology.kubernetes.io/zone', whenUnsatisfiable: 'DoNotSchedule',
+      nodeTaintsPolicy: 'Honor', labelSelector: selector,
+    }]);
+  }
+  assert.match(items[0].spec.template.spec.containers[0].readinessProbe.exec.command[2], /api\/health\/ready$/);
+  assert.deepEqual(items[5].spec.template.spec.containers[0].readinessProbe.exec.command, ['test', '-f', '/tmp/remote-worker-ready']);
+  assert.deepEqual(items[6].spec.template.spec.containers[0].readinessProbe.exec.command, [
+    'sh', '-ec', 'test -f /state/lease-active && node deploy/test-cloud/gateway-health.mjs',
+  ]);
+});
+
+test('the Spain render supplies one separate, release-specific migration Job', () => {
+  const renderSchema = input => {
+    const { files } = renderDeployment(infrastructure, input);
+    const schema = files.find(file => file.path === 'schema.yaml');
+    assert.ok(schema, 'the render must include the schema gate');
+    return JSON.parse(schema.contents);
+  };
+  const job = renderSchema(release);
+  assert.equal(job.kind, 'Job');
+  assert.equal(job.spec.parallelism, 1);
+  assert.equal(job.spec.completions, 1);
+  assert.equal(job.spec.template.spec.restartPolicy, 'Never');
+  assert.deepEqual(job.spec.template.spec.containers.map(({ image, command }) => ({ image, command })), [{
+    image: runtime, command: ['node', 'packages/registration/src/migrate-cli.ts'],
+  }]);
+  const changed = renderSchema({ ...release, images: { ...release.images, 'registration-worker': verifier } });
+  assert.notEqual(changed.metadata.name, job.metadata.name);
+  assert.equal(changed.spec.template.spec.containers[0].image, verifier);
 });
