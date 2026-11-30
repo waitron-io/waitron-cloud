@@ -4,8 +4,19 @@ Pair one synthetic on-premises venue to one Spain cell (`es-01`) in the practice
 
 ## Missing work
 
-1. Connect the eight pinned image roles to `deploy/aws/roots/country/handoff.tf` through the missing `renderDeployment`. Bind workload identities, fill synthetic secrets, run migrations, connect storage, register load-balancer targets and enable node metrics. Qualify private cluster access through a Systems Manager session on an existing worker, a delegated practice name and trusted TLS. Use the local test inbox. [Country-cell plan](2026-10-22-cloud-country-cell.md) · [Private access](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html)
-2. Review the practice account, scoped roles, separate state and teardown before applying. Shared OpenTofu modules retain `prevent_destroy`. Verify that the practice teardown role can delete the protected resources directly through AWS using the run’s inventory. Confirm the account-wide budget and its remaining headroom. Use the existing observer and stop helper for D667 step 6.
+| Missing production wiring | Hands-on hours | Product lines | Test lines |
+| --- | ---: | ---: | ---: |
+| `renderDeployment` from the country handoff and eight pinned image roles. Reuse the manifests and migration command. | 3.5 | 140–210 | 90–140 |
+| Bind workload identities to the existing per-role AWS permissions. | 2 | 55–85 | 35–60 |
+| Supply synthetic secrets by reference and wire managed database, storage and the local test inbox. | 2 | 60–100 | 40–70 |
+| Register the existing network load balancer’s TCP, UDP and health targets. | 3 | 80–130 | 45–80 |
+| Supply basic node metrics for the existing alarms. | 1 | 25–45 | 15–25 |
+| Reach the private Kubernetes API through Systems Manager on an existing worker. | 1.5 | 25–50 | 15–30 |
+| Delegate an isolated practice DNS name. | 1 | 20–35 | 15–25 |
+| Serve trusted TLS on the practice name and verify the HTTPS route. | 2 | 45–75 | 30–55 |
+| **Planning estimate** | **16** | **450–730** | **285–485** |
+
+Give the build its own one-page R5 code plan and budget before step 6. Check the practice roles, separate state, account budget headroom and direct AWS teardown permissions against the inventory. Keep `prevent_destroy` in the shared modules. Reuse the stop helper and observer. [Country-cell plan](2026-10-22-cloud-country-cell.md) · [Private access](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html)
 
 ## Cost and limit
 
@@ -22,10 +33,14 @@ Public on-demand USD rates checked 30 November 2026. Monthly rates use 30 days. 
 
 The layout also creates DNS records, role and cluster access bindings, a VPC, internet gateway, subnets, routes, security groups and an S3 gateway endpoint.
 
-**$16.47 for 24 h or $7.73 for 8 h** before tax. Both include the whole $3.36 usage allowance, including load-balancer capacity, node metrics and $0.15 each for requests and burst CPU. Fixed resources cost $13.11/day. Propose a **$25 authorisation cap including tax and 8 h total**. Confirm tax, support version and inventory before launch. Stop for teardown by hour six or earlier if projected charges reach the cap. Confirm budget alerts reach both operators. Billing alerts can lag beyond the trial. [Budget timing](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
+**One 8 h window costs an estimated $7.73 before tax.** A 24 h comparison costs $16.47. Both include the full $3.36 usage allowance, including $0.15 each for requests and burst CPU. Fixed resources alone cost **$13.11/day**, above the roughly $11/day in the owner’s 30 November “Yes, once” decision. The **16 h build estimate exceeds step 6’s one working day** even before review or rehearsal. Budget that build separately before booking the run.
+
+Allow up to 3 h for apply, deployment and the baseline, 2 h for three stops and the agreed gateway check, 1 h of margin and 2 h for teardown. Start teardown by hour six even if a check remains unfinished. A full retry gets a separate approved 8 h window after cleanup at an estimated **$7.73 more, $15.45 total before tax** using unrounded rates. Confirm tax, support version and remaining headroom before either launch.
+
+Propose Clinton Gormley for apply and teardown, with a second operator named by the Lane G watcher to check the budget, call a stop and verify deletion independently. Confirm both operators’ access and availability before booking. Subscribe both addresses to the practice budget topic for the run and confirm delivery. The operators enforce the proposed **$25 combined stop rule including tax** by starting teardown sooner if projected charges reach it. AWS sends alerts that can arrive after the trial. [Budget notifications](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html) · [Billing timing](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
 
 ## Teardown
 
-Name the second operator and rehearse this order against the planned inventory. Restore stopped workers. Remove workloads, practice DNS records and TLS certificates. Stop replication, CloudTrail delivery and VPC flow logging. Delete the load balancer, workers, cluster, NAT, addresses and disks. Turn off practice RDS deletion protection. Delete the database, its final snapshot and retained backups in both regions through AWS. Empty bucket versions, delete markers and unfinished uploads. Delete buckets, the zone and its delegation, network, logs, trail, alarms, rehearsal budget and topic.
+Rehearse this order against the practice inventory. Restore stopped workers. Remove workloads, practice DNS records and TLS certificates. Stop replication, CloudTrail delivery and VPC flow logging. Delete the load balancer, workers, cluster, NAT, addresses and disks. Turn off practice RDS deletion protection. Delete the database, its final snapshot and retained backups in both regions through AWS. Empty bucket versions, delete markers and unfinished uploads. Delete buckets, the zone and its delegation, network, logs, trail, alarms, rehearsal budget and topic.
 
 Remove secret replicas, then schedule the originals for deletion. The practice key administrator grants the cleanup role `kms:ScheduleKeyDeletion` on these eight keys. Schedule deletion after their last consumers are gone. Check both regions against the inventory and record deletion dates before removing temporary roles and retiring practice state. Use the account-wide budget and cost report for late charges. Scheduled keys and secrets stop accruing storage charges. [Keys](https://aws.amazon.com/kms/pricing/) · [Secrets](https://docs.aws.amazon.com/secretsmanager/latest/userguide/manage_delete-secret.html)
