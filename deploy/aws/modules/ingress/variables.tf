@@ -30,3 +30,9 @@ variable "ports" {
     error_message = "Only public TCP443 and country-only UDP51820 are admitted"
   }
 }
+
+variable "worker_group_names" {
+  type     = map(string)
+  default  = {}
+  nullable = false
+}

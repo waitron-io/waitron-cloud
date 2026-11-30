@@ -15,3 +15,10 @@ output "ingress" {
     error_message = "Every ingress zone must be available in the provider region"
   }
 }
+
+output "target_attachments" {
+  value = {
+    for name, attachment in aws_autoscaling_attachment.target :
+    name => { worker_group = attachment.autoscaling_group_name, target_group = attachment.lb_target_group_arn }
+  }
+}

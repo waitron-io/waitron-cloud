@@ -50,7 +50,7 @@ test('the Spain manifests start the existing commands with their release pins an
   assert.ok(country, 'the render must include country workloads');
   const { items } = JSON.parse(country.contents);
   assert.deepEqual(items.map(item => item.metadata.name), [
-    'account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway', 'mailpit', 'mailpit',
+    'account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway', 'mailpit', 'mailpit', 'remote-gateway',
   ]);
 
   const expected = [
@@ -103,7 +103,7 @@ test('the Spain render binds the running pods to their selected cell roles', () 
   assert.deepEqual(Object.fromEntries(accounts.map(({ metadata }) => [metadata.name, metadata.annotations['eks.amazonaws.com/role-arn']])), workloadRoles);
   assert.ok(items.filter(item => item.kind !== 'Namespace').every(item => item.metadata.namespace === 'waitron-cloud-es'));
   const schema = read('schema.yaml');
-  const pods = [...read('country.yaml').items.filter(item => item.metadata.name !== 'mailpit'), schema];
+  const pods = [...read('country.yaml').items.filter(item => item.kind === 'Deployment' && item.metadata.name !== 'mailpit'), schema];
   assert.ok(pods.every(item => item.metadata.namespace === 'waitron-cloud-es'));
   assert.deepEqual(pods.map(item => item.spec.template.spec.serviceAccountName), [
     'api', 'registration-worker', 'registration-worker', 'monitor-worker', 'monitor-worker',
@@ -146,7 +146,7 @@ test('the Spain gateway and reconciler receive access to just their own named re
 test('the gateway mounts its identity Secret', () => {
   const { files } = renderDeployment(infrastructure, release);
   const { items } = JSON.parse(files.find(file => file.path === 'country.yaml').contents);
-  const gateway = items.find(item => item.metadata.name === 'remote-gateway');
+  const gateway = items.find(item => item.kind === 'Deployment' && item.metadata.name === 'remote-gateway');
   const pod = gateway.spec.template.spec;
   assert.equal(pod.volumes.find(volume => volume.name === 'identity')?.secret.secretName, 'remote-gateway-identity');
 });
