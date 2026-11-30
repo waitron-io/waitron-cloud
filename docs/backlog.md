@@ -834,111 +834,19 @@ implementation or production evidence.
 - **Provisioning and placement.** The owner approved the
   [production deployment design](superpowers/specs/2026-10-22-cloud-production-deployment-design.md)
   for local building and rehearsal. D110's
-  [P1 country-cell plan](superpowers/plans/2026-10-22-cloud-country-cell.md) is rehearsed in
-  private Kind ([guide and commands](aws-infrastructure.md)); full service and fault proof, the
-  P1 production-mode acceptance and a complete receipt from one run remain open. The owner moved the
-  remaining checks to the owner-started Amazon session on 14 November, and dropped D570's
-  first-machine proposal on 9 November.
-
-  **D621, Stockholm qualification, is open.** The
-  [remaining-checks plan](superpowers/plans/2026-11-10-d621-remaining-p1-checks.md),
-  [run 9 decision](superpowers/plans/2026-11-18-d621-run9-qualification.md),
-  [storage limits](superpowers/plans/2026-11-18-d621-stockholm-storage.md#limits-found-in-the-linux-rehearsal)
-  and [bounded three-machine plan with its run results](superpowers/plans/2026-11-09-d618-bounded-amazon-run.md#amazon-runs)
-  hold the detail. The full saved-image Linux rehearsal passed all three stops, the repairs and
-  a restore after the all-machine restart; paid Stockholm qualification remains open:
-
-  - The [offline receipt checker](aws-infrastructure.md#check-a-saved-task-12-rehearsal-result)
-    rejects incomplete Task 12 evidence, including older runs. The measured service observer
-    records completed signup, actual account attempts and, in a 15-minute hold, two fresh restores
-    followed by the retained read. Each measured stop records fingerprints of the database row,
-    retained backup bytes and keys, along with the tunnel identity before the cut, during it
-    and after rejoin. The 15-minute Kind mode records the interrupted and replacement worker claims
-    and checks the resulting restore separately from the two fresh backups. The Task 12
-    launchers record the source pins, machine identities and completed cleanup. The
-    first combined free rehearsal with an accepted receipt remains open.
-  - Run the [launch-host dry run](aws-infrastructure.md#rehearse-the-full-service-journey-from-outside-the-cell)
-    before each paid run. It checks the local tools, imports, image bundle and public IPv4.
-    The paid launcher also refuses a stale allowed address before creating a stack. Synthetic
-    checks cover recording the database writer's process start time and keeping measurements
-    when a rehearsal fails. The next free rehearsal needs to capture the API and isolation errors
-    if the writer restarts again. The collector reads from the first failed probe for that writer.
-    The 26 November rehearsal completed all three stops and rejoins.
-    The full restart reached the scratch marker check, which timed out before restore. A free
-    Linux probe confirmed that the marker remained readable after verifier startup and cleanup.
-    [Rehearsal and Linux probe evidence](superpowers/plans/2026-11-27-d621-scratch-witness.md#verification)
-    The launcher flushes the marker and its directory before cutting power. The marker survived
-    an abrupt power cut in a [Debian VM](superpowers/plans/2026-11-27-d621-flush-scratch-witness.md#verification).
-    Stockholm still needs to verify the full restart and restore.
-  - [Signed uploads](authenticated-captures.md#wire-contract) use the Waitron release in the
-    [Amazon verifier pin](backup-verifier-containment.md#build-the-verifier-for-the-amazon-test-box).
-    After stopping the database primary, the first fresh reserve must return a
-    signed URL with zero storage session calls and zero reserve HTTP 503s; require independent
-    backup verification within five minutes and signup email within 90 seconds. Repeat the
-    outside rehearsal on the exact Cloud commit and Waitron image proposed for any separately
-    approved paid run.
-  - The two Stockholm sign-in timeouts are unexplained. In the free comparison both surviving
-    email workers were down for 26.621 of the 31.234 seconds that fresh mail stayed queued;
-    the worker now [reconnects](superpowers/plans/2026-11-24-d621-email-worker-reconnect.md).
-    If a challenge is stranded, the measured observer restarts 60 seconds after the password
-    reply, which can miss the 90-second target.
-  - The second Stockholm stop also lost an existing session after initial recovery. The
-    [session trace](aws-infrastructure.md#rehearse-the-full-service-journey-from-outside-the-cell)
-    records the session deadline, HTTP status and recognized public error code alongside the
-    existing proxy and transport details. The rehearsal renews the original session once before
-    each stop. During the third stop, PostgreSQL restarted inside the same pod on a surviving
-    machine. The saved kubelet events omit the affected object and probe, so the trigger is
-    unknown. The cause of the earlier 401 also remains open.
-    [Writer restart evidence](superpowers/plans/2026-11-27-d621-scratch-witness.md#verification)
-    A loopback test also reproduced a five-second timeout when the account
-    relay kept a target that accepted TCP but stalled TLS. The relay now checks
-    the handshake before routing fresh connections. The 26 November Stockholm
-    timeout still needs a trace that identifies where that request waited.
-  - The [Account connection budget](superpowers/plans/2026-11-26-d621-account-connection-budget.md)
-    gives Account two seconds to acquire a PostgreSQL connection. In the real-database proxy
-    test, the session read returns HTTP 503 with `Retry-After` before the client's five-second
-    deadline and the same session recovers when the database answers again. A query on an
-    established connection that stops answering can still hit the 11-second query deadline.
-    Confirm the database failover and session recovery timings in Stockholm.
-    A [single passive session retry](superpowers/plans/2026-11-26-d621-passive-session-retry.md)
-    lets the portal recover from a short interruption. The HTTPS loopback check
-    exercises the same-cookie retry within five seconds and records both HTTP statuses.
-    Stockholm still needs to confirm the original session through the second stop.
-  - In the 25 November free Kind rehearsal the returning store answered on the Docker bridge
-    while its WireGuard metrics request timed out. Kind now logs one sample after bridge repair
-    and records the filter and route if it fails. Repeat all three stops, repairs and the
-    full restart twice with the [Kind return change](superpowers/plans/2026-11-25-d621-kind-store-return-path.md).
-  - Unexplained: the Kind WireGuard metrics timeout, the venue's HTTP 503 and the manifest restarts of the paid attempt,
-    run 11's relay exit, the first run's target read, the earlier stop delays
-    and two temporary-grant renewals that reached the ten-second deadline.
-  - To reproduce the older pairing failure, start with the first in-cluster journey on
-    disposable Debian 13 x86-64 using paid revision `f19c12c7` and its pinned Waitron image;
-    if it passes on one node, match the three-node placement, shared configuration and limits.
-    Capture previous manifest and account container exits, and trace the venue's
-    `/api/pairing/start` through the host's port 3000.
-  - Multipart when a DNS host stops, repair and multipart through consecutive outages, real
-    gateway loss and address changes, replicated publication and shared ingress, the
-    [Amazon-only repository repair](superpowers/plans/2026-11-16-d621-flux-repair.md) (Git
-    application, drift repair, refetch, last-good retention), Flux-hosting-node loss, the
-    original A and all-node loss, and billing reconciliation.
+  [P1 country-cell plan](superpowers/plans/2026-10-22-cloud-country-cell.md) was rehearsed in
+  private Kind and passed once on three Stockholm machines on 27 November 2026.
+  The production layout in Spain still needs its own three-stop rehearsal. The cause of the
+  staff HTTPS reset after recovery remains open. Keep that gateway investigation separate
+  from the rehearsal relay's initial timeout. See the
+  [Stockholm result and limits](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
 
   The [practice-account setup](d618-account-setup.md) covers roles, budget, keys and owner-run
-  checks. The owner chose Stockholm (`eu-north-1`): render the region explicitly, update the
-  existing roles, compare the saved image policy with the run config and check the account's
-  Paid Plan before running there; the owner completes these before each new run, and the
-  one-run access-key route requires manual key deletion. Live permission enforcement,
-  production provider identity, capacity, fixed quantity/cost assumptions, the independent
-  expiry drill, offline ARM inputs and measured build/steady/fault/verifier/healing peaks
-  remain open. The 6.10 GiB owned-memory sample is only a lower bound. Weekly automation needs
-  scoped access and the [weekly plan](superpowers/plans/2026-11-04-kubernetes-weekly-proof.md).
-  **Spending on these runs:** “we need to get it working. if that requires paid runs the sobeit”
-  (owner, 23 November 2026 at 19:46). One run at a time, after looking for the last failure's
-  cause for free. The limits recorded with it: ask the owner again before a run above about $10,
-  after three failures for the same cause, or past $250 in total. Another fresh sign-in failure
-  counts as the third (watcher, 24 November 2026 at 19:47).
-  No general AWS, production or schema authority follows from any of this.
-  [Release waves](superpowers/plans/2026-11-17-d114-release-waves.md) wait for full P1
-  qualification; hosted venues and regional failover remain open.
+  checks. Live permission enforcement, production provider identity, capacity, cost assumptions,
+  the independent expiry drill, offline ARM inputs and peak resource measurements remain open.
+  Weekly automation needs scoped access and the [weekly plan](superpowers/plans/2026-11-04-kubernetes-weekly-proof.md).
+  [Release waves](superpowers/plans/2026-11-17-d114-release-waves.md), hosted venues and regional
+  failover remain open.
 
   Also open: the country/provider/cell registry, repeatable resource creation, recovery from
   partial failures, capacity and customer movement. Repeat the local two-cell movement proof
@@ -956,7 +864,7 @@ implementation or production evidence.
   D608 owns the one-owner rule and swap-owner function; P7 owns the outside checker.
   Provider operations, deployment, spending and live email retain separate authority gates.
 - **Repair actions and Cloud controller (P4).** The [country-local plan](superpowers/plans/2026-10-22-cloud-action-controller.md)
-  leaves C39's future fact feed, real executors, P1's remaining qualification,
+  leaves C39's future fact feed, real executors, the Spain layout rehearsal,
   release waves, hosted handover and regional failover open. Allocate migrations against the
   live manifest/reservations. Production operator selection and provider
   delivery remain operating decisions; local synthetic/Mailpit rehearsal

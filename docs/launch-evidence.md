@@ -102,6 +102,44 @@ guides identify the commands that create fresh integration receipts. Run those p
 again on the final deployment candidate. Do not turn the recorded laptop timings into
 service objectives.
 
+## The Stockholm machine-loss rehearsal passed once
+
+On 27 November 2026, the rehearsal stopped each of three disposable Amazon machines in
+Stockholm for at least 15 minutes, then stopped and restarted all three. It used one synthetic
+venue, Cloud `9a1b44c68052290f058872f9beb9bb7dab648084` and Waitron
+`71daa2410af1c50c3a23429596ae0fb0ef62f552`. The saved qualification summary recorded three
+completed stops, one full restart and zero qualifying failures. The owner accepted this run
+on 30 November at 08:59 CET and closed D621 for the rehearsal layout.
+
+| Check during each single-machine stop | Longest measured time | Target |
+| --- | ---: | ---: |
+| Existing account session recovered | 50.2 s | Same session stays valid |
+| Staff remote access recovered | 56.4 s | 90 s |
+| Fresh sign-in and signup completed | 53.6 s | 90 s |
+| Fresh backup was verified | 281.8 s | 300 s |
+| Release revision applied | 94.9 s | 180 s |
+| Deliberate deployment drift repaired | 22.9 s | 180 s |
+
+After the full restart, the original session returned HTTP 200. A fresh encrypted backup
+restored in isolation, and the original backup remained available. The timings and results
+come from the private 27 November run 6 receipt (`qualification-summary.json`,
+`client-timings.json` and `verified-measurements.json`). The acceptance targets are in the
+[P1 country-cell plan](superpowers/plans/2026-10-22-cloud-country-cell.md#acceptance-and-boundaries).
+
+The 30 November review counted roughly fourteen paid attempts across the private run
+records and found one complete pass. No run produced a complete receipt accepted by the
+[Task 12 checker](aws-infrastructure.md#check-a-saved-task-12-rehearsal-result).
+A database process restarted on a surviving machine during the passing run. Its trigger, the
+earlier paid request failures, and a later free rehearsal's staff HTTPS reset after recovery
+remain unexplained. A different timeout immediately after a stop came from the rehearsal's
+stand-in relay. The follow-up investigates how the gateway handles an interruption to its
+Kubernetes control service. The run also leaves multipart uploads through consecutive outages,
+temporary credential renewal during failover and final billing reconciliation unverified.
+
+The Stockholm run used the rehearsal's database, object store, cluster control service and
+relay. The provider-managed Spain layout still needs its own three-stop rehearsal. Hosted-venue
+recovery after machine loss or a power cut and capacity under load need separate evidence.
+
 ## Start with AWS Europe (Spain)
 
 The intended initial provider is AWS. [AWS identifies Europe (Spain)](https://docs.aws.amazon.com/global-infrastructure/latest/regions/aws-availability-zones.html)
