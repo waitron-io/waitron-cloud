@@ -412,10 +412,11 @@ until release qualification. Recheck active migration reservations before new da
 
 In the [test Cloud](test-cloud-service-controls.md), an owner can block sharing before
 the venue publishes a menu. The private eligibility check applies the same block.
-With the test gateway switch on, a stand-in box served menu pages, photos and
-relative redirects in `packages/remote-access/test/public-gate.test.ts`. The gateway
-switch defaults to off. The [paired rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
+With the test gateway switch on, a stand-in box served menu pages, photos, fonts
+and relative redirects in `packages/remote-access/test/public-gate.test.ts`. The
+gateway switch defaults to off. The [paired rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
 still needs to check the menu on mobile data, including photos, links and removal.
+Check uploaded fonts through the paired box when Waitron serves them.
 Retire the [hosted copy](backlog/guest-menu.md) after that rehearsal.
 Cloud caching, including photos, is due before production. Production DNS, certificates
 and rollout remain open.
