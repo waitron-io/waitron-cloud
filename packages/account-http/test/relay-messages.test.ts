@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import {RelayGrantStore} from '../../registration/src/relay-grants.ts';
+import {dailyReport, invoice} from '../../registration/test/fixtures/paid-relay.ts';
 import {relayFixture} from './fixtures/relay.ts';
 let f:Awaited<ReturnType<typeof relayFixture>>;
 before(async()=>{f=await relayFixture();});after(async()=>f?.close());
@@ -286,4 +287,36 @@ test('omitting the local grant configuration keeps admission disabled even when 
  const a=await f.venue();
  try{await f.restart({...f.relay,grants:undefined});const r=await submit(a);assert.equal(r.status,403,r.text);assert.deepEqual(r.body,{error:'relay_disabled'});}
  finally{await f.restart();}
+});
+
+test('paid submit binds detached bytes before reserving and before replay', async t => {
+ const paid = await relayFixture();
+ t.after(() => paid.close());
+ const venue = await paid.venue();
+ await paid.enablePaid(venue);
+ for (const {body, detached} of [invoice(venue.body), dailyReport({...venue.body, messageId: randomUUID()})]) {
+  const envelope = venue.proof('email-submit', body);
+  const altered = 'attachment' in detached
+   ? {attachment: Buffer.alloc(Buffer.from(detached.attachment, 'base64').length, 'x').toString('base64')}
+   : {report: detached.report.replace('Patio', 'Lobby')};
+  const expectNoExtraDebit = async (count: number) => {
+   for (const table of ['relay_messages', 'relay_reservations', 'billing_allowance_reservations']) {
+    assert.equal((await paid.db.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n, count, table);
+   }
+  };
+  const baseline = body.class === 'invoice' ? 0 : 1;
+  const extra = {attachment: 'YQ==', report: '{}', ...detached};
+  for (const invalid of [{}, extra, altered]) {
+   const result = await paid.request('submit', {...envelope, ...invalid});
+   assert.equal(result.status, 400, result.text);
+  }
+  await expectNoExtraDebit(baseline);
+  const accepted = await paid.request('submit', {...envelope, ...detached});
+  assert.equal(accepted.status, 202, accepted.text);
+  assert.equal((await paid.request('submit', {...envelope, ...altered})).status, 400);
+  const replay = await paid.request('submit', {...envelope, ...detached});
+  assert.equal(replay.status, 200, replay.text);
+  assert.deepEqual(replay.body, accepted.body);
+  await expectNoExtraDebit(baseline + 1);
+ }
 });

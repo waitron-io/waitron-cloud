@@ -1,0 +1,42 @@
+import {createHash} from 'node:crypto';
+
+function digest(content: string | Buffer) {
+ return {length: Buffer.byteLength(content), sha256: createHash('sha256').update(content).digest('hex')};
+}
+
+export function invoice<T extends {token: string}>(source: T, pdf = Buffer.from('%PDF-1.7 synthetic attachment')) {
+ const {token, ...common} = source;
+ return {
+  body: {...common, version: 2 as const, class: 'invoice' as const,
+   facts: {invoiceNumber: 'A/1', invoiceType: 'F1' as const, total: '12.34', duplicate: true,
+    privacy: {privacyEmail: 'privacy@example.test', privacyNoticeUrl: 'https://privacy.example.test', taxRecord: true}},
+   attachment: {filename: 'A-1.pdf', contentType: 'application/pdf' as const, ...digest(pdf)}},
+  detached: {attachment: pdf.toString('base64')},
+ };
+}
+
+export const reportDetails = {
+ counts: {sales: 4, corrections: 1, voids: 2},
+ byOrigin: [{deviceName: '<Patio & bar>', byMethod: [{method: 'card', amount: '5.75', tip: '0.25'}]}],
+ outsidePayments: [{orderNumber: 42, amount: '1.25', refunded: '0.50'}],
+ vat: {byRate: [{rate: '21.00', base: '10.00', tax: '2.10'}], baseTotal: '10.00', taxTotal: '2.10'},
+ drawerCloses: [{name: 'Drawer One', counted: '12.00', difference: '-0.10'}],
+ drawerReminders: [{name: 'Drawer Two', needsTill: true}],
+ openFloats: ['Ana Float'],
+ departments: [{departmentName: 'Bar', byMethod: [{method: 'cash', amount: '2.75', tip: '0.00'}],
+  billsClosed: {count: 1, total: '2.75'}}],
+ topSellers: [{name: 'Tea', quantity: '3.00', total: '6.00', variants: [{name: 'Oat', quantity: '1.25', total: '3.00'}]}],
+};
+
+export function dailyReport<T extends {token: string}>(source: T, details: unknown = reportDetails) {
+ const {token, ...common} = source;
+ const report = JSON.stringify(details);
+ return {
+  body: {...common, version: 2 as const, class: 'daily_report' as const,
+   facts: {businessDay: '2026-11-29', salesUrl: 'https://unverified.example.test/sales',
+    totals: {received: '10.00', deferredPayments: '1.00', billsClosed: {count: 3, total: '12.00'},
+     tips: '0.25', gross: '12.10'}},
+   report: digest(report)},
+  detached: {report},
+ };
+}

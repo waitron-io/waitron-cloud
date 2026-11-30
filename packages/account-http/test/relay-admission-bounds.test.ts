@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
+import {invoice} from '../../registration/test/fixtures/paid-relay.ts';
 import {relayFixture} from './fixtures/relay.ts';
 
 test('recipient HTTP refusal is fixed 429 with retry hint and no extra debit',async()=>{
@@ -104,4 +105,35 @@ test('missing byte tally returns fixed relay unavailable and rolls back the atte
   assert.deepEqual((await f.db.pool.query('SELECT * FROM relay_bounds_counters ORDER BY kind,subject')).rows,counters);
   for(const table of ['relay_messages','relay_reservations'])assert.equal((await f.db.pool.query(`SELECT count(*) FROM ${table}`)).rows[0].count,'1');
  }finally{await f.close();}
+});
+
+test('the larger chunked submit limit is reserved for authenticated invoice and report envelopes', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const {body, detached} = invoice(venue.body);
+ const envelope = {...venue.proof('email-submit', body), ...detached};
+ const ordinary = venue.proof('email-submit');
+ const status = venue.proof('email-status', {version: 1, messageId: body.messageId});
+ const cancel = venue.proof('email-cancel', {version: 1, messageId: body.messageId});
+ const headers = {'transfer-encoding': 'chunked'};
+ function pad(value: object, size: number) {
+  const json = JSON.stringify(value);
+  return json + ' '.repeat(size - Buffer.byteLength(json));
+ }
+ for (const [action, request, size, expected] of [
+  ['submit', envelope, 1572864, 202],
+  ['submit', envelope, 1572865, 413],
+  ['submit', ordinary, 16385, 413],
+  ['submit', {...ordinary, attachment: envelope.attachment}, 16385, 413],
+  ['status', status, 16385, 413],
+  ['cancel', cancel, 16385, 413],
+ ] as const) {
+  const wire = pad(request, size);
+  assert.equal(Buffer.byteLength(wire), size);
+  const response = await f.request(action, wire, headers);
+  assert.equal(response.status, expected, `${action} at ${size} bytes: ${response.text}`);
+  if (expected === 202) assert.equal(response.body.state, 'queued');
+ }
 });

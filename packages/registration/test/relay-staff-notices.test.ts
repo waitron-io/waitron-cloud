@@ -3,6 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {paidRelayMessage, relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
 import {relayTemplate} from '../src/relay-smtp.ts';
+import {dailyReport, invoice, reportDetails} from './fixtures/paid-relay.ts';
 
 const at = '2026-01-02T00:15:00.000Z';
 const common = {
@@ -309,4 +310,32 @@ test('paid notices reject misplaced links and malformed facts', () => {
   for (const notice of invalid) {
     assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true), RelayMessageError);
   }
+});
+
+test('paid report renders typed rows and only the verified Sales link', () => {
+ const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''});
+ const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
+ assert.equal(rendered.subject, 'Sales & takings · 2026-11-29');
+ assert.match(rendered.text, /Oat\s+1\.25\s+€3\.00/);
+ assert.match(rendered.text, /#42\s+€1\.25/);
+ assert.match(rendered.html!, /&lt;Patio &amp; bar&gt;/);
+ assert.match(rendered.html!, /href="https:\/\/manage\.example\.test\/sales"/);
+ assert.doesNotMatch(rendered.text + rendered.html, /unverified\.example/);
+
+ const invalid = dailyReport({...common, locale: 'en-GB', token: ''}, {
+  ...reportDetails, topSellers: [{...reportDetails.topSellers[0], quantity: 1.25}],
+ });
+ assert.throws(() => relayTemplate({...invalid.body, detached: invalid.detached, managementOrigin: 'https://manage.example.test'}), RelayMessageError);
+});
+
+test('invoice renders the Spanish copy, duplicate and privacy notice with the signed PDF', () => {
+ const {body, detached} = invoice({...common, locale: 'es-ES', token: ''});
+ const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
+ assert.equal(rendered.subject, 'Factura A/1');
+ assert.match(rendered.text, /Adjuntamos la factura A\/1, de 12,34/);
+ assert.match(rendered.text, /Duplicado/i);
+ assert.match(rendered.text, /Agencia Tributaria/);
+ assert.match(rendered.text, /privacy@example\.test/);
+ assert.deepEqual(rendered.attachments, [{filename: 'A-1.pdf', contentType: 'application/pdf',
+  content: Buffer.from('%PDF-1.7 synthetic attachment')}]);
 });

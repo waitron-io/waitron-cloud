@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
-import {RelayKeys,relayBody,relayHoursLink,paidRelayMessage,messageError,type RelayBody,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {RelayKeys,relayBody,relayHoursLink,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
@@ -24,10 +24,14 @@ export class RelayMessages {
   this.#bounds=new RelayBounds(pool,config.bounds);this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances,paidCapture);this.#payload=new RelayKeys(config.payloadKeys);this.#replay=new RelayKeys(config.replayKeys);
  }
  authenticate(action:RelayAction,envelope:unknown){return this.#installations.authenticate(action,envelope);}
- async execute(action:RelayAction,envelope:unknown){
+ async execute(action:RelayAction,envelope:unknown,detached?:RelayDetached){
   if(!['email-submit','email-status','email-cancel'].includes(action))throw new InstallationError('invalid_proof');
   const claims=await this.authenticate(action,envelope),body=relayBody(claims.body,action==='email-submit');
-  if(action==='email-submit'&&claims.operationId!==body.messageId)messageError('invalid_message');
+  const submitted=body as RelayBody;
+  if(action==='email-submit'){
+   if(claims.operationId!==body.messageId)messageError('invalid_message');
+   relayDetachedContent(submitted,detached);
+  }else if(detached!==undefined)messageError('invalid_message');
   return transaction(this.#pool,async client=>{
    const control=action==='email-submit'?await new RelayControl(this.#pool).lock(client):undefined;
    // Serialize the missing row as well as replays before taking authority/allowance locks.
@@ -35,7 +39,6 @@ export class RelayMessages {
    let row=(await client.query<MessageRow>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2',[claims.installationId,body.messageId])).rows[0];
    if(control?.stopped&&!row)throw new RelayError('relay_disabled');
    if(action!=='email-submit'&&!row)messageError('grant_unavailable');
-   const submitted=body as RelayBody;
    const grantId=action==='email-submit'?submitted.grantId:row!.grant_id,revision=action==='email-submit'?submitted.grantRevision:row!.grant_revision;
    const current=(await client.query('SELECT public_key FROM installations WHERE id=$1',[claims.installationId])).rows[0];
    if(!current)throw new InstallationError('invalid_proof');
@@ -79,7 +82,7 @@ export class RelayMessages {
     const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];
     relayHoursLink(submitted,grant.management_origin);
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
-    const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin});
+    const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin,...(detached&&{detached})});
     row=(await client.query<MessageRow>(`INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,payload,expires_at)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[metadata.installation_id,metadata.message_id,grantId,revision,submitted.class,binding,replayKey,metadata.key_id,encrypted,new Date(expiry)])).rows[0]!;
     // The INSERT's byte trigger may wait after every earlier check; acquire no new locks.

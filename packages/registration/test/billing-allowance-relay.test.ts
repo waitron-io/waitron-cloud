@@ -4,11 +4,12 @@ import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setImmediate} from 'node:timers/promises';
 import {SMTPServer} from 'smtp-server';
-import {AllowanceConfigStore,BillingStore,RelayMessages,RelayWorker,RelayControl} from '../src/index.ts';
+import {AllowanceConfigStore,BillingStore,RelayMessages,RelayWorker,RelayControl,RelayKeys} from '../src/index.ts';
 import type {AllowanceVersion} from '../src/billing-allowance-rules.ts';
 import {RelayGrantStore} from '../src/relay-grants.ts';
 import {transaction} from '../src/transaction.ts';
 import {fixture} from './fixtures/relay-worker.ts';
+import {dailyReport, invoice} from './fixtures/paid-relay.ts';
 import {captured} from './fixtures/captured-mail.ts';
 import {config as sesConfig,keys as recipientKeys} from './fixtures/mail-attempt.ts';
 import {smtpConfig,tlsSmtp} from './fixtures/ses-smtp.ts';
@@ -421,4 +422,47 @@ for(const monthly of [false,true])test('relay admission records its checked peri
  assert.deepEqual(saved.created_at,checkedAt,'reservation must retain the database time used for admission checks');
  assert.ok((await f.pool.query('SELECT clock_timestamp() AS now')).rows[0].now>=saved.period_end,'the counter delay must cross the checked period boundary');
  assert.equal(await f.total(),monthly?1n:0n);
+});
+
+test('paid reports and PDFs finish in Mailpit without connecting to SES', async t => {
+ const f = await setup(t), venue = await f.venue();
+ await venue.trial();
+ await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1', [venue.venueId]);
+ const provider = await tlsSmtp();
+ t.after(() => provider.close());
+ const recipient = `${randomUUID()}@example.test`;
+ const worker = new RelayWorker(f.pool, {...f.config, ses: {config: sesConfig(), recipientKeys},
+  sesSmtp: {smtp: {...smtpConfig, port: provider.port}, trust: {ca: provider.cert},
+   scope: {venueId: venue.venueId, installationId: venue.installation, recipient, from: 'orders@cafe.example.test'}}}, mode, options);
+
+ for (const {body, detached} of [invoice({...venue.body(), recipient}), dailyReport({...venue.body(), recipient})]) {
+  assert.equal((await f.messages.execute('email-submit', venue.proof('email-submit', body), detached)).created, true);
+  assert.equal(await worker.runOnce(), true);
+  assert.equal((await f.row(body.messageId)).state, 'accepted');
+ }
+ assert.equal(await worker.runOnce(), false);
+ assert.equal(provider.connections, 0);
+ assert.equal((await f.pool.query('SELECT count(*)::int AS n FROM mail_attempts')).rows[0].n, 0);
+});
+
+test('opened detached content that differs from the signature reaches definite non-delivery', async t => {
+ const f = await setup(t), venue = await f.venue(), local = await smtp(t);
+ await venue.trial();
+ await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1', [venue.venueId]);
+ const {body, detached} = invoice(venue.body());
+ await f.messages.execute('email-submit', venue.proof('email-submit', body), detached);
+ const row = (await f.pool.query('SELECT * FROM relay_messages WHERE message_id=$1', [body.messageId])).rows[0];
+ const keys = new RelayKeys(f.relay.payloadKeys);
+ const opened = keys.open(row);
+ const altered = Buffer.from(detached.attachment, 'base64');
+ altered[0] = 0x21;
+ const ciphertext = keys.seal(row, {...opened, detached: {attachment: altered.toString('base64')}});
+ await f.pool.query('UPDATE relay_messages SET payload=$2 WHERE message_id=$1', [body.messageId, ciphertext]);
+
+ const worker = f.worker(local.port);
+ assert.equal(await worker.runOnce(), true);
+ assert.equal(await worker.runOnce(), false);
+ const {state, reason, payload} = await f.row(body.messageId);
+ assert.deepEqual({state, reason, payload}, {state: 'failed', reason: 'payload_unavailable', payload: null});
+ assert.equal(local.captured.length, 0);
 });

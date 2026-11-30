@@ -394,7 +394,36 @@ cap still counts only free mail. You can still read status or cancel an existing
 ordinary grant checks after you withdraw the paid choice. The worker cancels
 queued paid mail that loses authority and clears its encrypted payload. It sends
 paid mail only to loopback capture, including when a provider trial is configured.
-Full daily reports and invoice PDFs require the next slice.
+### Full reports and invoices
+
+Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body
+within 4,096 bytes and place the large content beside `payload` and `signature`
+in the outer JSON request.
+
+| Class | Signed body | Outer field |
+| --- | --- | --- |
+| `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
+| `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Sign the exact UTF-8 byte `length` and lowercase hex `sha256` in the signed `report` object. | Put the report JSON in the outer `report` string. Include `counts`, `byOrigin`, `outsidePayments`, `vat`, `drawerCloses`, `drawerReminders`, `openFloats`, `departments` and `topSellers` with variants. Keep money and quantities as decimal strings. |
+
+Keep these submit requests within 1,572,864 bytes, including the envelope.
+Other submits, status and cancel keep the 16,384-byte limit. The request
+reader still has five seconds. Cloud checks the content against the signed
+length and hash on submit, on replay and before worker handoff. The encrypted
+queue clears the content when the message reaches a terminal state. The Sales
+link uses the grant’s verified origin followed by `/sales`.
+
+Use the disposable PostgreSQL and Mailpit check to exercise both messages
+through HTTP and the worker. It checks the downloaded PDF hash, the captured
+report sections and the cleared queue.
+
+```sh
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/relay-paid-capture.test.ts
+```
+
+This fixture gives Mailpit a 16 MB message limit and the encrypted queue a
+10,000,000-byte budget. The shared Test Cloud has a 1,000,000-byte queue budget.
+A maximum-size invoice there needs a matching queue policy and configuration
+update first. The existing queue-budget refusal is `429 rate_limited`.
 
 ## Queueing and uncertain delivery
 
