@@ -119,9 +119,12 @@ export class CloudActionWorker {
       if (!sha.test(live.sourceCommit) || !atBaseline(live, live.sourceCommit) || live.sourceCommit === commit) return;
       const newAttempt = prior && (prior.state === 'rejected' || prior.expired);
       const attempt = prior ? Number(prior.occurrence.slice(prefix.length)) + Number(!!newAttempt) : 1;
-      const description = 'Apply the reviewed account release';
+      const {rows: [preference]} = await client.query<{locale: string}>(
+        'SELECT locale FROM account_alert_preferences WHERE account_id=$1', [operator],
+      );
+      const description = preference?.locale === 'es' ? 'Aplicar la versión revisada de cuentas' : 'Apply the reviewed account release';
       const proposal = !prior || newAttempt ? description : prior.evidence === live.sourceCommit
-        ? prior.proposal : description + ' (baseline revision ' + (prior.version + 1) + ')';
+        ? prior.proposal : description + ' (' + (prior.version + 1) + ')';
       return proposeCloudAction(client, {occurrence: prefix + attempt, actionId: 'release_expand',
         cell, target: commit, proposal, evidence: live.sourceCommit}, 'ask-first', operator, release.outbox);
     });

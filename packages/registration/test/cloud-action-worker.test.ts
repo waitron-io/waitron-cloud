@@ -349,10 +349,12 @@ async function approveRelease(request: {id: string; version: number}) {
 }
 
 test('local release applies the approved cell and reconciles a lost patch reply once', async () => {
+  await pool.query("INSERT INTO account_alert_preferences(account_id,locale) VALUES($1,'es')", [operator]);
   const {worker, reopen, cells, effects, loseReply} = await releaseFixture();
   assert.equal(typeof worker.proposeRelease, 'function', 'local release proposal is available');
   const request = await worker.proposeRelease(releaseRevision, 'first');
   assert.ok(request);
+  assert.equal(request.proposal, 'Aplicar la versión revisada de cuentas');
   assert.equal(request.target, releaseRevision);
   assert.equal(request.evidence, baselineRevision);
   assert.equal(await worker.runOnce(), false);
