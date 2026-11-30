@@ -1,6 +1,6 @@
 import type {Pool, PoolClient} from 'pg';
 import {cloudActionCatalogue} from './cloud-actions.ts';
-import {proposeCloudAction, readCloudActionRequest, type CloudActionRequest} from './cloud-action-store.ts';
+import {proposeCloudAction, readCloudActionRequest, type CloudActionOutcome, type CloudActionRequest, type CloudReleaseRefusal} from './cloud-action-store.ts';
 import type {EmailOutbox} from './email-outbox.ts';
 import {transaction} from './transaction.ts';
 
@@ -34,7 +34,7 @@ type LocalRelease = {
   executor: {
     imageFor(commit: string): Promise<string | null>;
     read(cell: string): Promise<ReleaseCell>;
-    pin(cell: string, version: string, commit: string, effectId: string): Promise<void>;
+    pin(cell: string, version: string, commit: string, effectId: string): Promise<CloudReleaseRefusal | void>;
     probe(cell: string): Promise<boolean>;
   };
   healthClock?: () => Promise<Date>;
@@ -44,7 +44,7 @@ type ReleaseProgress = {
   release_commit: string | null;
   cell: string | null;
   request_id: string | null;
-  hold: 'effect_pending' | 'awaiting_health' | 'unhealthy' | 'stale' | null;
+  hold: 'effect_pending' | 'patch_refused' | 'awaiting_health' | 'unhealthy' | 'stale' | null;
   healthy_since: Date | null;
   last_sample_at: Date | null;
 };
@@ -69,7 +69,8 @@ function releasePosition(release: LocalRelease, progress: ReleaseProgress, commi
     return !progress.request_id || progress.release_commit !== commit &&
       progress.cell === release.cells.at(-1) && !progress.hold;
   }
-  return position > 0 && progress.release_commit === commit && progress.cell === release.cells[position - 1];
+  return position > 0 && progress.release_commit === commit && progress.cell === release.cells[position - 1] &&
+    progress.hold !== 'effect_pending' && progress.hold !== 'patch_refused';
 }
 
 export class CloudActionWorker {
@@ -113,11 +114,11 @@ export class CloudActionWorker {
         "SELECT *, approval_expires_at<=clock_timestamp() AS expired FROM cloud_action_requests WHERE action_id='release_expand' AND occurrence LIKE $1 ORDER BY created_at DESC, version DESC LIMIT 1",
         [prefix + '%'],
       );
-      if (prior?.dispatch_started_at) return readCloudActionRequest(client, prior.id);
+      if (prior?.dispatch_started_at || prior?.state === 'rejected') return readCloudActionRequest(client, prior.id);
       if (!progress || !releasePosition(release, progress, commit, cell)) return;
       const live = await release.executor.read(cell);
       if (!sha.test(live.sourceCommit) || !atBaseline(live, live.sourceCommit) || live.sourceCommit === commit) return;
-      const newAttempt = prior && (prior.state === 'rejected' || prior.expired);
+      const newAttempt = prior?.expired === true;
       const attempt = prior ? Number(prior.occurrence.slice(prefix.length)) + Number(!!newAttempt) : 1;
       const {rows: [preference]} = await client.query<{locale: string}>(
         'SELECT locale FROM account_alert_preferences WHERE account_id=$1', [operator],
@@ -134,7 +135,7 @@ export class CloudActionWorker {
     const {release} = this.options;
     if (process.env.NODE_ENV === 'production' || !release) return;
     const {rows: [progress]} = await this.pool.query<ReleaseProgress & {effect_id: string}>(
-      'SELECT progress.*, request.effect_id FROM cloud_country_release progress JOIN cloud_action_requests request ON request.id=progress.request_id WHERE country=$1 AND request.outcome IS NOT NULL',
+      "SELECT progress.*, request.effect_id FROM cloud_country_release progress JOIN cloud_action_requests request ON request.id=progress.request_id WHERE country=$1 AND request.outcome->>'status'='confirmed'",
       [release.country],
     );
     if (!progress?.cell || !progress.release_commit) return;
@@ -177,7 +178,7 @@ export class CloudActionWorker {
     const {rows: candidates} = await this.pool.query(
       "SELECT id, action_id FROM cloud_action_requests WHERE outcome IS NULL AND (" +
       "($1 AND (action_id='cloud_restart' AND (state='pending' OR dispatch_started_at IS NOT NULL) OR action_id='machine_drain' AND (state='approved' OR dispatch_started_at IS NOT NULL))) OR " +
-      "($2 AND action_id='release_expand' AND (state='approved' OR dispatch_started_at IS NOT NULL))) ORDER BY created_at,id",
+      "($2 AND action_id='release_expand' AND (dispatch_started_at IS NOT NULL OR state='approved' AND approval_expires_at>clock_timestamp()))) ORDER BY created_at,id",
       [!!demo, !!release],
     );
     for (const {id, action_id: action} of candidates) {
@@ -229,26 +230,37 @@ export class CloudActionWorker {
       if (!claimed) continue;
       // The committed marker authorises one call. Later passes can only observe that effect.
       if (local && image) {
-        if (claimed.version) await local.executor.pin(initial.cell, claimed.version, initial.target, initial.effectId);
+        if (claimed.version) {
+          const refusal = await local.executor.pin(initial.cell, claimed.version, initial.target, initial.effectId);
+          if (refusal) {
+            await this.recordOutcome(id, {status: 'held', reason: refusal}, local);
+            continue;
+          }
+        }
         if (!matchesRelease(await local.executor.read(initial.cell), initial.target, image, initial.effectId)) continue;
       } else {
         if (!demo) continue;
         if (claimed.version !== null) await demo.restart(initial);
         if (await demo.observe(initial.effectId) !== 'confirmed') continue;
       }
-      const confirmed = await transaction(this.pool, async client => {
-        if (local) {
-          const hold = await client.query(
-            "UPDATE cloud_country_release SET hold='awaiting_health' WHERE country=$1 AND request_id=$2 AND hold='effect_pending'",
-            [local.country, id],
-          );
-          if (!hold.rowCount) return false;
-        }
-        const result = await client.query("UPDATE cloud_action_requests SET outcome='{\"status\":\"confirmed\"}'::jsonb WHERE id=$1 AND outcome IS NULL", [id]);
-        return !!result.rowCount;
-      });
-      if (confirmed) return true;
+      if (await this.recordOutcome(id, {status: 'confirmed'}, local)) return true;
     }
     return false;
+  }
+
+  private async recordOutcome(id: string, outcome: CloudActionOutcome, release?: LocalRelease) {
+    return transaction(this.pool, async client => {
+      if (release) {
+        const hold = outcome.status === 'held' ? 'patch_refused' : 'awaiting_health';
+        const updated = await client.query(
+          "UPDATE cloud_country_release SET hold=$3 WHERE country=$1 AND request_id=$2 AND hold='effect_pending'",
+          [release.country, id, hold],
+        );
+        if (!updated.rowCount) return false;
+      }
+      const result = await client.query('UPDATE cloud_action_requests SET outcome=$2::jsonb WHERE id=$1 AND outcome IS NULL',
+        [id, JSON.stringify(outcome)]);
+      return !!result.rowCount;
+    });
   }
 }

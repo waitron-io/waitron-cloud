@@ -135,11 +135,14 @@ const localName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const sourceKind = 'gitrepositories.source.toolkit.fluxcd.io';
 const rootKind = 'kustomizations.kustomize.toolkit.fluxcd.io';
 
+function runKube(cell, ...args) {
+  return kubectl('kubectl', ['--kubeconfig', cell.kubeconfig, '--namespace', cell.name,
+    '--request-timeout=3s', ...args], {encoding: 'utf8', timeout: 5000});
+}
+
 async function kube(cell, ...args) {
   try {
-    const {stdout} = await kubectl('kubectl', ['--kubeconfig', cell.kubeconfig, '--namespace', cell.name,
-      '--request-timeout=3s', ...args], {encoding: 'utf8', timeout: 5000});
-    return stdout;
+    return (await runKube(cell, ...args)).stdout;
   } catch (error) {
     throw Error('Local Kubernetes ' + args[0] + ' failed for ' + cell.name + ' (' + (error.code ?? 'unknown') + ')');
   }
@@ -209,10 +212,17 @@ async function releaseExecutor(config, binding) {
       };
     },
     async pin(name, version, commit, effectId) {
-      await kube(scopes.get(name), 'patch', sourceKind, 'release', '--type=merge', '-p', JSON.stringify({
-        metadata: {resourceVersion: version, annotations: {'waitron.io/release-effect': effectId}},
-        spec: {ref: {commit}},
-      }));
+      try {
+        await runKube(scopes.get(name), 'patch', sourceKind, 'release', '--type=merge', '-p', JSON.stringify({
+          metadata: {resourceVersion: version, annotations: {'waitron.io/release-effect': effectId}},
+          spec: {ref: {commit}},
+        }));
+      } catch (error) {
+        const refusal = /^Error from server \((Conflict|Forbidden|Unauthorized)\):/m.exec(error.stderr ?? '')?.[1];
+        if (refusal === 'Conflict') return 'source_changed';
+        if (refusal) return 'access_refused';
+        throw Error('Local Kubernetes patch reply unavailable for ' + name + ' (' + (error.code ?? 'unknown') + ')');
+      }
     },
     async probe(name) {
       const {port, host} = scopes.get(name);
@@ -252,7 +262,9 @@ async function watchRelease(config, commit, proposeNext) {
     const proposedCell = cells[proposeNext ? 1 : 0];
     let lastStatus;
     while (!controller.signal.aborted) {
-      const request = await worker.proposeRelease(commit, proposedCell);
+      const request = await worker.proposeRelease(commit, proposedCell).catch(error => {
+        console.error(error.message);
+      });
       await worker.sampleRelease();
       try {
         await worker.runOnce();
@@ -261,7 +273,8 @@ async function watchRelease(config, commit, proposeNext) {
         console.error(error.message);
       }
       const {rows: [progress]} = await pool.query(
-        'SELECT cell, request_id, hold, last_sample_at FROM cloud_country_release WHERE country=$1', [config.country],
+        'SELECT progress.cell, progress.request_id, progress.hold, progress.last_sample_at, request.outcome ' +
+        'FROM cloud_country_release progress LEFT JOIN cloud_action_requests request ON progress.request_id=request.id WHERE progress.country=$1', [config.country],
       );
       const status = JSON.stringify({proposedCell, proposal: request?.id ?? null, ...progress});
       if (status !== lastStatus) console.log(status);

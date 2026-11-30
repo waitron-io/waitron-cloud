@@ -3,7 +3,7 @@ CREATE TABLE cloud_country_release (
  release_commit text CHECK (release_commit ~ '^[a-f0-9]{40}$'),
  cell text,
  request_id uuid REFERENCES cloud_action_requests(id),
- hold text CHECK (hold IN ('effect_pending','awaiting_health','unhealthy','stale')),
+ hold text CHECK (hold IN ('effect_pending','patch_refused','awaiting_health','unhealthy','stale')),
  healthy_since timestamptz,
  last_sample_at timestamptz,
  CHECK ((release_commit IS NULL) = (cell IS NULL) AND (cell IS NULL) = (request_id IS NULL)),

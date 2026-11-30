@@ -5,6 +5,7 @@ import {accountActionProofScreen} from './account-action-proof-screen.ts';
 
 export function cloudActionsScreen(app:PortalApp){
  const c=app.copy,actions=app.cloudActions,disabled=actions.pending||!!actions.waiting;
+ const held={source_changed:c.cloudReleaseSourceChanged,access_refused:c.cloudReleaseAccessRefused};
  const date=(value:string)=>new Intl.DateTimeFormat(app.locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
  const state=(value:string)=>c[`cloudActionState_${value}` as keyof Copy];
  const notice=(value:string)=>c[`cloudActionNotice_${value}` as keyof Copy]??c.cloudActionNotice_unknown;
@@ -20,8 +21,8 @@ export function cloudActionsScreen(app:PortalApp){
       <dt>${c.cloudActionsOccurrence}</dt><dd>${request.occurrence} (${request.version})</dd>
       <dt>${c.cloudActionsCell}</dt><dd>${request.cell}</dd><dt>${c.cloudActionsTarget}</dt><dd>${request.target}</dd>
       <dt>${c.cloudActionsProposal}</dt><dd>${request.proposal}</dd><dt>${c.cloudActionsEvidence}</dt><dd>${request.evidence}</dd>
-     </dl><p>${request.outcome?.status==='confirmed'?c.cloudActionsConfirmed:request.dispatchStartedAt?c.cloudActionsUnknown:c.cloudActionsUnavailable}</p>
-     ${request.state==='approved'&&request.approvalExpiresAt?html`<p>${c.cloudActionsExpires}: ${date(request.approvalExpiresAt)}</p>`:nothing}
+     </dl><p>${request.outcome?.status==='held'?held[request.outcome.reason]:request.outcome?.status==='confirmed'?c.cloudActionsConfirmed:request.dispatchStartedAt?c.cloudActionsUnknown:c.cloudActionsUnavailable}</p>
+     ${request.state==='approved'&&request.approvalExpiresAt&&request.outcome?.status!=='held'?html`<p>${c.cloudActionsExpires}: ${date(request.approvalExpiresAt)}</p>`:nothing}
      ${request.events.map(event=>html`<p>${event.kind==='notice'?notice(event.noticeStatus??'unknown'):state(event.kind)} · ${date(event.at)}</p>`)}
      ${request.state==='pending'&&request.policy==='ask-first'&&!request.dispatchStartedAt?html`<wt-form-actions><wt-button .disabled=${disabled} @click=${()=>{void app.decideCloudAction(request,'approved');}}>${c.cloudActionsApprove}</wt-button>
       <wt-button .disabled=${disabled} @click=${()=>{void app.decideCloudAction(request,'rejected');}}>${c.cloudActionsReject}</wt-button></wt-form-actions>`:nothing}

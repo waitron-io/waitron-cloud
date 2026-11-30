@@ -3,6 +3,8 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 export type CloudActionProposal={occurrence:string;actionId:string;cell:string;target:string;proposal:string;evidence:string};
 export type CloudActionDecision={requestId:string;version:number;decision:'approved'|'rejected'};
+export type CloudReleaseRefusal = 'source_changed' | 'access_refused';
+export type CloudActionOutcome = {status: 'confirmed'} | {status: 'held'; reason: CloudReleaseRefusal};
 export class CloudActionError extends Error{
  readonly code:'invalid_input'|'conflict';
  constructor(code:'invalid_input'|'conflict'){super(code);this.code=code;}
@@ -17,7 +19,7 @@ function view(row:any,events:any[]=[]){return {
  id:row.id,occurrence:row.occurrence,version:row.version,actionId:row.action_id,policy:row.policy as 'ask-first'|'act-and-report',cell:row.cell,target:row.target,
  proposal:row.proposal,evidence:row.evidence,state:row.state as 'pending'|'approved'|'rejected'|'superseded',effectId:row.effect_id,available:false as const,
  dispatchStartedAt:row.dispatch_started_at?.toISOString()??null as string|null,
- outcome:row.outcome as {status:'confirmed'}|null,
+ outcome:row.outcome as CloudActionOutcome|null,
  createdAt:row.created_at.toISOString() as string,decidedAt:row.decided_at?.toISOString()??null as string|null,
  approvalExpiresAt:row.approval_expires_at?.toISOString()??null as string|null,
  events:events.map(event=>({kind:event.kind as string,at:event.created_at.toISOString() as string,...(event.kind==='notice'?{noticeStatus:(event.delivery_status??'unknown') as keyof EmailDeliveryStatus['counts']|'unknown'}:{})})),

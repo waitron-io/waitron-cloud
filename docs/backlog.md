@@ -885,7 +885,9 @@ implementation or production evidence.
   handover and regional failover open. You can now rehearse an approved, digest-pinned
   account release through two local Flux scopes and check the health hold on the
   second cell. The full sign-in, remote access and backup samples, automatic next-cell
-  proposals, stopped-release resume and worldwide deploy-start control stay open.
+  proposals and worldwide deploy-start control stay open. D114's stopped-release
+  work includes recovering from a refused Flux patch with fresh approval. The
+  local operator action displays the refusal and keeps the release held.
   [Local release rehearsal](local-deployment.md#rehearse-a-pinned-account-release)
   Allocate migrations against the
   live manifest/reservations. Production operator selection and provider

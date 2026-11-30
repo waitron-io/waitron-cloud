@@ -115,7 +115,7 @@ repository. Each commit contains `release.json` with `sourceCommit` and the
 digest-pinned `image`. Put the account Deployment and Service in the `account/`
 directory as JSON manifests. List them in `account/kustomization.yaml`, using
 JSON with the Kustomize API version, kind and resource list. Serve the repository
-to Flux through a read-only Git mirror. Apply
+to Flux through a read-only Git mirror inside the disposable cluster. Apply
 `deploy/kubernetes/release-rbac.yaml` in each namespace and render
 `deploy/kubernetes/release-local.yaml` with the mirror URL, reviewed branch,
 baseline commit and cell namespace. Wait for both account Deployments to be
@@ -136,11 +136,17 @@ node scripts/country-release.mjs watch "$release_config" "$candidate_commit"
 ```
 
 Open `/operator/actions` as the local operator. Check the first proposal's
-candidate and installed commits before approving it. Look for its effect ID
+candidate and installed commits before approving it. Rejection closes that
+release for the cell. An unused approval expires after 15 minutes, then the
+watcher can propose a new attempt. Look for its effect ID
 on the first Flux source, its applied revision on the first Flux Kustomization
 and the candidate image on the account Deployment. Restart the first cell's
 port-forward if it ended during the Deployment roll. Restarting the command reconciles
 the saved effect.
+
+When Kubernetes refuses the patch, the operator action shows the hold and
+its reason. Record the request and its reason, then tear down the disposable
+run. Start a fresh rehearsal after correcting the cause.
 
 Wait for the first healthy sample, then stop only the first cell's database.
 After the watcher records `unhealthy`, restart it with `--propose-next` and

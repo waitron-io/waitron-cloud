@@ -325,12 +325,18 @@ async function releaseFixture() {
   const effects: string[] = [];
   let healthy = true;
   let loseReply = false;
+  let refusePatch = false;
+  let attempts = 0;
+  let reads = 0;
+  let clockReads = 0;
   let moment = new Date('2026-01-02T00:00:00Z');
   const executor = {
     imageFor: async (commit: string) => commit === releaseRevision ? releaseImage : null,
-    read: async (cell: string) => ({...cells.get(cell)!}),
+    read: async (cell: string) => { reads++; return {...cells.get(cell)!}; },
     pin: async (cell: string, version: string, commit: string, effectId: string) => {
       assert.equal(cells.get(cell)?.resourceVersion, version);
+      attempts++;
+      if (refusePatch) return 'source_changed' as const;
       effects.push(effectId);
       cells.set(cell, {sourceCommit: commit, appliedCommit: commit, image: releaseImage,
         effectId, resourceVersion: '8', ready: true});
@@ -338,10 +344,10 @@ async function releaseFixture() {
     },
     probe: async () => healthy,
   };
-  const options = {operatorAccountId: operator, release: {country: 'es', cells: ['first', 'second'], executor, outbox: testOutbox, healthClock: async () => moment}};
-  return {cells, effects, worker: new CloudActionWorker(pool, options),
+  const options = {operatorAccountId: operator, release: {country: 'es', cells: ['first', 'second'], executor, outbox: testOutbox, healthClock: async () => { clockReads++; return moment; }}};
+  return {cells, effects, get attempts() { return attempts; }, get reads() { return reads; }, get clockReads() { return clockReads; }, worker: new CloudActionWorker(pool, options),
     reopen: () => new CloudActionWorker(pool, options), unhealthy: () => { healthy = false; },
-    loseReply: () => { loseReply = true; }, at: (iso: string) => { moment = new Date(iso); }};
+    loseReply: () => { loseReply = true; }, refusePatch: () => { refusePatch = true; }, at: (iso: string) => { moment = new Date(iso); }};
 }
 
 async function approveRelease(request: {id: string; version: number}) {
@@ -362,12 +368,30 @@ test('local release applies the approved cell and reconciles a lost patch reply 
   await approveRelease(request);
   loseReply();
   await assert.rejects(worker.runOnce(), /lost patch reply/);
+  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
   assert.equal(await reopen().runOnce(), true);
   assert.equal(await worker.runOnce(), false);
   assert.deepEqual(effects, [request.effectId]);
   assert.equal(cells.get('first')?.image, releaseImage);
   assert.equal(cells.get('second')?.sourceCommit, baselineRevision);
   assert.deepEqual((await actions.read(actor.token)).requests.find(row => row.id === request.id)?.outcome, {status: 'confirmed'});
+});
+
+test('a refused release is shown to the operator as held with its reason', async () => {
+  const fixture = await releaseFixture();
+  const {worker, reopen, cells, refusePatch} = fixture;
+  const request = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(request);
+  await approveRelease(request);
+  refusePatch();
+  assert.equal(await worker.runOnce(), false);
+  const saved = (await actions.read(actor.token)).requests.find(row => row.id === request.id);
+  assert.deepEqual(saved?.outcome, {status: 'held', reason: 'source_changed'});
+  assert.equal(await reopen().runOnce(), false);
+  assert.equal(await worker.sampleRelease(), undefined);
+  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
+  assert.equal(fixture.attempts, 1);
+  assert.equal(cells.get('first')?.sourceCommit, baselineRevision);
 });
 
 test('production mode refuses an otherwise eligible local release', async () => {
@@ -389,8 +413,22 @@ test('production mode refuses an otherwise eligible local release', async () => 
   assert.equal(await worker.runOnce(), true);
 });
 
+test('a rejected release does not reappear or queue another operator notice', async () => {
+  const {worker, cells} = await releaseFixture();
+  const request = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(request);
+  await actions.decide(actor.token, actor.csrfToken, {requestId: request.id, version: request.version, decision: 'rejected'});
+  const replay = await worker.proposeRelease(releaseRevision, 'first');
+  assert.equal(replay?.id, request.id);
+  assert.equal(replay?.state, 'rejected');
+  assert.equal(await worker.runOnce(), false);
+  assert.equal(cells.get('first')?.sourceCommit, baselineRevision);
+  assert.equal((await pool.query("SELECT count(*) FROM email_outbox WHERE kind='operator_notice'")).rows[0].count, '1');
+});
+
 test('a different baseline invalidates an approval and an unused expired approval can be retried', async () => {
-  const {worker, cells, effects} = await releaseFixture();
+  const fixture = await releaseFixture();
+  const {worker, cells, effects} = fixture;
   const first = await worker.proposeRelease(releaseRevision, 'first');
   assert.ok(first);
   await approveRelease(first);
@@ -404,7 +442,9 @@ test('a different baseline invalidates an approval and an unused expired approva
   assert.equal(revised.evidence, changedBaseline);
   await pool.query("WITH moment AS (SELECT clock_timestamp() AS now) UPDATE cloud_action_requests SET state='approved', decided_at=moment.now-interval '16 minutes', approval_expires_at=moment.now-interval '1 minute' FROM moment WHERE id=$1", [revised.id]);
   await pool.query("INSERT INTO cloud_action_events(id,request_id,kind,actor_account_id) VALUES($1,$2,'approved',$3)", [randomUUID(), revised.id, operator]);
+  const readsBeforeExpiryCheck = fixture.reads;
   assert.equal(await worker.runOnce(), false);
+  assert.equal(fixture.reads, readsBeforeExpiryCheck);
   const retry = await worker.proposeRelease(releaseRevision, 'first');
   assert.ok(retry);
   assert.notEqual(retry.occurrence, revised.occurrence);
@@ -414,7 +454,8 @@ test('a different baseline invalidates an approval and an unused expired approva
 });
 
 test('two release workers and a second approved cell respect a failed first-cell health sample', async () => {
-  const {worker, reopen, cells, effects, at, unhealthy} = await releaseFixture();
+  const fixture = await releaseFixture();
+  const {worker, reopen, cells, effects, at, unhealthy} = fixture;
   const first = await worker.proposeRelease(releaseRevision, 'first');
   assert.ok(first);
   await approveRelease(first);
@@ -427,7 +468,9 @@ test('two release workers and a second approved cell respect a failed first-cell
   const second = await worker.proposeRelease(releaseRevision, 'second');
   assert.ok(second);
   await approveRelease(second);
+  const readsBeforeHold = fixture.clockReads;
   assert.equal(await worker.runOnce(), false);
+  assert.equal(fixture.clockReads, readsBeforeHold);
   assert.deepEqual(effects, [first.effectId]);
   assert.equal(cells.get('second')?.sourceCommit, baselineRevision);
   const {rows: [progress]} = await pool.query("SELECT hold, healthy_since FROM cloud_country_release WHERE country='es'");
