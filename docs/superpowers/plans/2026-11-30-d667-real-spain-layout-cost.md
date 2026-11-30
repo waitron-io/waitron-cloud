@@ -1,10 +1,14 @@
 # D667 cost for one Spain rehearsal
 
-Pair one synthetic on-premises venue to one Spain cell (`es-01`) in the practice account, with cold copies in Paris. Get the owner’s cost acceptance before you apply. D115 covers hosted venues separately.
+Pair one synthetic on-site venue to one three-machine group in Spain (`es-01`), with cold copies in Paris. Use the practice account. D115 covers hosted venues separately.
+
+- **Price.** One 8 h rehearsal costs **$7.73 before tax**. At **$13.11/day** fixed and **$16.47/day** with usage, it exceeds the roughly $11/day in the owner’s “Yes, once” decision, relayed by the watcher at 08:59 CET on 30 November. Get the owner’s acceptance before any paid work.
+- **Time.** The build needs an estimated **16–24 hands-on hours**, before separate review and rehearsal. Even 16 h exceeds the one-working-day budget for D667’s three-stop rehearsal. Agree a separate build budget and one-page code plan before booking the run.
+- **Retry.** One attempt fits the 8 h plan. A full retry needs a new owner approval and its own 8 h window after cleanup. Allow **$7.73 more, $15.45 total before tax** at unrounded rates. Propose one **$25 stop rule including tax** across any windows the owner approves.
 
 ## Missing work
 
-| Missing production wiring | Hands-on hours | Product lines | Test lines |
+| Missing production wiring | Low estimate (hours) | Product lines | Test lines |
 | --- | ---: | ---: | ---: |
 | `renderDeployment` from the country handoff and eight pinned image roles. Reuse the manifests and migration command. | 3.5 | 140–210 | 90–140 |
 | Bind workload identities to the existing per-role AWS permissions. | 2 | 55–85 | 35–60 |
@@ -14,30 +18,29 @@ Pair one synthetic on-premises venue to one Spain cell (`es-01`) in the practice
 | Reach the private Kubernetes API through Systems Manager on an existing worker. | 1.5 | 25–50 | 15–30 |
 | Delegate an isolated practice DNS name. | 1 | 20–35 | 15–25 |
 | Serve trusted TLS on the practice name and verify the HTTPS route. | 2 | 45–75 | 30–55 |
-| **Planning estimate** | **16** | **450–730** | **285–485** |
+| **Total** | **16** | **450–730** | **285–485** |
 
-Give the build its own one-page R5 code plan and budget before step 6. Check the practice roles, separate state, account budget headroom and direct AWS teardown permissions against the inventory. Keep `prevent_destroy` in the shared modules. Reuse the stop helper and observer. [Country-cell plan](2026-10-22-cloud-country-cell.md) · [Private access](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html)
+Allow eight extra hours for identity, load-balancer targets and TLS integration. Check practice roles, separate state, budget headroom and direct AWS teardown permissions. Keep `prevent_destroy` in shared modules. Reuse the observer and Amazon stop helper. [Country-cell plan](2026-10-22-cloud-country-cell.md) · [Private access](https://docs.aws.amazon.com/systems-manager/latest/userguide/session-manager-working-with-sessions-start.html) · [Observer](../../../scripts/p1-observer.mjs) · [Stop helper](../../../scripts/amazon-run.mjs)
 
 ## Cost and limit
 
-Public on-demand USD rates checked 30 November 2026. Monthly rates use 30 days. The design’s $323/month estimate is historical.
+Public on-demand USD rates checked 30 November 2026. Divide monthly rates by 30. The historical Spain rows total $323/month, about $11/day. [Deployment design](../specs/2026-10-22-cloud-production-deployment-design.md#11-day-one-and-what-it-costs)
 
-| Resources and assumptions | Rate source |
-| --- | --- |
-| One EKS cluster on 1.35 standard support at $0.10/h. Three zones each with one Linux t3.medium ($0.0456/h), 20 GB gp3 ($0.088/GB-month) and NAT ($0.048/h plus 10 GB total at $0.048/GB). | [EKS](https://aws.amazon.com/eks/pricing/), [Support calendar](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html), [EC2 Spain](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-south-2/index.json) |
-| One public network load balancer (TCP 443, UDP 51820) $0.0252/h plus one capacity unit $0.006/h. Six public IPv4 (three each for NAT and balancer) $0.005/h each. | [ELB](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/eu-south-2/index.json), [VPC](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/eu-south-2/index.json) |
-| PostgreSQL db.t3.small with standby $0.078/h, 20 GB at $0.254/GB-month (fixture). Paris backup $0.10/GB-month. | [RDS Spain](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-south-2/index.json), [RDS Paris](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.json) |
-| Four stream and snapshot buckets, one audit bucket, existing state storage. Budget 10 GB per region at $0.023/$0.024 per GB-month and $0.0053/1,000 writes. Transfer 20 GB to Paris × $0.02, 20 GB across zones × $0.02 for both billed ends, 5 GB internet × $0.09. | [S3 Spain](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-south-2/index.json), [S3 Paris](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-west-3/index.json), [Transfer](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/eu-south-2/index.json), [Zone transfer](https://aws.amazon.com/ec2/pricing/on-demand/#Data_Transfer) |
-| Eight regional keys $1/month each plus requests. Five secrets, five replicas and one database secret at $0.40/month each plus $0.05/10,000 calls. Optional isolated zone $0.50 first charge. | [KMS](https://aws.amazon.com/kms/pricing/), [Secrets](https://aws.amazon.com/secrets-manager/pricing/), [DNS](https://aws.amazon.com/route53/pricing/) |
-| Logs 1 GB × $0.50. Five alarms × $0.10 and ten basic node metrics × $0.30 monthly. Audit trail first management copy free, extra $2/100,000. SNS $0.50/million after free tier. Budget monitoring free. | [CloudWatch](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/eu-south-2/index.json), [Trail](https://aws.amazon.com/cloudtrail/pricing/), [SNS](https://aws.amazon.com/sns/pricing/), [Budgets](https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/) |
+| Resources and rates | Fixed per day | Usage allowance | Source |
+| --- | ---: | ---: | --- |
+| One EKS 1.35 cluster at $0.10/h. Three zones each with a Linux t3.medium at $0.0456/h, 20 GB gp3 at $0.088/GB-month and NAT at $0.048/h. NAT processes 10 GB total at $0.048/GB. | $9.315 | $0.480 | [EKS](https://aws.amazon.com/eks/pricing/), [Support calendar](https://docs.aws.amazon.com/eks/latest/userguide/kubernetes-versions.html), [EC2 Spain](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-south-2/index.json) |
+| One network load balancer (TCP 443, UDP 51820) at $0.0252/h, one capacity unit at $0.006/h for 24 h. Six public IPv4 at $0.005/h each. | $1.325 | $0.144 | [ELB](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSELB/current/eu-south-2/index.json), [VPC](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonVPC/current/eu-south-2/index.json) |
+| PostgreSQL db.t3.small with standby at $0.078/h and 20 GB at $0.254/GB-month. Allow a 20 GB Paris copy at $0.10/GB-month. | $2.041 | $0.067 | [RDS Spain](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-south-2/index.json), [RDS Paris](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonRDS/current/eu-west-3/index.json) |
+| Four stream and snapshot buckets, one audit bucket and existing state storage. Allow 10 GB per region at $0.023/$0.024 per GB-month. Transfer 20 GB to Paris at $0.02/GB, 20 GB across zones at $0.01/GB on each billed side and 5 GB to the internet at $0.09/GB. | $0 | $1.266 | [S3 Spain](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-south-2/index.json), [S3 Paris](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonS3/current/eu-west-3/index.json), [Transfer](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AWSDataTransfer/current/eu-south-2/index.json), [Zone transfer](https://aws.amazon.com/ec2/pricing/on-demand/#Data_Transfer) |
+| Eight keys at $1/month. Five secrets, five replicas and one database secret at $0.40/month each. One isolated DNS zone if needed, $0.50 first charge. | $0.413 | $0.500 | [KMS](https://aws.amazon.com/kms/pricing/), [Secrets](https://aws.amazon.com/secrets-manager/pricing/), [DNS](https://aws.amazon.com/route53/pricing/) |
+| Five alarms at $0.10/month. Logs 1 GB at $0.50 and ten custom node metrics at $0.30/month. First audit management copy and budget monitoring are free. | $0.017 | $0.600 | [CloudWatch](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonCloudWatch/current/eu-south-2/index.json), [Trail](https://aws.amazon.com/cloudtrail/pricing/), [Budgets](https://aws.amazon.com/aws-cost-management/aws-budgets/pricing/) |
+| $0.15 each for requests and burst CPU. Requests include bucket writes, keys, secrets and budget notifications. | $0 | $0.300 | [EC2 Spain rates above](https://pricing.us-east-1.amazonaws.com/offers/v1.0/aws/AmazonEC2/current/eu-south-2/index.json) · [SNS](https://aws.amazon.com/sns/pricing/) |
 
-The layout also creates DNS records, role and cluster access bindings, a VPC, internet gateway, subnets, routes, security groups and an S3 gateway endpoint.
+Both estimates charge the full $3.36 usage allowance. Prorate the $13.11 fixed day for eight hours. The inventory also includes DNS records, role and cluster access bindings, a VPC, internet gateway, subnets, routes, security groups and an S3 gateway endpoint.
 
-**One 8 h window costs an estimated $7.73 before tax.** A 24 h comparison costs $16.47. Both include the full $3.36 usage allowance, including $0.15 each for requests and burst CPU. Fixed resources alone cost **$13.11/day**, above the roughly $11/day in the owner’s 30 November “Yes, once” decision. The **16 h build estimate exceeds step 6’s one working day** even before review or rehearsal. Budget that build separately before booking the run.
+Allow up to 3 h for apply, deployment and the baseline, 2 h for three machine stops and the gateway’s 2 s and 10 s checks, 1 h of margin and 2 h for teardown. Confirm tax, support version and remaining headroom before launch.
 
-Allow up to 3 h for apply, deployment and the baseline, 2 h for three stops and the agreed gateway check, 1 h of margin and 2 h for teardown. Start teardown by hour six even if a check remains unfinished. A full retry gets a separate approved 8 h window after cleanup at an estimated **$7.73 more, $15.45 total before tax** using unrounded rates. Confirm tax, support version and remaining headroom before either launch.
-
-Propose Clinton Gormley for apply and teardown, with a second operator named by the Lane G watcher to check the budget, call a stop and verify deletion independently. Confirm both operators’ access and availability before booking. Subscribe both addresses to the practice budget topic for the run and confirm delivery. The operators enforce the proposed **$25 combined stop rule including tax** by starting teardown sooner if projected charges reach it. AWS sends alerts that can arrive after the trial. [Budget notifications](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html) · [Billing timing](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
+Propose Clinton Gormley for apply and teardown. Have the watcher name a second operator who can stop the run and verify deletion. Subscribe both addresses to the practice budget topic, set its alert threshold to $25 and confirm delivery. AWS only sends alerts, which can arrive after the trial. The operators track time and inventory. Start teardown by hour six, or sooner if the inventory grows or the combined estimate including teardown and tax reaches $25. [Budget notifications](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-sns-policy.html) · [Billing timing](https://docs.aws.amazon.com/cost-management/latest/userguide/budgets-managing-costs.html)
 
 ## Teardown
 
