@@ -161,6 +161,7 @@ for (const [reason, loseEvidence] of [
  ['staff probe fails', () => remoteObservation('staff', 'failed')],
  ['public observation goes stale', () => remoteObservation('public', 'healthy', 301)],
  ['staff certificate expires', () => remoteObservation('staff', 'healthy', 0, -1)],
+ ['staff certificate is not valid yet', () => db.pool.query("UPDATE remote_probe_observations SET certificate_not_before=clock_timestamp()+interval '30 seconds' WHERE service='staff'")],
  ['public observation goes missing', () => db.pool.query("DELETE FROM remote_probe_observations WHERE service='public'")],
  ['the custom staff record moves', async () => {
   await db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example.test',record_moved_at=clock_timestamp() WHERE kind='staff'");
@@ -173,6 +174,35 @@ for (const [reason, loseEvidence] of [
   assert.equal((await remoteServiceAfterCheck()).state, 'provisioning');
  });
 }
+
+test('remote access recovery can run while mail delivery reads the incident', async () => {
+ await healthyRemoteRoute();
+ await remoteObservation('public', 'failed');
+ assert.equal((await remoteServiceAfterCheck()).state, 'provisioning');
+ const {id} = (await db.pool.query("SELECT id FROM venue_incidents WHERE venue_id=$1 AND kind='public_route_failed'", [venue.venueId])).rows[0];
+ await remoteObservation('public', 'healthy');
+ await due();
+ const reader = await db.secondPool.connect();
+ let check: Promise<boolean> | undefined;
+ try {
+  await reader.query('BEGIN');
+  const {pid} = (await reader.query('SELECT pg_backend_pid() AS pid')).rows[0];
+  await reader.query('SELECT id FROM installations WHERE id=$1 FOR SHARE', [venue.installationId]);
+  await reader.query('SELECT service FROM installation_services WHERE installation_id=$1 ORDER BY service FOR SHARE', [venue.installationId]);
+  check = monitor.runOnce();
+  void check.catch(() => {});
+  let blocked = false;
+  for (let attempt = 0; attempt < 100 && !blocked; attempt++) {
+   blocked = Boolean((await db.pool.query('SELECT 1 FROM pg_stat_activity WHERE $1=ANY(pg_blocking_pids(pid))', [pid])).rowCount);
+   if (!blocked) await delay(10);
+  }
+  assert.ok(blocked, 'the monitor reached the service row held by the alert reader');
+  await reader.query('SELECT id FROM venue_incidents WHERE id=$1 FOR SHARE', [id]);
+ } finally {
+  try { await reader.query('ROLLBACK'); } finally { reader.release(); }
+  if (check) assert.equal(await check, true);
+ }
+});
 
 test('a healthy observation from an old configuration cannot promote remote access', async () => {
  await healthyRemoteRoute();

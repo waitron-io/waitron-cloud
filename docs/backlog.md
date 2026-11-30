@@ -417,10 +417,11 @@ In the [test Cloud](test-cloud-service-controls.md), an owner can block sharing 
 the venue publishes a menu. The private eligibility check applies the same block.
 With the test gateway switch on, a stand-in box served menu pages, photos, fonts
 and relative redirects in `packages/remote-access/test/public-gate.test.ts`. The
-gateway switch defaults to off. The [paired rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
-checked the direct menu, a dish photo, the embed and the sharing block on mobile data.
-The remaining phone check is to use **Copy link** and the QR code once both test Cloud
-route checks pass, then confirm the test dish and photo have been removed.
+gateway switch defaults to off. The [local paired-box proof](local-remote-access.md#run-the-proof)
+reads menu readiness on the box as the real route checks pass, go stale and recover.
+The [remaining phone check](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
+is to use **Copy link** and the QR code once both test Cloud route checks pass, then
+confirm the test dish and photo have been removed.
 Check uploaded fonts through the paired box when Waitron serves them.
 Retire the [hosted copy](backlog/guest-menu.md) after that rehearsal.
 Cloud caching, including photos, is due before production. Production DNS, certificates
