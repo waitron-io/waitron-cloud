@@ -4,6 +4,7 @@ import contract from '../aws/contracts/p1-roles-v1.json' with { type: 'json' };
 
 const countryTemplate = readFileSync(new URL('./country.yaml', import.meta.url), 'utf8');
 const remoteTemplate = readFileSync(new URL('./remote.yaml', import.meta.url), 'utf8');
+const namespace = contract.namespaces.country;
 const pinnedImage = /^([a-z0-9.-]+)(?::[0-9]+)?\/[a-z0-9]+(?:(?:[._/]|__|-+)[a-z0-9]+)*@sha256:[a-f0-9]{64}$/;
 // The Spain release names real registry hosts. A bare namespace uses the default registry.
 const registryHost = /^[a-z0-9]+(?:-+[a-z0-9]+)*(?:\.[a-z0-9]+(?:-+[a-z0-9]+)*)+$/;
@@ -13,9 +14,8 @@ function hasPinnedImage(image) {
   return match !== null && registryHost.test(match[1]);
 }
 
-function countryWorkloads(images) {
+function countryWorkloads(images, gateway) {
   const country = JSON.parse(countryTemplate);
-  const gateway = JSON.parse(remoteTemplate).items.find(item => item.kind === 'Deployment');
   const [gatewayContainer] = gateway.spec.template.spec.containers;
   gatewayContainer.image = 'remote-gateway';
   // The infrastructure cell name is distinct from the gateway's runtime UUID.
@@ -23,11 +23,13 @@ function countryWorkloads(images) {
   country.items.push(gateway);
 
   for (const deployment of country.items) {
+    deployment.metadata.namespace = namespace;
     const labels = { app: deployment.metadata.name };
     const selector = { matchLabels: labels };
     deployment.spec.selector = selector;
     const { template } = deployment.spec;
     template.metadata = { labels };
+    template.spec.serviceAccountName = contract.service_accounts[template.spec.containers[0].image];
     template.spec.topologySpreadConstraints = [{
       maxSkew: 1, topologyKey: 'topology.kubernetes.io/zone', whenUnsatisfiable: 'DoNotSchedule',
       nodeTaintsPolicy: 'Honor', labelSelector: selector,
@@ -40,10 +42,34 @@ function countryWorkloads(images) {
   return country;
 }
 
+function countryIdentity(workloadRoles, workloads, remote) {
+  const names = new Set(workloads.items.map(item => item.spec.template.spec.serviceAccountName));
+  let accountId;
+  const accounts = contract.roles.filter(role => names.has(contract.service_accounts[role])).map(role => {
+    const arn = workloadRoles?.[role];
+    const match = typeof arn === 'string' && /^arn:aws:iam::([0-9]{12}):role\/waitron-es-es-01-([a-z-]+)$/.exec(arn);
+    if (!match || match[2] !== role || (accountId && match[1] !== accountId)) {
+      throw new Error(`Invalid Spain workload role: ${role}`);
+    }
+    accountId = match[1];
+    return { apiVersion: 'v1', kind: 'ServiceAccount', metadata: {
+      name: contract.service_accounts[role], namespace, annotations: { 'eks.amazonaws.com/role-arn': arn },
+    } };
+  });
+  const bindings = remote.filter(item => item.kind === 'Role' || item.kind === 'RoleBinding');
+  for (const binding of bindings) {
+    binding.metadata.namespace = namespace;
+    for (const subject of binding.subjects ?? []) subject.namespace = namespace;
+  }
+  return { apiVersion: 'v1', kind: 'List', items: [
+    { apiVersion: 'v1', kind: 'Namespace', metadata: { name: namespace } }, ...accounts, ...bindings,
+  ] };
+}
+
 function schemaJob(images) {
   const revision = createHash('sha256').update(JSON.stringify(images)).digest('hex').slice(0, 32);
   return {
-    apiVersion: 'batch/v1', kind: 'Job', metadata: { name: `schema-${revision}` },
+    apiVersion: 'batch/v1', kind: 'Job', metadata: { name: `schema-${revision}`, namespace },
     spec: {
       parallelism: 1, completions: 1, backoffLimit: 0,
       template: { spec: {
@@ -73,10 +99,19 @@ export function renderDeployment(infrastructure, release) {
   }
 
   const images = Object.fromEntries(contract.roles.map(role => [role, source[role]]));
+  const remote = JSON.parse(remoteTemplate).items;
+  const country = countryWorkloads(images, remote.find(item => item.kind === 'Deployment'));
+  const schema = schemaJob(images);
+  const identity = countryIdentity(infrastructure.workload_roles, country, remote);
+  // Route publication and election own the records after their initial creation.
+  const state = remote.filter(item => item.kind === 'Secret' || item.kind === 'Lease');
+  for (const item of state) item.metadata.namespace = namespace;
   const files = [
     ['release.json', { version: 1, images }],
-    ['schema.yaml', schemaJob(images)],
-    ['country.yaml', countryWorkloads(images)],
+    ['identity.yaml', identity],
+    ['remote-state.yaml', { apiVersion: 'v1', kind: 'List', items: state }],
+    ['schema.yaml', schema],
+    ['country.yaml', country],
   ].map(([path, contents]) => ({ path, contents: `${JSON.stringify(contents, null, 2)}\n` }));
   const treeDigest = createHash('sha256').update(JSON.stringify(files)).digest('hex');
   return { files, treeDigest };

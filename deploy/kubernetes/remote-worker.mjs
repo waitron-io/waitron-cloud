@@ -60,7 +60,7 @@ async function run() {
     process.env.CLOUD_VENUE_SERVICE_LEVELS) !== 'existing') throw Error('remote.worker_scope');
   await checkConsumerDatabase(DATABASE_URL, '/app');
   const trust = createPublicKey(await readFile(join(directory, 'gateway-issuer.pem')));
-  const secret = kubernetesObject('/api/v1/namespaces/d621-data/secrets/remote-routes');
+  const secret = await kubernetesObject('/api/v1', 'secrets', 'remote-routes');
   const publication = secretArtifacts({secret, cellId, trust});
   const {Pool} = createRequire(new URL('../../packages/registration/package.json', import.meta.url))('pg');
   const pool = new Pool({connectionString: DATABASE_URL, max: 3, connectionTimeoutMillis: 5000, statement_timeout: 10000});

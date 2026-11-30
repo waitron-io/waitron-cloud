@@ -108,8 +108,8 @@ export async function superviseGatewayElection(election, {started = () => {}, ..
 
 async function run() {
   if (process.argv[2] === 'election') {
-    const lease = kubernetesObject('/apis/coordination.k8s.io/v1/namespaces/d621-data/leases/remote-gateway');
     try {
+      const lease = await kubernetesObject('/apis/coordination.k8s.io/v1', 'leases', 'remote-gateway');
       await runGatewayElection({lease, holder: process.env.HOSTNAME + ':' + randomUUID(), grant: deadline => process.send(deadline)});
     } finally {process.disconnect();}
     return;
