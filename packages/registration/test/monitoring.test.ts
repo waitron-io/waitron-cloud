@@ -131,6 +131,65 @@ test('unconfigured and production installations are not scheduled; stale checks 
  await db.pool.query("UPDATE venue_monitors SET checked_at=clock_timestamp()-interval '5 minutes 1 second'");assert.equal((await monitor.status()).unknown,1);
 });
 
+async function remoteServiceAfterCheck() {
+ await due();
+ assert.equal(await monitor.runOnce(), true);
+ return (await db.pool.query(`SELECT s.state,s.configuration,i.configuration_revision AS revision
+  FROM installation_services s JOIN installations i ON i.id=s.installation_id
+  WHERE i.id=$1 AND s.service='remote_access'`, [venue.installationId])).rows[0];
+}
+
+async function healthyRemoteRoute() {
+ await remoteRoute();
+ await remoteObservation('public', 'healthy');
+ await remoteObservation('staff', 'healthy');
+ assert.equal(await monitor.schedule(), 1);
+}
+
+test('fresh remote probes set readiness and restore it after a failed probe', async () => {
+ const configuration = {publicHostname: 'public.monitor.example.test', staffHostname: 'staff.monitor.example.test'};
+ await db.pool.query("UPDATE installation_services SET state='provisioning',configuration=$1 WHERE service='remote_access'", [configuration]);
+ await healthyRemoteRoute();
+ assert.deepEqual(await remoteServiceAfterCheck(), {state: 'ready', configuration, revision: 0});
+ await remoteObservation('public', 'failed');
+ assert.deepEqual(await remoteServiceAfterCheck(), {state: 'provisioning', configuration, revision: 0});
+ await remoteObservation('public', 'healthy');
+ assert.deepEqual(await remoteServiceAfterCheck(), {state: 'ready', configuration, revision: 0});
+});
+
+for (const [reason, loseEvidence] of [
+ ['staff probe fails', () => remoteObservation('staff', 'failed')],
+ ['public observation goes stale', () => remoteObservation('public', 'healthy', 301)],
+ ['staff certificate expires', () => remoteObservation('staff', 'healthy', 0, -1)],
+ ['public observation goes missing', () => db.pool.query("DELETE FROM remote_probe_observations WHERE service='public'")],
+ ['the custom staff record moves', async () => {
+  await db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example.test',record_moved_at=clock_timestamp() WHERE kind='staff'");
+  await db.pool.query("UPDATE remote_probe_observations SET hostname='staff.cafe.example.test' WHERE service='staff'");
+ }],
+] as const) {
+ test(`remote access leaves ready when ${reason}`, async () => {
+  await healthyRemoteRoute();
+  await loseEvidence();
+  assert.equal((await remoteServiceAfterCheck()).state, 'provisioning');
+ });
+}
+
+test('a healthy observation from an old configuration cannot promote remote access', async () => {
+ await healthyRemoteRoute();
+ await db.pool.query("UPDATE installation_services SET state='provisioning' WHERE service='remote_access'");
+ await db.pool.query('UPDATE installations SET configuration_revision=1 WHERE id=$1', [venue.installationId]);
+ await db.pool.query("UPDATE remote_probe_observations SET configuration_revision=1 WHERE service='staff'");
+ assert.equal((await remoteServiceAfterCheck()).state, 'provisioning');
+});
+
+test('healthy probes leave unconfigured and failed remote access alone', async () => {
+ await healthyRemoteRoute();
+ for (const state of ['unconfigured', 'failed']) {
+  await db.pool.query("UPDATE installation_services SET state=$1 WHERE service='remote_access'", [state]);
+  assert.equal((await remoteServiceAfterCheck()).state, state);
+ }
+});
+
 test('stale route evidence reports stale probes without certificate warnings',async()=>{
  await remoteRoute();await remoteObservation('public','healthy',301,5);await remoteObservation('staff','healthy',301,60);await monitor.schedule();await contact(0);await monitor.runOnce();
  assert.deepEqual(await kinds(),['public_probe_stale','staff_probe_stale']);

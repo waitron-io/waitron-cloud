@@ -182,6 +182,12 @@ the installation authority lock. A hostname change, replacement or revocation th
 rejects a late result from the old route. Evidence more than one minute ahead of database
 time is rejected so a bad clock cannot leave a stopped worker looking fresh.
 
+The monitor marks remote access **Ready** for a current test installation when both
+routes have fresh, successful checks and valid certificates. It returns the service
+to provisioning when evidence is missing, stale or failing, or Cloud sees that a
+custom DNS record points away. Refresh the paired box to pick up the change. Both
+routes share the status, so a staff TLS failure can also hide Copy link and the QR code.
+
 The monitor records failed routes, stale probes and custom DNS records that stop
 pointing to Cloud. It clears each incident on recovery and suppresses it when you remove
 the route or revoke the installation. The portal presents the public and staff routes

@@ -418,7 +418,9 @@ the venue publishes a menu. The private eligibility check applies the same block
 With the test gateway switch on, a stand-in box served menu pages, photos, fonts
 and relative redirects in `packages/remote-access/test/public-gate.test.ts`. The
 gateway switch defaults to off. The [paired rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
-still needs to check the menu on mobile data, including photos, links and removal.
+checked the direct menu, a dish photo, the embed and the sharing block on mobile data.
+The remaining phone check is to use **Copy link** and the QR code once both test Cloud
+route checks pass, then confirm the test dish and photo have been removed.
 Check uploaded fonts through the paired box when Waitron serves them.
 Retire the [hosted copy](backlog/guest-menu.md) after that rehearsal.
 Cloud caching, including photos, is due before production. Production DNS, certificates
