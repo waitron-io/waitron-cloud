@@ -261,7 +261,8 @@ with no country customer data or operator authority. A future owner transfer mus
 country-scoped verified transfer or recovery, without a second owner or automatic support
 takeover. P6/D115 owns delivery with P1/P4/P7, D608's owner checks, A951 and D101.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
-sets the two rehearsal checks. The machine-loss recovery copy and time target remain open.
+sets the two rehearsal checks. The machine-loss check uses the approved emergency handover
+and will report missing sales and measure recovery time on the real layout.
 Reliability promises and pricing await measurements at launch. A1018's design, examples
 and defaults are approved at Waitron `060966c2b3e9203acf0849042814997307cae463`; exact
 formats, compatible A947 amendments, separate A1018 build authority and runtime proof
