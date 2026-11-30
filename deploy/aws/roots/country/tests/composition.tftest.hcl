@@ -1,5 +1,6 @@
 mock_provider "aws" {
   alias = "country"
+  mock_resource "aws_eks_node_group" { defaults = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-worker" }] }] } }
   mock_resource "aws_lb" { defaults = { arn = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:loadbalancer/net/synthetic/1111111111111111" } }
   mock_resource "aws_lb_target_group" { defaults = { arn = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/synthetic/1111111111111111" } }
   mock_data "aws_route53_zone" { defaults = { zone_id = "ZSPAIN", name_servers = ["ns-1.synthetic.invalid", "ns-2.synthetic.invalid", "ns-3.synthetic.invalid", "ns-4.synthetic.invalid"] } }

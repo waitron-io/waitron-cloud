@@ -75,3 +75,12 @@ resource "aws_lb_listener" "service" {
     target_group_arn = aws_lb_target_group.service[each.key].arn
   }
 }
+
+resource "aws_autoscaling_attachment" "target" {
+  for_each = {
+    for target in setproduct(keys(var.worker_group_names), keys(local.services)) :
+    join("/", target) => { zone = target[0], service = target[1] }
+  }
+  autoscaling_group_name = var.worker_group_names[each.value.zone]
+  lb_target_group_arn    = aws_lb_target_group.service[each.value.service].arn
+}

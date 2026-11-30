@@ -54,14 +54,16 @@ test('ingress owns only network forwarding and scoped firewall paths', () => {
   assert.ok(resources.some(([kind]) => kind === 'aws_lb'), 'Ingress must declare a load balancer');
   const allowed = new Set(['aws_lb', 'aws_lb_listener', 'aws_lb_target_group', 'aws_security_group',
     'aws_vpc_security_group_ingress_rule', 'aws_vpc_security_group_egress_rule']);
-  for (const [kind] of resources) assert.ok(allowed.has(kind), kind);
-  assert.equal(resources.length, 7, 'No additional firewall or forwarding resource may bypass the admitted paths');
+  const paths = resources.filter(([kind]) => kind !== 'aws_autoscaling_attachment');
+  for (const [kind] of paths) assert.ok(allowed.has(kind), kind);
+  assert.equal(paths.length, 7, 'No additional firewall or forwarding resource may bypass the admitted paths');
+  assert.equal(resources.filter(([kind]) => kind === 'aws_autoscaling_attachment').length, 1);
   assert.deepEqual(blocks('data').map(([kind]) => kind).sort(), ['aws_availability_zones', 'aws_region']);
   assert.equal(Object.values(parsed).flatMap(doc => doc.module ?? []).length, 0);
 });
 test('ingress needs no TLS private key, certificate or image input', () => {
   const names = Object.values(parsed).flatMap(doc => (doc.variable ?? []).flatMap(Object.keys)).filter(key => key !== '__is_block__').map(key => JSON.parse(key));
-  assert.deepEqual(names.sort(), ['cell_id', 'network', 'ports', 'scope']);
+  assert.deepEqual(names.sort(), ['cell_id', 'network', 'ports', 'scope', 'worker_group_names']);
 });
 test('forwarding references bind each listener to its own target group without mock identity aliasing', () => {
   const listener = resources.find(([kind]) => kind === 'aws_lb_listener')?.[2];

@@ -20,3 +20,10 @@ output "cell" {
     error_message = "The cell must use its scope primary region"
   }
 }
+
+output "worker_group_names" {
+  value = {
+    for zone, group in aws_eks_node_group.zone :
+    zone => one(flatten(group.resources[*].autoscaling_groups)[*].name)
+  }
+}

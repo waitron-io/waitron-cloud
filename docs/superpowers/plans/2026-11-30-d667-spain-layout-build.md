@@ -52,7 +52,11 @@ For the booked rehearsal, apply `identity.yaml` first and place these inputs in 
 | Secrets `spain-remote-worker` and `remote-gateway-identity` | Put `gateway-issuer.pem`, `gateway-signing-key.pem`, `gateway-wireguard.key` and the initial signed `gateway-manifest.json` in `spain-remote-worker`. Supply the matching files named by `remote.yaml` in `remote-gateway-identity`. The manifest, gateway and worker use the same runtime cell UUID. |
 | Secret `spain-mailpit` | Supply `tls.crt`, `tls.key` and `ca.pem` for the private SMTP name `mailpit.waitron-cloud-es.svc.cluster.local`. Put the synthetic SMTP password in `password` and its matching `rehearsal:<password>` line in `auth`. Mailpit captures account mail. To read it, use `kubectl -n waitron-cloud-es port-forward deployment/mailpit 8025:8025`. |
 
-Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal. The practice DNS and trusted HTTPS slices still need to supply the remote hostnames and certificates for the live staff probes.
+Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal. The rendered `country.yaml` includes the gateway Service on TCP 30443, UDP 31820
+and TCP 30999. Both load-balancer target groups attach to all three worker groups.
+Until the trusted HTTPS router is wired, the TCP health check reaches the ready
+gateway listener. The practice DNS and trusted HTTPS slices still need to supply
+the remote hostnames and certificates for the live staff probes.
 
 ## Run once in the booked window
 

@@ -106,6 +106,9 @@ export function renderDeployment(infrastructure, release) {
   const schema = schemaJob(images);
   const identity = countryIdentity(infrastructure.workload_roles, country, remote);
   bindCountryRuntime(infrastructure.database, country, schema);
+  const gatewayService = remote.find(item => item.kind === 'Service');
+  gatewayService.metadata.namespace = namespace;
+  country.items.push(gatewayService);
   // Route publication and election own the records after their initial creation.
   const state = remote.filter(item => item.kind === 'Secret' || item.kind === 'Lease');
   for (const item of state) item.metadata.namespace = namespace;

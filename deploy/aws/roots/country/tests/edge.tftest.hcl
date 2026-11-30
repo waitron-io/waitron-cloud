@@ -1,5 +1,6 @@
 mock_provider "aws" {
   alias = "country"
+  mock_resource "aws_eks_node_group" { defaults = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-worker" }] }] } }
   mock_resource "aws_lb_target_group" { defaults = { arn = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/synthetic/1111111111111111" } }
   mock_data "aws_route53_zone" { defaults = { zone_id = "ZSPAIN", name_servers = ["ns-1.synthetic.invalid", "ns-2.synthetic.invalid", "ns-3.synthetic.invalid", "ns-4.synthetic.invalid"] } }
   mock_resource "aws_eks_cluster" { defaults = { identity = [{ oidc = [{ issuer = "https://oidc.eks.eu-south-2.amazonaws.com/id/SYNTHETIC" }] }] } }
@@ -86,9 +87,37 @@ run "one_cell_keep_exact_ingress_and_scope_dns" {
     target = module.ingress["es-01"].aws_lb.cell
     values = { arn = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:loadbalancer/net/es-01/1111111111111111", dns_name = "es-01.eu-south-2.elb.synthetic.invalid", zone_id = "ZLB1" }
   }
+  override_resource {
+    target = module.cell["es-01"].aws_eks_node_group.zone["eus2-az1"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "es-01-worker-1" }] }] }
+  }
+  override_resource {
+    target = module.cell["es-01"].aws_eks_node_group.zone["eus2-az2"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "es-01-worker-2" }] }] }
+  }
+  override_resource {
+    target = module.cell["es-01"].aws_eks_node_group.zone["eus2-az3"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "es-01-worker-3" }] }] }
+  }
+  override_resource {
+    target = module.ingress["es-01"].aws_lb_target_group.service["wireguard"]
+    values = { arn = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/wireguard/2222222222222222" }
+  }
+  assert {
+    condition = length(module.ingress["es-01"].target_attachments) == 6 && toset([
+      for attachment in module.ingress["es-01"].target_attachments :
+      "${attachment.worker_group}/${attachment.target_group}"
+      ]) == toset(flatten([
+        for group in ["es-01-worker-1", "es-01-worker-2", "es-01-worker-3"] : [
+          "${group}/arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/synthetic/1111111111111111",
+          "${group}/arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/wireguard/2222222222222222",
+        ]
+    ]))
+    error_message = "CELL_TARGETS: both target groups must attach to each of the cell's three worker groups"
+  }
   # JSON is the handoff boundary; empty list element types do not change it.
   assert {
-    condition     = jsonencode(output.edge_topology.ingress) == jsonencode({ "es-01" = { dns_name = "es-01.eu-south-2.elb.synthetic.invalid", zone_id = "ZLB1", tcp_ports = tolist([443]), udp_ports = tolist([51820]), target_group_arns = { https = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/synthetic/1111111111111111", wireguard = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/synthetic/1111111111111111" } } })
+    condition     = jsonencode(output.edge_topology.ingress) == jsonencode({ "es-01" = { dns_name = "es-01.eu-south-2.elb.synthetic.invalid", zone_id = "ZLB1", tcp_ports = tolist([443]), udp_ports = tolist([51820]), target_group_arns = { https = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/synthetic/1111111111111111", wireguard = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:targetgroup/wireguard/2222222222222222" } } })
     error_message = "COMPOSED_CELL_INGRESS: every exact cell needs its own primary ingress and only the agreed public ports: ${jsonencode(output.edge_topology.ingress)}"
   }
   assert {
@@ -151,6 +180,14 @@ run "two_cells_keep_exact_ingress_and_scope_dns" {
   override_resource {
     target = module.ingress["es-02"].aws_lb.cell
     values = { arn = "arn:aws:elasticloadbalancing:eu-south-2:333333333333:loadbalancer/net/es-02/1111111111111111", dns_name = "es-02.eu-south-2.elb.synthetic.invalid", zone_id = "ZLB2" }
+  }
+  override_resource {
+    target = module.cell["es-02"].aws_eks_node_group.zone
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "es-02-worker" }] }] }
+  }
+  assert {
+    condition     = length(module.ingress["es-02"].target_attachments) == 6 && alltrue([for attachment in module.ingress["es-02"].target_attachments : attachment.worker_group == "es-02-worker"])
+    error_message = "The second cell must attach both targets only to its own worker groups"
   }
   # JSON is the handoff boundary; empty list element types do not change it.
   assert {

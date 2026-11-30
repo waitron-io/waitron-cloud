@@ -1,5 +1,6 @@
 mock_provider "aws" {
   alias = "country"
+  mock_resource "aws_eks_node_group" { defaults = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-worker" }] }] } }
   mock_resource "aws_cloudwatch_log_group" { defaults = { arn = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic" } }
   mock_resource "aws_sns_topic" { defaults = { arn = "arn:aws:sns:eu-south-2:333333333333:waitron-es-operator" } }
   mock_resource "aws_s3_bucket" { defaults = { id = "waitron-es-audit-333333333333-eu-south-2", arn = "arn:aws:s3:::waitron-es-audit-333333333333-eu-south-2" } }

@@ -9,7 +9,8 @@ module "ingress" {
     public_subnet_ids      = module.network.network.public_subnet_ids
     node_security_group_id = module.cell[each.key].cell.node_security_group_id
   }
-  ports = { tcp = [443], udp = [51820] }
+  ports              = { tcp = [443], udp = [51820] }
+  worker_group_names = module.cell[each.key].worker_group_names
 }
 module "dns" {
   source           = "../../modules/dns"

@@ -750,16 +750,18 @@ which also supports client-IP preservation. Nodes gain no public administration,
 database or blanket inbound path. Proxy Protocol headers stay disabled, so the
 load balancer does not prepend bytes to staff TLS or WireGuard packets.
 
-P1 accepted these NodePorts and `externalTrafficPolicy: Cluster` in the recorded
-handoff. P1 still owns matching Services, readiness semantics, node target
-registration and a narrowly scoped controller role. P2 returns the load
-balancer's DNS name, hosted-zone identifier, public ports and target-group
-references keyed `https` and, for Spain, `wireguard`. It discovers no Kubernetes
-workload and starts no target. Task 12 must compose those references with the
-same cell's network. Actual health transitions, source-address handling through
-Kubernetes, target binding, traffic continuity during a zone failure and live
-firewall enforcement remain unqualified. P7 owns regional recovery; an ingress
-health signal starts no venue and switches no regional DNS.
+The Spain country root attaches each cell’s two target groups to all three of
+that cell’s managed worker groups. Workers launched by a group inherit its
+registrations. The `es-01` rehearsal render uses `externalTrafficPolicy: Cluster`
+so any registered worker can forward TCP 30443 and UDP 31820 to the ready
+gateway pod. Until the trusted HTTPS router is wired, TCP 30999 also reaches
+that pod’s TCP listener. Endpoint eligibility follows the gateway’s Lease and
+readiness probe. See the [Spain build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md).
+
+The handoff still returns the load balancer’s DNS name, hosted-zone identifier,
+public ports and target-group references. Mocked plans and the renderer check
+the wiring. The booked rehearsal checks live target registration, health
+transitions, traffic and firewall enforcement. P7 owns regional recovery.
 
 ## Keep country DNS independent of the parent zone
 
