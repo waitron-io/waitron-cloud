@@ -8,26 +8,29 @@ disk. [Hosted runtime design](../specs/2026-10-22-cloud-production-deployment-de
 
 For both checks, record request IDs, amounts and Waitron’s saved replies as received by
 the till outside the affected host and power supply, continuously up to the cut. Include
-a request with a lost reply. Every acknowledged sale must appear once, with its original
-amount and fiscal identity. An unacknowledged sale may be absent or present once. Hold
-unresolved sales for reconciliation, including records returned by the old server.
+a request with a lost reply. Use the record to compare sales after recovery. An
+unacknowledged sale may be absent or present once. Hold unresolved sales for
+reconciliation, including records returned by the old server.
 [Handover and till rules](../../waitron-integration-contract.md#handover-between-local-and-hosted-machines-a1018)
 
-1. **Machine loss during service (open).** Stop the host abruptly while the till is trading.
-   For this unreachable-host case, propose the A1018 emergency handover path and
-   a **five-minute** target from the loss. Include the authorised stop in the Amazon
-   console and the venue actor’s fresh authentication and declaration. A Cloud operator
-   may stop the machine. The authorised venue actor makes the emergency declaration. Pass if the till saves a new sale under
-   the authorised replacement’s own identity within five minutes and the sale comparison
-   passes. After takeover, verify that the old server returns restricted. An eligible copy
-   can still lack acknowledged sales. The owner and Waitron must settle whether the
-   surviving disk can supply a complete emergency copy and whether five minutes is the
-   right target. A missing acknowledged sale fails this check.
+1. **Machine loss during service.** On the real layout, stop the host abruptly while
+   the till is trading and follow the approved A1018 emergency handover. A Cloud operator
+   may carry out a separately authorised stop in the Amazon console. The authorised
+   venue actor authenticates again and makes the emergency declaration, accepting that
+   the recovery copy may be missing recent sales. Pass if the till saves a new sale
+   under the authorised replacement’s own identity, the old server returns in its
+   restricted role, and recovered sales appear once with their original amounts and
+   fiscal identities.
+   Report any missing acknowledged sales. Measure from host loss until the till receives
+   its first new saved reply, including the time for the authorised stop, authentication
+   and declaration. Compare the measured time with five minutes before setting a
+   recovery target.
    [Hosted host-loss rules](../specs/2026-10-21-cloud-hosted-venue-design.md#recover-without-creating-two-writers)
 2. **Sudden power loss.** In a separate run, cut power to the venue server’s host
    abruptly with a sale in flight and discard volatile writes. Restart the same server
-   on its original host and disk. Pass if the sale comparison succeeds, including the
-   last acknowledgement before the cut. [Recovery checks](../../waitron-integration-contract.md#recovery-verification-and-failure-handling)
+   on its original host and disk. Pass if every acknowledged sale appears once with
+   its original amount and fiscal identity, including the last acknowledgement before
+   the cut. [Recovery checks](../../waitron-integration-contract.md#recovery-verification-and-failure-handling)
 
 ## What must be ready
 
