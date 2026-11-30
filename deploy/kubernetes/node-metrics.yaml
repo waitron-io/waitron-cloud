@@ -1,0 +1,53 @@
+{
+  "apiVersion": "v1", "kind": "List", "items": [
+    { "apiVersion": "v1", "kind": "Namespace", "metadata": { "name": "amazon-cloudwatch" } },
+    { "apiVersion": "v1", "kind": "ServiceAccount", "metadata": { "name": "node-metrics", "namespace": "amazon-cloudwatch" } },
+    { "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRole", "metadata": { "name": "waitron-node-metrics" },
+      "rules": [
+        { "apiGroups": [""], "resources": ["nodes", "pods", "services", "endpoints", "persistentvolumes", "persistentvolumeclaims"], "verbs": ["list", "watch"] },
+        { "apiGroups": ["apps"], "resources": ["deployments", "daemonsets", "replicasets", "statefulsets"], "verbs": ["list", "watch"] },
+        { "apiGroups": ["networking.k8s.io"], "resources": ["ingresses"], "verbs": ["list", "watch"] },
+        { "apiGroups": ["discovery.k8s.io"], "resources": ["endpointslices"], "verbs": ["list", "watch"] }
+      ] },
+    { "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "ClusterRoleBinding", "metadata": { "name": "waitron-node-metrics" },
+      "roleRef": { "apiGroup": "rbac.authorization.k8s.io", "kind": "ClusterRole", "name": "waitron-node-metrics" },
+      "subjects": [{ "kind": "ServiceAccount", "name": "node-metrics", "namespace": "amazon-cloudwatch" }] },
+    { "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "Role", "metadata": { "name": "node-metrics-election", "namespace": "amazon-cloudwatch" },
+      "rules": [
+        { "apiGroups": [""], "resources": ["configmaps"], "verbs": ["create"] },
+        { "apiGroups": [""], "resources": ["configmaps"], "resourceNames": ["node-metrics-leader"], "verbs": ["get", "update"] },
+        { "apiGroups": [""], "resources": ["events"], "verbs": ["create", "patch", "update"] }
+      ] },
+    { "apiVersion": "rbac.authorization.k8s.io/v1", "kind": "RoleBinding", "metadata": { "name": "node-metrics-election", "namespace": "amazon-cloudwatch" },
+      "roleRef": { "apiGroup": "rbac.authorization.k8s.io", "kind": "Role", "name": "node-metrics-election" },
+      "subjects": [{ "kind": "ServiceAccount", "name": "node-metrics", "namespace": "amazon-cloudwatch" }] },
+    { "apiVersion": "v1", "kind": "ConfigMap", "metadata": { "name": "node-metrics", "namespace": "amazon-cloudwatch" },
+      "data": { "agent.toml": "[agent]\n  logtarget = \"stderr\"\n" } },
+    { "apiVersion": "apps/v1", "kind": "Deployment", "metadata": { "name": "node-metrics", "namespace": "amazon-cloudwatch" },
+      "spec": {
+        "replicas": 2, "selector": { "matchLabels": { "app": "node-metrics" } },
+        "template": { "metadata": { "labels": { "app": "node-metrics" } }, "spec": {
+          "serviceAccountName": "node-metrics",
+          "topologySpreadConstraints": [{ "maxSkew": 1, "topologyKey": "topology.kubernetes.io/zone", "whenUnsatisfiable": "DoNotSchedule", "labelSelector": { "matchLabels": { "app": "node-metrics" } } }],
+          "containers": [{
+            "name": "cloudwatch-agent",
+            "image": "public.ecr.aws/cloudwatch-agent/cloudwatch-agent@sha256:f6ce19de7f57fe9c536eb01dbebfb4c997fa053fa891d02711858642dda8a3f4",
+            "command": ["/opt/aws/amazon-cloudwatch-agent/bin/amazon-cloudwatch-agent"],
+            "args": ["-config", "/etc/node-metrics/agent.toml", "-otelconfig", "/etc/node-metrics/collector.json"],
+            "env": [
+              { "name": "HOST_IP", "valueFrom": { "fieldRef": { "fieldPath": "status.hostIP" } } },
+              { "name": "HOST_NAME", "valueFrom": { "fieldRef": { "fieldPath": "spec.nodeName" } } },
+              { "name": "K8S_NAMESPACE", "valueFrom": { "fieldRef": { "fieldPath": "metadata.namespace" } } },
+              { "name": "HOST_PROC", "value": "/proc" },
+              { "name": "AWS_EC2_METADATA_DISABLED", "value": "true" },
+              { "name": "CWAGENT_USAGE_DATA", "value": "false" }
+            ],
+            "resources": { "requests": { "cpu": "50m", "memory": "128Mi" }, "limits": { "memory": "256Mi" } },
+            "securityContext": { "allowPrivilegeEscalation": false, "capabilities": { "drop": ["ALL"] } },
+            "volumeMounts": [{ "name": "config", "mountPath": "/etc/node-metrics", "readOnly": true }]
+          }],
+          "volumes": [{ "name": "config", "configMap": { "name": "node-metrics" } }]
+        } }
+      } }
+  ]
+}
