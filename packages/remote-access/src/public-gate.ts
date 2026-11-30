@@ -12,7 +12,7 @@ export interface PublicGateRoute {publicHostname:string;staffHostname:string;add
 type MenuKind='page'|'asset';
 interface MenuForward<R> {
  port:number;
- match:(target:string,method:string|undefined)=>MenuKind|undefined;
+ match:(target:string)=>MenuKind|undefined;
  authorize:(route:Readonly<R>,signal:AbortSignal)=>Promise<boolean>;
 }
 export interface PublicGateOptions<R extends PublicGateRoute=PublicGateRoute> {
@@ -62,16 +62,14 @@ const menuRefusals:Record<number,[string,string]>={
 };
 const availabilityPaths=['/public/availability','/_cloud/challenge','/_cloud/solve','/_cloud/challenge.js','/_cloud/worker.js'];
 const menuPage=/^\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/[A-Za-z0-9-]+)?$/;
-const menuAsset=/^\/_customer-menu\/(?:assets\/(?!\.{1,2}$)[A-Za-z0-9._-]+|favicon\.(?:ico|svg)|apple-touch-icon\.png)$/;
-const menuFont=/^\/_customer-menu\/fonts\/[a-f0-9]{64}\.woff2$/;
+const menuAsset=/^\/_customer-menu\/(?:assets\/(?!\.{1,2}$)[A-Za-z0-9._-]+|favicon\.(?:ico|svg)|apple-touch-icon\.png|fonts\/[a-f0-9]{64}\.woff2)$/;
 const menuPhoto=/^\/_customer-menu\/photos\/(v[12])\/[a-f0-9]{64}\.(?:jpg|png|webp)\/(square|display|till)\/(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)\.webp$/;
-function matchGuestMenu(target:string,method:string|undefined):MenuKind|undefined{
+function matchGuestMenu(target:string):MenuKind|undefined{
  const query=target.indexOf('?');
  const path=query===-1?target:target.slice(0,query);
  if(path==='/'||menuPage.test(path))return 'page';
  if(query!==-1)return;
  if(menuAsset.test(path))return 'asset';
- if(method==='GET'&&menuFont.test(path))return 'asset';
  const photo=menuPhoto.exec(path);
  if(photo&&(photo[1]==='v2')===(photo[2]==='till'))return 'asset';
 }
@@ -168,7 +166,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(upstream.statusCode===404||upstream.statusCode===429){refuse(upstream.statusCode);return;}
    if(upstream.statusCode===302&&kind==='page'){
     const location=upstream.headers.location;
-    if(location&&/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)&&!availabilityPaths.includes(location)&&menu.match(location,req.method)==='page'){
+    if(location&&/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)&&!availabilityPaths.includes(location)&&menu.match(location)==='page'){
      signal.throwIfAborted();
      res.writeHead(302,{...menuHeaders(upstream,kind,false),Location:location});
      res.end();
@@ -224,7 +222,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const route=options.routes().find(r=>r.publicHostname===host);if(!route){counters.rejected++;reply(421);return;}
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
    // A query must never turn a Cloud endpoint into a menu route.
-   const menuKind=menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path,req.method):undefined;
+   const menuKind=menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
    const source=sourceBucket(ip);
    if(menu&&menuKind){
     const refuse=(status:number)=>{menuCounters.rejected++;reply(status,undefined,undefined,status===503?{'Retry-After':'1'}:{},true);};
