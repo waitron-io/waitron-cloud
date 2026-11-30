@@ -751,17 +751,21 @@ database or blanket inbound path. Proxy Protocol headers stay disabled, so the
 load balancer does not prepend bytes to staff TLS or WireGuard packets.
 
 The Spain country root attaches each cell’s two target groups to all three of
-that cell’s managed worker groups. Workers launched by a group inherit its
-registrations. The `es-01` rehearsal render uses `externalTrafficPolicy: Cluster`
+that cell’s managed worker groups. Auto Scaling registers instances as it launches
+them. The `es-01` rehearsal render uses `externalTrafficPolicy: Cluster`
 so any registered worker can forward TCP 30443 and UDP 31820 to the ready
 gateway pod. Until the trusted HTTPS router is wired, TCP 30999 also reaches
 that pod’s TCP listener. Endpoint eligibility follows the gateway’s Lease and
-readiness probe. See the [Spain build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md).
+readiness probe. This policy can replace a client address with a worker address.
+Clients reported under the same address share the gateway’s connection limits.
+See the [Kubernetes source-IP behaviour](https://kubernetes.io/docs/tutorials/services/source-ip/#source-ip-for-services-with-typenodeport)
+and the [Spain build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md).
 
 The handoff still returns the load balancer’s DNS name, hosted-zone identifier,
 public ports and target-group references. Mocked plans and the renderer check
 the wiring. The booked rehearsal checks live target registration, health
-transitions, traffic and firewall enforcement. P7 owns regional recovery.
+transitions, the source addresses the gateway sees, traffic continuity after a
+worker loss and firewall enforcement. P7 owns regional recovery.
 
 ## Keep country DNS independent of the parent zone
 

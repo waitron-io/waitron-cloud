@@ -11,6 +11,7 @@ test('the Spain render routes load-balancer traffic and health to ready gateway 
   assert.deepEqual(service.spec.selector, gateway.spec.template.metadata.labels);
   assert.equal(service.spec.type, 'NodePort');
   assert.equal(service.spec.externalTrafficPolicy, 'Cluster');
+  assert.notEqual(service.spec.publishNotReadyAddresses, true, 'only ready gateway pods may receive traffic');
   assert.deepEqual(service.spec.ports.map(({ nodePort, protocol = 'TCP', targetPort }) => [nodePort, protocol, targetPort]), [
     [30443, 'TCP', 443],
     [31820, 'UDP', 51820],
