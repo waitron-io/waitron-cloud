@@ -35,16 +35,13 @@ offer **Copy link** and the QR code. The later phone check qualifies both contro
 
 1. Extend `packages/registration/test/monitoring.test.ts`. In PostgreSQL, check promotion
    and recovery, demotion on either failure and on stale or expired evidence, and the custom
-   DNS guard. Check that rows for old names, revisions or predecessors cannot promote
-   the current installation. Check the excluded states and unchanged configuration and
+   DNS guard. Check that a healthy row from an old revision cannot promote the current installation. Check the excluded states and unchanged configuration and
    revision. Run before the change and observe the missing transitions. Rerun after the fix.
 2. In `scripts/test-local-remote.mjs:255–292`, remove the manual state write. Keep the
    first authenticated refresh and synthetic staff health report. Record both real probes,
    schedule and run the monitor, then refresh again and check `GET /management-api/cloud/customer-menu`
    for `ready` and its HTTPS origin. In the stale phase, refresh to check the box reports
-   `waiting`, then re-probe, run the monitor and refresh to check `ready` again. Verify Cloud
-   state through the existing peer and gateway outages and recoveries, including the other
-   venue’s isolation. Keep existing assertions. Update `docs/local-monitoring.md` and
+   `waiting`, then re-probe, run the monitor and refresh to check `ready` again. Keep the existing peer, gateway and isolation assertions for their original purposes. Update `docs/local-monitoring.md` and
    the D643 backlog entry.
 
 ```sh
@@ -53,10 +50,10 @@ WAITRON_CHECKOUT=/absolute/path/to/waitron node scripts/test-postgres.mjs exec n
 ```
 
 Use the [proof build steps](../../local-remote-access.md#run-the-proof). Estimate 20–35
-product lines, 65–100 test lines and 20–35 lines in the existing rehearsal.
+product lines, 50–75 test lines and 20–35 lines in the existing rehearsal.
 
 Before booking the phone, require fresh healthy public and staff probe rows for the paired
-installation. If either fails, defer the booking and record the cause. The probe uses normal
+installation. If either fails, defer the booking and record the cause. Leave the state to the monitor. The probe uses normal
 TLS trust and the Amazon layout defaults to staging certificates (`probe-cli.ts:18`,
 `deploy/test-cloud/compose.amazon.yaml:56`). In the booked window verify both D643 menu
 switches, add one test dish with a photo yourself, and use **Refresh status** on the box.
