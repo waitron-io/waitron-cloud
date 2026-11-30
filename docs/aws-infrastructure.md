@@ -438,13 +438,18 @@ their separate integration rehearsals.
 The Kubernetes API has a private endpoint only. Name at least one exact operator
 role in the cell's AWS account; only those named roles receive explicit cluster
 administration through EKS access entries. The identity that creates the cluster
-gets no implicit administration grant. You still need a separately qualified private
-operator connection and a recovery procedure before live use. No operator tunnel,
-cluster login credentials or kubeconfig is created by this module.
+gets no implicit administration grant. The Spain country root enables a private
+Systems Manager session for `es-01` through its existing workers. The session
+document fixes the destination to the cluster's HTTPS endpoint on port 443. Use
+an existing EKS operator role and keep the cluster's certificate checks enabled.
+See [the Spain rehearsal operator instructions](superpowers/plans/2026-11-30-d667-spain-layout-build.md#connect-to-the-private-spain-api)
+to open the session and pause or resume worker replacement. Live access and
+recovery still need the booked rehearsal.
 
 The control plane and machines use separate service roles. Their managed policies
 provide cluster operation, node registration, private registry pulls and the IPv4
-network plugin. The network plugin initially uses the machine role, which remains
+network plugin. The `es-01` workers also register with Systems Manager. The
+network plugin initially uses the machine role, which remains
 available to privileged host-network workloads; the metadata hop limit does not
 isolate those workloads. Dedicated workload permissions and the cluster's OIDC
 identity, which lets Kubernetes service accounts obtain narrowly scoped roles,

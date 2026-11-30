@@ -82,6 +82,60 @@ run "no_implicit_admin" {
     error_message = "Only the explicitly supplied operator roles may receive cluster administration"
   }
 }
+run "private_api_through_a_cell_worker" {
+  command = plan
+  variables { enable_private_api_access = true }
+
+  override_resource {
+    target = aws_eks_cluster.cell
+    values = { endpoint = "https://synthetic.eks.eu-south-2.amazonaws.com", identity = [{ oidc = [{ issuer = "https://oidc.eks.eu-south-2.amazonaws.com/id/SYNTHETIC" }] }] }
+  }
+  override_resource {
+    target = aws_eks_node_group.zone["eus2-az1"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-es-worker-1" }] }] }
+  }
+  override_resource {
+    target = aws_eks_node_group.zone["eus2-az2"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-es-worker-2" }] }] }
+  }
+  override_resource {
+    target = aws_eks_node_group.zone["eus2-az3"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-es-worker-3" }] }] }
+  }
+
+  assert {
+    condition     = aws_iam_role_policy_attachment.node["AmazonSSMManagedInstanceCore"].policy_arn == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore" && one(aws_launch_template.node.tag_specifications).resource_type == "instance" && one(aws_launch_template.node.tag_specifications).tags["waitron:cell"] == "es-01"
+    error_message = "The existing workers must register with Systems Manager and carry the cell tag"
+  }
+  assert {
+    condition = aws_ssm_document.private_api[0].document_type == "Session" && jsondecode(aws_ssm_document.private_api[0].content).sessionType == "Port" && jsondecode(aws_ssm_document.private_api[0].content).properties == {
+      host = "synthetic.eks.eu-south-2.amazonaws.com", portNumber = "443", localPortNumber = "8443", type = "LocalPortForwarding"
+    } && !can(jsondecode(aws_ssm_document.private_api[0].content).parameters)
+    error_message = "The session must forward only to the actual HTTPS cluster endpoint without caller-supplied destinations"
+  }
+  assert {
+    condition = toset(keys(aws_iam_role_policy.private_api)) == toset(var.operator_role_arns) && alltrue([
+      for policy in values(aws_iam_role_policy.private_api) : policy.role == "country-admin" && [for grant in jsondecode(policy.policy).Statement : grant if try(grant.Sid, "") == "ConnectWorker"] == [
+        { Sid = "ConnectWorker", Effect = "Allow", Action = "ssm:StartSession", Resource = "arn:aws:ec2:eu-south-2:333333333333:instance/*", Condition = { StringEquals = { "ssm:resourceTag/waitron:cell" = "es-01" }, BoolIfExists = { "ssm:SessionDocumentAccessCheck" = "true" } } }
+        ] && [for grant in jsondecode(policy.policy).Statement : grant if try(grant.Sid, "") == "UseApiDocument"] == [
+        { Sid = "UseApiDocument", Effect = "Allow", Action = "ssm:StartSession", Resource = "arn:aws:ssm:eu-south-2:333333333333:document/waitron-es-01-private-api" }
+      ] && length([for grant in jsondecode(policy.policy).Statement : grant if contains(flatten([grant.Action]), "ssm:StartSession")]) == 2
+    ])
+    error_message = "Only the named operator roles can start the exact API session on a worker tagged for this cell"
+  }
+  assert {
+    condition = alltrue([
+      for policy in values(aws_iam_role_policy.private_api) : [for grant in jsondecode(policy.policy).Statement : grant if contains(flatten([grant.Action]), "autoscaling:SuspendProcesses") || contains(flatten([grant.Action]), "autoscaling:ResumeProcesses")] == [{
+        Effect = "Allow", Action = ["autoscaling:SuspendProcesses", "autoscaling:ResumeProcesses"], Resource = [
+          "arn:aws:autoscaling:eu-south-2:333333333333:autoScalingGroup:*:autoScalingGroupName/synthetic-es-worker-1",
+          "arn:aws:autoscaling:eu-south-2:333333333333:autoScalingGroup:*:autoScalingGroupName/synthetic-es-worker-2",
+          "arn:aws:autoscaling:eu-south-2:333333333333:autoScalingGroup:*:autoScalingGroupName/synthetic-es-worker-3"
+        ]
+      }]
+    ])
+    error_message = "An operator can pause or resume replacement only in the cell's worker groups"
+  }
+}
 run "control_plane_audit_logs" {
   command = plan
   assert {
@@ -135,6 +189,10 @@ run "global_cell" {
   assert {
     condition     = aws_eks_cluster.cell.name == "waitron-global-01" && output.cell.region == "eu-central-1"
     error_message = "The global service cell must remain separate from Spain"
+  }
+  assert {
+    condition     = length(aws_ssm_document.private_api) == 0 && length(aws_iam_role_policy.private_api) == 0
+    error_message = "Cells without an explicit opt-in must have no Systems Manager session or operator grant"
   }
 }
 run "rejects_bad_capacity" {

@@ -21,9 +21,13 @@ output "cell" {
   }
 }
 
-output "worker_group_names" {
-  value = {
+locals {
+  worker_group_names = {
     for zone, group in aws_eks_node_group.zone :
     zone => one(flatten(group.resources[*].autoscaling_groups)[*].name)
   }
+}
+
+output "worker_group_names" {
+  value = local.worker_group_names
 }

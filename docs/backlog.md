@@ -848,8 +848,9 @@ implementation or production evidence.
   [cleared build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md) shows how to
   render the pinned workloads, migration, country service accounts, service settings and gateway
   ports. The mocked Spain OpenTofu plan checks all three worker groups attach to both target groups.
-  The rendered node collector targets the Spain failed-node alarm. Live metric delivery, private
-  cluster access, practice DNS, trusted HTTPS and live checks remain open.
+  The rendered node collector targets the Spain failed-node alarm. The mocked cell plan checks
+  the operator session through an existing worker to the private API on port 443. Live metric
+  delivery, live access and recovery, practice DNS and trusted HTTPS remain open.
   The paid run needs booking after the build. The cause of the staff HTTPS reset after
   recovery remains open. Keep that gateway investigation separate
   from the rehearsal relay's initial timeout. See the

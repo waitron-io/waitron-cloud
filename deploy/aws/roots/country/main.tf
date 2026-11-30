@@ -18,6 +18,7 @@ module "cell" {
   cell_id                           = each.key
   kubernetes_version                = var.compute.kubernetes_version
   operator_role_arns                = var.compute.operator_role_arns
+  enable_private_api_access         = each.key == "es-01"
   database_client_security_group_id = aws_security_group.database_clients.id
   network = {
     vpc_id             = module.network.network.vpc_id

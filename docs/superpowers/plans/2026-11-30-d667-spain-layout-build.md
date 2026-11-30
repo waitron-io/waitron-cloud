@@ -71,3 +71,49 @@ Reuse `observeP1` with `recordFailures`, the existing probes in `scripts/test-cl
 Staff access and sign-in must return within 90 seconds after each of three individual stops. At least 99% of checks after recovery must succeed and all saved data must still be present. Repeat the gateway’s 2-second control and 10-second interruption with operator block and unblock commands while the script samples staff access. If a single command cannot perform one of those actions on this layout, record the gateway result as open.
 
 Follow the [cost and teardown plan](2026-11-30-d667-real-spain-layout-cost.md#cost-and-limit), including the $25 stop with tax, hour-six teardown start and independent deletion check. Book any retry separately.
+
+## Connect to the private Spain API
+
+Use the AWS CLI, the Session Manager plugin and `kubectl` during the booked rehearsal. In both
+terminals, use the same named EKS operator role. Get the instance ID of a surviving `es-01`
+worker and the Auto Scaling group name for the worker you intend to stop from the rehearsal
+deployment. Check that the surviving worker is online in Systems Manager and uses
+[SSM Agent 3.3.4851.0 or later](https://github.com/aws/amazon-ssm-agent/security/advisories/GHSA-w9jw-h72g-6hxc).
+Set `worker` to that surviving instance ID. Keep this command running in the first terminal.
+
+```sh
+aws ssm start-session --region eu-south-2 --target "$worker" \
+  --document-name waitron-es-01-private-api
+```
+
+In the second terminal, save a rehearsal-only kubeconfig, the file that tells `kubectl` how to
+connect and sign in. Redirect its network address to the local tunnel while keeping the original
+EKS hostname and certificate authority for verification. The AWS CLI still provides the EKS token.
+
+```sh
+rehearsal_dir=$(mktemp -d)
+export KUBECONFIG="$rehearsal_dir/config"
+aws eks update-kubeconfig --region eu-south-2 --name waitron-es-01 &&
+  cluster=$(kubectl config view --minify -o jsonpath='{.contexts[0].context.cluster}') &&
+  endpoint=$(kubectl config view --minify -o jsonpath='{.clusters[0].cluster.server}') &&
+  kubectl config set-cluster "$cluster" --server=https://127.0.0.1:8443 \
+    --tls-server-name="${endpoint#https://}" &&
+  kubectl get nodes
+```
+
+Set `group` to the Auto Scaling group for the worker you will stop. Pause health checks and
+replacement for that group before the stop. This keeps Auto Scaling from replacing the deliberately
+stopped instance during the observation. [AWS Auto Scaling process guidance](https://docs.aws.amazon.com/autoscaling/ec2/userguide/suspend-resume-considerations.html)
+
+```sh
+aws autoscaling suspend-processes --region eu-south-2 --auto-scaling-group-name "$group" \
+  --scaling-processes HealthCheck ReplaceUnhealthy
+```
+
+Resume both processes after restarting the worker, or when aborting the stop. When aborting with
+the worker still down, Auto Scaling can replace it after you resume.
+
+```sh
+aws autoscaling resume-processes --region eu-south-2 --auto-scaling-group-name "$group" \
+  --scaling-processes HealthCheck ReplaceUnhealthy
+```
