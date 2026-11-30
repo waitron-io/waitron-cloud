@@ -19,7 +19,7 @@ const retained = ['ci-package-revisions.test.mjs', 'ci-package-revisions-new.tes
   'billing-display-guard-probes.test.mjs', 'venue-service-guard-probes.test.mjs', 'country-release.test.mjs']
   .map(name => `scripts/${name}`);
 const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
-const fallbackInventory = workflow.match(/root_files=\((scripts\/ci-[^\n]+)\)/)?.[1];
+const fallbackInventory = workflow.match(/--test-shard=\$\{\{ matrix\.shard \}\}\/8((?: scripts\/[^\s]+)+)/)?.[1];
 const optionalFiles = [...workflow.matchAll(/root_files\+=\((scripts\/[^\s)]+)\)/g)].map(match => match[1]);
 const workflowPatterns = [...fallbackInventory.trim().split(/\s+/), ...optionalFiles];
 
