@@ -139,8 +139,8 @@ Open `/operator/actions` as the local operator. Check the first proposal's
 candidate and installed commits before approving it. Look for its effect ID
 on the first Flux source, its applied revision on the first Flux Kustomization
 and the candidate image on the account Deployment. Restart the first cell's
-port-forward if it ended during the Deployment roll. The watcher can resume
-the same effect after a restart.
+port-forward if it ended during the Deployment roll. Restarting the command reconciles
+the saved effect.
 
 Wait for the first healthy sample, then stop only the first cell's database.
 After the watcher records `unhealthy`, restart it with `--propose-next` and
