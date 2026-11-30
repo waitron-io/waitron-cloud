@@ -102,6 +102,54 @@ The [store tests](../packages/registration/test/cloud-action-store.test.ts) cove
 these local database boundaries; they do not qualify real services or providers. See the [incident procedure](incident-response.md#restore-verify-and-close)
 for the private write-up and backlog step after a repair.
 
+
+## Rehearse a pinned account release
+
+Use one disposable kind cluster with the Flux source and Kustomize controllers.
+Give each of two namespaces its own account service and PostgreSQL database.
+Keep the operator account, action history and Mailpit worker in the second cell
+so you can approve a proposal while the first cell's database is stopped.
+
+Put the baseline and candidate on a reviewed branch in an owned bare Git
+repository. Each commit contains `release.json` with `sourceCommit` and the
+digest-pinned `image`. Put the account Deployment and Service in the `account/`
+directory as JSON manifests. List them in `account/kustomization.yaml`, using
+JSON with the Kustomize API version, kind and resource list. Serve the repository
+to Flux through a read-only Git mirror. Apply
+`deploy/kubernetes/release-rbac.yaml` in each namespace and render
+`deploy/kubernetes/release-local.yaml` with the mirror URL, reviewed branch,
+baseline commit and cell namespace. Wait for both account Deployments to be
+ready at the baseline.
+
+Put `country`, the absolute bare `repository` path and `releaseBranch` in an
+owner-only JSON file. Add a `watch` object with `enabled: true`, the loopback
+`databaseUrl` of the operator's cell, `operatorAccountId`, the local stack's
+`email` key configuration and `mirrorUrl`. In `watch.cells`, list the first cell
+then the second. Give each its namespace as `name`, an absolute `kubeconfig`
+with its own `release-dispatch` token, the account `host` header and the local
+`port` of a Service port-forward. Check that the first token can patch its own
+`gitrepository/release` and receives a denial in the second namespace.
+
+```sh
+node scripts/country-release.mjs publish "$release_config" "$candidate_commit"
+node scripts/country-release.mjs watch "$release_config" "$candidate_commit"
+```
+
+Open `/operator/actions` as the local operator. Check the first proposal's
+candidate and installed commits before approving it. Look for its effect ID
+on the first Flux source, its applied revision on the first Flux Kustomization
+and the candidate image on the account Deployment. Restart the first cell's
+port-forward if it ended during the Deployment roll. The watcher can resume
+the same effect after a restart.
+
+Wait for the first healthy sample, then stop only the first cell's database.
+After the watcher records `unhealthy`, restart it with `--propose-next` and
+approve the second proposal. Check that it stays approved with no dispatch
+timestamp, that the hold still says `unhealthy` and that the second source,
+applied revision and image stay on the baseline. Tear down the owned cluster
+and temporary services after recording the result. The worker tests exercise
+the 24-hour boundary with a controlled clock.
+
 ## Know what stays on your machine
 
 ### Inspect the test organisation plan

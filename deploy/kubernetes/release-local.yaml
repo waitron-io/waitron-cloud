@@ -1,0 +1,27 @@
+apiVersion: source.toolkit.fluxcd.io/v1
+kind: GitRepository
+metadata:
+  name: release
+spec:
+  interval: 15s
+  timeout: 10s
+  url: ${REHEARSAL_GIT_URL}
+  ref:
+    branch: ${REHEARSAL_GIT_BRANCH}
+    commit: ${REHEARSAL_BASELINE_COMMIT}
+---
+apiVersion: kustomize.toolkit.fluxcd.io/v1
+kind: Kustomization
+metadata:
+  name: release
+spec:
+  interval: 15s
+  timeout: 45s
+  path: ./account
+  prune: false
+  wait: true
+  serviceAccountName: release-apply
+  targetNamespace: ${REHEARSAL_CELL_NAMESPACE}
+  sourceRef:
+    kind: GitRepository
+    name: release
