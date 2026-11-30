@@ -16,7 +16,10 @@ function hasPinnedImage(image) {
 function countryWorkloads(images) {
   const country = JSON.parse(countryTemplate);
   const gateway = JSON.parse(remoteTemplate).items.find(item => item.kind === 'Deployment');
-  gateway.spec.template.spec.containers[0].image = 'remote-gateway';
+  const [gatewayContainer] = gateway.spec.template.spec.containers;
+  gatewayContainer.image = 'remote-gateway';
+  // The infrastructure cell name is distinct from the gateway's runtime UUID.
+  gatewayContainer.env = gatewayContainer.env.filter(setting => setting.name !== 'GATEWAY_CELL_ID');
   country.items.push(gateway);
 
   for (const deployment of country.items) {
@@ -37,8 +40,8 @@ function countryWorkloads(images) {
   return country;
 }
 
-function schemaJob(image) {
-  const revision = createHash('sha256').update(image).digest('hex').slice(0, 32);
+function schemaJob(images) {
+  const revision = createHash('sha256').update(JSON.stringify(images)).digest('hex').slice(0, 32);
   return {
     apiVersion: 'batch/v1', kind: 'Job', metadata: { name: `schema-${revision}` },
     spec: {
@@ -46,7 +49,7 @@ function schemaJob(image) {
       template: { spec: {
         restartPolicy: 'Never', automountServiceAccountToken: false,
         containers: [{
-          name: 'migrate', image, imagePullPolicy: 'IfNotPresent', workingDir: '/app',
+          name: 'migrate', image: images['registration-worker'], imagePullPolicy: 'IfNotPresent', workingDir: '/app',
           command: ['node', 'packages/registration/src/migrate-cli.ts'],
         }],
       } },
@@ -72,7 +75,7 @@ export function renderDeployment(infrastructure, release) {
   const images = Object.fromEntries(contract.roles.map(role => [role, source[role]]));
   const files = [
     ['release.json', { version: 1, images }],
-    ['schema.yaml', schemaJob(images['registration-worker'])],
+    ['schema.yaml', schemaJob(images)],
     ['country.yaml', countryWorkloads(images)],
   ].map(([path, contents]) => ({ path, contents: `${JSON.stringify(contents, null, 2)}\n` }));
   const treeDigest = createHash('sha256').update(JSON.stringify(files)).digest('hex');

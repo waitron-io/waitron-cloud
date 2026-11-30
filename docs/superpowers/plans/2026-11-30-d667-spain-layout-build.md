@@ -38,9 +38,9 @@ node --input-type=module -e '
 ' es-01-handoff.json release-v1.json
 ```
 
-The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json`, `schema.yaml` and `country.yaml` with one digest covering all three. `country.yaml` describes the account and portal, the email, usage, monitor, probe and remote workers, and the elected gateway. Keep the handoff for the identity and service slices, which supply the namespace, credentials and endpoints before any apply.
+The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json`, `schema.yaml` and `country.yaml` with one digest covering all three. `country.yaml` describes the account and portal, the email, usage, monitor, probe and remote workers, and the elected gateway. Both probe replicas check the synthetic venue. The identity slice binds the service accounts and replaces the fixed local namespace in the remote worker and gateway commands. The services slice supplies the runtime cell UUID, credentials and endpoints before any apply.
 
-Once that wiring is ready, apply `schema.yaml` first and wait for its Job to complete before applying `country.yaml`. The migration image identifies the Job and the Job has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal.
+Once that wiring is ready, apply `schema.yaml` first and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal.
 
 ## Run once in the booked window
 

@@ -82,11 +82,28 @@ test('the Spain manifests start the existing commands with their release pins an
       nodeTaintsPolicy: 'Honor', labelSelector: selector,
     }]);
   }
-  assert.match(items[0].spec.template.spec.containers[0].readinessProbe.exec.command[2], /api\/health\/ready$/);
-  assert.deepEqual(items[5].spec.template.spec.containers[0].readinessProbe.exec.command, ['test', '-f', '/tmp/remote-worker-ready']);
-  assert.deepEqual(items[6].spec.template.spec.containers[0].readinessProbe.exec.command, [
+  const account = items[0].spec.template.spec;
+  const remoteWorker = items[5].spec.template.spec;
+  const gateway = items[6].spec.template.spec;
+  assert.equal(account.automountServiceAccountToken, false);
+  assert.deepEqual(account.containers[0].readinessProbe.exec.command, [
+    'sh', '-ec', 'curl --fail --silent --header "Host: ${CLOUD_PORTAL_ORIGIN#https://}" http://127.0.0.1:3000/api/health/ready',
+  ]);
+  assert.deepEqual(remoteWorker.containers[0].readinessProbe, {
+    exec: { command: ['test', '-f', '/tmp/remote-worker-ready'] }, periodSeconds: 2,
+  });
+  assert.deepEqual(gateway.containers[0].readinessProbe.exec.command, [
     'sh', '-ec', 'test -f /state/lease-active && node deploy/test-cloud/gateway-health.mjs',
   ]);
+});
+
+test('the gateway leaves its deployment cell UUID for service binding', () => {
+  const { files } = renderDeployment(infrastructure, release);
+  const { items } = JSON.parse(files.find(file => file.path === 'country.yaml').contents);
+  const gateway = items.find(item => item.metadata.name === 'remote-gateway');
+  const pod = gateway.spec.template.spec;
+  assert.equal(pod.containers[0].env.some(setting => setting.name === 'GATEWAY_CELL_ID'), false);
+  assert.equal(pod.volumes.find(volume => volume.name === 'identity')?.secret.secretName, 'remote-gateway-identity');
 });
 
 test('the Spain render supplies one separate, release-specific migration Job', () => {
@@ -100,6 +117,7 @@ test('the Spain render supplies one separate, release-specific migration Job', (
   assert.equal(job.kind, 'Job');
   assert.equal(job.spec.parallelism, 1);
   assert.equal(job.spec.completions, 1);
+  assert.equal(job.spec.backoffLimit, 0);
   assert.equal(job.spec.template.spec.restartPolicy, 'Never');
   assert.deepEqual(job.spec.template.spec.containers.map(({ image, command }) => ({ image, command })), [{
     image: runtime, command: ['node', 'packages/registration/src/migrate-cli.ts'],
@@ -107,4 +125,6 @@ test('the Spain render supplies one separate, release-specific migration Job', (
   const changed = renderSchema({ ...release, images: { ...release.images, 'registration-worker': verifier } });
   assert.notEqual(changed.metadata.name, job.metadata.name);
   assert.equal(changed.spec.template.spec.containers[0].image, verifier);
+  const changedAccount = renderSchema({ ...release, images: { ...release.images, api: verifier, portal: verifier } });
+  assert.notEqual(changedAccount.metadata.name, job.metadata.name);
 });
