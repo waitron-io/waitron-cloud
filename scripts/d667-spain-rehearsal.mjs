@@ -1,0 +1,93 @@
+import assert from 'node:assert/strict';
+import {execFile} from 'node:child_process';
+import {createInterface} from 'node:readline/promises';
+import {isDeepStrictEqual, promisify} from 'node:util';
+import {pathToFileURL} from 'node:url';
+import {stopAmazonRehearsalNode} from './amazon-run.mjs';
+import {observeP1} from './p1-observer.mjs';
+import {createMeasuredSessionProbe, createObserverLogin} from './test-cloud-integration.mjs';
+
+const run = promisify(execFile);
+const holdMs = 900_000;
+const services = ['session', 'remote', 'login'];
+const instanceId = /^i-[a-f0-9]{17}$/;
+const nodeName = /^[a-z0-9][a-z0-9.-]*$/;
+
+export async function runSpainRehearsal({stops, prepare, probes, aws, signal, report}) {
+  assert.ok(stops.length === 3 && new Set(stops.map(stop => stop.node)).size === 3 &&
+    new Set(stops.map(stop => stop.instance)).size === 3, 'Supply three distinct Spain workers');
+  assert.ok(stops.every(({node, instance, survivor}) => nodeName.test(node ?? '') && instanceId.test(instance ?? '') &&
+    survivor !== node && stops.some(stop => stop.node === survivor)), 'Each stop needs a different surviving Spain worker');
+  let passed = true, saved;
+  for (const stop of stops) {
+    const {node, instance, survivor} = stop;
+    signal?.throwIfAborted();
+    const kube = await prepare(stop, signal);
+    const readNode = async name => JSON.parse(await kube(['get', 'node', name, '-o', 'json'], {signal}));
+    const target = await readNode(node), live = await readNode(survivor);
+    assert.match(target.spec.providerID, new RegExp('^aws:///eu-south-2[a-z]/' + instance + '$'));
+    assert.ok([target, live].every(worker => worker.status.conditions.some(row => row.type === 'Ready' && row.status === 'True')),
+      'Both the selected and surviving workers must be ready');
+    const {Reservations} = JSON.parse(await aws('ec2', ['describe-instances', '--instance-ids', instance], signal));
+    const row = Reservations.flatMap(item => item.Instances).find(item => item.InstanceId === instance);
+    assert.ok(row?.State.Name === 'running' && row.Tags?.some(tag => tag.Key === 'waitron:cell' && tag.Value === 'es-01'),
+      'The selected instance must be a running es-01 worker');
+    const {api, browser, login, remote, signup, savedData} = await probes(stop, kube, signal);
+    const current = await savedData(signal);
+    saved ??= structuredClone(current);
+    assert.ok(saved && isDeepStrictEqual(current, saved), 'Supply the same saved synthetic venue state before each stop');
+    const signIn = createObserverLogin({...login, api, replaceStranded: true});
+    const ready = Promise.withResolvers(), stopped = Promise.withResolvers(), finished = new AbortController();
+    const limit = AbortSignal.any([finished.signal, ...[signal].filter(Boolean)]);
+    const observation = observeP1({holdMs, signal: limit, recordFailures: true, ready: ready.resolve,
+      stopped: () => stopped.promise, replacement: async () => {}, probes: {
+        session: createMeasuredSessionProbe(api, browser), remote, signup,
+        login: async request => {assert.equal((await signIn(request)).status, 200, 'Spain sign-in');},
+        async backup(request) {
+          assert.ok(isDeepStrictEqual(await savedData(request), saved), 'Saved rehearsal data changed');
+          return {retained: true};
+        },
+      }});
+    try {
+      await Promise.race([ready.promise, observation]);
+      const result = await stopAmazonRehearsalNode({instance, node, kube, signal, holdMs,
+        aws: (service, args) => aws(service, args, signal), afterRestart: async () => {},
+        whileStopped({stoppedAt}) {
+          stopped.resolve(stoppedAt);
+          return observation.catch(error => ({error}));
+        },
+      });
+      await kube(['wait', '--for=condition=Ready', 'node', node, '--timeout=180s'], {signal});
+      if (result.error) throw result.error;
+      const {samples, recovery, failures, backupProofs, offMs, stoppedMs} = result;
+      const after = samples.filter(sample => services.includes(sample.name) && sample.startedMs >= recovery[sample.name].withinMs);
+      const successful = after.filter(sample => sample.ok).length;
+      const recoveredMs = Object.fromEntries(services.map(name => [name, recovery[name].withinMs ?? null]));
+      const retained = backupProofs.retained && isDeepStrictEqual(await savedData(signal), saved) &&
+        !failures.some(({check}) => check.startsWith('p1.backup'));
+      const pass = retained && Object.values(recoveredMs).every(ms => ms !== null && ms <= 90_000) &&
+        services.every(name => after.some(sample => sample.name === name)) && successful * 100 >= after.length * 99;
+      report({node, offMs, stoppedMs, recoveredMs, afterRecovery: {successful, total: after.length}, retained, failures, passed: pass});
+      passed &&= pass;
+    } finally {finished.abort(); await observation.catch(() => {});}
+  }
+  assert.ok(passed, 'The Spain rehearsal missed a recovery or saved-data check');
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  assert.ok(process.argv.length === 3 && process.stdin.isTTY, 'Run with an absolute path to the private Spain rehearsal module in a terminal');
+  const {default: {stops, probes}} = await import(pathToFileURL(process.argv[2]));
+  const terminal = createInterface({input: process.stdin, output: process.stderr});
+  const control = new AbortController();
+  const abort = () => control.abort();
+  process.once('SIGINT', abort); terminal.once('SIGINT', abort); process.once('SIGTERM', abort);
+  try {
+    await runSpainRehearsal({stops, probes, signal: control.signal, report: result => console.log(JSON.stringify(result)),
+      aws: async (service, args, signal) => (await run('aws', ['--region', 'eu-south-2', '--output', 'json', '--no-cli-pager', service, ...args], {signal, timeout: 300_000})).stdout,
+      async prepare({node, survivor}, signal) {
+        await terminal.question(`Use the private API tunnel through ${survivor} and suspend replacement for ${node}. Press Enter when ready. `, {signal});
+        return async (args, {signal}) => (await run('kubectl', args, {signal, timeout: 190_000})).stdout;
+      },
+    });
+  } finally {terminal.close(); process.removeListener('SIGINT', abort); process.removeListener('SIGTERM', abort);}
+}

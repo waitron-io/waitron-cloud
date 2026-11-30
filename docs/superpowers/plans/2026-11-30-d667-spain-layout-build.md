@@ -68,7 +68,13 @@ The mocked plans and renderer checks cover the wiring. During the booked run, ch
 
 ## Run once in the booked window
 
-Reuse `observeP1` with `recordFailures`, the existing probes in `scripts/test-cloud-integration.mjs` and `stopAmazonRehearsalNode`. Join them in one script of at most 120 lines, through a surviving worker. Check it against the real deployment. Use one written command to suspend the node group’s automatic replacement before each stop and one to resume it afterwards.
+From the repository root in the booked window, use the practice AWS profile with permission to describe, stop and start the three rehearsal instances. Use the private API connection below. Prepare a private JavaScript module outside the checkout with a default export of `{stops, probes}`. Provide three `{node, instance, survivor}` rows with the Kubernetes node name, its EC2 instance ID and the name of a different worker for the tunnel. Provide an async `probes(stop, kube, signal)` that binds the existing integration probes to the paired synthetic venue and returns `{api, browser, login, remote, signup, savedData}`. `api`, `browser` and the `login` options use `createMeasuredSessionProbe` and `createObserverLogin` from `scripts/test-cloud-integration.mjs`. Supply `remote` as the existing authenticated staff HTTPS check, `signup` from `createOutsideSignupProbe` with a fresh synthetic recipient per stop, and `savedData` as a read of the same pre-seeded venue records. The functions take an abort signal and reject a failed check.
+
+```sh
+node scripts/d667-spain-rehearsal.mjs /absolute/path/to/private-spain-probes.mjs > spain-stops.jsonl
+```
+
+At each prompt, open the tunnel through the named survivor, suspend replacement for the worker you will stop and then press Enter. Each output row follows the worker's restart and Ready check. Resume its group before proceeding. If a stop aborts, restart the worker and remove any `node.kubernetes.io/out-of-service:NoExecute` taint after it has restarted. Then resume replacement. Keep the module and output with the private rehearsal evidence. The observer's `p1.backup` failures refer to saved-data reads in this run. Backup and verifier workloads are outside the rehearsal.
 
 Staff access and sign-in must return within 90 seconds after each of three individual stops. At least 99% of checks after recovery must succeed and all saved data must still be present. Repeat the gateway’s 2-second control and 10-second interruption with operator block and unblock commands while the script samples staff access. If a single command cannot perform one of those actions on this layout, record the gateway result as open.
 
