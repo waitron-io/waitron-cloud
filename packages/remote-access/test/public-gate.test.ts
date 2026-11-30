@@ -520,7 +520,8 @@ test('public menu forwards only GET requests for content-named WOFF2 fonts',asyn
   assert.equal(await response.text(),'font bytes');
   assert.equal(response.headers.get('content-type'),'font/woff2');
   assert.equal(response.headers.get('cache-control'),'public, max-age=31536000, immutable');
-  for(const path of [`${fonts}readme.woff2`,`${fonts}${hash}.woff`,`${fonts}nested/${hash}.woff2`,font+'?'])
+  for(const path of [`${fonts}readme.woff2`,`${fonts}${hash}.woff`,`${fonts}nested/${hash}.woff2`,font+'?',
+   `${fonts}${'A'.repeat(64)}.woff2`,`${fonts}${'a'.repeat(63)}.woff2`,font+'x'])
    assert.equal((await f.send(path)).status,404,path);
   for(const method of ['HEAD','POST'])assert.equal((await f.send(font,{},method)).status,404,method);
   assert.equal(f.count(),1);
