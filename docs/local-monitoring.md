@@ -183,11 +183,11 @@ rejects a late result from the old route. Evidence more than one minute ahead of
 time is rejected so a bad clock cannot leave a stopped worker looking fresh.
 
 The monitor marks remote access **Ready** for a current test installation when both
-routes have fresh, successful checks and valid certificates. The portal can show
-remote access as pending while Cloud waits for new checks after a configuration change,
-or when a check fails or a custom DNS record points away. Refresh the paired box to see
-the latest state. Both routes share it, so a staff TLS failure can hide **Copy link** and
-the QR code.
+routes have fresh, successful checks and valid certificates. After a configuration
+change, the portal can show remote access as pending while Cloud waits for new checks.
+Missing, stale or failed checks, an invalid certificate or a moved custom DNS record
+also return the service to pending. Refresh the paired box to see the latest state.
+Both routes share it, so a staff TLS failure can hide **Copy link** and the QR code.
 
 The monitor records failed routes, stale probes and custom DNS records that stop
 pointing to Cloud. It clears each incident on recovery and suppresses it when you remove

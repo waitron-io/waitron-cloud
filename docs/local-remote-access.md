@@ -69,6 +69,8 @@ records certificate validity/fingerprints and refuses unknown SNI. The machine-r
 receipt includes the two structured probe results. It then persists real observations and
 drives the durable monitor, account portal and Mailpit through an isolated venue route
 failure, stale evidence, invalid certificate trust, a full gateway outage and each recovery.
+It refreshes a paired box and checks its menu readiness after successful checks, stale
+evidence and recovery.
 Run `node scripts/verify-remote-monitoring-receipt.mjs /tmp/cloud-remote-receipt.json` to
 check the versioned phase list, timings, tenant-isolation flags and alert deduplication.
 The certificate command issues both custom names through the source gateway on port 443.
