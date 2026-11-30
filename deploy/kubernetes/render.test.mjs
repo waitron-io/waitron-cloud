@@ -34,6 +34,9 @@ test('the renderer refuses a release without an exact pinned image map', () => {
   const { 'backup-verifier': omitted, ...incomplete } = release.images;
   for (const images of [
     incomplete, { ...incomplete, replacement: omitted },
+    { ...release.images, 'backup-verifier': [verifier] },
+    { ...release.images, 'backup-verifier': verifier.replace('registry.example.test/', '') },
+    { ...release.images, 'backup-verifier': verifier.replace('registry.example.test', 'reg-.example-') },
     { ...release.images, 'backup-verifier': 'registry.example.test/waitron-cloud/verifier:latest' },
     { ...release.images, 'backup-verifier': verifier.replace('/backup-verifier', '//backup-verifier') },
     { ...release.images, portal: verifier },
