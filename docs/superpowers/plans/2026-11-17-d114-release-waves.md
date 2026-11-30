@@ -1,6 +1,6 @@
 # D114 (P5) release waves
 
-The watcher assigned “plan first” on 17 November at 22:15 and asked at 18:43 to fold in D112-S’s start button. Codex Sol drafted the plan, Claude reviewed it, and Lane G revised it. Build waits for watcher clearance and D110’s complete service and machine-loss qualification. Reuse landed D113’s country approvals and effect tracking. P5 supplies the release executor. [Build order](2026-10-22-cloud-production-deployment.md) · [P1 acceptance](2026-10-22-cloud-country-cell.md#acceptance-and-boundaries) · [P4](2026-10-22-cloud-action-controller.md)
+The watcher assigned “plan first” on 17 November at 22:15 and asked at 18:43 to fold in D112-S’s start button. Codex Sol drafted the plan, Claude reviewed it, and Lane G revised it. The owner accepted the Stockholm rehearsal on 30 November, clearing the D621 dependency. Build still needs watcher clearance. Reuse landed D113’s country approvals and effect tracking. P5 supplies the release executor. [Build order](2026-10-22-cloud-production-deployment.md) · [Stockholm result and limits](../../launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once) · [P4](2026-10-22-cloud-action-controller.md)
 
 ## 1. Rehearse a country release
 

@@ -1193,8 +1193,9 @@ spending authority:
 8. After success or failure, use the setup page’s [last-step key deletion](d618-account-setup.md#last-step-delete-tonights-access-key).
    The source IAM key does not expire automatically; remove it with the project owner’s setup console.
 
-D110 closes only after that run passes. D621 owns the remaining speed targets,
-database-host loss and production-mode checks. No production service is deployed.
+The owner closed D621 on the 27 November Stockholm rehearsal. The production layout in
+Spain still needs its own qualification. See the
+[Stockholm result and limits](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
 
 The launcher sets up the Kubernetes API and etcd, the cluster's database, on all three machines.
 Each machine uses the API on its own private address after it joins. The legacy fixture still
@@ -1203,7 +1204,7 @@ Stopping C now also stops one API server and one etcd member. Run the setup chec
 `node --test deploy/kubernetes/bounded-amazon/bootstrap.test.mjs scripts/amazon-run.test.mjs`.
 They use stand-ins for kubeadm, kubectl, SSH and AWS.
 The [D621 machine-loss slice and run 9](superpowers/plans/2026-11-18-d621-stockholm-control-plane.md)
-will test what happens when you lose A, B or C.
+describe the preparations for testing the loss of A, B or C.
 
 
 ### Observe the same clients while C is stopped
@@ -1704,9 +1705,8 @@ existing 180-second bound and runs beside the retained client probes. The
 an unexpected failure refuses the run and retains bounded diagnostics.
 Rejection before apply does not prove rollback of an unhealthy applied release.
 
-This repair path needs a separately authorised owner-started Amazon run. No
-new paid run has qualified it. Losing the node that hosts Flux, original
-A/all-node loss, database redundancy and production-mode services remain open
-under [D621](superpowers/plans/2026-11-10-d621-remaining-p1-checks.md) and its
-[repair plan](superpowers/plans/2026-11-16-d621-flux-repair.md). This changes no
-production deployment or provider permission.
+The 27 November Stockholm rehearsal passed the measured release revision on all three
+single-machine stops. The production layout in Spain still needs its own service and
+machine-loss checks. See the
+[Stockholm result and limits](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once)
+and the [repair plan](superpowers/plans/2026-11-16-d621-flux-repair.md).

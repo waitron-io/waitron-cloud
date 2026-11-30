@@ -28,7 +28,11 @@ Keep shared setup/retry budgets: 8 logins/IP/60 seconds, 24/email/900 seconds, 8
 
 **Local qualification:** the watcher cleared the genuine three-node variant on 12 November at 15:23 in `~/waitron-campaign-g/archive/questions-to-2026-11-12.md`. `node scripts/kubernetes-check.mjs --observer-worker-loss` runs the same observer and native clients locally. It retains the existing Kind worker kill, withdrawal and cleanup boundaries. Full local qualification has not passed. On 14 November at 21:03 the watcher relayed the owner’s “2. Ok” to stopping full local runs, landing the fixes with their own tests and moving the remaining checks into the owner-started Amazon session. That decision replaces the local full-pass prerequisite; it authorises no provider access by the lane.
 
-## Original D621 work still open
+## Original qualification scope
+
+The owner closed D621 on 30 November after accepting the 27 November Stockholm result.
+This section records the original scope. See the
+[Stockholm result and limits](../../launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
 
 - **Abrupt loss of each original node, including today's database host A:** lose the database, storage, configuration, gateway and control plane together without losing any acknowledged data; keep the original same-client 90/300-second checks and 900-second hold. Moving only PostgreSQL to B and stopping B does not finish this. Size the redundant control-plane, database, storage, custody and ingress cut before its build.
 - **Repository repair:** the [Amazon-only repair cut](2026-11-16-d621-flux-repair.md) prepares Flux and adds measurement of revision/drift repair within 180 seconds while C is off. All of it, including genuine deployment, source refetch and last-good retention, still needs a separately authorised owner-started run. Losing a Flux-hosting node remains open; ARM Kind stays unchanged.
