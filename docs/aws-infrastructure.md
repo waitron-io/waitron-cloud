@@ -770,9 +770,10 @@ Clients reported under the same address share the gateway’s connection limits.
 See the [Kubernetes source-IP behaviour](https://kubernetes.io/docs/tutorials/services/source-ip/#source-ip-for-services-with-typenodeport)
 and the [Spain build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md).
 
-The handoff still returns the load balancer’s DNS name, hosted-zone identifier,
-public ports and target-group references. Mocked plans and the renderer check
-the wiring. The booked rehearsal checks live target registration, health
+The ordinary handoff returns the load balancer’s DNS name and hosted-zone ID.
+The practice handoff returns the public child name and child zone ID. Both
+carry the public ports and target-group references. Mocked plans and the
+renderer check the wiring. The booked rehearsal checks live target registration, health
 transitions, the source addresses the gateway sees, traffic continuity after a
 worker loss and firewall enforcement. P7 owns regional recovery.
 
@@ -1027,8 +1028,10 @@ For the booked `es-01` rehearsal, use separate practice state and add
 `d667-practice.waitron.io` zone ID, or set `create_zone = true` with a null ID.
 The plan points the child apex and wildcard at the cell's IPv4 load balancer.
 Read the child nameservers from `edge_topology.dns` for the parent-zone operator.
-The cell handoff carries the public apex and the child zone ID. The parent-zone
-operator publishes the delegation during the approved rehearsal window.
+The cell handoff carries the public apex and the child zone ID. Have the
+parent-zone operator publish the child delegation by hand during the approved
+rehearsal window. If you create the zone, its deletion protection stays in
+place. Follow the [practice teardown steps](superpowers/plans/2026-11-30-d667-real-spain-layout-cost.md#teardown).
 
 The fixed integration suite runs one-cell and two-cell ingress/DNS cases for
 both scopes. The one-cell Spain case checks the practice aliases and handoff.
