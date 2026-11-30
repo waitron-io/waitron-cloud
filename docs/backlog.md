@@ -809,8 +809,8 @@ implementation or production evidence.
   Qualify changed [browser sources and Linux supervision](backlog/linux-download-supervision.md#browser-source-qualification-still-open), preserving signature checks, waits and cleanup.
   Measure healthy full-run savings before claiming them; use the current [proof selection](ci-proof-selection.md), [package selection](ci-package-selection.md), [reader review](ci-documentation-audit.md), [lockfile audit](ci-lockfile-audit.md) and [merge evidence](ci-merge-evidence.md) guides.
 
-- **Shared UI.** Read the first post-split weekly mutation results;
-  see [scope and remaining work](backlog/shared-ui.md).
+- **Shared UI.** Cloud pins UI Core 0.2.80. Read the first post-split weekly mutation results
+  in Waitron. See [scope and remaining work](backlog/shared-ui.md).
 - **Identity and organisations.** Local signup, box and delayed email recovery, passkeys, authenticator
   controls, account sessions, pairing approval and encrypted transactional mail are
   implemented. Production ingress, email and key qualification, password screening
