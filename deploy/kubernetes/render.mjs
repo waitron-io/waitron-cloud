@@ -6,6 +6,7 @@ import { bindCountryRuntime } from './country-runtime.mjs';
 
 const countryTemplate = readFileSync(new URL('./country.yaml', import.meta.url), 'utf8');
 const remoteTemplate = readFileSync(new URL('./remote.yaml', import.meta.url), 'utf8');
+const nodeMetricsTemplate = readFileSync(new URL('./node-metrics.yaml', import.meta.url), 'utf8');
 const namespace = contract.namespaces.country;
 const pinnedImage = /^([a-z0-9.-]+)(?::[0-9]+)?\/[a-z0-9]+(?:(?:[._/]|__|-+)[a-z0-9]+)*@sha256:[a-f0-9]{64}$/;
 // The Spain release names real registry hosts. A bare namespace uses the default registry.
@@ -68,6 +69,33 @@ function countryIdentity(workloadRoles, workloads, remote) {
   ] };
 }
 
+function nodeMetrics(apiRole) {
+  const manifest = JSON.parse(nodeMetricsTemplate);
+  const account = manifest.items.find(item => item.kind === 'ServiceAccount');
+  account.metadata.annotations = { 'eks.amazonaws.com/role-arn': apiRole.replace(/-api$/, '-node-metrics') };
+
+  const cluster = 'waitron-es-01';
+  const region = 'eu-south-2';
+  const metric = 'cluster_failed_node_count';
+  const config = manifest.items.find(item => item.kind === 'ConfigMap');
+  config.data['collector.json'] = JSON.stringify({
+    receivers: { awscontainerinsightreceiver: {
+      cluster_name: cluster, region, collection_role: 'LEADER', collection_interval: '60s',
+      leader_lock_name: 'node-metrics-leader', leader_lock_using_config_map_only: true, local_mode: true,
+    } },
+    processors: { filter: { metrics: { include: { match_type: 'strict', metric_names: [metric] } } } },
+    exporters: { awsemf: {
+      region, namespace: 'ContainerInsights', log_group_name: `/aws/containerinsights/${cluster}/performance`,
+      log_stream_name: 'node-metrics', dimension_rollup_option: 'NoDimensionRollup',
+      metric_declarations: [{ dimensions: [['ClusterName']], metric_name_selectors: [`^${metric}$`] }],
+    } },
+    service: { pipelines: { metrics: {
+      receivers: ['awscontainerinsightreceiver'], processors: ['filter'], exporters: ['awsemf'],
+    } } },
+  });
+  return manifest;
+}
+
 function schemaJob(images) {
   const revision = createHash('sha256').update(JSON.stringify(images)).digest('hex').slice(0, 32);
   return {
@@ -118,6 +146,7 @@ export function renderDeployment(infrastructure, release) {
     ['remote-state.yaml', { apiVersion: 'v1', kind: 'List', items: state }],
     ['schema.yaml', schema],
     ['country.yaml', country],
+    ['node-metrics.yaml', nodeMetrics(infrastructure.workload_roles.api)],
   ].map(([path, contents]) => ({ path, contents: `${JSON.stringify(contents, null, 2)}\n` }));
   const treeDigest = createHash('sha256').update(JSON.stringify(files)).digest('hex');
   return { files, treeDigest };

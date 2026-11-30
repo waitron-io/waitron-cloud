@@ -8,11 +8,51 @@ test('the Spain handoff yields a stable file with all pinned release images', ()
   const result = renderDeployment(infrastructure, release);
   const reordered = Object.fromEntries(Object.entries(release.images).reverse());
   assert.deepEqual(result, renderDeployment(infrastructure, { ...release, images: reordered }));
-  assert.deepEqual(result.files.map(file => file.path), ['release.json', 'identity.yaml', 'remote-state.yaml', 'schema.yaml', 'country.yaml']);
+  assert.deepEqual(result.files.map(file => file.path), ['release.json', 'identity.yaml', 'remote-state.yaml', 'schema.yaml', 'country.yaml', 'node-metrics.yaml']);
   assert.deepEqual(JSON.parse(result.files[0].contents), release);
   assert.match(result.treeDigest, /^[a-f0-9]{64}$/);
   const changed = { ...release, images: { ...release.images, 'backup-verifier': runtime } };
   assert.notEqual(renderDeployment(infrastructure, changed).treeDigest, result.treeDigest);
+});
+
+test('the Spain collector sends only the failed-node count to the existing alarm dimension', () => {
+  const { files } = renderDeployment(infrastructure, release);
+  const { items } = readManifest(files, 'node-metrics.yaml');
+  const account = items.find(item => item.kind === 'ServiceAccount');
+  assert.equal(account.metadata.annotations['eks.amazonaws.com/role-arn'], 'arn:aws:iam::111122223333:role/waitron-es-es-01-node-metrics');
+  const { template } = items.find(item => item.kind === 'Deployment').spec;
+  assert.equal(template.spec.serviceAccountName, account.metadata.name);
+  assert.equal(account.metadata.namespace, 'amazon-cloudwatch');
+  assert.ok(template.spec.containers[0].args.includes('/etc/node-metrics/collector.json'));
+  assert.match(template.spec.containers[0].image, /^public\.ecr\.aws\/cloudwatch-agent\/cloudwatch-agent@sha256:[a-f0-9]{64}$/);
+  assert.ok(template.spec.volumes.every(volume => !volume.hostPath));
+  const security = template.spec.containers[0].securityContext;
+  assert.ok(!template.spec.hostNetwork && !template.spec.hostPID && !template.spec.hostIPC);
+  assert.ok(!template.spec.initContainers?.length && template.spec.containers.length === 1 && !security.privileged);
+  assert.equal(security.allowPrivilegeEscalation, false);
+  const clusterRules = items.find(item => item.kind === 'ClusterRole').rules;
+  assert.ok(clusterRules.some(rule =>
+    rule.apiGroups.includes('') && rule.resources.includes('nodes/pods') && rule.verbs.includes('get')));
+  assert.ok(clusterRules.every(rule => rule.verbs.every(verb => ['get', 'list', 'watch'].includes(verb))
+    && rule.resources.every(resource => !['*', 'secrets', 'nodes/proxy'].includes(resource))));
+  const config = JSON.parse(items.find(item => item.kind === 'ConfigMap').data['collector.json']);
+  assert.equal(config.receivers.awscontainerinsightreceiver.cluster_name, 'waitron-es-01');
+  assert.equal(config.receivers.awscontainerinsightreceiver.collection_role, 'LEADER');
+  assert.deepEqual(config.processors.filter.metrics.include.metric_names, ['cluster_failed_node_count']);
+  const lockRules = items.find(item => item.kind === 'Role').rules;
+  assert.deepEqual(lockRules, [
+    { apiGroups: [''], resources: ['configmaps'], verbs: ['create'] },
+    { apiGroups: [''], resources: ['configmaps'], resourceNames: ['node-metrics-leader'], verbs: ['get', 'update'] },
+    { apiGroups: [''], resources: ['events'], verbs: ['create', 'patch', 'update'] },
+  ]);
+  assert.deepEqual(config.service.pipelines, { metrics: {
+    receivers: ['awscontainerinsightreceiver'], processors: ['filter'], exporters: ['awsemf'],
+  } });
+  assert.deepEqual(config.exporters.awsemf.metric_declarations, [
+    { dimensions: [['ClusterName']], metric_name_selectors: ['^cluster_failed_node_count$'] },
+  ]);
+  assert.equal(config.exporters.awsemf.namespace, 'ContainerInsights');
+  assert.equal(config.exporters.awsemf.log_group_name, '/aws/containerinsights/waitron-es-01/performance');
 });
 
 test('the renderer refuses non-Spain and unselected handoffs', () => {

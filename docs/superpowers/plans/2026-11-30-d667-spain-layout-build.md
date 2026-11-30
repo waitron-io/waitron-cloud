@@ -38,7 +38,7 @@ node --input-type=module -e '
 ' es-01-handoff.json release-v1.json
 ```
 
-The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json` and four manifests with one digest covering all five files. `identity.yaml` creates `waitron-cloud-es` and binds the running pods to the selected cell's workload roles. The account process serves the portal using the `api` service account. `remote-state.yaml` supplies the initial route Secret and gateway Lease. `country.yaml` describes the workloads. Both probe replicas check the synthetic venue. The migration and database consumers use the selected RDS writer with hostname and CA verification. The consumers check the release migration ledger before starting.
+The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json` and five manifests with one digest covering all six files. `identity.yaml` creates `waitron-cloud-es` and binds the running pods to the selected cell's workload roles. The account process serves the portal using the `api` service account. `remote-state.yaml` supplies the initial route Secret and gateway Lease. `country.yaml` describes the workloads. Both probe replicas check the synthetic venue. The migration and database consumers use the selected RDS writer with hostname and CA verification. The consumers check the release migration ledger before starting.
 
 For the booked rehearsal, apply `identity.yaml` first and place these inputs in `waitron-cloud-es`. Create the Secrets with the private operator session.
 
@@ -57,6 +57,12 @@ and TCP 30999. Both load-balancer target groups attach to all three worker group
 Until the trusted HTTPS router is wired, the TCP health check reaches the ready
 gateway listener. The practice DNS and trusted HTTPS slices still need to supply
 the remote hostnames and certificates for the live staff probes.
+
+Apply `node-metrics.yaml` once the cluster and its IAM roles are ready. The pinned
+CloudWatch agent sends the failed-node count to the existing Spain performance log.
+Before the first stop, check that CloudWatch shows a fresh
+`ContainerInsights/cluster_failed_node_count` sample with `ClusterName=waitron-es-01`.
+The mocked plans and renderer checks cover the wiring. During the booked run, check for samples after each stop and record any gap in delivery.
 
 ## Run once in the booked window
 

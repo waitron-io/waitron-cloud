@@ -704,8 +704,10 @@ the collector must be installed before it emits that metric.
 
 Both roots now connect their primary network and planned resource names to the
 evidence module. Log destinations precede EKS and RDS creation; PostgreSQL exports
-are enabled. Custody and evidence use the same cell names. You still need to
-qualify collector permissions with P1. The module's mocked plans establish declarations
+are enabled. Custody and evidence use the same cell names. The
+[Spain practice render](superpowers/plans/2026-11-30-d667-spain-layout-build.md#render-the-pinned-release-and-workloads)
+includes the pinned node collector for `es-01`. The booked rehearsal checks that its
+role can publish a sample. The module's mocked plans establish declarations
 and refusal checks. They do not prove live service delivery, mail, paging, legal
 retention or monitoring availability. Before
 any separately authorised AWS rehearsal, exercise the
@@ -1032,8 +1034,9 @@ The root connects the primary VPC, exact database identifier, every declared cel
 and the country's two cold-copy rules to its evidence module. Global has no venue
 replication signals. Both roots use their primary log key. Deterministic producer
 names let encrypted log destinations and delivery policies exist before EKS and
-RDS start. PostgreSQL log export is enabled; Container Insights still needs P1's
-collector and separately qualified permissions.
+RDS start. PostgreSQL log export is enabled. The Spain practice collector uses
+the `es-01` performance destination and its own role. Install and qualify a
+collector for each other cell before relying on its node alarm.
 
 Run the integration suite to check one-cell and two-cell evidence plans in each
 scope:

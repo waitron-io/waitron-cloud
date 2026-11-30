@@ -20,3 +20,7 @@ output "workload_roles" {
 output "attachment_refs" {
   value = { for role, value in aws_iam_role_policy.runtime : role => value.id }
 }
+
+output "oidc_provider_arn" {
+  value = aws_iam_openid_connect_provider.cell.arn
+}
