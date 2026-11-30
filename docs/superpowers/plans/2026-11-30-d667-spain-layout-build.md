@@ -12,7 +12,7 @@ Each slice gives the next operator a usable result and opens its PR within three
 
 | Slice | Usable output and check |
 | --- | --- |
-| Release input | Kubernetes `render.mjs` takes the selected `es-01` output of AWS `handoff.mjs` in `renderDeployment(infrastructure, release, secretRefs, profile)`. `render.test.mjs` checks stable files and tree digest and rejects the wrong scope, wrong cell and mutable or missing images. Plan for 2.5 hours and 70 product / 45 test lines. |
+| Release input | Kubernetes `render.mjs` takes the selected `es-01` output of AWS `handoff.mjs` in `renderDeployment(infrastructure, release)`. Later slices fill in the secret references and deployment profile. `render.test.mjs` checks stable files and tree digest and rejects the wrong scope, wrong cell and mutable or missing images. Plan for 2.5 hours and 70 product / 45 test lines. |
 | Workloads | Kubernetes `country.yaml` runs the existing account, worker and gateway commands with immutable images, existing probes, one schema gate and placement across zones. `render.test.mjs` checks the generated images and placement. |
 | Identity | Kubernetes `render.mjs` and `country.yaml` bind the exact service accounts and namespace used by `remote.yaml`, `remote-worker.mjs` and `gateway-supervisor.mjs`. Existing worker and supervisor tests cover named Secret and Lease access. |
 | Services | Kubernetes `country-runtime.mjs` supplies existing commands with their credential references and endpoints. `country-runtime.test.mjs` checks verified RDS TLS settings, schema gating, secret references and isolated Mailpit configuration. |
@@ -23,6 +23,22 @@ Each slice gives the next operator a usable result and opens its PR within three
 | Trusted HTTPS | Agree one hand-issued certificate before the DNS slice. Mount it as a stored Secret in Kubernetes `country.yaml` and reuse routing from `deploy/test-cloud/proxy.amazon.cfg` in `country-proxy.cfg`. `ingress.test.mjs` checks hostname configuration and the Secret mount. |
 
 Run the named product checks red first and register the Kubernetes tests in `test:local-stack`. Use the affected AWS checks with mocked providers. The paid run checks sign-in, traffic and certificate trust.
+
+### Render the pinned release input
+
+From the repository root, use the saved OpenTofu output and a `release-v1.json` that maps [all eight roles](../../../deploy/aws/contracts/p1-roles-v1.json) to image digests. Install the handoff tool's locked dependencies with `pnpm --dir deploy/aws install --ignore-workspace --frozen-lockfile`.
+
+```sh
+node deploy/aws/handoff.mjs tofu-output.json es es-01 > es-01-handoff.json &&
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { renderDeployment } from "./deploy/kubernetes/render.mjs";
+  const [infrastructure, release] = process.argv.slice(1).map(file => JSON.parse(readFileSync(file, "utf8")));
+  console.log(JSON.stringify(renderDeployment(infrastructure, release), null, 2));
+' es-01-handoff.json release-v1.json
+```
+
+The output includes `release.json` and a digest of the rendered file tree. Keep the selected handoff for the workload and service configuration slices.
 
 ## Run once in the booked window
 
