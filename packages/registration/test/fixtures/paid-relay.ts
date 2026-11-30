@@ -25,7 +25,7 @@ export const reportDetails = {
  openFloats: ['Ana Float'],
  departments: [{departmentName: 'Bar', byMethod: [{method: 'cash', amount: '2.75', tip: '0.00'}],
   billsClosed: {count: 1, total: '2.75'}}],
- topSellers: [{name: 'Tea', quantity: '3.00', total: '6.00', variants: [{name: 'Oat', quantity: '1.25', total: '3.00'}]}],
+ topSellers: [{name: 'Tea', quantity: '3.00', total: '6.00', variants: [{name: 'Oat', quantity: '1.250', total: '3.00'}]}],
 };
 
 export function dailyReport<T extends {token: string}>(source: T, details: unknown = reportDetails) {

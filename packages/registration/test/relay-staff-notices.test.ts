@@ -339,3 +339,26 @@ test('invoice renders the Spanish copy, duplicate and privacy notice with the si
  assert.deepEqual(rendered.attachments, [{filename: 'A-1.pdf', contentType: 'application/pdf',
   content: Buffer.from('%PDF-1.7 synthetic attachment')}]);
 });
+
+test('report labels stay on a single line and preserve ordinary punctuation', () => {
+ const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''}, {
+  ...reportDetails,
+  byOrigin: [{...reportDetails.byOrigin[0], deviceName: 'Front\r\nannex\u202e & bar'}],
+ });
+ const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
+ assert.ok(rendered.text.includes('\nFront annex & bar\n'));
+ assert.ok(rendered.html?.includes('Front annex &amp; bar'));
+});
+
+test('report refuses a monetary amount too large to render as a finite value', () => {
+ const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''}, {
+  ...reportDetails, outsidePayments: [{orderNumber: 42, amount: '9'.repeat(310), refunded: '0.00'}],
+ });
+ assert.throws(() => relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'}), RelayMessageError);
+});
+
+test('invoice numbers refuse text direction controls in the subject', () => {
+ const {body, detached} = invoice({...common, locale: 'en-GB', token: ''});
+ const altered = {...body, facts: {...body.facts, invoiceNumber: 'A\u202e/1'}};
+ assert.throws(() => relayTemplate({...altered, detached, managementOrigin: 'https://manage.example.test'}), RelayMessageError);
+});

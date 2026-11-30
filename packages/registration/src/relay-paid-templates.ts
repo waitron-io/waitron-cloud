@@ -27,6 +27,20 @@ const reportCopy = {
  },
 };
 
+// A venue label can fill one report row. Keep it from adding headings or changing text direction.
+function reportLabel(value: string): string {
+ return value.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\p{Bidi_Control}/gu, '');
+}
+
+function reportNumber(value: string, decimalMark: string): string {
+ const point = value.indexOf('.');
+ if (point === -1) return value;
+ let end = value.length;
+ while (value[end - 1] === '0') end--;
+ return end === point + 1 ? value.slice(0, point)
+  : value.slice(0, point) + decimalMark + value.slice(point + 1, end);
+}
+
 export function relayDailyReport(body: RelayDailyReport, details: RelayReportDetails) {
  const spanish = body.locale.startsWith('es');
  const copy = spanish ? reportCopy.es : reportCopy.en;
@@ -34,12 +48,12 @@ export function relayDailyReport(body: RelayDailyReport, details: RelayReportDet
  const {counts, vat} = details;
  const format = new Intl.NumberFormat(body.locale, {style: 'currency', currency: 'EUR'});
  const money = (value: string) => format.format(value as `${number}`);
- const number = (value: string) => value.replace(/(\.\d*?)0+$/, '$1').replace(/\.$/, '').replace('.', spanish ? ',' : '.');
+ const number = (value: string) => reportNumber(value, spanish ? ',' : '.');
  const closed = ({count, total}: typeof totals.billsClosed) => `${copy.billsClosed}  ${count} · ${money(total)}`;
  const tender = ({method, amount, tip}: RelayReportDetails['byOrigin'][number]['byMethod'][number]) =>
   `${copy.methods[method]}  ${money(amount)}  (${copy.tips} ${money(tip)})`;
  const seller = ({name, quantity, total}: RelayReportDetails['topSellers'][number]['variants'][number]) =>
-  `${name}  ${number(quantity)}  ${money(total)}`;
+  `${reportLabel(name)}  ${number(quantity)}  ${money(total)}`;
  const subject = `${copy.title} · ${businessDay}`;
  const lines = [
   body.displayName, subject, '',
@@ -48,7 +62,7 @@ export function relayDailyReport(body: RelayDailyReport, details: RelayReportDet
   `${copy.tips}  ${money(totals.tips)}`,
   closed(totals.billsClosed),
   `${copy.sales}  ${counts.sales}  |  ${copy.corrections}  ${counts.corrections}  |  ${copy.voids}  ${counts.voids}`,
-  ...details.byOrigin.flatMap(({deviceName, byMethod}) => ['', deviceName ?? copy.otherOrigin, ...byMethod.map(tender)]),
+  ...details.byOrigin.flatMap(({deviceName, byMethod}) => ['', reportLabel(deviceName ?? copy.otherOrigin), ...byMethod.map(tender)]),
   ...(details.outsidePayments.length ? ['', copy.outside, ...details.outsidePayments.map(({orderNumber, amount, refunded}) =>
    `#${orderNumber}  ${money(amount)}  (${copy.refunded} ${money(refunded)})`)] : []),
   '', copy.vat, `${copy.rate}  ${copy.base}  ${copy.tax}`,
@@ -56,12 +70,12 @@ export function relayDailyReport(body: RelayDailyReport, details: RelayReportDet
   `${copy.base}  ${money(vat.baseTotal)}  |  ${copy.tax}  ${money(vat.taxTotal)}`,
   `${copy.gross}  ${money(totals.gross)}`,
   ...(details.drawerCloses.length ? ['', copy.closes, ...details.drawerCloses.map(({name, counted, difference}) =>
-   `${name} · ${copy.counted} ${money(counted)} · ${copy.difference} ${money(difference)}`)] : []),
+   `${reportLabel(name)} · ${copy.counted} ${money(counted)} · ${copy.difference} ${money(difference)}`)] : []),
   ...(details.drawerReminders.length ? ['', copy.reminders, ...details.drawerReminders.map(({name, needsTill}) =>
-   copy.overdue(name) + (needsTill ? ' ' + copy.needsTill : ''))] : []),
-  ...(details.openFloats.length ? ['', copy.floats, ...details.openFloats] : []),
+   copy.overdue(reportLabel(name)) + (needsTill ? ' ' + copy.needsTill : ''))] : []),
+  ...(details.openFloats.length ? ['', copy.floats, ...details.openFloats.map(reportLabel)] : []),
   ...details.departments.flatMap(({departmentName, byMethod, billsClosed}) =>
-   ['', departmentName ?? copy.noDepartment, closed(billsClosed), ...byMethod.map(tender)]),
+   ['', reportLabel(departmentName ?? copy.noDepartment), closed(billsClosed), ...byMethod.map(tender)]),
   '', copy.topSellers,
   ...details.topSellers.flatMap(row => [seller(row), ...row.variants.map(variant => '  ' + seller(variant))]),
  ];

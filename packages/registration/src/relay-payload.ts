@@ -251,7 +251,8 @@ export function relayDetachedField(text: string) {
 }
 
 function decimal(value: unknown): value is string {
-  return typeof value === 'string' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value);
+  return typeof value === 'string' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)
+    && Number.isFinite(Number(value));
 }
 function plainUrl(value: unknown, length: number): boolean {
   if (typeof value !== 'string' || [...value].length > length || !/^https?:\/\//i.test(value)
@@ -271,7 +272,7 @@ function invoiceFacts(value: unknown): boolean {
   const privacy = value.privacy;
   return exact(value, privacy === undefined ? fields : [...fields, 'privacy'])
     && typeof value.invoiceNumber === 'string' && value.invoiceNumber.trim().length > 0
-    && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value.invoiceNumber)
+    && !/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value.invoiceNumber)
     && invoiceTypes.some(type => type === value.invoiceType) && decimal(value.total) && typeof value.duplicate === 'boolean'
     && (privacy === undefined || exact(privacy, ['privacyNoticeUrl', 'privacyEmail', 'taxRecord'])
       && (privacy.privacyNoticeUrl === null || plainUrl(privacy.privacyNoticeUrl, 500))

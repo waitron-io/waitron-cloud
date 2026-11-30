@@ -407,7 +407,8 @@ in the outer JSON request.
 
 Keep these submit requests within 1,572,864 bytes, including the envelope.
 Other submits, status and cancel keep the 16,384-byte limit. The request
-reader still has five seconds. Cloud checks the content against the signed
+reader still has five seconds. A 1 MiB invoice needs roughly 2.3 Mbit/s of
+sustained upload just for the request body. Cloud checks the content against the signed
 length and hash on submit, on replay and before worker handoff. The encrypted
 queue clears the content when the message reaches a terminal state. The Sales
 link uses the grant’s verified origin followed by `/sales`.
@@ -421,7 +422,8 @@ node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node -
 ```
 
 This fixture gives Mailpit a 16 MB message limit and the encrypted queue a
-10,000,000-byte budget. The shared Test Cloud has a 1,000,000-byte queue budget.
+10,000,000-byte budget. The Compose and Kubernetes local-checks test inboxes
+have a 1 MB message limit. The shared Test Cloud has a 1,000,000-byte queue budget.
 A maximum-size invoice there needs a matching queue policy and configuration
 update first. The existing queue-budget refusal is `429 rate_limited`.
 
