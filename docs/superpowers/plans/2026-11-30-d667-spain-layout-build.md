@@ -12,9 +12,9 @@ Each slice gives the next operator a usable result and opens its PR within three
 
 | Slice | Usable output and check |
 | --- | --- |
-| Release input | Kubernetes `render.mjs` takes the selected `es-01` output of AWS `handoff.mjs` in `renderDeployment(infrastructure, release, secretRefs, profile)`. `render.test.mjs` checks stable files and tree digest and rejects the wrong scope, wrong cell and mutable or missing images. Plan for 2.5 hours and 70 product / 45 test lines. |
+| Release input | Kubernetes `render.mjs` takes the selected `es-01` output of AWS `handoff.mjs` in `renderDeployment(infrastructure, release)`. `render.test.mjs` checks stable files and tree digest and rejects the wrong scope, wrong cell and mutable or missing images. Plan for 2.5 hours and 70 product / 45 test lines. |
 | Workloads | Kubernetes `country.yaml` runs the existing account, worker and gateway commands with immutable images, existing probes, one schema gate and placement across zones. `render.test.mjs` checks the generated images and placement. |
-| Identity | Kubernetes `render.mjs` and `country.yaml` bind the exact service accounts and namespace used by `remote.yaml`, `remote-worker.mjs` and `gateway-supervisor.mjs`. Existing worker and supervisor tests cover named Secret and Lease access. |
+| Identity | Bind the [P1 service accounts](../../../deploy/aws/contracts/p1-roles-v1.json) in `waitron-cloud-es`. The remote worker uses `remote-reconciler`. Align `render.mjs`, `country.yaml`, `remote.yaml`, `remote-worker.mjs` and `gateway-supervisor.mjs` with those bindings. Existing worker and supervisor tests cover named Secret and Lease access. |
 | Services | Kubernetes `country-runtime.mjs` supplies existing commands with their credential references and endpoints. `country-runtime.test.mjs` checks verified RDS TLS settings, schema gating, secret references and isolated Mailpit configuration. |
 | Targets | AWS cell outputs, ingress module and country edge attach both target groups to the three worker groups. Kubernetes `country.yaml` and `remote.yaml` wire TCP 30443, UDP 31820 and TCP 30999. `edge.tftest.hcl` checks attachments. Kubernetes `ingress.test.mjs` checks generated ports. |
 | Node alarm | AWS `roots/country/evidence.tf` and Kubernetes `node-metrics.yaml` wire the pinned collector and existing alarm. `evidence.tftest.hcl` and `render.test.mjs` check permissions and the alarm dimension. |
@@ -24,7 +24,7 @@ Each slice gives the next operator a usable result and opens its PR within three
 
 Run the named product checks red first and register the Kubernetes tests in `test:local-stack`. Use the affected AWS checks with mocked providers. The paid run checks sign-in, traffic and certificate trust.
 
-### Render the pinned release input
+### Render the pinned release and workloads
 
 From the repository root, use the saved OpenTofu output and a `release-v1.json` that maps [all eight roles](../../../deploy/aws/contracts/p1-roles-v1.json) to fully qualified registry addresses pinned by digest. The release contract includes the two backup roles even when the rehearsal deploys neither workload. Install the handoff tool's locked dependencies with `pnpm --dir deploy/aws install --ignore-workspace --frozen-lockfile`.
 
@@ -38,7 +38,9 @@ node --input-type=module -e '
 ' es-01-handoff.json release-v1.json
 ```
 
-The handoff command checks the input against the `infrastructure_v1` schema. The release input slice takes the selected handoff and release, and its file tree and digest cover `release.json`. Keep the handoff for the workload and service configuration slices, which add the secret references and deployment profile to the renderer.
+The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json`, `schema.yaml` and `country.yaml` with one digest covering all three. `country.yaml` describes the account and portal, the email, usage, monitor, probe and remote workers, and the elected gateway. Both probe replicas check the synthetic venue. The identity slice binds the service accounts and replaces the fixed local namespace in the remote worker and gateway commands. The services slice supplies the runtime cell UUID, credentials and endpoints before any apply.
+
+Once that wiring is ready, apply `schema.yaml` first and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal.
 
 ## Run once in the booked window
 
