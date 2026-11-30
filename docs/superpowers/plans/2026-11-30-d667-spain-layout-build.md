@@ -24,6 +24,22 @@ Each slice gives the next operator a usable result and opens its PR within three
 
 Run the named product checks red first and register the Kubernetes tests in `test:local-stack`. Use the affected AWS checks with mocked providers. The paid run checks sign-in, traffic and certificate trust.
 
+### Render the pinned release input
+
+From the repository root, use the saved OpenTofu output and a `release-v1.json` that maps [all eight roles](../../../deploy/aws/contracts/p1-roles-v1.json) to fully qualified registry addresses pinned by digest. The release contract includes the two backup roles even when the rehearsal deploys neither workload. Install the handoff tool's locked dependencies with `pnpm --dir deploy/aws install --ignore-workspace --frozen-lockfile`.
+
+```sh
+node deploy/aws/handoff.mjs tofu-output.json es es-01 > es-01-handoff.json &&
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { renderDeployment } from "./deploy/kubernetes/render.mjs";
+  const [infrastructure, release] = process.argv.slice(1).map(file => JSON.parse(readFileSync(file, "utf8")));
+  console.log(JSON.stringify(renderDeployment(infrastructure, release), null, 2));
+' es-01-handoff.json release-v1.json
+```
+
+The handoff command checks the input against the `infrastructure_v1` schema. The release input slice takes the selected handoff and release, and its file tree and digest cover `release.json`. Keep the handoff for the workload and service configuration slices, which add the secret references and deployment profile to the renderer.
+
 ## Run once in the booked window
 
 Reuse `observeP1` with `recordFailures`, the existing probes in `scripts/test-cloud-integration.mjs` and `stopAmazonRehearsalNode`. Join them in one script of at most 120 lines, through a surviving worker. Check it against the real deployment. Use one written command to suspend the node group’s automatic replacement before each stop and one to resume it afterwards.
