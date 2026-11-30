@@ -56,7 +56,7 @@ export function relayDailyReport(body: RelayDailyReport, details: RelayReportDet
   `${reportLabel(name)}  ${number(quantity)}  ${money(total)}`;
  const subject = `${copy.title} · ${businessDay}`;
  const lines = [
-  body.displayName, subject, '',
+  reportLabel(body.displayName), subject, '',
   `${copy.received}  ${money(totals.received)}`,
   `${copy.deferred}  ${money(totals.deferredPayments)}`,
   `${copy.tips}  ${money(totals.tips)}`,

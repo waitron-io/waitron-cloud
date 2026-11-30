@@ -341,13 +341,23 @@ test('invoice renders the Spanish copy, duplicate and privacy notice with the si
 });
 
 test('report labels stay on a single line and preserve ordinary punctuation', () => {
- const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''}, {
+ const label = (name: string) => name + '\r\nannex\u202e & bar';
+ const {body, detached} = dailyReport({...common, displayName: 'Cafe\u2028North', locale: 'en-GB', token: ''}, {
   ...reportDetails,
-  byOrigin: [{...reportDetails.byOrigin[0], deviceName: 'Front\r\nannex\u202e & bar'}],
+  byOrigin: [{...reportDetails.byOrigin[0], deviceName: label('Front')}],
+  drawerCloses: [{...reportDetails.drawerCloses[0], name: label('Close')}],
+  drawerReminders: [{name: label('Reminder'), needsTill: false}],
+  openFloats: [label('Float')],
+  departments: [{...reportDetails.departments[0], departmentName: label('Department')}],
+  topSellers: [{...reportDetails.topSellers[0], name: label('Seller'),
+   variants: [{...reportDetails.topSellers[0]!.variants[0], name: label('Variant')}]}],
  });
  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
- assert.ok(rendered.text.includes('\nFront annex & bar\n'));
- assert.ok(rendered.html?.includes('Front annex &amp; bar'));
+ assert.ok(rendered.text.startsWith('Cafe North\n'));
+ for (const name of ['Front', 'Close', 'Reminder', 'Float', 'Department', 'Seller', 'Variant']) {
+  assert.ok(rendered.text.includes(name + ' annex & bar'), name);
+  assert.ok(rendered.html?.includes(name + ' annex &amp; bar'), name);
+ }
 });
 
 test('report refuses a monetary amount too large to render as a finite value', () => {

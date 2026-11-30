@@ -408,8 +408,9 @@ in the outer JSON request.
 Keep these submit requests within 1,572,864 bytes, including the envelope.
 Other submits, status and cancel keep the 16,384-byte limit. The request
 reader still has five seconds. A 1 MiB invoice needs roughly 2.3 Mbit/s of
-sustained upload just for the request body. Cloud checks the content against the signed
-length and hash on submit, on replay and before worker handoff. The encrypted
+sustained upload just for the request body. The full request budget needs about
+2.5 Mbit/s. If the deadline expires, the reader returns `408 invalid_input`.
+Cloud checks the content against the signed length and hash on submit, on replay and before worker handoff. The encrypted
 queue clears the content when the message reaches a terminal state. The Sales
 link uses the grant’s verified origin followed by `/sales`.
 
