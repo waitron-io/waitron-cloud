@@ -42,6 +42,11 @@ variables {
 }
 run "one_cell_keep_exact_ingress_and_scope_dns" {
   command = plan
+  variables { dns = { create_zone = false, existing_zone_id = "ZPRACTICE", practice = true } }
+  override_data {
+    target = module.dns.data.aws_route53_zone.existing[0]
+    values = { zone_id = "ZPRACTICE", name_servers = ["ns-1.synthetic.invalid", "ns-2.synthetic.invalid", "ns-3.synthetic.invalid", "ns-4.synthetic.invalid"] }
+  }
   override_module {
     target  = module.observability
     outputs = { observability = { logs = { "rds" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-rds", "vpc" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-vpc", "eks/waitron-es-01" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-eks-es-01", "metrics/waitron-es-01" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-metrics-es-01", "eks/waitron-es-02" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-eks-es-02", "metrics/waitron-es-02" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-metrics-es-02", "eks/waitron-es-any" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-eks-es-any", "metrics/waitron-es-any" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-metrics-es-any", "eks/waitron-global-01" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-eks-global-01", "metrics/waitron-global-01" = "arn:aws:logs:eu-south-2:333333333333:log-group:synthetic-metrics-global-01" }, signals = {}, budget_ref = "synthetic-budget" } }
@@ -121,8 +126,18 @@ run "one_cell_keep_exact_ingress_and_scope_dns" {
     error_message = "COMPOSED_CELL_INGRESS: every exact cell needs its own primary ingress and only the agreed public ports: ${jsonencode(output.edge_topology.ingress)}"
   }
   assert {
-    condition     = output.edge_topology.dns.zone_id == "ZSPAIN" && output.edge_topology.dns.name == "es.waitron.io" && toset(output.edge_topology.dns.name_servers) == toset(["ns-1.synthetic.invalid", "ns-2.synthetic.invalid", "ns-3.synthetic.invalid", "ns-4.synthetic.invalid"])
-    error_message = "COMPOSED_SCOPE_DNS: the complete zone handoff must belong only to this scope"
+    condition     = output.edge_topology.dns.zone_id == "ZPRACTICE" && output.edge_topology.dns.name == "d667-practice.waitron.io" && toset(output.edge_topology.dns.name_servers) == toset(["ns-1.synthetic.invalid", "ns-2.synthetic.invalid", "ns-3.synthetic.invalid", "ns-4.synthetic.invalid"])
+    error_message = "PRACTICE_AUTHORITY: the practice zone must supply the exact child name, ID and nameservers"
+  }
+  assert {
+    condition = length(aws_route53_record.practice) == 2 && toset([for record in aws_route53_record.practice : record.name]) == toset(["d667-practice.waitron.io", "*.d667-practice.waitron.io"]) && alltrue([
+      for record in aws_route53_record.practice : record.zone_id == "ZPRACTICE" && record.type == "A" && !record.allow_overwrite && one(record.alias).name == "es-01.eu-south-2.elb.synthetic.invalid" && one(record.alias).zone_id == "ZLB1"
+    ])
+    error_message = "PRACTICE_ALIASES: publish only the child apex and wildcard to the exact es-01 IPv4 load balancer"
+  }
+  assert {
+    condition     = output.infrastructure_v1_by_cell["es-01"].dns == output.edge_topology.dns && output.infrastructure_v1_by_cell["es-01"].cells["es-01"].ingress.dns_name == "d667-practice.waitron.io" && output.infrastructure_v1_by_cell["es-01"].cells["es-01"].ingress.zone_id == "ZPRACTICE"
+    error_message = "PRACTICE_HANDOFF: show the child authority and its public alias in the es-01 handoff"
   }
 }
 run "two_cells_keep_exact_ingress_and_scope_dns" {
@@ -197,5 +212,9 @@ run "two_cells_keep_exact_ingress_and_scope_dns" {
   assert {
     condition     = output.edge_topology.dns.zone_id == "ZSPAIN" && output.edge_topology.dns.name == "es.waitron.io" && toset(output.edge_topology.dns.name_servers) == toset(["ns-1.synthetic.invalid", "ns-2.synthetic.invalid", "ns-3.synthetic.invalid", "ns-4.synthetic.invalid"])
     error_message = "COMPOSED_SCOPE_DNS: the complete zone handoff must belong only to this scope"
+  }
+  assert {
+    condition     = length(aws_route53_record.practice) == 0 && output.infrastructure_v1_by_cell["es-01"].dns == output.edge_topology.dns && output.infrastructure_v1_by_cell["es-01"].cells["es-01"].ingress.dns_name == "es-01.eu-south-2.elb.synthetic.invalid" && output.infrastructure_v1_by_cell["es-01"].cells["es-01"].ingress.zone_id == "ZLB1"
+    error_message = "DEFAULT_DNS: the ordinary Spain handoff must keep its authority and raw load-balancer reference without practice records"
   }
 }

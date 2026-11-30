@@ -55,8 +55,10 @@ For the booked rehearsal, apply `identity.yaml` first and place these inputs in 
 Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal. The rendered `country.yaml` includes the gateway Service on TCP 30443, UDP 31820
 and TCP 30999. Both load-balancer target groups attach to all three worker groups.
 Until the trusted HTTPS router is wired, the TCP health check reaches the ready
-gateway listener. The practice DNS and trusted HTTPS slices still need to supply
-the remote hostnames and certificates for the live staff probes.
+gateway listener. In the approved window, use the
+[practice DNS input and delegation](../../aws-infrastructure.md#composed-ingress-and-dns)
+for `d667-practice.waitron.io`. Trusted HTTPS still needs its certificate and
+routing for the live staff probes.
 
 Apply `node-metrics.yaml` once the cluster and its IAM roles are ready. The pinned
 CloudWatch agent sends the failed-node count to the existing Spain performance log.

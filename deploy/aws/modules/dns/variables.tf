@@ -14,6 +14,15 @@ variable "zone_name" {
     error_message = "Each scope owns only its exact waitron.io zone"
   }
 }
+variable "practice" {
+  type     = bool
+  nullable = false
+  default  = false
+  validation {
+    condition     = !var.practice || var.scope == "es"
+    error_message = "Only the Spain scope can use its practice DNS zone"
+  }
+}
 variable "create_zone" {
   type     = bool
   nullable = false

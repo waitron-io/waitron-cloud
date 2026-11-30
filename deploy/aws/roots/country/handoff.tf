@@ -13,8 +13,8 @@ output "infrastructure_v1_by_cell" {
       node_security_group_id = cell.cell.node_security_group_id
       oidc_issuer            = cell.cell.oidc_issuer
       ingress = {
-        dns_name          = module.ingress[name].ingress.dns_name
-        zone_id           = module.ingress[name].ingress.zone_id
+        dns_name          = var.dns.practice ? aws_route53_record.practice["apex"].name : module.ingress[name].ingress.dns_name
+        zone_id           = var.dns.practice ? aws_route53_record.practice["apex"].zone_id : module.ingress[name].ingress.zone_id
         tcp_ports         = module.ingress[name].ingress.tcp_ports
         udp_ports         = module.ingress[name].ingress.udp_ports
         target_group_arns = values(module.ingress[name].ingress.target_group_arns)
