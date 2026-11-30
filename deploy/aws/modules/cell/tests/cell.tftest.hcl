@@ -86,6 +86,10 @@ run "no_implicit_admin" {
 run "private_api_through_a_cell_worker" {
   command = plan
   variables { enable_private_api_access = true }
+  override_resource {
+    target = aws_eks_node_group.zone["eus2-az3"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-third-zone-worker" }] }] }
+  }
   assert {
     condition     = aws_iam_role_policy_attachment.node["AmazonSSMManagedInstanceCore"].policy_arn == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore" && one(aws_launch_template.node.tag_specifications).resource_type == "instance" && one(aws_launch_template.node.tag_specifications).tags["waitron:cell"] == "es-01"
     error_message = "The existing workers must register with Systems Manager and carry the cell tag"
@@ -98,12 +102,12 @@ run "private_api_through_a_cell_worker" {
   }
   assert {
     condition = toset(keys(aws_iam_role_policy.private_api)) == toset(var.operator_role_arns) && alltrue([
-      for policy in values(aws_iam_role_policy.private_api) : policy.role == "country-admin" && jsondecode(policy.policy).Statement == [
+      for policy in values(aws_iam_role_policy.private_api) : policy.role == "country-admin" && jsondecode(policy.policy).Version == "2012-10-17" && jsondecode(policy.policy).Statement == [
         { Sid = "ConnectWorker", Effect = "Allow", Action = "ssm:StartSession", Resource = "arn:aws:ec2:eu-south-2:333333333333:instance/*", Condition = { StringEquals = { "ssm:resourceTag/waitron:cell" = "es-01" }, BoolIfExists = { "ssm:SessionDocumentAccessCheck" = "true" } } },
         { Sid = "UseApiDocument", Effect = "Allow", Action = "ssm:StartSession", Resource = "arn:aws:ssm:eu-south-2:333333333333:document/waitron-es-01-private-api" },
         { Effect = "Allow", Action = ["ssmmessages:OpenDataChannel", "ssm:TerminateSession"], Resource = "arn:aws:ssm:eu-south-2:333333333333:session/*", Condition = { StringEquals = { "ssm:resourceTag/aws:ssmmessages:session-id" = "$${aws:userid}" } } },
         { Effect = "Allow", Action = "eks:DescribeCluster", Resource = "arn:aws:eks:eu-south-2:333333333333:cluster/waitron-es-01" },
-        { Effect = "Allow", Action = ["autoscaling:SuspendProcesses", "autoscaling:ResumeProcesses"], Resource = [for index in range(3) : "arn:aws:autoscaling:eu-south-2:333333333333:autoScalingGroup:*:autoScalingGroupName/synthetic-es-worker"] }
+        { Effect = "Allow", Action = ["autoscaling:SuspendProcesses", "autoscaling:ResumeProcesses"], Resource = [for name in ["synthetic-es-worker", "synthetic-es-worker", "synthetic-third-zone-worker"] : "arn:aws:autoscaling:eu-south-2:333333333333:autoScalingGroup:*:autoScalingGroupName/${name}"] }
       ]
     ])
     error_message = "The cell operator policy must grant only the named document, tagged workers, own session, EKS cluster and worker replacement controls"
@@ -160,12 +164,8 @@ run "global_cell" {
     values = { region = "eu-central-1" }
   }
   assert {
-    condition     = aws_eks_cluster.cell.name == "waitron-global-01" && output.cell.region == "eu-central-1"
+    condition     = aws_eks_cluster.cell.name == "waitron-global-01" && output.cell.region == "eu-central-1" && length(aws_ssm_document.private_api) == 0 && length(aws_iam_role_policy.private_api) == 0
     error_message = "The global service cell must remain separate from Spain"
-  }
-  assert {
-    condition     = length(aws_ssm_document.private_api) == 0 && length(aws_iam_role_policy.private_api) == 0
-    error_message = "Cells without an explicit opt-in must have no Systems Manager session or operator grant"
   }
 }
 run "rejects_bad_capacity" {

@@ -450,7 +450,7 @@ The control plane and machines use separate service roles. Their managed policie
 provide cluster operation, node registration, private registry pulls and the IPv4
 network plugin. The `es-01` workers also register with Systems Manager. The
 [managed worker policy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AmazonSSMManagedInstanceCore.html)
-grants Parameter Store reads to software using that role. Privileged workloads
+grants Parameter Store read actions on every parameter in the account. Privileged workloads
 sharing the machine's network can use the machine role despite the metadata hop
 limit. Other account roles' Systems Manager permissions apply independently to
 the registered workers. Dedicated workload permissions and the cluster's OIDC
