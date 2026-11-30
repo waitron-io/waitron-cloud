@@ -6,7 +6,6 @@ import {pathToFileURL} from 'node:url';
 import {stopAmazonRehearsalNode} from './amazon-run.mjs';
 import {observeP1} from './p1-observer.mjs';
 import {createMeasuredSessionProbe, createObserverLogin} from './test-cloud-integration.mjs';
-
 const run = promisify(execFile);
 const holdMs = 900_000;
 export async function runSpainRehearsal({stops, prepare, probes, aws, signal, report}) {
@@ -22,9 +21,9 @@ export async function runSpainRehearsal({stops, prepare, probes, aws, signal, re
     signal?.throwIfAborted();
     const kube = await prepare(stop, signal);
     const readNode = async name => JSON.parse(await kube(['get', 'node', name, '-o', 'json'], {signal}));
-    const target = await readNode(node), live = await readNode(survivor);
+    const target = await readNode(node);
     assert.match(target.spec.providerID, new RegExp('^aws:///eu-south-2[a-z]/' + instance + '$'));
-    assert.ok([target, live].every(worker => worker.status.conditions.some(row => row.type === 'Ready' && row.status === 'True')),
+    assert.ok([target, await readNode(survivor)].every(worker => worker.status.conditions.some(row => row.type === 'Ready' && row.status === 'True')),
       'Both the selected and surviving workers must be ready');
     const {Reservations} = JSON.parse(await aws('ec2', ['describe-instances', '--instance-ids', instance], signal));
     const row = Reservations.flatMap(item => item.Instances).find(item => item.InstanceId === instance);
@@ -36,7 +35,7 @@ export async function runSpainRehearsal({stops, prepare, probes, aws, signal, re
     assert.ok(browser?.cookie && login?.email && login?.password, 'Supply a session cookie and sign-in credentials');
     const current = await savedData(signal);
     saved ??= structuredClone(current);
-    assert.ok(saved && isDeepStrictEqual(current, saved), 'Supply the same saved synthetic venue state before each stop');
+    assert.ok(saved && Object.keys(saved).length && isDeepStrictEqual(current, saved), 'Supply the same saved synthetic venue state before each stop');
     const signIn = createObserverLogin({...login, api, replaceStranded: true});
     const ready = Promise.withResolvers(), stopped = Promise.withResolvers(), finished = new AbortController();
     const observation = observeP1({holdMs, signal: AbortSignal.any([finished.signal, ...[signal].filter(Boolean)]), recordFailures: true,
@@ -50,26 +49,27 @@ export async function runSpainRehearsal({stops, prepare, probes, aws, signal, re
       }});
     try {
       await Promise.race([ready.promise, observation]);
+      let measured;
       const result = await stopAmazonRehearsalNode({instance, node, kube, signal, holdMs,
         aws: (service, args) => aws(service, args, signal), afterRestart: async () => {},
         whileStopped({stoppedAt}) {
           stopped.resolve(stoppedAt);
-          return observation.catch(error => ({error}));
+          return observation.then(value => (measured = value), error => ({error}));
         },
-      });
-      const rejoinError = await kube(['wait', '--for=condition=Ready', 'node', node, '--timeout=180s'], {signal}).then(() => null, error => error);
-      if (result.error) {report({node, offMs: result.offMs, error: result.error.message, passed: false}); throw result.error;}
-      const {samples, recovery, failures, backupProofs, offMs, stoppedMs} = result;
-      const afterRecovery = ['session', 'remote', 'login'].map(name => {
-        const recoveredMs = recovery[name].withinMs;
-        const after = samples.filter(sample => sample.name === name && sample.startedMs >= recoveredMs);
+      }).catch(error => ({error}));
+      const {offMs, error, failures, backupProofs} = result;
+      const rejoinError = offMs === undefined ? null : await kube(['wait', '--for=condition=Ready', 'node', node, '--timeout=180s'], {signal}).then(() => null, error => error);
+      const afterRecovery = measured && ['session', 'remote', 'login'].map(name => {
+        const recoveredMs = measured.recovery[name].withinMs;
+        const after = measured.samples.filter(sample => sample.name === name && sample.startedMs >= recoveredMs);
         return {name, recoveredMs: recoveredMs ?? null, successful: after.filter(sample => sample.ok).length, total: after.length};
       });
+      if (error) {report({node, offMs, afterRecovery, rejoined: offMs === undefined ? null : !rejoinError, error: error.message, passed: false}); throw error;}
       const savedAfter = !rejoinError && await savedData(signal).then(value => ({value}), error => ({error}));
       const retained = backupProofs.retained && isDeepStrictEqual(savedAfter?.value, saved) && !failures.some(({check}) => check.startsWith('p1.backup'));
       const pass = retained && !failures.some(({check}) => check.endsWith('_baseline')) && afterRecovery.every(
         ({recoveredMs, successful, total}) => recoveredMs !== null && recoveredMs <= 90_000 && total > 0 && successful * 100 >= total * 99);
-      report({node, offMs, stoppedMs, afterRecovery, retained, failures, rejoined: !rejoinError, passed: pass});
+      report({node, offMs, stoppedMs: measured.stoppedMs, afterRecovery, retained, failures, rejoined: !rejoinError, passed: pass});
       if (rejoinError || savedAfter?.error) throw rejoinError ?? savedAfter.error;
       passed &&= pass;
     } finally {finished.abort(); await observation.catch(() => {});}
