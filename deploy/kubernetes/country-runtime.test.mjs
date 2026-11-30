@@ -55,22 +55,41 @@ test('mail goes only to a private, authenticated Mailpit inbox', () => {
   assert.equal(email.CLOUD_MAIL_TRANSPORT, 'smtp');
   assert.equal(email.CLOUD_SMTP_HOST, 'mailpit.waitron-cloud-es.svc.cluster.local');
   assert.equal(email.CLOUD_SMTP_PORT, '1025');
+  assert.equal(email.CLOUD_SMTP_USER, 'rehearsal');
   assert.deepEqual(email.CLOUD_SMTP_PASSWORD, secret('spain-mailpit', 'password'));
   assert.equal(email.NODE_EXTRA_CA_CERTS, '/run/mailpit/ca.pem');
   assert.deepEqual(pod('email').volumes.find(volume => volume.name === 'mailpit').secret,
     {secretName: 'spain-mailpit', items: [{key: 'ca.pem', path: 'ca.pem'}]});
   const service = country.find(item => item.kind === 'Service' && item.metadata.name === 'mailpit');
-  assert.equal(service.spec.type, 'ClusterIP');
-  assert.deepEqual(service.spec.ports.map(port => port.port), [1025]);
-  const mailpit = env(pod('mailpit').containers[0]);
-  assert.equal(mailpit.MP_SMTP_REQUIRE_TLS, 'true');
-  assert.equal(mailpit.MP_SMTP_AUTH_FILE, '/run/mailpit/auth');
-  assert.equal(mailpit.MP_UI_BIND_ADDR, '127.0.0.1:8025');
-  assert.equal(mailpit.MP_SMTP_RELAY_HOST, undefined);
+  const deployment = country.find(item => item.kind === 'Deployment' && item.metadata.name === 'mailpit');
+  assert.deepEqual(service.spec, {
+    type: 'ClusterIP', selector: deployment.spec.template.metadata.labels, ports: [{port: 1025}],
+  });
+  assert.equal(service.metadata.namespace, 'waitron-cloud-es');
+  assert.equal(deployment.metadata.namespace, service.metadata.namespace);
+  const mailpit = pod('mailpit');
+  const [container] = mailpit.containers;
+  assert.equal(mailpit.automountServiceAccountToken, false);
+  assert.notEqual(mailpit.hostNetwork, true);
+  assert.notEqual(container.securityContext?.privileged, true);
+  assert.match(container.image, /^docker\.io\/axllent\/mailpit:[^@]+@sha256:[a-f0-9]{64}$/);
+  assert.deepEqual(env(container), {
+    MP_SMTP_REQUIRE_TLS: 'true',
+    MP_SMTP_AUTH_FILE: '/run/mailpit/auth',
+    MP_SMTP_TLS_CERT: '/run/mailpit/tls.crt',
+    MP_SMTP_TLS_KEY: '/run/mailpit/tls.key',
+    MP_UI_BIND_ADDR: '127.0.0.1:8025',
+  });
+  assert.deepEqual(container.volumeMounts, [{name: 'mailpit', mountPath: '/run/mailpit', readOnly: true}]);
+  assert.deepEqual(mailpit.volumes[0].secret, {secretName: 'spain-mailpit', items: [
+    {key: 'auth', path: 'auth'}, {key: 'tls.crt', path: 'tls.crt'}, {key: 'tls.key', path: 'tls.key'},
+  ]});
 });
 
 test('a handoff must supply a database address and cannot inject URL settings', () => {
   assert.throws(() => renderSpain({...infrastructure, database: undefined}), /Invalid Spain database/);
-  const database = {...infrastructure.database, endpoint: 'db.example.test?sslmode=disable'};
-  assert.throws(() => renderSpain({...infrastructure, database}), /Invalid Spain database/);
+  for (const endpoint of ['db.example.test?sslmode=disable', '127.0.0.1']) {
+    const database = {...infrastructure.database, endpoint};
+    assert.throws(() => renderSpain({...infrastructure, database}), /Invalid Spain database/, endpoint);
+  }
 });

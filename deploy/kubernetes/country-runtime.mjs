@@ -43,7 +43,8 @@ function mailpit(namespace) {
 
 export function bindCountryRuntime(database, country, schema) {
   const {endpoint, name, port} = database ?? {};
-  if (typeof endpoint !== 'string' || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(endpoint)
+  // The PostgreSQL client sets the TLS server name only for a hostname.
+  if (typeof endpoint !== 'string' || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(endpoint)
       || typeof name !== 'string' || !/^[a-z0-9_]+$/i.test(name)
       || !Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error('Invalid Spain database address');

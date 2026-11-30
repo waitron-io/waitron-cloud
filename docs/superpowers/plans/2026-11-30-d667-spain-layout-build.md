@@ -45,11 +45,11 @@ For the booked rehearsal, apply `identity.yaml` first and place these inputs in 
 | Input | What to supply |
 | --- | --- |
 | ConfigMap `spain-rehearsal` | `portal-origin` is the booked HTTPS origin. `cell-id` is the synthetic runtime UUID used to sign the initial gateway manifest. |
-| Secret `spain-rds` | Set `login` to the URI-encoded username and password, joined with a colon, from the handoff's `database.admin_secret_ref`. Encode both values separately. |
+| Secret `spain-rds` | Set `login` to the URI-encoded username and password, joined with a colon, from the handoff's `database.admin_secret_ref`. Encode both values separately. Copy the login just before applying the manifests. If RDS rotates it, update the Secret and restart the database consumers before continuing. |
 | ConfigMap `spain-rds-ca` | Put the Spain RDS CA bundle in `ca.pem` for the existing database commands. |
-| Secret `spain-account` | Set `rate-key` and `installation-issuer` from the rehearsal's private account settings. |
-| Secret `spain-email` | Set `active-key-id` and `keys` from the synthetic outbox key ring. |
-| Secrets `spain-remote-worker` and `remote-gateway-identity` | Supply the matching synthetic signing inputs, initial signed manifest and gateway identity files. The manifest, gateway and worker use the same runtime cell UUID. |
+| Secret `spain-account` | Set `rate-key` to a 64-character hexadecimal key and `installation-issuer` to the synthetic installation signing key from the rehearsal's private account settings. |
+| Secret `spain-email` | Set `keys` to a JSON object mapping outbox key IDs to 64-character hexadecimal keys. Set `active-key-id` to one of those IDs. |
+| Secrets `spain-remote-worker` and `remote-gateway-identity` | Put `gateway-issuer.pem`, `gateway-signing-key.pem`, `gateway-wireguard.key` and the initial signed `gateway-manifest.json` in `spain-remote-worker`. Supply the matching files named by `remote.yaml` in `remote-gateway-identity`. The manifest, gateway and worker use the same runtime cell UUID. |
 | Secret `spain-mailpit` | Supply `tls.crt`, `tls.key` and `ca.pem` for the private SMTP name `mailpit.waitron-cloud-es.svc.cluster.local`. Put the synthetic SMTP password in `password` and its matching `rehearsal:<password>` line in `auth`. Mailpit captures account mail. To read it, use `kubectl -n waitron-cloud-es port-forward deployment/mailpit 8025:8025`. |
 
 Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal. The practice DNS and trusted HTTPS slices still need to supply the remote hostnames and certificates for the live staff probes.
