@@ -1057,8 +1057,7 @@ review boundaries. The separately frozen AWS installation remains inventoried.
 
 The owner closed D621 on the [27 November Stockholm rehearsal](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
 The old launch and fixture commands are in the [historical guide](https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#one-owner-started-amazon-experiment).
-The Spain layout still needs its own qualification. For an already-created D618 stack,
-use the existing private configuration with `node scripts/amazon-run.mjs stop d618-<run-uuid>`.
+For an existing D618 stack, use the private configuration with `node scripts/amazon-run.mjs stop d618-<run-uuid>`.
 
 To check whether a local Kubernetes cluster can schedule after losing one control
 plane, run `node scripts/kubernetes-check.mjs --node-loss` in a Linux guest with

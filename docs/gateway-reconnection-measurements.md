@@ -149,8 +149,7 @@ stopped machine returned with its original identity. Its former gateway no
 longer held the Lease and had neither the active interface nor a readiness
 marker. The disposable guest was removed.
 
-Run the [companion machine-stop check](aws-infrastructure.md#rehearse-a-gateway-handover-on-a-private-kind-cell)
-to reproduce this result. The socket test separately changes a relay
+The [companion machine-stop check](https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#rehearse-a-gateway-handover-on-a-private-kind-cell) was retired. The socket test separately changes a relay
 backend address while the old address can still answer and then stops the
 selected path. The Stockholm test still needs to exercise all three machine
 stops and an actual outside address change.
