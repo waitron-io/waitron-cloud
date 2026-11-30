@@ -258,7 +258,22 @@ try{
  for(const [index,result] of functionalProbes.entries()){assert.equal(result.version,1);assert.equal(result.installationId,probeTargets[index].installationId);assert.equal(result.venueId,probeTargets[index].venueId);assert.equal(result.revision,probeTargets[index].revision);for(const service of [result.public,result.staff]){assert.equal(service.status,'healthy');if(service.status==='healthy'){assert.match(service.certificate.notAfter,/Z$/);assert.match(service.certificate.fingerprint256,/^[0-9A-F:]+$/);}}}
  const unknown='unknown.remote.example.test',rejectedProbe=await probeTarget({...probeTargets[0],publicHostname:unknown},{ca:acme.certificateRoot,connect:hostname=>({address:'127.0.0.1',family:4,port:gatewayPort})});assert.equal(rejectedProbe.public.status,'failed');
  checks.push('Cloud functional probes solve the real public challenge and verify staff TLS for two isolated placements; unknown SNI is refused');
- for(const [index,venue] of venues.entries()){const view=(await f.db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[venue.placement.installationId])).rows[0];await installations.configure(venue.placement.installationId,Number(view.configuration_revision),[{service:'remote_access',state:'ready',configuration:{version:1,...venue.placement}}]);assert.equal((await remote(venue.placement.staffHostname,'/management-api/cloud/refresh',{body:{},headers:{cookie:cookies[index],origin:'https://'+venue.placement.staffHostname}})).status,200);const report=await ipc(venue.server,{report:[{service:'remote_access',health:'healthy',failure:null}]});assert.equal(report.status.installation.services.find(s=>s.service==='remote_access').health,'healthy');}
+ const refreshRemote=async index=>{
+  const host=venues[index].placement.staffHostname;
+  const result=await remote(host,'/management-api/cloud/refresh',{body:{},headers:{cookie:cookies[index],origin:'https://'+host}});
+  assert.equal(result.status,200,result.text);
+ };
+ for(const [index,venue] of venues.entries()){
+  await refreshRemote(index);
+  const report=await ipc(venue.server,{report:[{service:'remote_access',health:'healthy',failure:null}]});
+  assert.equal(report.status.installation.services.find(s=>s.service==='remote_access').health,'healthy');
+ }
+ const menuStatus=async()=>{
+  await refreshRemote(0);
+  const result=await remote(venues[0].placement.staffHostname,'/management-api/cloud/customer-menu',{headers:{cookie:cookies[0]}});
+  assert.equal(result.status,200,result.text);
+  return JSON.parse(result.text);
+ };
  const observationStore=new RemoteProbeObservationStore(f.db.pool),monitor=new MonitorWorker(f.db.pool,f.db.outbox),monitoringTargets=await new RemoteProbeStore(f.db.pool).targets();assert.equal(monitoringTargets.length,2);
  const probeAndRecord=async(options={})=>{await delay(2);const results=await Promise.all(monitoringTargets.map(target=>probeTarget(target,{ca:acme.certificateRoot,connect:fixtureConnect,...options})));for(const result of results)assert.equal(await observationStore.record(result),true);return results;};
  const resultFor=(values,venue)=>values.find(value=>value.installationId===venue.placement.installationId);
@@ -272,6 +287,8 @@ try{
  const mailCount=async(subject)=>{const response=await fetch(process.env.MAILPIT_TEST_URL+'/api/v1/messages?limit=200');assert.equal(response.status,200);const list=await response.json();assert.equal(Number(list.total),list.messages.length,'Mailpit receipt query did not include the complete mailbox');return list.messages.filter(message=>message.Subject===subject&&message.To.some(recipient=>recipient.Address===email)).length;};
  const openingSubject='Waitron Cloud: a venue needs attention',recoverySubject='Waitron Cloud: venue check recovered',phases=[],phase=async(name,started)=>{const incidents=await openIncidents();phases.push({name,elapsedMs:Date.now()-started,openIncidents:incidents.length});return incidents;};let duplicateMail=0,deduplicationChecks=0;
  let started=Date.now(),results=await probeAndRecord();assert(results.every(result=>result.public.status==='healthy'&&result.staff.status==='healthy'));assert.equal(await monitor.schedule(),2);assert.equal(await runMonitor(),2);
+ const readyMenu={status:'ready',origin:'https://'+publicHost};
+ assert.deepEqual(await menuStatus(),readyMenu);
  let incidents=await phase('baseline',started);assert.equal(incidents.some(row=>row.kind.includes('route_failed')||row.kind.includes('probe_stale')),false);await f.drainMail();const baselineOpenings=await mailCount(openingSubject),baselineRecoveries=await mailCount(recoverySubject);
 
  started=Date.now();docker('rm','-f',venues[0].peer);owned.delete(venues[0].peer);results=await probeAndRecord();const venueAFailure=resultFor(results,venues[0]),venueBHealthy=resultFor(results,venues[1]);assert.equal(venueAFailure.public.status,'failed');assert.equal(venueAFailure.staff.status,'failed');assert.equal(venueBHealthy.public.status,'healthy');assert.equal(venueBHealthy.staff.status,'healthy');await runMonitor();
@@ -283,7 +300,11 @@ try{
 
  started=Date.now();startPeer(venues[0],0);await waitFor(async()=>{try{return (await remote(venues[0].placement.staffHostname)).status===200;}catch{return false;}});results=await probeAndRecord();assert(results.every(result=>result.public.status==='healthy'&&result.staff.status==='healthy'));await runMonitor();incidents=await phase('route_recovery',started);assert.equal(incidents.some(row=>row.kind.endsWith('_route_failed')),false);await f.drainMail();const routeRecoveries=await mailCount(recoverySubject);assert.equal(routeRecoveries-baselineRecoveries,2);await portalPage.reload();await failedPublicCheck.waitFor({state:'detached'});
 
- started=Date.now();await f.db.pool.query("UPDATE remote_probe_observations SET checked_at=clock_timestamp()-interval '301 seconds'");await runMonitor();incidents=await phase('stale_worker',started);assert.equal(incidents.filter(row=>row.kind.endsWith('_probe_stale')).length,4);assert.equal(incidents.some(row=>row.kind.endsWith('_route_failed')),false);await f.drainMail();results=await probeAndRecord();await runMonitor();incidents=await openIncidents();assert.equal(incidents.filter(row=>row.kind.endsWith('_probe_stale')).length,0);assert.equal(incidents.some(row=>row.kind.endsWith('_route_failed')),false);await f.drainMail();
+ started=Date.now();await f.db.pool.query("UPDATE remote_probe_observations SET checked_at=clock_timestamp()-interval '301 seconds'");await runMonitor();incidents=await phase('stale_worker',started);assert.equal(incidents.filter(row=>row.kind.endsWith('_probe_stale')).length,4);assert.equal(incidents.some(row=>row.kind.endsWith('_route_failed')),false);
+ assert.deepEqual(await menuStatus(),{status:'waiting'});
+ await f.drainMail();results=await probeAndRecord();await runMonitor();incidents=await openIncidents();assert.equal(incidents.filter(row=>row.kind.endsWith('_probe_stale')).length,0);assert.equal(incidents.some(row=>row.kind.endsWith('_route_failed')),false);await f.drainMail();
+ assert.deepEqual(await menuStatus(),readyMenu);
+ checks.push('paired box menu readiness follows healthy, stale and recovered route checks');
 
  started=Date.now();const invalidTarget=monitoringTargets.find(target=>target.installationId===venues[1].placement.installationId);assert.ok(invalidTarget);const invalidTrust=await probeTarget(invalidTarget,{ca:venues[0].certificate,connect:fixtureConnect});assert.equal(invalidTrust.public.status,'failed');assert.equal(invalidTrust.staff.status,'failed');assert.equal(invalidTrust.public.failure,'tls');assert.equal(invalidTrust.staff.failure,'tls');assert.doesNotMatch(JSON.stringify(invalidTrust),/127\.0\.0\.1|ECONN|self.signed/i);await phase('invalid_trust',started);
 

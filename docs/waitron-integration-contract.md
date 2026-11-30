@@ -893,6 +893,12 @@ Remote access, continuous backup and retained snapshots each have their own setu
 and health state. A failed backup setup must not be displayed as a working backup
 because the tunnel connected successfully.
 
+For a current Test Cloud installation, the monitor sets `remote_access` to `ready`
+when the public and staff routes both have fresh successful checks and valid certificates.
+The monitor switches between `provisioning` and `ready`. It returns the service to
+`provisioning` when the evidence stops qualifying or Cloud detects a moved custom DNS record.
+The configuration revision stays the same. Waitron reads the new service state on refresh.
+
 ## Data and secrets crossing the boundary
 
 | Item | Contract |

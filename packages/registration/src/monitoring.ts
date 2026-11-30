@@ -42,20 +42,35 @@ export class MonitorWorker {
    const failurePoint=latest?.verification==='failed'?latest.id:null;
    const failureSince:Date|null=failurePoint?(monitor.failure_point_id===failurePoint?monitor.failure_since??now:now):null;
    const old=(date:Date,seconds:number)=>now.getTime()-date.getTime()>=seconds*1000;
+   const remoteConfigured=active&&services.includes('remote_access');
+   const remote=remoteConfigured?(await client.query('SELECT venue_id FROM remote_placements WHERE installation_id=$1 AND venue_id=$2',[installation.id,monitor.venue_id])).rows[0]:undefined;
+   const names=remote?(await client.query(`SELECT h.kind,h.hostname,h.assigned_hostname,h.record_moved_at,o.status,o.checked_at,
+     o.certificate_not_before,o.certificate_not_after
+    FROM remote_hostnames h LEFT JOIN remote_probe_observations o ON o.venue_id=h.venue_id AND o.service=h.kind AND o.hostname=h.hostname
+      AND o.installation_id=$1 AND o.configuration_revision=$3 WHERE h.venue_id=$2`,[installation.id,monitor.venue_id,installation.configuration_revision])).rows:[];
+   const checks=(['public','staff'] as const).map(service=>{
+    const observation=names.find(row=>row.kind===service),fresh=!!observation?.checked_at&&!old(observation.checked_at,this.#probeStaleSeconds)&&observation.checked_at.getTime()<=now.getTime()+60000;
+    const custom=!!observation&&observation.hostname!==observation.assigned_hostname;
+    const moved=custom&&!!observation.record_moved_at;
+    const ready=fresh&&observation.status==='healthy'&&!moved&&
+     !!observation.certificate_not_before&&observation.certificate_not_before<=now&&
+     !!observation.certificate_not_after&&observation.certificate_not_after>now;
+    return {service,observation,fresh,custom,moved,ready};
+   });
+   if(remoteConfigured){
+    // Alert delivery locks services before incidents. Keep the revision used by the probes.
+    const state=checks.every(check=>check.ready)?'ready':'provisioning';
+    await client.query(`UPDATE installation_services SET state=$2 WHERE installation_id=$1 AND service='remote_access'
+     AND state IN ('provisioning','ready') AND state<>$2`,[installation.id,state]);
+   }
    await this.#transition(client,installation.id,monitor.venue_id,'disconnected',!!active,!!active&&old(installation.last_contact_at??contactSince,900),now);
    await this.#transition(client,installation.id,monitor.venue_id,'snapshot_stale',!!snapshots,!!snapshots&&old(verified??snapshotSince!,172800),now);
    await this.#transition(client,installation.id,monitor.venue_id,'verification_failed',!!snapshots,!!failureSince&&old(failureSince,300),now);
-   const remote=active&&services.includes('remote_access')?(await client.query('SELECT venue_id FROM remote_placements WHERE installation_id=$1 AND venue_id=$2',[installation.id,monitor.venue_id])).rows[0]:undefined;
-   const names=remote?(await client.query(`SELECT h.kind,h.hostname,h.assigned_hostname,h.record_moved_at,o.status,o.checked_at
-    FROM remote_hostnames h LEFT JOIN remote_probe_observations o ON o.venue_id=h.venue_id AND o.service=h.kind AND o.hostname=h.hostname
-      AND o.installation_id=$1 AND o.configuration_revision=$3 WHERE h.venue_id=$2`,[installation.id,monitor.venue_id,installation.configuration_revision])).rows:[];
-   for(const service of ['public','staff'] as const){
-    const observation=names.find(row=>row.kind===service),fresh=!!observation?.checked_at&&!old(observation.checked_at,this.#probeStaleSeconds)&&observation.checked_at.getTime()<=now.getTime()+60000;
+   for(const {service,observation,fresh,custom,moved} of checks){
     const checkedAt=observation?.checked_at?.toISOString();
     await this.#transition(client,installation.id,monitor.venue_id,`${service}_route_failed`,!!remote&&fresh,!!remote&&fresh&&observation.status==='failed',now,checkedAt?{checkedAt}:{});
     await this.#transition(client,installation.id,monitor.venue_id,`${service}_probe_stale`,!!remote,!!remote&&!fresh,now,checkedAt?{checkedAt}:{});
-    const custom=!!observation&&observation.hostname!==observation.assigned_hostname;
-    await this.#transition(client,installation.id,monitor.venue_id,`${service}_record_moved`,custom,custom&&!!observation.record_moved_at,now,custom?{
+    await this.#transition(client,installation.id,monitor.venue_id,`${service}_record_moved`,custom,moved,now,custom?{
      hostname:observation.hostname,target:observation.assigned_hostname,
     }:{});
    }
