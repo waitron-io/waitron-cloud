@@ -449,9 +449,11 @@ recovery still need the booked rehearsal.
 The control plane and machines use separate service roles. Their managed policies
 provide cluster operation, node registration, private registry pulls and the IPv4
 network plugin. The `es-01` workers also register with Systems Manager. The
-network plugin initially uses the machine role, which remains
-available to privileged host-network workloads; the metadata hop limit does not
-isolate those workloads. Dedicated workload permissions and the cluster's OIDC
+[managed worker policy](https://docs.aws.amazon.com/aws-managed-policy/latest/reference/AmazonSSMManagedInstanceCore.html)
+grants Parameter Store reads to software using that role. Privileged workloads
+sharing the machine's network can use the machine role despite the metadata hop
+limit. Other account roles' Systems Manager permissions apply independently to
+the registered workers. Dedicated workload permissions and the cluster's OIDC
 identity, which lets Kubernetes service accounts obtain narrowly scoped roles,
 belong to Task 8. Control-plane API, audit, authentication, controller and scheduler
 logs are enabled; Task 9 owns retention and delivery.

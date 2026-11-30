@@ -74,12 +74,14 @@ Follow the [cost and teardown plan](2026-11-30-d667-real-spain-layout-cost.md#co
 
 ## Connect to the private Spain API
 
-Use the AWS CLI, the Session Manager plugin and `kubectl` during the booked rehearsal. In both
-terminals, use the same named EKS operator role. Get the instance ID of a surviving `es-01`
-worker and the Auto Scaling group name for the worker you intend to stop from the rehearsal
-deployment. Check that the surviving worker is online in Systems Manager and uses
+Use the AWS CLI, the Session Manager plugin and `kubectl` during the booked rehearsal. Ask the
+rehearsal deployer for the instance ID of a surviving `es-01` worker and the Auto Scaling group
+name for the worker you intend to stop. Use the deployer's existing read permissions to confirm
+that the surviving worker is online in Systems Manager and uses
 [SSM Agent 3.3.4851.0 or later](https://github.com/aws/amazon-ssm-agent/security/advisories/GHSA-w9jw-h72g-6hxc).
-Set `worker` to that surviving instance ID. Keep this command running in the first terminal.
+Then use the same named EKS operator role in both terminals. Set `worker` to the surviving
+instance ID and keep this command running in the first terminal. Start it again if the session
+times out.
 
 ```sh
 aws ssm start-session --region eu-south-2 --target "$worker" \
