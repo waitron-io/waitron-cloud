@@ -59,9 +59,10 @@ The TCP health check reaches the ready gateway listener. The proxy uses the prac
 certificate for the account hostname and passes staff TLS to the gateway. In the approved
 window, use the [practice DNS input and delegation](../../aws-infrastructure.md#composed-ingress-and-dns).
 Create `spain-practice-tls` before applying `country.yaml` because the gateway pod
-needs the proxy to start. If you replace the certificate, restart the gateway
-Deployment to load it. Verify public trust and staff access before the first stop.
-Keep the rehearsal's public account requests below their shared 120-per-minute limit.
+needs it to start. If you replace the certificate, restart the gateway Deployment
+to load it. This interrupts staff and venue tunnels, so do it before the first stop.
+Verify public trust and staff access. Public requests share the account's per-address
+limits, including ten sign-in attempts per minute.
 
 Apply `node-metrics.yaml` once the cluster and its IAM roles are ready. The pinned
 CloudWatch agent sends the failed-node count to the existing Spain performance log.

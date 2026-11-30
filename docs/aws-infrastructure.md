@@ -742,7 +742,8 @@ that VPC or those zones; qualify those bindings before deployment.
 
 TCP 443 forwards unchanged to instance targets on TCP 30443. The load balancer
 holds no certificate or private key, so staff TLS still terminates at the
-venue. The Spain rehearsal proxy terminates account HTTPS for the practice name
+venue. P1's router owns the distinct Cloud API and customer-domain certificate
+paths. The Spain rehearsal proxy terminates account HTTPS for the practice name
 inside the gateway pod and passes staff TLS to the existing gateway listener.
 Spain's WireGuard listener forwards UDP 51820 to UDP 31820. Both target
 groups check TCP 30999 every ten seconds, with three successful or failed checks
@@ -770,8 +771,9 @@ proxy. The load balancer's TCP check verifies a connection to the eligible
 pod. Check account HTTPS and staff access separately before the first stop.
 This policy can replace a client address with a worker address. Clients reported
 under the same address share the gateway's connection limits. The practice
-account sees the proxy's address, so public requests share the account's
-120-request-per-minute address limit on its ordinary routes.
+account sees the proxy's address, so public requests share its per-address limits.
+Ordinary account routes allow 120 requests per minute and sign-in allows ten
+attempts per minute from that address.
 See the [Kubernetes source-IP behaviour](https://kubernetes.io/docs/tutorials/services/source-ip/#source-ip-for-services-with-typenodeport)
 and the [Spain build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md).
 
