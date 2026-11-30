@@ -44,21 +44,21 @@ For the booked rehearsal, apply `identity.yaml` first and place these inputs in 
 
 | Input | What to supply |
 | --- | --- |
-| ConfigMap `spain-rehearsal` | `portal-origin` is the booked HTTPS origin. `cell-id` is the synthetic runtime UUID used to sign the initial gateway manifest. |
+| ConfigMap `spain-rehearsal` | `portal-origin` is `https://d667-practice.waitron.io`. `cell-id` is the synthetic runtime UUID used to sign the initial gateway manifest. |
 | Secret `spain-rds` | Set `login` to the URI-encoded username and password, joined with a colon, from the handoff's `database.admin_secret_ref`. Encode both values separately. Copy the login just before applying the manifests. If RDS rotates it, update the Secret and restart the database consumers before continuing. |
 | ConfigMap `spain-rds-ca` | Put the Spain RDS CA bundle in `ca.pem` for the existing database commands. |
 | Secret `spain-account` | Set `rate-key` to a 64-character hexadecimal key and `installation-issuer` to the rehearsal's Ed25519 private key in PKCS#8 DER format, encoded as unpadded base64url. |
 | Secret `spain-email` | Set `keys` to a JSON object mapping outbox key IDs to 64-character hexadecimal keys. Set `active-key-id` to one of those IDs. |
 | Secrets `spain-remote-worker` and `remote-gateway-identity` | Put `gateway-issuer.pem`, `gateway-signing-key.pem`, `gateway-wireguard.key` and the initial signed `gateway-manifest.json` in `spain-remote-worker`. Supply the matching files named by `remote.yaml` in `remote-gateway-identity`. The manifest, gateway and worker use the same runtime cell UUID. |
 | Secret `spain-mailpit` | Supply `tls.crt`, `tls.key` and `ca.pem` for the private SMTP name `mailpit.waitron-cloud-es.svc.cluster.local`. Put the synthetic SMTP password in `password` and its matching `rehearsal:<password>` line in `auth`. Mailpit captures account mail. To read it, use `kubectl -n waitron-cloud-es port-forward deployment/mailpit 8025:8025`. |
+| Secret `spain-practice-tls` | Put the hand-issued practice certificate chain and its private key together in `proxy.pem`. Mount it read-only in the gateway proxy. |
 
 Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal. The rendered `country.yaml` includes the gateway Service on TCP 30443, UDP 31820
 and TCP 30999. Both load-balancer target groups attach to all three worker groups.
-Until the trusted HTTPS router is wired, the TCP health check reaches the ready
-gateway listener. In the approved window, use the
-[practice DNS input and delegation](../../aws-infrastructure.md#composed-ingress-and-dns)
-for `d667-practice.waitron.io`. Trusted HTTPS still needs its certificate and
-routing for the live staff probes.
+The TCP health check reaches the ready gateway listener. The proxy uses the practice
+certificate for the account hostname and passes staff TLS to the gateway. In the approved
+window, use the [practice DNS input and delegation](../../aws-infrastructure.md#composed-ingress-and-dns),
+supply the certificate and verify public trust and staff access before the first stop.
 
 Apply `node-metrics.yaml` once the cluster and its IAM roles are ready. The pinned
 CloudWatch agent sends the failed-node count to the existing Spain performance log.

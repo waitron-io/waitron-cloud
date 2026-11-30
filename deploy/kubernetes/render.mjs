@@ -5,6 +5,7 @@ import contract from '../aws/contracts/p1-roles-v1.json' with { type: 'json' };
 import { bindCountryRuntime } from './country-runtime.mjs';
 
 const countryTemplate = readFileSync(new URL('./country.yaml', import.meta.url), 'utf8');
+const countryProxy = readFileSync(new URL('./country-proxy.cfg', import.meta.url), 'utf8');
 const remoteTemplate = readFileSync(new URL('./remote.yaml', import.meta.url), 'utf8');
 const nodeMetricsTemplate = readFileSync(new URL('./node-metrics.yaml', import.meta.url), 'utf8');
 const namespace = contract.namespaces.country;
@@ -96,6 +97,34 @@ function nodeMetrics(apiRole) {
   return manifest;
 }
 
+function countryIngress(country, gateway, service, image) {
+  const pod = gateway.spec.template.spec;
+  // Only the local proxy can supply the client address to the gateway.
+  pod.containers[0].env.push({name: 'GATEWAY_PROXY_SOURCE', value: '127.0.0.1'});
+  pod.containers.push({
+    name: 'proxy', image, imagePullPolicy: 'IfNotPresent',
+    command: ['haproxy', '-W', '-db', '-f', '/run/country-proxy/country-proxy.cfg'],
+    securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ['ALL']}},
+    ports: [{name: 'https', containerPort: 8443}],
+    readinessProbe: {tcpSocket: {port: 'https'}, periodSeconds: 2},
+    volumeMounts: [
+      {name: 'country-proxy', mountPath: '/run/country-proxy', readOnly: true},
+      {name: 'practice-tls', mountPath: '/run/practice-tls', readOnly: true},
+    ],
+  });
+  pod.volumes.push(
+    {name: 'country-proxy', configMap: {name: 'country-proxy'}},
+    {name: 'practice-tls', secret: {secretName: 'spain-practice-tls', defaultMode: 0o400, items: [{key: 'proxy.pem', path: 'proxy.pem'}]}},
+  );
+  service.metadata.namespace = namespace;
+  service.spec.ports.find(port => port.name === 'staff-and-public').targetPort = 'https';
+  country.items.push(service,
+    {apiVersion: 'v1', kind: 'ConfigMap', metadata: {name: 'country-proxy', namespace}, data: {'country-proxy.cfg': countryProxy}},
+    {apiVersion: 'v1', kind: 'Service', metadata: {name: 'account', namespace},
+      spec: {selector: {app: 'account'}, ports: [{port: 3000, targetPort: 'api'}]}},
+  );
+}
+
 function schemaJob(images) {
   const revision = createHash('sha256').update(JSON.stringify(images)).digest('hex').slice(0, 32);
   return {
@@ -130,13 +159,12 @@ export function renderDeployment(infrastructure, release) {
 
   const images = Object.fromEntries(contract.roles.map(role => [role, source[role]]));
   const remote = JSON.parse(remoteTemplate).items;
-  const country = countryWorkloads(images, remote.find(item => item.kind === 'Deployment'));
+  const gateway = remote.find(item => item.kind === 'Deployment');
+  const country = countryWorkloads(images, gateway);
   const schema = schemaJob(images);
   const identity = countryIdentity(infrastructure.workload_roles, country, remote);
   bindCountryRuntime(infrastructure.database, country, schema);
-  const gatewayService = remote.find(item => item.kind === 'Service');
-  gatewayService.metadata.namespace = namespace;
-  country.items.push(gatewayService);
+  countryIngress(country, gateway, remote.find(item => item.kind === 'Service'), images['remote-gateway']);
   // Route publication and election own the records after their initial creation.
   const state = remote.filter(item => item.kind === 'Secret' || item.kind === 'Lease');
   for (const item of state) item.metadata.namespace = namespace;

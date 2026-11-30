@@ -13,8 +13,22 @@ test('the Spain render routes load-balancer traffic and health to ready gateway 
   assert.equal(service.spec.externalTrafficPolicy, 'Cluster');
   assert.notEqual(service.spec.publishNotReadyAddresses, true, 'only ready gateway pods may receive traffic');
   assert.deepEqual(service.spec.ports.map(({ nodePort, protocol = 'TCP', targetPort }) => [nodePort, protocol, targetPort]), [
-    [30443, 'TCP', 443],
+    [30443, 'TCP', 'https'],
     [31820, 'UDP', 51820],
     [30999, 'TCP', 443],
   ]);
+});
+
+test('the Spain proxy uses the practice certificate for the account hostname', () => {
+  const { items } = readManifest(renderSpain().files, 'country.yaml');
+  const config = items.find(item => item.kind === 'ConfigMap' && item.metadata.name === 'country-proxy');
+  assert.ok(config, 'country.yaml must include the country proxy configuration');
+  const cfg = config.data['country-proxy.cfg'];
+  assert.match(cfg, /use_backend account_tls if \{ req\.ssl_sni -m str d667-practice\.waitron\.io \}/);
+  assert.match(cfg, /bind 127\.0\.0\.1:3443 accept-proxy ssl crt \/run\/practice-tls\/proxy\.pem strict-sni/);
+  const gateway = items.find(item => item.kind === 'Deployment' && item.metadata.name === 'remote-gateway');
+  const pod = gateway.spec.template.spec;
+  const proxy = pod.containers.find(container => container.name === 'proxy');
+  assert.ok(proxy.volumeMounts.some(mount => mount.name === 'practice-tls' && mount.mountPath === '/run/practice-tls' && mount.readOnly));
+  assert.equal(pod.volumes.find(volume => volume.name === 'practice-tls').secret.secretName, 'spain-practice-tls');
 });

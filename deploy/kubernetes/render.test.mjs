@@ -90,7 +90,7 @@ test('the Spain manifests start the existing commands with their release pins an
   assert.ok(country, 'the render must include country workloads');
   const { items } = JSON.parse(country.contents);
   assert.deepEqual(items.map(item => item.metadata.name), [
-    'account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway', 'mailpit', 'mailpit', 'remote-gateway',
+    'account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway', 'mailpit', 'mailpit', 'remote-gateway', 'country-proxy', 'account',
   ]);
 
   const expected = [
