@@ -13,10 +13,11 @@ amount and fiscal identity. An unacknowledged sale may be absent or present once
 unresolved sales for reconciliation, including records returned by the old server.
 [Handover and till rules](../../waitron-integration-contract.md#handover-between-local-and-hosted-machines-a1018)
 
-1. **Machine loss during service.** Stop the host abruptly while the till is trading.
+1. **Machine loss during service (open).** Stop the host abruptly while the till is trading.
    For this unreachable-host case, propose the A1018 emergency handover path and
-   a **five-minute** target from the loss. Include the authorised host stop and the venue
-   actor’s fresh authentication and declaration. Pass if the till saves a new sale under
+   a **five-minute** target from the loss. Include the authorised stop in the Amazon
+   console and the venue actor’s fresh authentication and declaration. A Cloud operator
+   may stop the machine. The authorised venue actor makes the emergency declaration. Pass if the till saves a new sale under
    the authorised replacement’s own identity within five minutes and the sale comparison
    passes. After takeover, verify that the old server returns restricted. An eligible copy
    can still lack acknowledged sales. The owner and Waitron must settle whether the
@@ -30,9 +31,9 @@ unresolved sales for reconciliation, including records returned by the old serve
 
 ## What must be ready
 
-Deploy one reviewed release through P1 for the synthetic rehearsal. D114 release waves
-are an ordering choice for that rehearsal. Real rollout follows the release policy and
-needs forward-only upgrades once a venue trades.
+Deploy one reviewed release through P1 for the synthetic rehearsal. A real first venue
+in one group can launch before D114 release waves. P6 must support forward-only
+upgrades before that venue receives its second release.
 [Build order](2026-10-22-cloud-production-deployment.md#order) · [Release policy](2026-11-17-d114-release-waves.md)
 
 P6 needs P1 packaging, P4 action permissions, jointly accepted A1018 formats including
