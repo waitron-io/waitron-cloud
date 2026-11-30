@@ -26,11 +26,25 @@ test('the Spain collector sends only the failed-node count to the existing alarm
   assert.ok(template.spec.containers[0].args.includes('/etc/node-metrics/collector.json'));
   assert.match(template.spec.containers[0].image, /^public\.ecr\.aws\/cloudwatch-agent\/cloudwatch-agent@sha256:[a-f0-9]{64}$/);
   assert.ok(template.spec.volumes.every(volume => !volume.hostPath));
+  const security = template.spec.containers[0].securityContext;
+  assert.ok(!template.spec.hostNetwork && !security.privileged);
+  assert.equal(security.allowPrivilegeEscalation, false);
+  const clusterRules = items.find(item => item.kind === 'ClusterRole').rules;
+  assert.ok(clusterRules.some(rule =>
+    rule.apiGroups.includes('') && rule.resources.includes('nodes/pods') && rule.verbs.includes('get')));
+  assert.ok(clusterRules.every(rule => rule.verbs.every(verb => ['get', 'list', 'watch'].includes(verb))
+    && rule.resources.every(resource => !['*', 'secrets', 'nodes/proxy'].includes(resource))));
   const config = JSON.parse(items.find(item => item.kind === 'ConfigMap').data['collector.json']);
   assert.equal(config.receivers.awscontainerinsightreceiver.cluster_name, 'waitron-es-01');
   assert.equal(config.receivers.awscontainerinsightreceiver.collection_role, 'LEADER');
   assert.deepEqual(config.processors.filter.metrics.include.metric_names, ['cluster_failed_node_count']);
-  assert.deepEqual(config.service.pipelines.metrics.processors, ['filter']);
+  const lockRules = items.find(item => item.kind === 'Role').rules;
+  assert.deepEqual(lockRules.filter(rule => rule.resources.includes('configmaps')).map(({ resourceNames, verbs }) => [resourceNames, verbs]), [
+    [undefined, ['create']], [['node-metrics-leader'], ['get', 'update']],
+  ]);
+  assert.deepEqual(config.service.pipelines, { metrics: {
+    receivers: ['awscontainerinsightreceiver'], processors: ['filter'], exporters: ['awsemf'],
+  } });
   assert.deepEqual(config.exporters.awsemf.metric_declarations, [
     { dimensions: [['ClusterName']], metric_name_selectors: ['^cluster_failed_node_count$'] },
   ]);

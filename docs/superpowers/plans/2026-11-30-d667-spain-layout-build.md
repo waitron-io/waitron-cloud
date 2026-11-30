@@ -62,8 +62,7 @@ Apply `node-metrics.yaml` once the cluster and its IAM roles are ready. The pinn
 CloudWatch agent sends the failed-node count to the existing Spain performance log.
 Before the first stop, check that CloudWatch shows a fresh
 `ContainerInsights/cluster_failed_node_count` sample with `ClusterName=waitron-es-01`.
-The mocked plans and renderer checks cover the wiring. The booked run checks that
-CloudWatch receives a sample.
+The mocked plans and renderer checks cover the wiring. During the booked run, check for samples after each stop and record any gap in delivery.
 
 ## Run once in the booked window
 

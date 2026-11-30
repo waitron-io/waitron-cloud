@@ -49,7 +49,7 @@ run "one_cell_keep_exact_regional_evidence" {
   command = plan
   override_module {
     target  = module.workload_permissions
-    outputs = { workload_roles = {}, attachment_refs = {} }
+    outputs = { workload_roles = {}, attachment_refs = {}, oidc_provider_arn = "arn:aws:iam::333333333333:oidc-provider/oidc.eks.eu-south-2.amazonaws.com/id/SYNTHETIC" }
   }
   override_module {
     target  = module.scope_permissions
@@ -117,7 +117,7 @@ run "one_cell_keep_exact_regional_evidence" {
     values = { arn = "arn:aws:logs:eu-south-2:333333333333:log-group:/aws/containerinsights/waitron-es-01/performance" }
   }
   assert {
-    condition = try(jsonencode(jsondecode(aws_iam_role.node_metrics["es-01"].assume_role_policy).Statement) == jsonencode([{
+    condition = try(aws_iam_role.node_metrics["es-01"].name == "waitron-es-es-01-node-metrics" && jsonencode(jsondecode(aws_iam_role.node_metrics["es-01"].assume_role_policy).Statement) == jsonencode([{
       Effect    = "Allow"
       Action    = "sts:AssumeRoleWithWebIdentity"
       Principal = { Federated = "arn:aws:iam::333333333333:oidc-provider/oidc.eks.eu-south-2.amazonaws.com/id/SYNTHETIC" }
@@ -134,7 +134,7 @@ run "one_cell_keep_exact_regional_evidence" {
       Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
       Resource = "arn:aws:logs:eu-south-2:333333333333:log-group:/aws/containerinsights/waitron-es-01/performance:log-stream:*"
     }]), false)
-    error_message = "The Spain collector can publish only to the existing performance log"
+    error_message = "The inline collector policy must grant only stream writes to the Spain performance log"
   }
   assert {
     condition     = try(jsonencode(output.evidence_topology) == jsonencode({ logs = { "rds" = "arn:aws:logs:eu-south-2:333333333333:log-group:/aws/rds/instance/waitron-es/postgresql", "vpc" = "arn:aws:logs:eu-south-2:333333333333:log-group:/waitron/es/vpc-flow", "eks/waitron-es-01" = "arn:aws:logs:eu-south-2:333333333333:log-group:/aws/eks/waitron-es-01/cluster", "metrics/waitron-es-01" = "arn:aws:logs:eu-south-2:333333333333:log-group:/aws/containerinsights/waitron-es-01/performance" }, signals = { "database-storage" = "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:synthetic", "database-connections" = "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:synthetic", "nodes-waitron-es-01" = "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:synthetic", "replication-stream" = "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:synthetic", "replication-snapshot" = "arn:aws:cloudwatch:eu-south-2:333333333333:alarm:synthetic", operator = "arn:aws:sns:eu-south-2:333333333333:waitron-es-operator" }, budget_ref = "arn:aws:budgets::333333333333:budget/waitron-es-monthly" }), false)
@@ -147,7 +147,7 @@ run "two_cells_keep_exact_regional_evidence" {
   variables { deployment = { version = 1, scope = "country", country = "es", primary_region = "eu-south-2", backup_region = "eu-west-3", network = { cidr = "10.20.0.0/16", az_ids = ["eus2-az1", "eus2-az2", "eus2-az3"] }, cells = { "es-01" = { subnet_cidr = "10.20.16.0/20" }, "es-02" = { subnet_cidr = "10.20.32.0/20" } } } }
   override_module {
     target  = module.workload_permissions
-    outputs = { workload_roles = {}, attachment_refs = {} }
+    outputs = { workload_roles = {}, attachment_refs = {}, oidc_provider_arn = "arn:aws:iam::333333333333:oidc-provider/oidc.eks.eu-south-2.amazonaws.com/id/SYNTHETIC" }
   }
   override_module {
     target  = module.scope_permissions

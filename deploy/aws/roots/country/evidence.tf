@@ -27,20 +27,19 @@ resource "aws_iam_role" "node_metrics" {
   name     = "waitron-es-${each.key}-node-metrics"
   assume_role_policy = jsonencode({ Version = "2012-10-17", Statement = [{
     Effect    = "Allow", Action = "sts:AssumeRoleWithWebIdentity"
-    Principal = { Federated = "arn:aws:iam::${data.aws_caller_identity.country.account_id}:oidc-provider/${trimprefix(each.value.oidc_issuer, "https://")}" }
+    Principal = { Federated = module.workload_permissions[each.key].oidc_provider_arn }
     Condition = { StringEquals = {
       ("${trimprefix(each.value.oidc_issuer, "https://")}:aud") = "sts.amazonaws.com"
       ("${trimprefix(each.value.oidc_issuer, "https://")}:sub") = "system:serviceaccount:amazon-cloudwatch:node-metrics"
     } }
   }] })
-  # EKS must register its identity provider before IAM will admit its principal.
-  depends_on = [module.workload_permissions]
 }
 
 resource "aws_iam_role_policy" "node_metrics" {
   for_each = local.node_metrics_cells
   provider = aws.country
   role     = aws_iam_role.node_metrics[each.key].name
+  name     = "publish-node-metrics"
   policy = jsonencode({ Version = "2012-10-17", Statement = [{
     Effect   = "Allow"
     Action   = ["logs:CreateLogStream", "logs:PutLogEvents"]
