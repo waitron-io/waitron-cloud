@@ -12,7 +12,6 @@ const holdMs = 900_000;
 const services = ['session', 'remote', 'login'];
 const instanceId = /^i-[a-f0-9]{17}$/;
 const nodeName = /^[a-z0-9][a-z0-9.-]*$/;
-
 export async function runSpainRehearsal({stops, prepare, probes, aws, signal, report}) {
   assert.ok(stops.length === 3 && new Set(stops.map(stop => stop.node)).size === 3 &&
     new Set(stops.map(stop => stop.instance)).size === 3, 'Supply three distinct Spain workers');
@@ -57,17 +56,19 @@ export async function runSpainRehearsal({stops, prepare, probes, aws, signal, re
           return observation.catch(error => ({error}));
         },
       });
-      await kube(['wait', '--for=condition=Ready', 'node', node, '--timeout=180s'], {signal});
-      if (result.error) throw result.error;
+      const rejoinError = await kube(['wait', '--for=condition=Ready', 'node', node, '--timeout=180s'], {signal}).then(() => null, error => error);
+      if (result.error) {report({node, offMs: result.offMs, error: result.error.message, passed: false}); throw result.error;}
       const {samples, recovery, failures, backupProofs, offMs, stoppedMs} = result;
       const after = samples.filter(sample => services.includes(sample.name) && sample.startedMs >= recovery[sample.name].withinMs);
       const successful = after.filter(sample => sample.ok).length;
       const recoveredMs = Object.fromEntries(services.map(name => [name, recovery[name].withinMs ?? null]));
-      const retained = backupProofs.retained && isDeepStrictEqual(await savedData(signal), saved) &&
-        !failures.some(({check}) => check.startsWith('p1.backup'));
-      const pass = retained && Object.values(recoveredMs).every(ms => ms !== null && ms <= 90_000) &&
+      const savedAfter = !rejoinError && await savedData(signal).then(value => ({value}), error => ({error}));
+      const retained = backupProofs.retained && isDeepStrictEqual(savedAfter?.value, saved) && !failures.some(({check}) => check.startsWith('p1.backup'));
+      const pass = !rejoinError && retained && !failures.some(({check}) => check.endsWith('_baseline')) &&
+        Object.values(recoveredMs).every(ms => ms !== null && ms <= 90_000) &&
         services.every(name => after.some(sample => sample.name === name)) && successful * 100 >= after.length * 99;
-      report({node, offMs, stoppedMs, recoveredMs, afterRecovery: {successful, total: after.length}, retained, failures, passed: pass});
+      report({node, offMs, stoppedMs, recoveredMs, afterRecovery: {successful, total: after.length}, retained, failures, rejoined: !rejoinError, passed: pass});
+      if (rejoinError || savedAfter?.error) throw rejoinError ?? savedAfter.error;
       passed &&= pass;
     } finally {finished.abort(); await observation.catch(() => {});}
   }
