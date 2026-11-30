@@ -112,7 +112,7 @@ test('the Spain render binds the running pods to their selected cell roles', () 
   assert.ok(pods.every(item => item.metadata.namespace === 'waitron-cloud-es'));
   assert.deepEqual(pods.map(item => item.spec.template.spec.serviceAccountName), [
     'api', 'registration-worker', 'registration-worker', 'monitor-worker', 'monitor-worker',
-    'remote-reconciler', 'remote-gateway', 'registration-worker',
+    'remote-reconciler', 'remote-gateway', undefined,
   ]);
   const tokens = pods.map(item => item.spec.template.spec.automountServiceAccountToken === false);
   assert.deepEqual(tokens, [true, true, true, true, true, false, false, true]);
@@ -121,6 +121,7 @@ test('the Spain render binds the running pods to their selected cell roles', () 
 test('the Spain render refuses missing or misassigned running workload roles', () => {
   const { 'remote-reconciler': reconciler, ...withoutReconciler } = workloadRoles;
   for (const workload_roles of [withoutReconciler, { ...workloadRoles, 'remote-reconciler': reconciler.replace('es-01', 'es-02') },
+    { ...workloadRoles, 'remote-reconciler': reconciler.replace('111122223333', '444455556666') },
     { ...workloadRoles, 'remote-reconciler': workloadRoles.api }]) {
     assert.throws(() => renderDeployment({ ...infrastructure, workload_roles }, release), /Spain workload role/);
   }
@@ -129,6 +130,7 @@ test('the Spain render refuses missing or misassigned running workload roles', (
 test('the Spain gateway and reconciler receive access to just their own named records', () => {
   const { files } = renderDeployment(infrastructure, release);
   const { items } = readManifest(files, 'identity.yaml');
+  assert.deepEqual([...new Set(items.map(item => item.kind))], ['Namespace', 'ServiceAccount', 'Role', 'RoleBinding']);
   const state = readManifest(files, 'remote-state.yaml').items;
   assert.deepEqual(state.map(item => item.metadata.namespace), ['waitron-cloud-es', 'waitron-cloud-es']);
   assert.equal(items.filter(item => item.kind === 'Role').length, 2);

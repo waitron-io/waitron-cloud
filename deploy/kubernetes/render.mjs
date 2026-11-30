@@ -42,13 +42,16 @@ function countryWorkloads(images, gateway) {
   return country;
 }
 
-function countryIdentity(workloadRoles, workloads, schema, remote) {
-  const names = new Set([...workloads.items, schema].map(item => item.spec.template.spec.serviceAccountName));
+function countryIdentity(workloadRoles, workloads, remote) {
+  const names = new Set(workloads.items.map(item => item.spec.template.spec.serviceAccountName));
+  let accountId;
   const accounts = contract.roles.filter(role => names.has(contract.service_accounts[role])).map(role => {
     const arn = workloadRoles?.[role];
-    if (typeof arn !== 'string' || /^arn:aws:iam::[0-9]{12}:role\/waitron-es-es-01-([a-z-]+)$/.exec(arn)?.[1] !== role) {
+    const match = typeof arn === 'string' && /^arn:aws:iam::([0-9]{12}):role\/waitron-es-es-01-([a-z-]+)$/.exec(arn);
+    if (!match || match[2] !== role || (accountId && match[1] !== accountId)) {
       throw new Error(`Invalid Spain workload role: ${role}`);
     }
+    accountId = match[1];
     return { apiVersion: 'v1', kind: 'ServiceAccount', metadata: {
       name: contract.service_accounts[role], namespace, annotations: { 'eks.amazonaws.com/role-arn': arn },
     } };
@@ -71,7 +74,6 @@ function schemaJob(images) {
       parallelism: 1, completions: 1, backoffLimit: 0,
       template: { spec: {
         restartPolicy: 'Never', automountServiceAccountToken: false,
-        serviceAccountName: contract.service_accounts['registration-worker'],
         containers: [{
           name: 'migrate', image: images['registration-worker'], imagePullPolicy: 'IfNotPresent', workingDir: '/app',
           command: ['node', 'packages/registration/src/migrate-cli.ts'],
@@ -100,7 +102,7 @@ export function renderDeployment(infrastructure, release) {
   const remote = JSON.parse(remoteTemplate).items;
   const country = countryWorkloads(images, remote.find(item => item.kind === 'Deployment'));
   const schema = schemaJob(images);
-  const identity = countryIdentity(infrastructure.workload_roles, country, schema, remote);
+  const identity = countryIdentity(infrastructure.workload_roles, country, remote);
   // Route publication and election own the records after their initial creation.
   const state = remote.filter(item => item.kind === 'Secret' || item.kind === 'Lease');
   for (const item of state) item.metadata.namespace = namespace;
