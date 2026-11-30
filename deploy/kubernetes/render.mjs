@@ -105,6 +105,7 @@ function countryIngress(country, gateway, service, image) {
     name: 'proxy', image, imagePullPolicy: 'IfNotPresent',
     command: ['haproxy', '-W', '-db', '-f', '/run/country-proxy/country-proxy.cfg'],
     securityContext: {allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: {drop: ['ALL']}},
+    resources: {limits: {memory: '128Mi'}},
     ports: [{name: 'https', containerPort: 8443}],
     readinessProbe: {tcpSocket: {port: 'https'}, periodSeconds: 2},
     volumeMounts: [

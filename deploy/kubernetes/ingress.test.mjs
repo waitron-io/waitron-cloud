@@ -24,7 +24,7 @@ test('the Spain proxy uses the practice certificate for the account hostname', (
   const config = items.find(item => item.kind === 'ConfigMap' && item.metadata.name === 'country-proxy');
   assert.ok(config, 'country.yaml must include the country proxy configuration');
   const cfg = config.data['country-proxy.cfg'];
-  assert.match(cfg, /use_backend account_tls if \{ req\.ssl_sni -m str d667-practice\.waitron\.io \}/);
+  assert.match(cfg, /acl practice_sni req\.ssl_sni -m str d667-practice\.waitron\.io\n[\s\S]*use_backend account_tls if practice_sni\n/);
   assert.match(cfg, /bind 127\.0\.0\.1:3443 accept-proxy ssl crt \/run\/practice-tls\/proxy\.pem strict-sni/);
   const gateway = items.find(item => item.kind === 'Deployment' && item.metadata.name === 'remote-gateway');
   const pod = gateway.spec.template.spec;

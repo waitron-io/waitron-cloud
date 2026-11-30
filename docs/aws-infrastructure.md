@@ -742,8 +742,9 @@ that VPC or those zones; qualify those bindings before deployment.
 
 TCP 443 forwards unchanged to instance targets on TCP 30443. The load balancer
 holds no certificate or private key, so staff TLS still terminates at the
-venue. P1's router owns the distinct Cloud API and customer-domain certificate
-paths. Spain's WireGuard listener forwards UDP 51820 to UDP 31820. Both target
+venue. The Spain rehearsal proxy terminates account HTTPS for the practice name
+inside the gateway pod and passes staff TLS to the existing gateway listener.
+Spain's WireGuard listener forwards UDP 51820 to UDP 31820. Both target
 groups check TCP 30999 every ten seconds, with three successful or failed checks
 to change health. That endpoint must report the actual service readiness;
 an open TCP socket alone does not establish gateway or venue health.
@@ -763,10 +764,14 @@ The Spain country root attaches each cell’s two target groups to all three of
 that cell’s managed worker groups. Auto Scaling registers instances as it launches
 them. The `es-01` rehearsal render uses `externalTrafficPolicy: Cluster`
 so any registered worker can forward TCP 30443 and UDP 31820 to the ready
-gateway pod. Until the trusted HTTPS router is wired, TCP 30999 also reaches
-that pod’s TCP listener. Endpoint eligibility follows the gateway’s Lease and
-readiness probe. This policy can replace a client address with a worker address.
-Clients reported under the same address share the gateway’s connection limits.
+gateway pod. TCP 30443 reaches the proxy and TCP 30999 reaches the gateway's
+TCP listener. Pod readiness requires both the gateway's Lease and a listening
+proxy. The load balancer's TCP check verifies a connection to the eligible
+pod. Check account HTTPS and staff access separately before the first stop.
+This policy can replace a client address with a worker address. Clients reported
+under the same address share the gateway's connection limits. The practice
+account sees the proxy's address, so public requests share the account's
+120-request-per-minute address limit on its ordinary routes.
 See the [Kubernetes source-IP behaviour](https://kubernetes.io/docs/tutorials/services/source-ip/#source-ip-for-services-with-typenodeport)
 and the [Spain build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md).
 
