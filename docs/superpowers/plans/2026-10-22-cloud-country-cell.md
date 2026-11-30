@@ -1,8 +1,6 @@
 # P1: A country cell on Kubernetes implementation plan
 
-The local phase commands below describe the [historical rehearsal source](https://github.com/waitron-io/waitron-cloud/tree/52081c74b07e6bc95657c353113c27b6002b9b78).
-
-> **For agentic workers:** Use `superpowers:executing-plans` for the authorised inline execution, task by task. Read the TDD skill before writing implementation or tests. Do not spawn agents or ask the owner to choose execution again. The driver reviews and lands this documentation milestone before implementation; this milestone changes documentation only.
+> **For agentic workers:** Use `superpowers:executing-plans` for the authorised inline execution, task by task. Read the TDD skill before writing implementation or tests. Do not spawn agents or ask the owner to choose execution again. The driver reviews and lands this documentation milestone before implementation; this milestone changes documentation only. The local phase commands below describe the [historical rehearsal source](https://github.com/waitron-io/waitron-cloud/tree/52081c74b07e6bc95657c353113c27b6002b9b78).
 
 **Goal:** Package today's Cloud services, deploy them through an in-cluster repository reconciler, and prove that a genuine synthetic venue retains sign-in, remote access and backups through the loss of each of three local Kubernetes nodes.
 

@@ -151,5 +151,4 @@ marker. The disposable guest was removed.
 
 The [companion machine-stop check](https://github.com/waitron-io/waitron-cloud/blob/52081c74b07e6bc95657c353113c27b6002b9b78/docs/aws-infrastructure.md#rehearse-a-gateway-handover-on-a-private-kind-cell) was retired. The socket test separately changes a relay
 backend address while the old address can still answer and then stops the
-selected path. The Stockholm test still needs to exercise all three machine
-stops and an actual outside address change.
+selected path. The [accepted Stockholm result](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once) covers all three stops and records the remaining limits.

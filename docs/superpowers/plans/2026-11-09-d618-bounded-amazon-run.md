@@ -1,8 +1,6 @@
 # D618: one bounded Amazon experiment
 
-These launch and proof commands describe the [historical source](https://github.com/waitron-io/waitron-cloud/tree/52081c74b07e6bc95657c353113c27b6002b9b78).
-
-**Authority:** owner 9 November 15:17/21:25; watcher 23:11 approved PR1; owner 10 November 08:36 approved building **PR2**, approximately 550 changed lines, **stop at 825 additions plus deletions**. The owner alone checks the account and starts Amazon spending. The 473-second Claude plan read and correction preceded building.
+**Authority:** owner 9 November 15:17/21:25; watcher 23:11 approved PR1; owner 10 November 08:36 approved building **PR2**, approximately 550 changed lines, **stop at 825 additions plus deletions**. The owner alone checks the account and starts Amazon spending. The 473-second Claude plan read and correction preceded building. These launch and proof commands describe the [historical source](https://github.com/waitron-io/waitron-cloud/tree/52081c74b07e6bc95657c353113c27b6002b9b78).
 
 **Finish:** one owner-started three-machine experiment repeats D620's signup, pairing, remote-access/refusal and captured-backup restore checks before/after manifest host C stops, then deletes everything. PR1 supplies the local kind rehearsal; it establishes no production, data-failover or session-continuity claim.
 
