@@ -1,26 +1,60 @@
-# D668 remote access readiness implementation plan
+# D668 remote access readiness
 
-Lane G draft for Claude review. In the 30 November D643 trial HTTPS worked while Cloud and the box showed `provisioning`. Set `ready` from existing checks, return to `provisioning` when they fail, and prove both locally.
+The D643 phone trial reached Waitron over HTTPS while Cloud and the paired box showed
+`provisioning`. Use Cloud’s existing checks to set and clear `ready` so the paired box can
+offer **Copy link** and the QR code. The later phone check qualifies both controls.
 
-## Use the existing monitor
+## Build
 
-- Placement sets `provisioning` (`packages/remote-access/src/placement.ts:125`). Test Cloud's manifest worker publishes signed routes and coordinates certificate issuance (`deploy/test-cloud/remote-runtime.mjs:105–145`). `packages/remote-access/src/gateway-cli.ts:60–90` applies routes and WireGuard peers.
-- Test Cloud runs the probe and monitor (`deploy/test-cloud/compose.yaml:94–123`, `deploy/test-cloud/runtime.mjs:10`). `packages/remote-access/src/probe.ts:73–92,176–201` verifies staff TLS through the tunnel and public TLS through the gateway. After the public challenge, the 200 availability response comes from Waitron over WireGuard (`public-gate.ts:252–273`). `probe-observations.ts:45–60` checks installation, revision and both active names before recording results.
-- In `packages/registration/src/monitoring.ts:28–64`, use the current test installation lock and match observations to its placement, revision and active names. Require both healthy checks within the existing freshness window (five minutes by default), both certificate validity windows to include now, and no moved-record warning on an active custom name. Update only the changed state. Demote `ready` on the next monitor pass if the placement or evidence is missing, failed, stale or expired. Keep disabled, revoked and superseded rows out of transitions. A replacement needs its own evidence even with the same names.
-- The signed configuration read returns this state (`packages/registration/src/installations.ts:54–73,155–163`). The staff display also needs fresh box-reported health (`apps/portal/src/remote-types.ts:68`). Per D643, Waitron's `apps/server/src/cloud-customer-menu.ts` gates Copy link and QR on `ready`. Sharing, Cloud's block and menu port 8443 remain separate (`public-gate.ts:76–86,140–155`).
+- Reuse the existing monitor in `packages/registration/src/monitoring.ts:28–64`. The
+  public probe verifies TLS and completes an availability request through the published
+  route over WireGuard. The staff probe verifies the certificate served by Waitron through
+  the tunnel. Require both because the same service state describes both names. Reuse the
+  moved-record warning to exclude a custom name that Cloud knows points elsewhere.
+  See `packages/remote-access/src/probe.ts:73–92,176–201` and `public-gate.ts:252–273`.
+- Under the current test installation’s existing lock, use its placement and the observations
+  matching its installation, revision and active names. Require two healthy, fresh observations
+  (five minutes by default) and currently valid certificates. Move `provisioning` to `ready`
+  when all pass and `ready` back to `provisioning` on the next pass if evidence fails or is
+  missing, stale or expired. Change only that state. Transitions apply to active, current
+  installations in those two states. The probes establish reachability for the active names.
+  During a same-name move or replacement, a fresh probe can follow the predecessor’s route
+  until the gateway updates. Treat readiness as a display signal about reachability. The
+  existing move and replacement checks remain the authority for identifying the new peer.
+- Waitron at `594a95e9c4` accepts an equal revision and saves the returned view on refresh
+  (`apps/server/src/cloud-installation.ts:68–82,337–358,383–397`). The menu status endpoint
+  reads this saved state (`apps/server/src/cloud-api.ts:180–188` and
+  `cloud-customer-menu.ts:18–29`). The staff display also reads its existing box health report
+  (`apps/portal/src/remote-types.ts:68`). Keep the change in the current Test Cloud service,
+  monitor and read paths. Test Cloud already runs the probe and monitor
+  (`deploy/test-cloud/compose.yaml:94–123`).
 
-## Prove the change locally
+## Prove it
 
-1. Extend the PostgreSQL product tests in `packages/registration/test/monitoring.test.ts`. Check promotion and recovery, demotion for either failed check, stale or expired evidence or a moved custom name, and refusal to promote from old names, revisions or predecessor results. Check disabled and revoked rows, unchanged configuration and revision, and `installationView`. Run the first command before the change to see promotion stuck at `provisioning` and demotion stuck at `ready`, then rerun after the fix.
-2. In `scripts/test-local-remote.mjs:255–292`, replace the manual `ready` write with real gateway probes, the observation store and a monitor pass. Check Cloud and the paired box after normal refresh. Reuse the peer stop and restart to check demotion and recovery while the second venue stays ready. Keep existing assertions. Update `docs/local-monitoring.md` and `docs/backlog.md` with the result.
+1. Extend `packages/registration/test/monitoring.test.ts`. In PostgreSQL, check promotion
+   and recovery, demotion on either failure and on stale or expired evidence, and the custom
+   DNS guard. Check that old names, revisions and predecessors cannot promote the current
+   installation. Check the excluded states and unchanged configuration and revision. Run
+   before the change and observe the missing transitions, then rerun after the fix.
+2. In `scripts/test-local-remote.mjs:255–292`, replace the manual state write with existing
+   probe recording and the first monitor pass. Use the existing authenticated refresh, then read
+   `GET /management-api/cloud/customer-menu` on the fixture box for `ready` and its HTTPS
+   origin. Verify Cloud state during the peer and gateway outages, stale phase and recoveries,
+   including the other venue’s isolation. Keep existing assertions. The fixture’s existing
+   synthetic box health report exercises staff status separately. Update
+   `docs/local-monitoring.md` and the D643 backlog entry.
 
 ```sh
 node scripts/test-postgres.mjs exec pnpm --dir packages/registration exec node --test test/monitoring.test.ts
 WAITRON_CHECKOUT=/absolute/path/to/waitron node scripts/test-postgres.mjs exec node scripts/test-local-remote.mjs
 ```
 
-Use the existing [proof build steps](../../local-remote-access.md#run-the-proof). Estimate 20–35 product lines, 65–100 test lines and 15–25 proof lines. Scope is test service and disposable checks. No worker, migration, contract, endpoint or proof tooling additions.
+Use the [proof build steps](../../local-remote-access.md#run-the-proof). Estimate 20–35
+product lines, 65–100 test lines and 20–35 lines in the existing rehearsal.
 
-**Review gaps.** The probe labels results with the database assignment. TLS carries no peer or cell identity, so the driver must settle whether same-name handover needs stronger evidence. Confirm both active names are reachable and trusted from the Test Cloud probe container. The Amazon layout defaults to staging certificates, and the probe uses standard trust (`deploy/test-cloud/compose.amazon.yaml:56`, `deploy/test-cloud/runtime.mjs:26`).
-
-**After landing and separate booking.** Add one test dish with a photo to the paired box's test menu. Pass only when Cloud and the refreshed box show `ready` and both Copy link and the scanned QR open the same active HTTPS menu with that dish and photo in fresh phone windows over mobile data. Remove the test dish after the attempt and verify its removal. Record unavailable names as unproved.
+After landing, check the paired installation has two fresh healthy probe observations before
+booking the phone. The worker uses normal TLS trust, and the Amazon layout defaults to staging
+certificates (`packages/remote-access/src/probe-cli.ts:18`, `deploy/test-cloud/compose.amazon.yaml:56`).
+If a probe fails, record its cause before booking. Add a test dish with a photo. Verify the
+refreshed box shows `ready` and that Copy link and the scanned QR open the same HTTPS menu
+with the photo on mobile data. Remove the test dish and verify removal.
