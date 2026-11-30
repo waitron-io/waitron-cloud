@@ -52,6 +52,7 @@ for (const [scope, label, region] of [['global', 'global', 'eu-central-1'], ['co
     assert.equal(module(scope, 'cell').cell_id, '${each.key}');
     assert.equal(module(scope, 'cell').kubernetes_version, '${var.compute.kubernetes_version}');
     assert.equal(module(scope, 'cell').operator_role_arns, '${var.compute.operator_role_arns}');
+    assert.equal(module(scope, 'cell').enable_private_api_access, scope === 'country' ? '${each.key == "es-01"}' : undefined);
   });
   // Subnet IDs alone do not order outbound routes and their associations.
   test(`${scope} waits for the complete network before starting each cell`, () => {

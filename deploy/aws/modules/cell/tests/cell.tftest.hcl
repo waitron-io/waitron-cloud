@@ -5,8 +5,9 @@ mock_provider "aws" {
   mock_data "aws_caller_identity" { defaults = { account_id = "333333333333" } }
   mock_data "aws_region" { defaults = { region = "eu-south-2" } }
   mock_data "aws_availability_zones" { defaults = { zone_ids = ["eus2-az1", "eus2-az2", "eus2-az3"] } }
+  mock_resource "aws_eks_node_group" { defaults = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-es-worker" }] }] } }
   mock_resource "aws_eks_cluster" {
-    defaults = { identity = [{ oidc = [{ issuer = "https://oidc.eks.eu-south-2.amazonaws.com/id/SYNTHETIC" }] }] }
+    defaults = { endpoint = "https://synthetic.eks.eu-south-2.amazonaws.com", identity = [{ oidc = [{ issuer = "https://oidc.eks.eu-south-2.amazonaws.com/id/SYNTHETIC" }] }] }
   }
 }
 variables {
@@ -82,6 +83,36 @@ run "no_implicit_admin" {
     error_message = "Only the explicitly supplied operator roles may receive cluster administration"
   }
 }
+run "private_api_through_a_cell_worker" {
+  command = plan
+  variables { enable_private_api_access = true }
+  override_resource {
+    target = aws_eks_node_group.zone["eus2-az3"]
+    values = { resources = [{ remote_access_security_group_id = "", autoscaling_groups = [{ name = "synthetic-third-zone-worker" }] }] }
+  }
+  assert {
+    condition     = aws_iam_role_policy_attachment.node["AmazonSSMManagedInstanceCore"].policy_arn == "arn:aws:iam::aws:policy/AmazonSSMManagedInstanceCore" && one(aws_launch_template.node.tag_specifications).resource_type == "instance" && one(aws_launch_template.node.tag_specifications).tags["waitron:cell"] == "es-01"
+    error_message = "The existing workers must register with Systems Manager and carry the cell tag"
+  }
+  assert {
+    condition = aws_ssm_document.private_api[0].document_type == "Session" && jsondecode(aws_ssm_document.private_api[0].content).sessionType == "Port" && jsondecode(aws_ssm_document.private_api[0].content).properties == {
+      host = "synthetic.eks.eu-south-2.amazonaws.com", portNumber = "443", localPortNumber = "8443", type = "LocalPortForwarding"
+    } && !can(jsondecode(aws_ssm_document.private_api[0].content).parameters)
+    error_message = "The session must forward only to the actual HTTPS cluster endpoint without caller-supplied destinations"
+  }
+  assert {
+    condition = toset(keys(aws_iam_role_policy.private_api)) == toset(var.operator_role_arns) && alltrue([
+      for policy in values(aws_iam_role_policy.private_api) : policy.role == "country-admin" && jsondecode(policy.policy).Version == "2012-10-17" && jsondecode(policy.policy).Statement == [
+        { Sid = "ConnectWorker", Effect = "Allow", Action = "ssm:StartSession", Resource = "arn:aws:ec2:eu-south-2:333333333333:instance/*", Condition = { StringEquals = { "ssm:resourceTag/waitron:cell" = "es-01" }, BoolIfExists = { "ssm:SessionDocumentAccessCheck" = "true" } } },
+        { Sid = "UseApiDocument", Effect = "Allow", Action = "ssm:StartSession", Resource = "arn:aws:ssm:eu-south-2:333333333333:document/waitron-es-01-private-api" },
+        { Effect = "Allow", Action = ["ssmmessages:OpenDataChannel", "ssm:TerminateSession"], Resource = "arn:aws:ssm:eu-south-2:333333333333:session/*", Condition = { StringEquals = { "ssm:resourceTag/aws:ssmmessages:session-id" = "$${aws:userid}" } } },
+        { Effect = "Allow", Action = "eks:DescribeCluster", Resource = "arn:aws:eks:eu-south-2:333333333333:cluster/waitron-es-01" },
+        { Effect = "Allow", Action = ["autoscaling:SuspendProcesses", "autoscaling:ResumeProcesses"], Resource = [for name in ["synthetic-es-worker", "synthetic-es-worker", "synthetic-third-zone-worker"] : "arn:aws:autoscaling:eu-south-2:333333333333:autoScalingGroup:*:autoScalingGroupName/${name}"] }
+      ]
+    ])
+    error_message = "The cell operator policy must grant only the named document, tagged workers, own session, EKS cluster and worker replacement controls"
+  }
+}
 run "control_plane_audit_logs" {
   command = plan
   assert {
@@ -133,7 +164,7 @@ run "global_cell" {
     values = { region = "eu-central-1" }
   }
   assert {
-    condition     = aws_eks_cluster.cell.name == "waitron-global-01" && output.cell.region == "eu-central-1"
+    condition     = aws_eks_cluster.cell.name == "waitron-global-01" && output.cell.region == "eu-central-1" && length(aws_ssm_document.private_api) == 0 && length(aws_iam_role_policy.private_api) == 0
     error_message = "The global service cell must remain separate from Spain"
   }
 }

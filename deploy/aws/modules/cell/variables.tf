@@ -47,3 +47,8 @@ variable "database_client_security_group_id" {
     error_message = "Supply an exact database-client security group ID or omit it for a standalone cell"
   }
 }
+
+variable "enable_private_api_access" {
+  type    = bool
+  default = false
+}

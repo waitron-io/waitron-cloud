@@ -14,7 +14,10 @@ resource "aws_iam_role_policy_attachment" "control_plane" {
   policy_arn = "arn:aws:iam::aws:policy/AmazonEKSClusterPolicy"
 }
 resource "aws_iam_role_policy_attachment" "node" {
-  for_each   = toset(["AmazonEKSWorkerNodePolicy", "AmazonEKS_CNI_Policy", "AmazonEC2ContainerRegistryPullOnly"])
+  for_each = toset(concat(
+    ["AmazonEKSWorkerNodePolicy", "AmazonEKS_CNI_Policy", "AmazonEC2ContainerRegistryPullOnly"],
+    var.enable_private_api_access ? ["AmazonSSMManagedInstanceCore"] : []
+  ))
   role       = aws_iam_role.node.name
   policy_arn = "arn:aws:iam::aws:policy/${each.key}"
 }
@@ -83,6 +86,13 @@ resource "aws_eks_cluster" "cell" {
 }
 resource "aws_launch_template" "node" {
   name = "waitron-${var.cell_id}"
+  dynamic "tag_specifications" {
+    for_each = var.enable_private_api_access ? [var.cell_id] : []
+    content {
+      resource_type = "instance"
+      tags          = { "waitron:cell" = tag_specifications.value }
+    }
+  }
   block_device_mappings {
     device_name = "/dev/xvda"
     ebs {
