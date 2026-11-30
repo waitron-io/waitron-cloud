@@ -45,7 +45,7 @@
     },
     {
       "apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "remote-worker"},
-      "spec": {"replicas": 2, "template": {"spec": {"serviceAccountName": "remote-worker", "containers": [{
+      "spec": {"replicas": 2, "template": {"spec": {"containers": [{
         "name": "remote-worker", "image": "remote-reconciler", "workingDir": "/app",
         "command": ["node", "deploy/kubernetes/remote-worker.mjs"],
         "readinessProbe": {"exec": {"command": ["test", "-f", "/tmp/remote-worker-ready"]}, "periodSeconds": 2}

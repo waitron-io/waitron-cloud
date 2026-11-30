@@ -1,16 +1,18 @@
 import {readFile} from 'node:fs/promises';
 import {request} from 'node:https';
 
-export function kubernetesObject(path) {
+export async function kubernetesObject(api, resource, name) {
   const serviceAccount = '/var/run/secrets/kubernetes.io/serviceaccount/';
-  const ca = readFile(serviceAccount + 'ca.crt');
+  const [ca, namespace] = await Promise.all([
+    readFile(serviceAccount + 'ca.crt'), readFile(serviceAccount + 'namespace', 'utf8'),
+  ]);
+  const path = `${api}/namespaces/${encodeURIComponent(namespace.trim())}/${resource}/${name}`;
   async function call(method, value, signal) {
     const payload = value === undefined ? undefined : JSON.stringify(value);
     const headers = {authorization: 'Bearer ' + (await readFile(serviceAccount + 'token', 'utf8')).trim(),
       ...(payload && {'content-type': 'application/json', 'content-length': Buffer.byteLength(payload)})};
-    const root = await ca;
     return new Promise((resolve, reject) => {
-      const req = request({hostname: 'kubernetes.default.svc', path, method, ca: root, headers,
+      const req = request({hostname: 'kubernetes.default.svc', path, method, ca, headers,
         signal: AbortSignal.any([AbortSignal.timeout(3000), ...[signal].filter(Boolean)])}, res => {
         const chunks = [];
         res.on('data', chunk => chunks.push(chunk));

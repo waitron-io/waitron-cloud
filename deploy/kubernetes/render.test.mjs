@@ -2,7 +2,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { renderDeployment } from './render.mjs';
 
-const infrastructure = { version: 1, scope: 'country', country: 'es', cells: { 'es-01': {} } };
+const rehearsalRoles = ['api', 'registration-worker', 'monitor-worker', 'remote-reconciler', 'remote-gateway'];
+const workloadRoles = Object.fromEntries(rehearsalRoles.map(role => [role, `arn:aws:iam::111122223333:role/waitron-es-es-01-${role}`]));
+const infrastructure = { version: 1, scope: 'country', country: 'es', cells: { 'es-01': {} }, workload_roles: workloadRoles };
 const runtime = `registry.example.test/waitron-cloud/runtime@sha256:${'a'.repeat(64)}`;
 const verifier = `registry.example.test/waitron-cloud/backup-verifier@sha256:${'b'.repeat(64)}`;
 const release = { version: 1, images: {
@@ -14,7 +16,7 @@ test('the Spain handoff yields a stable file with all pinned release images', ()
   const result = renderDeployment(infrastructure, release);
   const reordered = Object.fromEntries(Object.entries(release.images).reverse());
   assert.deepEqual(result, renderDeployment(infrastructure, { ...release, images: reordered }));
-  assert.deepEqual(result.files.map(file => file.path), ['release.json', 'schema.yaml', 'country.yaml']);
+  assert.deepEqual(result.files.map(file => file.path), ['release.json', 'identity.yaml', 'remote-state.yaml', 'schema.yaml', 'country.yaml']);
   assert.deepEqual(JSON.parse(result.files[0].contents), release);
   assert.match(result.treeDigest, /^[a-f0-9]{64}$/);
   const changed = { ...release, images: { ...release.images, 'backup-verifier': runtime } };
@@ -96,6 +98,59 @@ test('the Spain manifests start the existing commands with their release pins an
     'sh', '-ec', 'test -f /state/lease-active && node deploy/test-cloud/gateway-health.mjs',
   ]);
 });
+
+test('the Spain render binds the running pods to their selected cell roles', () => {
+  const { files } = renderDeployment(infrastructure, release);
+  const read = path => readManifest(files, path);
+  const { items } = read('identity.yaml');
+  assert.deepEqual(items.filter(item => item.kind === 'Namespace').map(item => item.metadata.name), ['waitron-cloud-es']);
+  const accounts = items.filter(item => item.kind === 'ServiceAccount');
+  assert.deepEqual(Object.fromEntries(accounts.map(({ metadata }) => [metadata.name, metadata.annotations['eks.amazonaws.com/role-arn']])), workloadRoles);
+  assert.ok(items.filter(item => item.kind !== 'Namespace').every(item => item.metadata.namespace === 'waitron-cloud-es'));
+  const schema = read('schema.yaml');
+  const pods = [...read('country.yaml').items, schema];
+  assert.ok(pods.every(item => item.metadata.namespace === 'waitron-cloud-es'));
+  assert.deepEqual(pods.map(item => item.spec.template.spec.serviceAccountName), [
+    'api', 'registration-worker', 'registration-worker', 'monitor-worker', 'monitor-worker',
+    'remote-reconciler', 'remote-gateway', 'registration-worker',
+  ]);
+  const tokens = pods.map(item => item.spec.template.spec.automountServiceAccountToken === false);
+  assert.deepEqual(tokens, [true, true, true, true, true, false, false, true]);
+});
+
+test('the Spain render refuses missing or misassigned running workload roles', () => {
+  const { 'remote-reconciler': reconciler, ...withoutReconciler } = workloadRoles;
+  for (const workload_roles of [withoutReconciler, { ...workloadRoles, 'remote-reconciler': reconciler.replace('es-01', 'es-02') },
+    { ...workloadRoles, 'remote-reconciler': workloadRoles.api }]) {
+    assert.throws(() => renderDeployment({ ...infrastructure, workload_roles }, release), /Spain workload role/);
+  }
+});
+
+test('the Spain gateway and reconciler receive access to just their own named records', () => {
+  const { files } = renderDeployment(infrastructure, release);
+  const { items } = readManifest(files, 'identity.yaml');
+  const state = readManifest(files, 'remote-state.yaml').items;
+  assert.deepEqual(state.map(item => item.metadata.namespace), ['waitron-cloud-es', 'waitron-cloud-es']);
+  assert.equal(items.filter(item => item.kind === 'Role').length, 2);
+  assert.equal(items.filter(item => item.kind === 'RoleBinding').length, 2);
+  for (const [name, apiGroup, resource, kind, record] of [
+    ['remote-reconciler', '', 'secrets', 'Secret', 'remote-routes'],
+    ['remote-gateway', 'coordination.k8s.io', 'leases', 'Lease', 'remote-gateway'],
+  ]) {
+    const role = items.find(item => item.kind === 'Role' && item.metadata.name === name);
+    assert.deepEqual(role.rules, [{ apiGroups: [apiGroup], resources: [resource], resourceNames: [record], verbs: ['get', 'update'] }]);
+    const binding = items.find(item => item.kind === 'RoleBinding' && item.metadata.name === name);
+    assert.deepEqual(binding.roleRef, { apiGroup: 'rbac.authorization.k8s.io', kind: 'Role', name });
+    assert.deepEqual(binding.subjects, [{ kind: 'ServiceAccount', name, namespace: 'waitron-cloud-es' }]);
+    assert.ok(state.some(item => item.kind === kind && item.metadata.name === record));
+  }
+});
+
+function readManifest(files, path) {
+  const file = files.find(file => file.path === path);
+  assert.ok(file, `the render must include ${path}`);
+  return JSON.parse(file.contents);
+}
 
 test('the gateway leaves its deployment cell UUID for service binding', () => {
   const { files } = renderDeployment(infrastructure, release);

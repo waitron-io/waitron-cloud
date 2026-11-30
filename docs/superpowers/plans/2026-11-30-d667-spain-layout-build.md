@@ -38,9 +38,9 @@ node --input-type=module -e '
 ' es-01-handoff.json release-v1.json
 ```
 
-The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json`, `schema.yaml` and `country.yaml` with one digest covering all three. `country.yaml` describes the account and portal, the email, usage, monitor, probe and remote workers, and the elected gateway. Both probe replicas check the synthetic venue. The identity slice binds the service accounts and replaces the fixed local namespace in the remote worker and gateway commands. The services slice supplies the runtime cell UUID, credentials and endpoints before any apply.
+The handoff command checks the input against the `infrastructure_v1` schema. The renderer returns `release.json` and four manifests with one digest covering all five files. `identity.yaml` creates `waitron-cloud-es` and binds the running pods to the selected cell's workload roles. The account process serves the portal using the `api` service account. `remote-state.yaml` supplies the initial route Secret and gateway Lease. `country.yaml` describes the workloads. Both probe replicas check the synthetic venue. The services slice supplies the runtime cell UUID, credentials and endpoints before any apply.
 
-Once that wiring is ready, apply `schema.yaml` first and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal.
+Once that wiring is ready, apply `identity.yaml` first. Create the initial records with `kubectl create -f remote-state.yaml`. If you resume a rollout, create only missing records so the reconciler's published routes and gateway election survive. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal.
 
 ## Run once in the booked window
 
