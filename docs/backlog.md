@@ -846,8 +846,8 @@ implementation or production evidence.
   sizes the missing wiring and prices one three-stop rehearsal with managed services.
   The owner accepted the estimate. The
   [cleared build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md) shows how to
-  render the pinned workloads, migration and country service account bindings. Service and ingress
-  wiring and the remaining checks in the build plan are open.
+  render the pinned workloads, migration, country service accounts and service settings. Ingress
+  and the remaining checks in the build plan are open.
   The paid run needs booking after the build. The cause of the staff HTTPS reset after
   recovery remains open. Keep that gateway investigation separate
   from the rehearsal relay's initial timeout. See the

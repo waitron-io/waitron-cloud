@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import contract from '../aws/contracts/p1-roles-v1.json' with { type: 'json' };
 
+import { bindCountryRuntime } from './country-runtime.mjs';
+
 const countryTemplate = readFileSync(new URL('./country.yaml', import.meta.url), 'utf8');
 const remoteTemplate = readFileSync(new URL('./remote.yaml', import.meta.url), 'utf8');
 const namespace = contract.namespaces.country;
@@ -103,6 +105,7 @@ export function renderDeployment(infrastructure, release) {
   const country = countryWorkloads(images, remote.find(item => item.kind === 'Deployment'));
   const schema = schemaJob(images);
   const identity = countryIdentity(infrastructure.workload_roles, country, remote);
+  bindCountryRuntime(infrastructure.database, country, schema);
   // Route publication and election own the records after their initial creation.
   const state = remote.filter(item => item.kind === 'Secret' || item.kind === 'Lease');
   for (const item of state) item.metadata.namespace = namespace;
