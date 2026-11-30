@@ -210,7 +210,7 @@ function validCloudActionRequest(value:unknown):boolean{
   &&Object.hasOwn(translations.en,`cloudAction_${row.actionId}`)&&['ask-first','act-and-report'].includes(row.policy)
   &&['pending','approved','rejected','superseded'].includes(row.state)
   &&(outcome==null||outcome.status==='confirmed'||row.actionId==='release_expand'&&outcome.status==='held'&&
-    ['source_changed','access_refused'].includes(outcome.reason))
+    ['source_changed','access_refused','invalid_patch'].includes(outcome.reason))
   &&['occurrence','cell','target','proposal','evidence'].every(key=>typeof row[key]==='string'&&row[key].length>0&&row[key].length<=1000)
   &&typeof row.createdAt==='string'&&Number.isFinite(Date.parse(row.createdAt))
   &&[row.decidedAt,row.approvalExpiresAt].every(time=>time===null||typeof time==='string'&&Number.isFinite(Date.parse(time)))

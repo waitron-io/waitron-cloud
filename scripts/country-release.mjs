@@ -135,6 +135,18 @@ const localName = /^[a-z0-9][a-z0-9-]{0,62}$/;
 const sourceKind = 'gitrepositories.source.toolkit.fluxcd.io';
 const rootKind = 'kustomizations.kustomize.toolkit.fluxcd.io';
 
+function patchRefusal(stderr) {
+  const status = /^Error from server \((Conflict|NotFound|Forbidden|Unauthorized|Invalid|BadRequest)\):/m.exec(stderr)?.[1];
+  if (status === 'Conflict' || status === 'NotFound') return 'source_changed';
+  if (status === 'Forbidden' || status === 'Unauthorized' ||
+      /^error: You must be logged in to the server \((Unauthorized|the server has asked for the client to provide credentials)\)$/m.test(stderr)) {
+    return 'access_refused';
+  }
+  if (status === 'Invalid' || status === 'BadRequest' || /^The GitRepository "release" is invalid:/m.test(stderr)) {
+    return 'invalid_patch';
+  }
+}
+
 function runKube(cell, ...args) {
   return kubectl('kubectl', ['--kubeconfig', cell.kubeconfig, '--namespace', cell.name,
     '--request-timeout=3s', ...args], {encoding: 'utf8', timeout: 5000});
@@ -218,9 +230,8 @@ async function releaseExecutor(config, binding) {
           spec: {ref: {commit}},
         }));
       } catch (error) {
-        const refusal = /^Error from server \((Conflict|Forbidden|Unauthorized)\):/m.exec(error.stderr ?? '')?.[1];
-        if (refusal === 'Conflict') return 'source_changed';
-        if (refusal) return 'access_refused';
+        const refusal = patchRefusal(error.stderr ?? '');
+        if (refusal) return refusal;
         throw Error('Local Kubernetes patch reply unavailable for ' + name + ' (' + (error.code ?? 'unknown') + ')');
       }
     },

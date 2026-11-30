@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
 export type CloudActionProposal={occurrence:string;actionId:string;cell:string;target:string;proposal:string;evidence:string};
 export type CloudActionDecision={requestId:string;version:number;decision:'approved'|'rejected'};
-export type CloudReleaseRefusal = 'source_changed' | 'access_refused';
+export type CloudReleaseRefusal = 'source_changed' | 'access_refused' | 'invalid_patch';
 export type CloudActionOutcome = {status: 'confirmed'} | {status: 'held'; reason: CloudReleaseRefusal};
 export class CloudActionError extends Error{
  readonly code:'invalid_input'|'conflict';

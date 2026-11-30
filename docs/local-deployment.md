@@ -142,7 +142,8 @@ watcher can propose a new attempt. Look for its effect ID
 on the first Flux source, its applied revision on the first Flux Kustomization
 and the candidate image on the account Deployment. Restart the first cell's
 port-forward if it ended during the Deployment roll. Restarting the command reconciles
-the saved effect.
+the saved effect. After a database connection failure, restore that connection
+and restart the same command.
 
 When Kubernetes refuses the patch, the operator action shows the hold and
 its reason. Record the request and its reason, then tear down the disposable

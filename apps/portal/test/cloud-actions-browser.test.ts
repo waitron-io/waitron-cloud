@@ -117,6 +117,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    ...{outcome:{status:'held',reason:'source_changed'},dispatchStartedAt:'2026-11-16T19:02:00Z'}}];
   await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
   await proposal.getByText(locale==='en'?'Release held because the Flux source changed.':'Versión detenida porque cambió la fuente de Flux.',{exact:true}).waitFor();
+  assert.doesNotMatch(await proposal.innerText(),locale==='en'?/Approval expires/:/La aprobación caduca/);
   assert.equal(await proposal.getByRole('button').count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
   assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
