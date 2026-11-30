@@ -520,12 +520,13 @@ test('public menu serves content-named WOFF2 fonts like other menu assets',async
   assert.equal(await response.text(),'font bytes');
   assert.equal(response.headers.get('content-type'),'font/woff2');
   assert.equal(response.headers.get('cache-control'),'public, max-age=31536000, immutable');
-  for(const path of [`${fonts}readme.woff2`,`${fonts}${hash}.woff`,`${fonts}nested/${hash}.woff2`,font+'?',
-   `${fonts}${'A'.repeat(64)}.woff2`,`${fonts}${'a'.repeat(63)}.woff2`,font+'x'])
+  for(const path of [`${fonts}readme.woff2`,`${fonts}${hash}.woff`,`${fonts}nested/${hash}.woff2`,font+'?',font+'x',
+   `${fonts}${'A'.repeat(64)}.woff2`,`${fonts}${'g'.repeat(64)}.woff2`,`${fonts}${hash}_woff2`,
+   `${fonts}${'a'.repeat(63)}.woff2`,`${fonts}${'a'.repeat(65)}.woff2`])
    assert.equal((await f.send(path)).status,404,path);
   const head=await f.send(font,{},'HEAD');
   assert.equal(head.status,200);
-  assert.equal(await head.text(),'');
+  assert.equal(head.headers.get('content-type'),'font/woff2');
   assert.equal((await f.send(font,{},'POST')).status,405);
   assert.equal(f.count(),2);
  }finally{await f.close();}
