@@ -5,6 +5,10 @@ export class MalformedAccountJsonError extends AccountHttpError {
 }
 
 export async function readBoundedJsonObject(request: Request, maxBytes = 16384, timeoutMs = 5000): Promise<Record<string, unknown>> {
+  return (await readBoundedJsonObjectWithSize(request, maxBytes, timeoutMs)).object;
+}
+
+export async function readBoundedJsonObjectWithSize(request: Request, maxBytes: number, timeoutMs = 5000) {
   if (!/^application\/json(?:\s*;\s*charset=utf-8)?$/i.test(request.headers.get('content-type') ?? '')
     || (request.headers.has('content-encoding') && request.headers.get('content-encoding') !== 'identity')) throw new AccountHttpError(415, 'invalid_input');
   const length = request.headers.get('content-length');
@@ -31,7 +35,7 @@ export async function readBoundedJsonObject(request: Request, maxBytes = 16384, 
     try {parsed = JSON.parse(new TextDecoder('utf-8', {fatal: true}).decode(Buffer.concat(chunks)));}
     catch {throw new MalformedAccountJsonError();}
     if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new AccountHttpError(400, 'invalid_input');
-    return parsed as Record<string, unknown>;
+    return {object: parsed as Record<string, unknown>, size};
   } finally {
     clearTimeout(timer); request.signal.removeEventListener('abort', onAbort);
     if (reader) {void reader.cancel().catch(() => {}); reader.releaseLock();}

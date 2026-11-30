@@ -1,27 +1,43 @@
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
-import {relayBody,relayHoursLink,type RelayBody} from './relay-payload.ts';
+import {relayBody,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
+import {relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {testInboxFrom} from './venue-mail-sender.ts';
 export type RelayDelivery='accepted'|'temporary'|'refused'|'uncertain';
-export type RelayContent=RelayBody&{managementOrigin:string};
+export type {RelayContent} from './relay-payload.ts';
 export type RelaySender={name?:string;replyTo:string;from?:string};
+interface RelayTemplate {
+ subject:string;
+ text:string;
+ html?:string;
+ attachments?:{filename:string;contentType:string;content:Buffer}[];
+}
 
 /** Revalidate decrypted content before it can reach any SMTP field. */
-export function relayTemplate(content:RelayContent){
- const {managementOrigin,...body}=content;
- relayBody(JSON.stringify(body),true);
+export function relayTemplate(content:RelayContent):RelayTemplate{
+ const {managementOrigin,detached,...stored}=content;
+ const body=relayBody(JSON.stringify(stored),true);
+ const parts=relayDetachedContent(body,detached);
  const origin=new URL(managementOrigin);
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
- if(body.version===2){
+ const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
+ if(body.class==='invoice'&&parts?.attachment)return {...relayInvoice(body),attachments:[parts.attachment]};
+ if(body.class==='daily_report'&&parts?.report){
+  const {subject,text,linkLabel}=relayDailyReport(body,parts.report);
+  const link=new URL('/sales',origin).href;
+  return {subject,text:text+'\n\n'+linkLabel+' '+link+'\n',
+   html:'<p style="white-space:pre-wrap">'+escape(text)+'</p><p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
+ }
+ if(body.version===2&&body.class!=='invoice'&&body.class!=='daily_report'){
   const {subject,text}=relayStaffNotice(body);
-  const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
   const link=relayHoursLink(body,managementOrigin);
   if(!link)return {subject,text,html};
   const label=body.locale.startsWith('es')?'Revisar horas':'Review hours';
   return {subject,text:text+'\n'+label+': '+link+'\n',html:html+'<p><a href="'+escape(link)+'">'+label+'</a></p>'};
  }
+ if(body.version!==1)throw new Error('relay_unavailable');
  const spanish=body.locale.startsWith('es');
  const subject=body.class==='invitation'?(spanish?'Invitación a Waitron':'Your Waitron invitation')
   :body.class==='password_reset'?(spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password')

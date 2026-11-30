@@ -311,7 +311,7 @@ export type {HistoryCleanupCategory, HistoryCleanupCategoryReport, HistoryCleanu
 export {pairingCodeKeysFromEnv,upgradePairingCodes,type PairingCodeKeys} from './pairing-codes.ts';
 
 export {RelayMessages,type RelayAdmissionConfig,type RelayAction} from './relay-messages.ts';
-export {RelayMessageError,RelayKeys} from './relay-payload.ts';
+export {RelayMessageError,RelayKeys,relayDetachedField} from './relay-payload.ts';
 export {RelayError,RelayGrantStore,setupEmailConsentBody,type RelayAfterSetupConsent} from './relay-grants.ts';
 export {RelayControl, type RelayControlStatus} from './relay-control.ts';
 

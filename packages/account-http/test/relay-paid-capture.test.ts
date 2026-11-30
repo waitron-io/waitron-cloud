@@ -1,0 +1,81 @@
+import assert from 'node:assert/strict';
+import {createHash, randomBytes, randomUUID} from 'node:crypto';
+import test from 'node:test';
+import {RelayWorker} from '@waitron-cloud/registration';
+import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {paidPlan, relayFixture} from './fixtures/relay.ts';
+
+type Summary = {ID: string; MessageID: string; Size: number};
+type Detail = {Text: string; HTML: string; Attachments: {PartID: string; FileName: string; ContentType: string}[]};
+
+test('the paid HTTP relay captures a maximum PDF and a full near-limit report in Mailpit', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const legacy = await f.request('submit', venue.proof('email-submit'));
+ assert.equal(legacy.status, 202, legacy.text);
+
+ const pdf = Buffer.concat([Buffer.from('%PDF-1.7\n'), Buffer.alloc(1048576 - 9, 'p')]);
+ assert.equal(pdf.length, 1048576);
+ const bill = invoice({...venue.body, messageId: randomUUID()}, pdf);
+ const report = dailyReport({...venue.body, messageId: randomUUID()}, {
+  ...reportDetails, openFloats: [...reportDetails.openFloats, ...Array<string>(18400).fill('&'.repeat(80))],
+ });
+ for (const {body, detached} of [bill, report]) {
+  const envelope = {...venue.proof('email-submit', body), ...detached};
+  if (body.class === 'daily_report') {
+   const bytes = Buffer.byteLength(JSON.stringify(envelope));
+   assert.ok(bytes > 1550000 && bytes <= 1572864, String(bytes));
+  }
+  const queued = await f.request('submit', envelope);
+  assert.equal(queued.status, 202, queued.text);
+ }
+ const worker = new RelayWorker(f.db.pool, {
+  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), freeAllowanceRequired: false,
+ }, paidPlan.planMode, paidPlan.allowances);
+ for (let i = 0; i < 3; i++) assert.equal(await worker.runOnce(), true);
+ assert.equal(await worker.runOnce(), false);
+
+ const inbox = process.env.MAILPIT_TEST_URL!;
+ async function get(route: string) {
+  const response = await fetch(inbox + '/api/v1/' + route, {signal: AbortSignal.timeout(15000)});
+  assert.equal(response.status, 200, route);
+  return response;
+ }
+ const list = await (await get('messages?limit=1000')).json() as {messages: Summary[]};
+ async function capture(id: string) {
+  const status = await f.request('status', venue.proof('email-status', {version: 1, messageId: id}));
+  assert.equal(status.status, 200, status.text);
+  assert.equal(status.body.state, 'accepted', status.text);
+  const matches = list.messages.filter(mail => mail.MessageID.replace(/[<>]/g, '') === id + '@relay.example.test');
+  assert.equal(matches.length, 1, id);
+  const summary = matches[0]!;
+  assert.ok(summary.Size > 0 && summary.Size < 16000000, String(summary.Size));
+  const route = 'message/' + summary.ID;
+  return {route, detail: await (await get(route)).json() as Detail};
+ }
+ const capturedBill = await capture(bill.body.messageId);
+ assert.equal(capturedBill.detail.Attachments.length, 1);
+ const [part] = capturedBill.detail.Attachments;
+ assert.equal(part!.FileName, 'A-1.pdf');
+ assert.equal(part!.ContentType, 'application/pdf');
+ const download = await get(capturedBill.route + '/part/' + part!.PartID);
+ assert.equal(download.headers.get('content-type'), 'application/pdf');
+ const bytes = Buffer.from(await download.arrayBuffer());
+ assert.equal(bytes.length, pdf.length);
+ assert.equal(createHash('sha256').update(bytes).digest('hex'), bill.body.attachment.sha256);
+
+ const {detail: capturedReport} = await capture(report.body.messageId);
+ for (const section of ['Pagos recibidos', 'Pagos aplazados', 'Cuentas cerradas', 'Propinas', 'Anulaciones',
+  'Patio & bar', 'Pagos externos', '#42', 'IVA por tipo', 'Total con IVA', 'Cierres de caja', 'Drawer One',
+  'Avisos de cierre de caja', 'Drawer Two', 'Ana Float', 'Bar', 'Más vendidos', 'Oat']) {
+  assert.ok(capturedReport.Text.includes(section), section);
+ }
+ assert.match(capturedReport.HTML, /href="https:\/\/manage\.example\.test\/sales"/);
+ assert.equal((await capture(venue.body.messageId)).detail.Attachments.length, 0);
+ assert.equal((await f.db.pool.query('SELECT count(payload)::int AS n FROM relay_messages')).rows[0].n, 0);
+ assert.equal((await f.db.pool.query('SELECT bytes::text FROM relay_queue_bytes')).rows[0].bytes, '0');
+});

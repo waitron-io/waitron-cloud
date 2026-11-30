@@ -1,4 +1,4 @@
-import {createCipheriv,createDecipheriv,createHmac,randomBytes} from 'node:crypto';
+import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
 import {builtInRoles, securityChanges} from './relay-staff-notices.ts';
@@ -61,11 +61,40 @@ export type RelayStaffNotice = RelayRequest & {version: 2} & (
   | {class: 'attendance_question'; facts: {businessDay: string; missing: 'in' | 'out' | 'both'}}
   | {class: 'monthly_hours_reminder'; facts: {periodStart: string; scheduledCloseAt: string; count: number; hoursUrl: string}}
 );
-export type RelayBody = RelayV1Body | RelayStaffNotice;
+interface ContentProof {length: number; sha256: string}
+interface ClosedBills {count: number; total: string}
+interface ReportTotals {received: string; deferredPayments: string; billsClosed: ClosedBills; tips: string; gross: string}
+const tenders = ['cash', 'card', 'voucher', 'deferred', 'other'] as const;
+interface TenderLine {method: typeof tenders[number]; amount: string; tip: string}
+interface Seller {name: string; quantity: string; total: string}
+export interface RelayReportDetails {
+  counts: {sales: number; corrections: number; voids: number};
+  byOrigin: {deviceName: string | null; byMethod: TenderLine[]}[];
+  outsidePayments: {orderNumber: number; amount: string; refunded: string}[];
+  vat: {byRate: {rate: string; base: string; tax: string}[]; baseTotal: string; taxTotal: string};
+  drawerCloses: {name: string; counted: string; difference: string}[];
+  drawerReminders: {name: string; needsTill: boolean}[];
+  openFloats: string[];
+  departments: {departmentName: string | null; byMethod: TenderLine[]; billsClosed: ClosedBills}[];
+  topSellers: (Seller & {variants: Seller[]})[];
+}
+const invoiceTypes = ['F1', 'F2', 'R1', 'R4', 'R5'] as const;
+export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
+  facts: {invoiceNumber: string; invoiceType: typeof invoiceTypes[number]; total: string; duplicate: boolean;
+    privacy?: {privacyNoticeUrl: string | null; privacyEmail: string | null; taxRecord: boolean}};
+  attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
+};
+export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report';
+  facts: {businessDay: string; salesUrl: string; totals: ReportTotals}; report: ContentProof;
+};
+export type RelayDetached = {attachment: string} | {report: string};
+export type RelayBody = RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport;
+export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached};
 export type RelayClass = RelayBody['class'];
 
 export function paidRelayMessage(body: RelayBody): boolean {
-  return body.version === 2 && (body.class === 'attendance_question' || body.class === 'monthly_hours_reminder'
+  return body.version === 2 && (body.class === 'invoice' || body.class === 'daily_report'
+    || body.class === 'attendance_question' || body.class === 'monthly_hours_reminder'
     || body.class === 'box_alert' && [
       'start.unplanned_stop', 'start.shutdown_paused', 'start.shutdown_upload_stalled', 'start.selling_unconfirmed', 'venue.bank_account_changed',
     ].includes(body.facts.code));
@@ -207,12 +236,120 @@ function validNotice(kind: unknown, facts: unknown): boolean {
       return false;
   }
 }
+const maxPdfBytes = 1048576;
+const maxReportBytes = 1572864;
+
+function detachedField(value: unknown) {
+  if (!object(value) || value.version !== 2) return;
+  if (value.class === 'invoice') return 'attachment';
+  if (value.class === 'daily_report') return 'report';
+}
+
+/** Determine the request class from the authenticated body, before the larger byte limit applies. */
+export function relayDetachedField(text: string) {
+  try {return detachedField(JSON.parse(text));} catch {return undefined;}
+}
+
+function decimal(value: unknown): value is string {
+  return typeof value === 'string' && /^-?(?:0|[1-9]\d*)(?:\.\d+)?$/.test(value)
+    && Number.isFinite(Number(value));
+}
+function plainUrl(value: unknown, length: number): boolean {
+  if (typeof value !== 'string' || [...value].length > length || !/^https?:\/\//i.test(value)
+    || /[\s\p{Cc}\p{Cf}]/u.test(value)) return false;
+  const url = URL.parse(value);
+  return !!url && !url.username && !url.password;
+}
+function contentProof(value: Record<string, unknown>, maxBytes: number): boolean {
+  return whole(value.length, 1, maxBytes) && typeof value.sha256 === 'string' && /^[a-f0-9]{64}$/.test(value.sha256);
+}
+function closedBills(value: unknown): boolean {
+  return exact(value, ['count', 'total']) && whole(value.count, 0) && decimal(value.total);
+}
+function invoiceFacts(value: unknown): boolean {
+  if (!object(value)) return false;
+  const fields = ['invoiceNumber', 'invoiceType', 'total', 'duplicate'];
+  const privacy = value.privacy;
+  return exact(value, privacy === undefined ? fields : [...fields, 'privacy'])
+    && typeof value.invoiceNumber === 'string' && value.invoiceNumber.trim().length > 0
+    && !/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value.invoiceNumber)
+    && invoiceTypes.some(type => type === value.invoiceType) && decimal(value.total) && typeof value.duplicate === 'boolean'
+    && (privacy === undefined || exact(privacy, ['privacyNoticeUrl', 'privacyEmail', 'taxRecord'])
+      && (privacy.privacyNoticeUrl === null || plainUrl(privacy.privacyNoticeUrl, 500))
+      && (privacy.privacyEmail === null || typeof privacy.privacyEmail === 'string'
+        && privacy.privacyEmail.trim() === privacy.privacyEmail && normaliseEmail(privacy.privacyEmail) !== undefined)
+      && typeof privacy.taxRecord === 'boolean');
+}
+function reportFacts(value: unknown): boolean {
+  return exact(value, ['businessDay', 'salesUrl', 'totals']) && calendarDate(value.businessDay)
+    && plainUrl(value.salesUrl, 259) && exact(value.totals, ['received', 'deferredPayments', 'billsClosed', 'tips', 'gross'])
+    && decimal(value.totals.received) && decimal(value.totals.deferredPayments) && decimal(value.totals.tips)
+    && decimal(value.totals.gross) && closedBills(value.totals.billsClosed);
+}
+function rows(value: unknown, valid: (row: unknown) => boolean): boolean {
+  return Array.isArray(value) && value.every(valid);
+}
+function tenderLines(value: unknown): boolean {
+  return rows(value, row => exact(row, ['method', 'amount', 'tip']) && tenders.some(method => method === row.method)
+    && decimal(row.amount) && decimal(row.tip));
+}
+function seller(value: Record<string, unknown>): boolean {
+  return typeof value.name === 'string' && decimal(value.quantity) && decimal(value.total);
+}
+function reportDetails(value: unknown): value is RelayReportDetails {
+  return exact(value, ['counts', 'byOrigin', 'outsidePayments', 'vat', 'drawerCloses', 'drawerReminders', 'openFloats', 'departments', 'topSellers'])
+    && exact(value.counts, ['sales', 'corrections', 'voids'])
+    && whole(value.counts.sales, 0) && whole(value.counts.corrections, 0) && whole(value.counts.voids, 0)
+    && rows(value.byOrigin, row => exact(row, ['deviceName', 'byMethod'])
+      && (row.deviceName === null || typeof row.deviceName === 'string') && tenderLines(row.byMethod))
+    && rows(value.outsidePayments, row => exact(row, ['orderNumber', 'amount', 'refunded'])
+      && whole(row.orderNumber, 0) && decimal(row.amount) && decimal(row.refunded))
+    && exact(value.vat, ['byRate', 'baseTotal', 'taxTotal'])
+    && decimal(value.vat.baseTotal) && decimal(value.vat.taxTotal)
+    && rows(value.vat.byRate, row => exact(row, ['rate', 'base', 'tax']) && decimal(row.rate) && decimal(row.base) && decimal(row.tax))
+    && rows(value.drawerCloses, row => exact(row, ['name', 'counted', 'difference']) && typeof row.name === 'string'
+      && decimal(row.counted) && decimal(row.difference))
+    && rows(value.drawerReminders, row => exact(row, ['name', 'needsTill']) && typeof row.name === 'string'
+      && typeof row.needsTill === 'boolean')
+    && rows(value.openFloats, name => typeof name === 'string')
+    && rows(value.departments, row => exact(row, ['departmentName', 'byMethod', 'billsClosed'])
+      && (row.departmentName === null || typeof row.departmentName === 'string') && tenderLines(row.byMethod) && closedBills(row.billsClosed))
+    && rows(value.topSellers, row => exact(row, ['name', 'quantity', 'total', 'variants']) && seller(row)
+      && rows(row.variants, variant => exact(variant, ['name', 'quantity', 'total']) && seller(variant)));
+}
+
+function matchesProof(proof: ContentProof, content: Buffer | string): boolean {
+  return Buffer.byteLength(content) === proof.length && createHash('sha256').update(content).digest('hex') === proof.sha256;
+}
+
+export function relayDetachedContent(body: RelayBody, detached: unknown) {
+  if (body.class === 'invoice') {
+    if (!exact(detached, ['attachment']) || typeof detached.attachment !== 'string'
+      || detached.attachment.length !== Math.ceil(body.attachment.length / 3) * 4) messageError('invalid_message');
+    const content = Buffer.from(detached.attachment, 'base64');
+    if (content.toString('base64') !== detached.attachment || !matchesProof(body.attachment, content)) messageError('invalid_message');
+    return {attachment: {filename: body.attachment.filename, contentType: body.attachment.contentType, content}};
+  }
+  if (body.class === 'daily_report') {
+    if (!exact(detached, ['report']) || typeof detached.report !== 'string' || !matchesProof(body.report, detached.report)) {
+      messageError('invalid_message');
+    }
+    let report: unknown;
+    try {report = JSON.parse(detached.report);} catch {return messageError('invalid_message');}
+    if (!reportDetails(report)) messageError('invalid_message');
+    return {report};
+  }
+  if (detached !== undefined) messageError('invalid_message');
+}
 const submitFields = [
   'version', 'messageId', 'grantId', 'grantRevision', 'class', 'recipient',
   'displayName', 'locale', 'timeZone', 'expiresAt',
 ];
 
-export function relayBody(text: string, submit: boolean): RelayBody | {version: 1; messageId: string} {
+type RelayLookup = {version: 1; messageId: string};
+export function relayBody(text: string, submit: true): RelayBody;
+export function relayBody(text: string, submit: boolean): RelayBody | RelayLookup;
+export function relayBody(text: string, submit: boolean): RelayBody | RelayLookup {
   if (Buffer.byteLength(text) > 4096) messageError('invalid_message');
   let value: unknown;
   try {value = JSON.parse(text);} catch {return messageError('invalid_message');}
@@ -234,7 +371,15 @@ export function relayBody(text: string, submit: boolean): RelayBody | {version: 
   try {new Intl.DateTimeFormat('en', {timeZone: value.timeZone});}
   catch {return messageError('invalid_message');}
   if (value.version === 2) {
-    if (!exact(value, [...submitFields, 'facts']) || !validNotice(value.class, value.facts)) {
+    if (value.class === 'invoice') {
+      if (!exact(value, [...submitFields, 'facts', 'attachment']) || !invoiceFacts(value.facts)
+        || !exact(value.attachment, ['filename', 'contentType', 'length', 'sha256'])
+        || typeof value.attachment.filename !== 'string' || !/^[A-Za-z0-9_.-]+\.pdf$/.test(value.attachment.filename)
+        || value.attachment.contentType !== 'application/pdf' || !contentProof(value.attachment, maxPdfBytes)) messageError('invalid_message');
+    } else if (value.class === 'daily_report') {
+      if (!exact(value, [...submitFields, 'facts', 'report']) || !reportFacts(value.facts)
+        || !exact(value.report, ['length', 'sha256']) || !contentProof(value.report, maxReportBytes)) messageError('invalid_message');
+    } else if (!exact(value, [...submitFields, 'facts']) || !validNotice(value.class, value.facts)) {
       messageError('invalid_message');
     }
   } else if (value.class === 'email_change') {
@@ -267,11 +412,11 @@ export class RelayKeys {
   return id+':'+createHmac('sha256',this.#key(id)).update(JSON.stringify(['waitron-relay-v1',installationId,messageId,body])).digest('hex');
  }
  #aad(row:RelayPayloadBinding){return Buffer.from(JSON.stringify(['waitron-relay-v1',row.installation_id,row.message_id,row.grant_id,row.grant_revision,row.class,row.key_id]));}
- seal(row:RelayPayloadBinding,content:RelayBody&{managementOrigin:string}):Buffer{
+ seal(row:RelayPayloadBinding,content:RelayContent):Buffer{
   const nonce=randomBytes(12),cipher=createCipheriv('aes-256-gcm',this.#key(row.key_id),nonce);cipher.setAAD(this.#aad(row));
   const encrypted=Buffer.concat([cipher.update(JSON.stringify(content),'utf8'),cipher.final()]);return Buffer.concat([nonce,cipher.getAuthTag(),encrypted]);
  }
- open(row:RelayPayloadBinding&{payload:Buffer}):RelayBody&{managementOrigin:string}{
+ open(row:RelayPayloadBinding&{payload:Buffer}):RelayContent{
   try{
    const decipher=createDecipheriv('aes-256-gcm',this.#key(row.key_id),row.payload.subarray(0,12));decipher.setAAD(this.#aad(row));decipher.setAuthTag(row.payload.subarray(12,28));
    return JSON.parse(Buffer.concat([decipher.update(row.payload.subarray(28)),decipher.final()]).toString('utf8'));
