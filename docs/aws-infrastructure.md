@@ -770,12 +770,13 @@ Clients reported under the same address share the gateway’s connection limits.
 See the [Kubernetes source-IP behaviour](https://kubernetes.io/docs/tutorials/services/source-ip/#source-ip-for-services-with-typenodeport)
 and the [Spain build plan](superpowers/plans/2026-11-30-d667-spain-layout-build.md).
 
-The ordinary handoff returns the load balancer’s DNS name and hosted-zone ID.
-The practice handoff returns the public child name and child zone ID. Both
-carry the public ports and target-group references. Mocked plans and the
-renderer check the wiring. The booked rehearsal checks live target registration, health
-transitions, the source addresses the gateway sees, traffic continuity after a
-worker loss and firewall enforcement. P7 owns regional recovery.
+In the ordinary handoff, `ingress.dns_name` and `ingress.zone_id` identify the
+load balancer. In the practice handoff, those fields identify the public child
+name and its zone. Both carry the public ports and target-group references.
+Mocked plans and the renderer check the wiring. The booked rehearsal checks
+live target registration, health transitions, the source addresses the gateway
+sees, traffic continuity after a worker loss and firewall enforcement. P7 owns
+regional recovery.
 
 ## Keep country DNS independent of the parent zone
 
@@ -1019,8 +1020,8 @@ Use the externally verified zone ID for your own scope. The global root names
 and `console.waitron.io` to the first cell in sorted cell-name order. Both names
 use the first cell’s HTTPS ingress, including when you configure several cells. Creation requires `create_zone = true`
 and a null existing ID. This input only describes the selected path; it neither
-imports nor changes a live zone during the local checks. Parent delegation stays
-in the separate delegation root, and P1 still owns venue records and target
+imports nor changes a live zone during the local checks. Use the separate
+delegation root for `es.waitron.io`. P1 still owns venue records and target
 registration.
 
 For the booked `es-01` rehearsal, use separate practice state and add
@@ -1030,8 +1031,9 @@ The plan points the child apex and wildcard at the cell's IPv4 load balancer.
 Read the child nameservers from `edge_topology.dns` for the parent-zone operator.
 The cell handoff carries the public apex and the child zone ID. Have the
 parent-zone operator publish the child delegation by hand during the approved
-rehearsal window. If you create the zone, its deletion protection stays in
-place. Follow the [practice teardown steps](superpowers/plans/2026-11-30-d667-real-spain-layout-cost.md#teardown).
+rehearsal window. Ask that operator to remove the delegation at teardown before
+you delete any child zone created for the rehearsal. OpenTofu protects a created
+zone from deletion, so use the [practice teardown steps](superpowers/plans/2026-11-30-d667-real-spain-layout-cost.md#teardown).
 
 The fixed integration suite runs one-cell and two-cell ingress/DNS cases for
 both scopes. The one-cell Spain case checks the practice aliases and handoff.
