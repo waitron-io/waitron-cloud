@@ -507,6 +507,26 @@ test('public menu admits only the box’s public assets and photo recipes',async
  }finally{await f.close();}
 });
 
+test('public menu forwards only GET requests for content-named WOFF2 fonts',async()=>{
+ const {match}=gatewayGuestMenu(menuEnabled,false)!;
+ const f=await fixture(undefined,{match,respond:(_req,res)=>{
+  res.writeHead(200,{'Content-Type':'font/woff2','Cache-Control':'public, max-age=31536000, immutable'});
+  res.end('font bytes');
+ }});
+ const fonts='/_customer-menu/fonts/',hash='a'.repeat(64),font=`${fonts}${hash}.woff2`;
+ try{
+  const response=await f.send(font);
+  assert.equal(response.status,200);
+  assert.equal(await response.text(),'font bytes');
+  assert.equal(response.headers.get('content-type'),'font/woff2');
+  assert.equal(response.headers.get('cache-control'),'public, max-age=31536000, immutable');
+  for(const path of [`${fonts}readme.woff2`,`${fonts}${hash}.woff`,`${fonts}nested/${hash}.woff2`,font+'?'])
+   assert.equal((await f.send(path)).status,404,path);
+  for(const method of ['HEAD','POST'])assert.equal((await f.send(font,{},method)).status,404,method);
+  assert.equal(f.count(),1);
+ }finally{await f.close();}
+});
+
 test('public menu forwards an empty relative redirect and serves its destination on the next request',async()=>{
  const f=await fixture(undefined,{respond:(req,res)=>{
   if(req.url==='/synthetic-menu/es'){res.end('Menú');return;}
