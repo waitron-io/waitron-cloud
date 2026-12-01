@@ -3,6 +3,11 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {RelayWorker} from '@waitron-cloud/registration';
 import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
+import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
+import {config as feedbackConfig, keys} from '../../registration/test/fixtures/mail-attempt.ts';
+import {feedbackEnvelope, feedbackEvent} from '../../registration/test/fixtures/ses-feedback.ts';
+import {smtpConfig, tlsSmtp} from '../../registration/test/fixtures/ses-smtp.ts';
 import {runVenueMailSigning} from '../../remote-access/src/venue-mail-signing.ts';
 import {fakeVenueMailProviders} from '../../remote-access/test/fixtures/venue-mail-signing.ts';
 import {paidPlan, relayFixture} from './fixtures/relay.ts';
@@ -147,4 +152,59 @@ test('signed typed retry requires the paid capability and replays its cancelled 
  assert.deepEqual(debits.rows, [{state: 'spent'}]);
  await f.db.pool.query('UPDATE venues SET waitron_mail_paid=false WHERE id=$1', [venue.venueId]);
  assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, undefined);
+});
+
+
+test('signed typed retry exposes the refusal code and a cooldown in seconds', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const smtp = await tlsSmtp();
+ t.after(() => smtp.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const ses = {config: feedbackConfig(), recipientKeys: keys};
+ const legacyKeys = {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}};
+ await f.restart({...f.relay, testInbox: true, typedRetry: {scope: ses.config.scope, recipientKeys: keys, legacyKeys}});
+ const recipient = 'owner@example.test';
+ const worker = new RelayWorker(f.db.pool, {
+  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys, suppressionKeys: legacyKeys,
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), ses, sesSmtp: {
+   smtp: {...smtpConfig, port: smtp.port}, trust: {ca: smtp.cert}, allowPaid: true,
+   scope: {venueId: venue.venueId, installationId: venue.installationId, recipient, from: smtpConfig.from},
+  },
+ }, paidPlan.planMode, paidPlan.allowances);
+ const {body, detached} = invoice({...venue.body, recipient});
+ const submit = (value: object) => f.request('submit', {...venue.proof('email-submit', value), ...detached});
+ const retry = (address = recipient) => submit({...body, recipient: address, messageId: randomUUID(), typedRetry: true});
+ async function bounce(delivery: number, subtype: string) {
+  const event = feedbackEvent(), feedbackId = randomUUID();
+  event.mail.messageId = `ses-message-${delivery}`;
+  event.mail.tags['waitron-attempt'] = [smtp.captured[delivery - 1]!.raw.match(/waitron-attempt=([A-Za-z0-9_-]{43})/)![1]!];
+  event.bounce.bounceSubType = subtype;
+  event.bounce.feedbackId = feedbackId;
+  assert.equal(await applySesFeedback(f.db.pool, ses.config, keys,
+   parseSesFeedback(JSON.stringify({...feedbackEnvelope(event), MessageId: feedbackId}), ses.config)), 'applied');
+ }
+
+ assert.equal((await submit(body)).status, 202);
+ assert.equal(await worker.runOnce(), true);
+ await bounce(1, 'General');
+ assert.equal((await retry()).status, 202);
+ assert.equal(await worker.runOnce(), true);
+ await bounce(2, 'General');
+ const cooldown = await retry();
+ assert.equal(cooldown.status, 429);
+ assert.deepEqual(cooldown.body, {error: 'retry_cooldown'});
+ assert.ok(Number(cooldown.headers['retry-after']) > 0 && Number(cooldown.headers['retry-after']) <= 2592000);
+
+ await bounce(2, 'OnAccountSuppressionList');
+ const provider = await retry();
+ assert.equal(provider.status, 409);
+ assert.deepEqual(provider.body, {error: 'provider_suppressed'});
+
+ const legacy = 'legacy@example.test';
+ await worker.suppress(legacy);
+ const blocked = await retry(legacy);
+ assert.equal(blocked.status, 409);
+ assert.deepEqual(blocked.body, {error: 'retry_blocked'});
 });
