@@ -22,7 +22,7 @@ async function fixture(testDomains=[domain]){
     [venueId,address,selector]);
    return selector;
   },
-  run(venueId:string=db.venues[0]!){return runVenueMailSigning(db.pool,venueId,{...signing.options,outbox});},
+  run(venueId:string=db.venues[0]!,rotate=false){return runVenueMailSigning(db.pool,venueId,{...signing.options,outbox,rotate});},
  };
 }
 
@@ -86,6 +86,163 @@ test('two venues cannot both claim a domain and inherited verification does not 
  f.identities.set(domain,{...identity,selectors:['parent-domain-selector']});
  assert.equal(await f.run(results[0]==='verified'?first:second),'held');
  assert.deepEqual(f.writes,['ses create','dns create']);
+});
+
+test('rotation keeps the domain reserved while the signing target is empty',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!,target=(await f.choose())+'.mail.'+suffix;
+ await f.choose(f.db.foreignVenue,'office@'+domain,f.db.foreign);
+ assert.equal(await f.run(),'verified');
+ const oldKey=f.txt.get(target),oldTag=f.identities.get(domain)!.tag;
+ const remove=f.options.ses.remove;
+ f.options.ses.remove=async name=>{
+  assert.deepEqual((await f.db.pool.query('SELECT verified,verified_at,ses_identity_arn FROM venue_mail_signing WHERE venue_id=$1',[venueId])).rows,
+   [{verified:false,verified_at:null,ses_identity_arn:null}]);
+  await remove(name);
+ };
+ const read=f.options.dns.read;
+ f.options.dns.read=async(name,key)=>{
+  const record=await read(name,key);
+  if(name===target&&key!==oldKey&&record==='absent'){
+   assert.equal(await f.run(f.db.foreignVenue),'held');
+  }
+  return record;
+ };
+ assert.equal(await f.run(venueId,true),'verified');
+ assert.deepEqual([...f.txt.keys()],[target]);
+ assert.notEqual(f.txt.get(target),oldKey);
+ assert.notEqual(f.identities.get(domain)!.tag,oldTag);
+});
+
+test('rotation refuses a changed alias, provider records or venue eligibility',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!,target=(await f.choose())+'.mail.'+suffix;
+ assert.equal(await f.run(),'verified');
+ const key=f.txt.get(target)!,identity=f.identities.get(domain)!;
+ f.alias(false);
+ assert.equal(await f.run(venueId,true),'awaiting_dns');
+ f.alias(true);
+ f.identities.set(domain,{...identity,tag:randomUUID()});
+ assert.equal(await f.run(venueId,true),'held');
+ f.identities.set(domain,{...identity,selectors:['other-key']});
+ assert.equal(await f.run(venueId,true),'held');
+ f.identities.set(domain,identity);
+ f.txt.set(target,'unrelated record');
+ assert.equal(await f.run(venueId,true),'held');
+ f.txt.set(target,key);
+ await set(f.db,'registered',venueId);
+ assert.equal(await f.run(venueId,true),'ineligible');
+ assert.deepEqual(f.writes,['ses create','dns create']);
+});
+
+test('an accepted rotation with a lost reply can be checked or retired after a sender reset',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!;
+ await f.choose();
+ assert.equal(await f.run(),'verified');
+ f.loseReplies(true,false);
+ await assert.rejects(f.run(venueId,true),/SES reply lost/);
+ assert.equal(f.txt.size,0);
+ f.loseReplies(false,false);
+ assert.equal(await f.run(),'verified');
+ f.loseReplies(true,false);
+ await assert.rejects(f.run(venueId,true),/SES reply lost/);
+ await f.db.pool.query('UPDATE venues SET waitron_mail_from=NULL,waitron_mail_dns_token=NULL WHERE id=$1',[venueId]);
+ assert.equal(await f.run(),'retired');
+ assert.equal(f.identities.size,0);
+ assert.equal((await f.db.pool.query('SELECT 1 FROM venue_mail_signing')).rowCount,0);
+});
+
+test('a refused replacement keeps the domain reserved',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!;
+ await f.choose();
+ assert.equal(await f.run(),'verified');
+ f.options.ses.create=async()=> 'refused';
+ await assert.rejects(f.run(venueId,true),/ses_signing_create_refused/);
+ assert.deepEqual((await f.db.pool.query('SELECT domain,verified FROM venue_mail_signing WHERE venue_id=$1',[venueId])).rows,
+  [{domain,verified:false}]);
+});
+
+test('rotation resumes after interrupted retirement and a definite refusal',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!,selector=await f.choose(),target=selector+'.mail.'+suffix;
+ assert.equal(await f.run(),'verified');
+ const oldKey=f.txt.get(target),remove=f.options.dns.remove,create=f.options.ses.create;
+ f.options.dns.remove=async()=>{throw Error('DNS retirement interrupted');};
+ await assert.rejects(f.run(venueId,true),/DNS retirement interrupted/);
+ assert.equal(f.identities.size,0);
+ assert.equal(f.txt.get(target),oldKey);
+
+ f.options.dns.remove=remove;
+ f.options.ses.create=async()=> 'refused';
+ await assert.rejects(f.run(venueId,true),/ses_signing_create_refused/);
+ assert.equal(f.txt.size,0);
+ await f.choose(f.db.foreignVenue,'office@'+domain,f.db.foreign);
+ f.options.ses.create=create;
+ assert.equal(await f.run(f.db.foreignVenue),'held');
+ assert.equal(await f.run(venueId,true),'verified');
+ assert.deepEqual([...f.txt.keys()],[target]);
+ assert.notEqual(f.txt.get(target),oldKey);
+
+ f.options.ses.create=async()=> 'refused';
+ await assert.rejects(f.run(venueId,true),/ses_signing_create_refused/);
+ await f.db.pool.query('UPDATE venues SET waitron_mail_from=NULL,waitron_mail_dns_token=NULL WHERE id=$1',[venueId]);
+ assert.equal(await f.run(),'retired');
+ f.options.ses.create=create;
+ assert.equal(await f.run(f.db.foreignVenue),'verified');
+});
+
+test('an uncertain replacement holds an empty target until the saved identity appears',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!,selector=await f.choose(),target=selector+'.mail.'+suffix;
+ assert.equal(await f.run(),'verified');
+ const create=f.options.ses.create;
+ let accepted:Awaited<ReturnType<typeof f.options.ses.read>>=null;
+ f.options.ses.create=async(...args)=>{
+  await create(...args);
+  accepted=await f.options.ses.read(domain);
+  f.identities.delete(domain);
+  throw Error('SES reply lost before identity is visible');
+ };
+ await assert.rejects(f.run(venueId,true),/SES reply lost/);
+ f.options.ses.create=create;
+ assert.equal(await f.run(venueId,true),'held');
+ assert.equal(f.identities.size,0);
+ assert.equal(f.txt.size,0);
+
+ await f.db.pool.query('UPDATE venues SET waitron_mail_from=NULL,waitron_mail_dns_token=NULL WHERE id=$1',[venueId]);
+ assert.equal(await f.run(),'held');
+ await f.db.pool.query('UPDATE venues SET waitron_mail_from=$2,waitron_mail_dns_token=$3 WHERE id=$1',
+  [venueId,'office@'+domain,selector]);
+ assert.ok(accepted);
+ f.identities.set(domain,accepted);
+ assert.equal(await f.run(),'verified');
+ assert.deepEqual([...f.txt.keys()],[target]);
+});
+
+test('late verification of the old key does not verify its replacement',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!;
+ await f.choose();
+ const outbox=new EmailOutbox({activeKeyId:'test',keys:{test:'a'.repeat(64)}});
+ const config={...f.options.config,providerAccountId:'123456789012'};
+ const run=(rotate=false)=>runVenueMailSigning(f.db.pool,venueId,{...f.options,config,outbox,rotate});
+ assert.equal(await run(),'verified');
+ const remove=f.options.ses.remove;
+ f.options.ses.remove=async name=>{
+  assert.equal(await run(),'verified');
+  await remove(name);
+ };
+ const create=f.options.ses.create;
+ f.options.ses.create=async(...args)=>{
+  const result=await create(...args);
+  f.identities.set(domain,{...f.identities.get(domain)!,verified:false,pending:true});
+  return result;
+ };
+ assert.equal(await run(true),'pending');
+ assert.deepEqual((await f.db.pool.query('SELECT verified,verified_at,ses_identity_arn FROM venue_mail_signing WHERE venue_id=$1',[venueId])).rows,
+  [{verified:false,verified_at:null,ses_identity_arn:null}]);
 });
 
 test('only a definitive signing check changes the saved result',async t=>{
@@ -303,13 +460,15 @@ test('the signing command requires test mode and can inspect a production venue 
   CLOUD_VENUE_MAIL_SES_REGION:'eu-north-1',
   CLOUD_VENUE_MAIL_TEST_DOMAINS:domain,
  };
- const run=(extra:NodeJS.ProcessEnv,venueId=db.production)=>spawnSync(process.execPath,['src/venue-mail-signing-cli.ts',venueId],{
+ const run=(extra:NodeJS.ProcessEnv,venueId=db.production,args:string[]=[])=>spawnSync(process.execPath,['src/venue-mail-signing-cli.ts',venueId,...args],{
   env:{...env,...extra},encoding:'utf8',timeout:5000,
  });
  const refused=run({});
  assert.equal(refused.status,1);assert.match(refused.stderr,/test venue levels/);
  const ineligible=run({CLOUD_VENUE_SERVICE_LEVELS:'test'});
  assert.equal(ineligible.status,0,ineligible.stderr);assert.equal(ineligible.stdout.trim(),'ineligible');
+ const rotate=run({CLOUD_VENUE_SERVICE_LEVELS:'test'},db.production,['--rotate']);
+ assert.equal(rotate.status,0,rotate.stderr);assert.equal(rotate.stdout.trim(),'ineligible');
 
  const eligible=db.venues[1]!;
  await set(db,'connected',eligible);

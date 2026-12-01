@@ -467,8 +467,10 @@ to Mailpit. The build pins the same venue, box and sender to the single approved
 Gmail inbox. A direct invitation still needs the live route and feedback check.
 In **Remote access**, test owners can see the signing
 status and the From address used for new staff mail. The local shared relay test
-delivers two venues’ staff messages to Mailpit using their own verified domains.
-Production qualification for shared sending and signing-key rotation remain open.
+delivers two venues’ staff messages to Mailpit through a signing-key rotation.
+The venue keeps its DNS alias. The relay uses the Waitron From while the new
+key verifies and then restores the venue’s address.
+Live qualification for shared sending and rotation remains open.
 Connected and Hosted test venues can choose Waitron sending in **Remote access**.
 The signed relay can deliver attendance questions, monthly hours reminders and
 five more box alerts to Mailpit in English or Spanish. These messages use the
