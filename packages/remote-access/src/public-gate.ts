@@ -2,6 +2,7 @@ import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
 import {gatewayLiveGuestMenu,guestMenuAuthority} from './config.ts';
+import {isUuid} from './manifest.ts';
 import {request} from 'node:https';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -62,12 +63,17 @@ const menuRefusals:Record<number,[string,string]>={
 };
 const availabilityPaths=['/public/availability','/_cloud/challenge','/_cloud/solve','/_cloud/challenge.js','/_cloud/worker.js'];
 const menuPage=/^\/[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\/[A-Za-z0-9-]+)?$/;
+const dishPage=/^(\/[^/]+\/[^/]+)\/dish\/([^/]+)$/;
+function matchesDishPage(path:string):boolean{
+ const match=dishPage.exec(path);
+ return match!==null&&menuPage.test(match[1]!)&&isUuid(match[2]);
+}
 const menuAsset=/^\/_customer-menu\/(?:assets\/(?!\.{1,2}$)[A-Za-z0-9._-]+|favicon\.(?:ico|svg)|apple-touch-icon\.png|fonts\/[a-f0-9]{64}\.woff2)$/;
 const menuPhoto=/^\/_customer-menu\/photos\/(v[12])\/[a-f0-9]{64}\.(?:jpg|png|webp)\/(square|display|till)\/(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)\.webp$/;
 function matchGuestMenu(target:string):MenuKind|undefined{
  const query=target.indexOf('?');
  const path=query===-1?target:target.slice(0,query);
- if(path==='/'||menuPage.test(path))return 'page';
+ if(path==='/'||menuPage.test(path)||matchesDishPage(path))return 'page';
  if(query!==-1)return;
  if(menuAsset.test(path))return 'asset';
  const photo=menuPhoto.exec(path);
@@ -221,7 +227,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const canStore=cacheKey!==undefined&&expiresAt>cacheNow()&&upstream.headers.vary===undefined&&upstream.headers['set-cookie']===undefined;
    if(upstream.statusCode===302&&kind==='page'){
     const location=upstream.headers.location;
-    if(location&&/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)&&!availabilityPaths.includes(location)&&menu.match(location)==='page'){
+    if(location&&(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)||matchesDishPage(location))
+     &&!availabilityPaths.includes(location)&&menu.match(location)==='page'){
      signal.throwIfAborted();
      headers.Location=location;
      res.writeHead(302,headers);
