@@ -44,7 +44,7 @@ button:disabled { cursor: default; opacity: .6; }
 .business-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wt-space-2); }
 .business-choice select { max-width: 100%; min-height: 2.75rem; }
 #account-businesses .business-choice { margin-block: 1rem; }
-#account-businesses .business-choice input:not([type="hidden"]), #operator-venue-query {
+#account-businesses .business-choice input:not([type="hidden"]), #operator-venue-query, #release-sha {
   font: inherit; color: var(--wt-color-text); background: var(--wt-color-bg);
   border: 1px solid var(--wt-color-text-muted); border-radius: .35rem; padding: .35rem;
   min-width: 0; min-height: 2.75rem; box-sizing: border-box;
@@ -128,3 +128,7 @@ billing-card iframe { max-width: 100%; }
 
 .console-countries { padding: 0; list-style: none; }
 .console-countries li { border-block-start: 1px solid var(--wt-color-border); padding-block: 1rem; overflow-wrap: anywhere; }
+#console-deploy { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1rem; padding-block-start: 1rem; }
+#console-deploy :is(input, select, button) { min-height: 3rem; }
+#console-deploy .help { margin: 0; }
+#console-deploy button { justify-self: start; }

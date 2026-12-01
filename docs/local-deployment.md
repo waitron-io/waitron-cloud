@@ -571,8 +571,41 @@ The command prints a one-use secret. Paste it into the enrolment field at
 out of URLs and logs. `reissue "Console administrator"` revokes that admin’s old
 passkeys and sessions before issuing a fresh secret for an active admin. `disable` permanently revokes that admin;
 create a new named admin if they need access again.
-There is no customer signup, password recovery, country operator action or deploy
-control in this runtime (`test/worldwide-{auth,http}.test.ts`).
+The worldwide console handles admin access, country readiness and release requests.
+Country operators still approve and track the rollout on their country site.
+
+### Try the deployment request locally
+
+Use the browser test to sign in, choose Spain and submit a synthetic release commit
+with Enter. The test supplies a fake dispatcher and checks that the console announces
+**Request sent** with a link to the run. The HTTP test sends the GitHub client's
+requests to a loopback server and checks its handling of a missing run ID, refusal,
+redirect and timeout.
+
+```sh
+pnpm portal:build
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/worldwide-http.test.ts
+node scripts/test-postgres.mjs exec pnpm --dir apps/portal exec node --test test/worldwide-browser.test.ts
+node --test scripts/country-release.test.mjs
+```
+
+Leave `CONSOLE_GITHUB_CLIENT_ID`, `CONSOLE_GITHUB_INSTALLATION_ID` and
+`CONSOLE_GITHUB_PRIVATE_KEY` unset for normal local use. The API requires all three
+when any is set. The Kubernetes deployment reads them from the optional
+`worldwide-console-github` Secret and gives them only to the API container.
+
+Live setup needs separate owner approval. It requires the GitHub App's repository
+Actions write permission, the workflow's `COUNTRY_RELEASE_APP_ACTOR_ID`,
+`COUNTRY_RELEASE_APP_LOGIN` and `COUNTRY_RELEASE_REVIEWED_BRANCH` settings, and
+branch protection for `main`, the reviewed release branch and the request branches.
+Use the App bot's numeric account ID and login for the first two settings.
+Actions write also lets the App start other workflows and cancel, rerun or delete
+runs in this repository. [GitHub run permissions](https://docs.github.com/en/rest/actions/workflow-runs)
+
+**Request sent** means GitHub accepted the dispatch. Open the run to see whether
+it published the request on `deploy-requests/<country>`. If the console cannot
+confirm the request, check GitHub before submitting again. A repeated submission
+can create another run, which reads back an already published request for that commit.
 
 `deploy/kubernetes/worldwide.yaml` supplies a single console pod with a TLS proxy.
 It expects a `worldwide-console` Secret containing `database-url` and `rate-key`,

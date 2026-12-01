@@ -873,10 +873,10 @@ implementation or production evidence.
   an availability promise. Define how established connections and backups continue during a
   portal outage, including credential expiry and revocation.
 - **Independent countries and the worldwide admin console (P3 / D112-S).** The
-  [replacement P3](superpowers/plans/2026-10-22-cloud-global-country-split.md) leaves
-  deploy-start control open. The [release-waves plan](superpowers/plans/2026-11-17-d114-release-waves.md#2-start-that-release-from-the-worldwide-console)
-  names the GitHub workflow and inputs for that button.
-  Public hosting, DNS/certificate delivery and provider qualification remain open.
+  [Replacement P3](superpowers/plans/2026-10-22-cloud-global-country-split.md)
+  leaves public hosting, DNS/certificate delivery and provider qualification open.
+  The worldwide deployment request has local coverage. Live GitHub App setup,
+  permissions, branch protection and a dispatch rehearsal need separate approval.
   No country customer/venue copies or country operator authority belong worldwide.
   D608 owns the one-owner rule and swap-owner function; P7 owns the outside checker.
   Provider operations, deployment, spending and live email retain separate authority gates.
@@ -884,8 +884,8 @@ implementation or production evidence.
   leaves C39's future fact feed, real executors, the Spain layout rehearsal, hosted
   handover and regional failover open. You can now rehearse an approved, digest-pinned
   account release through two local Flux scopes and check the health hold on the
-  second cell. The full sign-in, remote access and backup samples, automatic next-cell
-  proposals and worldwide deploy-start control stay open. D114's stopped-release
+  second cell. The full sign-in, remote access and backup samples and automatic next-cell
+  proposals stay open. D114's stopped-release
   work includes recovering from a refused Flux patch with fresh approval. The
   local operator action displays the refusal and keeps the release held.
   [Local release rehearsal](local-deployment.md#rehearse-a-pinned-account-release)

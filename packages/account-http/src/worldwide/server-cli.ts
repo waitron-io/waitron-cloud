@@ -5,6 +5,7 @@ import {Pool} from 'pg';
 import {createConsoleApp, type ConsoleOptions} from './app.ts';
 import {ConsoleAuth, initializeConsole} from './auth.ts';
 import {CountryReadiness} from './countries.ts';
+import {createGitHubDispatch} from './github-dispatch.ts';
 import type {PortalAssets} from '../portal.ts';
 export async function startConsole(options: ConsoleOptions & {port:number; hostname?:string}) {
   await initializeConsole(options.auth.pool);
@@ -22,9 +23,17 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
   const pool = new Pool({connectionString:process.env.DATABASE_URL});
   try {
     if (!process.env.DATABASE_URL || !process.env.CONSOLE_ORIGIN || !process.env.CONSOLE_RATE_KEY || !process.env.CONSOLE_COUNTRIES || !process.env.CLOUD_PORTAL_ASSETS_DIR) throw new Error('Missing console configuration');
+    const {CONSOLE_GITHUB_CLIENT_ID: clientId, CONSOLE_GITHUB_INSTALLATION_ID: installationId,
+      CONSOLE_GITHUB_PRIVATE_KEY: privateKey} = process.env;
+    let dispatchRelease: ConsoleOptions['dispatchRelease'];
+    if (clientId !== undefined || installationId !== undefined || privateKey !== undefined) {
+      if (!clientId || !installationId || !privateKey) throw new Error('Incomplete console GitHub App configuration');
+      dispatchRelease = createGitHubDispatch({clientId, installationId, privateKey});
+    }
     const running = await startConsole({auth:new ConsoleAuth(pool,process.env.CONSOLE_ORIGIN),
       countries:new CountryReadiness(JSON.parse(process.env.CONSOLE_COUNTRIES)),rateKey:process.env.CONSOLE_RATE_KEY,
-      assets:await loadConsoleAssets(process.env.CLOUD_PORTAL_ASSETS_DIR),port:Number(process.env.PORT ?? '3000'),hostname:'0.0.0.0'});
+      assets:await loadConsoleAssets(process.env.CLOUD_PORTAL_ASSETS_DIR),dispatchRelease,
+      port:Number(process.env.PORT ?? '3000'),hostname:'0.0.0.0'});
     console.log('Console listening');
     const stop = async () => {await running.close();await pool.end();};
     process.once('SIGTERM',() => {void stop();});process.once('SIGINT',() => {void stop();});

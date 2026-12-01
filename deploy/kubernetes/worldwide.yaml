@@ -35,6 +35,12 @@ spec:
               valueFrom: {secretKeyRef: {name: worldwide-console, key: database-url}}
             - name: CONSOLE_RATE_KEY
               valueFrom: {secretKeyRef: {name: worldwide-console, key: rate-key}}
+            - name: CONSOLE_GITHUB_CLIENT_ID
+              valueFrom: {secretKeyRef: {name: worldwide-console-github, key: client-id, optional: true}}
+            - name: CONSOLE_GITHUB_INSTALLATION_ID
+              valueFrom: {secretKeyRef: {name: worldwide-console-github, key: installation-id, optional: true}}
+            - name: CONSOLE_GITHUB_PRIVATE_KEY
+              valueFrom: {secretKeyRef: {name: worldwide-console-github, key: private-key, optional: true}}
             - {name: CLOUD_PORTAL_ASSETS_DIR, value: /app/apps/portal/dist}
             - {name: CONSOLE_ORIGIN, value: 'https://console.waitron.io'}
             - {name: CONSOLE_COUNTRIES, value: '{"ES":"https://es.waitron.io"}'}

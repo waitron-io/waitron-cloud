@@ -1,0 +1,72 @@
+name: Publish a country release request
+on:
+  workflow_dispatch:
+    inputs:
+      country:
+        description: Lowercase country code
+        required: true
+        type: string
+      release_sha:
+        description: Full commit SHA of the reviewed release
+        required: true
+        type: string
+
+permissions: {}
+jobs:
+  publish:
+    if: >-
+      github.repository == 'waitron-io/waitron-cloud' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.COUNTRY_RELEASE_APP_ACTOR_ID != '' &&
+      vars.COUNTRY_RELEASE_APP_LOGIN != '' &&
+      vars.COUNTRY_RELEASE_REVIEWED_BRANCH != '' &&
+      github.actor_id == vars.COUNTRY_RELEASE_APP_ACTOR_ID &&
+      github.triggering_actor == vars.COUNTRY_RELEASE_APP_LOGIN
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - name: Check the exact release authority
+        shell: bash
+        env:
+          APP_ACTOR_ID: ${{ vars.COUNTRY_RELEASE_APP_ACTOR_ID }}
+          APP_LOGIN: ${{ vars.COUNTRY_RELEASE_APP_LOGIN }}
+          REVIEWED_BRANCH: ${{ vars.COUNTRY_RELEASE_REVIEWED_BRANCH }}
+          TRIGGERING_ACTOR: ${{ github.triggering_actor }}
+        run: |
+          # Actions expression comparisons ignore case. Check the actual ref before checkout.
+          [[ "$GITHUB_REPOSITORY" == waitron-io/waitron-cloud && "$GITHUB_REF" == refs/heads/main &&
+             "$GITHUB_REF_PROTECTED" == true && -n "$APP_ACTOR_ID" && -n "$APP_LOGIN" && -n "$REVIEWED_BRANCH" &&
+             "$GITHUB_ACTOR_ID" == "$APP_ACTOR_ID" && "$TRIGGERING_ACTOR" == "$APP_LOGIN" ]]
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '26'
+          package-manager-cache: false
+      - name: Append the reviewed release request
+        shell: bash
+        env:
+          COUNTRY: ${{ inputs.country }}
+          RELEASE_SHA: ${{ inputs.release_sha }}
+          REVIEWED_BRANCH: ${{ vars.COUNTRY_RELEASE_REVIEWED_BRANCH }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          config=$(mktemp "$RUNNER_TEMP/country-release.XXXXXX")
+          trap 'rm -- "$config"' EXIT
+          node --input-type=module - "$config" <<'NODE'
+          import {writeFileSync} from 'node:fs';
+          writeFileSync(process.argv[2], JSON.stringify({
+            country: process.env.COUNTRY,
+            repository: 'https://github.com/waitron-io/waitron-cloud.git',
+            releaseBranch: process.env.REVIEWED_BRANCH,
+          }));
+          NODE
+          export GIT_TERMINAL_PROMPT=0 GIT_CONFIG_COUNT=1
+          export GIT_CONFIG_KEY_0=http.https://github.com/waitron-io/waitron-cloud.git.extraheader
+          export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)"
+          unset GH_TOKEN
+          node scripts/country-release.mjs publish "$config" "$RELEASE_SHA"
