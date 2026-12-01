@@ -424,10 +424,11 @@ is to use **Copy link** and the QR code once both test Cloud route checks pass, 
 confirm the test dish and photo have been removed.
 Check uploaded fonts through the paired box when Waitron serves them.
 Migration 098 retires the [hosted copy](backlog/guest-menu.md) before the paired phone rehearsal.
-D676 still needs caching for pages, data and photos, link previews, per-visitor limits
-and separate treatment of customer traffic in trial usage. Complete the paired-box checks
-for takeover, upgrade, outage, fonts and four phones on one Wi-Fi network. Production
-switch-on requires DNS, certificates and a venue block control.
+D676 still needs link preview checks, per-visitor limits and separate treatment of
+customer traffic in trial usage. Complete the paired-box checks for takeover,
+upgrade, outage and fonts. Measure cache reuse and request limits with four
+phones on one Wi-Fi network. Production switch-on requires DNS, certificates and
+a venue block control.
 
 ## Custom domains with one record, and names that follow the venue
 
