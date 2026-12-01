@@ -234,9 +234,12 @@ refused operation can extend that gap. The database keeps the domain reserved
 for the venue throughout rotation.
 
 When the command returns `pending`, rerun it without `--rotate` to check the
-replacement. Successful verification restores the venue’s From. If the command
-holds or a reply is lost, check the exact provider records below before
-retrying. Keep the reservation while you investigate missing provider records.
+replacement. Successful verification restores the venue’s From. After an
+interrupted retirement or a confirmed SES refusal, use `--rotate` again to
+resume. If the result of creating a replacement is uncertain, check the exact
+provider records below. If the saved identity appears, rerun without `--rotate`
+to finish publishing and checking it. Keep the reservation while you investigate
+missing provider records.
 
 ## Investigate held venue email signing cleanup
 

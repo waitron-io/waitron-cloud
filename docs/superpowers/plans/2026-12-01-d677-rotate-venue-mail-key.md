@@ -10,6 +10,8 @@ Add `venue-mail:signing <venue-id> --rotate` in `packages/remote-access/src/venu
 
 Clear verification before retiring the exact provider records. Reuse the setup path with the same selector and a fresh tag and key. Replace the claim in place so another venue cannot reserve the domain during the gap. A refused or inconclusive replacement keeps the claim. Use the ordinary verification and retirement paths for a replacement whose identity exists. Leave uncertain provider records held for investigation.
 
+At 20:41 CET on 1 December, the watcher cleared a recovery change. Add one flag to the signing row so `--rotate` can resume an interrupted retirement or a definitively refused replacement. Clear the flag when saving the next candidate so an uncertain create keeps its tag until the provider result is known.
+
 ## Checks and size
 
 - In `packages/remote-access/test/venue-mail-signing.test.ts`, check eligibility, unchanged alias, refused or lost replies, and reset during rotation. Check that another account cannot take the domain during the gap.

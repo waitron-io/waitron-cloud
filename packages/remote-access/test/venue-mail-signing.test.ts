@@ -164,6 +164,52 @@ test('a refused replacement keeps the domain reserved',async t=>{
   [{domain,verified:false}]);
 });
 
+test('rotation resumes after interrupted retirement and a definite refusal',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!,selector=await f.choose(),target=selector+'.mail.'+suffix;
+ assert.equal(await f.run(),'verified');
+ const oldKey=f.txt.get(target),remove=f.options.dns.remove,create=f.options.ses.create;
+ f.options.dns.remove=async()=>{throw Error('DNS retirement interrupted');};
+ await assert.rejects(f.run(venueId,true),/DNS retirement interrupted/);
+ assert.equal(f.identities.size,0);
+ assert.equal(f.txt.get(target),oldKey);
+
+ f.options.dns.remove=remove;
+ f.options.ses.create=async()=> 'refused';
+ await assert.rejects(f.run(venueId,true),/ses_signing_create_refused/);
+ assert.equal(f.txt.size,0);
+ await f.choose(f.db.foreignVenue,'office@'+domain,f.db.foreign);
+ f.options.ses.create=create;
+ assert.equal(await f.run(f.db.foreignVenue),'held');
+ assert.equal(await f.run(venueId,true),'verified');
+ assert.deepEqual([...f.txt.keys()],[target]);
+ assert.notEqual(f.txt.get(target),oldKey);
+});
+
+test('an uncertain replacement holds an empty target until the saved identity appears',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!,target=(await f.choose())+'.mail.'+suffix;
+ assert.equal(await f.run(),'verified');
+ const create=f.options.ses.create;
+ let accepted:Awaited<ReturnType<typeof f.options.ses.read>>=null;
+ f.options.ses.create=async(...args)=>{
+  await create(...args);
+  accepted=await f.options.ses.read(domain);
+  f.identities.delete(domain);
+  throw Error('SES reply lost before identity is visible');
+ };
+ await assert.rejects(f.run(venueId,true),/SES reply lost/);
+ f.options.ses.create=create;
+ assert.equal(await f.run(venueId,true),'held');
+ assert.equal(f.identities.size,0);
+ assert.equal(f.txt.size,0);
+
+ assert.ok(accepted);
+ f.identities.set(domain,accepted);
+ assert.equal(await f.run(),'verified');
+ assert.deepEqual([...f.txt.keys()],[target]);
+});
+
 test('late verification of the old key does not verify its replacement',async t=>{
  const f=await fixture();t.after(f.db.close);
  const venueId=f.db.venues[0]!;

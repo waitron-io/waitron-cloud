@@ -10,7 +10,7 @@ import {hasActiveVenueMailInstallation,venueMailAlias,venueMailDomain,venueMailT
 type Choice={organisation:string;address:string;domain:string;selector:string};
 interface Claim {
  organisation_id:string;domain:string;selector:string;public_key:string;
- ses_region:string;zone_id:string;dns_suffix:string;tag:string;
+ ses_region:string;zone_id:string;dns_suffix:string;tag:string;rotation_can_resume:boolean;
 }
 export interface VenueMailSigningConfig {suffix:string;zoneId:string;region:string;testDomains:readonly string[];providerAccountId?:string}
 interface SigningOptions {
@@ -63,9 +63,9 @@ async function saveClaim(client:PoolClient,venueId:string,choice:Choice,config:V
  if(!sameChoice(choice,await readChoice(client,venueId,config)))return;
  if(previousTag){
   // Keep the domain reservation and discard any evidence written for the old key.
-  return (await client.query<Claim>(`UPDATE venue_mail_signing SET public_key=$3,tag=$4,ses_failed=false,
+  return (await client.query<Claim>(`UPDATE venue_mail_signing SET public_key=$3,tag=$4,ses_failed=false,rotation_can_resume=false,
    verified=false,verified_at=NULL,ses_identity_arn=NULL
-   WHERE venue_id=$1 AND tag=$2 RETURNING *`,[venueId,previousTag,publicKey,tag])).rows[0];
+   WHERE venue_id=$1 AND tag=$2 AND rotation_can_resume RETURNING *`,[venueId,previousTag,publicKey,tag])).rows[0];
  }
  return (await client.query<Claim>(`INSERT INTO venue_mail_signing
   (venue_id,organisation_id,domain,selector,public_key,ses_region,zone_id,dns_suffix,tag)
@@ -175,11 +175,15 @@ export async function runVenueMailSigning(pool:Pool,venueId:string,options:Signi
  }
  await dns.checkZone();
  let identity=await ses.read(choice.domain);
- let record=claim?await dns.read(alias.value,claim.public_key):undefined;
+ let record=claim?await dns.read(alias.value,claim.public_key):'absent' as const;
  if(rotate&&claim){
-  if(!identity||!matchesIdentity(claim,identity)||record!=='matching'||!sameChoice(choice,await current()))return 'held';
-  await clearClaimVerification(pool,venueId,claim.tag);
-  if(!await removeClaimRecords(venueId,claim,options,identity,record))return 'held';
+  if((identity&&!matchesIdentity(claim,identity))||record==='different'||
+    (!claim.rotation_can_resume&&(!identity||record!=='matching'))||!sameChoice(choice,await current()))return 'held';
+  // Only interrupted retirement or a definite refusal can leave an empty target ready to retry.
+  const {rowCount}=await pool.query(`UPDATE venue_mail_signing SET rotation_can_resume=true,
+   verified=false,verified_at=NULL,ses_identity_arn=NULL WHERE venue_id=$1 AND tag=$2`,[venueId,claim.tag]);
+  if(!rowCount)return 'held';
+  if((identity||record==='matching')&&!await removeClaimRecords(venueId,claim,options,identity,record))return 'held';
   identity=null;
  }
  if(!claim||rotate){
@@ -192,7 +196,8 @@ export async function runVenueMailSigning(pool:Pool,venueId:string,options:Signi
   claim=await transaction(pool,client=>saveClaim(client,venueId,choice,config,publicText,tag,claim?.tag));
   if(!claim)return 'held';
   if(await ses.create(claim.domain,claim.selector,claim.tag,privateKey.toString('base64'))==='refused'){
-   if(!rotate)await releaseClaim(pool,venueId,claim.tag);
+   if(rotate)await pool.query('UPDATE venue_mail_signing SET rotation_can_resume=true WHERE venue_id=$1 AND tag=$2',[venueId,claim.tag]);
+   else await releaseClaim(pool,venueId,claim.tag);
    throw new Error('ses_signing_create_refused');
   }
   identity=await ses.read(claim.domain);
@@ -201,7 +206,7 @@ export async function runVenueMailSigning(pool:Pool,venueId:string,options:Signi
  const sesFailed=identity?.tag===claim.tag?(identity.lost?true:identity.pending?false:undefined):undefined;
  if(!identity||identity.lost||!matchesIdentity(claim,identity)||record==='different'){
   await saveResult(false,sesFailed);
-  if(identity?.lost&&identity.tag===claim.tag)console.error('SES reports signing failed. Clear the sender and rerun this command to retire its signing setup before saving it again.');
+  if(identity?.lost&&identity.tag===claim.tag)console.error('SES reports signing failed. Check the saved identity and signing record before retrying or retiring the sender.');
   return 'held';
  }
  if(record==='absent'){
