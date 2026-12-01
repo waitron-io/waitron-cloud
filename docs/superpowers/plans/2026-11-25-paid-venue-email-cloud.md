@@ -36,4 +36,10 @@ Extend `installations.ts`, `relay-payload.ts` and the [relay contract](../../tra
 
 ## 4. Handle delivery failures
 
-Reuse `ses-feedback-store.ts` and shared suppression. Keep delivery metadata for 31 days and venue blocks for 12 months or until removal. Before building, ask the owner what Remove does to the shared block. Signed box actions list failures, remove entries and resume. The box retries. Refuse paused mail before queuing and notify the venue and Waitron. A second pause within 30 days needs the operator. Test shared recipients, complaints without addresses, pause, resume and expiry. About 350–500 product and 200–300 test lines.
+Follow the [D679 slices](2026-12-01-d679-paid-mail-failures.md). Reuse `ses-feedback-store.ts`
+and shared suppression. Keep delivery metadata for 31 days and venue blocks for 12 months
+unless Waitron’s operator lifts them after checking or the typed retry qualifies. The signed
+box configuration lists failures. The box retries to a corrected address or lets the venue
+type the entire blocked address by hand, within the venue’s retry limit. A surviving shared
+or Amazon block goes to Waitron’s operator. Refuse paused mail before queuing and notify
+the venue and Waitron. A second pause within 30 days needs the operator.

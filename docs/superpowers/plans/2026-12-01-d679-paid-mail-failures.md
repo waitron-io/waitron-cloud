@@ -3,6 +3,7 @@
 [Cloud plan section 4](2026-11-25-paid-venue-email-cloud.md#4-handle-delivery-failures) follows the
 [23 November design](../specs/2026-11-23-venue-email-paid-design.md), published in [#1378](https://github.com/waitron-io/waitron-cloud/pull/1378).
 The watcher's 1 December queue notes at 22:52 and 22:55 record the owner's decisions below.
+Claude reviewed the plan and the watcher cleared PR 1 with the following scope on 1 December at 23:15.
 Each pull request can land on its own. Budget three hours to open each one.
 
 ## PR 1 · Read a real paid failure in the offline test
@@ -14,25 +15,27 @@ The disposable test proves PR 1. The box UI and live paid provider routing need 
 - Write the failing paid handoff in `packages/registration/test/ses-smtp-settlement.test.ts`.
   Reuse its pinned venue, box and synthetic recipient, and its offline TLS SMTP server. In
   `relay-worker.ts`, add an explicit paid opt-in on the existing scoped SES route. Only the
-  offline TLS fixture supplies it here. Reuse `admitMailAttempt` and settlement and preserve
-  the paid Mailpit default and current live trial. Prove a signed invoice reaches the fixture
-  and feedback binds after payload erasure. A later qualified release uses the same opt-in.
+  offline TLS fixture supplies it here, with no deployment setting in PR 1. Reuse
+  `admitMailAttempt` and settlement. Prove a signed invoice reaches the fixture and its
+  feedback binds. In `billing-allowance-relay.test.ts`, “paid reports and PDFs finish in
+  Mailpit without connecting to SES” checks the default with the provider trial configured.
 - Write the failing read in `packages/registration/test/installations.test.ts` using bound
   test feedback. In `installations.ts` and `relay-grants.ts`, add an opt-in paid test read to
   the existing signed v2 configuration call. Join `mail_feedback_events` to the scoped
-  `mail_attempts`, exact `relay_messages` and paid reservation. Read the current box and
-  venue only, after any replay lookup. Return one entry per failed message in the last 31 days,
-  with a bounded continuation for larger lists. Test a complaint without an address, duplicate
-  feedback, same recipient at two venues, a superseded box and the 31-day boundary. A
-  replacement starts with its own submissions. Run both files and `relay-worker.test.ts`
+  `mail_attempts`, exact `relay_messages` and paid reservation. After any replay lookup, read
+  by venue for its current box. Return the newest 100 failed messages in the last 31 days and
+  the number of older failures in that window. Test several attempts for one message, the
+  other venue, the replacement box and the 31-day boundary. Run both files, `relay-worker.test.ts`,
+  the named Mailpit default case in `billing-allowance-relay.test.ts`,
   and `packages/account-http/test/relay-paid-capture.test.ts` against disposable PostgreSQL.
   Run `pnpm typecheck`.
 - Record both 1 December decisions at design point 6 and update point 7, Resume, Cloud plan
   section 4, the relay contract and backlog. The owner said “No Remove for venues” at 22:52,
   then asked for a retry by typing the whole blocked address at 22:55. A corrected address
   remains eligible. A typed retry lifts the eligible block for that venue only. A further
-  bounce blocks it again and counts toward its pause. The proposed limit is one accepted
-  retry request per venue and normalized address in a rolling 30 days. Estimate 120–170
+  bounce blocks it again and counts toward its pause. A still-active shared or Amazon block
+  stops the retry and goes to Waitron’s operator without adding a venue bounce. The proposed
+  limit is one accepted retry request per venue and normalized address in a rolling 30 days. Estimate 120–170
   product lines and 105–155 test lines.
 
 ## Remaining pull requests

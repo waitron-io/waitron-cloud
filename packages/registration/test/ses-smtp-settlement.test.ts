@@ -19,6 +19,9 @@ import {tlsSmtp,smtpConfig} from './fixtures/ses-smtp.ts';
 import {validateSesFeedbackConfig} from '../src/ses-feedback-config.ts';
 import {feedbackFixture} from './fixtures/ses-feedback.ts';
 import {BillingStore} from '../src/billing-store.ts';
+import {AllowanceConfigStore} from '../src/billing-allowances.ts';
+import {RelayMessages} from '../src/relay-messages.ts';
+import {invoice} from './fixtures/paid-relay.ts';
 import {lockMailScope} from '../src/recipient-suppression.ts';
 
 const outbox=new EmailOutbox({activeKeyId:'payload',keys:{payload:'77'.repeat(32)}});
@@ -266,6 +269,44 @@ test('real TLS relay handoff binds its provider receipt with and without early f
   assert.equal((await f.pool.query('SELECT count(*) FROM mail_feedback_receipts')).rows[0].count,feedbackCount);
  }finally{await smtp?.close();await f.close();}
  }
+});
+
+test('a pinned paid invoice reaches offline SES and binds a delivery failure',async()=>{
+ const f=await relayFixture();let smtp:Awaited<ReturnType<typeof tlsSmtp>>|undefined;
+ try{
+  const venue=await f.venue(),venueId=venue.grant.venueId,recipient='owner@example.test';
+  const {legal_business_id:legalBusinessId}=(await f.pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[venueId])).rows[0];
+  const billing=new BillingStore(f.pool),scope={organisationId:venue.organisation,legalBusinessId};
+  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+  await billing.execute(scope,event(),{type:'ensure_business'});
+  await billing.transition(scope,event(),{type:'start_trial',venueId,level:'connected',on:new Date().toISOString().slice(0,10)});
+  const limits={transactional_email:'4',sms:'0',address_lookup:'0',content_translation:'0',rota_solver:'0'};
+  await new AllowanceConfigStore(f.pool).publish({revision:1,effectiveFrom:'2020-01-01',
+   limits:{registered:limits,connected:limits,hosted:limits},unpaidTrial:{content_translation:'0',rota_solver:'0'}});
+  await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[venueId]);
+  const plan='test-venue-levels',allowances={mode:'test',calendar:'UTC'} as const;
+  const messages=new RelayMessages(f.pool,f.issuer,'http://localhost',{...f.relay,testInbox:true},undefined,plan,allowances);
+  const {body,detached}=invoice({version:1,messageId:randomUUID(),grantId:venue.grant.id,grantRevision:venue.grant.revision,
+   class:'password_reset',recipient,displayName:'Ana',locale:'es-ES',timeZone:'Europe/Madrid',
+   expiresAt:new Date(Date.now()+1800000).toISOString(),token:''});
+  assert.equal((await messages.execute('email-submit',venue.proof('email-submit',body),detached)).created,true);
+  smtp=await tlsSmtp();
+  const sesSmtp={smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert},
+   scope:{venueId,installationId:venue.installation,recipient,from:smtpConfig.from},allowPaid:true as const};
+  const w=new RelayWorker(f.pool,{...f.config,ses,sesSmtp},plan,allowances);
+  assert.equal(await w.runOnce(),true);assert.equal(await w.runOnce(),false);
+  assert.deepEqual(smtp.captured.map(mail=>[mail.secure,mail.to]),[[true,[recipient]]]);
+  const tag=/X-SES-MESSAGE-TAGS: waitron-attempt=([A-Za-z0-9_-]{43})/i.exec(smtp.captured[0]!.raw.replace(/\r\n[ \t]+/g,' '))?.[1];
+  assert.ok(tag);
+  assert.equal(await earlyFeedback(f.pool,tag,'ses-message-1'),'applied');
+  assert.deepEqual((await f.pool.query(`SELECT a.queue_id,e.kind FROM mail_attempts a JOIN mail_feedback_events e USING (attempt_tag)`)).rows,
+   [{queue_id:body.messageId,kind:'hard_bounce'}]);
+  const outsideScope={...body,messageId:randomUUID(),recipient:`${randomUUID()}@example.test`};
+  await messages.execute('email-submit',venue.proof('email-submit',outsideScope),detached);
+  assert.equal(await w.runOnce(),true);assert.equal(await w.runOnce(),false);
+  assert.equal((await f.row(outsideScope.messageId)).state,'accepted');
+  assert.equal(smtp.captured.length,1);
+ }finally{await smtp?.close();await f.close();}
 });
 
 

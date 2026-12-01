@@ -480,6 +480,10 @@ five more box alerts to Mailpit in English or Spanish. These messages use the
 venue’s monthly allowance. The [disposable Mailpit check](transactional-email-relay-contract.md#full-reports-and-invoices)
 covers full daily reports and an invoice with a 1 MiB PDF. The shared Test Cloud
 still needs a matching queue policy and configuration for maximum-size invoices.
+The [offline paid failure checks](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud)
+bind a bounced invoice to its original message and give the venue’s signed box
+its recent failures. The Waitron reader, typed retry, expiry cleanup and venue
+pause still need their own slices.
 Production processor terms and sending remain open.
 [Cloud build plan](superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
 [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
