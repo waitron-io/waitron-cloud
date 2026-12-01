@@ -1,12 +1,12 @@
 import {createHmac,randomBytes} from 'node:crypto';
 import type {PoolClient} from 'pg';
-import {isValidatedSesFeedbackConfig,type SesFeedbackConfig} from './ses-feedback-config.ts';
+import {isValidatedSesFeedbackConfig,matchesVenueSesIdentity,type SesFeedbackConfig} from './ses-feedback-config.ts';
 import type {RelayKeyConfig} from './relay-payload.ts';
 import {normaliseEmail} from './account-input.ts';
 import {lockMailScope,recipientIsSuppressed,type RecipientRef} from './recipient-suppression.ts';
 export type QueueClaim={purpose:'cloud-account-email';outboxId:string;claimId:string;attempt:number}
  |{purpose:'venue-email';installationId:string;messageId:string;claimId:string;attempt:number};
-export interface AttemptInput {config:SesFeedbackConfig;recipientKeys:RelayKeyConfig;claim:QueueClaim;recipient:string;senderIdentityArn?:string}
+export interface AttemptInput {config:SesFeedbackConfig;recipientKeys:RelayKeyConfig;claim:QueueClaim;recipient:string;senderIdentityArn?:string;senderFrom?:string}
 export type SesHandoffConfig=Pick<AttemptInput,'config'|'recipientKeys'>;
 export interface HandoffAdmission {attemptTag:string;configurationSet:string;senderIdentityArn?:string}
 const accountInstallation='00000000-0000-0000-0000-000000000000';
@@ -46,7 +46,7 @@ export async function admitMailAttempt(client:PoolClient,input:AttemptInput):Pro
  if(!input?.config||!isValidatedSesFeedbackConfig(input.config)||input.config.policyRevision>2147483647)return fail('mail_configuration_unavailable');
  const {config,claim,senderIdentityArn}=input;
  if(!claim||!config.purposes.includes(claim.purpose))return fail('mail_configuration_unavailable');
- if(senderIdentityArn!==undefined&&(claim.purpose!=='venue-email'||senderIdentityArn!==config.venueIdentityArn))
+ if(senderIdentityArn!==undefined&&(claim.purpose!=='venue-email'||!matchesVenueSesIdentity(config,senderIdentityArn,input.senderFrom)))
   return fail('mail_configuration_unavailable');
  if(!uuid(claim.claimId)||!Number.isInteger(claim.attempt)||claim.attempt<1||claim.attempt>8)return fail('mail_claim_unavailable');
  const queueId=claim.purpose==='cloud-account-email'?claim.outboxId:claim.messageId;

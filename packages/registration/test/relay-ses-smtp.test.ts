@@ -39,11 +39,29 @@ test('an admitted venue identity cannot send from another domain',async()=>{
   const send=createSesRelaySender(settings,{...smtpConfig,port:smtp.port},{ca:smtp.cert});
   await assert.rejects(send(content(),{...admission,senderIdentityArn},new AbortController().signal,
    {from:'office@sub.cafe.example.test',replyTo:'office@cafe.example.test'}),/delivery_configuration/);
+  const otherIdentity='arn:aws:ses:eu-north-1:123456789012:identity/bar.example.test';
+  await assert.rejects(send(content(),{...admission,senderIdentityArn:otherIdentity},new AbortController().signal,
+   {from:'office@bar.example.test',replyTo:'office@bar.example.test'}),/delivery_configuration/);
   assert.equal(smtp.connections,0);
   const accepted=await send(content(),{...admission,senderIdentityArn},new AbortController().signal,
    {from:'office@cafe.example.test',replyTo:'office@cafe.example.test'});
   assert.equal(accepted.outcome,'accepted');assert.equal(smtp.connections,1);
  }finally{await smtp.close();}
+});
+
+test('an unpinned relay sends only from the admitted domain in its SES scope',async t=>{
+ const smtp=await tlsSmtp();t.after(()=>smtp.close());
+ const send=createSesRelaySender(config(),{...smtpConfig,port:smtp.port},{ca:smtp.cert});
+ const senderIdentityArn='arn:aws:ses:eu-north-1:123456789012:identity/cafe.example.test';
+ const sender={from:'office@cafe.example.test',replyTo:'reply@cafe.example.test'};
+ const signal=new AbortController().signal;
+ for(const invalid of [senderIdentityArn.replace('123456789012','999999999999'),senderIdentityArn.replace('eu-north-1','eu-west-3'),
+  senderIdentityArn.replace('cafe.example.test','bar.example.test')]){
+  await assert.rejects(send(content(),{...admission,senderIdentityArn:invalid},signal,sender),/delivery_configuration/);
+ }
+ assert.equal(smtp.connections,0);
+ assert.equal((await send(content(),{...admission,senderIdentityArn},signal,sender)).outcome,'accepted');
+ assert.deepEqual(smtp.captured.map(mail=>mail.from),[sender.from]);
 });
 
 test('relay preserves acceptance when provider ID is absent, malformed or oversized',async()=>{

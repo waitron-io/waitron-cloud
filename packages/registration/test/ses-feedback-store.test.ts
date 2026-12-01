@@ -385,7 +385,7 @@ test('late venue feedback matches the admitted identity after sending returns to
   const smtpBindings=policy.smtpBindings.map(binding=>({...binding,venueIdentityArn:senderIdentityArn}));
   const sending=validateSesFeedbackConfig({...policy,smtpBindings},{...input,venueIdentityArn:senderIdentityArn});
   await f.pool.query("UPDATE relay_messages SET state='sending',claim_id=$2,lease_until=clock_timestamp()+interval '1 minute',attempts=1 WHERE message_id=$1",[message.messageId,claimId]);
-  const a=await transaction(f.pool,c=>admitMailAttempt(c,{config:sending,recipientKeys:keys,recipient,senderIdentityArn,
+  const a=await transaction(f.pool,c=>admitMailAttempt(c,{config:sending,recipientKeys:keys,recipient,senderIdentityArn,senderFrom:'office@cafe.example.test',
    claim:{purpose:'venue-email',installationId:venue.installation,messageId:message.messageId,claimId,attempt:1}}));
   const raw=feedbackEvent();raw.mail.tags['waitron-attempt']=[a.attemptTag];raw.mail.sourceArn=senderIdentityArn;
   const receiving=config();

@@ -22,8 +22,13 @@ const validated=new WeakSet<object>();
 export function isValidatedSesFeedbackConfig(value:SesFeedbackConfig):boolean{return validated.has(value);}
 const refuse=():never=>{throw new Error('Invalid SES feedback configuration');};
 export function isScopedSesIdentity(value:unknown,scope:MailScope):value is string{
-  const prefix=`arn:aws:ses:${scope.region}:${scope.providerAccountId}:identity/`;
+  const prefix=sesIdentityPrefix(scope);
   return typeof value==='string'&&value.startsWith(prefix)&&/^[A-Za-z0-9@._+-]{1,254}$/.test(value.slice(prefix.length));
+}
+export const sesIdentityPrefix=(scope:MailScope)=>`arn:aws:ses:${scope.region}:${scope.providerAccountId}:identity/`;
+export function matchesVenueSesIdentity(config:SesFeedbackConfig,identity:string,from:string|undefined):boolean{
+  return !!from&&normaliseEmail(from)===from&&identity===sesIdentityPrefix(config.scope)+from.split('@')[1]
+    &&(config.venueIdentityArn===undefined||identity===config.venueIdentityArn);
 }
 function object(value:unknown):Record<string,unknown>{
   if(value===null||typeof value!=='object'||Array.isArray(value))return refuse();

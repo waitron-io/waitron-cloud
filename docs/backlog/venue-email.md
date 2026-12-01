@@ -122,15 +122,18 @@ To refresh existing signing records for the offline SES path, run the same signi
 command with `--watch` in place of a venue ID. Set `CLOUD_VENUE_MAIL_SES_ACCOUNT_ID`
 to the signing account and keep the existing mail keys. The watch checks saved
 signing records at startup and every 15 minutes without changing provider records.
-The rehearsal allows one venue identity in the relay settings. Mail from other
-venues uses the Waitron sender.
+The deployed Stockholm trial pins one venue identity. The offline shared relay
+test supplies a binding without that pin and delivers mail from two venues to
+Mailpit. It checks each From and Reply-To and each saved attempt's sender identity.
+The shared relay uses the Waitron address if the saved identity names another
+domain or falls outside the configured SES account or region.
 An inconclusive check keeps the previous result. After an hour without verification,
 the SES relay selects the Waitron sender. A definite SMTP 5xx refusal of a venue
 sender queues a retry using Waitron if the message can still be sent after backoff.
 Feedback must match the identity saved for the attempt. A mismatched identity
 for a known attempt is reported as a conflict and the feedback remains unacknowledged.
-Test Cloud still uses Mailpit and needs startup wiring and provider qualification
-before real SES delivery. Serving multiple venue identities in one relay is open.
+Live shared delivery still needs deployment wiring and provider qualification.
+Signing-key rotation behind the existing DNS alias remains open.
 See the [approved design](../superpowers/specs/2026-11-23-venue-email-paid-design.md#approaches-for-the-domain-step-owner-chose-2).
 
 ## Abuse limits

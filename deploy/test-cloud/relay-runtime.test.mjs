@@ -6,12 +6,14 @@ import {createServer} from 'node:http';
 import {spawn} from 'node:child_process';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {createRequire} from 'node:module';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {createSession} from '../../packages/identity/src/index.ts';
 import {BillingStore,createLeaseIssuer,EmailOutbox,InstallationStore,RelayMessages,transaction} from '../../packages/registration/src/index.ts';
 import {RelayGrantStore} from '../../packages/registration/src/relay-grants.ts';
 import {tlsSmtp,smtpConfig} from '../../packages/registration/test/fixtures/ses-smtp.ts';
+import {config as sesConfig,keys as recipientKeys} from '../../packages/registration/test/fixtures/mail-attempt.ts';
 import {connectedVenue,database} from '../../packages/translation/test/fixtures.ts';
 import {fakeVenueMailProviders} from '../../packages/remote-access/test/fixtures/venue-mail-signing.ts';
 import {runVenueMailSigning} from '../../packages/remote-access/src/venue-mail-signing.ts';
@@ -429,6 +431,81 @@ test('box-signed staff mail uses verified venue From and falls back after confir
  assert.equal(await queuedNotices(),0);
  assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM email_outbox WHERE kind='venue_signing_lost' AND status='cancelled'")).rows[0].n,1);
  assert.equal((await notices()).length,1);
+});
+
+test('one test Cloud relay delivers both verified venue senders to Mailpit',async t=>{
+ const {openTestRelayRuntime}=await api(),{db,context}=await setup(t);
+ const nodemailer=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('nodemailer');
+ const capture=nodemailer.createTransport({host:'127.0.0.1',port:context.smtpPort,ignoreTLS:true,
+  connectionTimeout:5000,greetingTimeout:5000,socketTimeout:5000});
+ t.after(()=>capture.close());
+ let accepted=0;
+ const smtp=await tlsSmtp({onData(stream,session,done){
+  const {mailFrom,rcptTo}=session.envelope;
+  capture.sendMail({envelope:{from:mailFrom.address,to:rcptTo.map(to=>to.address)},raw:stream})
+   .then(()=>done(null,`Ok shared-${++accepted}`),done);
+ }});
+ t.after(()=>smtp.close());
+ const config=sesConfig();
+ const runtime=await openTestRelayRuntime({...context,venueSes:{ses:{config,recipientKeys},
+  sesSmtp:{smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert}}}});
+ const senders=[{domain:'cafe.example.test',identity:'arn:aws:ses:eu-north-1:123456789012:identity/cafe.example.test'},
+  {domain:'bar.example.test',identity:'arn:aws:ses:eu-north-1:123456789012:identity/bar.example.test'}];
+ const fake=fakeVenueMailProviders('cloud.example.test',senders.map(sender=>sender.domain));
+ const signing={...fake.options,outbox:db.outbox,config:{...fake.options.config,
+  region:config.scope.region,providerAccountId:config.scope.providerAccountId}};
+ const billing=new BillingStore(db.pool),grants=new RelayGrantStore(db.pool,runtime.admission.grants,mode);
+ const messages=new RelayMessages(db.pool,context.issuer,origin,runtime.admission,undefined,mode);
+ const installations=new InstallationStore(db.pool,context.issuer,origin);
+ const managementOrigin='https://waitron.local:3000',expiresAt=new Date(Date.now()+1800000).toISOString();
+ const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}});
+ const venues=[];
+ for(const {domain,identity} of senders){
+  const box=await connectedVenue(db,context.issuer,origin),session=await transaction(db.pool,c=>createSession(c,box.accountId));
+  const scope={organisationId:box.organisationId,legalBusinessId:box.legalBusinessId};
+  await billing.execute(scope,event(),{type:'ensure_business'});
+  await billing.transition(scope,event(),{type:'set_venue',venueId:box.venueId,expectedRevision:(await billing.venue(scope,box.venueId)).revision,
+   value:{level:'connected',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  const from=`office@${domain}`,reply=`reply@${domain}`;
+  await db.pool.query('UPDATE venues SET waitron_mail_from=$2,waitron_mail_reply_to=$3,waitron_mail_dns_token=$4 WHERE id=$1',
+   [box.venueId,from,reply,randomUUID()]);
+  assert.equal(await runVenueMailSigning(db.pool,box.venueId,signing),'verified');
+  const statement=box.proof('configuration',{servicesVersion:2,managementOrigin},randomUUID(),box.lease);
+  await installations.execute('configuration',statement);
+  const grant=await grants.approve(session.token,session.csrfToken,{installationId:box.installationId,expectedRevision:0,
+   consent:true,consentVersion:'local-v1',managementOrigin,expiresAt},statement);
+  venues.push({box,grant,from,reply,identity});
+ }
+ async function submit({box,grant}){
+  const messageId=randomUUID(),recipient=`${randomUUID()}@example.test`;
+  const body={version:1,messageId,grantId:grant.id,grantRevision:grant.revision,class:'invitation',recipient,
+   displayName:'Cafe Sol',locale:'en',timeZone:'Europe/Madrid',expiresAt,token:randomBytes(32).toString('base64url')};
+  await messages.execute('email-submit',box.proof('email-submit',body,messageId,box.lease));
+  return {messageId,recipient};
+ }
+ const queued=[];
+ for(const venue of venues)queued.push({...venue,...await submit(venue)});
+ while(await runtime.worker.runOnce()){}
+ async function delivered({messageId,recipient,from,reply,identity}){
+  const inbox=await fetch(`${process.env.MAILPIT_TEST_URL}/api/v1/messages?limit=1000`);
+  const matching=(await inbox.json()).messages.filter(mail=>mail.To.some(to=>to.Address===recipient));
+  assert.deepEqual(matching.map(mail=>mail.From.Address),[from]);
+  const detail=await (await fetch(`${process.env.MAILPIT_TEST_URL}/api/v1/message/${matching[0].ID}`)).json();
+  assert.deepEqual(detail.ReplyTo,[{Name:'',Address:reply}]);
+  assert.deepEqual((await db.pool.query('SELECT sender_identity_arn FROM mail_attempts WHERE queue_id=$1',[messageId])).rows,
+   [{sender_identity_arn:identity}]);
+ }
+ for(const mail of queued)await delivered(mail);
+ const [first,second]=venues;
+ const invalidIdentities=[[first,second.identity],[first,first.identity.replace('123456789012','999999999999')],
+  [second,second.identity.replace('eu-north-1','eu-west-3')]];
+ for(const [venue,invalidIdentity] of invalidIdentities){
+  await db.pool.query('UPDATE venue_mail_signing SET ses_identity_arn=$2 WHERE venue_id=$1',[venue.box.venueId,invalidIdentity]);
+  const invalid=await submit(venue);
+  assert.equal(await runtime.worker.runOnce(),true);
+  assert.equal(await runtime.worker.runOnce(),false);
+  await delivered({...venue,...invalid,from:smtpConfig.from,identity:'arn:aws:ses:eu-north-1:123456789012:identity/mail.example.test'});
+ }
 });
 
 // Restoring an older database beside a newly generated file must retain unknown-key refusal.
