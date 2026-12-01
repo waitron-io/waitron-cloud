@@ -62,6 +62,7 @@ test('GitHub dispatch requests scoped credentials and reports only a confirmed r
   const diagnostics: unknown[][] = [];
   t.mock.method(console, 'error', (...args: unknown[]) => diagnostics.push(args));
   const requests: {method?: string; target?: string; authorization?: string; version?: string; body: unknown}[] = [];
+  let tokenStatus = 201;
   let dispatchStatus = 200;
   let dispatchBody: object = {workflow_run_id: 123, html_url: 'https://other.example.test/'};
   const server = createServer(async (req, res) => {
@@ -70,7 +71,7 @@ test('GitHub dispatch requests scoped credentials and reports only a confirmed r
     requests.push({method: req.method, target: req.url, authorization: req.headers.authorization,
       version: String(req.headers['x-github-api-version']), body: text ? JSON.parse(text) : null});
     if (req.url === '/app/installations/456/access_tokens') {
-      res.writeHead(201, {'content-type': 'application/json'}).end('{"token":"synthetic-installation"}');
+      res.writeHead(tokenStatus, {'content-type': 'application/json'}).end('{"token":"synthetic-installation"}');
     } else if (dispatchStatus === 302) {
       res.writeHead(302, {location: '/unexpected'}).end();
     } else if (dispatchStatus !== 0) {
@@ -123,8 +124,18 @@ test('GitHub dispatch requests scoped credentials and reports only a confirmed r
       await assert.rejects(() => dispatch(release), {message: 'unavailable'});
       assert.deepEqual(requests.map(request => request.target), [tokenPath, dispatchPath]);
       if (status === 422) assert.deepEqual(diagnostics, [['Console GitHub workflow dispatch failed: HTTP 422']]);
+      if (status === 0) assert.deepEqual(diagnostics, [['Console GitHub workflow dispatch failed: timed out']]);
     });
   }
+
+  await t.test('refuses to dispatch after GitHub rejects the installation token request', async () => {
+    requests.length = 0;
+    diagnostics.length = 0;
+    tokenStatus = 403;
+    await assert.rejects(() => dispatch(release), {message: 'unavailable'});
+    assert.deepEqual(requests.map(request => request.target), [tokenPath]);
+    assert.deepEqual(diagnostics, [['Console GitHub installation token failed: HTTP 403']]);
+  });
 });
 
 test('console health needs an admin session; country authority routes are absent and writes require origin and CSRF', async t => {

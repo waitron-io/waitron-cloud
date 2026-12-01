@@ -51,9 +51,10 @@ test('admin enrols and signs in with a real passkey, reads readiness, and signs 
   }, {times:1});
   await deploy.focus();
   await deploy.press('Space');
-  const refusal = page.getByRole('alert');
+  const refusal = page.getByRole('form',{name:'Start deployment'}).getByRole('alert');
   await refusal.waitFor({timeout:5000});
   assert.deepEqual([submitKeepsFocus,await refusal.innerText()],[true,'Deployment request refused.']);
+  assert.ok(await deploy.evaluate(button => button === document.activeElement));
   await visuals('deployment-refused');
   await page.getByLabel('Release commit SHA',{exact:true}).press('Enter');
   const status = page.getByRole('status');
