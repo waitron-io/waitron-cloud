@@ -19,7 +19,7 @@ export async function readTrialUsage(client:PoolClient,scope:BillingScope,venueI
   WHERE organisation_id=$1 AND legal_business_id=$2 AND venue_id=$3 AND level=$4`,[...args,trial.level])).rows[0];
  if(!saved||saved.started_on!==trial.startedOn||saved.ends_on!==trial.endsOn||saved.extended!==trial.extended||saved.state!==trial.state)
   throw new BillingError('billing_state_conflict');
- const traffic=await readTrafficDays(client,scope,venueId,saved.started_on,saved.ends_on);
+ const traffic=await readTrafficDays(client,scope,venueId,saved.started_on,saved.ends_on,'staff');
  const runs=(await client.query(`SELECT
   count(*) FILTER(WHERE service='content_translation' AND attempted_at>=($4::date::timestamp AT TIME ZONE 'UTC') AND attempted_at<($5::date::timestamp AT TIME ZONE 'UTC'))::int AS translations,
   count(*) FILTER(WHERE service='rota_solver' AND attempted_at>=($4::date::timestamp AT TIME ZONE 'UTC') AND attempted_at<($5::date::timestamp AT TIME ZONE 'UTC'))::int AS solvers,

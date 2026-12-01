@@ -154,11 +154,14 @@ measurement does not charge anyone; it feeds §11 and §4.
   2026-10-21; see §8).
 - **A trial that was not really used is extended by a month, once** (owner). "Really used"
   means any of:
-  - remote-access traffic on **at least three different days** (owner: "actual traffic …
+  - staff remote-access traffic on **at least three different days** (owner: "actual traffic …
     rather than just a one-off connection"; three days is the driver's call);
   - one translation run;
   - one rota-solver run.
 
+  Public menu and availability traffic appears in traffic reporting and adds no trial
+  days. Before treating a trial as unused, confirm complete traffic coverage for
+  both channels.
   Backups do not count, because they run by themselves once switched on (driver's call).
   The extension email says why the trial was extended.
 - During a trial with no payment method on file, the emergency hosting path (§7) is
@@ -530,8 +533,9 @@ For the owner to check while reading:
 3. A reached allowance refuses further use until it resets (§3), except SMS while monthly enforcement is off.
 4. The trial lasts 30 days, once per venue; reminder emails a week before and on the last
    day (§4).
-5. Remote access counts as really used after traffic on three different days; backups never
-   count (§4).
+5. Staff remote access counts as really used after traffic on three different days.
+   Public menu and availability visits add no days. Confirm complete traffic coverage
+   for both channels before treating the trial as unused. Backups never count (§4).
 6. The emergency path is closed during a trial with no payment method (§4, §7).
 7. One charge and one invoice per business per renewal; renewal dates of the 29th to the
    31st fall on the last day of a shorter month (§6).

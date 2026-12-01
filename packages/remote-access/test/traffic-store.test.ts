@@ -155,6 +155,14 @@ test('missing expected channels cannot leave a process marked continuously measu
    const entries=channels==='none'?[]:channels==='both'?[f.report.entries[0]!,{...f.report.entries[0]!,channel:'public' as const}]:f.report.entries;
    await f.send({...f.report,entries});
    assert.equal((await f.pool.query('SELECT has_gap FROM remote_traffic_processes')).rows[0].has_gap,channels!=='both',channels);
+   if(channels==='both'){
+    const references=await f.pool.query('SELECT source_reference FROM usage_events ORDER BY source_reference');
+    assert.deepEqual(references.rows.map(row=>row.source_reference),[
+     `${f.start.processId}:1:${f.installationId}:public`,`${f.start.processId}:1:${f.installationId}:staff`,
+    ]);
+    const samples=await f.pool.query('SELECT source_reference FROM remote_traffic_samples ORDER BY source_reference');
+    assert.deepEqual(references.rows,samples.rows);
+   }
   }finally{await f.close();}
  }
 });
