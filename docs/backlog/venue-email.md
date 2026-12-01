@@ -133,7 +133,11 @@ sender queues a retry using Waitron if the message can still be sent after backo
 Feedback must match the identity saved for the attempt. A mismatched identity
 for a known attempt is reported as a conflict and the feedback remains unacknowledged.
 Live shared delivery still needs deployment wiring and provider qualification.
-Signing-key rotation behind the existing DNS alias remains open.
+In the local rehearsal, an operator replaces a signing key without changing the
+venue’s DNS alias. Staff mail continues from the Waitron address with the venue’s
+name and Reply-To. The next successful signing check restores the venue’s address.
+Live rotation still needs provider qualification.
+[Rotation steps](../test-cloud-service-controls.md#rotate-a-venue-email-signing-key).
 See the [approved design](../superpowers/specs/2026-11-23-venue-email-paid-design.md#approaches-for-the-domain-step-owner-chose-2).
 
 ## Abuse limits

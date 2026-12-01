@@ -433,7 +433,7 @@ test('box-signed staff mail uses verified venue From and falls back after confir
  assert.equal((await notices()).length,1);
 });
 
-test('one test Cloud relay delivers both verified venue senders to Mailpit',async t=>{
+async function sharedVenueRelay(t){
  const {openTestRelayRuntime}=await api(),{db,context}=await setup(t);
  const nodemailer=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('nodemailer');
  const capture=nodemailer.createTransport({host:'127.0.0.1',port:context.smtpPort,ignoreTLS:true,
@@ -483,18 +483,24 @@ test('one test Cloud relay delivers both verified venue senders to Mailpit',asyn
   await messages.execute('email-submit',box.proof('email-submit',body,messageId,box.lease));
   return {messageId,recipient};
  }
- const queued=[];
- for(const venue of venues)queued.push({...venue,...await submit(venue)});
- while(await runtime.worker.runOnce()){}
- async function delivered({messageId,recipient,from,reply,identity}){
+ async function delivered({messageId,recipient,from,reply,identity,name}){
   const inbox=await fetch(`${process.env.MAILPIT_TEST_URL}/api/v1/messages?limit=1000`);
   const matching=(await inbox.json()).messages.filter(mail=>mail.To.some(to=>to.Address===recipient));
   assert.deepEqual(matching.map(mail=>mail.From.Address),[from]);
+  if(name)assert.equal(matching[0].From.Name,name);
   const detail=await (await fetch(`${process.env.MAILPIT_TEST_URL}/api/v1/message/${matching[0].ID}`)).json();
   assert.deepEqual(detail.ReplyTo,[{Name:'',Address:reply}]);
   assert.deepEqual((await db.pool.query('SELECT sender_identity_arn FROM mail_attempts WHERE queue_id=$1',[messageId])).rows,
    [{sender_identity_arn:identity}]);
  }
+ return {db,config,runtime,venues,submit,delivered,fake,signing};
+}
+
+test('one test Cloud relay delivers both verified venue senders to Mailpit',async t=>{
+ const {db,runtime,venues,submit,delivered}=await sharedVenueRelay(t);
+ const queued=[];
+ for(const venue of venues)queued.push({...venue,...await submit(venue)});
+ while(await runtime.worker.runOnce()){}
  for(const mail of queued)await delivered(mail);
  const [first,second]=venues;
  const invalidIdentities=[[first,second.identity],[first,first.identity.replace('123456789012','999999999999')],
@@ -506,6 +512,32 @@ test('one test Cloud relay delivers both verified venue senders to Mailpit',asyn
   assert.equal(await runtime.worker.runOnce(),false);
   await delivered({...venue,...invalid,from:smtpConfig.from,identity:'arn:aws:ses:eu-north-1:123456789012:identity/mail.example.test'});
  }
+});
+
+test('one relay delivers both venues through a signing-key rotation and restores the verified From',async t=>{
+ const {db,config,runtime,venues:[rotating,other],submit,delivered,fake,signing}=await sharedVenueRelay(t);
+ const venueId=rotating.box.venueId,domain=rotating.from.split('@')[1];
+ const run=rotate=>runVenueMailSigning(db.pool,venueId,{...signing,rotate});
+ await db.pool.query("UPDATE venues SET display_name='Cafe Sol' WHERE id=$1",[venueId]);
+ async function deliverBoth(sender){
+  const messages=[];
+  for(const venue of [sender,other])messages.push({...venue,...await submit(venue)});
+  while(await runtime.worker.runOnce()){}
+  for(const message of messages)await delivered(message);
+ }
+ await deliverBoth(rotating);
+ const create=signing.ses.create;
+ signing.ses.create=async(...args)=>{
+  const result=await create(...args);
+  fake.identities.set(domain,{...fake.identities.get(domain),verified:false,pending:true});
+  return result;
+ };
+ assert.equal(await run(true),'pending');
+ await deliverBoth({...rotating,from:smtpConfig.from,identity:config.identityArn,name:'Cafe Sol'});
+ const {pending,...identity}=fake.identities.get(domain);
+ fake.identities.set(domain,{...identity,verified:true});
+ assert.equal(await run(false),'verified');
+ await deliverBoth(rotating);
 });
 
 // Restoring an older database beside a newly generated file must retain unknown-key refusal.

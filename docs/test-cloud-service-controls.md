@@ -216,6 +216,28 @@ for each attempt.
 Real SES delivery, its feedback and suppression qualification, the joint box workflow
 and the Amazon machine remain separate work.
 
+## Rotate a venue email signing key
+
+In the local test setup, use the signing command to replace the key behind a
+Connected or Hosted venue’s existing DNS alias. Stop the automated signing
+pass and any signing watches or commands in that scope. Keep the email relay
+running with signing disabled. Get separate approval for calls to SES or Route 53.
+
+```sh
+pnpm --dir packages/remote-access venue-mail:signing <venue-id> --rotate
+```
+
+The command switches new mail to the Waitron From before it removes the old
+key. The venue keeps its display name and Reply-To. The alias target is empty
+from removal of the old TXT until the replacement appears. An interrupted or
+refused operation can extend that gap. The database keeps the domain reserved
+for the venue throughout rotation.
+
+When the command returns `pending`, rerun it without `--rotate` to check the
+replacement. Successful verification restores the venue’s From. If the command
+holds or a reply is lost, check the exact provider records below before
+retrying. Keep the reservation while you investigate missing provider records.
+
 ## Investigate held venue email signing cleanup
 
 Use these steps when the email worker or `venue-mail:signing` logs that a venue

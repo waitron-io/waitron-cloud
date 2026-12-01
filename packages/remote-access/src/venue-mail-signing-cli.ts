@@ -11,12 +11,13 @@ let pool:Pool|undefined,ses:ReturnType<typeof createSesSigningProvider>|undefine
 const stop=new AbortController(),shutdown=()=>stop.abort();
 try{
  const env=process.env,[venueId,...extra]=process.argv.slice(2);
- const watch=venueId==='--watch',config=readVenueMailSigningConfig(env,watch);
+ const watch=venueId==='--watch',rotate=!watch&&extra.length===1&&extra[0]==='--rotate';
+ const config=readVenueMailSigningConfig(env,watch);
  if(parsePlanMode(env.CLOUD_TEST_SERVICE_PLANS,env.CLOUD_VENUE_SERVICE_LEVELS)!=='test-venue-levels'){
   console.error('Enable test venue levels before running venue-mail:signing.');
   process.exitCode=1;
- }else if((!watch&&!isUuid(venueId))||extra.length||!env.DATABASE_URL||!config){
-  console.error('Supply one test venue ID or --watch, a database URL and the venue mail signing settings.');
+ }else if((!watch&&!isUuid(venueId))||(extra.length&&!rotate)||!env.DATABASE_URL||!config){
+  console.error('Supply one test venue ID with optional --rotate, or --watch, a database URL and the venue mail signing settings.');
   process.exitCode=1;
  }else{
   const outbox=env.CLOUD_EMAIL_ACTIVE_KEY_ID&&env.CLOUD_EMAIL_KEYS
@@ -34,7 +35,7 @@ try{
     async runOnce(signal){await refreshVenueMailSignings(pool!,options,signal);return false;},
     onError(){console.error('Venue signing pass failed; retrying.');}});
   }else{
-   const result=await runVenueMailSigning(pool,venueId!,options);
+   const result=await runVenueMailSigning(pool,venueId!,{...options,rotate});
    console.log(result);
    if(result==='held')console.error('Check the configured provider scope, the saved SES identity tag and the exact signing TXT record before retrying.');
   }

@@ -16,6 +16,7 @@ export interface VenueMailSigningConfig {suffix:string;zoneId:string;region:stri
 interface SigningOptions {
  config:VenueMailSigningConfig;
  readOnly?:boolean;
+ rotate?:boolean;
  setupSavedChoices?:boolean;
  ses:Omit<ReturnType<typeof createSesSigningProvider>,'close'>;
  dns:Omit<ReturnType<typeof createRoute53MailDnsProvider>,'close'>;
@@ -23,6 +24,9 @@ interface SigningOptions {
  resolveCname?:ResolveCname;
  resolveTxt?:ResolveTxt;
 }
+
+type SigningIdentity=Awaited<ReturnType<SigningOptions['ses']['read']>>;
+type SigningRecord=Awaited<ReturnType<SigningOptions['dns']['read']>>;
 
 async function readChoice(client:PoolClient,venueId:string,config:VenueMailSigningConfig):Promise<Choice|undefined>{
  const {rowCount}=await client.query("SELECT 1 FROM venues WHERE id=$1 AND environment='test'",[venueId]);
@@ -44,6 +48,9 @@ const ownsChoice=(claim:Claim,choice:Choice)=>claim.organisation_id===choice.org
 const sameChoice=(before:Choice,after:Choice|undefined)=>after?.address===before.address&&
  after.organisation===before.organisation&&after.selector===before.selector;
 
+const matchesIdentity=(claim:Claim,identity:NonNullable<SigningIdentity>)=>identity.tag===claim.tag&&
+ identity.external&&identity.selectors.length===1&&identity.selectors[0]===claim.selector;
+
 async function publicRecords<T>(read:Promise<T[]>):Promise<T[]|undefined>{
  try{return await read;}
  catch(error){
@@ -52,8 +59,13 @@ async function publicRecords<T>(read:Promise<T[]>):Promise<T[]|undefined>{
 }
 
 async function saveClaim(client:PoolClient,venueId:string,choice:Choice,config:VenueMailSigningConfig,
- publicKey:string,tag:string):Promise<Claim|undefined>{
+ publicKey:string,tag:string,previousTag?:string):Promise<Claim|undefined>{
  if(!sameChoice(choice,await readChoice(client,venueId,config)))return;
+ if(previousTag){
+  // Keep the unique domain reservation through the provider gap.
+  return (await client.query<Claim>(`UPDATE venue_mail_signing SET public_key=$3,tag=$4,ses_failed=false
+   WHERE venue_id=$1 AND tag=$2 RETURNING *`,[venueId,previousTag,publicKey,tag])).rows[0];
+ }
  return (await client.query<Claim>(`INSERT INTO venue_mail_signing
   (venue_id,organisation_id,domain,selector,public_key,ses_region,zone_id,dns_suffix,tag)
   VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) ON CONFLICT DO NOTHING RETURNING *`,
@@ -78,39 +90,45 @@ async function clearClaimVerification(pool:Pool,venueId:string,tag:string){
   WHERE venue_id=$1 AND tag=$2 AND (verified OR verified_at IS NOT NULL OR ses_identity_arn IS NOT NULL)`,[venueId,tag]);
 }
 
-async function retireClaim(pool:Pool,venueId:string,claim:Claim,{ses,dns}:SigningOptions){
- await clearClaimVerification(pool,venueId,claim.tag);
- await dns.checkZone();
+async function removeClaimRecords(venueId:string,claim:Claim,{ses,dns}:SigningOptions,
+ identity:SigningIdentity,record:SigningRecord){
  const target=venueMailTarget(claim.selector,claim.dns_suffix);
- const readIdentity=()=>ses.read(claim.domain),readRecord=()=>dns.read(target,claim.public_key);
- const identity=await readIdentity(),record=await readRecord();
  // An absent record cannot settle a create that may still be accepted.
  if(!identity&&record==='absent'){
   console.error(`Venue ${venueId} stopped signing cleanup before releasing its claim because neither provider record is visible.`);
-  return 'held';
+  return false;
  }
  if(identity){
-  if(identity.tag!==claim.tag)return 'held';
-  const absent=await confirmRemoval(()=>ses.remove(claim.domain),async()=>await readIdentity()===null);
-  if(!absent)return 'held';
+  if(identity.tag!==claim.tag)return false;
+  const absent=await confirmRemoval(()=>ses.remove(claim.domain),async()=>await ses.read(claim.domain)===null);
+  if(!absent)return false;
  }
- const txtAbsent=async()=>await readRecord()==='absent';
- const absent=record==='matching'?
-  await confirmRemoval(()=>dns.remove(target,claim.public_key),txtAbsent):await txtAbsent();
- if(!absent)return 'held';
+ const txtAbsent=async()=>await dns.read(target,claim.public_key)==='absent';
+ return record==='matching'?confirmRemoval(()=>dns.remove(target,claim.public_key),txtAbsent):txtAbsent();
+}
+
+async function retireClaim(pool:Pool,venueId:string,claim:Claim,options:SigningOptions){
+ const {ses,dns}=options;
+ await clearClaimVerification(pool,venueId,claim.tag);
+ await dns.checkZone();
+ const identity=await ses.read(claim.domain);
+ const record=await dns.read(venueMailTarget(claim.selector,claim.dns_suffix),claim.public_key);
+ if(!await removeClaimRecords(venueId,claim,options,identity,record))return 'held';
  return await releaseClaim(pool,venueId,claim.tag)?'retired':'held';
 }
 
 export async function runVenueMailSigning(pool:Pool,venueId:string,options:SigningOptions){
- const {config,ses,dns,outbox,resolveCname,resolveTxt,readOnly,setupSavedChoices}=options;
+ const {config,ses,dns,outbox,resolveCname,resolveTxt,readOnly,setupSavedChoices,rotate}=options;
  if(!isUuid(venueId))throw new Error('invalid_venue_mail_venue');
  const current=()=>transaction(pool,client=>readChoice(client,venueId,config));
  const choice=await current();
  let claim=(await pool.query<Claim>('SELECT * FROM venue_mail_signing WHERE venue_id=$1',[venueId])).rows[0];
+ if(rotate&&(!choice||!claim||readOnly))return 'ineligible';
  if(claim){
   if(claim.ses_region!==config.region||claim.zone_id!==config.zoneId||claim.dns_suffix!==config.suffix||
     !config.testDomains.includes(claim.domain))return 'held';
   if(!choice||!ownsChoice(claim,choice)){
+   if(rotate)return 'held';
    // Keep the saved key through a loss of eligibility, but check DNS again before reuse.
    if(!choice&&(setupSavedChoices||readOnly)&&(await pool.query(`SELECT 1 FROM venues WHERE id=$1 AND organisation_id=$2
     AND waitron_mail_dns_token=$3 AND lower(split_part(waitron_mail_from,'@',2))=$4`,
@@ -157,25 +175,30 @@ export async function runVenueMailSigning(pool:Pool,venueId:string,options:Signi
  await dns.checkZone();
  let identity=await ses.read(choice.domain);
  let record=claim?await dns.read(alias.value,claim.public_key):undefined;
- if(!claim){
+ if(rotate&&claim){
+  if(!identity||!matchesIdentity(claim,identity)||record!=='matching'||!sameChoice(choice,await current()))return 'held';
+  await clearClaimVerification(pool,venueId,claim.tag);
+  if(!await removeClaimRecords(venueId,claim,options,identity,record))return 'held';
+  identity=null;
+ }
+ if(!claim||rotate){
   if(identity)return 'held';
   const {publicKey,privateKey}=generateKeyPairSync('rsa',{modulusLength:2048,
    publicKeyEncoding:{type:'spki',format:'der'},privateKeyEncoding:{type:'pkcs8',format:'der'}});
   const publicText=publicKey.toString('base64');
   if(await dns.read(alias.value,publicText)!=='absent')return 'held';
   const tag=randomUUID();
-  claim=await transaction(pool,client=>saveClaim(client,venueId,choice,config,publicText,tag));
+  claim=await transaction(pool,client=>saveClaim(client,venueId,choice,config,publicText,tag,claim?.tag));
   if(!claim)return 'held';
   if(await ses.create(claim.domain,claim.selector,claim.tag,privateKey.toString('base64'))==='refused'){
-   await releaseClaim(pool,venueId,claim.tag);
+   if(!rotate)await releaseClaim(pool,venueId,claim.tag);
    throw new Error('ses_signing_create_refused');
   }
   identity=await ses.read(claim.domain);
   record=await dns.read(alias.value,claim.public_key);
  }
  const sesFailed=identity?.tag===claim.tag?(identity.lost?true:identity.pending?false:undefined):undefined;
- if(!identity||identity.lost||identity.tag!==claim.tag||!identity.external||
-   identity.selectors.length!==1||identity.selectors[0]!==claim.selector||record==='different'){
+ if(!identity||identity.lost||!matchesIdentity(claim,identity)||record==='different'){
   await saveResult(false,sesFailed);
   if(identity?.lost&&identity.tag===claim.tag)console.error('SES reports signing failed. Clear the sender and rerun this command to retire its signing setup before saving it again.');
   return 'held';
