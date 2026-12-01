@@ -21,14 +21,17 @@ export async function loadConsoleAssets(directory: string): Promise<PortalAssets
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const pool = new Pool({connectionString:process.env.DATABASE_URL});
+  let checkingGitHub = false;
   try {
     if (!process.env.DATABASE_URL || !process.env.CONSOLE_ORIGIN || !process.env.CONSOLE_RATE_KEY || !process.env.CONSOLE_COUNTRIES || !process.env.CLOUD_PORTAL_ASSETS_DIR) throw new Error('Missing console configuration');
     const {CONSOLE_GITHUB_CLIENT_ID: clientId, CONSOLE_GITHUB_INSTALLATION_ID: installationId,
       CONSOLE_GITHUB_PRIVATE_KEY: privateKey} = process.env;
     let dispatchRelease: ConsoleOptions['dispatchRelease'];
     if (clientId !== undefined || installationId !== undefined || privateKey !== undefined) {
+      checkingGitHub = true;
       if (!clientId || !installationId || !privateKey) throw new Error('Incomplete console GitHub App configuration');
       dispatchRelease = createGitHubDispatch({clientId, installationId, privateKey});
+      checkingGitHub = false;
     }
     const running = await startConsole({auth:new ConsoleAuth(pool,process.env.CONSOLE_ORIGIN),
       countries:new CountryReadiness(JSON.parse(process.env.CONSOLE_COUNTRIES)),rateKey:process.env.CONSOLE_RATE_KEY,
@@ -37,5 +40,8 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.log('Console listening');
     const stop = async () => {await running.close();await pool.end();};
     process.once('SIGTERM',() => {void stop();});process.once('SIGINT',() => {void stop();});
-  } catch (error) {console.error('Console startup failed:',error instanceof Error ? error.name : 'Error');await pool.end();process.exitCode=1;}
+  } catch (error) {
+    console.error('Console startup failed:', checkingGitHub ? 'invalid GitHub App settings' : error instanceof Error ? error.name : 'Error');
+    await pool.end();process.exitCode=1;
+  }
 }

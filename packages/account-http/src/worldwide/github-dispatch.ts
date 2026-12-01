@@ -21,7 +21,8 @@ export function createGitHubDispatch({clientId, installationId, privateKey}: App
     });
     const reader = response.body?.getReader();
     try {
-      if (response.status !== status || !reader) throw new Error();
+      if (response.status !== status) throw new Error('Unexpected GitHub status', {cause: response.status});
+      if (!reader) throw new Error();
       const chunks: Uint8Array[] = [];
       let size = 0;
       for (;;) {
@@ -38,6 +39,7 @@ export function createGitHubDispatch({clientId, installationId, privateKey}: App
   }
 
   return async release => {
+    let stage = 'installation token';
     try {
       const now = Math.floor(Date.now() / 1000);
       const encode = (data: object) => Buffer.from(JSON.stringify(data)).toString('base64url');
@@ -47,11 +49,16 @@ export function createGitHubDispatch({clientId, installationId, privateKey}: App
       const {token} = await post(`/app/installations/${installationId}/access_tokens`, jwt,
         {repositories: ['waitron-cloud'], permissions: {actions: 'write'}}, 201, signal);
       if (typeof token !== 'string' || !token) throw new Error();
+      stage = 'workflow dispatch';
       const {workflow_run_id: id} = await post(`/repos/${repository}/actions/workflows/country-release.yml/dispatches`, token,
         {ref: 'main', inputs: release}, 200, signal);
       if (!Number.isSafeInteger(id) || id < 1) throw new Error();
       return `https://github.com/${repository}/actions/runs/${id}`;
-    } catch {
+    } catch (error) {
+      const code = error instanceof Error ? error.cause : undefined;
+      const detail = typeof code === 'number' ? 'HTTP ' + code
+        : error instanceof DOMException && error.name === 'TimeoutError' ? 'timed out' : 'invalid or unavailable response';
+      console.error(`Console GitHub ${stage} failed: ${detail}`);
       throw new AccountHttpError(503, 'unavailable');
     }
   };

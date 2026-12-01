@@ -44,6 +44,17 @@ test('admin enrols and signs in with a real passkey, reads readiness, and signs 
   await page.getByLabel('Country',{exact:true}).selectOption('es');
   const releaseSha = 'a'.repeat(40);
   await page.getByLabel('Release commit SHA',{exact:true}).fill(releaseSha);
+  let submitKeepsFocus = false;
+  await page.route('**/api/console/deploy', async route => {
+    submitKeepsFocus = await deploy.evaluate(button => button === document.activeElement);
+    await route.fulfill({status:429,json:{error:'rate_limited'}});
+  }, {times:1});
+  await deploy.focus();
+  await deploy.press('Space');
+  const refusal = page.getByRole('alert');
+  await refusal.waitFor({timeout:5000});
+  assert.deepEqual([submitKeepsFocus,await refusal.innerText()],[true,'Deployment request refused.']);
+  await visuals('deployment-refused');
   await page.getByLabel('Release commit SHA',{exact:true}).press('Enter');
   const status = page.getByRole('status');
   const run = status.getByRole('link',{name:'View GitHub run'});
@@ -51,6 +62,7 @@ test('admin enrols and signs in with a real passkey, reads readiness, and signs 
   assert.match(await status.innerText(),/Request sent/);
   assert.equal(await run.getAttribute('href'),'https://github.com/waitron-io/waitron-cloud/actions/runs/123');
   assert.deepEqual(sent,[{country:'es',release_sha:releaseSha}]);
+  await visuals('deployment-sent');
   await page.getByRole('button',{name:'Sign out',exact:true}).click();
   await page.getByRole('heading',{name:'Admin sign-in',exact:true}).waitFor();
   await page.getByRole('button',{name:'Sign in with passkey',exact:true}).click();

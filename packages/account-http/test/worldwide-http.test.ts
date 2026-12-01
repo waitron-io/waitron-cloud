@@ -59,6 +59,8 @@ test('configured deployment requires a console session, origin, CSRF, valid rele
 
 test('GitHub dispatch requests scoped credentials and reports only a confirmed run', async t => {
   const {privateKey, publicKey} = generateKeyPairSync('rsa', {modulusLength: 2048});
+  const diagnostics: unknown[][] = [];
+  t.mock.method(console, 'error', (...args: unknown[]) => diagnostics.push(args));
   const requests: {method?: string; target?: string; authorization?: string; version?: string; body: unknown}[] = [];
   let dispatchStatus = 200;
   let dispatchBody: object = {workflow_run_id: 123, html_url: 'https://other.example.test/'};
@@ -107,17 +109,20 @@ test('GitHub dispatch requests scoped credentials and reports only a confirmed r
 
   for (const [name, status, body] of [
     ['no run details', 204, {}],
-    ['provider refusal', 422, {message: 'private-provider-diagnostics'}],
+    ['provider refusal', 422, {workflow_run_id: 123, message: 'private-provider-diagnostics'}],
     ['invalid run ID', 200, {workflow_run_id: '../other'}],
+    ['oversized reply', 200, {workflow_run_id: 123, message: 'x'.repeat(65536)}],
     ['redirect', 302, {}],
     ['timeout', 0, {}],
   ] as const) {
     await t.test(`refuses ${name} without retrying`, async () => {
       requests.length = 0;
+      diagnostics.length = 0;
       dispatchStatus = status;
       dispatchBody = body;
       await assert.rejects(() => dispatch(release), {message: 'unavailable'});
       assert.deepEqual(requests.map(request => request.target), [tokenPath, dispatchPath]);
+      if (status === 422) assert.deepEqual(diagnostics, [['Console GitHub workflow dispatch failed: HTTP 422']]);
     });
   }
 });

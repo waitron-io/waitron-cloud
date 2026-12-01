@@ -131,4 +131,9 @@ billing-card iframe { max-width: 100%; }
 #console-deploy { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1rem; padding-block-start: 1rem; }
 #console-deploy :is(input, select, button) { min-height: 3rem; }
 #console-deploy .help { margin: 0; }
-#console-deploy button { justify-self: start; }
+#console-deploy button {
+  justify-self: start; padding-inline: .85rem;
+  color: var(--wt-color-text); background: var(--wt-color-surface-raised);
+  border: 1px solid var(--wt-color-border); border-radius: .5rem;
+}
+#console-deploy button[aria-disabled="true"] { cursor: default; opacity: .6; }
