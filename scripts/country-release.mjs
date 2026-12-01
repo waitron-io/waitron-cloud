@@ -382,7 +382,8 @@ async function watchRelease(config, commit) {
           'SELECT progress.cell, progress.request_id, progress.hold, progress.last_sample_at, request.outcome ' +
           'FROM cloud_country_release progress LEFT JOIN cloud_action_requests request ON progress.request_id=request.id WHERE progress.country=$1', [config.country],
         );
-        const status = JSON.stringify({proposedCell: request?.cell ?? null, proposal: request?.id ?? null, ...progress});
+        const status = JSON.stringify({proposedCell: request?.cell ?? null, proposal: request?.id ?? null,
+          proposalAction: request?.actionId ?? null, ...progress});
         if (status !== lastStatus) console.log(status);
         lastStatus = status;
       } catch (error) {

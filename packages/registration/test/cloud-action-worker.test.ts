@@ -734,3 +734,22 @@ for (const refusedCell of ['first', 'second']) {
     assert.deepEqual(history.find(row => row.id === refused.id)?.outcome, {status: 'held', reason: 'source_changed'});
   });
 }
+
+test('a rejected refusal resume stays closed when the refused cell moves to a different baseline', async () => {
+  const fixture = await releaseFixture();
+  const {worker, reopen, cells, refusePatch} = fixture;
+  const first = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(first);
+  await approveRelease(first);
+  refusePatch();
+  assert.equal(await worker.runOnce(), false);
+
+  const resume = await worker.proposeRelease(releaseRevision);
+  assert.equal(resume?.actionId, 'release_resume');
+  assert.ok(resume);
+  await actions.decide(actor.token, actor.csrfToken, {requestId: resume.id, version: resume.version, decision: 'rejected'});
+  Object.assign(cells.get('first')!, {sourceCommit: nextReleaseRevision, appliedCommit: nextReleaseRevision});
+  assert.equal((await reopen().proposeRelease(releaseRevision))?.id, resume.id);
+  assert.equal(await worker.runOnce(), false);
+  assert.equal(fixture.attempts, 1);
+});
