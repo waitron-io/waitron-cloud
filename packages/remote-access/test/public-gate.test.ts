@@ -527,6 +527,9 @@ test('the menu cache skips variants, cookies, nonpublic, stale, query and partia
    res.writeHead(302,{...pageCache,location:menuPath,'content-length':'20'});
    res.flushHeaders();return;
   }
+  if(req.url==='/redirect-with-body'){
+   res.writeHead(302,{...pageCache,location:menuPath,'content-length':'3'}).end('box');return;
+  }
   if(req.url==='/partial'&&f.count()===11){
    res.writeHead(200,{...pageCache,'content-length':'20'});res.write('part');
    setTimeout(()=>res.destroy(),100).unref();return;
@@ -540,8 +543,9 @@ test('the menu cache skips variants, cookies, nonpublic, stale, query and partia
  }
  await assert.rejects(f.send('/partial'),/aborted/);
  assert.equal(await (await f.send('/partial')).text(),'12');
- for(let i=0;i<2;i++)assert.equal((await f.send('/redirect')).headers.get('location'),menuPath);
- assert.equal(f.count(),14);
+ for(const path of ['/redirect','/redirect-with-body'])for(let i=0;i<2;i++)
+  assert.equal((await f.send(path)).headers.get('location'),menuPath);
+ assert.equal(f.count(),16);
 });
 
 test('a fresh menu reply uses no box slot while four live replies stream',async t=>{
@@ -565,7 +569,8 @@ test('a fresh menu reply uses no box slot while four live replies stream',async 
 test('one venue with eight cached menu requests in flight leaves room for another venue',async t=>{
  const otherHost='luna.example.test';
  const waiting: (()=>void)[]=[];
- const full=Promise.withResolvers<void>();
+ let signalFull!:()=>void;
+ const full=new Promise<void>(resolve=>{signalFull=resolve;});
  let hold=false;
  const f=await fixture(undefined,{
   additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',
@@ -573,7 +578,7 @@ test('one venue with eight cached menu requests in flight leaves room for anothe
   authorize:async route=>{
    if(hold&&route.publicHostname===host&&waiting.length<8)await new Promise<void>(resolve=>{
     waiting.push(resolve);
-    if(waiting.length===8)full.resolve();
+    if(waiting.length===8)signalFull();
    });
    return true;
   },
@@ -585,7 +590,7 @@ test('one venue with eight cached menu requests in flight leaves room for anothe
  const inFlight=Promise.all(Array.from({length:8},()=>f.send(menuPath)));
  void inFlight.catch(()=>{});
  try{
-  await full.promise;
+  await full;
   const other=await f.send(menuPath,{host:otherHost,'x-waitron-sni':otherHost});
   assert.equal(await other.text(),'2');
   assert.equal((await f.send(menuPath)).status,429);
