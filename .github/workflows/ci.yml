@@ -188,7 +188,9 @@ jobs:
               echo 'Root partition has no retained files.'
             fi
           else
-            node --test --test-reporter=tap --test-concurrency=2 --test-shard=${{ matrix.shard }}/8 scripts/ci-*.test.mjs scripts/identity-upstream.test.mjs scripts/verify-gateway-reconnection-receipt.test.mjs scripts/billing-display-guard-probes.test.mjs scripts/venue-service-guard-probes.test.mjs
+            root_files=()
+            if [[ -f scripts/country-release.test.mjs ]]; then root_files+=(scripts/country-release.test.mjs); fi
+            node --test --test-reporter=tap --test-concurrency=2 --test-shard=${{ matrix.shard }}/8 scripts/ci-*.test.mjs scripts/identity-upstream.test.mjs scripts/verify-gateway-reconnection-receipt.test.mjs scripts/billing-display-guard-probes.test.mjs scripts/venue-service-guard-probes.test.mjs "${root_files[@]}"
           fi
       # Keep optional saving last so final runner cleanup collects its child processes.
       - name: Save pnpm dependency cache

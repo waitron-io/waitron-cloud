@@ -16,10 +16,12 @@ const omitted = ['indirect', 'directories', 'arrays', 'expression-unicode', 'com
 const retained = ['ci-package-revisions.test.mjs', 'ci-package-revisions-new.test.mjs',
   'ci-a.test.mjs', 'ci-a-new.test.mjs', 'ci-root-shards.test.mjs',
   'identity-upstream.test.mjs', 'verify-gateway-reconnection-receipt.test.mjs',
-  'billing-display-guard-probes.test.mjs', 'venue-service-guard-probes.test.mjs']
+  'billing-display-guard-probes.test.mjs', 'venue-service-guard-probes.test.mjs', 'country-release.test.mjs']
   .map(name => `scripts/${name}`);
-const workflowPatterns = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8')
-  .match(/node --test[^\n]*--test-shard=\$\{\{ matrix.shard \}\}\/8 ([^\n]+)/)?.[1].trim().split(/\s+/);
+const workflow = readFileSync(new URL('../.github/workflows/ci.yml', import.meta.url), 'utf8');
+const fallbackInventory = workflow.match(/--test-shard=\$\{\{ matrix\.shard \}\}\/8((?: scripts\/[^\s]+)+)/)?.[1];
+const optionalFiles = [...workflow.matchAll(/root_files\+=\((scripts\/[^\s)]+)\)/g)].map(match => match[1]);
+const workflowPatterns = [...fallbackInventory.trim().split(/\s+/), ...optionalFiles];
 
 function fixture(run) {
   assert.equal(typeof api.selectRootFiles, 'function', 'Root advice must select files without changing the plan');
@@ -44,7 +46,7 @@ test('eligible advice omits only the nine synthetic suites and keeps live and fu
   assert.deepEqual(Array.from({length: 8}, (_, i) => api.selectRootFiles(i + 1, context)).flat().sort(), [...retained].sort());
 }));
 
-test('advice preserves real Node partitions before omissions, including hyphen/dot order and four explicit files', () => fixture(context => {
+test('advice preserves real Node partitions before omissions, including hyphen/dot order and explicit product checks', () => fixture(context => {
   const env = {...process.env}; delete env.NODE_TEST_CONTEXT;
   for (let shard = 1; shard <= 8; shard++) {
     const result = spawnSync(process.execPath, ['--test', '--test-reporter=tap', `--test-shard=${shard}/8`,

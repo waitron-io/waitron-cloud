@@ -9,7 +9,7 @@ const omitted = new Set(['indirect', 'directories', 'arrays', 'expression-unicod
   'unicode', 'middle-unicode', 'first-unicode', 'bracket-receivers']
   .map(name => `scripts/ci-package-revisions-${name}.test.mjs`));
 const explicit = ['scripts/identity-upstream.test.mjs', 'scripts/verify-gateway-reconnection-receipt.test.mjs',
-  'scripts/billing-display-guard-probes.test.mjs', 'scripts/venue-service-guard-probes.test.mjs'];
+  'scripts/billing-display-guard-probes.test.mjs', 'scripts/venue-service-guard-probes.test.mjs', 'scripts/country-release.test.mjs'];
 const rootTest = path => /^scripts\/ci-[^/]+\.test\.mjs$/.test(path) || explicit.includes(path);
 const regular = row => row?.mode === '100644' && row.type === 'blob';
 

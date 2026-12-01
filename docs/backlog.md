@@ -881,8 +881,15 @@ implementation or production evidence.
   D608 owns the one-owner rule and swap-owner function; P7 owns the outside checker.
   Provider operations, deployment, spending and live email retain separate authority gates.
 - **Repair actions and Cloud controller (P4).** The [country-local plan](superpowers/plans/2026-10-22-cloud-action-controller.md)
-  leaves C39's future fact feed, real executors, the Spain layout rehearsal,
-  release waves, hosted handover and regional failover open. Allocate migrations against the
+  leaves C39's future fact feed, real executors, the Spain layout rehearsal, hosted
+  handover and regional failover open. You can now rehearse an approved, digest-pinned
+  account release through two local Flux scopes and check the health hold on the
+  second cell. The full sign-in, remote access and backup samples, automatic next-cell
+  proposals and worldwide deploy-start control stay open. D114's stopped-release
+  work includes recovering from a refused Flux patch with fresh approval. The
+  local operator action displays the refusal and keeps the release held.
+  [Local release rehearsal](local-deployment.md#rehearse-a-pinned-account-release)
+  Allocate migrations against the
   live manifest/reservations. Production operator selection and provider
   delivery remain operating decisions; local synthetic/Mailpit rehearsal
   authorises no provider operation, spending, deployment or live mail.

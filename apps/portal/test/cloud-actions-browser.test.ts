@@ -112,6 +112,16 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await proposal.getByText(locale==='en'?'Synthetic action confirmed':'Acción sintética confirmada',{exact:true}).waitFor();
   assert.equal(await proposal.getByText(locale==='en'?'Pending':'Pendiente',{exact:true}).count(),0);
   if(process.env.CLOUD_ACTION_SCREENSHOTS){await mkdir(process.env.CLOUD_ACTION_SCREENSHOTS,{recursive:true});await page.screenshot({path:`${process.env.CLOUD_ACTION_SCREENSHOTS}/decision-${locale}-${theme}-${width}.png`,fullPage:true});}
+  requests=[{...approved,actionId:'release_expand',cell:'first',target:'a'.repeat(40),evidence:'b'.repeat(40),
+   occurrence:'release:'+'a'.repeat(40)+':first:1',proposal:locale==='en'?'Apply the reviewed account release':'Aplicar la versión revisada de cuentas',
+   ...{outcome:{status:'held',reason:'source_changed'},dispatchStartedAt:'2026-11-16T19:02:00Z'}}];
+  await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();
+  await proposal.getByText(locale==='en'?'Release held because the Flux source changed.':'Versión detenida porque cambió la fuente de Flux.',{exact:true}).waitFor();
+  assert.doesNotMatch(await proposal.innerText(),locale==='en'?/Approval expires/:/La aprobación caduca/);
+  assert.equal(await proposal.getByRole('button').count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+  assert.deepEqual(await page.evaluate(async()=>(await (window as any).axe.run(document)).violations),[]);
+  if(process.env.CLOUD_ACTION_SCREENSHOTS)await proposal.screenshot({path:`${process.env.CLOUD_ACTION_SCREENSHOTS}/held-${locale}-${theme}-${width}.png`});
  }finally{await browser.close();}
 });
 
