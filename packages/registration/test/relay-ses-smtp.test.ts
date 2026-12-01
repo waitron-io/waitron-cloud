@@ -39,6 +39,9 @@ test('an admitted venue identity cannot send from another domain',async()=>{
   const send=createSesRelaySender(settings,{...smtpConfig,port:smtp.port},{ca:smtp.cert});
   await assert.rejects(send(content(),{...admission,senderIdentityArn},new AbortController().signal,
    {from:'office@sub.cafe.example.test',replyTo:'office@cafe.example.test'}),/delivery_configuration/);
+  const otherIdentity='arn:aws:ses:eu-north-1:123456789012:identity/bar.example.test';
+  await assert.rejects(send(content(),{...admission,senderIdentityArn:otherIdentity},new AbortController().signal,
+   {from:'office@bar.example.test',replyTo:'office@bar.example.test'}),/delivery_configuration/);
   assert.equal(smtp.connections,0);
   const accepted=await send(content(),{...admission,senderIdentityArn},new AbortController().signal,
    {from:'office@cafe.example.test',replyTo:'office@cafe.example.test'});

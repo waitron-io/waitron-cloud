@@ -497,11 +497,15 @@ test('one test Cloud relay delivers both verified venue senders to Mailpit',asyn
  }
  for(const mail of queued)await delivered(mail);
  const [first,second]=venues;
- await db.pool.query('UPDATE venue_mail_signing SET ses_identity_arn=$2 WHERE venue_id=$1',[first.box.venueId,second.identity]);
- const invalid=await submit(first);
- assert.equal(await runtime.worker.runOnce(),true);
- assert.equal(await runtime.worker.runOnce(),false);
- await delivered({...first,...invalid,from:smtpConfig.from,identity:'arn:aws:ses:eu-north-1:123456789012:identity/mail.example.test'});
+ const invalidIdentities=[[first,second.identity],[first,first.identity.replace('123456789012','999999999999')],
+  [second,second.identity.replace('eu-north-1','eu-west-3')]];
+ for(const [venue,invalidIdentity] of invalidIdentities){
+  await db.pool.query('UPDATE venue_mail_signing SET ses_identity_arn=$2 WHERE venue_id=$1',[venue.box.venueId,invalidIdentity]);
+  const invalid=await submit(venue);
+  assert.equal(await runtime.worker.runOnce(),true);
+  assert.equal(await runtime.worker.runOnce(),false);
+  await delivered({...venue,...invalid,from:smtpConfig.from,identity:'arn:aws:ses:eu-north-1:123456789012:identity/mail.example.test'});
+ }
 });
 
 // Restoring an older database beside a newly generated file must retain unknown-key refusal.
