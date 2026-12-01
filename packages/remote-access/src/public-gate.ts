@@ -86,13 +86,18 @@ export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForw
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,authorize:authorizeGuestMenu};
 }
 const menuBytes=2*1024*1024;
+const publicMenuCache=/^public,\s*max-age=(\d+)(,\s*immutable)?$/i;
+interface CachedMenu<R> {
+ route:R;status:200|302;headers:Record<string,string>;body:Buffer;
+ startedAt:number;age:number;expiresAt:number;
+}
 function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=true):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
  for(const name of includeBodyHeaders?['content-type','content-language','content-encoding','content-length','vary']:['vary']){
   const value=response.headers[name];
   if(typeof value==='string')headers[name]=value;
  }
- const cache=/^public,\s*max-age=(\d+)(,\s*immutable)?$/i.exec(response.headers['cache-control']??'');
+ const cache=publicMenuCache.exec(response.headers['cache-control']??'');
  const age=response.headers.age;
  if(cache&&(age===undefined||/^\d+$/.test(age))){
   const maxAge=Math.min(Number(cache[1]),kind==='asset'?31536000:60);
@@ -108,8 +113,22 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const now=options.now??Date.now;
  const buckets=new Map<string,{count:number;until:number}>(),menuBuckets=new Map<string,{count:number;until:number}>();
  const menuByHost=new Map<string,number>();
+ const menuCache=new Map<string,CachedMenu<R>>();
+ let menuCacheBytes=0;
  let active=0,menuActive=0;
- const counters={challenged:0,rejected:0,forwarded:0,unavailable:0},menuCounters={forwarded:0,rejected:0};
+ const counters={challenged:0,rejected:0,forwarded:0,unavailable:0},menuCounters={forwarded:0,rejected:0,hits:0};
+ function removeCachedMenu(key:string){
+  const entry=menuCache.get(key);
+  if(entry){menuCacheBytes-=entry.body.length;menuCache.delete(key);}
+ }
+ function storeMenu(key:string,entry:CachedMenu<R>){
+  const time=now();
+  if(entry.expiresAt<=time)return;
+  for(const [key,cached] of menuCache)if(cached.expiresAt<=time)removeCachedMenu(key);
+  removeCachedMenu(key);
+  while(menuCache.size>=256||menuCacheBytes+entry.body.length>32*1024*1024)removeCachedMenu(menuCache.keys().next().value!);
+  menuCache.set(key,entry);menuCacheBytes+=entry.body.length;
+ }
  function admits(counts:typeof buckets,source:string){
   const time=now();
   for(const [key,b]of counts)if(b.until<=time)counts.delete(key);
@@ -122,6 +141,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  }
  async function forwardMenu(menu:MenuForward<R>,route:R,path:string,kind:MenuKind,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname;
+  const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
   res.once('close',close);
   const signal=AbortSignal.any([visitor.signal,AbortSignal.timeout(10000)]);
@@ -137,16 +157,42 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    try{return await Promise.race([menu.authorize(route,signal),cancelled]);}
    finally{signal.removeEventListener('abort',abort);}
   }
-  let reserved=false,upstream:IncomingMessage|undefined;
+  let reserved=false,boxReserved=false,upstream:IncomingMessage|undefined;
   try{
    const deadline=performance.now()+1000;
-   while(menuActive>=16||(menuByHost.get(host)??0)>=4){
+   const boxAvailable=()=>(menuByHost.get(host)??0)<4;
+   let cached:CachedMenu<R>|undefined;
+   while(true){
+    if(menuActive<16){
+     const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
+     if(candidate&&candidate.expiresAt>now()&&isDeepStrictEqual(candidate.route,route)){cached=candidate;break;}
+     if(boxAvailable())break;
+    }
     if(performance.now()>=deadline){refuse(429);return;}
     await wait(20,undefined,{signal});
    }
-   menuActive++;menuByHost.set(host,(menuByHost.get(host)??0)+1);reserved=true;
+   menuActive++;reserved=true;
+   if(cached){
+    if(!current()||!await authorized()||!current()){refuse(404);return;}
+    signal.throwIfAborted();
+    const time=now();
+    if(cached.expiresAt>time){
+     menuCounters.hits++;
+     const age=cached.age+Math.floor(Math.max(0,time-cached.startedAt)/1000);
+     res.writeHead(cached.status,{...cached.headers,Age:String(age)});
+     await pipeline([cached.body],res,{signal});
+     return;
+    }
+    // Eligibility can consume the remaining freshness. Fall through using the original slot deadline.
+    while(!boxAvailable()){
+     if(performance.now()>=deadline){refuse(429);return;}
+     await wait(20,undefined,{signal});
+    }
+   }
+   menuByHost.set(host,(menuByHost.get(host)??0)+1);boxReserved=true;
    if(!current()||!await authorized()||!current()){refuse(404);return;}
    menuCounters.forwarded++;
+   const startedAt=now();
    upstream=await new Promise<IncomingMessage>((resolve,reject)=>{
     const headers:Record<string,string>={host:route.staffHostname};
     if(req.headers.accept)headers.accept=req.headers.accept;
@@ -164,33 +210,45 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    });
    if(!await authorized()||!current()){refuse(404);return;}
    if(upstream.statusCode===404||upstream.statusCode===429){refuse(upstream.statusCode);return;}
+   const headers=menuHeaders(upstream,kind,upstream.statusCode!==302);
+   const maxAge=publicMenuCache.exec(headers['Cache-Control']!);
+   const age=Number(headers.Age??0);
+   const expiresAt=startedAt+1000*(Math.min(60,Number(maxAge?.[1]??0))-age);
+   const canStore=cacheKey!==undefined&&expiresAt>now()&&upstream.headers.vary===undefined&&upstream.headers['set-cookie']===undefined;
    if(upstream.statusCode===302&&kind==='page'){
     const location=upstream.headers.location;
     if(location&&/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)&&!availabilityPaths.includes(location)&&menu.match(location)==='page'){
      signal.throwIfAborted();
-     res.writeHead(302,{...menuHeaders(upstream,kind,false),Location:location});
+     headers.Location=location;
+     res.writeHead(302,headers);
      res.end();
+     if(canStore&&upstream.complete&&upstream.readableLength===0)
+      storeMenu(cacheKey,{route,status:302,headers,body:Buffer.alloc(0),startedAt,age,expiresAt});
      return;
     }
    }
    if(upstream.destroyed||upstream.statusCode!==200||Number(upstream.headers['content-length']??0)>menuBytes){refuse(503);return;}
    signal.throwIfAborted();
-   res.writeHead(200,menuHeaders(upstream,kind));
+   res.writeHead(200,headers);
+   const chunksToStore:Buffer[]=[];
    await pipeline(upstream,async function*(chunks:AsyncIterable<Buffer>){
     let bytes=0;
     for await(const chunk of chunks){
      bytes+=chunk.length;
      if(bytes>menuBytes)throw new Error('menu_response_limit');
+     if(canStore)chunksToStore.push(chunk);
      yield chunk;
     }
    },res,{signal});
+   if(canStore&&upstream.complete&&current())
+    storeMenu(cacheKey,{route,status:200,headers,body:Buffer.concat(chunksToStore),startedAt,age,expiresAt});
   }catch{
    if(!res.destroyed&&!res.headersSent)refuse(503);
    else if(!res.writableFinished)res.destroy();
   }finally{
    upstream?.destroy();res.off('close',close);
-   if(reserved){
-    menuActive--;
+   if(reserved)menuActive--;
+   if(boxReserved){
     const count=menuByHost.get(host)!;
     if(count===1)menuByHost.delete(host);else menuByHost.set(host,count-1);
    }
