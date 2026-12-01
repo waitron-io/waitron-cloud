@@ -884,14 +884,10 @@ implementation or production evidence.
   Provider operations, deployment, spending and live email retain separate authority gates.
 - **Repair actions and Cloud controller (P4).** The [country-local plan](superpowers/plans/2026-10-22-cloud-action-controller.md)
   leaves C39's future fact feed, real executors, the Spain layout rehearsal, hosted
-  handover and regional failover open. Connect sign-in, remote access and
-  backup checks to the first cell's released services in an owned kind
-  rehearsal and verify their results. Stop each service separately and verify
-  that the next cell stays at baseline. Automatic next-cell proposals and
+  handover and regional failover open. Automatic next-cell proposals and
   resuming a failed health check or definite Flux refusal with fresh approval
-  stay open. Read back a
-  lost patch reply against its original effect. Choosing a newer release while
-  one is held needs a separate decision.
+  stay open. Read back a lost patch reply against its original effect. Choosing
+  a newer release while one is held needs a separate decision.
   [Local release rehearsal](local-deployment.md#rehearse-a-pinned-account-release)
   Allocate migrations against the
   live manifest/reservations. Production operator selection and provider

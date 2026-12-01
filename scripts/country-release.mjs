@@ -5,7 +5,7 @@ import {tmpdir} from 'node:os';
 import {isAbsolute, join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
-import {promisify} from 'node:util';
+import {isDeepStrictEqual, promisify} from 'node:util';
 
 const sha = /^[a-f0-9]{40}$/;
 const pinnedImage = /^[a-z0-9][a-z0-9.:/_-]*@sha256:[a-f0-9]{64}$/;
@@ -128,9 +128,11 @@ export function readPublishedRelease(config, commit) {
   });
 }
 
-const kubectl = promisify(execFile);
+const execute = promisify(execFile);
 const gateway = new Set(['127.0.0.1', 'localhost', '[::1]']);
 const localName = /^[a-z0-9][a-z0-9-]{0,62}$/;
+const uuid = /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/;
+const portNumber = value => Number.isInteger(value) && value > 0 && value <= 65535;
 const sourceKind = 'gitrepositories.source.toolkit.fluxcd.io';
 const rootKind = 'kustomizations.kustomize.toolkit.fluxcd.io';
 
@@ -147,7 +149,7 @@ function patchRefusal(stderr) {
 }
 
 function runKube(cell, ...args) {
-  return kubectl('kubectl', ['--kubeconfig', cell.kubeconfig, '--namespace', cell.name,
+  return execute('kubectl', ['--kubeconfig', cell.kubeconfig, '--namespace', cell.name,
     '--request-timeout=3s', ...args], {encoding: 'utf8', timeout: 5000});
 }
 
@@ -169,6 +171,101 @@ function revision(value) {
   return /(?:^|@)sha1:([a-f0-9]{40})$/.exec(value ?? '')?.[1];
 }
 
+async function localHealthChecks(cell) {
+  const {health} = cell;
+  const {accountPort, mailPort, gatewayPort, caFile, observer, owner, venueId, venueContainer, expectedAvailability} = health;
+  const syntheticLogin = value => typeof value?.email === 'string' && /^[a-z0-9.+_-]+@example\.test$/.test(value.email) &&
+    typeof value.password === 'string' && value.password.length > 0;
+  if (![accountPort, mailPort, gatewayPort].every(portNumber) || typeof caFile !== 'string' || !isAbsolute(caFile) ||
+      typeof venueId !== 'string' || !uuid.test(venueId) ||
+      typeof venueContainer !== 'string' || !/^[a-f0-9]{64}$/.test(venueContainer) ||
+      typeof expectedAvailability?.available !== 'boolean' || !syntheticLogin(observer) || !syntheticLogin(owner) ||
+      owner.email === observer.email || typeof owner.authenticatorSecret !== 'string' || !/^[A-Z2-7]{32}$/.test(owner.authenticatorSecret)) {
+    throw Error('Invalid synthetic health settings for ' + cell.name);
+  }
+  const {authenticatorCode, browserSession, createObserverLogin, requestIntegrationApi} = await import('./test-cloud-integration.mjs');
+  const ca = readFileSync(caFile);
+  const origin = 'https://waitron.local:3000';
+  const api = (path, body, credentials = {}, _trust, _servername, signal) =>
+    requestIntegrationApi({hostname: '127.0.0.1', port: accountPort, servername: 'waitron.local', ca, path, signal,
+      headers: {host: 'waitron.local:3000', ...(body !== undefined && {origin, 'content-type': 'application/json'}), ...credentials}}, body);
+  const inbox = async (path, signal) => {
+    const response = await fetch('http://127.0.0.1:' + mailPort + '/api/v1/' + path, {redirect: 'error', signal});
+    if (!response.ok) throw Error('mailbox_unavailable');
+    return response.json();
+  };
+  const mailbox = signal => inbox('messages', signal);
+  const readMail = async (email, seen, signal) => {
+    for (;;) {
+      const {messages} = await mailbox(signal);
+      const match = messages?.find(message => !seen.has(message.ID) && message.To.some(to => to.Address === email));
+      if (match) return {...await inbox('message/' + encodeURIComponent(match.ID), signal), ID: match.ID};
+      await delay(250, undefined, {signal});
+    }
+  };
+  const requireMail = async (...args) => {
+    const reply = await api(...args);
+    if (args[0] === '/api/account/login' && reply.status !== 202) throw Error('fresh_mail_challenge_missing');
+    return reply;
+  };
+  const login = createObserverLogin({api: requireMail, mailbox, readMail, email: observer.email,
+    password: observer.password, replaceStranded: true});
+  const control = async (phase, signal) => {
+    const command = execute('docker', ['exec', '-i', venueContainer, 'sh', '-ec',
+      'NODE_EXTRA_CA_CERTS="$CLOUD_TEST_ROOT/tls/ca.crt" exec node /proof/integration-control.mjs'],
+      {encoding: 'utf8', signal, maxBuffer: 65536});
+    command.child.stdin.on('error', () => {});
+    command.child.stdin.end(JSON.stringify({phase}));
+    return JSON.parse((await command).stdout);
+  };
+  const services = {
+    async signIn(signal) {
+      const reply = await login(signal);
+      if (reply.status !== 200 || (await api('/api/account/session', undefined, browserSession(reply), undefined, undefined, signal)).status !== 200) {
+        throw Error('session_unavailable');
+      }
+    },
+    async remoteAccess(signal) {
+      await control('refresh', signal);
+      const host = 'staff-v-' + venueId + '.r.waitron.local';
+      const reply = await requestIntegrationApi({hostname: '127.0.0.1', port: gatewayPort, servername: host, ca,
+        path: '/public/availability', headers: {host}, signal});
+      if (reply.status !== 200 || !isDeepStrictEqual(reply.body, expectedAvailability)) throw Error('staff_route_unavailable');
+    },
+    async backup(signal) {
+      const challenge = await api('/api/account/login', {email: owner.email, password: owner.password},
+        {}, undefined, undefined, signal);
+      if (challenge.status !== 202 || challenge.body?.factorRequired !== true) throw Error('backup_owner_factor_unavailable');
+      const authenticated = await api('/api/account/login/factor', {challengeToken: challenge.body.challengeToken,
+        proof: {kind: 'totp', code: authenticatorCode(owner.authenticatorSecret)}}, {}, undefined, undefined, signal);
+      if (authenticated.status !== 200) throw Error('backup_owner_unavailable');
+      const point = await control('snapshot-publish', signal);
+      if (point.status !== 'published' || point.signedPublication !== true || !uuid.test(point.pointId) ||
+          !/^[a-f0-9]{64}$/.test(point.sha256)) throw Error('backup_publication_unavailable');
+      const reply = await api('/api/account/backups/list', {venueId}, browserSession(authenticated), undefined, undefined, signal);
+      if (reply.status !== 200 || reply.body?.venueId !== venueId || !reply.body.points?.some(({id}) => id === point.pointId)) {
+        throw Error('backup_readback_unavailable');
+      }
+    },
+  };
+  return async () => {
+    const results = {};
+    for (const [name, check] of Object.entries(services)) {
+      try {
+        await check(AbortSignal.timeout(name === 'backup' ? 60_000 : 25_000));
+        results[name] = true;
+      } catch (error) {
+        const code = error?.code;
+        const reason = error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError' ? 'timeout' :
+          typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(code) ? code : 'check_failed';
+        console.error(JSON.stringify({cell: cell.name, check: name, reason}));
+        results[name] = false;
+      }
+    }
+    return results;
+  };
+}
+
 async function releaseExecutor(config, binding) {
   const local = config.watch;
   if (process.env.NODE_ENV === 'production' || local?.enabled !== true ||
@@ -181,6 +278,7 @@ async function releaseExecutor(config, binding) {
       typeof local.operatorAccountId !== 'string' || !/^[a-f0-9-]{36}$/.test(local.operatorAccountId)) {
     throw Error('Invalid local release database, Git mirror or operator');
   }
+  const probes = new Map();
   for (const cell of local.cells) {
     if (!localName.test(cell.name) || typeof cell.kubeconfig !== 'string' || !isAbsolute(cell.kubeconfig)) {
       throw Error('Invalid local cell scope');
@@ -192,10 +290,17 @@ async function releaseExecutor(config, binding) {
         typeof user?.token !== 'string' || user.exec || user['auth-provider']) {
       throw Error('The local cell requires a loopback kind cluster and a scoped token');
     }
+    if (cell.health) probes.set(cell.name, await localHealthChecks(cell));
   }
   const scopes = new Map(local.cells.map(cell => [cell.name, cell]));
   return {
     imageFor: async commit => commit === binding.releaseCommit ? binding.image : null,
+    probe: probes.has(local.cells[0].name) ? async name => {
+      const result = await probes.get(name)?.() ?? {};
+      console.log(JSON.stringify({cell: name, signIn: result.signIn ?? null,
+        remoteAccess: result.remoteAccess ?? null, backup: result.backup ?? null}));
+      return result;
+    } : undefined,
     async read(name) {
       const cell = scopes.get(name);
       const get = (...args) => kube(cell, 'get', ...args, '-o', 'json').then(JSON.parse);
@@ -262,10 +367,10 @@ async function watchRelease(config, commit, proposeNext) {
     const proposedCell = cells[proposeNext ? 1 : 0];
     let lastStatus;
     while (!controller.signal.aborted) {
+      await worker.sampleRelease();
       const request = await worker.proposeRelease(commit, proposedCell).catch(error => {
         console.error(error.message);
       });
-      await worker.sampleRelease();
       try {
         await worker.runOnce();
       } catch (error) {
