@@ -414,12 +414,13 @@ in the test worker. There is no deployment setting for that option.
 
 When paid capture is configured, the venue’s current box can sign the same
 configuration action with the exact body `{"servicesVersion":2,"paidMailFailures":true}`.
-Read `emailRelay.paidFailures.entries` for up to 100 paid messages with
-provider-reported failures in the last 31 days, newest first. Each entry contains `messageId`, `class`, UTC
-`failedAt` and `reason` (`hard_bounce`, `complaint` or `provider_suppressed`).
+Read `emailRelay.paidFailures.entries` for up to 100 paid messages with provider
+feedback in the last 31 days, newest first. Each entry contains `messageId`,
+`class`, UTC `failedAt` and `reason` (`hard_bounce`, `complaint` or `provider_suppressed`).
 For several failures with the same message ID in the venue, Cloud returns the latest one.
 `olderCount` counts the additional messages in the window. Replaying a signed request reads
 the current list. A replacement box can read the venue’s recent history.
+Use message status for terminal handoff refusals, which appear as `failed` with reason `refused`.
 
 The box needs its own message-to-recipient map for this list. The response omits
 addresses and message contents. The offline checks cover provider feedback and
