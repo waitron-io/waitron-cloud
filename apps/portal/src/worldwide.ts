@@ -26,8 +26,8 @@ let runUrl: string | undefined;
 let countries: Country[]=[];
 applyTokens(document.body);
 const supported = typeof PublicKeyCredential !== 'undefined' && !!PublicKeyCredential.parseCreationOptionsFromJSON && !!PublicKeyCredential.parseRequestOptionsFromJSON && !!PublicKeyCredential.prototype.toJSON;
-async function request(path:string, body?:object) {
-  const response = await fetch('/api/console/'+path,{method:body ? 'POST':'GET',credentials:'same-origin',headers:body ? {'content-type':'application/json','x-csrf-token':document.cookie.split('; ').find(value => value.startsWith(location.protocol==='https:'?'__Host-cloud_csrf=':'cloud_csrf='))?.split('=')[1] ?? ''} : {},body:body ? JSON.stringify(body):undefined});
+async function request(path:`/${string}`, body?:object) {
+  const response = await fetch('/api/console'+path,{method:body ? 'POST':'GET',credentials:'same-origin',headers:body ? {'content-type':'application/json','x-csrf-token':document.cookie.split('; ').find(value => value.startsWith(location.protocol==='https:'?'__Host-cloud_csrf=':'cloud_csrf='))?.split('=')[1] ?? ''} : {},body:body ? JSON.stringify(body):undefined});
   if (!response.ok) {
     if (response.status===401) {signedIn=false;runUrl=undefined;}
     throw new Error('Request refused', {cause: response.status});
@@ -47,9 +47,9 @@ async function action(run:()=>Promise<void>, failure: 'error'|'deployError' = 'e
     if (failure !== 'deployError' || !signedIn) root.querySelector<HTMLElement>('h1')?.focus();
   }
 }
-async function health() {countries=await request('countries');}
+async function health() {countries=await request('/countries');}
 async function loadSession() {
-  deployEnabled = (await request('session')).deployEnabled === true;
+  deployEnabled = (await request('/session')).deployEnabled === true;
   signedIn = true;
   await health();
 }
@@ -59,19 +59,19 @@ function startDeployment(event: SubmitEvent) {
   const data = new FormData(event.currentTarget as HTMLFormElement);
   runUrl = undefined;
   void action(async () => {
-    const result = await request('deploy', {country: data.get('country'), release_sha: data.get('release_sha')});
+    const result = await request('/deploy', {country: data.get('country'), release_sha: data.get('release_sha')});
     runUrl = result.runUrl;
   }, 'deployError');
 }
 async function passkey(enrol:boolean) {
   if (!supported) {error='unsupported';draw();return;}
   await action(async () => {
-    const issued = await request(enrol?'enrol/options':'signin/options',enrol ? {secret}:{});
+    const issued = await request(enrol?'/enrol/options':'/signin/options',enrol ? {secret}:{});
     const credential = (enrol
       ? await navigator.credentials.create({publicKey:PublicKeyCredential.parseCreationOptionsFromJSON(issued.options)})
       : await navigator.credentials.get({publicKey:PublicKeyCredential.parseRequestOptionsFromJSON(issued.options)})) as PublicKeyCredential|null;
     if (!credential) throw new Error('No passkey');
-    await request(enrol?'enrol/verify':'signin/verify',{ceremonyId:issued.ceremonyId,response:credential.toJSON(),...(enrol?{secret}:{})});
+    await request(enrol?'/enrol/verify':'/signin/verify',{ceremonyId:issued.ceremonyId,response:credential.toJSON(),...(enrol?{secret}:{})});
     secret='';await loadSession();
   });
 }
@@ -85,7 +85,7 @@ function draw() {
     ${deployAlert ? '' : alert}
     ${signedIn ? html`<p class="help">${c.detail}</p><ul class="console-countries">${countries.map(country=>html`<li><strong>${countryNames.of(country.countryCode)}</strong><p>${country.status==='ready'?c.ready:c.unavailable}</p><a href=${country.origin}>${country.origin}</a></li>`)}</ul>
       <wt-button ?disabled=${busy} @click=${()=>action(health)}>${c.refresh}</wt-button>
-      <button class="text-button" ?disabled=${busy} @click=${()=>action(async()=>{await request('signout',{});signedIn=false;countries=[];runUrl=undefined;})}>${c.out}</button>
+      <button class="text-button" ?disabled=${busy} @click=${()=>action(async()=>{await request('/signout',{});signedIn=false;countries=[];runUrl=undefined;})}>${c.out}</button>
       ${deployEnabled ? html`<form id="console-deploy" class="business-choice" aria-label=${c.deploy} method="post" action="/api/console/deploy" @submit=${startDeployment}>
         <label for="deploy-country">${c.country}</label>
         <select id="deploy-country" name="country" required>
