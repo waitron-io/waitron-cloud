@@ -472,7 +472,10 @@ The venue keeps its DNS alias. The relay uses the Waitron From while the new
 key verifies and then restores the venue’s address.
 Live qualification for shared sending and rotation remains open.
 Connected and Hosted test venues can choose Waitron sending in **Remote access**.
-The signed relay can deliver attendance questions, monthly hours reminders and
+The [reply to the box’s signed configuration request](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request)
+gives the box the saved choice, current paid grant and From and Reply-To details
+for the test inbox. Waitron still needs to read these fields on the box for the
+paired Test Cloud check. The signed relay can deliver attendance questions, monthly hours reminders and
 five more box alerts to Mailpit in English or Spanish. These messages use the
 venue’s monthly allowance. The [disposable Mailpit check](transactional-email-relay-contract.md#full-reports-and-invoices)
 covers full daily reports and an invoice with a 1 MiB PDF. The shared Test Cloud

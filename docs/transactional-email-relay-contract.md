@@ -108,6 +108,19 @@ The service array keeps its existing
 version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
 renewal keep their existing shapes.
 
+When the test venue-level paid capture is configured, the current installation
+with a matching grant also receives `emailRelay.consent` and `emailRelay.sender`.
+Read `consent: true` as the owner's saved choice. `consent: false` means no
+consent is saved. If these fields are missing, treat consent as unknown.
+A saved choice can survive a stop or downgrade.
+
+Use the paid capture only when the grant is enabled and has `paid: true`. Then
+`sender` gives the From `address`, display `name` and `replyTo`. A null
+`replyTo` means the email has no Reply-To header. When the enabled paid grant is
+unavailable, Cloud returns `sender: null`. The advertised sender reflects current
+signing at configuration time. Cloud checks again when it hands off the
+email. If you have saved your own mail server, use it first.
+
 For test-only private-origin approval, the box signs the canonical body
 `{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
 (keys in that order) on the same endpoint. Configuration authenticates the signed

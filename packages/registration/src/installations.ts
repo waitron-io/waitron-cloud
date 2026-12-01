@@ -9,7 +9,7 @@ import {transaction} from './transaction.ts';
 import {isPairingUuid} from './pairing-proof.ts';
 import {createLeaseTrust,InstallationError,readMachineClaims,verifyMachine,verifyLease,type LeaseIssuer,type MachineAction,type SignedEnvelope} from './installation-proof.ts';
 import {recordSecurityAuditEvent,securityAuditSourceId,type SecurityAuditActorKind} from './security-audit.ts';
-import {readRelayGrantHint,type RelayGrantHint} from './relay-grants.ts';
+import {readRelayConfiguration,type RelayConfiguration} from './relay-grants.ts';
 const names=['continuous_backup','remote_access','retained_snapshots'] as const;
 type Service=typeof names[number];
 type State='unconfigured'|'provisioning'|'ready'|'failed';
@@ -22,7 +22,7 @@ export interface InstallationView {
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
   lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;
   paidMailConsent?:true;
-  emailRelay?:{version:1;grant:RelayGrantHint|null};staffEmailApproval?:true;
+  emailRelay?:RelayConfiguration;staffEmailApproval?:true;
 }
 interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production'}
 interface Report {revision:number;observedAt:number;services:{service:Service;health:Health;failure:Failure|null}[]}
@@ -112,12 +112,12 @@ export class InstallationStore {
       const body=readBody(action,c.body,now,row.environment),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
-        const paid=this.#paidRelay&&this.#planMode==='test-venue-levels'&&paidInstallationPlan(plan,this.#planMode);
-        const grant=await readRelayGrantHint(client,row.id,paid);
+        const paidRelay=this.#paidRelay&&this.#planMode==='test-venue-levels';
+        const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
         verifyMachine(envelope,row.public_key,this.#origin,action);
         const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
           &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();
-        return {...result,emailRelay:{version:1,grant},...(staffEmailApproval?{staffEmailApproval:true as const}:{})};
+        return {...result,emailRelay,...(staffEmailApproval?{staffEmailApproval:true as const}:{})};
       };
       const digest=createHash('sha256').update(JSON.stringify([action,c.body])).digest('hex');
       const prior=(await client.query('SELECT digest,result FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[row.id,c.operationId])).rows[0];

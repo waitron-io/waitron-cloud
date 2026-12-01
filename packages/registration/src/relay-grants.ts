@@ -11,6 +11,7 @@ import {transaction} from './transaction.ts';
 import {AllowanceError,allowanceMonth,validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
 import {readAllowanceVersion,reserveAllowance,spendAllowance} from './billing-allowances.ts';
 import {RelayControl} from './relay-control.ts';
+import {localRelaySender,readLocalVenueMailSender,savedRelaySender,type LocalRelaySender} from './venue-mail-sender.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const version=/^[a-zA-Z0-9_.:-]{1,100}$/;
@@ -33,6 +34,7 @@ export interface RelayConfig {testOrigin?:TestRelayOrigin;setupExpiresAt?:string
 export interface RelayApproval {installationId:string;expectedRevision:number;consent:true;consentVersion:string;managementOrigin:string;expiresAt:string}
 export interface RelayGrant {id:string;installationId:string;accountId:string;organisationId:string;venueId:string;environment:string;managementOrigin:string;revision:number;expiresAt:string;enabled:boolean}
 export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>&{paid?:true};
+export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;consent?:boolean;sender?:LocalRelaySender|null}
 export interface RelayAfterSetupConsent {consent:true;consentVersion:string;expectedRevision:number;expectedRevoked:boolean}
 interface SetupGrantBinding {requestId:string;accountId:string;installationId:string;venueId:string;managementOrigin:string;expiresAt:Date}
 
@@ -42,10 +44,11 @@ export function setupEmailConsentBody(requestId:string,consentVersion:string) {
 
 // Configuration holds the installation lock already. This projection takes no
 // policy or owner locks and is only a hint; submit rechecks sending authority.
-export async function readRelayGrantHint(client:PoolClient,installationId:string,paidRelay=false):Promise<RelayGrantHint|null>{
+export async function readRelayConfiguration(client:PoolClient,installationId:string,paidRelay=false,paidLevel=false):Promise<RelayConfiguration>{
  const row=(await client.query(`SELECT g.id,g.revision,g.expires_at,
    (g.enabled AND g.revoked_at IS NULL AND NOT c.stopped) AS enabled
-   ${paidRelay?',(v.waitron_mail_paid AND g.origin_verified_until>clock_timestamp() AND i.superseded_by IS NULL) AS paid':''}
+   ${paidRelay?`,CASE WHEN i.superseded_by IS NULL THEN v.waitron_mail_paid END AS consent,
+   g.origin_verified_until>clock_timestamp() AS origin_verified`:''}
    FROM relay_grants g JOIN installations i ON i.id=g.installation_id
    JOIN venues v ON v.id=i.venue_id
    JOIN cloud_accounts a ON a.id=g.account_id AND a.disabled_at IS NULL
@@ -56,8 +59,12 @@ export async function readRelayGrantHint(client:PoolClient,installationId:string
    AND i.revoked_at IS NULL AND i.lease_expires_at>clock_timestamp()
    AND g.public_key=i.public_key AND g.venue_id=v.id AND g.organisation_id=v.organisation_id AND g.environment=v.environment
    AND g.expires_at>clock_timestamp()`,[installationId])).rows[0];
- const paid=row?.enabled&&row.paid&&await hasPaidAllowance(client);
- return row?{id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled:row.enabled,...(paid?{paid:true}:{})}:null;
+ if(!row)return {version:1,grant:null};
+ const paid=paidLevel&&row.enabled&&row.consent===true&&row.origin_verified&&await hasPaidAllowance(client);
+ const grant:RelayGrantHint={id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled:row.enabled,...(paid?{paid:true}:{})};
+ if(typeof row.consent!=='boolean')return {version:1,grant};
+ const saved=paid?await readLocalVenueMailSender(client,installationId):undefined;
+ return {version:1,grant,consent:row.consent,sender:paid?localRelaySender(saved&&savedRelaySender(saved)):null};
 }
 interface GrantRow {
  id:string;installation_id:string;account_id:string;organisation_id:string;venue_id:string;environment:string;public_key:string;
