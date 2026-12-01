@@ -50,12 +50,19 @@ with a domain step the person who set up the venue's website can finish alone.
 6. **Bounces (owner: "yes" to this proposal).** Cloud stops sending to an address after a hard bounce
    ("no such address") or a spam complaint. The venue's dashboard shows a "Couldn't deliver" list:
    the address, what was sent (an invoice, a booking), when, and why, with **Try again** (after
-   fixing a typo) and **Remove**. A venue whose bounce or complaint rate climbs towards Amazon's limits
+   fixing a typo). A venue whose bounce or complaint rate climbs towards Amazon's limits
    is paused alone and told, and Waitron is alerted.
+   **1 December 2026:** The owner said “No Remove for venues” at 22:52 and approved retrying a
+   blocked address by typing it in full at 22:55. A venue can use a corrected address or type
+   the whole blocked address by hand, with no paste or one-click retry. The typed retry lifts
+   only that venue’s eligible block. A further bounce blocks it again and counts toward its
+   pause. The watcher confirmed at 23:08 that a still-active shared or Amazon block stops the
+   retry. Waitron’s operator checks that block, and the provider refusal adds no venue bounce.
 7. **What Cloud keeps.** No email content, attachments included: it passes to Amazon and is
    forgotten; a resend comes from the box, which holds the invoice. A delivery log (to whom, what
    kind of email, when, delivered or bounced) is kept **31 days** (owner: "make it 31 days"). The
-   blocked-address list is kept until the venue removes an address, or 12 months (designer's call).
+   blocked-address list is kept for 12 months unless Waitron’s operator lifts a block after
+   checking or the venue qualifies for the typed retry in point 6.
 8. **When:** soon after go-live, not for it (owner: "b"). The first venue starts on its own mail
    server or Google with an app password; the paid route needs production Cloud.
 9. **How the domain authorises Cloud (owner: "2"): one record per venue, pointing at a signing key
@@ -125,9 +132,9 @@ it is the builder's call, and would add records.
   emails through Cloud.
 - **While a venue is paused,** Cloud refuses its messages at once with a reason, so the box shows
   "couldn't send" and keeps the email for a later resend; nothing is held in Cloud.
-- **Lifting a pause (owner, 23 November: "a").** The venue lifts it itself: once it has cleared the
-  bad addresses from its "Couldn't deliver" list, it presses **Resume sending**. A second pause within
-  30 days can only be lifted by Waitron, from the operator console.
+- **Lifting a pause (owner, 23 November: "a").** The venue presses **Resume sending** after
+  reviewing its "Couldn't deliver" list. Address blocks still apply. Waitron lifts a second
+  pause within 30 days from the operator console.
 
 ## Left to the builder
 

@@ -20,7 +20,7 @@ interface RelaySesTrialScope {venueId:string;installationId:string;recipient:str
 export interface RelayWorkerConfig {
  mode:'local-proof';grants:RelayConfig;payloadKeys:RelayKeyConfig;suppressionKeys:RelayKeyConfig;smtpPort:number;sendTimeoutMs?:number;ses?:SesHandoffConfig;
  freeAllowanceRequired?:false;
- sesSmtp?:{smtp:SmtpAccountMailConfig;trust?:{ca?:string|Buffer};scope?:RelaySesTrialScope};
+ sesSmtp?:{smtp:SmtpAccountMailConfig;trust?:{ca?:string|Buffer};scope?:RelaySesTrialScope;allowPaid?:true};
 }
 interface Row extends RelayPayloadBinding {
  payload:Buffer;binding:string;state:string;claim_id:string;lease_until:Date;expires_at:Date;attempts:number;
@@ -37,18 +37,19 @@ export class RelayWorker {
  readonly #suppression=new Map<string,Buffer>();readonly #active:string|undefined;
  readonly #send:((content:RelayContent,signal:AbortSignal,admission?:HandoffAdmission,sender?:RelaySender)=>Promise<RelaySesResult>)|undefined;readonly #timeout:number;
  readonly #ses:SesHandoffConfig|undefined;readonly #planMode:PlanMode;
- readonly #usesSesSmtp:boolean;readonly #trial:RelaySesTrialScope|undefined;
+ readonly #usesSesSmtp:boolean;readonly #trial:RelaySesTrialScope|undefined;readonly #allowPaidSes:boolean;
  readonly #handoffIntent:'handoff'|'handoff-paid-only';
  constructor(pool:Pool,config?:RelayWorkerConfig,planMode:PlanMode='existing',allowances?:AllowanceOptions){
   allowances=validateAllowanceOptions(allowances,planMode);
   requireTestPlanVenue('test',planMode);
   this.#pool=pool;this.#planMode=planMode;this.#timeout=config?.sendTimeoutMs??20000;this.#usesSesSmtp=!!config?.sesSmtp;
+  const paidCapture=planMode==='test-venue-levels'&&!!allowances;
+  this.#allowPaidSes=paidCapture&&!!config?.sesSmtp?.scope&&config.sesSmtp.allowPaid===true;
   this.#handoffIntent=config?.freeAllowanceRequired===false?'handoff-paid-only':'handoff';
   if(!config)return;
   this.#trial=config.sesSmtp?.scope&&{...config.sesSmtp.scope};
   this.#ses=config.ses&&{config:config.ses.config,recipientKeys:{activeKeyId:config.ses.recipientKeys.activeKeyId,keys:{...config.ses.recipientKeys.keys}}};
   if(config.mode!=='local-proof'||!Number.isInteger(this.#timeout)||this.#timeout<1||this.#timeout>20000)messageError('relay_unavailable');
-  const paidCapture=planMode==='test-venue-levels'&&!!allowances;
   this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances,paidCapture);this.#payload=new RelayKeys(config.payloadKeys);
   new RelayKeys(config.suppressionKeys);
   for(const [id,value] of Object.entries(config.suppressionKeys.keys))this.#suppression.set(id,Buffer.from(value,'hex'));
@@ -59,7 +60,7 @@ export class RelayWorker {
    try{
     const send=createSesRelaySender(this.#ses.config,config.sesSmtp.smtp,config.sesSmtp.trust);
     this.#send=async(content,signal,admission,sender)=>{
-     if(paidRelayMessage(content))return {outcome:capture?await capture(content,signal,sender):'refused'};
+     if(!admission&&paidRelayMessage(content))return {outcome:capture?await capture(content,signal,sender):'refused'};
      if(this.#trial&&capture&&!admission)return {outcome:await capture(content,signal,sender)};
      return send(content,admission!,signal,sender);
     };
@@ -179,7 +180,7 @@ export class RelayWorker {
       opened.grantRevision===candidate.grant_revision&&opened.class===candidate.class&&paidRelayMessage(opened)===paid)content=opened;
    }catch{/* The queue row is checked again before settling unreadable payloads. */}
    const trial=this.#trial;
-   const ses=!paid&&this.#ses&&(!trial||(grant&&grant.venue_id===trial.venueId&&candidate.installation_id===trial.installationId&&
+   const ses=(!paid||this.#allowPaidSes)&&this.#ses&&(!trial||(grant&&grant.venue_id===trial.venueId&&candidate.installation_id===trial.installationId&&
     content?.recipient===trial.recipient))?this.#ses:undefined;
    const usesSesSmtp=this.#usesSesSmtp&&!!ses;
    await c.query(suppressionLock);

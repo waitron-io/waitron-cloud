@@ -12,6 +12,7 @@ import {AllowanceError,allowanceMonth,validateAllowanceOptions,type AllowanceOpt
 import {readAllowanceVersion,reserveAllowance,spendAllowance} from './billing-allowances.ts';
 import {RelayControl} from './relay-control.ts';
 import {localRelaySender,readLocalVenueMailSender,savedRelaySender,type LocalRelaySender} from './venue-mail-sender.ts';
+import type {RelayClass} from './relay-payload.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const version=/^[a-zA-Z0-9_.:-]{1,100}$/;
@@ -34,7 +35,12 @@ export interface RelayConfig {testOrigin?:TestRelayOrigin;setupExpiresAt?:string
 export interface RelayApproval {installationId:string;expectedRevision:number;consent:true;consentVersion:string;managementOrigin:string;expiresAt:string}
 export interface RelayGrant {id:string;installationId:string;accountId:string;organisationId:string;venueId:string;environment:string;managementOrigin:string;revision:number;expiresAt:string;enabled:boolean}
 export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>&{paid?:true};
-export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;consent?:boolean;sender?:LocalRelaySender|null}
+type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
+interface PaidRelayFailures {
+ entries:{messageId:string;class:RelayClass;failedAt:string;reason:RelayFailureReason}[];
+ olderCount:number;
+}
+export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;consent?:boolean;sender?:LocalRelaySender|null;paidFailures?:PaidRelayFailures}
 export interface RelayAfterSetupConsent {consent:true;consentVersion:string;expectedRevision:number;expectedRevoked:boolean}
 interface SetupGrantBinding {requestId:string;accountId:string;installationId:string;venueId:string;managementOrigin:string;expiresAt:Date}
 
@@ -65,6 +71,26 @@ export async function readRelayConfiguration(client:PoolClient,installationId:st
  if(typeof row.consent!=='boolean')return {version:1,grant};
  const saved=paid?await readLocalVenueMailSender(client,installationId):undefined;
  return {version:1,grant,consent:row.consent,sender:paid?localRelaySender(saved&&savedRelaySender(saved)):null};
+}
+
+export async function readPaidRelayFailures(client:PoolClient,venueId:string):Promise<PaidRelayFailures>{
+ const {rows}=await client.query<{message_id:string;class:RelayClass;event_time:Date;kind:RelayFailureReason;total:string}>(`
+  WITH latest AS (
+   SELECT DISTINCT ON (m.message_id) m.message_id,m.class,e.event_time,e.kind
+   FROM installations i
+   JOIN relay_messages m ON m.installation_id=i.id
+   JOIN relay_reservations r USING (installation_id,message_id)
+   JOIN mail_attempts a ON a.purpose='venue-email' AND a.installation_id=m.installation_id AND a.queue_id=m.message_id
+   JOIN mail_feedback_events e ON e.attempt_tag=a.attempt_tag
+   WHERE i.venue_id=$1 AND r.paid
+    AND e.kind IN ('hard_bounce','complaint','provider_suppressed')
+    AND e.event_time>=statement_timestamp()-interval '31 days'
+   ORDER BY m.message_id,e.event_time DESC,a.attempt DESC,e.id DESC
+  )
+  SELECT *,count(*) OVER () AS total FROM latest
+  ORDER BY event_time DESC,message_id LIMIT 100`,[venueId]);
+ return {entries:rows.map(row=>({messageId:row.message_id,class:row.class,failedAt:row.event_time.toISOString(),reason:row.kind})),
+  olderCount:rows.length?Number(rows[0]!.total)-rows.length:0};
 }
 interface GrantRow {
  id:string;installation_id:string;account_id:string;organisation_id:string;venue_id:string;environment:string;public_key:string;

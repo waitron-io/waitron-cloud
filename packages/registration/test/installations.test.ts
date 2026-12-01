@@ -2,7 +2,7 @@ import {setRecoveryScope} from './fixtures/recovery-scope.ts';
 import {databaseClock} from './fixtures/database-clock.ts';
 import {resetSchema} from './fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
+import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import {login} from '@waitron-cloud/identity';
 import {database} from '../../account-http/test/fixtures.ts';
@@ -16,9 +16,9 @@ const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export(
 let db:Awaited<ReturnType<typeof database>>,store:InstallationStore,other:InstallationStore;
 let owner:{accountId:string;organisationId:string;legalBusinessId:string},session:{token:string;csrfToken:string};
 let a:Awaited<ReturnType<typeof installation>>,b:Awaited<ReturnType<typeof installation>>;
-async function installation(){
+async function installation(venueId=''){
   const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
-  const r=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:publicKey,venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
+  const r=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:publicKey,venueId,environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
   await r.start(binding);await r.approveCloud(binding,owner.accountId);await r.approveLocal(binding,randomUUID());const registered=await r.complete(binding);
   return {...registered,key,publicKey};
 }
@@ -27,11 +27,11 @@ function request(target=a,action:MachineAction='renew',lease:SignedEnvelope|unde
   return {payload:bytes.toString('base64url'),signature:sign(null,bytes,target.key.privateKey).toString('base64url')};
 }
 const config=(target=a,lease?:SignedEnvelope)=>store.execute('configuration',request(target,'configuration',lease));
-async function relayGrant(expectedRevision=0){
+async function relayGrant(expectedRevision=0,target=a){
   const grants=new RelayGrantStore(db.pool,{mode:'local-proof',consentVersion:'fixture-v1',
     policy:{version:'fixture-v1',units:3,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
     verifyOrigin:async challenge=>({...challenge,domainControl:true,httpsEndpoint:true,expiresAt:new Date(Date.now()+3600000).toISOString()})});
-  const grant=await grants.approve(session.token,session.csrfToken,{installationId:a.installationId,expectedRevision,
+  const grant=await grants.approve(session.token,session.csrfToken,{installationId:target.installationId,expectedRevision,
     consent:true,consentVersion:'fixture-v1',managementOrigin:'https://manage.example.test',expiresAt:new Date(Date.now()+1800000).toISOString()});
   return {grant,grants};
 }
@@ -102,6 +102,76 @@ test('a stopped paid relay hides its sender and preserves saved consent on repla
   assert.deepEqual(await read(),{version:1,grant:{...live,enabled:false},consent:true,sender:null});
   await control.resume();
   assert.deepEqual(await read(),enabled);
+});
+test('a signed paid failure read lists recent messages once for the current box of the venue',async()=>{
+  const reader=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,true);
+  const leaseFor=async(target:typeof a)=>(await reader.execute('renew',request(target))).lease!;
+  const paidFailures=(target:typeof a,lease:SignedEnvelope)=>request(target,'configuration',lease,{servicesVersion:2,paidMailFailures:true});
+  const proof=paidFailures(a,await leaseFor(a));
+  await assert.rejects(store.execute('configuration',proof),/invalid_proof/);
+  const read=async(signed=proof)=>(await reader.execute('configuration',signed)).emailRelay?.paidFailures;
+  assert.deepEqual(await read(),{entries:[],olderCount:0});
+  await leaseFor(b);
+  const {grant}=await relayGrant(),{grant:otherGrant}=await relayGrant(0,b);
+  await db.pool.query(`INSERT INTO relay_policies VALUES ('fixture-v1','{}');
+    INSERT INTO mail_recipient_key_versions(country,provider_account_id,region,key_id,commitment)
+    VALUES ('ES','123456789012','eu-north-1','fixture',repeat('a',64))`);
+  const now=(await db.pool.query<{now:Date}>('SELECT clock_timestamp() AS now')).rows[0]!.now.getTime();
+  const at=(minutes:number)=>new Date(now-minutes*60000).toISOString();
+  const fresh=randomUUID(),edge=randomUUID();
+  const attempt=(messageId:string,failedAt:string,reason:string,number=1)=>
+    ({message_id:messageId,failed_at:failedAt,reason,number,tag:randomBytes(32).toString('base64url')});
+  async function seed(g:typeof grant,attempts:ReturnType<typeof attempt>[],paid=true){
+    await transaction(db.pool,async client=>{
+      await client.query(`WITH records AS (
+      SELECT * FROM jsonb_to_recordset($2::jsonb) AS a(message_id uuid,failed_at timestamptz,reason text,number int,tag text)
+    ), reservations AS (
+      INSERT INTO relay_reservations(installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
+      SELECT DISTINCT g.installation_id,a.message_id,g.id,g.revision,g.account_id,'fixture-v1',now(),now()+interval '1 hour','fixture',$3::boolean
+      FROM records a CROSS JOIN relay_grants g WHERE g.id=$1 RETURNING *
+    ), messages AS (
+      INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,state,expires_at)
+      SELECT installation_id,message_id,grant_id,grant_revision,CASE WHEN paid THEN 'invoice' ELSE 'password_reset' END,
+        binding,'fixture','fixture','accepted',now()+interval '1 hour' FROM reservations RETURNING *
+    ), scopes AS (
+      INSERT INTO mail_queue_scopes(purpose,installation_id,queue_id,country,provider_account_id,region)
+      SELECT 'venue-email',installation_id,message_id,'ES','123456789012','eu-north-1' FROM messages RETURNING *
+    ), admitted AS (
+      INSERT INTO mail_attempts(attempt_tag,purpose,installation_id,queue_id,country,provider_account_id,region,
+        policy_revision,configuration_revision,configuration_set,claim_id,attempt)
+      SELECT a.tag,s.purpose,s.installation_id,s.queue_id,s.country,s.provider_account_id,s.region,3,'fixture','transactional',gen_random_uuid(),a.number
+      FROM records a JOIN scopes s ON s.queue_id=a.message_id RETURNING *
+    )
+    INSERT INTO mail_feedback_events(id,attempt_tag,country,provider_account_id,region,recipient_identity,event_identity,kind,event_time)
+    SELECT gen_random_uuid(),m.attempt_tag,m.country,m.provider_account_id,m.region,repeat('a',64),a.tag,a.reason,a.failed_at
+    FROM admitted m JOIN records a ON a.tag=m.attempt_tag`,[g.id,JSON.stringify(attempts),paid]);
+      const tags=attempts.map(row=>row.tag);
+      await client.query(`INSERT INTO mail_attempt_recipients(attempt_tag,country,provider_account_id,region,key_id,digest)
+        SELECT attempt_tag,country,provider_account_id,region,'fixture',repeat('a',64) FROM mail_attempts WHERE attempt_tag=ANY($1)`,[tags]);
+      await client.query('UPDATE mail_attempts SET recipient_refs_sealed=true WHERE attempt_tag=ANY($1)',[tags]);
+    });
+  }
+  await seed(grant,[attempt(fresh,at(3),'hard_bounce'),attempt(fresh,at(2),'complaint',2),
+    attempt(edge,at(31*24*60-1),'hard_bounce'),attempt(randomUUID(),at(31*24*60+1),'hard_bounce'),
+    attempt(randomUUID(),at(1),'delivery')]);
+  await seed(grant,[attempt(randomUUID(),at(1),'hard_bounce')],false);
+  await seed(otherGrant,[attempt(fresh,at(1),'hard_bounce')]);
+  const entries=[{messageId:fresh,class:'invoice',failedAt:at(2),reason:'complaint'},
+    {messageId:edge,class:'invoice',failedAt:at(31*24*60-1),reason:'hard_bounce'}];
+  assert.deepEqual(await read(),{entries,olderCount:0});
+  await reader.execute('revoke',request(a,'revoke'));
+  const replacement=await installation(a.venueId);
+  const replacementProof=paidFailures(replacement,await leaseFor(replacement));
+  await assert.rejects(read(),/revoked/);
+  assert.deepEqual(await read(replacementProof),{entries,olderCount:0});
+  const {grant:replacementGrant}=await relayGrant(0,replacement);
+  await seed(replacementGrant,[attempt(fresh,at(1),'provider_suppressed')]);
+  const latest={messageId:fresh,class:'invoice',failedAt:at(1),reason:'provider_suppressed'};
+  assert.deepEqual(await read(replacementProof),{entries:[latest,entries[1]],olderCount:0});
+  const extras=Array.from({length:99},(_,i)=>attempt(randomUUID(),at(i+5),'hard_bounce'));
+  await seed(grant,extras);
+  assert.deepEqual(await read(replacementProof),{entries:[latest,...extras.map(extra=>
+    ({messageId:extra.message_id,class:'invoice',failedAt:extra.failed_at,reason:'hard_bounce'}))],olderCount:1});
 });
 test('unavailable grant authority is unknown rather than an explicit off hint',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);

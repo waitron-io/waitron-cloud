@@ -9,7 +9,7 @@ import {transaction} from './transaction.ts';
 import {isPairingUuid} from './pairing-proof.ts';
 import {createLeaseTrust,InstallationError,readMachineClaims,verifyMachine,verifyLease,type LeaseIssuer,type MachineAction,type SignedEnvelope} from './installation-proof.ts';
 import {recordSecurityAuditEvent,securityAuditSourceId,type SecurityAuditActorKind} from './security-audit.ts';
-import {readRelayConfiguration,type RelayConfiguration} from './relay-grants.ts';
+import {readPaidRelayFailures,readRelayConfiguration,type RelayConfiguration} from './relay-grants.ts';
 const names=['continuous_backup','remote_access','retained_snapshots'] as const;
 type Service=typeof names[number];
 type State='unconfigured'|'provisioning'|'ready'|'failed';
@@ -30,11 +30,12 @@ function fail(code:InstallationError['code']):never {throw new InstallationError
 function object(value:unknown,keys:string[]):value is Record<string,unknown> {
   return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 }
-function readBody(action:MachineAction,text:string,now:number,environment:string):Report|{servicesVersion:2;managementOrigin?:string}|undefined {
+function readBody(action:MachineAction,text:string,now:number,environment:string,paidRelay:boolean):Report|{servicesVersion:2;managementOrigin?:string;paidMailFailures?:true}|undefined {
   let v:unknown;try{v=JSON.parse(text);}catch{return fail('invalid_proof');}
   if(action==='configuration'&&environment==='test'&&object(v,['servicesVersion','managementOrigin'])&&v.servicesVersion===2&&privateManagementOrigin(v.managementOrigin)
     &&JSON.stringify({servicesVersion:2,managementOrigin:v.managementOrigin})===text)return {servicesVersion:2,managementOrigin:v.managementOrigin};
   if(action==='configuration'&&text==='{"servicesVersion":2}')return {servicesVersion:2};
+  if(action==='configuration'&&environment==='test'&&paidRelay&&text==='{"servicesVersion":2,"paidMailFailures":true}')return {servicesVersion:2,paidMailFailures:true};
   if(action!=='report'){if(text!=='{}')fail('invalid_proof');return;}
   if(!object(v,['revision','observedAt','services'])||!Number.isSafeInteger(v.revision)||Number(v.revision)<0
     ||!Number.isSafeInteger(v.observedAt)||Number(v.observedAt)<0||Number(v.observedAt)>now+60000||!Array.isArray(v.services)||v.services.length<1||v.services.length>3)fail('invalid_proof');
@@ -109,11 +110,12 @@ export class InstallationStore {
       const row=await lock(client,routing.installationId),now=Date.now();
       if(row.venue_id!==initial.venue_id)fail('invalid_proof');
       const c=verifyMachine(envelope,row.public_key,this.#origin,action,now);
-      const body=readBody(action,c.body,now,row.environment),report=body&&'revision' in body?body:undefined;
+      const paidRelay=this.#paidRelay&&this.#planMode==='test-venue-levels';
+      const body=readBody(action,c.body,now,row.environment,paidRelay),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
-        const paidRelay=this.#paidRelay&&this.#planMode==='test-venue-levels';
         const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
+        if(body.paidMailFailures)emailRelay.paidFailures=await readPaidRelayFailures(client,row.venue_id);
         verifyMachine(envelope,row.public_key,this.#origin,action);
         const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
           &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();

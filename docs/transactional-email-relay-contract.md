@@ -405,8 +405,28 @@ monthly mail allowance. Existing staff mail at the same paid venue shares that
 monthly allowance and can run out of units. The separate free account period
 cap still counts only free mail. You can still read status or cancel an existing message under the
 ordinary grant checks after you withdraw the paid choice. The worker cancels
-queued paid mail that loses authority and clears its encrypted payload. It sends
-paid mail only to loopback capture, including when a provider trial is configured.
+queued paid mail that loses authority and clears its encrypted payload. Deployed
+test workers send paid mail to loopback capture, including when a provider trial
+is configured. The offline TLS qualification opts into the pinned provider path
+in the test worker. There is no deployment setting for that option.
+
+### Read paid delivery failures in Test Cloud
+
+When paid capture is configured, the venue’s current box can sign the same
+configuration action with the exact body `{"servicesVersion":2,"paidMailFailures":true}`.
+Read `emailRelay.paidFailures.entries` for up to 100 paid messages with provider
+feedback in the last 31 days, newest first. Each entry contains `messageId`,
+`class`, UTC `failedAt` and `reason` (`hard_bounce`, `complaint` or `provider_suppressed`).
+For several failures with the same message ID in the venue, Cloud returns the latest one.
+`olderCount` counts the additional messages in the window. Replaying a signed request reads
+the current list. A replacement box can read the venue’s recent history.
+Use message status for terminal handoff refusals, which appear as `failed` with reason `refused`.
+
+The box needs its own message-to-recipient map for this list. The response omits
+addresses and message contents. The offline checks cover provider feedback and
+the signed read. The Waitron reader, live paid delivery, retry and pause controls,
+and deletion of expired delivery details need later releases.
+
 ### Full reports and invoices
 
 Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body
