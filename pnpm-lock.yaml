@@ -164,8 +164,8 @@ importers:
         specifier: workspace:*
         version: link:../identity
       '@waitron-io/contract':
-        specifier: 0.2.55
-        version: 0.2.55
+        specifier: 0.2.64
+        version: 0.2.64
       nodemailer:
         specifier: ^10.0.10
         version: 10.0.10
@@ -860,8 +860,8 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@waitron-io/contract@0.2.55':
-    resolution: {integrity: sha512-8nC9w4l5pnZP/vBG1Whn+g+69pcY4UZrLb47ZtmrEOCMFabwlmct39s457S32habf2TqXwMheHmTX4H/U5w5SA==, tarball: https://npm.pkg.github.com/download/@waitron-io/contract/0.2.55/4f40697edf04c4fc4ec56b6dc6b355faa1b62d22}
+  '@waitron-io/contract@0.2.64':
+    resolution: {integrity: sha512-FxxkWlnEzXXISxAO6zoOkLp6zZy0ooIZzH0a63Vw8W+mmBL33K+hBjJvUWa5hsIwK1c4sH9YFXKehRfUns2jIQ==, tarball: https://npm.pkg.github.com/download/@waitron-io/contract/0.2.64/7ad1dc73dc1252e06f58bb9df91dd08af3ac19e5}
 
   '@waitron-io/ui-core@0.2.80':
     resolution: {integrity: sha512-b9UNEcje+j0ICW3Npumm6Aau4vmgghU7TIVg0ukJZtrhttd4nwuX/PeiBqOSYVMD0R8xFxVzPwcV0vWPSMPMwg==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.80/8510261f15481e4c2aeba66906df775304a934b8}
@@ -2040,7 +2040,7 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@waitron-io/contract@0.2.55': {}
+  '@waitron-io/contract@0.2.64': {}
 
   '@waitron-io/ui-core@0.2.80(lit@3.3.3)':
     dependencies:
