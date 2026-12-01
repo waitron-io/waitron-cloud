@@ -8,19 +8,29 @@ import {RelayKeys,relayBody,relayHoursLink,relayDetachedContent,paidRelayMessage
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
+import {type MailScope} from './ses-feedback-config.ts';
+import {acceptPaidTypedRetry,assertLegacySuppressionKeys,legacyRecipientIsSuppressed,legacySuppressionLock,lockMailScope} from './recipient-suppression.ts';
+import {mailRecipientRefs} from './mail-attempts.ts';
+interface TypedRetryConfig {scope:MailScope;recipientKeys:RelayKeyConfig;legacyKeys:RelayKeyConfig}
 export type RelayAction='email-submit'|'email-status'|'email-cancel';
-export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;grants:RelayConfig;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig}
+export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;grants:RelayConfig;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
 interface MessageRow extends RelayPayloadBinding {binding:string;replay_key_id:string;payload:Buffer|null;state:string;status_revision:number;reason:string|null;expires_at:Date}
 function view(row:MessageRow){return {version:1,messageId:row.message_id,state:row.state,statusRevision:row.status_revision,expiresAt:row.expires_at.toISOString(),reason:row.reason};}
 /** Admission stays separately configured from the local capture worker. */
 export class RelayMessages {
  readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;
+ readonly #typedRetry?:{scope:MailScope;recipientKeys:RelayKeyConfig;legacyKeys:ReadonlyMap<string,Buffer>};
  readonly #bounds:RelayBounds;readonly #grants:RelayGrantStore;readonly #payload:RelayKeys;readonly #replay:RelayKeys;
  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,config:RelayAdmissionConfig,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',allowances?:AllowanceOptions,paidCapture=config?.testInbox===true){
   allowances=validateAllowanceOptions(allowances,planMode);
   requireTestPlanVenue('test',planMode);
   if(config?.mode!=='local-proof')messageError('relay_unavailable');
   this.#pool=pool;this.#origin=origin;this.#trusted=trusted;this.#installations=new InstallationStore(pool,issuer,origin,trusted,planMode);
+  if(paidCapture&&planMode==='test-venue-levels'&&allowances&&config.typedRetry){
+   const {scope,recipientKeys,legacyKeys}=config.typedRetry;
+   new RelayKeys(legacyKeys);
+   this.#typedRetry={scope,recipientKeys,legacyKeys:new Map(Object.entries(legacyKeys.keys).map(([id,key])=>[id,Buffer.from(key,'hex')]))};
+  }
   this.#bounds=new RelayBounds(pool,config.bounds);this.#grants=new RelayGrantStore(pool,config.grants,planMode,allowances,paidCapture);this.#payload=new RelayKeys(config.payloadKeys);this.#replay=new RelayKeys(config.replayKeys);
  }
  authenticate(action:RelayAction,envelope:unknown){return this.#installations.authenticate(action,envelope);}
@@ -29,7 +39,7 @@ export class RelayMessages {
   const claims=await this.authenticate(action,envelope),body=relayBody(claims.body,action==='email-submit');
   const submitted=body as RelayBody;
   if(action==='email-submit'){
-   if(claims.operationId!==body.messageId)messageError('invalid_message');
+   if(claims.operationId!==body.messageId||submitted.typedRetry&&!this.#typedRetry)messageError('invalid_message');
    relayDetachedContent(submitted,detached);
   }else if(detached!==undefined)messageError('invalid_message');
   return transaction(this.#pool,async client=>{
@@ -77,6 +87,15 @@ export class RelayMessages {
     const expiry=Math.min(deadline,codeDeadline??Infinity,now+86400000);
     if(expiry<=now||deadline>claims.issuedAt+86400000||(codeDeadline!==undefined&&codeDeadline>claims.issuedAt+86400000))messageError('invalid_message');
     const counterEnd=await this.#bounds.reserve(client,{grantId,recipient:submitted.recipient});
+    if(submitted.typedRetry&&this.#typedRetry){
+     const {scope,recipientKeys,legacyKeys}=this.#typedRetry;
+     await client.query(legacySuppressionLock);
+     await assertLegacySuppressionKeys(client,legacyKeys);
+     if(await legacyRecipientIsSuppressed(client,submitted.recipient,legacyKeys))messageError('retry_blocked');
+     await lockMailScope(client,scope);
+     const refs=await mailRecipientRefs(client,{config:{scope},recipientKeys,recipient:submitted.recipient});
+     await acceptPaidTypedRetry(client,scope,refs,{venueId:installation.venue_id,installationId:installation.id,messageId:body.messageId});
+    }
     await recheck();
     if(expiry<=now)messageError('invalid_message');
     const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];

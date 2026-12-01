@@ -33,27 +33,34 @@ export async function fixture(initialise=migrate){
  const relay:RelayAdmissionConfig={mode:'local-proof',grants,payloadKeys:{activeKeyId:'p1',keys:{p1:randomBytes(32).toString('hex')}},replayKeys:{activeKeyId:'r1',keys:{r1:randomBytes(32).toString('hex')}},bounds:{version:'ample-local-v1',epoch:boundsEpoch,windowSeconds:3600,recipientLimit:1000,grantLimit:1000,queuedPayloadBytes:10000000,maxCounterRows:10000,recipientKeys:{activeKeyId:'b1',keys:{b1:randomBytes(32).toString('hex')}}}};
  const config={mode:'local-proof' as const,grants,payloadKeys:relay.payloadKeys,suppressionKeys:{activeKeyId:'s1',keys:{s1:randomBytes(32).toString('hex')}},smtpPort:Number(process.env.MAILPIT_TEST_SMTP_PORT)};
  const messages=new RelayMessages(pool,issuer,'http://localhost',relay);
- async function venue(){
+ async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}}){
   let stage='venue-prepare';
   try{
-  const account=randomUUID(),organisation=randomUUID(),business=randomUUID(),venue=randomUUID(),installation=randomUUID();
+  const account=previous?.account??randomUUID(),organisation=previous?.organisation??randomUUID(),business=randomUUID(),venue=previous?.grant.venueId??randomUUID(),installation=randomUUID();
   const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
-  stage='account-insert';
-  await pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[account]);
-  stage='credential-insert';
-  await pool.query('INSERT INTO cloud_credentials(account_id,email,email_verified_at) VALUES($1,$2,clock_timestamp())',[account,`${account}@example.test`]);
-  stage='organisation-insert';
-  await pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
-  stage='membership-insert';
-  await pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[account,organisation]);
-  stage='business-insert';
-  await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[business,organisation]);
-  stage='venue-insert';
-  const historical=(await pool.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='venues' AND column_name='local_venue_id') AS present")).rows[0].present;
-  if(historical)await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,local_venue_id,environment) VALUES($1,$2,$3,$1,'test')",[venue,organisation,business]);
-  else await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venue,organisation,business]);
+  if(!previous){
+   stage='account-insert';
+   await pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[account]);
+   stage='credential-insert';
+   await pool.query('INSERT INTO cloud_credentials(account_id,email,email_verified_at) VALUES($1,$2,clock_timestamp())',[account,`${account}@example.test`]);
+   stage='organisation-insert';
+   await pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
+   stage='membership-insert';
+   await pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[account,organisation]);
+   stage='business-insert';
+   await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[business,organisation]);
+   stage='venue-insert';
+   const historical=(await pool.query("SELECT EXISTS(SELECT 1 FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='venues' AND column_name='local_venue_id') AS present")).rows[0].present;
+   if(historical)await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,local_venue_id,environment) VALUES($1,$2,$3,$1,'test')",[venue,organisation,business]);
+   else await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venue,organisation,business]);
+  }
   stage='installation-insert';
-  await pool.query("INSERT INTO installations(id,venue_id,public_key,lease_expires_at) VALUES($1,$2,$3,clock_timestamp()+interval '1 hour')",[installation,venue,publicKey]);
+  const insert="INSERT INTO installations(id,venue_id,public_key,lease_expires_at) VALUES($1,$2,$3,clock_timestamp()+interval '1 hour')";
+  if(previous)await transaction(pool,async client=>{
+   await client.query('UPDATE installations SET revoked_at=clock_timestamp(),superseded_by=$2 WHERE id=$1',[previous.installation,installation]);
+   await client.query(insert,[installation,venue,publicKey]);
+  });
+  else await pool.query(insert,[installation,venue,publicKey]);
   stage='session-create';
   const session=await transaction(pool,c=>createSession(c,account));
   stage='grant-approve';

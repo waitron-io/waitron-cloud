@@ -424,8 +424,24 @@ Use message status for terminal handoff refusals, which appear as `failed` with 
 
 The box needs its own message-to-recipient map for this list. The response omits
 addresses and message contents. The offline checks cover provider feedback and
-the signed read. The Waitron reader, live paid delivery, retry and pause controls,
-and deletion of expired delivery details need later releases.
+the signed read. The Waitron reader, live paid delivery, pause controls and deletion of
+expired delivery details need later releases.
+
+### Retry a typed address in the offline paid test
+
+When the same configuration request returns `emailRelay.paidFailures.typedRetry: true`,
+the box can send a new paid version 2 submit with `typedRetry: true` in the signed body.
+Have staff type the full address, regenerate the message and use a fresh message ID.
+An exact replay returns the stored status and spends no additional allowance.
+
+Cloud can lift the venue’s own hard bounce for that venue’s paid messages. A later bounce
+blocks the address again. Send an unblocked address through the usual paid allowance.
+A surviving shared, legacy or complaint block returns `409 retry_blocked`. A recorded
+Amazon block returns `409 provider_suppressed`. The operator handles these blocks.
+An address whose retry was accepted in the last rolling 30 days returns
+`429 retry_cooldown` with `Retry-After` in seconds while its block still exists.
+Cancellation keeps the allowance debit and any lift. The capability is enabled by
+constructor injection in offline tests. The Waitron screen and live Amazon checks still follow.
 
 ### Full reports and invoices
 

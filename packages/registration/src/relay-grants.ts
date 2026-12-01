@@ -39,6 +39,7 @@ type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
 interface PaidRelayFailures {
  entries:{messageId:string;class:RelayClass;failedAt:string;reason:RelayFailureReason}[];
  olderCount:number;
+ typedRetry?:true;
 }
 export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;consent?:boolean;sender?:LocalRelaySender|null;paidFailures?:PaidRelayFailures}
 export interface RelayAfterSetupConsent {consent:true;consentVersion:string;expectedRevision:number;expectedRevoked:boolean}

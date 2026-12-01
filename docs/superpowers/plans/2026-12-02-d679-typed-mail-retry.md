@@ -35,8 +35,8 @@ retention, pause and notifications follow separately. [Design points 6–7](../s
 
 3. **Reuse the same check at SMTP handoff.** In `relay-worker.ts` and `mail-attempts.ts`, check the
    current paid venue's blocks under the existing locks. A lift applies to that venue's paid queue,
-   including queued messages. Fresh feedback produces a new block. A message with a saved lift
-   requires the matching offline worker pin. A typed submit with no saved lift sends normally. Other venues, account and
+   including queued messages. Fresh feedback produces a new block. A typed submit with no saved
+   lift sends normally. Other venues, account and
    free mail, complaints and legacy blocks keep their existing protections. A recorded Amazon block
    stays blocked and goes to Waitron's operator. The offline test proves the local check. Live wiring
    must settle how to detect an Amazon block before acceptance and confirm whether Amazon's account
@@ -45,10 +45,9 @@ retention, pause and notifications follow separately. [Design points 6–7](../s
    [Amazon account suppression](https://docs.aws.amazon.com/ses/latest/dg/sending-email-suppression-list.html)
 
 **Tests first.** In `packages/account-http/test/relay-paid-capture.test.ts`, cover capability,
-paid-only signing, attachment integrity, exact replay, cancellation and no extra debit. In
-`packages/registration/test/recipient-suppression.test.ts`, cover the cooldown boundary, concurrent
-acceptance, ordinary submit at an unblocked address and refusal with no reservation. In
-`ses-smtp-settlement.test.ts`, cover replacement after
+paid-only signing, exact replay without another debit, and cancellation. In
+`packages/registration/test/ses-smtp-settlement.test.ts`, cover the cooldown boundary, concurrent
+acceptance, ordinary submit at an unblocked address, refusal with no reservation, replacement after
 day 31, a shared address, legacy and SES blocks, a new blocker before handoff and a fresh bounce.
 Reuse `test/fixtures/relay-worker.ts`. Run the cases with disposable PostgreSQL, the existing
 `mail-suppression-admin.test.ts` operator checks, the `billing-allowance-relay.test.ts` Mailpit default,

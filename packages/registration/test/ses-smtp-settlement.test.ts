@@ -4,7 +4,7 @@ import {randomUUID} from 'node:crypto';
 import {EmailOutbox,EmailWorker} from '../src/email-outbox.ts';
 import type {EmailDeliveryContext,EmailDeliveryReceipt} from '../src/email-delivery.ts';
 import {SignupStore} from '../src/signup.ts';
-import {fixture,config,keys} from './fixtures/mail-attempt.ts';
+import {fixture,config,keys,rotated} from './fixtures/mail-attempt.ts';
 import {applySesFeedback} from '../src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../src/ses-feedback-event.ts';
 import {feedbackEnvelope,feedbackEvent} from './fixtures/ses-feedback.ts';
@@ -275,15 +275,19 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
  const f=await relayFixture();let smtp:Awaited<ReturnType<typeof tlsSmtp>>|undefined;
  try{
   const venue=await f.venue(),venueId=venue.grant.venueId,recipient='owner@example.test';
-  const {legal_business_id:legalBusinessId}=(await f.pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[venueId])).rows[0];
-  const billing=new BillingStore(f.pool),scope={organisationId:venue.organisation,legalBusinessId};
-  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
-  await billing.execute(scope,event(),{type:'ensure_business'});
-  await billing.transition(scope,event(),{type:'start_trial',venueId,level:'connected',on:new Date().toISOString().slice(0,10)});
-  const limits={transactional_email:'4',sms:'0',address_lookup:'0',content_translation:'0',rota_solver:'0'};
+  async function enablePaid(box:typeof venue){
+   const id=box.grant.venueId;
+   const {legal_business_id:legalBusinessId}=(await f.pool.query('SELECT legal_business_id FROM venues WHERE id=$1',[id])).rows[0];
+   const billing=new BillingStore(f.pool),scope={organisationId:box.organisation,legalBusinessId};
+   const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+   await billing.execute(scope,event(),{type:'ensure_business'});
+   await billing.transition(scope,event(),{type:'start_trial',venueId:id,level:'connected',on:new Date().toISOString().slice(0,10)});
+   await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[id]);
+  }
+  const limits={transactional_email:'10',sms:'0',address_lookup:'0',content_translation:'0',rota_solver:'0'};
   await new AllowanceConfigStore(f.pool).publish({revision:1,effectiveFrom:'2020-01-01',
    limits:{registered:limits,connected:limits,hosted:limits},unpaidTrial:{content_translation:'0',rota_solver:'0'}});
-  await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[venueId]);
+  await enablePaid(venue);
   const plan='test-venue-levels',allowances={mode:'test',calendar:'UTC'} as const;
   const messages=new RelayMessages(f.pool,f.issuer,'http://localhost',{...f.relay,testInbox:true},undefined,plan,allowances);
   const {body,detached}=invoice({version:1,messageId:randomUUID(),grantId:venue.grant.id,grantRevision:venue.grant.revision,
@@ -298,7 +302,10 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
   assert.deepEqual(smtp.captured.map(mail=>[mail.secure,mail.to]),[[true,[recipient]]]);
   const tag=/X-SES-MESSAGE-TAGS: waitron-attempt=([A-Za-z0-9_-]{43})/i.exec(smtp.captured[0]!.raw.replace(/\r\n[ \t]+/g,' '))?.[1];
   assert.ok(tag);
-  assert.equal(await earlyFeedback(f.pool,tag,'ses-message-1'),'applied');
+  const original=feedbackEvent();
+  original.mail.tags['waitron-attempt']=[tag];
+  original.bounce.timestamp=new Date(Date.now()-32*86400000).toISOString();
+  assert.equal(await applySesFeedback(f.pool,ses.config,keys,parseSesFeedback(JSON.stringify(feedbackEnvelope(original)),ses.config)),'applied');
   assert.deepEqual((await f.pool.query(`SELECT a.queue_id,e.kind FROM mail_attempts a JOIN mail_feedback_events e USING (attempt_tag)`)).rows,
    [{queue_id:body.messageId,kind:'hard_bounce'}]);
   const outsideScope={...body,messageId:randomUUID(),recipient:`${randomUUID()}@example.test`};
@@ -311,6 +318,64 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
   assert.equal(await unpinned.runOnce(),true);assert.equal(await unpinned.runOnce(),false);
   assert.equal((await f.row(withoutPin.messageId)).state,'accepted');
   assert.equal(smtp.captured.length,1);
+  const retryMessages=new RelayMessages(f.pool,f.issuer,'http://localhost',{
+   ...f.relay,testInbox:true,typedRetry:{scope:ses.config.scope,recipientKeys:rotated,legacyKeys:f.config.suppressionKeys},
+  },undefined,plan,allowances);
+  await f.pool.query('DELETE FROM relay_messages WHERE installation_id=$1 AND message_id=$2',[venue.installation,body.messageId]);
+  const replacement=await f.venue(venue);
+  const retry={...body,grantId:replacement.grant.id,grantRevision:replacement.grant.revision,messageId:randomUUID(),typedRetry:true};
+  const submitRetry=(input:typeof retry,box=replacement)=>retryMessages.execute('email-submit',box.proof('email-submit',input),detached);
+  const contenders=[retry,{...retry,messageId:randomUUID()}];
+  const results=await Promise.allSettled(contenders.map(input=>submitRetry(input)));
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
+  const winner=contenders[results.findIndex(result=>result.status==='fulfilled')]!;
+  const loser=contenders.find(input=>input!==winner)!;
+  const refused=results.find(result=>result.status==='rejected')!;
+  assert.equal(refused.reason.code,'retry_cooldown');
+  assert.ok(refused.reason.retryAfter>0&&refused.reason.retryAfter<=2592000);
+  assert.equal(await f.row(loser.messageId),undefined);
+  assert.equal((await f.pool.query('SELECT 1 FROM relay_reservations WHERE message_id=$1',[loser.messageId])).rowCount,0);
+  assert.equal((await f.pool.query('SELECT 1 FROM billing_allowance_reservations WHERE operation_id=$1',[loser.messageId])).rowCount,0);
+
+  const replacementWorker=new RelayWorker(f.pool,{...f.config,ses:{...ses,recipientKeys:rotated},
+   sesSmtp:{...sesSmtp,scope:{...sesSmtp.scope,installationId:replacement.installation}}},plan,allowances);
+  assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
+  assert.equal((await f.row(winner.messageId)).state,'accepted');
+  assert.deepEqual(smtp.captured.map(mail=>mail.to),[[recipient],[recipient]]);
+
+  const other=await f.venue();
+  await enablePaid(other);
+  const shared={...retry,grantId:other.grant.id,grantRevision:other.grant.revision,messageId:randomUUID()};
+  await assert.rejects(submitRetry(shared,other),{code:'retry_blocked'});
+  const legacy='legacy@example.test';
+  await new RelayWorker(f.pool,f.config).suppress(legacy);
+  await assert.rejects(submitRetry({...retry,messageId:randomUUID(),recipient:legacy}),{code:'retry_blocked'});
+
+  async function confirmFeedback(subType:string,id:string){
+   const event=feedbackEvent();
+   event.mail.messageId='ses-message-2';
+   event.mail.tags['waitron-attempt']=[(await f.pool.query('SELECT attempt_tag FROM mail_attempts WHERE queue_id=$1',[winner.messageId])).rows[0].attempt_tag];
+   event.bounce.bounceSubType=subType;
+   event.bounce.feedbackId=id;
+   const envelope={...feedbackEnvelope(event),MessageId:id};
+   assert.equal(await applySesFeedback(f.pool,ses.config,rotated,parseSesFeedback(JSON.stringify(envelope),ses.config)),'applied');
+  }
+  await confirmFeedback('General','retry-bounce');
+  const next={...retry,messageId:randomUUID()};
+  await f.pool.query("UPDATE paid_mail_retry_lifts SET accepted_at=clock_timestamp()-interval '719 hours 59 minutes'");
+  await assert.rejects(submitRetry(next),(error:unknown)=>{
+   const refusal=error as {code:string;retryAfter:number};
+   return refusal.code==='retry_cooldown'&&refusal.retryAfter>0&&refusal.retryAfter<=60;
+  });
+  await f.pool.query("UPDATE paid_mail_retry_lifts SET accepted_at=clock_timestamp()-interval '720 hours'");
+  assert.equal((await submitRetry(next)).created,true);
+  await confirmFeedback('OnAccountSuppressionList','retry-provider-block');
+  assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
+  assert.equal((await f.row(next.messageId)).state,'failed');
+  assert.equal(smtp.captured.length,2);
+  await assert.rejects(submitRetry({...retry,messageId:randomUUID()}),{code:'provider_suppressed'});
+  assert.deepEqual((await f.pool.query("SELECT kind FROM mail_feedback_events WHERE event_identity LIKE '%retry-%' ORDER BY kind")).rows,
+   [{kind:'hard_bounce'},{kind:'provider_suppressed'}]);
  }finally{await smtp?.close();await f.close();}
 });
 
