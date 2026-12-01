@@ -164,9 +164,13 @@ test('a signed paid failure read lists recent messages once for the current box 
   const replacementProof=paidFailures(replacement,await leaseFor(replacement));
   await assert.rejects(read(),/revoked/);
   assert.deepEqual(await read(replacementProof),{entries,olderCount:0});
+  const {grant:replacementGrant}=await relayGrant(0,replacement);
+  await seed(replacementGrant,[attempt(fresh,at(1),'provider_suppressed')]);
+  const latest={messageId:fresh,class:'invoice',failedAt:at(1),reason:'provider_suppressed'};
+  assert.deepEqual(await read(replacementProof),{entries:[latest,entries[1]],olderCount:0});
   const extras=Array.from({length:99},(_,i)=>attempt(randomUUID(),at(i+5),'hard_bounce'));
   await seed(grant,extras);
-  assert.deepEqual(await read(replacementProof),{entries:[entries[0],...extras.map(extra=>
+  assert.deepEqual(await read(replacementProof),{entries:[latest,...extras.map(extra=>
     ({messageId:extra.message_id,class:'invoice',failedAt:extra.failed_at,reason:'hard_bounce'}))],olderCount:1});
 });
 test('unavailable grant authority is unknown rather than an explicit off hint',async()=>{

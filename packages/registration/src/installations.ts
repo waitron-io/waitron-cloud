@@ -115,7 +115,7 @@ export class InstallationStore {
       const respond=async(result:InstallationView):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
         const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
-        if(body.paidMailFailures&&row.superseded_by===null)emailRelay.paidFailures=await readPaidRelayFailures(client,row.venue_id);
+        if(body.paidMailFailures)emailRelay.paidFailures=await readPaidRelayFailures(client,row.venue_id);
         verifyMachine(envelope,row.public_key,this.#origin,action);
         const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
           &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();

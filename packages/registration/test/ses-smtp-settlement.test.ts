@@ -305,6 +305,11 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
   await messages.execute('email-submit',venue.proof('email-submit',outsideScope),detached);
   assert.equal(await w.runOnce(),true);assert.equal(await w.runOnce(),false);
   assert.equal((await f.row(outsideScope.messageId)).state,'accepted');
+  const withoutPin={...outsideScope,messageId:randomUUID()};
+  await messages.execute('email-submit',venue.proof('email-submit',withoutPin),detached);
+  const unpinned=new RelayWorker(f.pool,{...f.config,ses,sesSmtp:{...sesSmtp,scope:undefined}},plan,allowances);
+  assert.equal(await unpinned.runOnce(),true);assert.equal(await unpinned.runOnce(),false);
+  assert.equal((await f.row(withoutPin.messageId)).state,'accepted');
   assert.equal(smtp.captured.length,1);
  }finally{await smtp?.close();await f.close();}
 });

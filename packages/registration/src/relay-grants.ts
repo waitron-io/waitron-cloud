@@ -76,7 +76,7 @@ export async function readRelayConfiguration(client:PoolClient,installationId:st
 export async function readPaidRelayFailures(client:PoolClient,venueId:string):Promise<PaidRelayFailures>{
  const {rows}=await client.query<{message_id:string;class:RelayClass;event_time:Date;kind:RelayFailureReason;total:string}>(`
   WITH latest AS (
-   SELECT DISTINCT ON (m.installation_id,m.message_id) m.installation_id,m.message_id,m.class,e.event_time,e.kind
+   SELECT DISTINCT ON (m.message_id) m.message_id,m.class,e.event_time,e.kind
    FROM installations i
    JOIN relay_messages m ON m.installation_id=i.id
    JOIN relay_reservations r USING (installation_id,message_id)
@@ -85,10 +85,10 @@ export async function readPaidRelayFailures(client:PoolClient,venueId:string):Pr
    WHERE i.venue_id=$1 AND r.paid
     AND e.kind IN ('hard_bounce','complaint','provider_suppressed')
     AND e.event_time>=statement_timestamp()-interval '31 days'
-   ORDER BY m.installation_id,m.message_id,e.event_time DESC,a.attempt DESC,e.id DESC
+   ORDER BY m.message_id,e.event_time DESC,a.attempt DESC,e.id DESC
   )
   SELECT *,count(*) OVER () AS total FROM latest
-  ORDER BY event_time DESC,installation_id,message_id LIMIT 100`,[venueId]);
+  ORDER BY event_time DESC,message_id LIMIT 100`,[venueId]);
  return {entries:rows.map(row=>({messageId:row.message_id,class:row.class,failedAt:row.event_time.toISOString(),reason:row.kind})),
   olderCount:rows.length?Number(rows[0]!.total)-rows.length:0};
 }
