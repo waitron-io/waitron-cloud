@@ -11,8 +11,9 @@ import {AccountRateLimiter} from '../rate-limit.ts';
 import type {ConsoleAuth} from './auth.ts';
 import type {CountryReadiness} from './countries.ts';
 import {consolePage} from './page.ts';
-export type ConsoleOptions = {auth: ConsoleAuth; countries: CountryReadiness; rateKey: string; assets?: PortalAssets};
-export function createConsoleApp({auth, countries, rateKey, assets}: ConsoleOptions) {
+import type {DispatchRelease} from './github-dispatch.ts';
+export type ConsoleOptions = {auth: ConsoleAuth; countries: CountryReadiness; rateKey: string; assets?: PortalAssets; dispatchRelease?: DispatchRelease};
+export function createConsoleApp({auth, countries, rateKey, assets, dispatchRelease}: ConsoleOptions) {
   const app = new Hono<{Bindings: HttpBindings}>();
   const origin = new URL(auth.origin); const secure = origin.protocol === 'https:';
   const limiter = new AccountRateLimiter(auth.pool, rateKey);
@@ -39,7 +40,8 @@ export function createConsoleApp({auth, countries, rateKey, assets}: ConsoleOpti
     if (path === '/api/health/live' && c.req.method === 'GET') return c.json({status:'live'});
     if (path === '/api/health/ready' && c.req.method === 'GET') {await auth.pool.query('SELECT 1 FROM console_passkeys LIMIT 1'); return c.json({status:'ready'});}
     const routes = ['/api/console/session','/api/console/countries','/api/console/signout','/api/console/signin/options','/api/console/signin/verify','/api/console/enrol/options','/api/console/enrol/verify'];
-    if (!routes.includes(path)) return c.notFound();
+    const deploy = path === '/api/console/deploy' && dispatchRelease;
+    if (!routes.includes(path) && !deploy) return c.notFound();
     const read = path === '/api/console/session' || path === '/api/console/countries';
     if (c.req.method !== (read ? 'GET' : 'POST')) throw new AccountHttpError(405,'method_not_allowed');
     if (!read && c.req.header('origin') !== auth.origin) throw new AccountHttpError(403,'forbidden');
@@ -49,12 +51,23 @@ export function createConsoleApp({auth, countries, rateKey, assets}: ConsoleOpti
     const token = readSessionCookie(c,secure) ?? '';
     if (read) {
       const session = await auth.session(token);
-      return c.json(path === '/api/console/session' ? session : await countries.read());
+      if (path === '/api/console/countries') return c.json(await countries.read());
+      return c.json(dispatchRelease ? {...session, deployEnabled: true} : session);
     }
     if (path === '/api/console/signout') {
       await auth.signOut(token,c.req.header('x-csrf-token') ?? ''); writeSessionCookies(c,secure); return c.body(null,204);
     }
     if (path === '/api/console/signin/options') return c.json(await auth.authenticationOptions());
+    if (deploy) {
+      await auth.session(token, c.req.header('x-csrf-token') ?? '');
+      const {country, release_sha} = await readBoundedJsonObject(c.req.raw);
+      if (typeof country !== 'string' || country.length !== 2 || !/^[a-z]{2}$/.test(country) ||
+          !Object.hasOwn(countries.origins, country.toUpperCase()) ||
+          typeof release_sha !== 'string' || release_sha.length !== 40 || !/^[a-f0-9]{40}$/.test(release_sha)) {
+        throw new AccountHttpError(400, 'invalid_input');
+      }
+      return c.json({runUrl: await deploy({country, release_sha})});
+    }
     const body = await readBoundedJsonObject(c.req.raw);
     if (path === '/api/console/enrol/options') {
       if (typeof body.secret !== 'string') throw new AccountHttpError(400,'invalid_input');
