@@ -663,6 +663,54 @@ test('public menu passes raw page queries to the TLS box and follows only query-
  }finally{await f.close();}
 });
 
+const dishId='a0000000-0000-4000-8000-000000000012';
+const dishPath=`${menuPath}/es-ES/dish/${dishId}`;
+
+test('public menu serves dish links to visitors and link previews',async t=>{
+ const {match}=gatewayGuestMenu(menuEnabled,false)!;
+ const methods:string[]=[];
+ const f=await fixture(undefined,{match,respond:(req,res)=>{
+  methods.push(req.method!);
+  res.writeHead(200,{'content-type':'text/html','content-language':'es'});
+  res.end('<title>Plato</title>');
+ }});
+ t.after(()=>f.close());
+ const page=await f.send(dishPath,menuAccept);
+ assert.equal(page.status,200);
+ assert.equal(await page.text(),'<title>Plato</title>');
+ const head=await f.send(dishPath,menuAccept,'HEAD');
+ assert.equal(head.status,200);
+ assert.equal(head.headers.get('content-type'),'text/html');
+ assert.equal(head.headers.get('content-language'),'es');
+ assert.equal(await head.text(),'');
+ assert.deepEqual(methods,['GET','HEAD']);
+ for(const path of [dishPath.replace(dishId,'broken'),dishPath.replace(dishId,dishId.toUpperCase()),
+  dishPath.replace('/dish/','/dish%2F'),dishPath+'/',dishPath+'/more']){
+  assert.equal((await f.send(path)).status,404,path);
+ }
+ assert.equal(f.count(),2);
+});
+
+test('public menu redirects tracked dish links only to a valid clean dish path',async t=>{
+ const {match}=gatewayGuestMenu(menuEnabled,false)!;
+ const tracked=`${dishPath}?source=a%2Fb`;
+ let location=dishPath;
+ const f=await fixture(undefined,{match,respond:(req,res)=>{
+  assert.equal(req.url,tracked);
+  res.writeHead(302,{location}).end();
+ }});
+ t.after(()=>f.close());
+ const redirect=await f.send(tracked,menuAccept,'HEAD');
+ assert.equal(redirect.status,302);
+ assert.equal(redirect.headers.get('location'),dishPath);
+ for(const invalid of [dishPath+'?again=1',dishPath.replace(dishId,'broken')]){
+  location=invalid;
+  const refusal=await f.send(tracked,menuAccept,'HEAD');
+  assert.equal(refusal.status,503);
+  assert.equal(refusal.headers.get('location'),null);
+ }
+});
+
 test('public menu admits only the box’s public assets and photo recipes',async()=>{
  const {match}=gatewayGuestMenu(menuEnabled,false)!;
  const f=await fixture(undefined,{match,respond:(_req,res)=>res.end('published')});
