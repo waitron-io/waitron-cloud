@@ -3,7 +3,7 @@ import nodemailer from 'nodemailer';
 import {relayBody,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
 import {relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
-import {testInboxFrom} from './venue-mail-sender.ts';
+import {localRelaySender} from './venue-mail-sender.ts';
 export type RelayDelivery='accepted'|'temporary'|'refused'|'uncertain';
 export type {RelayContent} from './relay-payload.ts';
 export type RelaySender={name?:string;replyTo:string;from?:string};
@@ -69,8 +69,9 @@ export function localRelaySmtp(port:number){
    }});
   try{
    signal.addEventListener('abort',abort,{once:true});timer=setTimeout(abort,15000);
-   const sent=transport.sendMail({from:{name:sender?.name??'Waitron',address:sender?.from??testInboxFrom},to:{name:'',address:content.recipient},
-    replyTo:sender&&{name:'',address:sender.replyTo},
+   const {address,name,replyTo}=localRelaySender(sender);
+   const sent=transport.sendMail({from:{name,address},to:{name:'',address:content.recipient},
+    replyTo:replyTo===null?undefined:{name:'',address:replyTo},
     ...rendered,messageId:`<${content.messageId}@relay.example.test>`}).then((result):RelayDelivery=>
      result.accepted.length===1&&result.rejected.length===0?'accepted':'uncertain',classify);
    return await Promise.race([sent,stopped]);

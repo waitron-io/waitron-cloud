@@ -253,7 +253,7 @@ test('revocation stays available when the store admission switch is off',async()
 test('recovered scope: owner relay approval is confined while an existing machine grant remains independent',async()=>{
  const s=store(),g=await approve(s);await setRecoveryScope(pool,account,otherOrg);
  await assert.rejects(approve(s,approval(secondInstallation)),/grant_unavailable/);
- assert.equal((await transaction(pool,c=>relay.readRelayGrantHint(c,installation)))?.id,g.id);
+ assert.equal((await transaction(pool,c=>relay.readRelayConfiguration(c,installation))).grant?.id,g.id);
  await setRecoveryScope(pool,account,org);assert.equal((await approve(s,approval(secondInstallation))).organisationId,org);
 });
 

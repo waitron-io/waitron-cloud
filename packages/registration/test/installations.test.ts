@@ -6,7 +6,7 @@ import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import {login} from '@waitron-cloud/identity';
 import {database} from '../../account-http/test/fixtures.ts';
-import {SignupStore,RegistrationStore,transaction} from '../src/index.ts';
+import {AllowanceConfigStore,BillingStore,SignupStore,RegistrationStore,transaction} from '../src/index.ts';
 import {InstallationStore} from '../src/installations.ts';
 import {RelayGrantStore} from '../src/relay-grants.ts';
 import {RelayControl} from '../src/relay-control.ts';
@@ -79,6 +79,29 @@ test('exact version two replay reads current relay stop, revoke and renewed gran
   assert.deepEqual((await read()).emailRelay,{version:1,grant:{id:next.grant.id,revision:2,expiresAt:next.grant.expiresAt,enabled:true}});
   assert.equal((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[a.installationId])).rows[0].configuration_revision,0);
   assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM installation_operations WHERE installation_id=$1 AND operation_id=$2",[a.installationId,JSON.parse(Buffer.from(proof.payload,'base64url').toString())[4]])).rows[0].n,1);
+});
+test('a stopped paid relay hides its sender and preserves saved consent on replay',async()=>{
+  const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
+  const {grant}=await relayGrant(),billing=new BillingStore(db.pool),control=new RelayControl(db.pool);
+  const scope={organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
+  const event=()=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal' as const}});
+  await billing.execute(scope,event(),{type:'ensure_business'});
+  await billing.transition(scope,event(),{type:'set_venue',venueId:a.venueId,expectedRevision:0,
+    value:{level:'connected',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+  const limits={transactional_email:'1',sms:'0',address_lookup:'0',content_translation:'0',rota_solver:'0'};
+  await new AllowanceConfigStore(db.pool).publish({revision:1,effectiveFrom:'2020-01-01',
+    limits:{registered:limits,connected:limits,hosted:limits},unpaidTrial:{content_translation:'0',rota_solver:'0'}});
+  await db.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[a.venueId]);
+  const paid=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,true);
+  const proof=request(a,'configuration',renewed.lease,{servicesVersion:2});
+  const read=async()=>(await paid.execute('configuration',proof)).emailRelay;
+  const live={id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true};
+  const enabled={version:1,grant:{...live,paid:true},consent:true,sender:{address:'relay@example.test',name:'Waitron',replyTo:null}};
+  assert.deepEqual(await read(),enabled);
+  await control.stop();
+  assert.deepEqual(await read(),{version:1,grant:{...live,enabled:false},consent:true,sender:null});
+  await control.resume();
+  assert.deepEqual(await read(),enabled);
 });
 test('unavailable grant authority is unknown rather than an explicit off hint',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);

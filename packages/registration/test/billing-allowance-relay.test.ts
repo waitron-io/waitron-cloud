@@ -164,24 +164,29 @@ test('test venue owners can give and withdraw paid mail consent without DNS',asy
   {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
  const request=(session:typeof v.session,paid:string)=>accountRequest('venue-email/paid-consent',session,{paid});
  const envelope=v.proof('configuration',{servicesVersion:2});
- const discover=async()=>{
+ const discover=async(proof=envelope)=>{
   const response=await app.request('http://localhost/api/installations/configuration',{
-   method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(envelope)},
+   method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(proof)},
    {incoming:{socket:{remoteAddress:'192.0.2.10'}}});
   assert.equal(response.status,200);
-  return (await response.json() as {emailRelay:{version:number;grant:{enabled:boolean;paid?:boolean}}}).emailRelay;
+  return (await response.json() as {emailRelay:{version:number;grant:{id:string;enabled:boolean;paid?:boolean}}}).emailRelay;
  };
  assert.equal((await request(v.session,'true')).status,403);
  await v.trial();
  const free=await discover();assert.equal(free.version,1);assert.equal(free.grant.enabled,true);assert.equal(free.grant.paid,undefined);
  assert.equal((await request(v.session,'true')).status,200);
  assert.equal((await request(other.session,'false')).status,403);
- assert.deepEqual(await discover(),{version:1,grant:{...free.grant,paid:true}});
+ assert.deepEqual(await discover(),{version:1,grant:{...free.grant,paid:true},consent:true,
+  sender:{address:'relay@example.test',name:'Waitron',replyTo:null}});
+ const separate=await discover(other.proof('configuration',{servicesVersion:2}));
+ assert.equal(separate.grant.id,other.grant.id);
+ assert.deepEqual(separate,{version:1,grant:separate.grant,consent:false,sender:null});
  assert.deepEqual(await (await request(v.session,'true')).json(),{replyTo:null,paid:true});
  assert.deepEqual(await (await request(v.session,'false')).json(),{replyTo:null,paid:false});
- assert.deepEqual(await discover(),free);
+ assert.deepEqual(await discover(),{...free,consent:false,sender:null});
  assert.equal((await request(v.session,'true')).status,200);
  await f.pool.query("UPDATE billing_trials SET state='lapsed' WHERE venue_id=$1",[v.venueId]);
+ assert.deepEqual(await discover(),{...free,consent:true,sender:null});
  const view=await accountRequest('remote-access/status',v.session);
  assert.equal(view.status,200);
  const status=await view.json() as {connectedRequired?:boolean;venueEmail?:unknown};

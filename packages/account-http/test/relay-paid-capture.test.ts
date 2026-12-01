@@ -3,16 +3,31 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {RelayWorker} from '@waitron-cloud/registration';
 import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {runVenueMailSigning} from '../../remote-access/src/venue-mail-signing.ts';
+import {fakeVenueMailProviders} from '../../remote-access/test/fixtures/venue-mail-signing.ts';
 import {paidPlan, relayFixture} from './fixtures/relay.ts';
 
 type Summary = {ID: string; MessageID: string; Size: number};
-type Detail = {Text: string; HTML: string; Attachments: {PartID: string; FileName: string; ContentType: string}[]};
+type Mailbox = {Name: string; Address: string};
+type Detail = {From: Mailbox; ReplyTo: Mailbox[]; Text: string; HTML: string; Attachments: {PartID: string; FileName: string; ContentType: string}[]};
 
 test('the paid HTTP relay captures a maximum PDF and a full near-limit report in Mailpit', async t => {
  const f = await relayFixture();
  t.after(() => f.close());
  const venue = await f.venue();
  await f.enablePaid(venue);
+ const selector = randomUUID();
+ const from = 'orders@cafe.example.test', replyTo = 'reservations@cafe.example.test', name = 'Cafe Norte';
+ await f.db.pool.query('UPDATE venues SET display_name=$2,waitron_mail_from=$3,waitron_mail_reply_to=$4,waitron_mail_dns_token=$5 WHERE id=$1',
+  [venue.venueId, name, from, replyTo, selector]);
+ async function discoverSender(address: string) {
+  const reply = await f.request('/api/installations/configuration', venue.proof('configuration', {servicesVersion: 2}));
+  assert.equal(reply.status, 200, reply.text);
+  const sender = reply.body.emailRelay.sender;
+  assert.deepEqual(sender, {address, name, replyTo});
+  return sender as {address: string; name: string; replyTo: string};
+ }
+ const beforeSigning = await discoverSender('relay@example.test');
  const legacy = await f.request('submit', venue.proof('email-submit'));
  assert.equal(legacy.status, 202, legacy.text);
 
@@ -39,6 +54,17 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
  for (let i = 0; i < 3; i++) assert.equal(await worker.runOnce(), true);
  assert.equal(await worker.runOnce(), false);
 
+ const signing = fakeVenueMailProviders('cloud.example.test', ['cafe.example.test']);
+ assert.equal(await runVenueMailSigning(f.db.pool, venue.venueId, {...signing.options, outbox: f.db.outbox}), 'verified');
+ const afterSigning = await discoverSender(from);
+ const {token, ...details} = venue.body;
+ const reminder = {...details, messageId: randomUUID(), version: 2, class: 'attendance_question',
+  facts: {businessDay: '2026-01-02', missing: 'both'}};
+ const queued = await f.request('submit', venue.proof('email-submit', reminder));
+ assert.equal(queued.status, 202, queued.text);
+ assert.equal(await worker.runOnce(), true);
+ assert.equal(await worker.runOnce(), false);
+
  const inbox = process.env.MAILPIT_TEST_URL!;
  async function get(route: string) {
   const response = await fetch(inbox + '/api/v1/' + route, {signal: AbortSignal.timeout(15000)});
@@ -58,6 +84,8 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
   return {route, detail: await (await get(route)).json() as Detail};
  }
  const capturedBill = await capture(bill.body.messageId);
+ assert.deepEqual(capturedBill.detail.From, {Address: beforeSigning.address, Name: beforeSigning.name});
+ assert.deepEqual(capturedBill.detail.ReplyTo.map(({Address}) => Address), [beforeSigning.replyTo]);
  assert.equal(capturedBill.detail.Attachments.length, 1);
  const [part] = capturedBill.detail.Attachments;
  assert.equal(part!.FileName, 'A-1.pdf');
@@ -75,6 +103,10 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
   assert.ok(capturedReport.Text.includes(section), section);
  }
  assert.match(capturedReport.HTML, /href="https:\/\/manage\.example\.test\/sales"/);
+ const {detail: capturedReminder} = await capture(reminder.messageId);
+ assert.deepEqual(capturedReminder.From, {Address: afterSigning.address, Name: afterSigning.name});
+ assert.deepEqual(capturedReminder.ReplyTo.map(({Address}) => Address), [afterSigning.replyTo]);
+ assert.match(capturedReminder.Text, /entrada.*salida/s);
  assert.equal((await capture(venue.body.messageId)).detail.Attachments.length, 0);
  assert.equal((await f.db.pool.query('SELECT count(payload)::int AS n FROM relay_messages')).rows[0].n, 0);
  assert.equal((await f.db.pool.query('SELECT bytes::text FROM relay_queue_bytes')).rows[0].bytes, '0');
