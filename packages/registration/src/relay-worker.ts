@@ -14,7 +14,7 @@ import {admitMailAttempt,mailRecipientRefs,type SesHandoffConfig,type HandoffAdm
 import {createSesRelaySender,settleSesRelayReceipt,type RelaySesResult} from './relay-ses-smtp.ts';
 import type {SmtpAccountMailConfig} from './smtp-mailer.ts';
 import {lockMailScope,advanceMailSuppressionRevision} from './recipient-suppression.ts';
-import {isValidatedSesFeedbackConfig} from './ses-feedback-config.ts';
+import {isValidatedSesFeedbackConfig,sesIdentityPrefix} from './ses-feedback-config.ts';
 import {venueMailSigningJoin} from './venue-mail-sender.ts';
 interface RelaySesTrialScope {venueId:string;installationId:string;recipient:string;from:string}
 export interface RelayWorkerConfig {
@@ -200,20 +200,24 @@ export class RelayWorker {
     if((await c.query('SELECT 1 FROM relay_suppressions WHERE key_id=$1 AND digest=$2',[id,this.#digest(id,content.recipient)])).rowCount){await this.#terminal(c,row,'failed','refused');return;}
    }
    let sender:RelaySender|undefined;
+   let senderIdentityArn:string|undefined;
    if(this.#planMode==='test-venue-levels'){
-    const saved=(await c.query<{id:string;display_name:string|null;reply_to:string;verified_from:string|null}>(`SELECT v.id,v.display_name,
+    const saved=(await c.query<{id:string;display_name:string|null;reply_to:string;verified_from:string|null;ses_identity_arn:string|null}>(`SELECT v.id,v.display_name,s.ses_identity_arn,
      COALESCE(v.waitron_mail_reply_to,v.waitron_mail_from) AS reply_to,
-     CASE WHEN s.verified AND NOT $3::boolean AND (NOT $2::boolean OR (s.ses_identity_arn=$4
+     CASE WHEN s.verified AND NOT $3::boolean AND (NOT $2::boolean OR (s.ses_identity_arn=($6 || s.domain)
+       AND ($4::text IS NULL OR s.ses_identity_arn=$4)
        AND s.verified_at>clock_timestamp()-interval '1 hour' AND ($5::text IS NULL OR v.waitron_mail_from=$5))) THEN v.waitron_mail_from END AS verified_from
      FROM installations i JOIN venues v ON v.id=i.venue_id ${venueMailSigningJoin}
      WHERE i.id=$1 AND (v.waitron_mail_reply_to IS NOT NULL OR v.waitron_mail_from IS NOT NULL)`,
-     [row.installation_id,usesSesSmtp,row.use_waitron_sender,ses?.config.venueIdentityArn??null,trial?.from??null])).rows[0];
+     [row.installation_id,usesSesSmtp,row.use_waitron_sender,ses?.config.venueIdentityArn??null,trial?.from??null,
+      ses?sesIdentityPrefix(ses.config.scope):null])).rows[0];
     if(saved){
      // Grant reservation already holds venue policy through handoff.
      const {level}=await readVenuePermissions(c,saved.id,this.#planMode);
      const name=saved.display_name?.trim();
      if(level==='connected'||level==='hosted')sender={name:name&&validRelayDisplayName(name)?name:undefined,
       replyTo:saved.reply_to,from:normaliseEmail(saved.verified_from)};
+     if(usesSesSmtp&&sender?.from)senderIdentityArn=saved.ses_identity_arn??undefined;
     }
    }
    if(shutdown?.stop.aborted)return;
@@ -225,7 +229,7 @@ export class RelayWorker {
    let admission:HandoffAdmission|undefined;
    if(ses){
     try{admission=await admitMailAttempt(c,{...ses,recipient:content.recipient,
-     senderIdentityArn:usesSesSmtp&&sender?.from?ses.config.venueIdentityArn:undefined,
+     senderIdentityArn,senderFrom:sender?.from,
      claim:{purpose:'venue-email',installationId:row.installation_id,messageId:row.message_id,claimId:claim.claim_id,attempt:row.attempts+1}});}
     catch(error){
      if(!(error instanceof Error)||error.message!=='mail_recipient_suppressed')throw error;

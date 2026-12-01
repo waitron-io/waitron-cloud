@@ -6,6 +6,7 @@ import type {RelayKeyConfig} from '../src/relay-payload.ts';
 import {transaction} from '../src/transaction.ts';
 import {admitMailAttempt,bindProviderId} from '../src/mail-attempts.ts';
 import {fixture,config,rotated} from './fixtures/mail-attempt.ts';
+import {fixture as relayFixture} from './fixtures/relay-worker.ts';
 
 test('admission commits an opaque one-recipient binding before SMTP and survives payload erasure',async()=>{
  const f=await fixture();try{
@@ -50,7 +51,7 @@ test('refuses stale unknown expired and wrong-purpose claims before creating bin
   const both=feedbackFixture('eu-north-1',['cloud-account-email','venue-email']);
   const smtpBindings=both.policy.smtpBindings.map(binding=>binding.purpose==='venue-email'?{...binding,venueIdentityArn:venueSender}:binding);
   const scoped=validateSesFeedbackConfig({...both.policy,smtpBindings},{...both.input,venueIdentityArn:venueSender});
-  await assert.rejects(transaction(f.pool,c=>admitMailAttempt(c,{...input,config:scoped,senderIdentityArn:venueSender})),/mail_configuration_unavailable/);
+  await assert.rejects(transaction(f.pool,c=>admitMailAttempt(c,{...input,config:scoped,senderIdentityArn:venueSender,senderFrom:'office@cafe.example.test'})),/mail_configuration_unavailable/);
   for(const claim of [{...input.claim,claimId:randomUUID()},{...input.claim,attempt:2},{...input.claim,outboxId:randomUUID()}])
    await assert.rejects(transaction(f.pool,c=>admitMailAttempt(c,{...input,claim})),/mail_claim_unavailable/);
   await assert.rejects(transaction(f.pool,c=>admitMailAttempt(c,{...input,config:{...input.config}})),/mail_configuration_unavailable/);
@@ -59,6 +60,22 @@ test('refuses stale unknown expired and wrong-purpose claims before creating bin
   await f.pool.query("UPDATE email_outbox SET lease_until=clock_timestamp()+interval '1 minute',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[input.claim.outboxId]);
   await assert.rejects(transaction(f.pool,c=>admitMailAttempt(c,input)),/mail_claim_unavailable/);
   assert.equal((await f.pool.query('SELECT count(*) FROM mail_attempts')).rows[0].count,'0');
+ }finally{await f.close();}
+});
+
+test('admission records only an unpinned venue identity that matches the From domain and SES scope',async()=>{
+ const f=await relayFixture();try{
+  const venue=await f.venue(),message=await venue.submit(),claimId=randomUUID();
+  await f.pool.query("UPDATE relay_messages SET state='sending',claim_id=$2,lease_until=clock_timestamp()+interval '1 minute',attempts=1 WHERE message_id=$1",[message.messageId,claimId]);
+  const input={config:config(),recipientKeys:rotated,recipient:message.recipient,senderFrom:'office@cafe.example.test',
+   claim:{purpose:'venue-email' as const,installationId:venue.installation,messageId:message.messageId,claimId,attempt:1}};
+  const senderIdentityArn='arn:aws:ses:eu-north-1:123456789012:identity/cafe.example.test';
+  for(const invalid of [senderIdentityArn.replace('123456789012','999999999999'),senderIdentityArn.replace('eu-north-1','eu-west-3'),
+   senderIdentityArn.replace('cafe.example.test','bar.example.test')]){
+   await assert.rejects(transaction(f.pool,c=>admitMailAttempt(c,{...input,senderIdentityArn:invalid})),/mail_configuration_unavailable/);
+  }
+  await transaction(f.pool,c=>admitMailAttempt(c,{...input,senderIdentityArn}));
+  assert.deepEqual((await f.pool.query('SELECT sender_identity_arn FROM mail_attempts')).rows,[{sender_identity_arn:senderIdentityArn}]);
  }finally{await f.close();}
 });
 

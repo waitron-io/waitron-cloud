@@ -8,7 +8,7 @@ import { EmailDeliveryError, type EmailDeliveryContext, type EmailDeliveryReceip
 import { normaliseEmail, validOperatorWarning, type AccountEmail, type AccountNotification, type AccountSignInCheck, type OwnerTransferMail } from './account-input.ts';
 import { accountMail, type AccountMailKind } from './account-mail.ts';
 import {sesSmtpHeaders,sesProviderReceipt} from './ses-smtp-metadata.ts';
-import {isValidatedSesFeedbackConfig,type SesFeedbackConfig,type MailPurpose} from './ses-feedback-config.ts';
+import {isValidatedSesFeedbackConfig,matchesVenueSesIdentity,type SesFeedbackConfig,type MailPurpose} from './ses-feedback-config.ts';
 
 export interface SmtpAccountMailConfig {
   host: string; port?: number; user: string; password: string; from: string;
@@ -49,8 +49,7 @@ export function createSmtpDelivery(config:SmtpAccountMailConfig,trust:{ca?:strin
     if(!ses&&context?.ses)throw new EmailDeliveryError('delivery_configuration');
     const admittedIdentity=context?.ses?.senderIdentityArn;
     const venueFrom=admittedIdentity?sender?.from:undefined;
-    if(admittedIdentity&&(purpose!=='venue-email'||ses?.venueIdentityArn!==admittedIdentity||!venueFrom
-      ||normaliseEmail(venueFrom)!==venueFrom||venueFrom.split('@')[1]!==admittedIdentity.split('identity/')[1]))
+    if(admittedIdentity!==undefined&&(purpose!=='venue-email'||!ses||!matchesVenueSesIdentity(ses,admittedIdentity,venueFrom)))
       throw new EmailDeliveryError('delivery_configuration');
     const signal=context?.signal;
     if(signal?.aborted)throw failure(new EmailDeliveryError('delivery_timeout'));

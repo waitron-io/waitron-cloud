@@ -270,7 +270,7 @@ test('real TLS relay handoff binds its provider receipt with and without early f
 
 
 test('venue SMTP sends directly with fresh signing and retries as Waitron after refusal or expiry',async t=>{
- for(const [label,code,venueIdentity] of [['fresh',250,true],['other account',250,false],['pinned address',250,true],['other address',250,true],['permanent',554,true],['temporary',451,true]] as const)await t.test(label,async()=>{
+ for(const [label,code,venueIdentity] of [['fresh',250,true],['other account',250,false],['pinned address',250,true],['other address',250,true],['permanent',554,true],['shared permanent',554,true],['temporary',451,true]] as const)await t.test(label,async()=>{
   const f=await relayFixture();let smtp:Awaited<ReturnType<typeof tlsSmtp>>|undefined;
   try{
    const venue=await f.venue(),body=await venue.submit(),token=randomUUID(),from='orders@cafe.example.test';
@@ -286,8 +286,9 @@ test('venue SMTP sends directly with fresh signing and retries as Waitron after 
     VALUES($1,$2,'cafe.example.test',$3,'key','eu-north-1','Z123','cloud.example.test',$4,true,clock_timestamp(),$5)`,
     [id,venue.organisation,token,randomUUID(),venueIdentity?identity:identity.replace('123456789012','999999999999')]);
    const {policy,input}=feedbackFixture('eu-north-1',['venue-email']);
-   const smtpBindings=policy.smtpBindings.map(binding=>({...binding,venueIdentityArn:identity}));
-   const binding=validateSesFeedbackConfig({...policy,smtpBindings},{...input,venueIdentityArn:identity});
+   const venueIdentityArn=label==='shared permanent'?undefined:identity;
+   const smtpBindings=policy.smtpBindings.map(binding=>({...binding,venueIdentityArn}));
+   const binding=validateSesFeedbackConfig({...policy,smtpBindings},{...input,venueIdentityArn});
    const deliveries:{from:string;raw:string}[]=[];
    smtp=await tlsSmtp({onData(stream,session,done){
     let raw='';stream.on('data',bytes=>raw+=bytes);stream.on('end',()=>{
