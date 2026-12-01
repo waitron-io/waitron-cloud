@@ -171,6 +171,8 @@ function revision(value) {
   return /(?:^|@)sha1:([a-f0-9]{40})$/.exec(value ?? '')?.[1];
 }
 
+class ReleaseCheckError extends Error {}
+
 async function localHealthChecks(cell) {
   const {health} = cell;
   const {accountPort, mailPort, gatewayPort, caFile, observer, owner, venueId, venueContainer, expectedAvailability} = health;
@@ -191,7 +193,7 @@ async function localHealthChecks(cell) {
       headers: {host: 'waitron.local:3000', ...(body !== undefined && {origin, 'content-type': 'application/json'}), ...credentials}}, body);
   const inbox = async (path, signal) => {
     const response = await fetch('http://127.0.0.1:' + mailPort + '/api/v1/' + path, {redirect: 'error', signal});
-    if (!response.ok) throw Error('mailbox_unavailable');
+    if (!response.ok) throw new ReleaseCheckError('mailbox_unavailable');
     return response.json();
   };
   const mailbox = signal => inbox('messages', signal);
@@ -205,7 +207,7 @@ async function localHealthChecks(cell) {
   };
   const requireMail = async (...args) => {
     const reply = await api(...args);
-    if (args[0] === '/api/account/login' && reply.status !== 202) throw Error('fresh_mail_challenge_missing');
+    if (args[0] === '/api/account/login' && reply.status !== 202) throw new ReleaseCheckError('fresh_mail_challenge_missing');
     return reply;
   };
   const login = createObserverLogin({api: requireMail, mailbox, readMail, email: observer.email,
@@ -222,7 +224,7 @@ async function localHealthChecks(cell) {
     async signIn(signal) {
       const reply = await login(signal);
       if (reply.status !== 200 || (await api('/api/account/session', undefined, browserSession(reply), undefined, undefined, signal)).status !== 200) {
-        throw Error('session_unavailable');
+        throw new ReleaseCheckError('session_unavailable');
       }
     },
     async remoteAccess(signal) {
@@ -230,21 +232,21 @@ async function localHealthChecks(cell) {
       const host = 'staff-v-' + venueId + '.r.waitron.local';
       const reply = await requestIntegrationApi({hostname: '127.0.0.1', port: gatewayPort, servername: host, ca,
         path: '/public/availability', headers: {host}, signal});
-      if (reply.status !== 200 || !isDeepStrictEqual(reply.body, expectedAvailability)) throw Error('staff_route_unavailable');
+      if (reply.status !== 200 || !isDeepStrictEqual(reply.body, expectedAvailability)) throw new ReleaseCheckError('staff_route_unavailable');
     },
     async backup(signal) {
       const challenge = await api('/api/account/login', {email: owner.email, password: owner.password},
         {}, undefined, undefined, signal);
-      if (challenge.status !== 202 || challenge.body?.factorRequired !== true) throw Error('backup_owner_factor_unavailable');
+      if (challenge.status !== 202 || challenge.body?.factorRequired !== true) throw new ReleaseCheckError('backup_owner_factor_unavailable');
       const authenticated = await api('/api/account/login/factor', {challengeToken: challenge.body.challengeToken,
         proof: {kind: 'totp', code: authenticatorCode(owner.authenticatorSecret)}}, {}, undefined, undefined, signal);
-      if (authenticated.status !== 200) throw Error('backup_owner_unavailable');
+      if (authenticated.status !== 200) throw new ReleaseCheckError('backup_owner_unavailable');
       const point = await control('snapshot-publish', signal);
       if (point.status !== 'published' || point.signedPublication !== true || !uuid.test(point.pointId) ||
-          !/^[a-f0-9]{64}$/.test(point.sha256)) throw Error('backup_publication_unavailable');
+          !/^[a-f0-9]{64}$/.test(point.sha256)) throw new ReleaseCheckError('backup_publication_unavailable');
       const reply = await api('/api/account/backups/list', {venueId}, browserSession(authenticated), undefined, undefined, signal);
       if (reply.status !== 200 || reply.body?.venueId !== venueId || !reply.body.points?.some(({id}) => id === point.pointId)) {
-        throw Error('backup_readback_unavailable');
+        throw new ReleaseCheckError('backup_readback_unavailable');
       }
     },
   };
@@ -255,9 +257,10 @@ async function localHealthChecks(cell) {
         await check(AbortSignal.timeout(name === 'backup' ? 60_000 : 25_000));
         results[name] = true;
       } catch (error) {
-        const code = error?.code;
-        const reason = error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError' ? 'timeout' :
-          typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(code) ? code : 'check_failed';
+        const code = error?.code ?? error?.cause?.code;
+        const reason = error instanceof ReleaseCheckError ? error.message :
+          error?.name === 'TimeoutError' || error?.cause?.name === 'TimeoutError' ? 'timeout' :
+            typeof code === 'string' && /^[A-Z][A-Z0-9_]{1,39}$/.test(code) ? code : 'check_failed';
         console.error(JSON.stringify({cell: cell.name, check: name, reason}));
         results[name] = false;
       }
@@ -367,23 +370,23 @@ async function watchRelease(config, commit, proposeNext) {
     const proposedCell = cells[proposeNext ? 1 : 0];
     let lastStatus;
     while (!controller.signal.aborted) {
-      await worker.sampleRelease();
-      const request = await worker.proposeRelease(commit, proposedCell).catch(error => {
-        console.error(error.message);
-      });
       try {
+        await worker.sampleRelease();
+        const request = await worker.proposeRelease(commit, proposedCell).catch(error => {
+          console.error(error.message);
+        });
         await worker.runOnce();
+        const {rows: [progress]} = await pool.query(
+          'SELECT progress.cell, progress.request_id, progress.hold, progress.last_sample_at, request.outcome ' +
+          'FROM cloud_country_release progress LEFT JOIN cloud_action_requests request ON progress.request_id=request.id WHERE progress.country=$1', [config.country],
+        );
+        const status = JSON.stringify({proposedCell, proposal: request?.id ?? null, ...progress});
+        if (status !== lastStatus) console.log(status);
+        lastStatus = status;
       } catch (error) {
         // The next pass rereads a committed effect even when the patch reply was lost.
         console.error(error.message);
       }
-      const {rows: [progress]} = await pool.query(
-        'SELECT progress.cell, progress.request_id, progress.hold, progress.last_sample_at, request.outcome ' +
-        'FROM cloud_country_release progress LEFT JOIN cloud_action_requests request ON progress.request_id=request.id WHERE progress.country=$1', [config.country],
-      );
-      const status = JSON.stringify({proposedCell, proposal: request?.id ?? null, ...progress});
-      if (status !== lastStatus) console.log(status);
-      lastStatus = status;
       await delay(1000, undefined, {signal: controller.signal}).catch(error => {
         if (error.name !== 'AbortError') throw error;
       });
