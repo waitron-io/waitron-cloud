@@ -1,6 +1,5 @@
 import {execFile, spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, statSync} from 'node:fs';
-import {get} from 'node:http';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {isAbsolute, join} from 'node:path';
@@ -183,9 +182,9 @@ async function releaseExecutor(config, binding) {
     throw Error('Invalid local release database, Git mirror or operator');
   }
   for (const cell of local.cells) {
-    if (!localName.test(cell.name) || typeof cell.kubeconfig !== 'string' || !isAbsolute(cell.kubeconfig) ||
-        typeof cell.host !== 'string' || !/^[a-z0-9.-]+(?::[0-9]{1,5})?$/.test(cell.host) ||
-        !Number.isInteger(cell.port) || cell.port < 1 || cell.port > 65535) throw Error('Invalid local cell scope');
+    if (!localName.test(cell.name) || typeof cell.kubeconfig !== 'string' || !isAbsolute(cell.kubeconfig)) {
+      throw Error('Invalid local cell scope');
+    }
     const kubeconfig = JSON.parse(await kube(cell, 'config', 'view', '--minify', '--raw', '-o', 'json'));
     const user = kubeconfig.users?.[0]?.user;
     if (!kubeconfig['current-context']?.startsWith('kind-') ||
@@ -234,16 +233,6 @@ async function releaseExecutor(config, binding) {
         if (refusal) return refusal;
         throw Error('Local Kubernetes patch reply unavailable for ' + name + ' (' + (error.code ?? 'unknown') + ')');
       }
-    },
-    async probe(name) {
-      const {port, host} = scopes.get(name);
-      return new Promise((resolve, reject) => {
-        get({hostname: '127.0.0.1', port, path: '/api/health/ready', headers: {host},
-          signal: AbortSignal.timeout(2000)}, response => {
-          response.resume();
-          resolve(response.statusCode === 200);
-        }).once('error', reject);
-      });
     },
   };
 }

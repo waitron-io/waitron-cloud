@@ -306,6 +306,7 @@ test('a fresh owned child cannot inherit a pending drain when a process id is re
 
 const releaseRevision = 'a'.repeat(40);
 const baselineRevision = 'b'.repeat(40);
+const nextReleaseRevision = 'e'.repeat(40);
 const releaseImage = 'registry.example.test/account@sha256:' + 'c'.repeat(64);
 const baselineImage = 'registry.example.test/account@sha256:' + 'd'.repeat(64);
 type LocalCell = {
@@ -323,7 +324,9 @@ async function releaseFixture() {
     effectId: null, resourceVersion: '7', image: baselineImage, ready: true};
   const cells = new Map([['first', {...baseline}], ['second', {...baseline}]]);
   const effects: string[] = [];
-  let healthy = true;
+  const passing = {signIn: true, remoteAccess: true, backup: true};
+  let checks: Partial<typeof passing> = passing;
+  let newAppliedRevision: string | undefined;
   let loseReply = false;
   let refusePatch = false;
   let attempts = 0;
@@ -331,7 +334,7 @@ async function releaseFixture() {
   let clockReads = 0;
   let moment = new Date('2026-01-02T00:00:00Z');
   const executor = {
-    imageFor: async (commit: string) => commit === releaseRevision ? releaseImage : null,
+    imageFor: async (commit: string) => [releaseRevision, nextReleaseRevision].includes(commit) ? releaseImage : null,
     read: async (cell: string) => { reads++; return {...cells.get(cell)!}; },
     pin: async (cell: string, version: string, commit: string, effectId: string) => {
       assert.equal(cells.get(cell)?.resourceVersion, version);
@@ -342,11 +345,17 @@ async function releaseFixture() {
         effectId, resourceVersion: '8', ready: true});
       if (loseReply) throw Error('lost patch reply');
     },
-    probe: async () => healthy,
+    probe: async (cell: string) => {
+      if (newAppliedRevision) cells.get(cell)!.appliedCommit = newAppliedRevision;
+      return checks;
+    },
   };
   const options = {operatorAccountId: operator, release: {country: 'es', cells: ['first', 'second'], executor, outbox: testOutbox, healthClock: async () => { clockReads++; return moment; }}};
+  const {probe: _probe, ...withoutProbe} = executor;
   return {cells, effects, get attempts() { return attempts; }, get reads() { return reads; }, get clockReads() { return clockReads; }, worker: new CloudActionWorker(pool, options),
-    reopen: () => new CloudActionWorker(pool, options), unhealthy: () => { healthy = false; },
+    reopen: () => new CloudActionWorker(pool, options), setChecks: (sample: Partial<typeof passing>) => { checks = sample; },
+    withoutHealth: () => new CloudActionWorker(pool, {...options, release: {...options.release, executor: withoutProbe}}),
+    applyDuringSample: (revision: string) => { newAppliedRevision = revision; },
     loseReply: () => { loseReply = true; }, refusePatch: () => { refusePatch = true; }, at: (iso: string) => { moment = new Date(iso); }};
 }
 
@@ -426,6 +435,28 @@ test('a rejected release does not reappear or queue another operator notice', as
   assert.equal((await pool.query("SELECT count(*) FROM email_outbox WHERE kind='operator_notice'")).rows[0].count, '1');
 });
 
+test('a rehearsal awaiting a service sampler can apply only the first cell', async () => {
+  const {worker: priorWorker, withoutHealth, cells, at} = await releaseFixture();
+  const worker = withoutHealth();
+  const first = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(first);
+  await approveRelease(first);
+  assert.equal(await worker.runOnce(), true);
+  assert.equal(await worker.sampleRelease(), undefined);
+  const {rows: [progress]} = await pool.query("SELECT hold FROM cloud_country_release WHERE country='es'");
+  assert.equal(progress.hold, 'awaiting_health');
+  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
+  // An older rehearsal can have a complete interval from the readiness-only check.
+  await pool.query("UPDATE cloud_country_release SET hold=NULL, healthy_since='2026-01-02 00:00:00+00', last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
+  at('2026-01-03T00:00:00Z');
+  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
+  const prior = await priorWorker.proposeRelease(releaseRevision, 'second');
+  assert.ok(prior);
+  await approveRelease(prior);
+  assert.equal(await worker.runOnce(), false);
+  assert.equal(cells.get('second')?.sourceCommit, baselineRevision);
+});
+
 test('a different baseline invalidates an approval and an unused expired approval can be retried', async () => {
   const fixture = await releaseFixture();
   const {worker, cells, effects} = fixture;
@@ -453,21 +484,23 @@ test('a different baseline invalidates an approval and an unused expired approva
   assert.deepEqual(effects, [retry.effectId]);
 });
 
-test('two release workers and a second approved cell respect a failed first-cell health sample', async () => {
+test('a failed sample after approval holds the next cell even after all three journeys recover', async () => {
   const fixture = await releaseFixture();
-  const {worker, reopen, cells, effects, at, unhealthy} = fixture;
+  const {worker, reopen, cells, effects, at, setChecks} = fixture;
   const first = await worker.proposeRelease(releaseRevision, 'first');
   assert.ok(first);
   await approveRelease(first);
   await Promise.all([worker.runOnce(), reopen().runOnce()]);
   assert.deepEqual(effects, [first.effectId]);
   assert.equal(await worker.sampleRelease(), 'healthy');
-  unhealthy();
-  at('2026-01-02T00:05:00Z');
-  assert.equal(await worker.sampleRelease(), 'unhealthy');
+  // Carry the administered clock past a day with a fresh sample.
+  await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
+  at('2026-01-03T00:00:00Z');
   const second = await worker.proposeRelease(releaseRevision, 'second');
   assert.ok(second);
   await approveRelease(second);
+  setChecks({signIn: true, remoteAccess: false, backup: true});
+  assert.equal(await worker.sampleRelease(), 'unhealthy');
   const readsBeforeHold = fixture.clockReads;
   assert.equal(await worker.runOnce(), false);
   assert.equal(fixture.clockReads, readsBeforeHold);
@@ -476,7 +509,31 @@ test('two release workers and a second approved cell respect a failed first-cell
   const {rows: [progress]} = await pool.query("SELECT hold, healthy_since FROM cloud_country_release WHERE country='es'");
   assert.equal(progress.hold, 'unhealthy');
   assert.equal(progress.healthy_since, null);
+  setChecks({signIn: true, remoteAccess: true, backup: true});
+  at('2026-01-03T00:05:00Z');
+  assert.equal(await reopen().sampleRelease(), 'healthy');
+  assert.equal(await worker.runOnce(), false);
+  assert.deepEqual(effects, [first.effectId]);
+  const {rows: [afterRecovery]} = await pool.query("SELECT hold, healthy_since FROM cloud_country_release WHERE country='es'");
+  assert.equal(afterRecovery.hold, 'unhealthy');
+  assert.equal(afterRecovery.healthy_since, null);
 });
+
+for (const missing of ['signIn', 'remoteAccess', 'backup'] as const) {
+  test(`missing ${missing} evidence blocks a next-cell proposal`, async () => {
+    const {worker, setChecks} = await releaseFixture();
+    const first = await worker.proposeRelease(releaseRevision, 'first');
+    assert.ok(first);
+    await approveRelease(first);
+    assert.equal(await worker.runOnce(), true);
+    const checks: Partial<Record<'signIn' | 'remoteAccess' | 'backup', boolean>> =
+      {signIn: true, remoteAccess: true, backup: true};
+    delete checks[missing];
+    setChecks(checks);
+    assert.equal(await worker.sampleRelease(), 'unhealthy');
+    assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
+  });
+}
 
 test('the next cell needs a fresh matching sample and a full 24 hours of healthy evidence', async () => {
   const {worker, cells, effects, at} = await releaseFixture();
@@ -485,24 +542,63 @@ test('the next cell needs a fresh matching sample and a full 24 hours of healthy
   await approveRelease(first);
   assert.equal(await worker.runOnce(), true);
   assert.equal(await worker.sampleRelease(), 'healthy');
-  const second = await worker.proposeRelease(releaseRevision, 'second');
-  assert.ok(second);
-  await approveRelease(second);
+  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
 
   // Seed the last observation to isolate the 24-hour boundary from the ten-minute sampling window.
   at('2026-01-02T23:59:59Z');
   await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
-  assert.equal(await worker.runOnce(), false);
+  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
   at('2026-01-03T00:00:00Z');
+  const second = await worker.proposeRelease(releaseRevision, 'second');
+  assert.ok(second);
+  await approveRelease(second);
   Object.assign(cells.get('first')!, {appliedCommit: baselineRevision});
   assert.equal(await worker.sampleRelease(), 'unhealthy');
   assert.equal(await worker.runOnce(), false);
+  assert.deepEqual(effects, [first.effectId]);
   Object.assign(cells.get('first')!, {appliedCommit: releaseRevision});
 
   await pool.query("UPDATE cloud_country_release SET hold=NULL, healthy_since='2026-01-02 00:00:00+00', last_sample_at='2026-01-02 23:49:59+00' WHERE country='es'");
   assert.equal(await worker.runOnce(), false);
-  await pool.query("UPDATE cloud_country_release SET hold=NULL, healthy_since='2026-01-02 00:00:00+00', last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
+  assert.equal(await worker.sampleRelease(), 'healthy');
+  assert.equal(await worker.runOnce(), false, 'a sampling gap restarts the full window even with an approval');
+  await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-03 23:55:00+00' WHERE country='es'");
+  at('2026-01-04T00:00:00Z');
   assert.equal(await worker.runOnce(), true);
   assert.deepEqual(effects, [first.effectId, second.effectId]);
   assert.equal(cells.get('second')?.sourceCommit, releaseRevision);
+});
+
+test('a change to the applied revision during the sample invalidates passing results', async () => {
+  const {worker, applyDuringSample} = await releaseFixture();
+  const first = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(first);
+  await approveRelease(first);
+  assert.equal(await worker.runOnce(), true);
+  applyDuringSample(baselineRevision);
+  assert.equal(await worker.sampleRelease(), 'unhealthy');
+  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
+});
+
+test('a recovered final cell allows a new release to start', async () => {
+  const {worker, at, setChecks} = await releaseFixture();
+  const first = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(first);
+  await approveRelease(first);
+  assert.equal(await worker.runOnce(), true);
+  assert.equal(await worker.sampleRelease(), 'healthy');
+  await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
+  at('2026-01-03T00:00:00Z');
+  const final = await worker.proposeRelease(releaseRevision, 'second');
+  assert.ok(final);
+  await approveRelease(final);
+  assert.equal(await worker.runOnce(), true);
+
+  setChecks({signIn: true, remoteAccess: true, backup: false});
+  assert.equal(await worker.sampleRelease(), 'unhealthy');
+  assert.equal(await worker.proposeRelease(nextReleaseRevision, 'first'), undefined);
+  at('2026-01-03T00:05:00Z');
+  setChecks({signIn: true, remoteAccess: true, backup: true});
+  assert.equal(await worker.sampleRelease(), 'healthy');
+  assert.ok(await worker.proposeRelease(nextReleaseRevision, 'first'));
 });

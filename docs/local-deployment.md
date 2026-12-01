@@ -109,6 +109,8 @@ Use one disposable kind cluster with the Flux source and Kustomize controllers.
 Give each of two namespaces its own account service and PostgreSQL database.
 Keep the operator account, action history and Mailpit worker in the second cell
 so you can approve a proposal while the first cell's database is stopped.
+D675 needs a fresh rehearsal database. Earlier runs recorded readiness alone.
+Run one watcher per rehearsal.
 
 Put the baseline and candidate on a reviewed branch in an owned bare Git
 repository. Each commit contains `release.json` with `sourceCommit` and the
@@ -125,9 +127,8 @@ Put `country`, the absolute bare `repository` path and `releaseBranch` in an
 owner-only JSON file. Add a `watch` object with `enabled: true`, the loopback
 `databaseUrl` of the operator's cell, `operatorAccountId`, the local stack's
 `email` key configuration and `mirrorUrl`. In `watch.cells`, list the first cell
-then the second. Give each its namespace as `name`, an absolute `kubeconfig`
-with its own `release-dispatch` token, the account `host` header and the local
-`port` of a Service port-forward. Check that the first token can patch its own
+then the second. Give each its namespace as `name` and an absolute `kubeconfig`
+with its own `release-dispatch` token. Check that the first token can patch its own
 `gitrepository/release` and receives a denial in the second namespace.
 
 ```sh
@@ -149,13 +150,12 @@ When Kubernetes refuses the patch, the operator action shows the hold and
 its reason. Record the request and its reason, then tear down the disposable
 run. Start a fresh rehearsal after correcting the cause.
 
-Wait for the first healthy sample, then stop only the first cell's database.
-After the watcher records `unhealthy`, restart it with `--propose-next` and
-approve the second proposal. Check that it stays approved with no dispatch
-timestamp, that the hold still says `unhealthy` and that the second source,
-applied revision and image stay on the baseline. Tear down the owned cluster
-and temporary services after recording the result. The worker tests exercise
-the 24-hour boundary with a controlled clock.
+The watcher records `awaiting_health` after the first cell applies. The local
+service sampler is still pending. If you request `watch --propose-next`, the
+worker waits for 24 hours of complete, fresh sign-in, remote access and backup
+results before offering the second cell. The worker tests exercise that
+boundary with a controlled clock. Record the first cell's outcome and check
+that the second cell stays on its baseline before tearing down the rehearsal.
 
 ## Know what stays on your machine
 

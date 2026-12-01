@@ -875,19 +875,22 @@ implementation or production evidence.
 - **Independent countries and the worldwide admin console (P3 / D112-S).** The
   [Replacement P3](superpowers/plans/2026-10-22-cloud-global-country-split.md)
   leaves public hosting, DNS/certificate delivery and provider qualification open.
-  The worldwide deployment request has local coverage. Live GitHub App setup,
-  permissions, branch protection and a dispatch rehearsal need separate approval.
+  The worldwide deployment request has local coverage. When booking the live
+  rehearsal, ask the owner to approve a dedicated GitHub App installed only on
+  waitron-cloud, its repository Actions write grant, protection for the reviewed
+  and request branches, and one live synthetic dispatch.
   No country customer/venue copies or country operator authority belong worldwide.
   D608 owns the one-owner rule and swap-owner function; P7 owns the outside checker.
   Provider operations, deployment, spending and live email retain separate authority gates.
 - **Repair actions and Cloud controller (P4).** The [country-local plan](superpowers/plans/2026-10-22-cloud-action-controller.md)
   leaves C39's future fact feed, real executors, the Spain layout rehearsal, hosted
-  handover and regional failover open. You can now rehearse an approved, digest-pinned
-  account release through two local Flux scopes and check the health hold on the
-  second cell. The full sign-in, remote access and backup samples and automatic next-cell
-  proposals stay open. D114's stopped-release
-  work includes recovering from a refused Flux patch with fresh approval. The
-  local operator action displays the refusal and keeps the release held.
+  handover and regional failover open. Connect sign-in, remote access and
+  backup checks to the first cell's released services in an owned kind rehearsal
+  and verify their results. Stop each service separately and verify that the next cell stays
+  at baseline. Automatic next-cell proposals and resuming a failed health
+  check or definite Flux refusal with fresh approval stay open. Read back a
+  lost patch reply against its original effect. Choosing a newer release while
+  one is held needs a separate decision.
   [Local release rehearsal](local-deployment.md#rehearse-a-pinned-account-release)
   Allocate migrations against the
   live manifest/reservations. Production operator selection and provider
