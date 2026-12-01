@@ -160,7 +160,6 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if (response.status === 429 && ['/signup/request', '/signup/complete'].includes(path)) codes.push('signup_rate_limited');
     if (response.status === 429 && path === '/signup/complete') codes.push('signup_domain_limited');
     if(download&&response.status===413)codes.push('download_too_large');
-    if(path==='/installations/remove'&&response.status===503)codes.push('guest_menu_takedown_failed');
     if(businessPath&&response.status===400)codes.push('country_unavailable');
     if(businessPath&&response.status===409)codes.push('business_match_ambiguous');
     if(path.startsWith('/owner-recovery/'))codes.push('recovery_scope_limited','recovery_unavailable','recovery_invalid','password_screening_unavailable');

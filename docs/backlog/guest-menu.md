@@ -2,9 +2,9 @@
 
 On 24 November 2026 the [customer-menu design](https://github.com/clintongormley/waitron/blob/bd5d2dbf1976ede08efc2ebaf0e01b9063aaf884/docs/superpowers/specs/2026-11-24-customer-menu-design.md#7-cloud-in-waitron-cloud-its-own-plan) chose live delivery from the serving box with HTTP caching. This replaces the offline-copy decision below for customer menus. Follow the [Cloud build plan](../superpowers/plans/2026-11-25-d643-public-customer-menu.md) for the live gate and hosted-copy retirement.
 
-## Hosted copy still present
+## Hosted copy retirement
 
-Waitron [#4266](https://github.com/clintongormley/waitron/pull/4266) stopped the sender. An existing copy can still serve its last published prices and allergens. The [test Cloud guide](../test-cloud.md#open-the-synthetic-venues-guest-menu) describes the current reader and owner controls. D643 retires it after the live test path honours the venue block and plan gate.
+Waitron stopped the sender in [#4266](https://github.com/clintongormley/waitron/pull/4266). Cloud migration 098 removes the saved pages and keeps existing venue blocks. The old `/m/<venue>` address retires before the [paired phone rehearsal](../superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable). Use the [test Cloud guide](../test-cloud-service-controls.md) for the live block control.
 
 ## Live ordering
 

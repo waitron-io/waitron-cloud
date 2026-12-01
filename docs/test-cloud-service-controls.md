@@ -41,17 +41,15 @@ node --env-file=/private/test-cloud.env deploy/test-cloud/service-controls.mjs \
   < /private/menu-switch.json
 ```
 
-The guest command returns the menu state and revision. Disabling blocks sharing
-for the venue and removes its hosted copy. Enabling after disabling returns `off`.
-The box needs a fresh publication to serve another hosted copy. A live menu can
-pass the eligibility check as soon as you remove the block. Production venues
-refuse the command.
+The guest command returns the menu state and revision. Disabling blocks live
+sharing at the gateway. Enabling clears the block and returns `off`. The live
+menu can then pass the eligibility check when the venue has an eligible plan.
+Production venues refuse the command.
 
 Use the Amazon test layout for the [paired menu rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable).
 It sets Test Cloud venue mode and provides both menu switches.
 Set `TEST_CLOUD_LIVE_GUEST_MENU=1` for the account service. It shows the owner’s
-block control before the venue has a hosted copy and starts the eligibility
-check on the private Compose network.
+block control and starts the eligibility check on the private Compose network.
 
 Set `GATEWAY_LIVE_GUEST_MENU=1` for the test gateway in the agreed rehearsal
 window. The paired box must serve its menu on tunnel port 8443 using its staff

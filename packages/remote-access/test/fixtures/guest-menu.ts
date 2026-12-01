@@ -11,9 +11,7 @@ export async function guestMenuFixture(existing?:Awaited<ReturnType<typeof datab
  const store=new RegistrationStore(db.pool),input={operationId:randomUUID(),installationKey:'menu-test-key',venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
  await store.start(input);await store.approveCloud(input,owner.accountId);await store.approveLocal(input,randomUUID());
  const installed=await store.complete(input);
- const seed=async(pages:Record<string,string>={'en':'<h1>Menu</h1>','es':'<h1>Menú</h1>'})=>db.pool.query(`INSERT INTO guest_menus(venue_id,revision,state,source_installation_id,body_sha256,default_language,received_at,pages)
-  VALUES($1,1,'current',$2,$3,'en','2026-11-01T12:00:00Z',$4)`,[installed.venueId,installed.installationId,'a'.repeat(64),pages]);
- return {db,email,password,owner,...installed,seed};
+ return {db,email,password,owner,...installed};
 }
 
 export async function startGuestMenuTrial(pool:Pool,{organisationId,legalBusinessId,venueId}:{organisationId:string;legalBusinessId:string;venueId:string}){

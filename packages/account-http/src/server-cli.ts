@@ -1,5 +1,3 @@
-import {readFile} from 'node:fs/promises';
-import {startGuestMenuServer,validateGuestOrigin} from './guest-menu-server.ts';
 import {billingMethodsOptionsFromEnv} from './billing-methods.ts';
 import {sweepTranslationJobs} from '@waitron-cloud/translation';
 import {captureRuntime} from '@waitron-cloud/backups/capture-config';
@@ -13,7 +11,6 @@ import { addressLookupOptionsFromEnv } from './address-lookup.ts';
 let captures:ReturnType<typeof captureRuntime>;
 let pool: Pool | undefined;
 let running: Awaited<ReturnType<typeof startAccountServer>> | undefined;
-let guest:Awaited<ReturnType<typeof startGuestMenuServer>>|undefined;
 let cleanup: ReturnType<typeof setInterval> | undefined;
 let sweep: ReturnType<typeof setInterval> | undefined;
 let hardDeadline: ReturnType<typeof setTimeout> | undefined;
@@ -42,15 +39,6 @@ try {
   const localMetrics=metricsFlag==='1'?{host:'0.0.0.0',port:9092}:undefined;
   const config = accountHttpConfig(process.env);
   if (config.production && !config.turnstile) console.warn('Turnstile is disabled for account email requests');
-  const guestEnabled=['GUEST_ORIGIN','GUEST_TLS_KEY_FILE','GUEST_TLS_CERT_FILE','GUEST_HTTP_PORT','GUEST_HTTP_HOST'].some(name=>!!process.env[name]);
-  let guestOptions:{origin:string;tls:{key:Buffer;cert:Buffer};port:number;host:string}|undefined;
-  if(guestEnabled){
-    if(!process.env.GUEST_ORIGIN||!process.env.GUEST_TLS_KEY_FILE||!process.env.GUEST_TLS_CERT_FILE)throw Error();
-    const origin=validateGuestOrigin(process.env.GUEST_ORIGIN),port=process.env.GUEST_HTTP_PORT??'3443';
-    if(origin===config.portalOrigin||!/^\d+$/.test(port)||Number(port)>65535)throw Error();
-    guestOptions={origin,tls:{key:await readFile(process.env.GUEST_TLS_KEY_FILE),cert:await readFile(process.env.GUEST_TLS_CERT_FILE)},port:Number(port),host:process.env.GUEST_HTTP_HOST??'127.0.0.1'};
-  }
-
   const billingMethods=billingMethodsOptionsFromEnv(process.env,planMode,billingAccount,config.portalOrigin);
   const factor = factorConfigFromEnv(process.env);
   const passwordScreening = await passwordScreeningFromEnv(process.env);
@@ -71,12 +59,10 @@ try {
     captures=captureRuntime(process.env);
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
-    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,guestOrigin:guestOptions?.origin,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
-    if(guestOptions&&!stopRequested)guest=await startGuestMenuServer({...guestOptions,pool,rateKey:config.rateKey,planMode});
-    const guestAddress=guest?.server.address();
-    console.log(JSON.stringify({status: 'listening', port: address.port,...(guestAddress&&typeof guestAddress!=='string'?{guestPort:guestAddress.port}:{})}));
+    console.log(JSON.stringify({status: 'listening', port: address.port}));
     const limiter = new AccountRateLimiter(pool, config.rateKey); let pruning = false;
     cleanup = setInterval(async () => {
       if (pruning || stopRequested) return;
@@ -108,7 +94,7 @@ try {
     :'Account server failed; check database, migrations and configuration'); process.exitCode = 1;
 } finally {
   stop();
-  try {await guest?.close(); await running?.close(); captures?.close(); await pool?.end();} catch {process.exitCode = 1;}
+  try {await running?.close(); captures?.close(); await pool?.end();} catch {process.exitCode = 1;}
   clearInterval(cleanup); clearInterval(sweep); clearTimeout(hardDeadline);
   process.removeListener('SIGINT', stop); process.removeListener('SIGTERM', stop);
 }

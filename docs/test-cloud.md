@@ -380,56 +380,22 @@ separate read-only mounts for Certbot's webroot and venue challenge files. Only
 the manifest worker can write the latter; it retains a separate private ACME
 account key in the configuration volume and registers no email contact.
 
-### Open the synthetic venue's guest menu
+### Rehearse the synthetic venue’s live menu
 
-Upgrade the test Cloud with the coordinated backup below and leave
-`TEST_CLOUD_GUEST_MENU` off. The new challenge listener can already answer for
-`menus.test-cloud.waitron.io`, so you can rehearse issuance before opening the
-reader. Save a private backup of the Certbot state and renewal hook. Run:
+Use the [live menu switches and block control](test-cloud-service-controls.md)
+with a paired test box and a Connected trial. The [paired phone rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
+covers the live link and QR code.
 
-```sh
-sudo certbot certonly --dry-run --cert-name test-cloud.waitron.io \
-  --webroot --webroot-path /opt/waitron-cloud/acme-webroot \
-  -d test-cloud.waitron.io -d menus.test-cloud.waitron.io
-```
+Migration 098 removes saved menu copies and keeps each venue’s live sharing
+block. Take the coordinated backup for the upgrade. Recover an older image
+with its matching pre-upgrade backup. [Database recovery](database-recovery.md)
 
-After both names validate, repeat without `--dry-run` to expand the existing
-certificate in place. Keep one renewal configuration and its existing copy
-and reload hook. With guest service enabled, bootstrap imports a renewed
-certificate only if it covers both names. A refused import preserves the
-certificate the proxy is using. Check HTTPS for the account and an existing
-venue gateway address before enabling the reader.
-
-Set `TEST_CLOUD_GUEST_MENU=1` in the host's private `test.env`. Run the
-one-off bootstrap command above and confirm it prints `{"status":"ready"}`.
-If it fails, unset the switch and leave the running containers in place.
-Check that the certificate directory holds the new certificate and its key
-before trying again. After bootstrap succeeds, run the Amazon deployment
-driver's `up` command with the installed image. It starts the account and
-proxy with the new setting and updates the recorded container IDs. If `up`
-fails, it stops the recorded project containers. Unset the switch and rerun
-`up` with the same image to restore the account and gateway.
-
-After pairing Juniper Test Cafe, open **Billing** in Cloud and start its Connected
-trial. Then open **Guest menu preview** on the box and choose **Turn sharing on**. Open the published address on a phone using mobile
-data. In the Cloud portal, turn the guest menu off for the venue and confirm
-the same address returns 404. Turn sharing back on and immediately open the
-menu over mobile data in a fresh phone browser session that has opened neither
-site. Record the browser, first response and seconds until the menu opens.
-A 404 can persist until the box publishes. Record any 403 separately. If the trial
-ends without a paid plan, the guest link returns 404. It opens again when the
-venue is eligible and the publication is still shared.
-
-In Chromium, open the account and then the published menu in one tab. Repeat in
-a fresh browser profile starting with the menu. Both pages should open in both
-orders. The disposable Chromium test showed that a 421 makes it retry on the
-requested hostname's own connection. The original refusals were never captured.
-
-To close the test reader, unset `TEST_CLOUD_GUEST_MENU` and run the Amazon
-driver's `up` command again with the installed image. The shared certificate
-can keep both names while this image is
-in use. Before restoring an image that lacks the guest challenge handler,
-restore the saved account-only Certbot configuration and verify its renewal.
+The challenge listener still answers for `menus.test-cloud.waitron.io` so an
+existing certificate covering both names can renew. At the booked rollout,
+check which names the installed certificate covers. If it covers both names,
+verify an account-only replacement and its renewal before removing the old DNS
+record. Clear the obsolete `TEST_CLOUD_GUEST_MENU` setting from the host’s private
+`test.env` during that rollout.
 
 The venue zone is the account name, such as `test-cloud.waitron.io`; its wildcard
 must already resolve to this host. No DNS credential is used. The Amazon worker
