@@ -189,7 +189,7 @@ A failed check holds expansion and the watcher offers **Resume a release**.
 Wait for the service to recover before approving the resume. If the check is
 still failing, the next sample holds the release again. Approve the next-cell
 action when the new health window passes. If you reject a cell action or a
-resume, start a fresh rehearsal.
+resume, start a rehearsal with a fresh database.
 
 Stop mail delivery, the private venue peer and storage separately to see each
 check fail. For each stop, record the first cell's outcome and confirm the
