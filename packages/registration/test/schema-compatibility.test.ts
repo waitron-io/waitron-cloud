@@ -63,11 +63,11 @@ test('lifecycle upgrade preserves the full previous ledger and rejects changed a
   assert.equal(hasReleaseMigrationCount('45'),false);assert.equal(hasReleaseMigrationCount('46'),false);
   await Promise.all([migrations.migrate(p),migrations.migrate(p)]);await migrations.migrate(p);
   const rows=(await p.query('SELECT * FROM schema_migrations ORDER BY name')).rows;
-  assert.equal(rows.length,97);assert.equal(rows[77].name,'078_installation_portal_removal.sql');assert.equal(rows[46].name,'047_data_lifecycle.sql');assert.equal(rows[47].name,'048_billing_allowances_traffic.sql');assert.deepEqual(rows.slice(0,46),ledger);
+  assert.equal(rows.length,98);assert.equal(rows[77].name,'078_installation_portal_removal.sql');assert.equal(rows[46].name,'047_data_lifecycle.sql');assert.equal(rows[47].name,'048_billing_allowances_traffic.sql');assert.deepEqual(rows.slice(0,46),ledger);
   for(const v of venues){delete v.local_venue_id;v.display_name=null;v.setup_address=null;v.waitron_mail_reply_to=null;v.waitron_mail_from=null;v.waitron_mail_dns_token=null;v.waitron_mail_paid=false;}
   assert.deepEqual((await p.query('SELECT * FROM venues')).rows,venues);
   assert.equal((await p.query('SELECT count(*) FROM data_lifecycles')).rows[0].count,'0');
-  assert.equal(hasReleaseMigrationCount('47'),false);assert.equal(hasReleaseMigrationCount('48'),false);assert.equal(hasReleaseMigrationCount('49'),false);assert.equal(hasReleaseMigrationCount('50'),false);assert.equal(hasReleaseMigrationCount('51'),false);assert.equal(hasReleaseMigrationCount('52'),false);assert.equal(hasReleaseMigrationCount('53'),false);assert.equal(hasReleaseMigrationCount('54'),false);assert.equal(hasReleaseMigrationCount('55'),false);assert.equal(hasReleaseMigrationCount('56'),false);assert.equal(hasReleaseMigrationCount('57'),false);assert.equal(hasReleaseMigrationCount('58'),false);assert.equal(hasReleaseMigrationCount('59'),false);assert.equal(hasReleaseMigrationCount('60'),false);assert.equal(hasReleaseMigrationCount('61'),false);assert.equal(hasReleaseMigrationCount('62'),false);assert.equal(hasReleaseMigrationCount('63'),false);assert.equal(hasReleaseMigrationCount('64'),false);assert.equal(hasReleaseMigrationCount('65'),false);assert.equal(hasReleaseMigrationCount('66'),false);assert.equal(hasReleaseMigrationCount('67'),false);assert.equal(hasReleaseMigrationCount('68'),false);assert.equal(hasReleaseMigrationCount('69'),false);assert.equal(hasReleaseMigrationCount('70'),false);assert.equal(hasReleaseMigrationCount('71'),false);assert.equal(hasReleaseMigrationCount('72'),false);assert.equal(hasReleaseMigrationCount('73'),false);assert.equal(hasReleaseMigrationCount('74'),false);assert.equal(hasReleaseMigrationCount('75'),false);assert.equal(hasReleaseMigrationCount('76'),false);assert.equal(hasReleaseMigrationCount('77'),false);assert.equal(hasReleaseMigrationCount('78'),false);assert.equal(hasReleaseMigrationCount('79'),false);assert.equal(hasReleaseMigrationCount('80'),false);assert.equal(hasReleaseMigrationCount('81'),false);assert.equal(hasReleaseMigrationCount('82'),false);assert.equal(hasReleaseMigrationCount('83'),false);assert.equal(hasReleaseMigrationCount('84'),false);assert.equal(hasReleaseMigrationCount('85'),false);assert.equal(hasReleaseMigrationCount('86'),false);assert.equal(hasReleaseMigrationCount('87'),false);assert.equal(hasReleaseMigrationCount('88'),false);assert.equal(hasReleaseMigrationCount('89'),false);assert.equal(hasReleaseMigrationCount('90'),false);assert.equal(hasReleaseMigrationCount('91'),false);assert.equal(hasReleaseMigrationCount('92'),false);assert.equal(hasReleaseMigrationCount('93'),false);assert.equal(hasReleaseMigrationCount('94'),false);assert.equal(hasReleaseMigrationCount('95'),false);assert.equal(hasReleaseMigrationCount('96'),false);assert.equal(hasReleaseMigrationCount('97'),true);assert.equal(hasReleaseMigrationCount('98'),false);
+  assert.equal(hasReleaseMigrationCount('47'),false);assert.equal(hasReleaseMigrationCount('48'),false);assert.equal(hasReleaseMigrationCount('49'),false);assert.equal(hasReleaseMigrationCount('50'),false);assert.equal(hasReleaseMigrationCount('51'),false);assert.equal(hasReleaseMigrationCount('52'),false);assert.equal(hasReleaseMigrationCount('53'),false);assert.equal(hasReleaseMigrationCount('54'),false);assert.equal(hasReleaseMigrationCount('55'),false);assert.equal(hasReleaseMigrationCount('56'),false);assert.equal(hasReleaseMigrationCount('57'),false);assert.equal(hasReleaseMigrationCount('58'),false);assert.equal(hasReleaseMigrationCount('59'),false);assert.equal(hasReleaseMigrationCount('60'),false);assert.equal(hasReleaseMigrationCount('61'),false);assert.equal(hasReleaseMigrationCount('62'),false);assert.equal(hasReleaseMigrationCount('63'),false);assert.equal(hasReleaseMigrationCount('64'),false);assert.equal(hasReleaseMigrationCount('65'),false);assert.equal(hasReleaseMigrationCount('66'),false);assert.equal(hasReleaseMigrationCount('67'),false);assert.equal(hasReleaseMigrationCount('68'),false);assert.equal(hasReleaseMigrationCount('69'),false);assert.equal(hasReleaseMigrationCount('70'),false);assert.equal(hasReleaseMigrationCount('71'),false);assert.equal(hasReleaseMigrationCount('72'),false);assert.equal(hasReleaseMigrationCount('73'),false);assert.equal(hasReleaseMigrationCount('74'),false);assert.equal(hasReleaseMigrationCount('75'),false);assert.equal(hasReleaseMigrationCount('76'),false);assert.equal(hasReleaseMigrationCount('77'),false);assert.equal(hasReleaseMigrationCount('78'),false);assert.equal(hasReleaseMigrationCount('79'),false);assert.equal(hasReleaseMigrationCount('80'),false);assert.equal(hasReleaseMigrationCount('81'),false);assert.equal(hasReleaseMigrationCount('82'),false);assert.equal(hasReleaseMigrationCount('83'),false);assert.equal(hasReleaseMigrationCount('84'),false);assert.equal(hasReleaseMigrationCount('85'),false);assert.equal(hasReleaseMigrationCount('86'),false);assert.equal(hasReleaseMigrationCount('87'),false);assert.equal(hasReleaseMigrationCount('88'),false);assert.equal(hasReleaseMigrationCount('89'),false);assert.equal(hasReleaseMigrationCount('90'),false);assert.equal(hasReleaseMigrationCount('91'),false);assert.equal(hasReleaseMigrationCount('92'),false);assert.equal(hasReleaseMigrationCount('93'),false);assert.equal(hasReleaseMigrationCount('94'),false);assert.equal(hasReleaseMigrationCount('95'),false);assert.equal(hasReleaseMigrationCount('96'),false);assert.equal(hasReleaseMigrationCount('97'),false);assert.equal(hasReleaseMigrationCount('98'),true);assert.equal(hasReleaseMigrationCount('99'),false);
   await assert.rejects(checkConsumerSchema(p,previous),/schema_incompatible/);
   await checkConsumerSchema(p,new URL('../../../',import.meta.url).pathname);
   const applied=rows[46]!;
@@ -77,4 +77,45 @@ test('lifecycle upgrade preserves the full previous ledger and rejects changed a
   await p.query('UPDATE schema_migrations SET digest=$2 WHERE name=$1',[applied.name,applied.digest]);
   await migrations.migrate(p);await checkConsumerSchema(p,new URL('../../../',import.meta.url).pathname);
  }finally{await p.end();await admin.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`);await rm(previous,{recursive:true,force:true});}
+});
+
+
+test('menu retirement strips saved copies and preserves live sharing blocks on upgrade', async () => {
+  const name = `menu_upgrade_${randomUUID().replaceAll('-', '')}`;
+  const old = new Pool({ connectionString: process.env.TEST_DATABASE_URL, options: `-c search_path=${name}` });
+  try {
+    await admin.query(`CREATE SCHEMA ${name}`);
+    await old.query('CREATE TABLE schema_migrations(name text PRIMARY KEY, digest text NOT NULL, applied_at timestamptz NOT NULL DEFAULT clock_timestamp())');
+    const priorNames = migrations.migrationNames.slice(0, 97);
+    assert.equal(priorNames.at(-1), '097_cloud_country_release.sql');
+    for (const entry of priorNames) {
+      const sql = await readFile(new URL(`../migrations/${entry}`, import.meta.url), 'utf8');
+      await old.query(sql);
+      await old.query('INSERT INTO schema_migrations(name,digest) VALUES($1,$2)', [entry, createHash('sha256').update(sql).digest('hex')]);
+    }
+
+    const organisation = randomUUID(), business = randomUUID();
+    const current = randomUUID(), off = randomUUID(), blocked = randomUUID(), installation = randomUUID();
+    await old.query('INSERT INTO organisations(id) VALUES($1)', [organisation]);
+    await old.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)', [business, organisation]);
+    await old.query(`INSERT INTO venues(id,organisation_id,legal_business_id,environment)
+      VALUES ($1,$4,$5,'test'),($2,$4,$5,'test'),($3,$4,$5,'test')`, [current, off, blocked, organisation, business]);
+    await old.query("INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,'synthetic-menu-key')", [installation, current]);
+    await old.query(`INSERT INTO guest_menus(venue_id,revision,state,source_installation_id,body_sha256,default_language,received_at,pages)
+      VALUES ($1,2,'current',$4,$5,'en',now(),'{"en":"<h1>Synthetic menu</h1>"}'),
+        ($2,3,'off',NULL,NULL,NULL,NULL,NULL),($3,4,'blocked',NULL,NULL,NULL,NULL,NULL)`,
+      [current, off, blocked, installation, 'a'.repeat(64)]);
+
+    await migrations.migrate(old);
+
+    assert.deepEqual((await old.query('SELECT * FROM guest_menus ORDER BY revision')).rows, [
+      { venue_id: current, revision: '2', state: 'off' },
+      { venue_id: off, revision: '3', state: 'off' },
+      { venue_id: blocked, revision: '4', state: 'blocked' },
+    ]);
+    await assert.rejects(old.query("UPDATE guest_menus SET state='current' WHERE venue_id=$1", [current]), { constraint: 'guest_menus_state_check' });
+  } finally {
+    await old.end();
+    await admin.query(`DROP SCHEMA IF EXISTS ${name} CASCADE`);
+  }
 });

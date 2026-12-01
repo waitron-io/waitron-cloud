@@ -55,8 +55,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     ${i.canRevoke?html`<p class="help">${c.diagnosticHelp}</p><wt-button .disabled=${controller.pending||app.diagnostics.pending||!!app.diagnostics.waiting}
       .loading=${app.diagnostics.pending&&app.diagnostics.selected===i.installationId} @click=${()=>{void app.diagnostics.download(i.installationId);}}>${c.diagnosticDownload}</wt-button>`:nothing}
     ${app.diagnostics.error&&app.diagnostics.errorInstallationId===i.installationId?html`<p role="alert">${c[app.diagnostics.error]}</p>${permissionActions(app,app.diagnostics.error)}`:nothing}
-    ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${c.removeBackupDates}</p>`:nothing}${i.guestMenuShared?html`<p>${c.removeMenuHelp}</p>`:nothing}</div>
-      <wt-form-actions><wt-button .disabled=${controller.pending} @click=${()=>controller.choose()}>${c.cancelRemove}</wt-button><wt-button .disabled=${disabled} @click=${()=>{void controller.remove();}}>${controller.error==='removeMenuTakedownFailed'?c.retry:c.confirmRemove}</wt-button></wt-form-actions></div>`
+    ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${c.removeBackupDates}</p>`:nothing}</div>
+      <wt-form-actions><wt-button .disabled=${controller.pending} @click=${()=>controller.choose()}>${c.cancelRemove}</wt-button><wt-button .disabled=${disabled} @click=${()=>{void controller.remove();}}>${c.confirmRemove}</wt-button></wt-form-actions></div>`
       :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
     `}
   </article>`)}

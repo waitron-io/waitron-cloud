@@ -61,6 +61,6 @@ test('standalone process serves account challenges and shuts down without any Cl
    let body='';res.on('data',part=>body+=part);res.on('end',()=>resolve({status:res.statusCode,body}));});
   req.on('error',reject);req.end();
  });
- assert.deepEqual(guest,{status:200,body:'account proof'},'the guest certificate can renew before the reader is enabled');
+ assert.deepEqual(guest,{status:200,body:'account proof'},'the retired menu name must still serve the account challenge');
  child.kill('SIGTERM');assert.equal(await exited,0);
 });

@@ -20,7 +20,7 @@ export interface InstallationView {
   installationId:string;venueId:string;organisationId:string;legalBusinessId:string;environment:string;
   revision:number;revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
-  lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;guestMenuShared?:boolean;
+  lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;
   paidMailConsent?:true;
   emailRelay?:{version:1;grant:RelayGrantHint|null};staffEmailApproval?:true;
 }
@@ -55,8 +55,7 @@ async function view(client:PoolClient,id:string,servicesVersion:1|2=1,account=fa
   const {rows}=await client.query(`SELECT i.id AS "installationId",i.venue_id AS "venueId",v.organisation_id AS "organisationId",
     v.legal_business_id AS "legalBusinessId",v.environment,i.configuration_revision AS revision,i.revoked_at AS "revokedAt",
     i.last_contact_at AS "lastContactAt",i.lease_expires_at AS "leaseExpiresAt"
-    ${account ? `,i.portal_removed_at AS "portalRemovedAt",
-    EXISTS(SELECT 1 FROM guest_menus m WHERE m.venue_id=i.venue_id AND m.state='current') AS "guestMenuShared"` : ''}
+    ${account ? `,i.portal_removed_at AS "portalRemovedAt"` : ''}
     FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1`,[id]);
   const services=await client.query(`SELECT s.service,s.state,s.configuration,
     CASE WHEN o.revision=i.configuration_revision AND o.received_at>clock_timestamp()-interval '5 minutes'
@@ -217,8 +216,7 @@ export class InstallationStore {
     const saved=(await client.query('SELECT waitron_mail_paid FROM venues WHERE id=$1',[result.venueId])).rows[0];
     if(saved?.waitron_mail_paid===true)result.paidMailConsent=true;
   }
-  async revokeWithSession(token:string,csrfToken:string,id:string,takeDownMenu?:(client:PoolClient,venueId:string)=>Promise<void>):Promise<InstallationView> {
-    const removeFromPortal=takeDownMenu!==undefined;
+  async revokeWithSession(token:string,csrfToken:string,id:string,{removeFromPortal=false}:{removeFromPortal?:boolean}={}):Promise<InstallationView> {
     if(!isPairingUuid(id))fail('permission_denied');
     return transaction(this.#pool,async client=>{
       const session=await resolveSession(client,token,{csrfToken,touch:false});
@@ -227,15 +225,13 @@ export class InstallationStore {
       const membership=permission.rows[0];
       if(!membership)fail('permission_denied');
       if(removeFromPortal){
-        // Publication and replacement both take the venue lock before touching an installation.
+        // Take the same venue lock as replacement before choosing the current installation.
         const venue=(await client.query('SELECT organisation_id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[membership.venue_id])).rows[0];
         if(venue?.organisation_id!==membership.organisation_id)fail('permission_denied');
       }
       const row=await lock(client,id);
       if(removeFromPortal&&(row.superseded_by||row.venue_id!==membership.venue_id||row.organisation_id!==membership.organisation_id))fail('permission_denied');
       await resolveSession(client,token,{csrfToken});
-      if(takeDownMenu&&(await client.query("SELECT 1 FROM guest_menus WHERE venue_id=$1 AND state='current'",[row.venue_id])).rowCount)
-        await takeDownMenu(client,row.venue_id);
 
       const revoke=!removeFromPortal||!row.revoked_at;
       if(revoke)await client.query('UPDATE installations SET revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE id=$1',[id]);

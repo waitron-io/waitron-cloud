@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {once} from 'node:events';
-import {connect as http2Connect} from 'node:http2';
 import {promisify} from 'node:util';
 import {request} from 'node:https';
 import test,{before,after} from 'node:test';
@@ -78,97 +77,6 @@ test('account HTTPS starts without a gateway and follows its replacement without
  await start(12,'second');await waitBody(name,'second');await waitBody('waitron.local','account');
 });
 
-test('the Amazon guest name uses the shared TLS listener, exact authority and a verified private backend',{timeout:45000},async t=>{
- const account='cloud.example.test',guest='menus.'+account;
- const program=`
- import{bootstrapTestCloud}from'/app/deploy/test-cloud/bootstrap.mjs';
- import{readFile,writeFile}from'node:fs/promises';
- import{createServer as http}from'node:http';import{createServer as https}from'node:https';
- import{spawn,execFileSync}from'node:child_process';
- const dir='/tmp/private',lan=dir+'/lan',account=${JSON.stringify(account)},guest=${JSON.stringify(guest)};
- await bootstrapTestCloud(dir);
- const read=name=>readFile(lan+'/'+name),run=args=>execFileSync('openssl',args,{stdio:'ignore'});
- run(['req','-new','-newkey','rsa:2048','-nodes','-keyout','/tmp/public.key','-out','/tmp/public.csr','-subj','/CN='+account]);
- await writeFile('/tmp/public.ext','subjectAltName=DNS:'+account+',DNS:'+guest+'\\nbasicConstraints=critical,CA:FALSE\\n');
- run(['x509','-req','-in','/tmp/public.csr','-CA',lan+'/ca.pem','-CAkey',lan+'/ca-key.pem','-set_serial','123','-out','/tmp/public.crt','-days','1','-extfile','/tmp/public.ext']);
- await writeFile('/tmp/public.pem',Buffer.concat([await readFile('/tmp/public.key'),await readFile('/tmp/public.crt')]));
- let listener;
- const start=async tls=>{
-  listener=https(tls,(q,r)=>r.end(JSON.stringify({headers:q.headers,sni:q.socket.servername})));
-  await new Promise(resolve=>listener.listen(3443,'127.0.0.2',resolve));
- };
- await start({key:await read('key.pem'),cert:await read('cert.pem')});
- await new Promise(resolve=>http((q,r)=>{
-  if(q.url==='/wrong-backend-name')listener.close(async()=>{
-   await start({key:await readFile('/tmp/public.key'),cert:await readFile('/tmp/public.crt')});r.end('replaced');
-  });else r.end('account');
- }).listen(3001,'127.0.0.1',resolve));
- process.env.TEST_CLOUD_HOST=account;process.env.TEST_CLOUD_ORIGIN='https://'+account;
- process.env.TEST_CLOUD_GUEST_HOST=guest;process.env.TEST_CLOUD_CERTIFICATE='/tmp/public.pem';process.env.TEST_CLOUD_GUEST_CA=lan+'/ca.pem';
- for(const [name,from,to] of [['proxy','account:3000','127.0.0.1:3001'],['proxy.amazon','10.79.0.3:3443','127.0.0.2:3443']]){
-  const cfg=await readFile('/app/deploy/test-cloud/'+name+'.cfg','utf8');
-  await writeFile('/tmp/'+name+'.cfg',cfg.replace(from,to));
- }
- const proxy=spawn('haproxy',['-W','-db','-f','/tmp/proxy.cfg','-f','/tmp/proxy.amazon.cfg'],{stdio:'inherit'});
- proxy.on('exit',code=>process.exit(code??1));
- console.log('PUBLIC_CA '+(await read('ca.pem')).toString('base64'));
- `;
- const run=async args=>(await exec('docker',args,{timeout:30000,maxBuffer:1024*1024})).stdout.trim();
- const id=await run(['run','-d','--read-only','--memory','128m','--tmpfs','/tmp:mode=0700','-p','127.0.0.1::443',image,'node','--input-type=module','-e',program]);
- t.after(async()=>{await run(['rm','-f','-v',id]);});
- let ca;
- for(let n=0;n<100;n++){
-  const line=(await run(['logs',id])).split('\n').find(line=>line.startsWith('PUBLIC_CA '));
-  if(line){ca=Buffer.from(line.slice(10),'base64');break;}
-  await new Promise(resolve=>setTimeout(resolve,100));
- }
- assert.ok(ca,'public CA missing');
- const port=Number((await run(['port',id,'443/tcp'])).split(':').at(-1));
- // Each HTTP/1.1 probe needs a fresh TLS connection so it cannot race a pooled socket closing.
- const send=(servername,host=servername,path='/',headers={})=>new Promise((resolve,reject)=>{
-  const req=request({host:'127.0.0.1',port,agent:false,servername,ca,path,headers:{host,...headers}},res=>{
-   let body='';res.on('data',bytes=>body+=bytes);res.on('end',()=>resolve({status:res.statusCode,body}));
-  });req.setTimeout(2000,()=>req.destroy(Error('request timeout')));req.on('error',reject);req.end();
- });
- let ready;
- for(let n=0;n<30;n++){
-  try{ready=await send(account);break;}catch{}
-  await new Promise(resolve=>setTimeout(resolve,100));
- }
- assert.deepEqual(ready,{status:200,body:'account'});
- const response=await send(guest,guest,'/',{'x-forwarded-for':'192.0.2.99',forwarded:'for=spoof','x-real-ip':'192.0.2.99'});
- assert.equal(response.status,200);
- const seen=JSON.parse(response.body);
- assert.equal(seen.sni,'waitron.local');assert.equal(seen.headers.host,guest);
- assert.match(seen.headers['x-forwarded-for'],/^\d+\.\d+\.\d+\.\d+$/);
- assert.notEqual(seen.headers['x-forwarded-for'],'192.0.2.99');
- assert.equal(seen.headers.forwarded,undefined);assert.equal(seen.headers['x-real-ip'],undefined);
- assert.equal((await send(account,guest)).status,403);
- assert.equal((await send(guest,account)).status,403);
- for(const [servername,otherHost] of [[account,guest],[guest,account]]){
-  await t.test(`HTTP/2 connection for ${servername} refuses a request for ${otherHost} with a retry status`,async()=>{
-   const session=http2Connect(`https://127.0.0.1:${port}`,{servername,ca});
-   try{
-    await once(session,'connect');
-    assert.equal(session.alpnProtocol,'h2');
-    const status=async authority=>{
-     const stream=session.request({':authority':authority});
-     stream.end();
-     const [headers]=await once(stream,'response');
-     stream.resume();
-     await once(stream,'end');
-     return headers[':status'];
-    };
-    assert.equal(await status(servername),200);
-    assert.equal(await status(otherHost),421);
-    assert.equal(await status('other.example.test'),403);
-   }finally{session.destroy();}
-  });
- }
- assert.equal((await send(account,account,'/wrong-backend-name')).body,'replaced');
- assert.equal((await send(guest)).status,503);
-});
-
 // Run the real provider and proxy in the same disposable network namespace.
 async function proveAmazonUpload(){
  const {default:assert}=await import('node:assert/strict');
@@ -204,8 +112,7 @@ async function proveAmazonUpload(){
  await writeFile('/tmp/storage-ca.pem',storage.ca);
  const start=async enabled=>{
   const env={...process.env,TEST_CLOUD_HOST:host,TEST_CLOUD_ORIGIN:endpoint,TEST_CLOUD_CERTIFICATE:'/tmp/private/lan/proxy.pem'};
-  if(enabled)Object.assign(env,{TEST_CLOUD_STORAGE_CA:'/tmp/storage-ca.pem',
-   TEST_CLOUD_GUEST_HOST:'menus.waitron.local',TEST_CLOUD_GUEST_CA:'/tmp/private/lan/ca.pem'});
+  if(enabled)env.TEST_CLOUD_STORAGE_CA='/tmp/storage-ca.pem';
   const child=spawn('haproxy',['-W','-db','-f','/tmp/proxy.cfg','-f','/tmp/amazon.cfg'],{env,stdio:'inherit'});
   const exited=once(child,'exit');
   try{

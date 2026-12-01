@@ -2910,85 +2910,22 @@ No provider, deployment, publication/pause, customer-product, writer or fiscal
 permission follows. This edition raises no new owner decision; the proposed
 representation, reserve and permission/commit mappings need E/G engineering acceptance.
 
-## Hosted guest-menu copy: signed delivery, local reader and owner controls
+## Live guest-menu controls
 
-The [guest-menu contract](superpowers/plans/2026-11-14-a670-cloud-guest-menu.md)
-separates stored public pages from live ordering. Its local reader serves
-`GUEST_ORIGIN/m/<venueUuid>`. With `?lang=`, that value alone chooses the page;
-otherwise your phone’s `Accept-Language` preferences apply. The first 32
-comma-separated entries count, including malformed and repeated entries.
-Malformed entries, zero weights and wildcards are ignored when choosing a page.
-For each lowercase range, the entry with the highest weight wins. At equal
-weights, the earlier entry wins. The remaining preferences are tried by descending
-weight and then by their winning entries’ positions in the header. For each
-preference, canonicalize with `Intl.Locale`, strip extensions,
-try the exact tag, drop trailing parts one at a time, then try the same base language.
-No match, including an empty or invalid explicit `lang`, uses the stored main page.
-Matching ties prefer the main page, then page keys sorted by bytes, because the
-stored JSON keeps no saved order. Successful GET and HEAD include the selected
-`Content-Language` and `Vary: Accept-Language`.
-Publication keys still require canonical lowercase two- or three-letter language
-codes, plus exactly `ca-ES-valencia`; aliases, case variants and malformed keys
-are refused at publication. GET and HEAD require the exact guest host; extra paths,
-duplicate `lang`, request bodies and upgrades are refused. Unknown query parameters,
-including `language`, are ignored.
-HTML is limited to 2 MiB and sent with `no-store` and a content policy that denies
-scripts, external assets, forms and framing, while allowing inline styles.
+The serving box provides the live menu. Cloud's test gateway checks that the
+venue is eligible and sharing is allowed before it forwards a menu request and
+before it releases the response. A venue needs a Connected or Hosted trial or
+paid level. [Test Cloud service controls](test-cloud-service-controls.md)
 
-Owner/CSRF POSTs to `/api/account/guest-menu/takedown` and `/enable` take `{venueId}`.
-They return `{venueId,version,url,revision,state,publication}` using the planned
-version-1 confirmation shape. The test live-menu control also returns `live:true`.
-It returns `url:null` when the hosted reader is off. Takedown commits `blocked` and
-removes the pages. Enable changes a blocked row to `off`. Both are idempotent. The reader rechecks the
-stored revision before releasing buffered HTML; bytes already sent cannot be
-recalled. It admits at most eight active requests and shares the existing bounded
-account connection pool. Database work may wait for that pool. The existing
-database-backed rate limiter permits 120 requests per source per minute, using
-the canonical direct connection address. On the Amazon test Cloud, the reader
-uses the client address set by the proxy only when the socket peer is the
-fixed proxy address `10.79.0.2`. It ignores forwarding headers from other peers.
-Capacity refusal is 503, rate refusal 429. Browser refusals at 404/429/503
-show short EN/ES pages; 503 includes `Retry-After: 1`. Revoking an installation
-does not remove the stored copy; the owner can still reach takedown in the portal.
+Owner POSTs to `/api/account/guest-menu/takedown` and
+`/api/account/guest-menu/enable` take `{venueId}`, the account Origin and an
+anti-forgery token. They return `{venueId,version,revision,state,live}` with
+version `1` and `live:true`. In test venue mode, the account switch makes these
+operations available to owners of test venues. Takedown sets `blocked` and
+Enable moves a blocked venue to `off`. Repeating an action leaves the revision
+unchanged when the state already matches. You can still block sharing after
+revoking a connection.
 
-`packages/account-http/test/guest-menu-runtime.test.ts` exercises the separate TLS
-listener; `guest-menu-server.test.ts` exercises the HTML, limits and delayed-takedown
-boundaries. The portal browser test covers EN/ES, both themes and 390/1280 widths.
-These checks use synthetic publications. Waitron's sender and public deployment
-remain separate; no live forwarding, ordering, payments or table identity is built.
-
-You publish through POST `/api/installations/guest-menu-publish`, with no browser
-Origin. The version-1 installation proof uses the matching `guest-menu-publish`
-action and current lease. Send `{payload,signature,body}`; `body` is an exact UTF-8
-JSON string `{defaultLanguage,pages}`, where `pages` maps supported languages to
-self-contained public HTML. The signed body is
-`{version:1,expectedRevision,bodySha256,bodyBytes}`. Hash the exact bytes, including
-whitespace. The body limit is 2 MiB; outer JSON has a 12 MiB + 16 KiB limit to allow
-escaping. Publish has four request slots, at most one per canonical client IP, and a
-60-second read limit, leaving
-the eight general slots available. Encoded path aliases use the same admission.
-Four sources can fill all publish slots; boxes sharing one public source address
-publish one at a time. Capacity refusal is 503/unavailable with Retry-After: 1.
-
-POST `/api/installations/guest-menu-status` and `/guest-menu-withdraw` use their
-matching actions, `{payload,signature}` and signed body `{version:1}`. All three
-return 200 `{version:1,url,revision,state,publication}` after the database commit.
-The states are `off`, `current` and `blocked`; `publication` is null or
-`{bodySha256,defaultLanguage,receivedAt}`. A matching current publication confirms
-unchanged even if its expected revision is old. Other stale publications return
-409/conflict. Each content or state change increments the venue revision once.
-Withdraw clears current pages and preserves an owner’s block. **Allow sharing**
-removes that block. In `test-venue-levels`, you need an active Connected or
-Hosted trial or paid level to publish and serve a guest menu. Ineligible
-publication returns 403/`guest_menu_plan_required`. Only signed status adds
-`planRequired: true` while ineligible. It preserves the stored state. Withdrawal
-and portal takedown remain available. Public GET and HEAD return 404 while the
-venue is ineligible. A still-shared copy returns at the same URL when eligibility
-returns. Existing billing modes retain their current guest-menu behaviour.
-
-Malformed bodies return 400/invalid_input, failed installation authority or digest
-binding returns 403/forbidden, excess bytes return 413/too_large, a blocked publish
-returns 423/blocked and database failure returns 503/unavailable. Existing host,
-query, method, media-type and rate refusals still apply. The remote-access
-`test/guest-menu.test.ts` exercises state, exact-byte binding, venue separation and
-real database waits; account-http's same-named test covers wire shapes and admission.
+Waitron stopped sending hosted publications in [#4266](https://github.com/clintongormley/waitron/pull/4266).
+Cloud retired the three signed hosted-menu actions and the `/m/<venue>` reader.
+Migration 098 discards stored pages and keeps venue blocks and their revisions.

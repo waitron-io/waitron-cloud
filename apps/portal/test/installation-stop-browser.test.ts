@@ -23,8 +23,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
  try{
   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
   const stamp='2026-10-24T00:00:00.000Z';
-  const initialRows=initial.map((row,index)=>({...row,revokedAt:index===0?stamp:null,portalRemovedAt:null as string|null,guestMenuShared:index===0}));
-  let installations=initialRows,rejectNextRemoval=false,loseRemovalReply=false;const writes:unknown[]=[];
+  const initialRows=initial.map((row,index)=>({...row,revokedAt:index===0?stamp:null,portalRemovedAt:null as string|null}));
+  let installations=initialRows,loseRemovalReply=false;const writes:unknown[]=[];
   const checkBilling=locale==='en'&&theme==='light'&&width===390;
   await page.route(/^https:\/\/portal\.test\/account\/(venues|billing)$/,route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{
@@ -37,9 +37,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(path.endsWith('/installations/remove')){
     const body=route.request().postDataJSON();
     writes.push(body);
-    if(rejectNextRemoval){rejectNextRemoval=false;return route.fulfill({status:503,json:{error:'guest_menu_takedown_failed'}});}
     const row=installations.find(i=>i.installationId===body.installationId)!;
-    const removed={...row,revokedAt:stamp,portalRemovedAt:stamp,guestMenuShared:false};
+    const removed={...row,revokedAt:stamp,portalRemovedAt:stamp};
     installations=installations.map(i=>i===row?removed:i);
     if(loseRemovalReply)return route.abort();
     return route.fulfill({json:removed});
@@ -62,7 +61,6 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.evaluate(async first=>{const controller=(window as any).app.installations;await controller.load();controller.selectOrganisation(first);},first);
    await page.locator('article.installation').filter({has:page.getByRole('heading',{name:'First venue',exact:true})}).getByRole('button',{name:remove,exact:true}).click();
    assert.equal(await prompt.count(),1);
-   assert.match(await prompt.innerText(),locale==='en'?/Its shared guest menu stops showing/ : /Su menú compartido dejará de mostrarse/);
    assert.match(await prompt.innerText(),locale==='en'?/Charges for this venue continue\b/:/Los cobros de este local continúan\b/);
    assert.match(await prompt.innerText(),locale==='en'?/Schedule any test backup dates in Billing first/:/Programa primero las fechas de las copias de prueba en Facturación/);
    assert.equal(await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).isEnabled(),true);
@@ -78,19 +76,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(process.env.INSTALLATION_STOP_RECEIPT_DIR&&change==='permission')await page.screenshot({path:`${process.env.INSTALLATION_STOP_RECEIPT_DIR}/${locale}-${theme}-${width}-after.png`,fullPage:true});
    assert.deepEqual(writes,[]);
    if(change==='unchanged'){
-    const control=locale==='en'&&theme==='light'&&width===390;
-    rejectNextRemoval=control;
     await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).click();
-    if(control){
-     const retry=prompt.getByRole('button',{name:c.retry,exact:true});
-     await retry.waitFor();
-     assert.equal(await page.getByRole('heading',{name:'First venue',exact:true}).count(),1);
-     assert.deepEqual(writes,[{installationId:first}]);
-     await retry.click();
-    }
     await page.waitForFunction(()=>!(window as any).app.installations.pending);
     assert.equal(await prompt.count(),0);
-    assert.deepEqual(writes,control?[{installationId:first},{installationId:first}]:[{installationId:first}]);
+    assert.deepEqual(writes,[{installationId:first}]);
     assert.equal(await page.getByRole('heading',{name:'First venue',exact:true}).count(),0);
     await page.evaluate(()=>(window as any).app.installations.load());
     assert.equal(await page.getByRole('heading',{name:'First venue',exact:true}).count(),0);

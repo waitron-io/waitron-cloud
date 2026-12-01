@@ -1,10 +1,9 @@
 import {validEmail} from './email.ts';
-import {isGuestMenuLanguageShape} from '../../../packages/remote-access/src/guest-menu-language.ts';
 import type {RemoteDnsRecord} from '../../../packages/remote-access/src/certificates.ts';
 export type RemoteKind='staff'|'public';
 export type ForwardCause='upstream_non_200'|'upstream_timeout'|'upstream_response_limit'|'upstream_transport'|'forward_internal';
 export interface PublicForwardView {category:ForwardCause|null;observedAt:string;expiresAt:string}
-export interface GuestMenuView {version:1;venueId:string;live?:true;url:string|null;revision:number;state:'off'|'current'|'blocked';publication:null|{bodySha256:string;defaultLanguage:string;receivedAt:string};}
+export interface GuestMenuView {version:1;venueId:string;live:true;revision:number;state:'off'|'blocked';}
 interface RemoteName {assigned:string;current:string;recordMoved?:boolean;}
 export interface VenueDnsAlias {type:'CNAME';name:string;value:string;status?:'verified'|'unverified'|'unknown'}
 export interface VenueEmailSettings {
@@ -18,14 +17,7 @@ const id=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9
 export const remoteHostname=(v:unknown):v is string=>typeof v==='string'&&v.length<=237&&v.includes('.')&&v.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))&&!/^\d+(\.\d+){3}$/.test(v);
 const iso=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
 export function validGuestMenuView(v:unknown):v is GuestMenuView{
- if(!object(v)||v.version!==1||!id(v.venueId)||(v.live!==undefined&&v.live!==true)||!Number.isSafeInteger(v.revision)||Number(v.revision)<0||!['off','current','blocked'].includes(String(v.state)))return false;
- if(v.url!==null){
-  if(typeof v.url!=='string')return false;
-  try{const url=new URL(v.url);if(url.protocol!=='https:'||url.href!==url.origin+'/m/'+v.venueId)return false;}catch{return false;}
- }else if(v.live!==true)return false;
- if(v.state!=='current')return v.publication===null;
- const p=v.publication;
- return Number(v.revision)>0&&object(p)&&typeof p.bodySha256==='string'&&/^[0-9a-f]{64}$/.test(p.bodySha256)&&isGuestMenuLanguageShape(p.defaultLanguage)&&iso(p.receivedAt);
+ return object(v)&&v.version===1&&id(v.venueId)&&v.live===true&&Number.isSafeInteger(v.revision)&&Number(v.revision)>=0&&(v.state==='off'||v.state==='blocked');
 }
 function validForward(v:unknown):boolean{
  if(v===null||v===undefined)return true;

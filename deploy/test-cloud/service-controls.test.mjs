@@ -10,7 +10,6 @@ import {bootstrap} from '../local-stack/bootstrap.mjs';
 import {createSession} from '../../packages/identity/src/index.ts';
 import {createLeaseIssuer,InstallationStore,transaction} from '../../packages/registration/src/index.ts';
 import {RelayControl} from '../../packages/registration/src/relay-control.ts';
-import {readGuestMenu} from '../../packages/remote-access/src/guest-menu.ts';
 import {connectedVenue,database} from '../../packages/translation/test/fixtures.ts';
 
 const origin='https://cloud.example.test';
@@ -32,19 +31,16 @@ function commandCli(db,directory){
  return send;
 }
 
-test('owner menu switch withdraws published pages and requires a fresh publication after enabling',async()=>{
+test('owner menu switch blocks and enables a test venue',async()=>{
  const run=await controls(),db=await database();
  try{
   const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
   const box=await connectedVenue(db,issuer,origin),context={pool:db.pool,issuer,origin,environment};
-  await db.pool.query(`INSERT INTO guest_menus(venue_id,revision,state,source_installation_id,body_sha256,default_language,received_at,pages)
-   VALUES($1,1,'current',$2,$3,'en',clock_timestamp(),$4)`,[box.venueId,box.installationId,'a'.repeat(64),{en:'<p>Cafe menu</p>'}]);
-  assert.equal((await readGuestMenu(db.pool,box.venueId)).html,'<p>Cafe menu</p>');
+  await db.pool.query("INSERT INTO guest_menus(venue_id,revision,state) VALUES($1,1,'off')",[box.venueId]);
   const disabled=await run(context,{command:'guest-menu',venueId:box.venueId,enabled:false});
-  assert.equal(disabled.state,'blocked');assert.equal(disabled.url,undefined,'the control must not invent a guest reader URL');
-  assert.equal(await readGuestMenu(db.pool,box.venueId),null);
+  assert.equal(disabled.state,'blocked');
+  assert.equal((await db.pool.query('SELECT state FROM guest_menus WHERE venue_id=$1',[box.venueId])).rows[0].state,'blocked');assert.equal(disabled.url,undefined,'the control must not invent a guest reader URL');
   assert.equal((await run(context,{command:'guest-menu',venueId:box.venueId,enabled:true})).state,'off');
-  assert.equal(await readGuestMenu(db.pool,box.venueId),null);
   await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[box.venueId]);
   await assert.rejects(run(context,{command:'guest-menu',venueId:box.venueId,enabled:false}),/test_cloud.service_target/);
   assert.equal((await db.pool.query('SELECT state FROM guest_menus WHERE venue_id=$1',[box.venueId])).rows[0].state,'off');

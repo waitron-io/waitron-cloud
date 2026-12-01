@@ -1,4 +1,3 @@
-import {guestMenuPublishPath,guestMenuReadMs} from './guest-menu.ts';
 import type {BillingMethodsOptions} from './billing-methods.ts';
 import type {BillingAccountOptions} from './config.ts';
 import type {TunnelProvisionOptions} from './tunnel-provision.ts';
@@ -26,14 +25,13 @@ function unavailable(request?: Request, portal = false, testBillingMethods=false
     ...securityHeaders, 'Retry-After': '1',
   }});
 }
-export async function startAccountServer(options: {operatorAccountId?:string;operatorVenues?:boolean;guestOrigin?:string;liveGuestMenu?:boolean;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig; host?: string; port?: number;localMetrics?:{host:string;port:number}; portalAssets?: PortalAssets;relay?:RelayAdmissionConfig;staffCertificates?:boolean;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch}): Promise<{server: Server;metricsServer?:Server; close(): Promise<void>}> {
+export async function startAccountServer(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig; host?: string; port?: number;localMetrics?:{host:string;port:number}; portalAssets?: PortalAssets;relay?:RelayAdmissionConfig;staffCertificates?:boolean;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch}): Promise<{server: Server;metricsServer?:Server; close(): Promise<void>}> {
   const config = validateConfig(options.config);
   if(options.localMetrics&&config.production)throw Error('Local metrics are unavailable in production');
   const app = createAccountApp({...options, config});
   let active = 0;let readinessActive=0; let stopping = false; let closing: Promise<void> | undefined;
   const turnstileAssets = options.portalAssets && config.turnstile
     ? turnstilePortalAssets(options.portalAssets, config.turnstile.siteKey) : undefined;
-  let publishing=0;const publishers=new Set<string>();
   let submitting = 0; const submitters = new Set<string>();
   const listener = getRequestListener(async (request, bindings) => {
     const url = new URL(request.url);
@@ -58,17 +56,6 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
         finally {submitting--; submitters.delete(ip);}
       }
     }
-    if(options.guestOrigin&&getPath(request)===guestMenuPublishPath){
-      let ip:string|undefined;
-      try{ip=clientAddress(bindings.incoming.socket.remoteAddress??'',request.headers.get('x-forwarded-for')??undefined,config.trustedProxyIps);}
-      catch{ip=undefined;}
-      if(ip!==undefined){
-        if(publishing>=4||publishers.has(ip))return Response.json({error:'unavailable'},{status:503,headers:{...securityHeaders,'Retry-After':'1'}});
-        publishing++;publishers.add(ip);
-        try{return await app.fetch(request,bindings);}
-        finally{publishing--;publishers.delete(ip);}
-      }
-    }
     const readiness=url.pathname==='/api/health/ready';
     if (active >= 8||(readiness&&readinessActive>=1)) return unavailable();
     active++;if(readiness)readinessActive++;
@@ -77,7 +64,7 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
   }, {overrideGlobalObjects: false, errorHandler: () => unavailable()});
   const metrics=new RequestMetrics();
   const receiving=new WeakMap<Duplex,(status:number)=>void>();
-  const server = createServer({maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: options.translation||options.guestOrigin ? Math.max(submitRequestMs,guestMenuReadMs) : 5000, connectionsCheckingInterval: 1000}, (request,response)=>{
+  const server = createServer({maxHeaderSize: 8192, headersTimeout: 5000, requestTimeout: options.translation ? submitRequestMs : 5000, connectionsCheckingInterval: 1000}, (request,response)=>{
     const started=performance.now(),group=requestGroup(request.url??'',!!options.portalAssets);
     const forget=()=>{if(receiving.get(request.socket)===settle)receiving.delete(request.socket);};
     const settle=(status:number)=>{forget();metrics.record(group,status,(performance.now()-started)/1000);};

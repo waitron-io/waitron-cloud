@@ -58,7 +58,7 @@ export async function executeTestServiceCommand({pool,issuer,origin,environment,
    return transaction(pool,async client=>{
     const venue=(await client.query('SELECT environment FROM venues WHERE id=$1 FOR NO KEY UPDATE',[input.venueId])).rows[0];
     if(venue?.environment!=='test')throw Error('test_cloud.service_target');
-    const menu=await setGuestMenuBlocked(client,input.venueId,!input.enabled,origin);
+    const menu=await setGuestMenuBlocked(client,input.venueId,!input.enabled);
     return {state:menu.state,revision:menu.revision};
    });
   }

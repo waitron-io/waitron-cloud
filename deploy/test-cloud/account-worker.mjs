@@ -4,8 +4,6 @@ import {openTestCaptureRuntime} from './service-runtime.mjs';
 import {openExitStage} from './runtime.mjs';
 import {openTestRelayRuntime} from './relay-runtime.mjs';
 import {createRequire} from 'node:module';
-import {readFile} from 'node:fs/promises';
-import {join} from 'node:path';
 const {Pool}=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('pg');
 import { EmailOutbox, createLeaseIssuer, createLeaseTrust, migrationNames, parsePlanMode, allowanceOptionsFromEnv, pruneAddressLookupCalls } from '../../packages/registration/src/index.ts';
 import { accountHttpConfig, billingAccountOptionsFromEnv, passwordScreeningFromEnv, factorConfigFromEnv } from '../../packages/account-http/src/config.ts';
@@ -14,13 +12,11 @@ import { AccountRateLimiter } from '../../packages/account-http/src/rate-limit.t
 import { addressLookupOptionsFromEnv } from '../../packages/account-http/src/address-lookup.ts';
 import { loadPortalAssets } from '../../packages/account-http/src/portal.ts';
 import { startAccountServer } from '../../packages/account-http/src/server.ts';
-import { startGuestMenuServer } from '../../packages/account-http/src/guest-menu-server.ts';
 import { startGuestMenuAuthority } from '../../packages/remote-access/src/guest-menu.ts';
 import { guestMenuAuthority } from '../../packages/remote-access/src/config.ts';
 let captures;let actionDemo;
 let pool;
 let running;
-let guest;
 let guestAuthority;
 let cleanup;
 let hardDeadline;
@@ -51,8 +47,8 @@ try {
   const translation=false;
   const config = accountHttpConfig(process.env);
   const directory=process.env.LOCAL_STACK_CONFIG_DIR??'/run/local-stack';
-  const guestOrigin=process.env.GUEST_ORIGIN,liveGuestMenu=process.env.TEST_CLOUD_LIVE_GUEST_MENU==='1';
-  if((guestOrigin||liveGuestMenu)&&(planMode!=='test-venue-levels'||config.production))throw new Error();
+  const liveGuestMenu=process.env.TEST_CLOUD_LIVE_GUEST_MENU==='1';
+  if(liveGuestMenu&&(planMode!=='test-venue-levels'||config.production))throw new Error();
   const billingMethods=billingMethodsOptionsFromEnv(process.env,planMode,billingAccount,config.portalOrigin);
   const factor = factorConfigFromEnv(process.env);
   const passwordScreening = await passwordScreeningFromEnv(process.env);
@@ -79,24 +75,17 @@ try {
         console.error('Test relay startup refused: use a UTC timestamp with milliseconds for CLOUD_TEST_RELAY_SETUP_EXPIRES_AT');
       else console.error('Test relay startup failed; restore private keys and check schema');
     }
-    if(guestOrigin&&!stopRequested){
-      const key=await readFile(join(directory,'lan/key.pem')),cert=await readFile(join(directory,'lan/cert.pem'));
-      guest=await startGuestMenuServer({pool,rateKey:config.rateKey,origin:guestOrigin,tls:{key,cert},planMode,
-        host:process.env.GUEST_HTTP_HOST??'10.79.0.3',port:Number(process.env.GUEST_HTTP_PORT??3443),
-        trustedProxyIps:['10.79.0.2']});
-    }
     if(liveGuestMenu&&!stopRequested){
       const ephemeral=Number(portText)===0;
       guestAuthority=await startGuestMenuAuthority({connectionString:process.env.DATABASE_URL},
         ephemeral?'127.0.0.1':guestMenuAuthority.host,ephemeral?0:guestMenuAuthority.port);
     }
     const addressLookup=addressLookupOptionsFromEnv(process.env);
-    running = await startAccountServer({guestOrigin,liveGuestMenu,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:actionDemoEnabled?process.env.CLOUD_OPERATOR_ACCOUNT_ID:undefined,operatorVenues,planMode,allowances,staffCertificates,translation,billingAccount,billingMethods,addressLookup,tunnelProvision,captures:captures?.options,exitRanges,relay:relay?.admission,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({liveGuestMenu,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:actionDemoEnabled?process.env.CLOUD_OPERATOR_ACCOUNT_ID:undefined,operatorVenues,planMode,allowances,staffCertificates,translation,billingAccount,billingMethods,addressLookup,tunnelProvision,captures:captures?.options,exitRanges,relay:relay?.admission,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     if(actionDemoEnabled)actionDemo=await startCloudActionDemo({pool,outbox,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,directory:process.env.CLOUD_ACTION_DEMO_DIR??'/run/cloud-action-demo',environment:process.env});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
-    const guestAddress=guest?.server.address();
-    console.log(JSON.stringify({status:'listening',port:address.port,...(guestAuthority?{guestAuthorityPort:guestAuthority.port}:{}),...(guestAddress&&typeof guestAddress!=='string'?{guestPort:guestAddress.port}:{})}));
+    console.log(JSON.stringify({status:'listening',port:address.port,...(guestAuthority?{guestAuthorityPort:guestAuthority.port}:{})}));
     const limiter = new AccountRateLimiter(pool, config.rateKey); let pruning = false;
     cleanup = setInterval(async () => {
       if (pruning || stopRequested) return;
@@ -120,7 +109,6 @@ try {
 } finally {
   stop();
   try {await guestAuthority?.close();} catch {process.exitCode = 1;}
-  try {await guest?.close();} catch {process.exitCode = 1;}
   try {await actionDemo?.close();await running?.close();} catch {process.exitCode = 1;}
   try {captures?.close();await pool?.end();} catch {process.exitCode = 1;}
   clearInterval(cleanup); clearTimeout(hardDeadline);

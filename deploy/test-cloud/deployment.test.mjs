@@ -144,7 +144,7 @@ test('driver inventory preserves absent, healthy and unhealthy states for its re
  assert.throws(()=>resourceGuard({...before,availableMiB:5000,freeGiB:30},{...after,availableMiB:5000,freeGiB:30}),/test_cloud.waitron_health/);
 });
 
-test('guest settings reach only their account, gateway, Amazon certificate import and proxy roles',()=>{
+test('stale hosted settings are ignored while live settings reach their account and gateway roles',()=>{
  const files=['-f','compose.yaml','-f','deploy/test-cloud/compose.yaml'];
  const render=(extra,environment)=>JSON.parse(execFileSync('docker',['compose','--env-file','deploy/test-cloud/test.env',...files,...extra,'config','--format','json'],{
   cwd:root,encoding:'utf8',env:{...process.env,TEST_CLOUD_GUEST_MENU:'1',TEST_CLOUD_LIVE_GUEST_MENU:'1',GATEWAY_LIVE_GUEST_MENU:'1',
@@ -161,7 +161,7 @@ test('guest settings reach only their account, gateway, Amazon certificate impor
   assert.ok(!service.ports?.some(port=>port.target===3445),name);
  }
  for(const [name,service] of Object.entries(amazon)){
-  assert.equal(service.environment?.TEST_CLOUD_GUEST_MENU,['account','bootstrap','proxy'].includes(name)?'1':undefined,name);
+  assert.equal(service.environment?.TEST_CLOUD_GUEST_MENU,undefined,name);
   assert.equal(service.environment?.TEST_CLOUD_LIVE_GUEST_MENU,name==='account'?'1':undefined,name);
   assert.equal(service.environment?.GATEWAY_LIVE_GUEST_MENU,name==='gateway'?'1':undefined,name);
   assert.ok(!service.ports?.some(port=>port.target===3445),name);

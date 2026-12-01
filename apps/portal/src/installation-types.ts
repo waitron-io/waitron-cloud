@@ -2,7 +2,7 @@ export type MonitoringIncidentKind='disconnected'|'snapshot_stale'|'verification
 export interface RemoteCheck {status:'healthy'|'failed';checkedAt:string;certificateNotAfter:string|null;}
 export interface AccountInstallation {
  installationId:string;venueId:string;organisationId:string;legalBusinessId:string;environment:string;revision:number;
- revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;canRevoke?:boolean;portalRemovedAt?:string|null;guestMenuShared?:boolean;
+ revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;canRevoke?:boolean;portalRemovedAt?:string|null;
  countryFeatureRequestsAvailable?:true;paidMailConsent?:true;
  overview?:{venueName?:string;organisationName:string;businessName:string;countryCode:string|null;latestSnapshotAt:string|null;verifiedSnapshotAt:string|null};
  monitoring?:{enabled:boolean;fresh:boolean;checkedAt:string|null;incidents:{kind:MonitoringIncidentKind;openedAt:string;changedAt:string}[];remoteChecks?:{public:RemoteCheck|null;staff:RemoteCheck|null}|null};
@@ -13,7 +13,6 @@ export function validInstallation(value:unknown):value is AccountInstallation {
  const id=(s:unknown)=>typeof s==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(s);
  const date=(s:unknown)=>s===null||(typeof s==='string'&&Number.isFinite(Date.parse(s)));
  return ['installationId','venueId','organisationId','legalBusinessId'].every(k=>id(v[k]))&&['test','production'].includes(String(v.environment))&&Number.isSafeInteger(v.revision)&&Number(v.revision)>=0
-  &&(v.guestMenuShared===undefined||typeof v.guestMenuShared==='boolean')
   &&(v.countryFeatureRequestsAvailable===undefined||v.countryFeatureRequestsAvailable===true)
   &&(v.paidMailConsent===undefined||v.paidMailConsent===true&&v.environment==='test'&&typeof v.revokedAt==='string')
   &&(v.portalRemovedAt===undefined||date(v.portalRemovedAt)&&(v.portalRemovedAt===null||!!v.revokedAt))
