@@ -6,10 +6,10 @@ Each pull request can land on its own. Budget three hours to open each one.
 
 ## PR 1 · Give the signed box its failed deliveries
 
-The existing offline SES test route can report a hard bounce or spam complaint to the box
-that submitted the mail. A signed test box with a current paid grant can read the original
-message ID, class, time and reason for its failures in the last 31 days. Waitron owns the
-list on the box, the original recipient display and the resend. The paired reader is pending.
+A signed test box with a current paid grant can read the original message ID, class, time
+and reason for its failures in the last 31 days. Prove this with staff mail through the
+existing offline SES venue route. Waitron owns the list on the box, the recipient it displays
+and the resend. The paired reader is pending.
 
 - Write the failing cases in `packages/registration/test/ses-feedback-store.test.ts` and
   `packages/account-http/test/relay-paid-capture.test.ts`. Use the real feedback store and a
@@ -31,20 +31,24 @@ list on the box, the original recipient display and the resend. The paired reade
   delivers to loopback and skips SES admission (`relay-worker.ts`). Keep that routing in place.
   Run the named files through disposable PostgreSQL with explicit paths, and run `pnpm typecheck`.
 - Amend design points 6 and 7 and its resume instruction to record the owner’s 1 December
-  22:52 decision. Offer **Try again** to a corrected address. The original venue block lasts
-  12 months or until the Waitron operator checks and lifts it. One venue can put everyone’s
+  decisions at 22:52 and 22:55 together at point 6. Venues get **Try again** to a corrected
+  address, or to the same address only if typed in full by hand. Otherwise the venue block
+  lasts 12 months or until a Waitron operator checks and lifts it. One venue can put everyone’s
   sending at risk. Update Cloud plan section 4, the relay contract and `docs/backlog.md`.
   Estimate 80–130 product lines and 90–140 test lines.
 
 ## Remaining pull requests
 
 - **Try again and retention.** Confirm the paired box can look up the recipient and resend
-  from the original message ID. Keep the delivery detail for 31 days and remove it with a
-  bounded cleanup. Existing immutable binding and shared suppression evidence needs its own
-  retention treatment before live use. Reuse shared digests, locking and checked operator
-  reconciliation. Expiring one venue’s block leaves any other venue, legacy or provider block
-  in force. Test shared recipients, retries and expiry in `recipient-suppression.test.ts` and
-  `mail-suppression-admin.test.ts`. Estimate 120–180 product lines and 60–95 test lines.
+  from the original message ID. When retrying a blocked address, the box requires the whole
+  address typed in a blank field, without paste from the list or a one-click retry. Cloud
+  proposes one signed retry per venue and normalized address per rolling 30 days. It lifts
+  the block only for that venue. A further bounce blocks it again and counts toward a pause.
+  Keep other venue, legacy and SES blocks effective, with existing operator reconciliation.
+  Keep delivery detail 31 days with bounded cleanup. Existing immutable binding and shared
+  suppression evidence needs its own retention treatment before live use. Test retry scope,
+  shared recipients and expiry in `recipient-suppression.test.ts` and
+  `mail-suppression-admin.test.ts`. Estimate 130–190 product lines and 70–105 test lines.
 - **Pause and resume.** Use a rolling seven days of distinct provider-accepted sends and
   deduplicated failures per venue. Propose a pause at 2% hard bounces with two bounces minimum,
   or any complaint at low volume and 0.05% at 2,000 or more sends. A lone low-volume bounce
