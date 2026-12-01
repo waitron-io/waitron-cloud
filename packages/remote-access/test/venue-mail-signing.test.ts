@@ -184,11 +184,18 @@ test('rotation resumes after interrupted retirement and a definite refusal',asyn
  assert.equal(await f.run(venueId,true),'verified');
  assert.deepEqual([...f.txt.keys()],[target]);
  assert.notEqual(f.txt.get(target),oldKey);
+
+ f.options.ses.create=async()=> 'refused';
+ await assert.rejects(f.run(venueId,true),/ses_signing_create_refused/);
+ await f.db.pool.query('UPDATE venues SET waitron_mail_from=NULL,waitron_mail_dns_token=NULL WHERE id=$1',[venueId]);
+ assert.equal(await f.run(),'retired');
+ f.options.ses.create=create;
+ assert.equal(await f.run(f.db.foreignVenue),'verified');
 });
 
 test('an uncertain replacement holds an empty target until the saved identity appears',async t=>{
  const f=await fixture();t.after(f.db.close);
- const venueId=f.db.venues[0]!,target=(await f.choose())+'.mail.'+suffix;
+ const venueId=f.db.venues[0]!,selector=await f.choose(),target=selector+'.mail.'+suffix;
  assert.equal(await f.run(),'verified');
  const create=f.options.ses.create;
  let accepted:Awaited<ReturnType<typeof f.options.ses.read>>=null;
@@ -204,6 +211,10 @@ test('an uncertain replacement holds an empty target until the saved identity ap
  assert.equal(f.identities.size,0);
  assert.equal(f.txt.size,0);
 
+ await f.db.pool.query('UPDATE venues SET waitron_mail_from=NULL,waitron_mail_dns_token=NULL WHERE id=$1',[venueId]);
+ assert.equal(await f.run(),'held');
+ await f.db.pool.query('UPDATE venues SET waitron_mail_from=$2,waitron_mail_dns_token=$3 WHERE id=$1',
+  [venueId,'office@'+domain,selector]);
  assert.ok(accepted);
  f.identities.set(domain,accepted);
  assert.equal(await f.run(),'verified');

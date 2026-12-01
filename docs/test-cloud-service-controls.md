@@ -233,13 +233,15 @@ from removal of the old TXT until the replacement appears. An interrupted or
 refused operation can extend that gap. The database keeps the domain reserved
 for the venue throughout rotation.
 
-When the command returns `pending`, rerun it without `--rotate` to check the
-replacement. Successful verification restores the venue’s From. After an
-interrupted retirement or a confirmed SES refusal, use `--rotate` again to
-resume. If the result of creating a replacement is uncertain, check the exact
-provider records below. If the saved identity appears, rerun without `--rotate`
-to finish publishing and checking it. Keep the reservation while you investigate
-missing provider records.
+If the command returns `pending` or reports an error, rerun it without
+`--rotate` to check for the replacement. Successful verification restores the
+venue’s From. If the check reports `held`, rerun with `--rotate`. The command
+can then resume an interrupted retirement or a confirmed SES refusal. If it
+still reports `held`, check the exact provider records below. An uncertain
+create keeps its saved identity tag so a later check can finish publishing it.
+
+If you clear the sender after a confirmed refusal, rerun the command without
+`--rotate` to release the reservation once both provider records are absent.
 
 ## Investigate held venue email signing cleanup
 

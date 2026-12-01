@@ -95,7 +95,7 @@ async function removeClaimRecords(venueId:string,claim:Claim,{ses,dns}:SigningOp
  identity:SigningIdentity,record:SigningRecord){
  const target=venueMailTarget(claim.selector,claim.dns_suffix);
  // An absent record cannot settle a create that may still be accepted.
- if(!identity&&record==='absent'){
+ if(!identity&&record==='absent'&&!claim.rotation_can_resume){
   console.error(`Venue ${venueId} stopped signing cleanup before releasing its claim because neither provider record is visible.`);
   return false;
  }
