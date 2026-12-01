@@ -184,12 +184,12 @@ result on the same line.
 ```
 
 The watcher automatically offers the second cell after 24 hours of fresh,
-passing samples. It checks the window again when you approve that cell.
+passing samples. It checks the window again before applying the release.
 A failed check holds expansion and the watcher offers **Resume a release**.
 Wait for the service to recover before approving the resume. If the check is
 still failing, the next sample holds the release again. Approve the next-cell
-action when the new health window passes. If you reject a resume, start a fresh
-rehearsal.
+action when the new health window passes. If you reject a cell action or a
+resume, start a fresh rehearsal.
 
 Stop mail delivery, the private venue peer and storage separately to see each
 check fail. For each stop, record the first cell's outcome and confirm the
