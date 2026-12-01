@@ -74,7 +74,7 @@ for(const outcome of ['403','429','network','worker','challenge','success'])test
  }finally{await f.close();}
 });
 async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
- liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener}){
+ liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[]}){
  let routed=true,installationId='first-box';
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
@@ -83,7 +83,7 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  const key=await readFile(join(root,'key.pem')),certificate=await readFile(join(root,'cert.pem'));await rm(root,{recursive:true});
  let upstream=0;let headers:Record<string,unknown>={};
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
- const gate=createPublicGate({key:randomBytes(32),now:()=>now,difficulty:8,ca:certificate,beginForward,menu:liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu?1:address.port;}}]:[]});
+ const gate=createPublicGate({key:randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[]});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
  const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
   const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
@@ -494,10 +494,39 @@ test('warm menu replies require a current signed route and sharing permission',a
  assert.equal(f.count(),2);
 });
 
+test('menu cache expires after elapsed time even if the gateway wall clock moves backwards',async t=>{
+ let wallTime=Date.now(),elapsed=0;
+ t.mock.method(Date,'now',()=>wallTime);
+ t.mock.method(performance,'now',()=>elapsed);
+ const f=await fixture(undefined,{systemClock:true,respond:(_req,res)=>{
+  res.writeHead(200,pageCache).end(String(f.count()));
+ }});
+ t.after(()=>f.close());
+ assert.equal(await (await f.send(menuPath)).text(),'1');
+ wallTime-=3600000;elapsed=60000;
+ assert.equal(await (await f.send(menuPath)).text(),'2');
+});
+
+test('a cached menu reply that expires during a sharing check is fetched again',async t=>{
+ let expireDuringRead=false;
+ const f=await fixture(undefined,{authorize:async()=>{
+  if(expireDuringRead){expireDuringRead=false;f.advance(60000);}
+  return true;
+ },respond:(_req,res)=>{res.writeHead(200,pageCache).end(String(f.count()));}});
+ t.after(()=>f.close());
+ assert.equal(await (await f.send(menuPath)).text(),'1');
+ expireDuringRead=true;
+ assert.equal(await (await f.send(menuPath)).text(),'2');
+});
+
 test('the menu cache skips variants, cookies, nonpublic, stale, query and partial replies',async t=>{
  const cases=[{vary:'Accept-Language'},{'set-cookie':'box=1'},{'cache-control':'no-store'},{age:'60'},{}];
  const f=await fixture(undefined,{match:gatewayGuestMenu(menuEnabled,false)!.match,respond:(req,res)=>{
   const headers=cases[Number(req.url?.slice(1))];
+  if(req.url==='/redirect'){
+   res.writeHead(302,{...pageCache,location:menuPath,'content-length':'20'});
+   res.flushHeaders();return;
+  }
   if(req.url==='/partial'&&f.count()===11){
    res.writeHead(200,{...pageCache,'content-length':'20'});res.write('part');
    setTimeout(()=>res.destroy(),100).unref();return;
@@ -511,6 +540,8 @@ test('the menu cache skips variants, cookies, nonpublic, stale, query and partia
  }
  await assert.rejects(f.send('/partial'),/aborted/);
  assert.equal(await (await f.send('/partial')).text(),'12');
+ for(let i=0;i<2;i++)assert.equal((await f.send('/redirect')).headers.get('location'),menuPath);
+ assert.equal(f.count(),14);
 });
 
 test('a fresh menu reply uses no box slot while four live replies stream',async t=>{
@@ -531,12 +562,43 @@ test('a fresh menu reply uses no box slot while four live replies stream',async 
  assert.equal(f.count(),5);
 });
 
+test('one venue with eight cached menu requests in flight leaves room for another venue',async t=>{
+ const otherHost='luna.example.test';
+ const waiting: (()=>void)[]=[];
+ const full=Promise.withResolvers<void>();
+ let hold=false;
+ const f=await fixture(undefined,{
+  additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',
+   publicHostname:otherHost,staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}],
+  authorize:async route=>{
+   if(hold&&route.publicHostname===host&&waiting.length<8)await new Promise<void>(resolve=>{
+    waiting.push(resolve);
+    if(waiting.length===8)full.resolve();
+   });
+   return true;
+  },
+  respond:(_req,res)=>{res.writeHead(200,pageCache).end(String(f.count()));},
+ });
+ t.after(()=>f.close());
+ assert.equal(await (await f.send(menuPath)).text(),'1');
+ hold=true;
+ const inFlight=Promise.all(Array.from({length:8},()=>f.send(menuPath)));
+ void inFlight.catch(()=>{});
+ try{
+  await full.promise;
+  const other=await f.send(menuPath,{host:otherHost,'x-waitron-sni':otherHost});
+  assert.equal(await other.text(),'2');
+  assert.equal((await f.send(menuPath)).status,429);
+ }finally{for(const release of waiting)release();await inFlight;}
+});
+
 for(const large of [false,true])test(`menu cache evicts oldest replies at the ${large?'body budget':'entry limit'}`,async t=>{
  const limit=large?16:256,body=Buffer.alloc(large?2*1024*1024:1);
  const f=await fixture(undefined,{match:()=> 'page',respond:(_req,res)=>res.writeHead(200,pageCache).end(body)});
  t.after(()=>f.close());
  for(let i=0;i<=limit;i++)assert.equal((await f.send('/'+i,{'x-waitron-client-ip':`192.0.2.${1+Math.floor(i/100)}`})).status,200);
  assert.equal((await f.send('/'+limit)).status,200);
+ assert.equal((await f.send('/1')).status,200);
  assert.equal(f.count(),limit+1);
  assert.equal((await f.send('/0')).status,200);
  assert.equal(f.count(),limit+2);

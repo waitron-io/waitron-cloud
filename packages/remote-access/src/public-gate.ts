@@ -91,6 +91,7 @@ interface CachedMenu<R> {
  route:R;status:200|302;headers:Record<string,string>;body:Buffer;
  startedAt:number;age:number;expiresAt:number;
 }
+interface MenuSlots {active:number;box:number}
 function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=true):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
  for(const name of includeBodyHeaders?['content-type','content-language','content-encoding','content-length','vary']:['vary']){
@@ -111,8 +112,9 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  if(options.key.length!==32)throw new Error('invalid_gate_key');
  const difficulty=options.difficulty??16;if(!Number.isInteger(difficulty)||difficulty<8||difficulty>22)throw new Error('invalid_difficulty');
  const now=options.now??Date.now;
+ const cacheNow=options.now??(()=>performance.now());
  const buckets=new Map<string,{count:number;until:number}>(),menuBuckets=new Map<string,{count:number;until:number}>();
- const menuByHost=new Map<string,number>();
+ const menuByHost=new Map<string,MenuSlots>();
  const menuCache=new Map<string,CachedMenu<R>>();
  let menuCacheBytes=0;
  let active=0,menuActive=0;
@@ -122,7 +124,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   if(entry){menuCacheBytes-=entry.body.length;menuCache.delete(key);}
  }
  function storeMenu(key:string,entry:CachedMenu<R>){
-  const time=now();
+  const time=cacheNow();
   if(entry.expiresAt<=time)return;
   for(const [key,cached] of menuCache)if(cached.expiresAt<=time)removeCachedMenu(key);
   removeCachedMenu(key);
@@ -157,25 +159,27 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    try{return await Promise.race([menu.authorize(route,signal),cancelled]);}
    finally{signal.removeEventListener('abort',abort);}
   }
-  let reserved=false,boxReserved=false,upstream:IncomingMessage|undefined;
+  let slots:MenuSlots|undefined,boxReserved=false,upstream:IncomingMessage|undefined;
   try{
    const deadline=performance.now()+1000;
-   const boxAvailable=()=>(menuByHost.get(host)??0)<4;
+   const boxAvailable=()=>(menuByHost.get(host)?.box??0)<4;
    let cached:CachedMenu<R>|undefined;
    while(true){
-    if(menuActive<16){
+    if(menuActive<16&&(menuByHost.get(host)?.active??0)<8){
      const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
-     if(candidate&&candidate.expiresAt>now()&&isDeepStrictEqual(candidate.route,route)){cached=candidate;break;}
+     if(candidate&&candidate.expiresAt>cacheNow()&&isDeepStrictEqual(candidate.route,route)){cached=candidate;break;}
      if(boxAvailable())break;
     }
     if(performance.now()>=deadline){refuse(429);return;}
     await wait(20,undefined,{signal});
    }
-   menuActive++;reserved=true;
+   slots=menuByHost.get(host)??{active:0,box:0};
+   menuByHost.set(host,slots);
+   menuActive++;slots.active++;
    if(cached){
     if(!current()||!await authorized()||!current()){refuse(404);return;}
     signal.throwIfAborted();
-    const time=now();
+    const time=cacheNow();
     if(cached.expiresAt>time){
      menuCounters.hits++;
      const age=cached.age+Math.floor(Math.max(0,time-cached.startedAt)/1000);
@@ -189,10 +193,10 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      await wait(20,undefined,{signal});
     }
    }
-   menuByHost.set(host,(menuByHost.get(host)??0)+1);boxReserved=true;
+   slots.box++;boxReserved=true;
    if(!current()||!await authorized()||!current()){refuse(404);return;}
    menuCounters.forwarded++;
-   const startedAt=now();
+   const startedAt=cacheNow();
    upstream=await new Promise<IncomingMessage>((resolve,reject)=>{
     const headers:Record<string,string>={host:route.staffHostname};
     if(req.headers.accept)headers.accept=req.headers.accept;
@@ -214,7 +218,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const maxAge=publicMenuCache.exec(headers['Cache-Control']!);
    const age=Number(headers.Age??0);
    const expiresAt=startedAt+1000*(Math.min(60,Number(maxAge?.[1]??0))-age);
-   const canStore=cacheKey!==undefined&&expiresAt>now()&&upstream.headers.vary===undefined&&upstream.headers['set-cookie']===undefined;
+   const canStore=cacheKey!==undefined&&expiresAt>cacheNow()&&upstream.headers.vary===undefined&&upstream.headers['set-cookie']===undefined;
    if(upstream.statusCode===302&&kind==='page'){
     const location=upstream.headers.location;
     if(location&&/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)&&!availabilityPaths.includes(location)&&menu.match(location)==='page'){
@@ -240,17 +244,17 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      yield chunk;
     }
    },res,{signal});
-   if(canStore&&upstream.complete&&current())
+   if(canStore&&current())
     storeMenu(cacheKey,{route,status:200,headers,body:Buffer.concat(chunksToStore),startedAt,age,expiresAt});
   }catch{
    if(!res.destroyed&&!res.headersSent)refuse(503);
    else if(!res.writableFinished)res.destroy();
   }finally{
    upstream?.destroy();res.off('close',close);
-   if(reserved)menuActive--;
-   if(boxReserved){
-    const count=menuByHost.get(host)!;
-    if(count===1)menuByHost.delete(host);else menuByHost.set(host,count-1);
+   if(slots){
+    if(boxReserved)slots.box--;
+    menuActive--;
+    if(--slots.active===0)menuByHost.delete(host);
    }
   }
  }
