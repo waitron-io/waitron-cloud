@@ -35,7 +35,7 @@ type LocalRelease = {
     imageFor(commit: string): Promise<string | null>;
     read(cell: string): Promise<ReleaseCell>;
     pin(cell: string, version: string, commit: string, effectId: string): Promise<CloudReleaseRefusal | void>;
-    probe(cell: string): Promise<boolean>;
+    probe?(cell: string): Promise<Partial<Record<'signIn' | 'remoteAccess' | 'backup', boolean>>>;
   };
   healthClock?: () => Promise<Date>;
 };
@@ -116,6 +116,7 @@ export class CloudActionWorker {
       );
       if (prior?.dispatch_started_at || prior?.state === 'rejected') return readCloudActionRequest(client, prior.id);
       if (!progress || !releasePosition(release, progress, commit, cell)) return;
+      if (cell !== release.cells[0] && !await this.expansionReady(client, release, progress)) return;
       const live = await release.executor.read(cell);
       if (!sha.test(live.sourceCommit) || !atBaseline(live, live.sourceCommit) || live.sourceCommit === commit) return;
       const newAttempt = prior?.expired === true;
@@ -133,7 +134,7 @@ export class CloudActionWorker {
 
   async sampleRelease(): Promise<'healthy' | 'unhealthy' | undefined> {
     const {release} = this.options;
-    if (process.env.NODE_ENV === 'production' || !release) return;
+    if (process.env.NODE_ENV === 'production' || !release?.executor.probe) return;
     const {rows: [progress]} = await this.pool.query<ReleaseProgress & {effect_id: string}>(
       "SELECT progress.*, request.effect_id FROM cloud_country_release progress JOIN cloud_action_requests request ON request.id=progress.request_id WHERE country=$1 AND request.outcome->>'status'='confirmed'",
       [release.country],
@@ -146,23 +147,25 @@ export class CloudActionWorker {
     try {
       const image = await release.executor.imageFor(commit);
       if (image && matchesRelease(await release.executor.read(cell), commit, image, effect)) {
-        const ready = await release.executor.probe(cell);
-        healthy = ready && matchesRelease(await release.executor.read(cell), commit, image, effect);
+        const checks = await release.executor.probe(cell);
+        const sameEffect = matchesRelease(await release.executor.read(cell), commit, image, effect);
+        healthy = checks.signIn === true && checks.remoteAccess === true && checks.backup === true && sameEffect;
       }
     } catch {
       // Unavailable evidence cannot extend a healthy interval.
     }
+    const hasNextCell = cell !== release.cells.at(-1);
     const {rowCount} = await this.pool.query(
-      "UPDATE cloud_country_release SET last_sample_at=$3, hold=CASE WHEN $4 THEN NULL ELSE 'unhealthy' END, " +
-      "healthy_since=CASE WHEN NOT $4 THEN NULL WHEN last_sample_at >= $3::timestamptz-interval '10 minutes' THEN COALESCE(healthy_since,$3) ELSE $3 END " +
+      "UPDATE cloud_country_release SET last_sample_at=$3, hold=CASE WHEN NOT $4 OR ($6 AND hold='unhealthy') THEN 'unhealthy' END, " +
+      "healthy_since=CASE WHEN NOT $4 OR ($6 AND hold='unhealthy') THEN NULL WHEN last_sample_at >= $3::timestamptz-interval '10 minutes' THEN COALESCE(healthy_since,$3) ELSE $3 END " +
       'WHERE country=$1 AND request_id=$2 AND last_sample_at IS NOT DISTINCT FROM $5::timestamptz',
-      [release.country, progress.request_id, now, healthy, last],
+      [release.country, progress.request_id, now, healthy, last, hasNextCell],
     );
     if (rowCount) return healthy ? 'healthy' : 'unhealthy';
   }
 
   private async expansionReady(client: PoolClient, release: LocalRelease, progress: ReleaseProgress) {
-    if (progress.hold) return false;
+    if (!release.executor.probe || progress.hold) return false;
     const now = (await this.healthTime(release, client)).getTime();
     if (!progress.last_sample_at || now - progress.last_sample_at.getTime() > 2 * fiveMinutes) {
       await client.query("UPDATE cloud_country_release SET hold='stale', healthy_since=NULL WHERE country=$1", [release.country]);
