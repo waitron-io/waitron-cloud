@@ -14,7 +14,7 @@ const instant=(day:string)=>day+'T00:00:00.000Z';
 const digest=(s:string)=>createHash('sha256').update(s).digest('hex');
 const at=(n:number)=>new Date(n).toISOString();
 const begin=instant('2026-11-01'),finish=instant('2026-11-04');
-type ProcessOptions={end?:string;reportedUntil?:string;predecessor?:string;hole?:string;missingChannel?:'public';incomplete?:string;finalExtra?:number;bytes?:Record<string,string>;gap?:boolean;sequenceOffset?:number;emptyFrom?:string};
+type ProcessOptions={end?:string;reportedUntil?:string;predecessor?:string;hole?:string;missingChannel?:'public';incomplete?:string;finalExtra?:number;bytes?:Record<string,string>;publicBytes?:Record<string,string>;gap?:boolean;sequenceOffset?:number;emptyFrom?:string};
 
 // These signed historical snapshots isolate the reader from wall-clock publication freshness.
 // Omitting a journal interval, process tail, channel or receipt must prevent a complete result.
@@ -54,13 +54,15 @@ async function fixture(){
     const to=at(Math.min(n+600000,Date.parse(stop))),reportFrom=options.hole===at(n)?at(n+1000):at(n);
     const bytes=options.bytes?.[to]??'0';
     const entries=(options.emptyFrom&&at(n)>=options.emptyFrom?[]:options.missingChannel?['staff']:['staff','public']).map(channel=>({installationId,venueId,revision:route.revision,
-     routeBinding:binding,channel:channel as 'staff'|'public',ingress:channel==='staff'?bytes:'0',egress:'0'}));
+     routeBinding:binding,channel:channel as 'staff'|'public',ingress:channel==='staff'?bytes:options.publicBytes?.[to]??'0',egress:'0'}));
     const report:TrafficReport={version:1,audience:'waitron-cloud-remote-traffic',cellId,gatewayId,generation:1,processId,
      sequence:++sequence,from:reportFrom,until:to,complete:options.incomplete!==at(n),entries};
     const envelope=signTrafficReport(report,keys.privateKey),hash=digest(Buffer.from(envelope.payload,'base64url').toString());
     reports.push({sequence,from:report.from,until:to,complete:report.complete,digest:hash,...envelope});
-    for(const entry of entries)samples.push({sequence,from:report.from,until:to,complete:report.complete,...entry,digest:hash,...envelope});
-    if(bytes!=='0')events.push({to,bytes,source:processId+':'+sequence+':'+installationId+':staff'});
+    for(const entry of entries){
+     samples.push({sequence,from:report.from,until:to,complete:report.complete,...entry,digest:hash,...envelope});
+     if(entry.ingress!=='0')events.push({to,bytes:entry.ingress,source:processId+':'+sequence+':'+installationId+':'+entry.channel});
+    }
    }
    const first=signTrafficLifecycle(start,keys.privateKey),end=options.end?signTrafficLifecycle({...start,kind:'end',endedAt:options.end,finalSequence:sequence+(options.finalExtra??0)},keys.privateKey):null;
    await f.pool.query(`INSERT INTO remote_traffic_processes(cell_id,gateway_id,generation,process_id,reporter_public_key,start_manifest_digest,
@@ -94,6 +96,15 @@ test('only accepted positive ledger bytes make exact UTC traffic days',async()=>
    quantity:100n,sourceKind:'remote_traffic_sample',sourceReference:randomUUID(),occurredAt:'2026-11-01T12:00:00.000Z'}));
   assert.deepEqual(await f.days(),{complete:true,days:[{on:'2026-11-01',bytes:'9007199254741017'},{on:'2026-11-02',bytes:'7'},{on:'2026-11-03',bytes:'1'}]});
   assert.deepEqual(await f.days('2026-11-02','2026-11-03'),{complete:true,days:[{on:'2026-11-02',bytes:'7'}]});
+ }finally{await f.close();}
+});
+
+test('traffic reporting includes public-only dates and adds both channels on the same date',async()=>{
+ const f=await fixture();try{
+  await f.authority();
+  await f.process(begin,finish,{end:finish,bytes:{[instant('2026-11-02')]:'7'},
+   publicBytes:{[instant('2026-11-02')]:'5',[instant('2026-11-03')]:'11'}});
+  assert.deepEqual(await f.days(),{complete:true,days:[{on:'2026-11-02',bytes:'12'},{on:'2026-11-03',bytes:'11'}]});
  }finally{await f.close();}
 });
 

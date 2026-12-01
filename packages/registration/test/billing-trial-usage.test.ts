@@ -47,9 +47,10 @@ async function fixture(){
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,'trial-fixture',$9,$10,1,$11,$12)`,
     [randomUUID(),accountId,scope.organisationId,scope.legalBusinessId,id,await installation(id),service,randomUUID(),service==='transactional_email'?1:7,options.month??(at?at.slice(0,7)+'-01':'2026-11-01'),options.state??'spent',at]);
   }
-  async function traffic(at:string,id=venueId,org=f.scope.organisationId){
+  async function traffic(at:string,id=venueId,org=f.scope.organisationId,channel:'staff'|'public'='staff'){
+   const sourceReference=`${randomUUID()}:1:${await installation(id)}:${channel}`;
    await transaction(f.pool,c=>recordUsageEvent(c,{organisationId:org,venueId:id,type:'remote_access.traffic_bytes',quantity:35n,
-    sourceKind:'remote_traffic_sample',sourceReference:randomUUID(),occurredAt:at}));
+    sourceKind:'remote_traffic_sample',sourceReference,occurredAt:at}));
   }
   return {...f,venueId,trial,readTrialUsage,coverage,attempt,traffic,
    read:(value=trial,scope=f.scope,id=venueId)=>transaction(f.pool,c=>readTrialUsage(c,scope,id,value))};
@@ -60,6 +61,9 @@ test('trial usage requires complete traffic evidence before zero use is known',a
  const f=await fixture();try{
   assert.deepEqual(await f.read(),{complete:false,usage:unused});
   await f.coverage();assert.deepEqual(await f.read(),{complete:true,usage:unused});
+  for(const on of ['2026-11-02','2026-11-03','2026-11-04'])
+   await f.traffic(on+'T10:00:00.000Z',f.venueId,f.scope.organisationId,'public');
+  assert.deepEqual(await f.read(),{complete:true,usage:unused});
   await transaction(f.pool,c=>recordUsageEvent(c,{organisationId:f.scope.organisationId,venueId:f.venueId,type:'operation.monitoring_probe',quantity:1n,
    sourceKind:'monitoring_probe',sourceReference:randomUUID(),occurredAt:'2026-11-03T10:00:00.000Z'}));
   assert.deepEqual(await f.read(),{complete:true,usage:unused});
@@ -73,6 +77,7 @@ test('trial usage counts distinct traffic dates inside the exact stored trial',a
   await f.traffic('2026-11-03T10:00:00.000Z',f.venues[1]!);
   await f.traffic('2026-11-03T10:00:00.000Z',f.otherVenue);
   await f.traffic('2026-11-03T10:00:00.000Z',f.foreignVenue,f.foreign.organisationId);
+  await f.traffic('2026-11-03T10:00:00.000Z',f.venueId,f.scope.organisationId,'public');
   assert.deepEqual(await f.read(),{complete:true,usage:{...unused,remoteTrafficDays:2}});
   await f.traffic('2026-11-03T10:00:00.000Z');
   assert.deepEqual(await f.read(),{complete:true,usage:{...unused,remoteTrafficDays:3}});

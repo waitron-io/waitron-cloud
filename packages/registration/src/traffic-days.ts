@@ -17,7 +17,7 @@ const time=(value:Date):number=>value.getTime();
 function fail():never{throw new Error('traffic_authority_unavailable');}
 
 /** Read within the caller's repeatable snapshot; missing journal or process evidence never proves zero use. */
-export async function readTrafficDays(client:PoolClient,scope:BillingScope,venueId:string,from:CivilDate,until:CivilDate):Promise<TrafficDays>{
+export async function readTrafficDays(client:PoolClient,scope:BillingScope,venueId:string,from:CivilDate,until:CivilDate,onlyChannel?:'staff'):Promise<TrafficDays>{
  billingDate(from);billingDate(until);if(from>=until)throw new BillingError('invalid_billing_input');
  const lower=Date.parse(from+'T00:00:00.000Z'),upper=Date.parse(until+'T00:00:00.000Z');
  const venue=(await client.query('SELECT environment FROM venues WHERE id=$1 AND organisation_id=$2 AND legal_business_id=$3',
@@ -70,8 +70,11 @@ export async function readTrafficDays(client:PoolClient,scope:BillingScope,venue
    if(!covers(channel.map(row=>[time(row.from_at),time(row.until_at)]),a,b))return incomplete;
   }
  }
+ // The ledger keeps the channel suffix from the signed sample's generated reference.
+ const channelFilter=onlyChannel==='staff'?"AND source_reference LIKE '%:staff'":'';
  const days=(await client.query(`SELECT (occurred_at AT TIME ZONE 'UTC')::date::text AS on,sum(quantity)::text AS bytes
   FROM usage_events WHERE organisation_id=$1 AND venue_id=$2 AND event_type='remote_access.traffic_bytes' AND source_kind='remote_traffic_sample'
-  AND occurred_at>=$3 AND occurred_at<$4 GROUP BY 1 ORDER BY 1`,[scope.organisationId,venueId,new Date(lower),new Date(upper)])).rows;
+  AND occurred_at>=$3 AND occurred_at<$4 ${channelFilter}
+  GROUP BY 1 ORDER BY 1`,[scope.organisationId,venueId,new Date(lower),new Date(upper)])).rows;
  return {complete:true,days:days.map(row=>({on:row.on,bytes:row.bytes}))};
 }

@@ -426,11 +426,10 @@ Check uploaded fonts through the paired box when Waitron serves them.
 Migration 098 retires the [hosted copy](backlog/guest-menu.md) before the paired phone rehearsal.
 The gateway test also covers GET and HEAD for dish links. Check a real link preview
 with the paired box once Waitron A1750 provides the dish page and its preview metadata.
-D676 still needs separate treatment of customer traffic in trial usage. Complete the
-paired-box checks for takeover, upgrade, outage and fonts. Measure cache reuse and
-the existing limit of 120 menu requests per minute per source with four phones on
-one Wi-Fi network. An IPv6 /64 network shares that limit. Production switch-on
-requires DNS, certificates and a venue block control.
+Complete the paired-box checks for takeover, upgrade, outage and fonts. Measure
+cache reuse and the existing limit of 120 menu requests per minute per source
+with four phones on one Wi-Fi network. An IPv6 /64 network shares that limit.
+Production switch-on requires DNS, certificates and a venue block control.
 
 ## Custom domains with one record, and names that follow the venue
 
