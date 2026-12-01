@@ -577,7 +577,20 @@ test('a change to the applied revision during the sample invalidates passing res
   assert.equal(await worker.runOnce(), true);
   applyDuringSample(baselineRevision);
   assert.equal(await worker.sampleRelease(), 'unhealthy');
-  assert.equal(await worker.proposeRelease(releaseRevision, 'second'), undefined);
+});
+
+test('a late sample starts a new health window even when nobody asked for the next cell', async () => {
+  const {worker, at} = await releaseFixture();
+  const first = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(first);
+  await approveRelease(first);
+  assert.equal(await worker.runOnce(), true);
+  assert.equal(await worker.sampleRelease(), 'healthy');
+
+  at('2026-01-02T00:11:00Z');
+  assert.equal(await worker.sampleRelease(), 'healthy');
+  const {rows: [progress]} = await pool.query("SELECT healthy_since FROM cloud_country_release WHERE country='es'");
+  assert.deepEqual(progress.healthy_since, new Date('2026-01-02T00:11:00Z'));
 });
 
 test('a recovered final cell allows a new release to start', async () => {

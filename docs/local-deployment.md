@@ -150,12 +150,11 @@ When Kubernetes refuses the patch, the operator action shows the hold and
 its reason. Record the request and its reason, then tear down the disposable
 run. Start a fresh rehearsal after correcting the cause.
 
-The watcher records `awaiting_health` after the first cell applies. The local
-service sampler is still pending. If you request `watch --propose-next`, the
-worker waits for 24 hours of complete, fresh sign-in, remote access and backup
-results before offering the second cell. The worker tests exercise that
-boundary with a controlled clock. Record the first cell's outcome and check
-that the second cell stays on its baseline before tearing down the rehearsal.
+End the rehearsal after the first cell. The watcher records `awaiting_health`
+and `watch --propose-next` waits there while the sampler is pending. The
+worker tests use a controlled clock to check that an offer requires 24 hours
+of fresh sign-in, remote access and backup results. Record the first cell's
+outcome and confirm the second cell is still on its baseline before teardown.
 
 ## Know what stays on your machine
 
