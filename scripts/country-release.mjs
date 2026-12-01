@@ -370,8 +370,11 @@ async function watchRelease(config, commit, proposeNext) {
     const proposedCell = cells[proposeNext ? 1 : 0];
     let lastStatus;
     while (!controller.signal.aborted) {
+      // Saving a sample can fail after its service requests ran, so keep the sampling interval on failure.
+      let pauseMs = 5 * 60_000;
       try {
         await worker.sampleRelease();
+        pauseMs = 1000;
         const request = await worker.proposeRelease(commit, proposedCell).catch(error => {
           console.error(error.message);
         });
@@ -387,7 +390,7 @@ async function watchRelease(config, commit, proposeNext) {
         // The next pass rereads a committed effect even when the patch reply was lost.
         console.error(error.message);
       }
-      await delay(1000, undefined, {signal: controller.signal}).catch(error => {
+      await delay(pauseMs, undefined, {signal: controller.signal}).catch(error => {
         if (error.name !== 'AbortError') throw error;
       });
     }
