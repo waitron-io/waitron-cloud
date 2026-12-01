@@ -159,9 +159,9 @@ measurement does not charge anyone; it feeds §11 and §4.
   - one translation run;
   - one rota-solver run.
 
-  Public menu and availability traffic appears in traffic reporting and adds no trial
-  days. Before treating a trial as unused, confirm complete traffic coverage for
-  both channels.
+  Public menu and availability traffic adds no trial days and remains available
+  for traffic reporting. Before treating a trial as unused, confirm complete
+  traffic coverage for both channels.
   Backups do not count, because they run by themselves once switched on (driver's call).
   The extension email says why the trial was extended.
 - During a trial with no payment method on file, the emergency hosting path (§7) is
