@@ -345,7 +345,7 @@ async function releaseExecutor(config, binding) {
   };
 }
 
-async function watchRelease(config, commit, proposeNext) {
+async function watchRelease(config, commit) {
   if (process.env.NODE_ENV === 'production' || config.watch?.enabled !== true ||
       typeof config.repository !== 'string' || !isAbsolute(config.repository)) throw Error('Local release watch is disabled');
   const binding = readPublishedRelease(config, commit);
@@ -367,7 +367,6 @@ async function watchRelease(config, commit, proposeNext) {
     const cells = local.cells.map(cell => cell.name);
     const worker = new CloudActionWorker(pool, {operatorAccountId: local.operatorAccountId,
       release: {country: config.country, cells, executor, outbox: new EmailOutbox(local.email)}});
-    const proposedCell = cells[proposeNext ? 1 : 0];
     let lastStatus;
     while (!controller.signal.aborted) {
       // Saving a sample can fail after its service requests ran, so keep the sampling interval on failure.
@@ -375,7 +374,7 @@ async function watchRelease(config, commit, proposeNext) {
       try {
         await worker.sampleRelease();
         pauseMs = 1000;
-        const request = await worker.proposeRelease(commit, proposedCell).catch(error => {
+        const request = await worker.proposeRelease(commit).catch(error => {
           console.error(error.message);
         });
         await worker.runOnce();
@@ -383,7 +382,7 @@ async function watchRelease(config, commit, proposeNext) {
           'SELECT progress.cell, progress.request_id, progress.hold, progress.last_sample_at, request.outcome ' +
           'FROM cloud_country_release progress LEFT JOIN cloud_action_requests request ON progress.request_id=request.id WHERE progress.country=$1', [config.country],
         );
-        const status = JSON.stringify({proposedCell, proposal: request?.id ?? null, ...progress});
+        const status = JSON.stringify({proposedCell: request?.cell ?? null, proposal: request?.id ?? null, ...progress});
         if (status !== lastStatus) console.log(status);
         lastStatus = status;
       } catch (error) {
@@ -403,16 +402,15 @@ async function watchRelease(config, commit, proposeNext) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   try {
-    const [command, privateConfig, commit, flag, ...extra] = process.argv.slice(2);
-    if (!privateConfig || !commit || extra.length || (command === 'publish' && flag !== undefined) ||
-        (command === 'watch' && flag !== undefined && flag !== '--propose-next') || !['publish', 'watch'].includes(command)) {
-      throw Error('Usage: country-release.mjs publish|watch <private-config> <release-sha> [--propose-next]');
+    const [command, privateConfig, commit, ...extra] = process.argv.slice(2);
+    if (!privateConfig || !commit || extra.length || !['publish', 'watch'].includes(command)) {
+      throw Error('Usage: country-release.mjs publish|watch <private-config> <release-sha>');
     }
     const config = JSON.parse(readFileSync(privateConfig, 'utf8'));
     if (command === 'publish') console.log(JSON.stringify(publishRelease(config, commit)));
     else {
       if ((statSync(privateConfig).mode & 0o777) !== 0o600) throw Error('Use an owner-only local configuration file');
-      await watchRelease(config, commit, flag === '--propose-next');
+      await watchRelease(config, commit);
     }
   } catch (error) {
     console.error(error instanceof SyntaxError ? 'Invalid country release JSON' : error.message);

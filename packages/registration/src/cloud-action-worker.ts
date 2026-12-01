@@ -48,6 +48,12 @@ type ReleaseProgress = {
   healthy_since: Date | null;
   last_sample_at: Date | null;
 };
+type LockedProgress = ReleaseProgress & {request_outcome: CloudActionOutcome | null};
+
+const lockProgress = async (client: PoolClient, country: string) => (await client.query<LockedProgress>(
+  'SELECT progress.*, request.outcome AS request_outcome FROM cloud_country_release progress ' +
+  'LEFT JOIN cloud_action_requests request ON request.id=progress.request_id WHERE country=$1 FOR UPDATE OF progress', [country],
+)).rows[0];
 
 const sha = /^[a-f0-9]{40}$/;
 const cellName = /^[a-z0-9][a-z0-9-]{0,62}$/;
@@ -63,7 +69,10 @@ function atBaseline(cell: ReleaseCell, baseline: string) {
   return cell.ready && cell.sourceCommit === baseline && cell.appliedCommit === baseline && !!cell.resourceVersion;
 }
 
-function releasePosition(release: LocalRelease, progress: ReleaseProgress, commit: string, cell: string) {
+function releasePosition(release: LocalRelease, progress: LockedProgress, commit: string, cell: string) {
+  if (!progress.hold && progress.request_outcome?.status === 'held') {
+    return progress.release_commit === commit && progress.cell === cell;
+  }
   const position = release.cells.indexOf(cell);
   if (position === 0) {
     return !progress.request_id || progress.release_commit !== commit &&
@@ -101,35 +110,84 @@ export class CloudActionWorker {
     return (await database.query<{now: Date}>('SELECT clock_timestamp() AS now')).rows[0]!.now;
   }
 
-  async proposeRelease(commit: string, cell: string): Promise<CloudActionRequest | undefined> {
+  private async releaseLocale(client: PoolClient, operator: string) {
+    return (await client.query<{locale: string}>(
+      'SELECT locale FROM account_alert_preferences WHERE account_id=$1', [operator],
+    )).rows[0]?.locale;
+  }
+
+  async proposeRelease(commit: string, cell?: string): Promise<CloudActionRequest | undefined> {
     const {release, operatorAccountId: operator} = this.options;
-    if (process.env.NODE_ENV === 'production' || !release || !operator || !release.cells.includes(cell) ||
-        !sha.test(commit) || !await release.executor.imageFor(commit)) return;
-    const prefix = 'release:' + commit + ':' + cell + ':';
+    if (process.env.NODE_ENV === 'production' || !release || !operator || !sha.test(commit)) return;
+    const image = await release.executor.imageFor(commit);
+    if (!image) return;
     return transaction(this.pool, async client => {
       if (!await this.operatorEnabled(client, operator)) return;
       await client.query('INSERT INTO cloud_country_release(country) VALUES($1) ON CONFLICT DO NOTHING', [release.country]);
-      const {rows: [progress]} = await client.query<ReleaseProgress>('SELECT * FROM cloud_country_release WHERE country=$1 FOR UPDATE', [release.country]);
+      const progress = await lockProgress(client, release.country);
+      if (!progress) return;
+      if (!cell && progress.release_commit === commit && (progress.hold === 'patch_refused' || progress.hold === 'unhealthy')) {
+        return this.proposeResume(client, release, progress, image, operator);
+      }
+      const position = progress.release_commit === commit && progress.cell ? release.cells.indexOf(progress.cell) : -1;
+      const selected = cell ?? release.cells[progress.request_outcome?.status === 'held' && !progress.hold ? position : position + 1];
+      if (!selected || !release.cells.includes(selected)) return;
+      const prefix = 'release:' + commit + ':' + selected + ':';
       const {rows: [prior]} = await client.query(
         "SELECT *, approval_expires_at<=clock_timestamp() AS expired FROM cloud_action_requests WHERE action_id='release_expand' AND occurrence LIKE $1 ORDER BY created_at DESC, version DESC LIMIT 1",
         [prefix + '%'],
       );
-      if (prior?.dispatch_started_at || prior?.state === 'rejected') return readCloudActionRequest(client, prior.id);
-      if (!progress || !releasePosition(release, progress, commit, cell)) return;
-      if (cell !== release.cells[0] && !await this.expansionReady(client, release, progress)) return;
-      const live = await release.executor.read(cell);
+      const resumed = prior?.outcome?.status === 'held' && !!(await client.query(
+        "SELECT id FROM cloud_action_requests WHERE occurrence=$1 AND action_id='release_resume' AND outcome->>'status'='confirmed'",
+        ['resume:' + prior.id + ':patch_refused:1'],
+      )).rowCount;
+      if (prior?.dispatch_started_at && !resumed || prior?.state === 'rejected') return readCloudActionRequest(client, prior.id);
+      if (!releasePosition(release, progress, commit, selected)) return;
+      if (selected !== release.cells[0] && !await this.expansionReady(client, release, progress)) return;
+      const live = await release.executor.read(selected);
       if (!sha.test(live.sourceCommit) || !atBaseline(live, live.sourceCommit) || live.sourceCommit === commit) return;
-      const newAttempt = prior?.expired === true;
+      const newAttempt = resumed || prior?.expired === true;
       const attempt = prior ? Number(prior.occurrence.slice(prefix.length)) + Number(!!newAttempt) : 1;
-      const {rows: [preference]} = await client.query<{locale: string}>(
-        'SELECT locale FROM account_alert_preferences WHERE account_id=$1', [operator],
-      );
-      const description = preference?.locale === 'es' ? 'Aplicar la versión revisada de cuentas' : 'Apply the reviewed account release';
+      const description = await this.releaseLocale(client, operator) === 'es' ? 'Aplicar la versión revisada de cuentas' : 'Apply the reviewed account release';
       const proposal = !prior || newAttempt ? description : prior.evidence === live.sourceCommit
         ? prior.proposal : description + ' (' + (prior.version + 1) + ')';
       return proposeCloudAction(client, {occurrence: prefix + attempt, actionId: 'release_expand',
-        cell, target: commit, proposal, evidence: live.sourceCommit}, 'ask-first', operator, release.outbox);
+        cell: selected, target: commit, proposal, evidence: live.sourceCommit}, 'ask-first', operator, release.outbox);
     });
+  }
+
+  private async resumeBinding(client: PoolClient, release: LocalRelease, progress: LockedProgress, image: string) {
+    const {cell, release_commit: target, request_id: stopped, hold} = progress;
+    if (!cell || !target || !stopped || !release.cells.includes(cell)) return;
+    const refused = hold === 'patch_refused' && progress.request_outcome?.status === 'held';
+    const unhealthy = hold === 'unhealthy' && progress.request_outcome?.status === 'confirmed' && cell !== release.cells.at(-1);
+    if (!refused && !unhealthy) return;
+    const live = await release.executor.read(cell);
+    const original = await readCloudActionRequest(client, stopped);
+    if (refused ? !sha.test(live.sourceCommit) || !atBaseline(live, live.sourceCommit) || live.sourceCommit === target
+      : !matchesRelease(live, target, image, original.effectId)) return;
+    const prefix = 'resume:' + stopped + ':' + hold + ':';
+    // Samples keep updating during a hold. Only a completed resume advances its occurrence.
+    const {rows: [completed]} = await client.query<{count: number}>(
+      "SELECT count(*)::int AS count FROM cloud_action_requests WHERE action_id='release_resume' AND occurrence LIKE $1 AND outcome->>'status'='confirmed'",
+      [prefix + '%'],
+    );
+    return {occurrence: prefix + (completed!.count + 1), cell, target, evidence: refused ? live.sourceCommit : original.effectId};
+  }
+
+  private async proposeResume(client: PoolClient, release: LocalRelease, progress: LockedProgress, image: string, operator: string) {
+    const binding = await this.resumeBinding(client, release, progress, image);
+    if (!binding) return;
+    const {rows: [prior]} = await client.query(
+      'SELECT *, approval_expires_at<=clock_timestamp() AS expired FROM cloud_action_requests WHERE occurrence=$1 ORDER BY version DESC LIMIT 1',
+      [binding.occurrence],
+    );
+    if (prior?.state === 'rejected' || prior && !prior.expired && prior.evidence === binding.evidence) {
+      return readCloudActionRequest(client, prior.id);
+    }
+    const description = await this.releaseLocale(client, operator) === 'es' ? 'Reanudar la versión detenida' : 'Resume the held release';
+    return proposeCloudAction(client, {...binding, actionId: 'release_resume',
+      proposal: prior ? description + ' (' + (prior.version + 1) + ')' : description}, 'ask-first', operator, release.outbox);
   }
 
   async sampleRelease(): Promise<'healthy' | 'unhealthy' | undefined> {
@@ -174,6 +232,32 @@ export class CloudActionWorker {
     return !!progress.healthy_since && now - progress.healthy_since.getTime() >= day;
   }
 
+  private async completeResume(client: PoolClient, release: LocalRelease, progress: LockedProgress, id: string) {
+    let active = progress.request_id;
+    let cell = progress.cell;
+    let hold: ReleaseProgress['hold'] = 'awaiting_health';
+    if (progress.hold === 'patch_refused') {
+      const previous = release.cells[release.cells.indexOf(cell!) - 1];
+      if (previous) {
+        const {rows: [confirmed]} = await client.query<{id: string}>(
+          "SELECT id FROM cloud_action_requests WHERE action_id='release_expand' AND cell=$1 AND target=$2 " +
+          "AND occurrence LIKE $3 AND outcome->>'status'='confirmed' ORDER BY dispatch_started_at DESC LIMIT 1",
+          [previous, progress.release_commit, 'release:' + progress.release_commit + ':' + previous + ':%'],
+        );
+        if (!confirmed) return false;
+        active = confirmed.id;
+        cell = previous;
+      } else {
+        // Keep the refused request as the active release until its newly approved attempt dispatches.
+        hold = null;
+      }
+    }
+    await client.query('UPDATE cloud_country_release SET cell=$2, request_id=$3, hold=$4, healthy_since=NULL, last_sample_at=NULL WHERE country=$1',
+      [release.country, cell, active, hold]);
+    await client.query("UPDATE cloud_action_requests SET dispatch_started_at=clock_timestamp(), outcome='{\"status\":\"confirmed\"}' WHERE id=$1", [id]);
+    return true;
+  }
+
   async runOnce(): Promise<boolean> {
     const {operatorAccountId: operator, release} = this.options;
     const demo = this.options.demo ? this.options.executor : undefined;
@@ -181,20 +265,21 @@ export class CloudActionWorker {
     const {rows: candidates} = await this.pool.query(
       "SELECT id, action_id FROM cloud_action_requests WHERE outcome IS NULL AND (" +
       "($1 AND (action_id='cloud_restart' AND (state='pending' OR dispatch_started_at IS NOT NULL) OR action_id='machine_drain' AND (state='approved' OR dispatch_started_at IS NOT NULL))) OR " +
-      "($2 AND action_id='release_expand' AND (dispatch_started_at IS NOT NULL OR state='approved' AND approval_expires_at>clock_timestamp()))) ORDER BY created_at,id",
+      "($2 AND action_id IN ('release_expand','release_resume') AND (dispatch_started_at IS NOT NULL OR state='approved' AND approval_expires_at>clock_timestamp()))) ORDER BY created_at,id",
       [!!demo, !!release],
     );
     for (const {id, action_id: action} of candidates) {
-      const local = action === 'release_expand' ? release : undefined;
+      const resume = action === 'release_resume';
+      const local = action === 'release_expand' || resume ? release : undefined;
       const initial = await transaction(this.pool, client => readCloudActionRequest(client, id));
-      if (local && (!local.cells.includes(initial.cell) || !sha.test(initial.target) || !sha.test(initial.evidence) ||
-          !initial.occurrence.startsWith('release:' + initial.target + ':' + initial.cell + ':'))) continue;
+      if (local && (!local.cells.includes(initial.cell) || !sha.test(initial.target) || (!resume && (!sha.test(initial.evidence) ||
+          !initial.occurrence.startsWith('release:' + initial.target + ':' + initial.cell + ':'))))) continue;
       const image = local ? await local.executor.imageFor(initial.target) : null;
       if (local && !image || !local && !initial.dispatchStartedAt && !await demo?.eligible(initial)) continue;
       const claimed = await transaction(this.pool, async client => {
         // Console writes take the account before the request. Release proposals and claims also take the country row before the request.
         if (!initial.dispatchStartedAt && !await this.operatorEnabled(client, operator)) return;
-        const progress = local ? (await client.query<ReleaseProgress>('SELECT * FROM cloud_country_release WHERE country=$1 FOR UPDATE', [local.country])).rows[0] : undefined;
+        const progress = local ? await lockProgress(client, local.country) : undefined;
         if (local && !progress) return;
         // The cell lock lets independent workers share the same disruption boundary.
         if (!(await client.query("SELECT pg_try_advisory_xact_lock(hashtext('cloud-action-cell'),hashtext($1)) AS locked", [initial.cell])).rows[0].locked) return;
@@ -206,6 +291,17 @@ export class CloudActionWorker {
         }
         const policy = cloudActionCatalogue.find(action => action.id === row.action_id);
         if (!policy || row.policy !== policy.policy) return;
+        const approved = async () => row.state === 'approved' && policy.policy === 'ask-first' && !!(await client.query(
+          "SELECT id FROM cloud_action_events WHERE request_id=$1 AND kind='approved' AND actor_account_id=$2 AND $3::timestamptz>clock_timestamp()",
+          [id, operator, row.approval_expires_at],
+        )).rowCount;
+        if (resume && local && progress && image) {
+          if (progress.release_commit !== row.target || progress.cell !== row.cell) return;
+          const binding = await this.resumeBinding(client, local, progress, image);
+          if (binding?.occurrence !== row.occurrence || binding?.evidence !== row.evidence || !await approved()) return;
+          if (await this.completeResume(client, local, progress, id)) return {resumed: true} as const;
+          return;
+        }
         let version: string | undefined;
         if (local && progress) {
           if (!releasePosition(local, progress, row.target, row.cell)) return;
@@ -216,10 +312,7 @@ export class CloudActionWorker {
         }
         if (row.action_id === 'cloud_restart') {
           if (row.state !== 'pending' || policy.policy !== 'act-and-report') return;
-        } else if (row.state !== 'approved' || policy.policy !== 'ask-first' || !(await client.query(
-          "SELECT id FROM cloud_action_events WHERE request_id=$1 AND kind='approved' AND actor_account_id=$2 AND $3::timestamptz>clock_timestamp()",
-          [id, operator, row.approval_expires_at],
-        )).rowCount) return;
+        } else if (!await approved()) return;
         if ((await client.query('SELECT id FROM cloud_action_requests WHERE cell=$1 AND dispatch_started_at IS NOT NULL AND outcome IS NULL AND id<>$2 LIMIT 1', [row.cell, id])).rowCount) return;
         await client.query('UPDATE cloud_action_requests SET dispatch_started_at=clock_timestamp() WHERE id=$1', [id]);
         if (local) {
@@ -231,6 +324,7 @@ export class CloudActionWorker {
         return {version};
       });
       if (!claimed) continue;
+      if ('resumed' in claimed) return true;
       // The committed marker authorises one call. Later passes can only observe that effect.
       if (local && image) {
         if (claimed.version) {

@@ -169,8 +169,10 @@ the saved effect. After a database connection failure, restore that connection
 and restart the same command.
 
 When Kubernetes refuses the patch, the operator action shows the hold and
-its reason. Record the request and its reason, then tear down the disposable
-run. Start a fresh rehearsal after correcting the cause.
+its reason. Correct the cause and review the **Resume a release** action. Its
+approval rearms the release. Approve the new cell action separately to apply
+the release. After a second-cell refusal, the first cell must complete a fresh
+24-hour health window before the watcher offers the retry.
 
 Read the watcher output after the first cell applies the release. A sample signs
 in with a fresh Mailpit challenge, checks the paired venue's staff route through
@@ -181,12 +183,15 @@ result on the same line.
 {"cell":"first","signIn":true,"remoteAccess":true,"backup":true}
 ```
 
-The worker requires 24 hours of fresh passing samples before `watch --propose-next`
-can offer the second cell. It checks again before dispatch. A failed check holds
-the next cell even after all three journeys recover. Stop mail delivery, the
-private venue peer and storage separately to see each check fail. For each stop,
-record the first cell's outcome and confirm the second cell is still on its
-baseline before teardown. You can start a fresh rehearsal after a hold.
+The watcher automatically offers the second cell after 24 hours of fresh,
+passing samples. It checks the window again when you approve that cell.
+A failed check holds expansion. After recovery, approve **Resume a release**
+to start a fresh health window. Approve the next-cell action when the window
+passes. If you reject a resume, start a fresh rehearsal.
+
+Stop mail delivery, the private venue peer and storage separately to see each
+check fail. For each stop, record the first cell's outcome and confirm the
+second cell is still on its baseline before teardown.
 
 ## Know what stays on your machine
 

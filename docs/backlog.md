@@ -886,10 +886,8 @@ implementation or production evidence.
   leaves C39's future fact feed, real executors, the Spain layout rehearsal, hosted
   handover and regional failover open. The local release rehearsal recorded the
   three service checks and kept the second cell at baseline through the outages.
-  Automatic next-cell proposals and
-  resuming a failed health check or definite Flux refusal with fresh approval
-  stay open. Read back a lost patch reply against its original effect. Choosing
-  a newer release while one is held needs a separate decision.
+  Recovery from a lost patch reply still depends on reading back the original
+  effect. Choosing a newer release while one is held needs a separate decision.
   [Local release rehearsal](local-deployment.md#rehearse-a-pinned-account-release)
   Allocate migrations against the
   live manifest/reservations. Production operator selection and provider
