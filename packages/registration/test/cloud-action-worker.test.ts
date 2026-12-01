@@ -356,7 +356,8 @@ async function releaseFixture() {
     reopen: () => new CloudActionWorker(pool, options), setChecks: (sample: Partial<typeof passing>) => { checks = sample; },
     withoutHealth: () => new CloudActionWorker(pool, {...options, release: {...options.release, executor: withoutProbe}}),
     applyDuringSample: (revision: string) => { newAppliedRevision = revision; },
-    loseReply: () => { loseReply = true; }, refusePatch: () => { refusePatch = true; }, at: (iso: string) => { moment = new Date(iso); }};
+    loseReply: () => { loseReply = true; }, refusePatch: () => { refusePatch = true; },
+    allowPatch: () => { refusePatch = false; }, at: (iso: string) => { moment = new Date(iso); }};
 }
 
 async function approveRelease(request: {id: string; version: number}) {
@@ -614,4 +615,142 @@ test('a recovered final cell allows a new release to start', async () => {
   setChecks({signIn: true, remoteAccess: true, backup: true});
   assert.equal(await worker.sampleRelease(), 'healthy');
   assert.ok(await worker.proposeRelease(nextReleaseRevision, 'first'));
+});
+
+test('the watcher offers the next cell once the saved healthy window reaches 24 hours', async () => {
+  const {worker, reopen, at, effects, cells} = await releaseFixture();
+  const first = await worker.proposeRelease(releaseRevision);
+  assert.equal(first?.cell, 'first');
+  await approveRelease(first!);
+  assert.equal(await worker.runOnce(), true);
+  assert.equal(await worker.sampleRelease(), 'healthy');
+  await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
+  at('2026-01-02T23:59:59Z');
+  assert.equal(await reopen().proposeRelease(releaseRevision), undefined);
+  at('2026-01-03T00:00:00Z');
+  const second = await reopen().proposeRelease(releaseRevision);
+  assert.equal(second?.cell, 'second');
+  assert.equal((await worker.proposeRelease(releaseRevision))?.id, second!.id);
+  assert.equal(await worker.runOnce(), false);
+  assert.deepEqual(effects, [first!.effectId]);
+  assert.equal(cells.get('second')?.sourceCommit, baselineRevision);
+  await approveRelease(second!);
+  assert.equal(await worker.runOnce(), true);
+  assert.deepEqual(effects, [first!.effectId, second!.effectId]);
+});
+
+test('health resume keeps the original effect and requires a new healthy window', async () => {
+  const {worker, reopen, cells, effects, at, setChecks} = await releaseFixture();
+  const first = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(first);
+  await approveRelease(first);
+  assert.equal(await worker.runOnce(), true);
+  assert.equal(await worker.sampleRelease(), 'healthy');
+  await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
+  at('2026-01-03T00:00:00Z');
+  setChecks({signIn: false, remoteAccess: true, backup: true});
+  assert.equal(await worker.sampleRelease(), 'unhealthy');
+  const resume = await worker.proposeRelease(releaseRevision);
+  assert.equal(resume?.actionId, 'release_resume');
+  assert.equal(resume?.evidence, first.effectId);
+  assert.equal(await worker.runOnce(), false);
+  await approveRelease(resume!);
+
+  cells.get('first')!.effectId = randomUUID();
+  assert.equal(await reopen().runOnce(), false);
+  cells.get('first')!.effectId = first.effectId;
+  assert.equal(await reopen().runOnce(), true);
+  const {rows: [progress]} = await pool.query("SELECT request_id, hold, healthy_since, last_sample_at FROM cloud_country_release WHERE country='es'");
+  assert.deepEqual(progress, {request_id: first.id, hold: 'awaiting_health', healthy_since: null, last_sample_at: null});
+  assert.deepEqual(effects, [first.effectId]);
+  setChecks({signIn: true, remoteAccess: true, backup: true});
+  assert.equal(await worker.sampleRelease(), 'healthy');
+  assert.equal(await worker.proposeRelease(releaseRevision), undefined);
+
+  at('2026-01-03T00:05:00Z');
+  setChecks({signIn: false, remoteAccess: true, backup: true});
+  assert.equal(await worker.sampleRelease(), 'unhealthy');
+  const laterHold = await worker.proposeRelease(releaseRevision);
+  assert.equal(laterHold?.actionId, 'release_resume');
+  assert.notEqual(laterHold?.id, resume!.id);
+  await actions.decide(actor.token, actor.csrfToken, {requestId: laterHold!.id, version: laterHold!.version, decision: 'rejected'});
+  assert.equal((await reopen().proposeRelease(releaseRevision))?.id, laterHold!.id);
+  assert.equal(await worker.runOnce(), false);
+});
+
+for (const refusedCell of ['first', 'second']) {
+  test(`a definite ${refusedCell}-cell refusal needs a fresh resume and a separate retry approval`, async () => {
+    const fixture = await releaseFixture();
+    const {worker, reopen, cells, effects, at, refusePatch, allowPatch} = fixture;
+    const first = await worker.proposeRelease(releaseRevision, 'first');
+    assert.ok(first);
+    if (refusedCell === 'second') {
+      await approveRelease(first);
+      assert.equal(await worker.runOnce(), true);
+      assert.equal(await worker.sampleRelease(), 'healthy');
+      await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-02 23:55:00+00' WHERE country='es'");
+      at('2026-01-03T00:00:00Z');
+    }
+    const refused = await worker.proposeRelease(releaseRevision, refusedCell);
+    assert.ok(refused);
+    await approveRelease(refused);
+    refusePatch();
+    assert.equal(await worker.runOnce(), false);
+    const resume = await worker.proposeRelease(releaseRevision);
+    assert.equal(resume?.actionId, 'release_resume');
+    assert.equal(resume?.cell, refusedCell);
+    await approveRelease(resume!);
+    const beforeResume = fixture.attempts;
+    if (refusedCell === 'first') {
+      Object.assign(cells.get('first')!, {sourceCommit: nextReleaseRevision, appliedCommit: nextReleaseRevision});
+      assert.equal(await reopen().runOnce(), false);
+      const revised = await worker.proposeRelease(releaseRevision);
+      assert.equal(revised?.version, resume!.version + 1);
+      assert.equal(revised?.evidence, nextReleaseRevision);
+      assert.equal(await worker.runOnce(), false);
+      await approveRelease(revised!);
+    }
+    assert.equal(await reopen().runOnce(), true);
+    assert.equal(fixture.attempts, beforeResume);
+    if (refusedCell === 'second') {
+      assert.equal(await worker.sampleRelease(), 'healthy');
+      assert.equal(await worker.proposeRelease(releaseRevision), undefined);
+      await pool.query("UPDATE cloud_country_release SET last_sample_at='2026-01-03 23:55:00+00' WHERE country='es'");
+      at('2026-01-04T00:00:00Z');
+    }
+    const retry = await worker.proposeRelease(releaseRevision);
+    assert.equal(retry?.cell, refusedCell);
+    assert.equal(retry?.actionId, 'release_expand');
+    assert.notEqual(retry?.id, refused.id);
+    assert.equal((await reopen().proposeRelease(releaseRevision))?.id, retry!.id);
+    assert.equal(await worker.runOnce(), false);
+    assert.equal(fixture.attempts, beforeResume);
+    allowPatch();
+    await approveRelease(retry!);
+    assert.equal(await worker.runOnce(), true);
+    assert.equal(fixture.attempts, beforeResume + 1);
+    assert.equal(effects.at(-1), retry!.effectId);
+    const history = (await actions.read(actor.token)).requests;
+    assert.deepEqual(history.find(row => row.id === refused.id)?.outcome, {status: 'held', reason: 'source_changed'});
+  });
+}
+
+test('a rejected refusal resume stays closed when the refused cell moves to a different baseline', async () => {
+  const {worker, reopen, cells, refusePatch} = await releaseFixture();
+  const first = await worker.proposeRelease(releaseRevision, 'first');
+  assert.ok(first);
+  await approveRelease(first);
+  refusePatch();
+  assert.equal(await worker.runOnce(), false);
+
+  const resume = await worker.proposeRelease(releaseRevision);
+  assert.equal(resume?.actionId, 'release_resume');
+  assert.ok(resume);
+  await actions.decide(actor.token, actor.csrfToken, {requestId: resume.id, version: resume.version, decision: 'rejected'});
+  Object.assign(cells.get('first')!, {sourceCommit: nextReleaseRevision, appliedCommit: nextReleaseRevision});
+  const replay = await reopen().proposeRelease(releaseRevision);
+  assert.equal(replay?.id, resume.id);
+  assert.equal(replay?.state, 'rejected');
+  const {requests} = await actions.read(actor.token);
+  assert.deepEqual(requests.filter(row => row.actionId === 'release_resume').map(row => row.id), [resume.id]);
 });
