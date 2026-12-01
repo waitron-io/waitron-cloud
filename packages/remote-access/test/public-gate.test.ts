@@ -685,7 +685,7 @@ test('public menu serves dish links to visitors and link previews',async t=>{
  assert.equal(await head.text(),'');
  assert.deepEqual(methods,['GET','HEAD']);
  for(const path of [dishPath.replace(dishId,'broken'),dishPath.replace(dishId,dishId.toUpperCase()),
-  dishPath.replace('/dish/','/dish%2F'),dishPath+'/',dishPath+'/more']){
+  dishPath.replace('/dish/','/dish%2F'),dishPath+'/',dishPath+'/more',`/bad_venue/es-ES/dish/${dishId}`]){
   assert.equal((await f.send(path)).status,404,path);
  }
  assert.equal(f.count(),2);
@@ -703,7 +703,7 @@ test('public menu redirects tracked dish links only to a valid clean dish path',
  const redirect=await f.send(tracked,menuAccept,'HEAD');
  assert.equal(redirect.status,302);
  assert.equal(redirect.headers.get('location'),dishPath);
- for(const invalid of [dishPath+'?again=1',dishPath.replace(dishId,'broken')]){
+ for(const invalid of [dishPath+'?again=1',dishPath.replace(dishId,'broken'),`/\\outside.example.test/es-ES/dish/${dishId}`]){
   location=invalid;
   const refusal=await f.send(tracked,menuAccept,'HEAD');
   assert.equal(refusal.status,503);
