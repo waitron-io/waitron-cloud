@@ -519,13 +519,14 @@ test('one relay delivers both venues through a signing-key rotation and restores
  const venueId=rotating.box.venueId,domain=rotating.from.split('@')[1];
  const run=rotate=>runVenueMailSigning(db.pool,venueId,{...signing,rotate});
  await db.pool.query("UPDATE venues SET display_name='Cafe Sol' WHERE id=$1",[venueId]);
- async function deliverBoth(sender){
-  const messages=[];
-  for(const venue of [sender,other])messages.push({...venue,...await submit(venue)});
+ const submitBoth=async()=>[await submit(rotating),await submit(other)];
+ async function deliverBoth([first,second],sender=rotating){
   while(await runtime.worker.runOnce()){}
-  for(const message of messages)await delivered(message);
+  await delivered({...sender,...first});
+  await delivered({...other,...second});
  }
- await deliverBoth(rotating);
+ await deliverBoth(await submitBoth());
+ const queuedBeforeRotation=await submitBoth();
  const create=signing.ses.create;
  signing.ses.create=async(...args)=>{
   const result=await create(...args);
@@ -533,11 +534,11 @@ test('one relay delivers both venues through a signing-key rotation and restores
   return result;
  };
  assert.equal(await run(true),'pending');
- await deliverBoth({...rotating,from:smtpConfig.from,identity:config.identityArn,name:'Cafe Sol'});
+ await deliverBoth(queuedBeforeRotation,{...rotating,from:smtpConfig.from,identity:config.identityArn,name:'Cafe Sol'});
  const {pending,...identity}=fake.identities.get(domain);
  fake.identities.set(domain,{...identity,verified:true});
  assert.equal(await run(false),'verified');
- await deliverBoth(rotating);
+ await deliverBoth(await submitBoth());
 });
 
 // Restoring an older database beside a newly generated file must retain unknown-key refusal.

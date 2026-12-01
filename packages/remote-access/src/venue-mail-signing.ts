@@ -62,8 +62,9 @@ async function saveClaim(client:PoolClient,venueId:string,choice:Choice,config:V
  publicKey:string,tag:string,previousTag?:string):Promise<Claim|undefined>{
  if(!sameChoice(choice,await readChoice(client,venueId,config)))return;
  if(previousTag){
-  // Keep the unique domain reservation through the provider gap.
-  return (await client.query<Claim>(`UPDATE venue_mail_signing SET public_key=$3,tag=$4,ses_failed=false
+  // Keep the domain reservation and discard any evidence written for the old key.
+  return (await client.query<Claim>(`UPDATE venue_mail_signing SET public_key=$3,tag=$4,ses_failed=false,
+   verified=false,verified_at=NULL,ses_identity_arn=NULL
    WHERE venue_id=$1 AND tag=$2 RETURNING *`,[venueId,previousTag,publicKey,tag])).rows[0];
  }
  return (await client.query<Claim>(`INSERT INTO venue_mail_signing

@@ -164,6 +164,30 @@ test('a refused replacement keeps the domain reserved',async t=>{
   [{domain,verified:false}]);
 });
 
+test('late verification of the old key does not verify its replacement',async t=>{
+ const f=await fixture();t.after(f.db.close);
+ const venueId=f.db.venues[0]!;
+ await f.choose();
+ const outbox=new EmailOutbox({activeKeyId:'test',keys:{test:'a'.repeat(64)}});
+ const config={...f.options.config,providerAccountId:'123456789012'};
+ const run=(rotate=false)=>runVenueMailSigning(f.db.pool,venueId,{...f.options,config,outbox,rotate});
+ assert.equal(await run(),'verified');
+ const remove=f.options.ses.remove;
+ f.options.ses.remove=async name=>{
+  assert.equal(await run(),'verified');
+  await remove(name);
+ };
+ const create=f.options.ses.create;
+ f.options.ses.create=async(...args)=>{
+  const result=await create(...args);
+  f.identities.set(domain,{...f.identities.get(domain)!,verified:false,pending:true});
+  return result;
+ };
+ assert.equal(await run(true),'pending');
+ assert.deepEqual((await f.db.pool.query('SELECT verified,verified_at,ses_identity_arn FROM venue_mail_signing WHERE venue_id=$1',[venueId])).rows,
+  [{verified:false,verified_at:null,ses_identity_arn:null}]);
+});
+
 test('only a definitive signing check changes the saved result',async t=>{
  const f=await fixture();t.after(f.db.close);
  const venueId=f.db.venues[0]!,selector=await f.choose();
