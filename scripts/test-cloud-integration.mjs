@@ -260,7 +260,7 @@ export function readSignupToken(text, origin) {
   return token;
 }
 
-function authenticatorCode(secret) {
+export function authenticatorCode(secret) {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';
   assert.ok(/^[A-Z2-7]+$/.test(secret), 'integration.authenticator_secret');
   const bits = [...secret].map(letter => alphabet.indexOf(letter).toString(2).padStart(5, '0')).join('');
@@ -272,7 +272,7 @@ function authenticatorCode(secret) {
 }
 
 const sessionCookies = reply => reply.headers['set-cookie'].map(value => value.split(';')[0]).join('; ');
-function browserSession(reply) {
+export function browserSession(reply) {
   const cookie = sessionCookies(reply);
   const csrf = /__Host-cloud_csrf=([^;]+)/.exec(cookie)?.[1];
   assert.ok(csrf, 'integration.session_csrf');

@@ -123,6 +123,15 @@ to Flux through a read-only Git mirror inside the disposable cluster. Apply
 baseline commit and cell namespace. Wait for both account Deployments to be
 ready at the baseline.
 
+Run the first account Deployment with `deploy/test-cloud/runtime.mjs account`.
+Reuse the support roles in `deploy/kubernetes/local-checks.yaml` for that namespace.
+Use `deploy/test-cloud/proxy.cfg` so the HTTPS proxy forwards to the Flux-managed
+`account` Service. Give the account process the local factor policy used by
+`scripts/test-cloud-integration.mjs` so it can issue fresh sign-in challenges.
+Build the native venue from the streamed verifier pin with
+`node scripts/build-backup-verifier.mjs --streamed` and use the integration
+fixture's disposable backup directory for its signed snapshot journey.
+
 Put `country`, the absolute bare `repository` path and `releaseBranch` in an
 owner-only JSON file. Add a `watch` object with `enabled: true`, the loopback
 `databaseUrl` of the operator's cell, `operatorAccountId`, the local stack's
@@ -130,6 +139,19 @@ owner-only JSON file. Add a `watch` object with `enabled: true`, the loopback
 then the second. Give each its namespace as `name` and an absolute `kubeconfig`
 with its own `release-dispatch` token. Check that the first token can patch its own
 `gitrepository/release` and receives a denial in the second namespace.
+
+Give the first cell a `health` object so the watcher can measure the released
+services. Set `accountPort`, `mailPort` and `gatewayPort` to the loopback forwards
+for its HTTPS account proxy, Mailpit and staff gateway. Set `caFile` to the absolute
+path of its test CA certificate. Wait for readiness through the HTTPS proxy before
+creating synthetic accounts.
+
+Use the paired venue's `venueId`, the full Docker ID in `venueContainer` and the
+native staff availability response in `expectedAvailability`. Give `observer`
+and `owner` their own `example.test` account email and password. Add the backup
+owner's `authenticatorSecret` so its sign-in can complete when mail delivery is
+stopped. Keep those values in the owner-only file with the rest of the rehearsal
+configuration.
 
 ```sh
 node scripts/country-release.mjs publish "$release_config" "$candidate_commit"
@@ -150,11 +172,21 @@ When Kubernetes refuses the patch, the operator action shows the hold and
 its reason. Record the request and its reason, then tear down the disposable
 run. Start a fresh rehearsal after correcting the cause.
 
-End the rehearsal after the first cell. The watcher records `awaiting_health`
-and `watch --propose-next` waits there while the sampler is pending. The
-worker tests use a controlled clock to check that an offer requires 24 hours
-of fresh sign-in, remote access and backup results. Record the first cell's
-outcome and confirm the second cell is still on its baseline before teardown.
+Read the watcher output after the first cell applies the release. A sample signs
+in with a fresh Mailpit challenge, checks the paired venue's staff route through
+the gateway and publishes a signed backup that the owner can list. Look for each
+result on the same line.
+
+```json
+{"cell":"first","signIn":true,"remoteAccess":true,"backup":true}
+```
+
+The worker requires 24 hours of fresh passing samples before `watch --propose-next`
+can offer the second cell. It checks again before dispatch. A failed check holds
+the next cell even after all three journeys recover. Stop mail delivery, the
+private venue peer and storage separately to see each check fail. For each stop,
+record the first cell's outcome and confirm the second cell is still on its
+baseline before teardown. You can start a fresh rehearsal after a hold.
 
 ## Know what stays on your machine
 
