@@ -480,8 +480,9 @@ remain and only sends admitted after resume count towards a new pause.
 
 The offline check injects the policy and encrypted outbox into feedback
 processing. A pause queues notices for the venue owner and the configured
-operator. The Mailpit worker checks that the same pause is active and each
-recipient is still eligible before handing off the notice.
+operator. The Mailpit worker checks that the notice describes the latest pause
+and the recipient still qualifies. If the pause has already been lifted, the
+notice still tells the recipient it occurred.
 
 In the test operator console, open the venue and choose **Resume paid mail**.
 Verify your sign-in if prompted. The request names the exact pause and

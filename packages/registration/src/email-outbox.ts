@@ -235,7 +235,7 @@ export class EmailWorker {
     const pilot=this.#sesRecipient;
     const signingNotice=claim.kind==='venue_signing_lost',pauseNotice=claim.kind==='paid_mail_pause';
     // The local Mailpit adapter is the only sender for pause notices.
-    if(pauseNotice&&(this.#ses||!this.#mailer.sendPaidMailPause||!this.#paidMailPauseOperatorId)){
+    if(pauseNotice&&(this.#ses||!this.#mailer.sendPaidMailPause)){
       await this.#fail(claim,'delivery_configuration',false);
       return true;
     }
@@ -383,7 +383,7 @@ export class EmailWorker {
     if(row.kind==='paid_mail_pause'){
       if(!validPaidMailPauseNotice(message)||message.operator&&message.accountId!==this.#paidMailPauseOperatorId)return false;
       return !!(await client.query(`SELECT 1 FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id
-        JOIN venues v ON v.id=$4 JOIN paid_mail_pauses p ON p.venue_id=v.id AND p.pause_id=$5 AND p.resumed_at IS NULL
+        JOIN venues v ON v.id=$4 JOIN paid_mail_pauses p ON p.venue_id=v.id AND p.pause_id=$5
         WHERE a.id=$1 AND c.email=$2 AND v.organisation_id=$3 AND v.environment='test'
           AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL
           AND ($6 OR EXISTS(SELECT 1 FROM organisation_memberships m WHERE m.account_id=a.id AND m.organisation_id=$3 AND m.is_owner))`,

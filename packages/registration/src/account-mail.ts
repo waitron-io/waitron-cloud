@@ -27,9 +27,9 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
   const text = copy[locale];
   if(kind==='paid_mail_pause'){
     if(!validPaidMailPauseNotice(message))throw new Error('Invalid account email');
-    const venue=message.venueName??message.venueId;
+    const venue=message.venueName??`${locale==='es'?'ID del local':'Venue ID'}: ${message.venueId}`;
     if(message.operator){
-      const subject=locale==='es'?'Waitron Cloud: correo de pago de un local en pausa':'Waitron Cloud: paid venue mail paused';
+      const subject=locale==='es'?'Waitron Cloud: se pausó el correo de pago de un local':'Waitron Cloud: paid venue mail was paused';
       const link=new URL('/operator/venues',origin);
       link.hash=new URLSearchParams({venue:message.venueId,lang:locale}).toString();
       const detail=locale==='es'?'Abre el local para revisar la pausa.':'Open the venue to review the pause.';
@@ -37,9 +37,9 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
 ${detail}
 ${link.href}`};
     }
-    const subject=locale==='es'?'Correo de pago en pausa':'Paid mail paused';
+    const subject=locale==='es'?'Se pausó el correo de pago':'Paid mail was paused';
     const detail=locale==='es'?'Revisa los envíos fallidos en Waitron.':'Review failed deliveries in Waitron.';
-    const help=locale==='es'?'Contacta con soporte para reanudar el envío.':'Contact support to resume sending.';
+    const help=locale==='es'?'Una pausa repetida requiere la intervención de un operador.':'An operator handles repeat pauses.';
     return {subject,text:[venue,detail,...(message.operatorRequired?[help]:[])].join('\n')};
   }
   if(kind==='venue_signing_lost'){
