@@ -158,7 +158,7 @@ test('signed typed retry requires the paid capability and replays its cancelled 
 test('signed typed retry exposes the refusal code and a cooldown in seconds', async t => {
  const f = await relayFixture();
  t.after(() => f.close());
- const smtp = await tlsSmtp();
+ const smtp = await tlsSmtp({distinctProviderIds: true});
  t.after(() => smtp.close());
  const venue = await f.venue();
  await f.enablePaid(venue);

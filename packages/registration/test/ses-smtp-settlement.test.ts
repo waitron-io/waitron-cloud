@@ -294,7 +294,7 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
    class:'password_reset',recipient,displayName:'Ana',locale:'es-ES',timeZone:'Europe/Madrid',
    expiresAt:new Date(Date.now()+1800000).toISOString(),token:''});
   assert.equal((await messages.execute('email-submit',venue.proof('email-submit',body),detached)).created,true);
-  smtp=await tlsSmtp();
+  smtp=await tlsSmtp({distinctProviderIds:true});
   const sesSmtp={smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert},
    scope:{venueId,installationId:venue.installation,recipient,from:smtpConfig.from},allowPaid:true as const};
   const w=new RelayWorker(f.pool,{...f.config,ses,sesSmtp},plan,allowances);
