@@ -99,6 +99,8 @@ days from receipt. A send and its recipient links stay while recent feedback
 or a block needs them. A failure stays on the box’s list for its existing 31-day
 window. For terminal mail with no provider attempt, Cloud uses the handoff
 deadline as the start of the 31 days.
+The retention window keeps a pause cancellation available until its UTC
+allowance month ends, so cleanup cannot charge the unit to that month again.
 
 Cloud expires an independently proven paid hard bounce, complaint or provider
 suppression observation after 12 calendar months in UTC from its event time.

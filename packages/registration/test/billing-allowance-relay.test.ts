@@ -154,6 +154,40 @@ test('paid relay requires consent and a Connected trial, bypasses the free accou
  assert.equal(await f.total(),4n);
 });
 
+test('a paid message cancelled by a pause and resent uses one monthly unit',async t=>{
+ const f=await setup(t),v=await f.venue(),local=await smtp(t);
+ await v.trial();
+ await f.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[v.venueId]);
+ const original=paidAlert(v.body()),ordinary=paidAlert(v.body());
+ await v.submit(original);
+ const pauseId=randomUUID();
+ await f.pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
+  VALUES($1,$2,clock_timestamp(),'complaint',false)`,[v.venueId,pauseId]);
+ const worker=f.worker(local.port);
+ assert.equal(await worker.runOnce(),true);
+ assert.equal(await worker.runOnce(),false);
+ const cancelled=(await v.status(original.messageId)).status;
+ assert.deepEqual([cancelled.state,cancelled.reason],['cancelled','paid_mail_paused']);
+ assert.equal(local.captured.length,0);
+ await f.pool.query('UPDATE paid_mail_pauses SET resumed_at=clock_timestamp() WHERE pause_id=$1',[pauseId]);
+ const replay=await v.submit(original);
+ assert.equal(replay.created,false);
+ assert.deepEqual(replay.status,cancelled);
+
+ await v.submit(ordinary);
+ assert.equal((await v.status(ordinary.messageId,'email-cancel')).status.reason,'cancelled');
+ await v.submit(paidAlert(v.body()));
+ await v.submit(paidAlert(v.body()));
+ const resend={...original,messageId:randomUUID()};
+ assert.equal((await v.submit(resend)).created,true);
+ await assert.rejects(v.submit(paidAlert(v.body())),{code:'allowance_exhausted'});
+
+ for(let i=0;i<3;i++)assert.equal(await worker.runOnce(),true);
+ assert.equal(await worker.runOnce(),false);
+ assert.equal((await v.status(resend.messageId)).status.state,'accepted');
+ assert.equal(local.captured.length,3);
+});
+
 test('test venue owners can give and withdraw paid mail consent without DNS',async t=>{
  const f=await setup(t),v=await f.venue(),other=await f.venue();
  const app=createAccountApp({pool:f.pool,outbox:{} as never,leaseIssuer:f.issuer,planMode:mode,allowances:options,

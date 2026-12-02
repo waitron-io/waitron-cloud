@@ -400,8 +400,9 @@ Both offsets are whole minutes from −840 to 840. The caller still has the
 4,096-byte signed-body limit.
 
 Cloud checks paid consent and authority at submit, including exact retries, and
-again before handoff. Each admitted paid message spends one unit from the venue's
-monthly mail allowance. Existing staff mail at the same paid venue shares that
+again before handoff. Each admitted paid message uses one unit from the venue's
+monthly mail allowance until the worker cancels it because of a paid-mail pause.
+Existing staff mail at the same paid venue shares that
 monthly allowance and can run out of units. The separate free account period
 cap still counts only free mail. You can still read status or cancel an existing message under the
 ordinary grant checks after you withdraw the paid choice. The worker cancels
@@ -446,15 +447,17 @@ A surviving shared, legacy or complaint block returns `409 retry_blocked`. A rec
 Amazon block returns `409 provider_suppressed`. The operator handles these blocks.
 If a new lift would be needed within 30 days of the last one, Cloud returns
 `429 retry_cooldown` with `Retry-After` in seconds.
-Cancellation keeps the allowance debit and any lift. The capability is enabled by
-constructor injection in offline tests. The Waitron screen and live Amazon checks still follow.
+Cancellation keeps any lift and its cooldown. The allowance unit still counts
+except when the worker [cancels the message because of a pause](#handle-a-paid-venue-pause).
+The capability is enabled by constructor injection in offline tests. The Waitron
+screen and live Amazon checks still follow.
 
 ### Handle a paid venue pause
 
 The offline policy uses the venue's bound paid sends from the last seven days.
 It counts each hard bounce or complaint once per send. A hard bounce rate of
-2% with at least two bounces can pause the venue. The complaint rate is 0.05%
-with an explicit offline minimum. Late feedback can still block an address
+2% with at least two bounces can pause the venue. A complaint rate of 0.05%
+with at least two complaints can also pause it. Late feedback can still block an address
 after its send ages out of the pause rate.
 
 A fresh paid submit refused by this policy returns HTTP 403 with
@@ -463,9 +466,12 @@ Cloud queues nothing and keeps no debit or typed-address lift from that submit.
 Status, cancel and exact replays of already admitted messages follow the
 ordinary grant checks. Work already sending can settle. A paid message still
 queued at handoff during the pause, or queued at or before the latest pause,
-returns `cancelled` with reason `paid_mail_paused`. This offline slice keeps
-its existing debit, lift and cooldown. The allowance decision for live
-pause cancellations is still open. Free relay and account mail keep working.
+returns `cancelled` with reason `paid_mail_paused`. This returns the unit to
+the month it was charged in. Keep the original message ID for status or exact
+replay. To resend after the pause is lifted, submit with a new message ID. The
+new submit uses one unit. Other cancellations still count, and any
+typed-address lift and cooldown continue to apply. Free relay and account mail
+keep working.
 
 On signed version 2 configuration, an eligible box can read
 `emailRelay.paidPause` with `pauseId` and `operatorRequired` while the pause

@@ -64,7 +64,7 @@ export async function considerPaidMailPause(client: PoolClient, attemptTag: stri
       AND a.allowance_month>=date_trunc('month',(statement_timestamp() AT TIME ZONE 'UTC')-interval '9 days')::date
       AND a.admitted_at>GREATEST(statement_timestamp()-interval '168 hours',p.resumed_at)
   )
-  SELECT CASE WHEN complaints >= $2::bigint AND complaints*2000 >= sent THEN 'complaint'
+  SELECT CASE WHEN complaints >= GREATEST(2,$2::bigint) AND complaints*2000 >= sent THEN 'complaint'
     WHEN bounces >= 2 AND bounces*50 >= sent THEN 'hard_bounce' END AS reason FROM recent`,
   [attempt.venue_id, policy.paidMailComplaintMinimum]);
   if (!limit?.reason) return;
