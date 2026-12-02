@@ -77,14 +77,22 @@ An applied deletion cannot be rolled back after the transaction commits. Restore
   records. Include an explicit cutoff when you want idle relay schemas cleaned;
   normal admission also prunes expired rows before reserving a budget.
 
-The command does not delete current incident, monitor or probe rows. Those tables keep one current row per venue, route or incident kind. It also leaves installation revocations, hostname changes and security audit data alone because their retention needs a separate policy.
+- [`paidRelayDeliveries`](#paid-venue-mail) removes old paid delivery details and expires paid address blocks.
 
+The command does not delete current incident, monitor or probe rows. Those tables keep one current row per venue, route or incident kind. It also leaves installation revocations, hostname changes and security audit data alone because their retention needs a separate policy.
 
 ## Paid venue mail
 
 Set `cutoffs.paidRelayDeliveries` to the time you want to clean up through, with
 an explicit time zone. Use the current UTC time for a daily run. Enable this
-category only where you operate the paid venue relay.
+category only where you operate the paid venue relay. Use a policy like this:
+
+```json
+{
+  "cutoffs": {"paidRelayDeliveries": "2026-12-01T00:00:00.000Z"},
+  "chunkSize": 100
+}
+```
 
 Each send becomes eligible after 31 days, and each feedback record after 31
 days from receipt. A send and its recipient links stay while recent feedback
@@ -99,5 +107,7 @@ the same address. Other causes still block the address, including Amazon’s own
 list. Reservations, billing debits and unlinked receipt IDs remain for replay,
 billing and deduplication.
 
-Preview before applying. Use the same cutoff for every batch until `hasMore` is
-false. A later run can collect records that are still referenced today.
+Preview before applying. `eligible` counts records you can remove in the
+current state. Removing an event or attempt may make its supporting record
+eligible in a later batch. Use the same cutoff until `hasMore` is false. A later
+run can collect records that still have references today.

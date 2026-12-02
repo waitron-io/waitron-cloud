@@ -10,6 +10,9 @@ ALTER TABLE mail_attempt_recipients ADD CONSTRAINT mail_attempt_recipients_attem
  FOREIGN KEY(attempt_tag,country,provider_account_id,region)
  REFERENCES mail_attempts(attempt_tag,country,provider_account_id,region) ON DELETE CASCADE;
 
+-- Feedback deletion checks references while the provider scope is locked.
+CREATE INDEX mail_suppressions_event_idx ON mail_suppressions(event_id,country,provider_account_id,region);
+
 CREATE FUNCTION require_paid_mail_retention_delete() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE source_installation uuid; source_message uuid;
 BEGIN
