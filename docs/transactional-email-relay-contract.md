@@ -465,7 +465,7 @@ Status, cancel and exact replays of already admitted messages follow the
 ordinary grant checks. Work already sending can settle. A paid message still
 queued at handoff during the pause, or queued at or before the latest pause,
 returns `cancelled` with reason `paid_mail_paused`. This returns the unit to
-the venue’s monthly allowance. Keep the original message ID for status or exact
+the month it was charged in. Keep the original message ID for status or exact
 replay. To resend after the pause is lifted, submit with a new message ID. The
 new submit uses one unit. Other cancellations still count, and any
 typed-address lift and cooldown continue to apply. Free relay and account mail
