@@ -10,7 +10,8 @@ test('guest menu language migration appends after 065 without replacing earlier 
   assert.equal(migrationNames.at(99),'100_paid_mail_typed_retry.sql');
   assert.equal(migrationNames.at(100),'101_paid_mail_retention.sql');
   assert.equal(migrationNames.at(101),'102_paid_mail_pause.sql');
-  assert.equal(migrationNames.at(-1),'103_paid_mail_pause_notices.sql');
+  assert.equal(migrationNames.at(102),'103_paid_mail_pause_notices.sql');
+  assert.equal(migrationNames.at(-1),'104_sent_feature_requests.sql');
 });
 
 test('retained fiscal registry migration keeps its ledger position and original digest', async () => {

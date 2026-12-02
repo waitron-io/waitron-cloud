@@ -26,23 +26,41 @@ function decodeCursor(value: string|undefined, venueId: string): [string, string
  return [parts[1], parts[2]];
 }
 
-const reportSource = `FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id`;
-const visible = `WHERE i.venue_id=$1 AND r.kind='staff' AND r.staff_receipt_owner_id=$2
- AND r.reported_at >= $3::timestamptz AND r.staff_report_body IS NOT NULL`;
+// The list, cursor and exact read must all apply the same scope.
+const visibleReports = `
+ SELECT r.installation_id,r.operation_id,r.reported_at,r.received_at,'staff'::text AS kind,
+  r.version_major,r.version_minor,r.version_patch,
+  CASE WHEN r.environment='test' AND v.environment='test' THEN COALESCE(r.bug_status,'open') END AS bug_status,
+  CASE WHEN r.environment='test' AND v.environment='test' THEN r.fixed_version END AS fixed_version,
+  r.staff_report_body AS report_body,
+  CASE WHEN r.staff_description_at >= $3::timestamptz THEN r.staff_description_body END AS description_body
+ FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id JOIN venues v ON v.id=i.venue_id
+ WHERE v.id=$1 AND r.kind='staff' AND r.staff_receipt_owner_id=$2
+  AND r.reported_at >= $3::timestamptz AND r.staff_report_body IS NOT NULL
+ UNION ALL
+ SELECT f.installation_id,f.operation_id,f.reported_at,f.received_at,'feature-request',
+  NULL,NULL,NULL,NULL,NULL,f.receipt_body,NULL
+ FROM country_feature_requests f
+ JOIN installations i ON i.id=f.installation_id AND i.venue_id=f.venue_id
+ JOIN venues v ON v.id=f.venue_id JOIN legal_businesses b ON b.id=v.legal_business_id
+ WHERE v.id=$1 AND v.environment='test' AND f.country_code=$4 AND b.country_code=$4
+  AND f.receipt_owner_id=$2 AND f.reported_at >= $3::timestamptz AND f.receipt_body IS NOT NULL`;
 
-interface SummaryRow {
+type SummaryRow = {
  installation_id: string;
  operation_id: string;
  reported_at: Date;
+} & ({kind: 'feature-request'} | {
+ kind: 'staff';
  version_major: number;
  version_minor: number;
  version_patch: number;
  bug_status: 'open'|'in_progress'|'fixed'|null;
  fixed_version: string|null;
-}
+});
 
-export async function sentReportsResponse(c: Context, {pool, origin, consume}: {
- pool: Pool; origin: string; consume: (rules: RateRule[]) => Promise<void>;
+export async function sentReportsResponse(c: Context, {pool, origin, featureCountry, consume}: {
+ pool: Pool; origin: string; featureCountry: string|undefined; consume: (rules: RateRule[]) => Promise<void>;
 }): Promise<Response> {
  const list = c.req.path === listPath;
  if (!list && c.req.path !== readPath) throw new AccountHttpError(404, 'not_found');
@@ -66,41 +84,36 @@ export async function sentReportsResponse(c: Context, {pool, origin, consume}: {
     AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
    FOR SHARE OF m`, [venueId, accountId])).rows[0];
   if (!membership) throw denied();
-  const scope = [venueId, accountId, membership.owner_since];
+  const scope = [venueId, accountId, membership.owner_since, featureCountry ?? null];
   if (!list) {
-   const row = (await client.query<{report_body: string; description_body: string|null}>(`
-    SELECT r.staff_report_body AS report_body,
-     CASE WHEN r.staff_description_at >= $3::timestamptz THEN r.staff_description_body END AS description_body
-    ${reportSource}
-    ${visible} AND r.installation_id=$4 AND r.operation_id=$5`, [...scope, installationId, reportId])).rows[0];
+   const row = (await client.query<{kind: SummaryRow['kind']; report_body: string; description_body: string|null}>(`
+    SELECT kind,report_body,description_body FROM (${visibleReports}) r
+    WHERE installation_id=$5 AND operation_id=$6`, [...scope, installationId, reportId])).rows[0];
    if (!row) throw denied();
    await resolveSession(client, token, proof);
-   return {venueId, installationId, reportId, reportBody: row.report_body, descriptionBody: row.description_body};
+   const detail = {venueId, installationId, reportId, reportBody: row.report_body};
+   return row.kind === 'feature-request' ? {...detail, kind: row.kind} : {...detail, descriptionBody: row.description_body};
   }
 
   let cursorTime: string|null = null;
   if (after) {
-   const anchor = (await client.query<{received_at: string}>(`SELECT r.received_at::text
-    ${reportSource}
-    ${visible} AND r.installation_id=$4 AND r.operation_id=$5`, [...scope, ...after])).rows[0];
+   const anchor = (await client.query<{received_at: string}>(`SELECT received_at::text FROM (${visibleReports}) r
+    WHERE installation_id=$5 AND operation_id=$6`, [...scope, ...after])).rows[0];
    if (!anchor) throw invalidInput();
    cursorTime = anchor.received_at;
   }
   const {rows} = await client.query<SummaryRow>(`
-   SELECT r.installation_id,r.operation_id,r.reported_at,r.version_major,r.version_minor,r.version_patch,
-    CASE WHEN r.environment='test' AND v.environment='test' THEN COALESCE(r.bug_status,'open') END AS bug_status,
-    CASE WHEN r.environment='test' AND v.environment='test' THEN r.fixed_version END AS fixed_version
-   ${reportSource} JOIN venues v ON v.id=i.venue_id
-   ${visible} AND ($4::timestamptz IS NULL OR (r.received_at,r.installation_id,r.operation_id)<($4::timestamptz,$5::uuid,$6::uuid))
-   ORDER BY r.received_at DESC,r.installation_id DESC,r.operation_id DESC LIMIT $7`, [...scope, cursorTime, after?.[0], after?.[1], pageSize + 1]);
-  const reports = rows.slice(0, pageSize).map(row => ({
-   installationId: row.installation_id,
-   reportId: row.operation_id,
-   reportedAt: row.reported_at.toISOString(),
-   version: `${row.version_major}.${row.version_minor}.${row.version_patch}`,
-   bugStatus: row.bug_status,
-   fixedVersion: row.fixed_version,
-  }));
+   SELECT installation_id,operation_id,reported_at,kind,version_major,version_minor,version_patch,bug_status,fixed_version
+   FROM (${visibleReports}) r
+   WHERE ($5::timestamptz IS NULL OR (received_at,installation_id,operation_id)<($5::timestamptz,$6::uuid,$7::uuid))
+   ORDER BY received_at DESC,installation_id DESC,operation_id DESC LIMIT $8`, [...scope, cursorTime, after?.[0], after?.[1], pageSize + 1]);
+  const reports = rows.slice(0, pageSize).map(row => {
+   const summary = {installationId: row.installation_id, reportId: row.operation_id, reportedAt: row.reported_at.toISOString()};
+   return row.kind === 'feature-request' ? {...summary, kind: row.kind} : {
+    ...summary, version: `${row.version_major}.${row.version_minor}.${row.version_patch}`,
+    bugStatus: row.bug_status, fixedVersion: row.fixed_version,
+   };
+  });
   const last = reports.at(-1);
   const nextCursor = rows.length > pageSize && last
    ? Buffer.from(JSON.stringify([venueId, last.installationId, last.reportId])).toString('base64url')

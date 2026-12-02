@@ -146,7 +146,8 @@ export class BoxErrorReports{
     const attached=attachmentValue(descriptor,externalBody);
     if(descriptor.kind==='feature-request'){
      if(!country||country!==this.#featureCountry||row.portal_removed_at)throw new BoxErrorReportError('feature_requests_unavailable');
-     await this.#feature(client,country,routing.installationId,venue.environment,initial.venue_id,claims.operationId,descriptor.bodySha256,featureText(attached));
+     await this.#feature(client,country,routing.installationId,venue.environment,initial.venue_id,claims.operationId,descriptor.bodySha256,
+      featureText(attached),externalBody!,new Date(claims.issuedAt));
     }else{
      const attachment=staffBody(action,attached,externalBody!,Date.now());
      await this.#staff(client,action,routing.installationId,initial.venue_id,venue.environment,claims.operationId,claims.body,attachment);
@@ -204,7 +205,7 @@ export class BoxErrorReports{
   return rows[0]?.digest;
  }
  async #feature(client:PoolClient,country:string,installationId:string,environment:string,venueId:string,operationId:string,digest:string,
-  {title,description}:ReturnType<typeof featureText>){
+  {title,description}:ReturnType<typeof featureText>,exactBody:string,reportedAt:Date){
   if((await client.query('SELECT 1 FROM installation_error_reports WHERE installation_id=$1 AND (operation_id=$2 OR description_operation_id=$2)',
    [installationId,operationId])).rowCount)throw new BoxErrorReportError('conflict');
   const prior=await this.#featureDigest(client,installationId,operationId);
@@ -212,8 +213,12 @@ export class BoxErrorReports{
    if(prior!==digest)throw new BoxErrorReportError('conflict');
    return;
   }
-  await client.query(`INSERT INTO country_feature_requests(country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
-   VALUES($1,$2,$3,$4,$5,$6,$7,$8)`,[country,environment,venueId,installationId,operationId,digest,title,description]);
+  // Only the first delivery fixes the receipt owner, proof time and exact attachment.
+  await client.query(`INSERT INTO country_feature_requests
+   (country_code,environment,venue_id,installation_id,operation_id,digest,title,description,receipt_body,reported_at,received_at,receipt_owner_id)
+   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,clock_timestamp(),
+    (SELECT m.account_id FROM organisation_memberships m JOIN venues v ON v.organisation_id=m.organisation_id
+     WHERE v.id=$3 AND m.is_owner))`,[country,environment,venueId,installationId,operationId,digest,title,description,exactBody,reportedAt]);
  }
  async #staff(client:PoolClient,action:'staff-report'|'staff-description',installationId:string,venueId:string,environment:string,operationId:string,signed:string,{value,text}:StaffAttachment){
   if(await this.#featureDigest(client,installationId,operationId))throw new BoxErrorReportError('conflict');
