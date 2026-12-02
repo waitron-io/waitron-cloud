@@ -44,14 +44,24 @@ For the booked rehearsal, apply `identity.yaml` first and place these inputs in 
 
 | Input | What to supply |
 | --- | --- |
-| ConfigMap `spain-rehearsal` | `portal-origin` is `https://d667-practice.waitron.io`. `cell-id` is the synthetic runtime UUID used to sign the initial gateway manifest. |
+| ConfigMap `spain-rehearsal` | `portal-origin` is `https://d667-practice.waitron.io`. `cell-id` is the synthetic runtime UUID used to sign the initial gateway manifest. Set `factor-policy` to the JSON below for synthetic rehearsals. |
 | Secret `spain-rds` | Set `login` to the URI-encoded username and password, joined with a colon, from the handoff's `database.admin_secret_ref`. Encode both values separately. Copy the login just before applying the manifests. If RDS rotates it, update the Secret and restart the database consumers before continuing. |
 | ConfigMap `spain-rds-ca` | Put the Spain RDS CA bundle in `ca.pem` for the existing database commands. |
-| Secret `spain-account` | Set `rate-key` to a 64-character hexadecimal key and `installation-issuer` to the rehearsal's Ed25519 private key in PKCS#8 DER format, encoded as unpadded base64url. |
+| Secret `spain-account` | Set `rate-key` to a 64-character hexadecimal key and `installation-issuer` to the rehearsal's Ed25519 private key in PKCS#8 DER format, encoded as unpadded base64url. Set `factor-keys` and `pairing-keys` to separate JSON objects mapping key IDs to independently generated 64-character hexadecimal keys. Set `factor-active-key-id` and `pairing-active-key-id` to an ID from their respective rings. Generate these keys separately from the rate key, email keys and installation issuer. |
 | Secret `spain-email` | Set `keys` to a JSON object mapping outbox key IDs to 64-character hexadecimal keys. Set `active-key-id` to one of those IDs. |
 | Secrets `spain-remote-worker` and `remote-gateway-identity` | Put `gateway-issuer.pem`, `gateway-signing-key.pem`, `gateway-wireguard.key` and the initial signed `gateway-manifest.json` in `spain-remote-worker`. Supply the matching files named by `remote.yaml` in `remote-gateway-identity`. The manifest, gateway and worker use the same runtime cell UUID. |
 | Secret `spain-mailpit` | Supply `tls.crt`, `tls.key` and `ca.pem` for the private SMTP name `mailpit.waitron-cloud-es.svc.cluster.local`. Put the synthetic SMTP password in `password` and its matching `rehearsal:<password>` line in `auth`. Mailpit captures account mail. To read it, use `kubectl -n waitron-cloud-es port-forward deployment/mailpit 8025:8025`. |
 | Secret `spain-practice-tls` | Put the hand-issued practice certificate chain and its private key together in `proxy.pem`. Mount it read-only in the gateway proxy. |
+
+For `factor-policy` in a synthetic rehearsal, use the [authenticator test policy](../../authenticator-app.md).
+
+```json
+{"loginLifetimeMs":300000,"pendingLifetimeMs":300000,"challengeAttempts":10,"enrolmentAttempts":10,"loginAccount":{"limit":30,"windowSeconds":900},"completeIp":{"limit":30,"windowSeconds":60},"completeAccount":{"limit":30,"windowSeconds":900},"completeChallenge":{"limit":10,"windowSeconds":300},"manageIp":{"limit":30,"windowSeconds":60},"manageAccount":{"limit":30,"windowSeconds":900}}
+```
+
+The remote worker takes the box's WireGuard address from the selected cell's ingress handoff. The
+handoff supplies the practice DNS alias and must include UDP port 51820. Use a fresh cell for
+this rehearsal. Plan the address change separately before reusing a cell with a different address.
 
 Create the initial records with `kubectl create -f remote-state.yaml`. On a retry, continue only if any errors are `AlreadyExists` and both records are present. Check with `kubectl -n waitron-cloud-es get secret/remote-routes lease/remote-gateway`. Apply `schema.yaml` and wait for its Job to complete before applying `country.yaml`. The release pins identify the Job, which runs the registration migration image and has one completion. Stop the rollout if the migration fails. Backup and verifier workloads stay outside this rehearsal. The rendered `country.yaml` includes the gateway Service on TCP 30443, UDP 31820
 and TCP 30999. Both load-balancer target groups attach to all three worker groups.

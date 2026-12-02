@@ -55,8 +55,9 @@ export function secretArtifacts({secret, cellId, trust}) {
 }
 
 async function run() {
-  const {DATABASE_URL, LOCAL_STACK_CONFIG_DIR: directory, CLOUD_STOCKHOLM_REMOTE_CELL: cellId} = process.env;
-  if (!directory || !DATABASE_URL || !isUuid(cellId) || parsePlanMode(process.env.CLOUD_TEST_SERVICE_PLANS,
+  const {DATABASE_URL, LOCAL_STACK_CONFIG_DIR: directory, CLOUD_STOCKHOLM_REMOTE_CELL: cellId,
+    CLOUD_REMOTE_GATEWAY_ENDPOINT: gatewayEndpoint} = process.env;
+  if (!directory || !DATABASE_URL || !isUuid(cellId) || !gatewayEndpoint || parsePlanMode(process.env.CLOUD_TEST_SERVICE_PLANS,
     process.env.CLOUD_VENUE_SERVICE_LEVELS) !== 'existing') throw Error('remote.worker_scope');
   await checkConsumerDatabase(DATABASE_URL, '/app');
   const trust = createPublicKey(await readFile(join(directory, 'gateway-issuer.pem')));
@@ -70,7 +71,7 @@ async function run() {
   process.once('SIGINT', shutdown);
   pool.on('error', () => {process.exitCode = 1; shutdown();});
   try {
-    const {worker} = await openTestRemoteRuntime({pool, directory, mode: 'existing', publication});
+    const {worker} = await openTestRemoteRuntime({pool, directory, mode: 'existing', publication, gatewayEndpoint});
     await writeFile('/tmp/remote-worker-ready', '', {mode: 0o600});
     await runWorkerLoop({signal: stop.signal, concurrency: 1, scheduleIntervalMs: 1000, pollIntervalMs: 250,
       schedule: () => worker.schedule(), runOnce: signal => worker.runOnce(signal),

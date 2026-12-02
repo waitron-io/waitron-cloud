@@ -6,12 +6,44 @@ import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {execFileSync,spawn,spawnSync} from 'node:child_process';
 import {database} from '../../packages/account-http/test/fixtures.ts';
+import {connectedVenue} from '../../packages/translation/test/fixtures.ts';
+import {createLeaseIssuer,InstallationStore} from '../../packages/registration/src/index.ts';
 import {OrganisationPlanStore} from '../../packages/registration/src/organisation-plans.ts';
 import {venueServiceFixture,set} from '../../packages/registration/test/fixtures/venue-service.ts';
 import {RemoteAccessStore} from '../../packages/remote-access/src/placement.ts';
 import {verifyManifest} from '../../packages/remote-access/src/manifest.ts';
 import {bootstrapTestCloud} from './bootstrap.mjs';
 import {loadRuntime} from '../local-stack/runtime.mjs';
+
+test('a fresh Spain cell gives the placed box its selected gateway in the signed configuration exchange', {timeout:30000}, async t=>{
+ const {openTestRemoteRuntime}=await import('./remote-runtime.mjs');
+ const db=await database();t.after(()=>db.close());
+ const directory=await mkdtemp(join(tmpdir(),'cloud-spain-remote-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ await bootstrapTestCloud(directory);
+ const options={pool:db.pool,directory,mode:'existing',gatewayEndpoint:'spain-ingress.example.test:51820'};
+ const {cellId}=await openTestRemoteRuntime(options);
+ const origin='https://cloud.example.test';
+ const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({format:'der',type:'pkcs8'}).toString('base64url'));
+ const box=await connectedVenue(db,issuer,origin);
+ const peer=generateKeyPairSync('x25519').publicKey.export({format:'der',type:'spki'}).subarray(-32).toString('base64');
+ await new RemoteAccessStore(db.pool,options.mode).provision(box.installationId,cellId,peer);
+ const proof=box.proof('configuration',{},randomUUID(),box.lease);
+ const {services}=await new InstallationStore(db.pool,issuer,origin).execute('configuration',proof);
+ assert.equal(services.find(service=>service.service==='remote_access').configuration.endpoint,options.gatewayEndpoint);
+});
+
+test('the explicit gateway address refuses invalid DNS or port and cannot replace an existing cell address', {timeout:30000}, async t=>{
+ const {openTestRemoteRuntime}=await import('./remote-runtime.mjs');
+ const db=await database();t.after(()=>db.close());
+ const directory=await mkdtemp(join(tmpdir(),'cloud-spain-remote-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ await bootstrapTestCloud(directory);
+ const options={pool:db.pool,directory,mode:'existing'};
+ for(const gatewayEndpoint of ['127.0.0.1:51820','spain-ingress.example.test:443']){
+  await assert.rejects(openTestRemoteRuntime({...options,gatewayEndpoint}),/test_cloud.remote_settings/);
+ }
+ await openTestRemoteRuntime({...options,gatewayEndpoint:'spain-ingress.example.test:51820'});
+ await assert.rejects(openTestRemoteRuntime({...options,gatewayEndpoint:'other.example.test:51820'}),/test_cloud.remote_cell_conflict/);
+});
 
 // Empty-route publication, lost mode, or replacing a peer's CSR/key must break these results.
 test('volume-backed remote reconciler publishes paid routes and trusted certificates and withdraws after restart', {timeout:60000},async t=>{

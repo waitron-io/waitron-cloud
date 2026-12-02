@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import contract from '../aws/contracts/p1-roles-v1.json' with { type: 'json' };
+import { isHostname } from '../../packages/remote-access/src/manifest.ts';
 
 import { bindCountryRuntime } from './country-runtime.mjs';
 
@@ -88,6 +89,7 @@ function nodeMetrics(apiRole) {
     exporters: { awsemf: {
       region, namespace: 'ContainerInsights', log_group_name: `/aws/containerinsights/${cluster}/performance`,
       log_stream_name: 'node-metrics', dimension_rollup_option: 'NoDimensionRollup',
+      resource_to_telemetry_conversion: { enabled: true },
       metric_declarations: [{ dimensions: [['ClusterName']], metric_name_selectors: [`^${metric}$`] }],
     } },
     service: { pipelines: { metrics: {
@@ -149,6 +151,10 @@ export function renderDeployment(infrastructure, release) {
       || cells.length !== 1 || cells[0] !== 'es-01') {
     throw new Error('Select es-01 infrastructure with deploy/aws/handoff.mjs');
   }
+  const { dns_name: gatewayHost, udp_ports: udpPorts } = infrastructure.cells['es-01']?.ingress ?? {};
+  if (!isHostname(gatewayHost) || !Array.isArray(udpPorts) || !udpPorts.includes(51820)) {
+    throw new Error('Invalid Spain gateway ingress');
+  }
 
   const source = release?.images ?? {};
   if (release?.version !== 1 || Object.keys(release).length !== 2
@@ -164,7 +170,7 @@ export function renderDeployment(infrastructure, release) {
   const country = countryWorkloads(images, gateway);
   const schema = schemaJob(images);
   const identity = countryIdentity(infrastructure.workload_roles, country, remote);
-  bindCountryRuntime(infrastructure.database, country, schema);
+  bindCountryRuntime(infrastructure.database, country, schema, `${gatewayHost}:51820`);
   countryIngress(country, gateway, remote.find(item => item.kind === 'Service'), images['remote-gateway']);
   // Route publication and election own the records after their initial creation.
   const state = remote.filter(item => item.kind === 'Secret' || item.kind === 'Lease');

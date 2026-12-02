@@ -41,7 +41,7 @@ function mailpit(namespace) {
   ];
 }
 
-export function bindCountryRuntime(database, country, schema) {
+export function bindCountryRuntime(database, country, schema, gatewayEndpoint) {
   const {endpoint, name, port} = database ?? {};
   // The PostgreSQL client sets the TLS server name only for a hostname.
   if (typeof endpoint !== 'string' || !/^[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z][a-z0-9-]*$/i.test(endpoint)
@@ -64,7 +64,8 @@ export function bindCountryRuntime(database, country, schema) {
     if (name === 'remote-worker') {
       // This worker checks the schema itself. Mount only the inputs it reads and keep its state directory writable.
       const directory = '/run/remote-worker';
-      container.env.push(config('CLOUD_STOCKHOLM_REMOTE_CELL', 'cell-id'), setting('LOCAL_STACK_CONFIG_DIR', directory));
+      container.env.push(config('CLOUD_STOCKHOLM_REMOTE_CELL', 'cell-id'), setting('LOCAL_STACK_CONFIG_DIR', directory),
+        setting('CLOUD_REMOTE_GATEWAY_ENDPOINT', gatewayEndpoint));
       pod.volumes.push(secretVolume('remote-worker', 'spain-remote-worker', {defaultMode: 0o600}));
       for (const file of ['gateway-issuer.pem', 'gateway-signing-key.pem', 'gateway-wireguard.key', 'gateway-manifest.json']) {
         container.volumeMounts.push({...mount('remote-worker', `${directory}/${file}`), subPath: file});
@@ -77,7 +78,12 @@ export function bindCountryRuntime(database, country, schema) {
     if (name === 'account') {
       container.env.push(portalOrigin, setting('CLOUD_COUNTRY_CODE', 'ES'),
         secret('CLOUD_HTTP_RATE_KEY', 'rate-key', 'spain-account'),
-        secret('CLOUD_INSTALLATION_ISSUER_KEY', 'installation-issuer', 'spain-account'));
+        secret('CLOUD_INSTALLATION_ISSUER_KEY', 'installation-issuer', 'spain-account'),
+        config('CLOUD_FACTOR_POLICY', 'factor-policy'),
+        secret('CLOUD_FACTOR_ACTIVE_KEY_ID', 'factor-active-key-id', 'spain-account'),
+        secret('CLOUD_FACTOR_KEYS', 'factor-keys', 'spain-account'),
+        secret('CLOUD_PAIRING_ACTIVE_KEY_ID', 'pairing-active-key-id', 'spain-account'),
+        secret('CLOUD_PAIRING_KEYS', 'pairing-keys', 'spain-account'));
     }
     if (name === 'email') {
       container.env.push(portalOrigin, setting('CLOUD_MAIL_TRANSPORT', 'smtp'),
