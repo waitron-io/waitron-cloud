@@ -423,7 +423,9 @@ The [remaining phone check](superpowers/plans/2026-11-25-d643-public-customer-me
 is to use **Copy link** and the QR code once both test Cloud route checks pass, then
 confirm the test dish and photo have been removed.
 Check uploaded fonts through the paired box when Waitron serves them.
-Migration 098 retires the [hosted copy](backlog/guest-menu.md) before the paired phone rehearsal.
+Migration 098 retires the [hosted copy](backlog/guest-menu.md). The
+[signing reader](waitron-integration-contract.md#live-guest-menu-controls) refuses
+the retired actions.
 The gateway test also covers GET and HEAD for dish links. Check a real link preview
 with the paired box once Waitron A1750 provides the dish page and its preview metadata.
 Complete the paired-box checks for takeover, upgrade, outage and fonts. Measure

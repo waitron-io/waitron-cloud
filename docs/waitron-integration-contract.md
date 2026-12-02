@@ -2929,3 +2929,5 @@ revoking a connection.
 Waitron stopped sending hosted publications in [#4266](https://github.com/clintongormley/waitron/pull/4266).
 Cloud retired the three signed hosted-menu actions and the `/m/<venue>` reader.
 Migration 098 discards stored pages and keeps venue blocks and their revisions.
+The Cloud signing reader uses Contract `0.2.86` and returns `invalid_proof` for
+`guest-menu-publish`, `guest-menu-status` and `guest-menu-withdraw`.

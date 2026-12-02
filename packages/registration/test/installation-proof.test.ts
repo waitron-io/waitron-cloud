@@ -10,10 +10,14 @@ const now=1800000000000,origin='https://cloud.example.test';
 const leaseClaims={origin,leaseId:randomUUID(),installationId:randomUUID(),venueId:randomUUID(),environment:'test' as const,publicKey,issuedAt:now,expiresAt:now+3600000};
 const lease=issuer.issue(leaseClaims);
 const claims:MachineClaims={origin,action:'configuration',installationId:leaseClaims.installationId,operationId:randomUUID(),issuedAt:now,lease:JSON.stringify(lease),body:'{}'};
-function proof(c=claims){const bytes=encodeMachine(c);return {payload:bytes.toString('base64url'),signature:sign(null,bytes,key.privateKey).toString('base64url')};}
+function proof(c:Omit<MachineClaims,'action'>&{action:MachineClaims['action']|'guest-menu-publish'}=claims){const bytes=encodeMachine(c);return {payload:bytes.toString('base64url'),signature:sign(null,bytes,key.privateKey).toString('base64url')};}
 test('Cloud trust refusals use the installed contract error identity',()=>{
  assert.equal(InstallationError,SharedInstallationError);
  assert.throws(()=>createLeaseTrust(issuer,'not-json'),SharedInstallationError);
+});
+test('Cloud refuses signed requests for the retired guest-menu-publish action',()=>{
+ const signed=proof({...claims,action:'guest-menu-publish'});
+ assert.throws(()=>readMachineClaims(signed),error=>error instanceof InstallationError&&error.code==='invalid_proof');
 });
 test('address lookup uses the existing signed namespace and cannot be relabelled as another action',()=>{
  const value={...claims,action:'address-lookup' as const,body:JSON.stringify({version:1,kind:'suggest',workflowId:randomUUID(),query:'Calle de Prueba',language:'es'})};
