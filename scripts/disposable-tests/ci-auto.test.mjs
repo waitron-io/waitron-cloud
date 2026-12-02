@@ -1187,7 +1187,8 @@ for(const state of ['cancel-not-sent','cancel-ack-lost','rerun-ack-lost','active
 for(const [state,wanted] of [
  ['completed',{'790':2}],
  ['queued',{'789':2,'790':2}],
- ['wrong attempt',{'789':2,'790':2}]
+ ['wrong attempt',{'789':2,'790':2}],
+ ['wrong head',{'789':2,'790':2}]
 ])test(`a queued hosted run summary preserves only unresolved markers when its exact attempt is ${state}`,async()=>{
  const f=fixture(),get=f.api.get,postRefusals=[];
  let value='{"789":2,"790":2}';
@@ -1195,7 +1196,7 @@ for(const [state,wanted] of [
  f.api.get=async(path,options)=>{
   if(path.endsWith('/DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value};
   if(path.endsWith('/actions/runs/789/attempts/2'))return {
-   ...f.run,run_attempt:state==='wrong attempt'?1:2,
+   ...f.run,run_attempt:state==='wrong attempt'?1:2,head_sha:state==='wrong head'?execution:head,
    status:state==='queued'?'queued':'completed',conclusion:state==='queued'?null:'failure'
   };
   return get(path,options);
@@ -1209,7 +1210,7 @@ for(const [state,wanted] of [
   throw Object.assign(new Error('Cannot cancel a workflow re-run that has not yet queued'),{status:409});
  };
  await controller.recoverHostedAttempts({api:f.api,policy,excludeRuns:new Set([790]),onError:error=>{
-  if(state!=='wrong attempt')throw error;
+  if(state!=='wrong attempt' && state!=='wrong head')throw error;
  }});
  assert.deepEqual(JSON.parse(value),wanted);
  assert.deepEqual(postRefusals,[]);

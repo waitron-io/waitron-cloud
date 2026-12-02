@@ -34,7 +34,8 @@ stays separate.
 - A1810: record an ordinary server admission during a persistent short run list on the controller
   installed from [#1563](https://github.com/waitron-io/waitron-cloud/pull/1563). The local regression
   covers admission from the recent list and withholding capacity publication while the filtered
-  list is short.
+  list is short. A local regression also covers clearing a marker after its exact attempt
+  finishes while its run still says queued. Observe that retirement on an installed controller.
 - A run omitted from GitHub's status lists and older than the newest 100 can still be
   missed, so the campaign's SERVER STUCK alarm stays. The watcher owns connecting A1456's
   status command to it.
