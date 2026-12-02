@@ -202,8 +202,8 @@ For a synthetic check, a signed-in owner can POST `{"venueId":"…"}` to
 `/api/account/country-feature-requests/list` with their session cookie, same
 origin and CSRF token. It returns the newest 50 test requests in their
 country as `{"requests":[{"title":"…","description":"…"}]}`. This endpoint
-allows 30 reads per account per minute. The Waitron form, Cloud screen and
-feature-request entries in **Sent reports** still need their own changes.
+allows 30 reads per account per minute. In Cloud, choose **Feature requests**
+on your venue card to see this list. The Waitron form is tracked separately.
 
 ```sh
 node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/country-feature-requests.test.ts
@@ -215,7 +215,11 @@ Sign in to Cloud, open **Venues**, and choose **Sent reports** on your venue car
 Open a report to see the exact body the box sent. A description sent separately
 appears below it. Choose **Older reports** to continue through the list.
 
-Reports received while a venue is marked test show **Open**, **Being worked on**
+For an eligible test venue, open a **Feature suggestion** to see its original
+title and description, including spacing. **Feature requests** shows the
+country list with surrounding whitespace trimmed.
+
+Bug reports received while a venue is marked test show **Open**, **Being worked on**
 or **Fixed in version X** as long as it stays marked test. A report starts open.
 Choose **Refresh** after staff refresh the linked issue to read the latest saved
 status. You can see the status without a GitHub account. [Staff instructions](local-monitoring.md#link-a-test-report-to-an-issue).
@@ -226,6 +230,9 @@ even if they arrived later. A description sent separately must arrive under the
 same owner as the original, and its own time must fall within your current
 ownership. Reports stored before the Sent reports upgrade lack an exact copy and
 stay out of this view. For existing owners the cutoff starts at migration time.
+For feature suggestions, Cloud uses the time of the first accepted signed proof
+and keeps its receipt through retries. Suggestions stored before migration 104
+appear only in the country list.
 
 The cutoff compares the signed box time with the database time of the ownership
 write, which precedes the transfer commit. A fast box clock can date a delayed report or
@@ -236,7 +243,7 @@ still hide it.
 Run the synthetic loopback HTTP, database wait, migration and owner-reader cases:
 
 ```sh
-node scripts/test-postgres.mjs exec node --test --test-concurrency=1 packages/account-http/test/staff-problem-reports.test.ts packages/account-http/test/sent-reports.test.ts packages/registration/test/staff-problem-reports.test.ts packages/operations/test/staff-problem-reports.test.ts packages/account-http/test/box-error-reports.test.ts packages/registration/test/box-error-reports.test.ts
+node scripts/test-postgres.mjs exec node --test --test-concurrency=1 packages/account-http/test/staff-problem-reports.test.ts packages/account-http/test/sent-reports.test.ts packages/account-http/test/country-feature-requests.test.ts packages/registration/test/staff-problem-reports.test.ts packages/operations/test/staff-problem-reports.test.ts packages/account-http/test/box-error-reports.test.ts packages/registration/test/box-error-reports.test.ts
 ```
 
 ## Measure storage and reads before sizing a service

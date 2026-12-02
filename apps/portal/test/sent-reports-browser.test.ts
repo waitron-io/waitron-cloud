@@ -7,7 +7,8 @@ import {completeBrowserEmail, startPortalFixture} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 
 test('an owner sees refreshed bug status and opens exact signed reports from the venue card', async t => {
- const f = await startPortalFixture();
+ const f = await startPortalFixture(undefined, undefined, undefined, undefined, false,
+  undefined, undefined, undefined, {code: 'ES', planMode: 'test-venue-levels'});
  try {
   const box = await connectedVenue(f.db, f.issuer, f.origin);
   const email = (await f.db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1', [box.accountId])).rows[0].email;
@@ -15,8 +16,14 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
   const original = JSON.stringify({version: '1.2.3', time: Date.now(), logs: [],
    details: {device: 'till', equipment: ['printer'], upgradedAt: null, hosting: 'on_prem'}}, null, 2) + '\n';
   const later = JSON.stringify({reportId, description: 'Paper jam\n<em>plain text</em>\n' + 'Á'.repeat(210), time: Date.now()}) + '\n';
-  for (const [action, body, operationId] of [['staff-report', original, reportId], ['staff-description', later, randomUUID()]] as const) {
-   const signed = box.proof(action, {version: 1, bodySha256: createHash('sha256').update(body).digest('hex'), bodyBytes: Buffer.byteLength(body)}, operationId, box.lease);
+  const suggestion = {title: '  Atajos de teclado  ', description: ' \n Deja <em>las teclas</em> visibles.\n' + 'Á'.repeat(210) + ' \t'};
+  const featureBody = JSON.stringify(suggestion, null, 2) + '\n';
+  for (const [action, body, operationId, kind] of [
+   ['staff-report', original, reportId, undefined], ['staff-description', later, randomUUID(), undefined],
+   ['staff-report', featureBody, randomUUID(), 'feature-request'],
+  ] as const) {
+   const signed = box.proof(action, {version: 1, bodySha256: createHash('sha256').update(body).digest('hex'),
+    bodyBytes: Buffer.byteLength(body), ...(kind ? {kind} : {})}, operationId, box.lease);
    const reply = await fetch(f.origin + '/api/installations/' + action, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...signed, body})});
    assert.equal(reply.status, 200, await reply.clone().text());
   }
@@ -32,6 +39,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
 
   const command = await bugStatusCommand(t, f.db.schema);
   let linked = false;
+  let compared = false;
   const screenshots = process.env.SENT_REPORTS_SCREENSHOTS;
   const layouts = screenshots
    ? (['en', 'es'] as const).flatMap(locale => (['light', 'dark'] as const).flatMap(colorScheme => [390, 1280].map(width => ({locale, colorScheme, width}))))
@@ -63,6 +71,23 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    assert.equal(await region.locator('pre em').count(), 0);
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
    if (screenshots) await region.screenshot({path: `${screenshots}/${locale}-${colorScheme}-${width}.png`});
+   const suggestionButton = region.getByRole('button', {name: locale === 'en' ? /Feature suggestion/ : /Sugerencia/});
+   await suggestionButton.press('Enter');
+   await region.getByRole('heading', {name: locale === 'en' ? 'Title' : 'Título', exact: true}).waitFor();
+   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H5');
+   assert.deepEqual(await region.locator('pre').allTextContents(), [suggestion.title, suggestion.description]);
+   assert.equal(await region.locator('pre em').count(), 0);
+   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+   if (screenshots) await region.screenshot({path: `${screenshots}/feature-${locale}-${colorScheme}-${width}.png`});
+   if (!compared) {
+    await page.getByRole('button', {name: 'Feature requests', exact: true}).press('Enter');
+    const country = page.locator('.country-feature-requests');
+    const item = country.getByRole('listitem');
+    assert.deepEqual([await item.getByRole('heading').textContent(), await item.locator('p').textContent()],
+     [suggestion.title.trim(), suggestion.description.trim()]);
+    await country.getByRole('button', {name: 'Close', exact: true}).press('Enter');
+    compared = true;
+   }
    await region.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
    await page.waitForFunction(name => document.activeElement?.tagName === 'WT-BUTTON' && document.activeElement.textContent?.trim() === name, label);
   }

@@ -5,6 +5,8 @@ import {setTimeout as delay} from 'node:timers/promises';
 import type {HttpBindings} from '@hono/node-server';
 import {createSession} from '@waitron-cloud/identity';
 import {createLeaseIssuer, transaction} from '@waitron-cloud/registration';
+import {migrate} from '../../registration/src/migrate.ts';
+import {migrationRelease} from '../../registration/test/fixtures/migration-release.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {connectedVenue, database} from '../../translation/test/fixtures.ts';
@@ -81,6 +83,49 @@ test('a paired box sends one country feature request even when two deliveries ra
    title: 'Shortcuts', description: 'Use the keyboard.\nShow the keys.'}]);
  assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM installation_error_reports')).rows[0].n, 0);
  assert.deepEqual((await db.pool.query('SELECT * FROM installation_operations')).rows, originalOperations);
+});
+
+test('a fresh signed retry after handover preserves the first exact feature receipt', async () => {
+ const operation = randomUUID();
+ const issuedAt = Date.now() - 1000;
+ await expectReply(await send(suggestion, operation, undefined, 'staff-report', issuedAt), 200, {received: true});
+ const receipt = async () => (await db.pool.query(
+  'SELECT to_jsonb(f) AS receipt FROM country_feature_requests f WHERE operation_id=$1', [operation],
+ )).rows[0].receipt;
+ const first = await receipt();
+ assert.equal(first.receipt_body, suggestion);
+ assert.equal(first.receipt_owner_id, box.accountId);
+ assert.equal(Date.parse(first.reported_at), issuedAt);
+ assert.ok(Date.parse(first.received_at) > issuedAt);
+
+ const next = await connectedVenue(db, issuer, origin);
+ await db.pool.query(`UPDATE organisation_memberships SET account_id=$2, owner_since=clock_timestamp()
+  WHERE organisation_id=$1 AND is_owner`, [box.organisationId, next.accountId]);
+ await expectReply(await send(suggestion, operation), 200, {received: true});
+ assert.deepEqual(await receipt(), first);
+});
+
+test('upgrading and retrying an earlier feature request leaves it without an exact receipt', async () => {
+ const old = await migrationRelease(103);
+ try {
+  await db.pool.query(`DROP SCHEMA "${db.schema}" CASCADE; CREATE SCHEMA "${db.schema}"`);
+  await old.migrate(db.pool);
+  box = await connectedVenue(db, issuer, origin);
+  const operation = randomUUID();
+  await db.pool.query(`INSERT INTO country_feature_requests(country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
+   VALUES('ES','test',$1,$2,$3,$4,'Shortcuts','Use the keyboard.')`,
+  [box.venueId, box.installationId, operation, createHash('sha256').update(suggestion).digest('hex')]);
+
+  await migrate(db.pool);
+  await expectReply(await send(suggestion, operation), 200, {received: true});
+  const {rows: [{receipt}]} = await db.pool.query(
+   'SELECT to_jsonb(f) AS receipt FROM country_feature_requests f WHERE operation_id=$1', [operation],
+  );
+  assert.deepEqual(
+   [receipt.receipt_body, receipt.receipt_owner_id, receipt.reported_at, receipt.received_at],
+   [null, null, null, null],
+  );
+ } finally { await old.close(); }
 });
 
 test('a feature send requires the named test mode, local country and a current test venue', async () => {

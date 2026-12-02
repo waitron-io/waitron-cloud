@@ -1,11 +1,16 @@
-export interface SentReportSummary {
+interface SentReportKey {
  installationId: string;
  reportId: string;
+}
+
+export type SentReportSummary = SentReportKey & {
  reportedAt: string;
+} & ({kind: 'feature-request'} | {
+ kind?: never;
  version: string;
  bugStatus: 'open'|'in_progress'|'fixed'|null;
  fixedVersion: string|null;
-}
+});
 
 export interface SentReportsPage {
  venueId: string;
@@ -13,13 +18,10 @@ export interface SentReportsPage {
  nextCursor: string|null;
 }
 
-export interface SentReportDetail {
+export type SentReportDetail = SentReportKey & {
  venueId: string;
- installationId: string;
- reportId: string;
  reportBody: string;
- descriptionBody: string|null;
-}
+} & ({kind: 'feature-request'} | {kind?: never; descriptionBody: string|null});
 
 const uuid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
 const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -34,19 +36,36 @@ function fields(value: unknown, keys: string[]): value is Record<string, unknown
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
 }
 
+export function sentFeatureText(value: string) {
+ let parsed: unknown;
+ try { parsed = JSON.parse(value); } catch { return null; }
+ if (!fields(parsed, ['title', 'description']) || typeof parsed.title !== 'string' || typeof parsed.description !== 'string') return null;
+ return {title: parsed.title, description: parsed.description};
+}
+
+function validSummary(value: unknown): value is SentReportSummary {
+ if (fields(value, ['installationId', 'reportId', 'reportedAt', 'kind'])) {
+  return value.kind === 'feature-request' && uuid(value.installationId) && uuid(value.reportId) && timestamp(value.reportedAt);
+ }
+ return fields(value, ['installationId', 'reportId', 'reportedAt', 'version', 'bugStatus', 'fixedVersion'])
+  && uuid(value.installationId) && uuid(value.reportId) && timestamp(value.reportedAt)
+  && version(value.version)
+  && (value.bugStatus === 'fixed' ? fixedVersion(value.fixedVersion)
+   : (value.bugStatus === null || value.bugStatus === 'open' || value.bugStatus === 'in_progress') && value.fixedVersion === null);
+}
+
 export function validSentReportsPage(value: unknown): value is SentReportsPage {
  return fields(value, ['venueId', 'reports', 'nextCursor']) && uuid(value.venueId)
   && (value.nextCursor === null || typeof value.nextCursor === 'string' && /^[A-Za-z0-9_-]{1,256}$/.test(value.nextCursor))
-  && Array.isArray(value.reports) && value.reports.length <= 50
-  && value.reports.every(r => fields(r, ['installationId', 'reportId', 'reportedAt', 'version', 'bugStatus', 'fixedVersion'])
-   && uuid(r.installationId) && uuid(r.reportId) && timestamp(r.reportedAt)
-   && version(r.version)
-   && (r.bugStatus === 'fixed' ? fixedVersion(r.fixedVersion)
-    : (r.bugStatus === null || r.bugStatus === 'open' || r.bugStatus === 'in_progress') && r.fixedVersion === null))
+  && Array.isArray(value.reports) && value.reports.length <= 50 && value.reports.every(validSummary)
   && new Set(value.reports.map(r => `${r.installationId}/${r.reportId}`)).size === value.reports.length;
 }
 
 export function validSentReportDetail(value: unknown): value is SentReportDetail {
+ if (fields(value, ['venueId', 'installationId', 'reportId', 'reportBody', 'kind'])) {
+  return value.kind === 'feature-request' && uuid(value.venueId) && uuid(value.installationId) && uuid(value.reportId)
+   && typeof value.reportBody === 'string' && body(value.reportBody) && sentFeatureText(value.reportBody) !== null;
+ }
  return fields(value, ['venueId', 'installationId', 'reportId', 'reportBody', 'descriptionBody'])
   && uuid(value.venueId) && uuid(value.installationId) && uuid(value.reportId)
   && body(value.reportBody) && (value.descriptionBody === null || body(value.descriptionBody));

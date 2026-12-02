@@ -2,6 +2,7 @@ import {html, nothing, type LitElement} from 'lit';
 import type {PortalApp} from './app.ts';
 import {formatDateTime} from './dates.ts';
 import {permissionActions} from './permission-actions.ts';
+import {sentFeatureText} from './sent-reports-types.ts';
 
 export function sentReportsScreen(app: PortalApp, venueId: string) {
  const c = app.copy, reports = app.sentReports;
@@ -21,13 +22,15 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
   ${reports.pending ? html`<p role="status">${c.wait}</p>` : nothing}
   ${reports.page && !reports.page.reports.length ? html`<p>${c.noSentReports}</p>` : nothing}
   ${reports.page?.reports.length ? html`<ul>${reports.page.reports.map(report => {
-   const status = report.fixedVersion ? c.sentReportFixed.replace('{version}', report.fixedVersion)
+   const label = report.kind === 'feature-request' ? c.sentFeatureSuggestion : report.version;
+   const status = report.kind === 'feature-request' ? ''
+    : report.fixedVersion ? c.sentReportFixed.replace('{version}', report.fixedVersion)
     : report.bugStatus === 'open' ? c.sentReportOpen : report.bugStatus === 'in_progress' ? c.sentReportInProgress : '';
    return html`<li>
    <wt-button .disabled=${busy} @click=${async () => {
     await reports.read(report);
     if (reports.detail?.reportId === report.reportId && reports.detail.installationId === report.installationId) focus(detailId);
-   }}><span><time datetime=${report.reportedAt}>${formatDateTime(report.reportedAt, app.locale)}</time> · ${report.version}${status ? html` · ${status}` : nothing}</span></wt-button>
+   }}><span><time datetime=${report.reportedAt}>${formatDateTime(report.reportedAt, app.locale)}</time> · ${label}${status ? html` · ${status}` : nothing}</span></wt-button>
   </li>`; })}</ul>` : nothing}
   <div class="sent-reports-actions">
    <wt-button .disabled=${busy} @click=${() => { void reports.load(); }}>${c.refreshSentReports}</wt-button>
@@ -43,7 +46,14 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
     trigger?.shadowRoot?.querySelector('button')?.focus();
    }}>${c.close}</wt-button>
   </div>
-  ${detail ? html`<h5 id=${detailId} tabindex="-1">${c.sentReportBody}</h5><pre>${detail.reportBody}</pre>
-   ${detail.descriptionBody === null ? nothing : html`<h5>${c.sentReportDescription}</h5><pre>${detail.descriptionBody}</pre>`}` : nothing}
+  ${detail?.kind === 'feature-request' ? featureDetail(detail.reportBody, detailId, c) :
+   detail ? html`<h5 id=${detailId} tabindex="-1">${c.sentReportBody}</h5><pre>${detail.reportBody}</pre>
+    ${detail.descriptionBody === null ? nothing : html`<h5>${c.sentReportDescription}</h5><pre>${detail.descriptionBody}</pre>`}` : nothing}
  </section>`;
+}
+
+function featureDetail(body: string, id: string, copy: PortalApp['copy']) {
+ const feature = sentFeatureText(body);
+ return feature ? html`<h5 id=${id} tabindex="-1">${copy.sentFeatureTitle}</h5><pre dir="auto">${feature.title}</pre>
+  <h5>${copy.sentReportDescription}</h5><pre dir="auto">${feature.description}</pre>` : nothing;
 }

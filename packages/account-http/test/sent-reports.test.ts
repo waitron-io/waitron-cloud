@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync, randomUUID} from 'node:crypto';
+import {createHash, generateKeyPairSync, randomUUID} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
 import {after, before, beforeEach, test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
@@ -16,6 +16,8 @@ const cutoff = '2026-11-01T12:00:00.000Z';
 const beforeCutoff = '2026-11-01T11:59:59.999999Z';
 const exact = ' {"version":"1.2.3"}\n';
 const later = '{"description":"Impresora"}\n';
+const feature = ' {"title":"  Teclas  ","description":" Ágil <em>así</em> "}\n';
+const receivedAt = '2026-11-02T12:00:00.123456Z';
 let db: Awaited<ReturnType<typeof database>>;
 let box: Awaited<ReturnType<typeof connectedVenue>>;
 let owner: Awaited<ReturnType<typeof createSession>>;
@@ -28,8 +30,14 @@ beforeEach(async () => {
  box = await connectedVenue(db, issuer, origin);
  owner = await transaction(db.pool, client => createSession(client, box.accountId));
  await db.pool.query('UPDATE organisation_memberships SET owner_since=$2 WHERE organisation_id=$1', [box.organisationId, cutoff]);
- app = createAccountApp({pool: db.pool, outbox: db.outbox, config: {portalOrigin: origin, production: true, rateKey: db.rateKey, trustedProxyIps: []}});
+ app = server();
 });
+
+function server(features = false) {
+ return createAccountApp({pool: db.pool, outbox: db.outbox,
+  ...(features ? {planMode: 'test-venue-levels', leaseIssuer: issuer} : {}),
+  config: {portalOrigin: origin, countryCode: 'ES', production: !features, rateKey: db.rateKey, trustedProxyIps: []}});
+}
 
 function request(action: 'list'|'read', fields: Record<string, unknown> = {}, headers: Record<string, string> = {}) {
  return app.request(origin + '/api/account/sent-reports/' + action, {
@@ -46,7 +54,7 @@ async function seed({reportedAt = cutoff, descriptionAt = cutoff, receiptOwner =
  await db.pool.query(`INSERT INTO installation_error_reports
   (installation_id,operation_id,environment,digest,kind,version_major,version_minor,version_patch,reported_at,received_at,logs,details,description,staff_receipt_owner_id,staff_report_body,staff_description_body,staff_description_at)
   SELECT $1,id,$2,repeat('a',64),'staff',1,2,3,$3,$4,'[]','{}','Structured copy',$5,$6,$7,$8 FROM unnest($9::uuid[]) AS id`,
- [installationId, environment, reportedAt, '2026-11-02T12:00:00.123456Z', receiptOwner, exact, later, descriptionAt, ids]);
+ [installationId, environment, reportedAt, receivedAt, receiptOwner, exact, later, descriptionAt, ids]);
  return ids[0]!;
 }
 
@@ -113,6 +121,104 @@ test('Sent reports pages tied receipt times over current and replaced boxes in a
  assert.equal((await request('read', {installationId: previous, reportId: page.reports.find((r: {installationId: string}) => r.installationId === previous).reportId})).status, 200);
  const other = await connectedVenue(db, issuer, origin);
  assert.equal((await request('list', {venueId: other.venueId, cursor: page.nextCursor})).status, 400);
+});
+
+async function seedFeature({ids = [randomUUID()], installationId = box.installationId, country = 'ES',
+ receiptOwner = box.accountId, receiptBody = feature, reportedAt = cutoff}: {
+ ids?: string[]; installationId?: string; country?: string; receiptOwner?: string|null; receiptBody?: string|null; reportedAt?: string;
+} = {}) {
+ await db.pool.query(`INSERT INTO country_feature_requests
+  (venue_id,installation_id,operation_id,country_code,environment,digest,title,description,receipt_owner_id,receipt_body,reported_at,received_at)
+  SELECT $1,$2,id,$3,'test',repeat('a',64),'Teclas','Ágil <em>así</em>',$4,$5,$6,$7 FROM unnest($8::uuid[]) AS id`,
+ [box.venueId, installationId, country, receiptOwner, receiptBody, receiptBody === null ? null : reportedAt,
+  receiptBody === null ? null : receivedAt, ids]);
+ return ids[0]!;
+}
+
+test('Sent reports pages mixed receipts at tied times and opens exact suggestions from a replaced box', async () => {
+ app = server(true);
+ const previous = randomUUID();
+ await db.pool.query(`INSERT INTO installations(id,venue_id,public_key,superseded_by,revoked_at)
+  VALUES($1,$2,'old-test-key',$3,clock_timestamp())`, [previous, box.venueId, box.installationId]);
+ const ids = Array.from({length: 51}, (_, i) => `a0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`);
+ // A fast box's proof time does not decide the order of tied Cloud receipts.
+ const reportedAt = '2026-11-02T12:00:00.124Z';
+ await seedFeature({ids, installationId: previous, reportedAt});
+ const bugId = await seed({ids: ['f0000000-0000-4000-8000-000000000001'], installationId: previous});
+ const newest = await seedFeature({installationId: previous});
+ await db.pool.query('UPDATE country_feature_requests SET received_at=$2 WHERE operation_id=$1',
+  [newest, '2026-11-02T12:00:00.125Z']);
+ const list = await request('list');
+ assert.equal(list.status, 200);
+ const page = await list.json();
+ assert.deepEqual(page.reports.map((report: {reportId: string}) => report.reportId), [newest, bugId, ...ids.slice(3).reverse()]);
+ assert.deepEqual(page.reports[2], {installationId: previous, reportId: ids[50], reportedAt, kind: 'feature-request'});
+ assert.ok(page.nextCursor);
+ const remaining = await request('list', {cursor: page.nextCursor});
+ assert.equal(remaining.status, 200);
+ const next = await remaining.json();
+ assert.deepEqual(next.reports.map((report: {reportId: string}) => report.reportId), [ids[2], ids[1], ids[0]]);
+ assert.equal(next.nextCursor, null);
+ const detail = await request('read', {installationId: previous, reportId: ids[0]});
+ assert.equal(detail.status, 200);
+ assert.deepEqual(await detail.json(), {venueId: box.venueId, installationId: previous, reportId: ids[0], kind: 'feature-request', reportBody: feature});
+
+ app = server();
+ assert.equal((await request('list', {cursor: page.nextCursor})).status, 400);
+ assert.equal((await request('read', {installationId: previous, reportId: ids[0]})).status, 403);
+ assert.deepEqual((await (await request('list')).json()).reports.map((report: {reportId: string}) => report.reportId), [bugId]);
+ assert.equal((await request('read', {installationId: previous, reportId: bugId})).status, 200);
+});
+
+test('Sent reports refuses feature receipts outside the venue, country or current ownership', async () => {
+ app = server(true);
+ const visible = await seedFeature();
+ const wrongCountry = await seedFeature({country: 'IT'});
+ const wrongOwner = await seedFeature({receiptOwner: randomUUID()});
+ const earlier = await seedFeature({receiptOwner: null, receiptBody: null});
+ const otherVenue = randomUUID();
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",
+  [otherVenue, box.organisationId, box.legalBusinessId]);
+ const read = (reportId: string, venueId = box.venueId) => request('read', {installationId: box.installationId, reportId, venueId});
+ const listed = async (venueId = box.venueId) => {
+  const result = await request('list', {venueId});
+  assert.equal(result.status, 200);
+  return (await result.json()).reports.map((report: {reportId: string}) => report.reportId);
+ };
+ assert.deepEqual(await listed(), [visible]);
+ assert.deepEqual(await listed(otherVenue), []);
+ assert.equal((await read(visible, otherVenue)).status, 403);
+ for (const id of [wrongCountry, wrongOwner, earlier]) assert.equal((await read(id)).status, 403);
+ await db.pool.query("UPDATE legal_businesses SET country_code='IT' WHERE id=$1", [box.legalBusinessId]);
+ assert.deepEqual(await listed(), []);
+ assert.equal((await read(visible)).status, 403);
+ await db.pool.query("UPDATE legal_businesses SET country_code='ES' WHERE id=$1", [box.legalBusinessId]);
+ await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [box.venueId]);
+ assert.deepEqual(await listed(), []);
+ assert.equal((await read(visible)).status, 403);
+});
+
+test('Sent reports uses the signed time even if a suggestion arrives after ownership changes', async () => {
+ app = server(true);
+ const issuedAt = Date.now() - 1000;
+ await db.pool.query('UPDATE organisation_memberships SET owner_since=$2 WHERE organisation_id=$1',
+  [box.organisationId, new Date(issuedAt + 1)]);
+ const send = async (time: number) => {
+  const reportId = randomUUID();
+  const signed = box.proof('staff-report', {version: 1, kind: 'feature-request',
+   bodySha256: createHash('sha256').update(feature).digest('hex'), bodyBytes: Buffer.byteLength(feature)},
+  reportId, box.lease, undefined, time);
+  const response = await app.request(origin + '/api/installations/staff-report', {method: 'POST',
+   headers: {'content-type': 'application/json'}, body: JSON.stringify({...signed, body: feature})}, bindings);
+  assert.equal(response.status, 200, await response.clone().text());
+  return reportId;
+ };
+ const before = await send(issuedAt);
+ const after = await send(issuedAt + 1);
+ const result = await request('list');
+ assert.equal(result.status, 200);
+ assert.deepEqual((await result.json()).reports.map((report: {reportId: string}) => report.reportId), [after]);
+ assert.equal((await request('read', {installationId: box.installationId, reportId: before})).status, 403);
 });
 
 test('Sent reports requires browser proof and live owner and recovery scope', async () => {

@@ -602,8 +602,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    Waitron's A1047 owns the staff form, checked sending and offline retries.
    Cloud's [browser rehearsal](../apps/portal/test/country-feature-requests-browser.test.ts)
    covers a signed box suggestion appearing in the country list for a test venue owner.
-   The Waitron feature form and staff hiding remain open. **Sent reports**
-   still needs the exact content of sent feature requests.
+   The Waitron feature form and staff hiding remain open.
    Cloud still needs automatic-report opt-in and Sent reports for automatic sends,
    production private bug status and authenticated country issue linking, country features with votes
    and comments, the rest of the operator console and common country routes, grant integration and
