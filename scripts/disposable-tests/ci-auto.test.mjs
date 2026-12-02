@@ -1184,6 +1184,37 @@ for(const state of ['cancel-not-sent','cancel-ack-lost','rerun-ack-lost','active
  assert.equal(value,['newer-attempt','stale-head','closed'].includes(state)||state.startsWith('terminal-')?'{}':'{"789":2}');
 });
 
+for(const [state,wanted] of [
+ ['completed',{'790':2}],
+ ['queued',{'789':2,'790':2}],
+ ['wrong attempt',{'789':2,'790':2}]
+])test(`a queued hosted run summary preserves only unresolved markers when its exact attempt is ${state}`,async()=>{
+ const f=fixture(),get=f.api.get,postRefusals=[];
+ let value='{"789":2,"790":2}';
+ Object.assign(f.run,{run_attempt:2,status:'queued',conclusion:null});
+ f.api.get=async(path,options)=>{
+  if(path.endsWith('/DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value};
+  if(path.endsWith('/actions/runs/789/attempts/2'))return {
+   ...f.run,run_attempt:state==='wrong attempt'?1:2,
+   status:state==='queued'?'queued':'completed',conclusion:state==='queued'?null:'failure'
+  };
+  return get(path,options);
+ };
+ f.api.patch=async(path,body)=>{
+  assert.ok(path.endsWith('/DISPOSABLE_TESTS_HOSTED_ATTEMPTS'));
+  value=body.value;
+ };
+ f.api.post=async path=>{
+  postRefusals.push(path);
+  throw Object.assign(new Error('Cannot cancel a workflow re-run that has not yet queued'),{status:409});
+ };
+ await controller.recoverHostedAttempts({api:f.api,policy,excludeRuns:new Set([790]),onError:error=>{
+  if(state!=='wrong attempt')throw error;
+ }});
+ assert.deepEqual(JSON.parse(value),wanted);
+ assert.deepEqual(postRefusals,[]);
+});
+
 test('recovery retirement preserves another movement marker written after its first read',async()=>{
  const f=fixture(),get=f.api.get;f.run.run_attempt=2;f.run.status='completed';let reads=0,written;
  f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS')?{value:written?JSON.stringify(written):++reads===1?'{"789":2}':'{"789":2,"790":2}'}:get(path);

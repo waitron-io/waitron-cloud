@@ -348,7 +348,16 @@ export async function recoverHostedAttempts({api,policy,signal,excludeRuns=new S
    await retire(id,attempt);
    continue;
   }
-  if(run.run_attempt===attempt)continue;
+  if(run.run_attempt===attempt){
+   if(run.status!=='queued')continue;
+   // The run summary can still show queued after the marked attempt has finished.
+   const exact=await api.get(path+`/attempts/${attempt}`,{signal});
+   assert.ok(exact.id===run.id && exact.run_attempt===attempt && exact.head_sha===run.head_sha &&
+    exact.repository?.id===policy.repositoryId && exact.head_repository?.id===policy.repositoryId &&
+    exact.workflow_id===policy.workflowId && exact.path===policy.workflowPath && exact.event===run.event,'Hosted overflow attempt identity differs');
+   if(exact.status==='completed' && exact.conclusion)await retire(id,attempt);
+   continue;
+  }
   assert.equal((await api.get(`${base}/actions/permissions/fork-pr-contributor-approval`,{signal})).approval_policy,'all_external_contributors','External contributor approval is not enabled');
   const inventory=await jobInventory(api,path+`/attempts/${run.run_attempt}/jobs`,signal);
   assert.ok(inventory.jobs.length===inventory.total_count && inventory.total_count<=100,'Incomplete overflow job inventory');
