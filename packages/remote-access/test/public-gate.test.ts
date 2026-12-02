@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {test,mock} from 'node:test';
+import {test,mock,type TestContext} from 'node:test';
 import {createServer,request} from 'node:http';
 import {IncomingMessage,type RequestListener,type ServerResponse} from 'node:http';
 import {Socket} from 'node:net';
@@ -13,6 +13,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createPublicGate,gatewayGuestMenu,type PublicGateOptions,type PublicGateRoute} from '../src/public-gate.ts';
 const host='sol.example.test';
 const venueId='30000000-0000-4000-8000-000000000012';
@@ -85,8 +86,8 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
  const gate=createPublicGate({key:randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[]});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
- const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
-  const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
+ const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string,signal?:AbortSignal)=>new Promise<Response>((resolve,reject)=>{
+  const req=request({host:'127.0.0.1',port:bound.port,path,method,signal,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
  });
  return {send,gate,started,bound,withdraw:()=>{routed=false;},replaceBox:()=>{installationId='second-box';},setMode:(value:string)=>{mode=value;},advance:(ms:number)=>{now+=ms;},unavailable:(dropConnection=false,status=503)=>{available=false;disconnect=dropConnection;failureStatus=status;},recover:()=>{available=true;},count:()=>upstream,headers:()=>headers,async close(){server.closeAllConnections();venue.closeAllConnections();await Promise.all([new Promise<void>(r=>server.close(()=>r())),new Promise<void>(r=>venue.close(()=>r()))]);}};
 }
@@ -866,6 +867,109 @@ test('public menu keeps forward slots while bodies stream and waits briefly for 
   await f.close();
   await settled;
  }
+});
+
+const waitingPhoto='/synthetic-menu/abc.jpg';
+const waitingDish='/synthetic-menu/es/dish/30000000-0000-4000-8000-000000000022';
+
+async function occupyMenuBox(t:TestContext){
+ const arrivals:{path:string;response:ServerResponse}[]=[];
+ const pending:Promise<Response>[]=[];
+ const f=await fixture(undefined,{
+  match:path=>path===waitingPhoto?'asset':'page',
+  respond:(req,response)=>{arrivals.push({path:req.url!,response});response.write('part');},
+ });
+ t.after(async()=>{
+  const settled=Promise.allSettled(pending);
+  await f.close();
+  await settled;
+ });
+ const send=(path:string,signal?:AbortSignal)=>{
+  const response=f.send(path,{},'GET',undefined,signal);
+  pending.push(response);
+  void response.catch(()=>{});
+  return response;
+ };
+ const waitFor=async(count:number)=>{
+  for(let i=0;i<100&&arrivals.length<count;i++)await delay(5);
+  assert.equal(arrivals.length,count);
+ };
+ for(let i=0;i<4;i++)send(menuPath);
+ await waitFor(4);
+ return {arrivals,send,waitFor};
+}
+
+test('a guest photo can wait past one second for a box slot',async t=>{
+ const f=await occupyMenuBox(t);
+ const photo=f.send(waitingPhoto);
+ await delay(1250);
+ f.arrivals[0]!.response.end();
+ await f.waitFor(5);
+ f.arrivals[4]!.response.end();
+ assert.equal((await photo).status,200);
+});
+
+test('a dish gets the next box slot and a cancelled dish does not hold up an image',async t=>{
+ const f=await occupyMenuBox(t);
+ const photo=f.send(waitingPhoto);
+ await delay(65);
+ const cancelled=new AbortController();
+ const abandoned=f.send('/',cancelled.signal);
+ const dish=f.send(waitingDish);
+ await delay(65);
+ cancelled.abort();
+ await assert.rejects(abandoned,{name:'AbortError'});
+ f.arrivals[0]!.response.end();
+ await f.waitFor(5);
+ assert.equal(f.arrivals[4]!.path,waitingDish);
+ f.arrivals[4]!.response.end();
+ assert.equal((await dish).status,200);
+ await f.waitFor(6);
+ assert.equal(f.arrivals[5]!.path,waitingPhoto);
+ f.arrivals[5]!.response.end();
+ assert.equal((await photo).status,200);
+});
+
+test('a photo still returns 429 when a box slot stays busy for five seconds',{timeout:8000},async t=>{
+ const f=await occupyMenuBox(t);
+ const heartbeat=setInterval(()=>{
+  for(const {response} of f.arrivals)response.write('.');
+ },200);
+ const start=performance.now();
+ try{
+  assert.equal((await f.send(waitingPhoto)).status,429);
+  assert.ok(performance.now()-start>=4900,'the photo needs the full wait window');
+  assert.equal(f.arrivals.length,4);
+ }finally{clearInterval(heartbeat);}
+});
+
+test('four guest browsers share a 160-request menu allowance separate from availability',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>{
+  res.writeHead(200,{'cache-control':'public, max-age=60'}).end('menu');
+ }});
+ t.after(()=>f.close());
+ for(let attempt=1;attempt<=160;attempt++)assert.equal((await f.send(menuPath)).status,200,`request ${attempt}`);
+ assert.equal((await f.send(menuPath)).status,429);
+ for(let attempt=1;attempt<=120;attempt++)assert.equal((await f.send('/_cloud/challenge')).status,200);
+ assert.equal((await f.send('/_cloud/challenge')).status,429);
+ f.advance(60_001);
+ assert.equal((await f.send(menuPath)).status,200);
+});
+
+test('a slower live guest permission reply can still admit the menu',{timeout:6000},async t=>{
+ const reader=createServer((_req,res)=>{
+  const timer=setTimeout(()=>res.writeHead(204).end(),1500);
+  res.once('close',()=>clearTimeout(timer));
+ }).listen(0,'127.0.0.1');
+ t.after(()=>{reader.closeAllConnections();reader.close();});
+ await once(reader,'listening');
+ const bound=reader.address();assert.ok(bound&&typeof bound!=='string');
+ const fetchAuthority=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',(input:string,init:RequestInit)=>fetchAuthority(`http://127.0.0.1:${bound.port}${new URL(input).pathname}`,init));
+ const {authorize}=gatewayGuestMenu(menuEnabled,false)!;
+ const f=await fixture(undefined,{authorize,respond:(_req,res)=>res.end('menu')});
+ t.after(()=>f.close());
+ assert.equal((await f.send(menuPath)).status,200);
 });
 
 test('public menu replaces an oversized response declared at headers with a readable 503',async()=>{

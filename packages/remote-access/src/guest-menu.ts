@@ -38,7 +38,7 @@ async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Pr
 }
 
 export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number){
- const pool=new Pool({...database,max:4,connectionTimeoutMillis:250,statement_timeout:650,query_timeout:700});
+ const pool=new Pool({...database,max:4,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
  pool.on('error',()=>console.error('Guest menu authority database connection failed'));
  const server=createServer({maxHeaderSize:8192,headersTimeout:1000,requestTimeout:1000,connectionsCheckingInterval:100},async(req,res)=>{
   const path=req.url??'',id=path.slice('/guest-menu/'.length);

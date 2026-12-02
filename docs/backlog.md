@@ -419,18 +419,22 @@ With the test gateway switch on, a stand-in box served menu pages, photos, fonts
 and relative redirects in `packages/remote-access/test/public-gate.test.ts`. The
 gateway switch defaults to off. The [local paired-box proof](local-remote-access.md#run-the-proof)
 reads menu readiness on the box as the real route checks pass, go stale and recover.
-The [remaining phone check](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
-is to use **Copy link** and the QR code once both test Cloud route checks pass, then
-confirm the test dish and photo have been removed.
-Check uploaded fonts through the paired box when Waitron serves them.
-Migration 098 retires the [hosted copy](backlog/guest-menu.md). The
-[signing reader](waitron-integration-contract.md#live-guest-menu-controls) refuses
-the retired actions.
-The gateway test also covers GET and HEAD for dish links. Check a real link preview
-with the paired box once Waitron A1750 provides the dish page and its preview metadata.
-Complete the paired-box checks for takeover, upgrade, outage and fonts. Measure
-cache reuse and the existing limit of 120 menu requests per minute per source
-with four phones on one Wi-Fi network. An IPv6 /64 network shares that limit.
+The paired Amazon Test Cloud rehearsal checked **Copy link**, QR generation, an
+embedded menu, cache reuse, an uploaded font and the box-only outage response.
+Migration 098 retired the [hosted copy](backlog/guest-menu.md) and preserved its
+venue blocks. The [signing reader](waitron-integration-contract.md#live-guest-menu-controls)
+refused all three retired actions. A WhatsApp dish preview showed its photo.
+Recheck the shared menu preview after Waitron A1808 and scan its QR on a phone.
+
+A local controlled handover activated the joined spare. The public menu needed the
+owner to revoke the old installation and connect the new primary to the same Cloud
+venue before the original link recovered. Qualify automatic route handover and the
+same-link checks across a Cloud image upgrade.
+
+Repeat the paired check with four mobile browsers on one connection. The gateway
+test covers 160 menu requests per minute per source and page priority over queued
+photos. An IPv6 /64 network shares one allowance. `pnpm --dir packages/remote-access
+exec node --test test/public-gate.test.ts` checks the boundary and recovery.
 Production switch-on requires DNS, certificates and a venue block control.
 
 ## Custom domains with one record, and names that follow the venue
