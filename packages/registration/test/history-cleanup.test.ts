@@ -760,17 +760,21 @@ test('a paid pause queues both Mailpit notices in the same transaction as the fe
   [accountId, operator, ownerEmail, operatorEmail]);
   await pool.query("INSERT INTO account_alert_preferences(account_id,locale) VALUES($1,'es')", [accountId]);
   const seed = await seedRelayProviderHistory();
-  const delivery = await seed(true, new Date().toISOString());
-  const {config, event} = delivery.feedback;
-  const complaint = {...event, kind: 'complaint' as const, snsId: randomUUID(), eventId: randomUUID()};
-  const policy = {paidMailComplaintMinimum: 1, paidMailNotices: {outbox, operatorAccountId: operator}};
-  const reply = () => applySesFeedback(pool, config, keys, complaint, transaction, policy);
+  const first = await seed(true, new Date().toISOString());
+  const second = await seed(true, new Date().toISOString(), randomBytes(32).toString('base64url'));
+  const policy = {paidMailComplaintMinimum: 2, paidMailNotices: {outbox, operatorAccountId: operator}};
+  function complaint({config, event}: typeof first.feedback) {
+    const report = {...event, kind: 'complaint' as const, snsId: randomUUID(), eventId: randomUUID()};
+    return () => applySesFeedback(pool, config, keys, report, transaction, policy);
+  }
+  assert.equal(await complaint(first.feedback)(), 'applied');
+  const reply = complaint(second.feedback);
 
   await pool.query("ALTER TABLE email_outbox ADD CONSTRAINT refuse_pause_notice CHECK(kind<>'paid_mail_pause')");
   try {
     await assert.rejects(reply(), {code: '23514'});
     assert.equal(await count('paid_mail_pauses'), 0);
-    assert.equal(await count('mail_feedback_events'), 0);
+    assert.equal(await count('mail_feedback_events'), 1);
   } finally {
     await pool.query('ALTER TABLE email_outbox DROP CONSTRAINT refuse_pause_notice');
   }

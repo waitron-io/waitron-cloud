@@ -64,9 +64,11 @@ with a domain step the person who set up the venue's website can finish alone.
    an address with no remaining block uses the usual paid allowance and records no new lift.
    At 04:48 the watcher split the offline pause into the signed box controls and a second
    change for notices and operator resume. The box can lift a first pause. A second pause
-   within 30 days of the first one's start needs Waitron's operator. At 05:14 the watcher
-   took the allowance treatment for cancelled mail to the owner. The offline exercise
-   uses the existing debit meanwhile.
+   within 30 days of the first one's start needs Waitron's operator. At 08:58 the owner chose
+   “Two complaints (Recommended)” and “Give the count back (Recommended)”. Require two or more
+   complaints in the period as well as the complaint rate. Return the allowance unit when
+   the worker cancels a message because of a pause. A resend after the lift uses one unit.
+   Other cancellations still count.
 7. **What Cloud keeps.** No email content, attachments included: it passes to Amazon and is
    forgotten; a resend comes from the box, which holds the invoice. A delivery log (to whom, what
    kind of email, when, delivered or bounced) is kept **31 days** (owner: "make it 31 days"). The

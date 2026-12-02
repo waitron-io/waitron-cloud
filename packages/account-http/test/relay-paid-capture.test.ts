@@ -290,10 +290,11 @@ test('two addressless paid complaints pause only that venue and leave signed res
   const report = {...parseSesFeedback(JSON.stringify({...feedbackEnvelope(raw), MessageId: id}), ses.config),
    kind, recipient: kind === 'complaint' ? null : 'corrected@example.test', providerMessageId: 'ses-message-' + delivery, eventId: id};
   assert.equal(await applySesFeedback(f.db.pool, ses.config, keys, report, runTransaction,
-   {paidMailComplaintMinimum: 2}), 'applied');
+   {paidMailComplaintMinimum: 1}), 'applied');
  }
 
  await feedback(1);
+ assert.equal((await configuration()).body.emailRelay.paidPause, undefined);
  await feedback(1);
  assert.equal((await configuration()).body.emailRelay.paidPause, undefined);
 

@@ -486,8 +486,10 @@ its recent failures. In the [offline signed retry check](transactional-email-rel
 Cloud can lift a venue’s own hard bounce for its paid mail. An operator can
 [prune old paid delivery details and expire paid blocks](history-cleanup.md#paid-venue-mail).
 [The offline pause policy](transactional-email-relay-contract.md#handle-a-paid-venue-pause)
-refuses a paused venue's new paid sends and lets its signed box resume the first
-pause. The offline proof sends both pause notices to Mailpit and records box and
+requires at least two complaints as well as the rate, refuses new paid sends
+while paused, returns the allowance unit for pause-cancelled mail and lets the
+signed box resume the first pause. The offline proof sends both pause notices
+to Mailpit and records box and
 operator resumes in the security audit. The Waitron controls remain open.
 Before live SES, schedule and verify daily cleanup, qualify the
 live retry, connect the pause policy to the Amazon feedback consumer, and
