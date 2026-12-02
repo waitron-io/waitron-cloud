@@ -120,7 +120,10 @@ resource "aws_sns_topic_policy" "operator" {
   policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Sid = "Budget", Effect = "Allow", Principal = { Service = "budgets.amazonaws.com" }, Action = "sns:Publish", Resource = aws_sns_topic.operator.arn, Condition = { StringEquals = { "aws:SourceAccount" = local.account }, ArnEquals = { "aws:SourceArn" = local.budget_arn } } },
     { Sid = "Alarms", Effect = "Allow", Principal = { Service = "cloudwatch.amazonaws.com" }, Action = "sns:Publish", Resource = aws_sns_topic.operator.arn, Condition = { StringEquals = { "aws:SourceAccount" = local.account }, ArnEquals = { "aws:SourceArn" = local.alarm_arns } } },
-    { Sid = "DenyInsecure", Effect = "Deny", Principal = "*", Action = "sns:*", Resource = aws_sns_topic.operator.arn, Condition = { Bool = { "aws:SecureTransport" = "false" } } }
+    { Sid = "DenyInsecure", Effect = "Deny", Principal = "*", Action = [
+      "sns:GetTopicAttributes", "sns:SetTopicAttributes", "sns:AddPermission", "sns:RemovePermission",
+      "sns:DeleteTopic", "sns:Subscribe", "sns:ListSubscriptionsByTopic", "sns:Publish"
+    ], Resource = aws_sns_topic.operator.arn, Condition = { Bool = { "aws:SecureTransport" = "false" } } }
   ] })
 }
 resource "aws_budgets_budget" "monthly" {
