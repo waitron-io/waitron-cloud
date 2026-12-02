@@ -33,12 +33,14 @@ retry matches the named predecessor and peer and returns only a current, unrevok
 reconciler publishes the new signed route. The existing listener fences the source and the gateway
 invalidates old cache entries on route change.
 
-**Emergency return.** The previous source can regain the venue while Cloud still has the old
-placement. A request from the first successor must then leave that placement alone. Test expired
-proof and an emergency return within the deadline. The emergency activation check in
-`handover-emergency-api.ts:727–732` reads the other box, and the unreachable branch at line 302
-does not check a deadline. The deadline covers late retries. Enable automatic replacement only
-after the within-deadline emergency test can prove refusal. Until then use owner reconnection.
+**Waitron acceptance for emergency return.** In the paired test, box A hands over to B. B has
+yet to reach Cloud when A takes the venue back in an emergency within the signed deadline. B
+then sends its original statement. Cloud must refuse it and keep A's placement and credentials.
+`handover-emergency-api.ts:284–309,727–732` allows emergency activation when the peer is unreachable.
+Start by checking whether Cloud can get a fresh, authenticated answer about the current handover
+from A over its existing placement. If Cloud cannot establish that the handover is still current,
+keep owner reconnection. Test expired proof separately. Enable the automatic move only after the
+within-deadline case passes end to end.
 
 **Checks and delivery.** Reproduce the 503 first. Use real PostgreSQL in `tunnel-provision.test.ts`
 for the signed move, wrong bindings, stopped access, concurrent portal revocation, lost reply and
