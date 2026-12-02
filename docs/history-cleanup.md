@@ -2,7 +2,7 @@
 
 The Cloud management database keeps retry results and operational history so a lost reply does not repeat a sensitive action. Keeping every terminal row forever creates a different problem: tables and indexes grow even when the number of live customers does not.
 
-Use the history cleanup command to remove old transient records after you have chosen the retention cutoffs for your deployment. The command has no built-in retention periods and performs a dry run unless you explicitly apply the policy.
+Use the history cleanup command to remove old transient records after you have chosen the retention cutoffs for your deployment. The command uses your cutoffs for general history and applies fixed retention periods to paid venue mail when you enable that category. It performs a dry run unless you explicitly apply the policy.
 
 ## Create a policy
 
@@ -78,3 +78,26 @@ An applied deletion cannot be rolled back after the transaction commits. Restore
   normal admission also prunes expired rows before reserving a budget.
 
 The command does not delete current incident, monitor or probe rows. Those tables keep one current row per venue, route or incident kind. It also leaves installation revocations, hostname changes and security audit data alone because their retention needs a separate policy.
+
+
+## Paid venue mail
+
+Set `cutoffs.paidRelayDeliveries` to the time you want to clean up through, with
+an explicit time zone. Use the current UTC time for a daily run. Enable this
+category only where you operate the paid venue relay.
+
+Each send becomes eligible after 31 days, and each feedback record after 31
+days from receipt. A send and its recipient links stay while recent feedback
+or a block needs them. A failure stays on the box’s list for its existing 31-day
+window. For terminal mail with no provider attempt, Cloud uses the handoff
+deadline as the start of the 31 days.
+
+Cloud expires an independently proven paid hard bounce, complaint or provider
+suppression observation after 12 calendar months in UTC from its event time.
+Each expired event counts once, even when it blocked several key versions for
+the same address. Other causes still block the address, including Amazon’s own
+list. Reservations, billing debits and unlinked receipt IDs remain for replay,
+billing and deduplication.
+
+Preview before applying. Use the same cutoff for every batch until `hasMore` is
+false. A later run can collect records that are still referenced today.

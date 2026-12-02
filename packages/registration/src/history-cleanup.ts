@@ -2,6 +2,7 @@ import type {Pool, PoolClient, QueryResult} from 'pg';
 import {IDLE_TIMEOUT_MS} from '@waitron-cloud/identity';
 import {pruneRelayBounds,relayBoundsLock} from './relay-bounds.ts';
 import {transaction} from './transaction.ts';
+import {cleanupPaidMail} from './paid-mail-retention.ts';
 
 export const historyCleanupCategories = [
   'webauthnCeremonies',
@@ -16,6 +17,7 @@ export const historyCleanupCategories = [
   'recoveryHistory',
   'backupTombstones',
   'relayAdmissionCounters',
+  'paidRelayDeliveries',
 ] as const;
 
 export type HistoryCleanupCategory = typeof historyCleanupCategories[number];
@@ -91,6 +93,7 @@ export class HistoryCleanup {
   async #category(client: PoolClient, category: HistoryCleanupCategory, cutoff: string,
     limit: number, apply: boolean, jobCutoff?: string): Promise<HistoryCleanupCategoryReport> {
     switch (category) {
+      case 'paidRelayDeliveries': return cleanupPaidMail(client, cutoff, limit, apply);
       case 'relayAdmissionCounters': {
         await client.query(relayBoundsLock);
         const eligible=await count(client,`SELECT ((SELECT count(*) FROM relay_bounds_windows WHERE ends_at<$1 AND ends_at<=clock_timestamp())

@@ -424,8 +424,13 @@ Use message status for terminal handoff refusals, which appear as `failed` with 
 
 The box needs its own message-to-recipient map for this list. The response omits
 addresses and message contents. The offline checks cover provider feedback and
-the signed read. The Waitron reader, live paid delivery, pause controls and deletion of
-expired delivery details need later releases.
+the signed read. The Waitron reader, live paid delivery and pause controls need later releases.
+
+After [paid retention cleanup](history-cleanup.md#paid-venue-mail), a status or
+cancel request for a pruned message returns `grant_unavailable`. Replaying its
+original submit returns `relay_unavailable`. Keep the outcome unknown on the box
+and avoid resending that message. Cloud retains the original reservation and
+billing debit.
 
 ### Retry a typed address in the offline paid test
 
@@ -705,9 +710,9 @@ returns plaintext. Cancellation still clears unreadable queued content.
 
 Cancellation and observed expiry clear queued ciphertext and advance the status
 revision once. They keep the original reservation and replay tombstone. Cancellation
-cannot change `sending` or later states. No automatic cleanup or retention period
-is installed; choose those before production, and retain tombstones throughout the
-accepted retry window. The local worker handles unattended expiry and delivery states when explicitly configured.
+cannot change `sending` or later states. Cloud provides an operator command for
+[paid retention](history-cleanup.md#paid-venue-mail). Set the free-relay retention
+policy before production and retain its tombstones throughout the accepted retry window. The local worker handles unattended expiry and delivery states when explicitly configured.
 
 The local routes share the existing machine counters: 60 requests/minute per source
 and 30/minute per authenticated installation across relay and lifecycle endpoints. Forged proofs cannot spend another installation's request limit.
@@ -842,8 +847,9 @@ keys can therefore occupy all four slots until the leases expire. Restore the ke
 ring before expecting progress. Payload-key loss terminates unreadable mail as
 `failed/payload_unavailable`. Expiry still clears ciphertext if a suppression key is
 missing. Terminal messages retain their reservation and replay fingerprint while
-clearing ciphertext. No retention cleanup is enabled, so tombstones outlive the
-accepted retry window until you choose a policy.
+clearing ciphertext. The [paid retention command](history-cleanup.md#paid-venue-mail)
+preserves the original reservation when it removes the terminal queue row. Free
+relay tombstones outlive the accepted retry window until you choose a policy.
 
 `status()` returns fixed state counts and a total attempt count, with no recipients,
 tokens, account IDs or message IDs. Migration 033 checks state/reason pairs and claim
