@@ -1,6 +1,6 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
-import { validOwnerTransferMail, validAddressCapNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
-export type AccountMailKind = 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+import { validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+export type AccountMailKind = 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
     cloud_month:'Cloud monthly cap',cloud_day:'Cloud daily cap',free_month:'Shared monthly cap for free accounts',free_day:'Shared daily cap for free accounts'},
@@ -25,6 +25,23 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
   if (message.locale !== undefined && !validLocale(message.locale)) throw new Error('Invalid account email');
   const locale = message.locale ?? 'en';
   const text = copy[locale];
+  if(kind==='paid_mail_pause'){
+    if(!validPaidMailPauseNotice(message))throw new Error('Invalid account email');
+    const venue=message.venueName??message.venueId;
+    if(message.operator){
+      const subject=locale==='es'?'Waitron Cloud: correo de pago de un local en pausa':'Waitron Cloud: paid venue mail paused';
+      const link=new URL('/operator/venues',origin);
+      link.hash=new URLSearchParams({venue:message.venueId,lang:locale}).toString();
+      const detail=locale==='es'?'Abre el local para revisar la pausa.':'Open the venue to review the pause.';
+      return {subject,text:`${venue}
+${detail}
+${link.href}`};
+    }
+    const subject=locale==='es'?'Correo de pago en pausa':'Paid mail paused';
+    const detail=locale==='es'?'Revisa los envíos fallidos en Waitron.':'Review failed deliveries in Waitron.';
+    const help=locale==='es'?'Contacta con soporte para reanudar el envío.':'Contact support to resume sending.';
+    return {subject,text:[venue,detail,...(message.operatorRequired?[help]:[])].join('\n')};
+  }
   if(kind==='venue_signing_lost'){
     if(!validVenueSigningNotice(message))throw new Error('Invalid account email');
     const subject=locale==='es'?'Tu dominio de correo dejó de verificarse':'Your email domain is no longer verified';

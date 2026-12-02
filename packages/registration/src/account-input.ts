@@ -38,6 +38,18 @@ export interface SignupVolumeNotice extends AccountNotification {
 
 const noticeId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
+export interface PaidMailPauseNotice extends AccountNotification {
+  accountId:string;organisationId:string;venueId:string;pauseId:string;
+  operator:boolean;operatorRequired:boolean;venueName:string|null;
+}
+export function validPaidMailPauseNotice(message:AccountNotification):message is PaidMailPauseNotice {
+  const fields=message as Partial<PaidMailPauseNotice>;
+  return [fields.accountId,fields.organisationId,fields.venueId,fields.pauseId]
+    .every(id=>typeof id==='string'&&noticeId.test(id))
+    &&typeof fields.operator==='boolean'&&typeof fields.operatorRequired==='boolean'
+    &&(fields.venueName===null||typeof fields.venueName==='string'&&fields.venueName.length<=320);
+}
+
 export interface VenueSigningNotice extends AccountNotification {accountId:string;organisationId:string;venueId:string;domain:string}
 export function validVenueSigningNotice(message:AccountNotification):message is VenueSigningNotice {
  return 'accountId' in message&&typeof message.accountId==='string'&&noticeId.test(message.accountId)

@@ -1,8 +1,13 @@
 import {randomUUID} from 'node:crypto';
 import type {PoolClient} from 'pg';
+import type {EmailOutbox} from './email-outbox.ts';
+import {recordSecurityAuditEvent} from './security-audit.ts';
 import {paidMailAttemptCtes} from './paid-mail-attempts.ts';
 
-export interface PaidMailPausePolicy {paidMailComplaintMinimum: number}
+export interface PaidMailPausePolicy {
+  paidMailComplaintMinimum: number;
+  paidMailNotices?: {outbox: EmailOutbox; operatorAccountId: string};
+}
 export interface PaidMailPause {pauseId: string; operatorRequired: boolean}
 
 export async function lockPaidMailPause(client: PoolClient, venueId: string) {
@@ -23,15 +28,23 @@ export async function paidMailHandoffCancelled(client: PoolClient, venueId: stri
   return rowCount === 1;
 }
 
-// The caller holds the venue lock and has checked the exact active pause and signature.
-export async function resumePaidMail(client: PoolClient, venueId: string, pauseId: string) {
-  await client.query(`UPDATE paid_mail_pauses SET resumed_at=clock_timestamp()
-    WHERE venue_id=$1 AND pause_id=$2 AND resumed_at IS NULL AND NOT operator_required`, [venueId, pauseId]);
+// The caller holds the venue pause lock and has checked the actor's current authority.
+export async function resumePaidMail(client: PoolClient, venueId: string, pauseId: string,
+  actor: {organisationId: string; kind: 'installation' | 'platform_account'; id: string}) {
+  const {rowCount} = await client.query(`UPDATE paid_mail_pauses SET resumed_at=clock_timestamp()
+    WHERE venue_id=$1 AND pause_id=$2 AND resumed_at IS NULL AND ($3 OR NOT operator_required)`,
+  [venueId, pauseId, actor.kind === 'platform_account']);
+  if (!rowCount) return false;
+  await recordSecurityAuditEvent(client, {
+    organisationId: actor.organisationId, venueId, type: 'venue.paid_mail_resumed',
+    actorKind: actor.kind, actorId: actor.id, subjectKind: 'venue', subjectId: venueId, sourceId: pauseId,
+  });
+  return true;
 }
 
 export async function considerPaidMailPause(client: PoolClient, attemptTag: string, policy: PaidMailPausePolicy) {
-  const {rows:[attempt]} = await client.query<{venue_id: string}>(`WITH ${paidMailAttemptCtes}
-    SELECT a.venue_id FROM spent_attempts a JOIN venues v ON v.id=a.venue_id
+  const {rows:[attempt]} = await client.query<{venue_id: string; organisation_id: string; display_name: string|null}>(`WITH ${paidMailAttemptCtes}
+    SELECT a.venue_id,v.organisation_id,left(v.display_name,160) AS display_name FROM spent_attempts a JOIN venues v ON v.id=a.venue_id
     WHERE a.attempt_tag=$1 AND v.environment='test' AND a.recipient_refs_sealed AND a.provider_message_id IS NOT NULL
       AND a.admitted_at>statement_timestamp()-interval '168 hours'`, [attemptTag]);
   if (!attempt) return;
@@ -56,10 +69,18 @@ export async function considerPaidMailPause(client: PoolClient, attemptTag: stri
   [attempt.venue_id, policy.paidMailComplaintMinimum]);
   if (!limit?.reason) return;
 
-  await client.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
+  const pauseId = randomUUID();
+  const {rows:[pause]} = await client.query<{operator_required:boolean}>(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
     VALUES($1,$2,clock_timestamp(),$3,false)
     ON CONFLICT(venue_id) DO UPDATE SET pause_id=EXCLUDED.pause_id,paused_at=EXCLUDED.paused_at,
       reason=EXCLUDED.reason,resumed_at=NULL,
-      operator_required=EXCLUDED.paused_at<paid_mail_pauses.paused_at+interval '720 hours'`,
-  [attempt.venue_id, randomUUID(), limit.reason]);
+      operator_required=EXCLUDED.paused_at<paid_mail_pauses.paused_at+interval '720 hours'
+    RETURNING operator_required`,
+  [attempt.venue_id, pauseId, limit.reason]);
+  if (policy.paidMailNotices) {
+    await policy.paidMailNotices.outbox.enqueuePaidMailPause(client, {
+      venueId: attempt.venue_id, organisationId: attempt.organisation_id, venueName: attempt.display_name,
+      pauseId, operatorRequired: pause!.operator_required,
+    }, policy.paidMailNotices.operatorAccountId);
+  }
 }

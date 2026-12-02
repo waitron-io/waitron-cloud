@@ -163,8 +163,21 @@ for(const width of venueScreens?[390,1280]:[390])test(`operator venue journey ${
   await stopButton.waitFor();
   await page.unroute(proofRoute);
   assert.equal(proofShownWhileChecking,false,'A verified operator does not see a verification prompt while Cloud checks the session');
+  const pauseId=randomUUID();
+  await fixture.db.pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
+   VALUES($1,$2,clock_timestamp(),'complaint',true)`,[venueId,pauseId]);
+  await page.reload();
+  const resume=page.getByRole('button',{name:locale==='en'?'Resume paid mail':'Reanudar correo de pago',exact:true});
+  await resume.waitFor();
+  await capture('paid-mail-paused');
+  await resume.focus();
+  await resume.press('Enter');
+  const resumed=page.getByText(locale==='en'?'Paid mail resumed.':'Correo de pago reanudado.',{exact:true});
+  await resumed.waitFor();
+  assert.equal(await resumed.evaluate(element=>element===element.ownerDocument.activeElement),true);
+  await capture('paid-mail-resumed');
   const {rows}=await fixture.db.pool.query("SELECT event_type FROM security_audit_events WHERE subject_id=$1 AND event_type<>'venue.viewed' ORDER BY occurred_at",[venueId]);
-  assert.deepEqual(rows.map(row=>row.event_type),['venue.address_lookup_stopped','venue.address_lookup_allowed']);
+  assert.deepEqual(rows.map(row=>row.event_type),['venue.address_lookup_stopped','venue.address_lookup_allowed','venue.paid_mail_resumed']);
   if(locale==='en'){
    await page.getByRole('combobox',{name:'Language'}).selectOption('es');
    await page.goBack();

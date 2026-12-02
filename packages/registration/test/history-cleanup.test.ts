@@ -19,6 +19,10 @@ import {parseSesFeedback} from '../src/ses-feedback-event.ts';
 import {transaction} from '../src/transaction.ts';
 import {config as feedbackConfig, keys} from './fixtures/mail-attempt.ts';
 import {feedbackEnvelope, feedbackEvent} from './fixtures/ses-feedback.ts';
+import {EmailWorker} from '../src/email-outbox.ts';
+import {createLocalAccountMailer} from '../src/local-mailer.ts';
+import {captured} from './fixtures/captured-mail.ts';
+import {testOutbox as outbox} from './fixtures/delivery.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Run through scripts/test-postgres.mjs');
@@ -711,6 +715,52 @@ test('paid pause rate counts only bound sends at that venue in the last seven da
   assert.deepEqual(new Set(await pauses()), new Set([
     paused, {venue_id: other.venueId, reason: 'hard_bounce', operator_required: false},
   ])); // The other venue's previous pause began more than 30 days ago.
+});
+
+test('a paid pause queues both Mailpit notices in the same transaction as the feedback', async () => {
+  const operator = randomUUID();
+  const ownerEmail = `owner-${accountId}@example.test`, operatorEmail = `operator-${operator}@example.test`;
+  await pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [operator]);
+  await pool.query(`INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at)
+    VALUES($1,$3,'synthetic',clock_timestamp()),($2,$4,'synthetic',clock_timestamp())`,
+  [accountId, operator, ownerEmail, operatorEmail]);
+  await pool.query("INSERT INTO account_alert_preferences(account_id,locale) VALUES($1,'es')", [accountId]);
+  const seed = await seedRelayProviderHistory();
+  const delivery = await seed(true, new Date().toISOString());
+  const {config, event} = delivery.feedback;
+  const complaint = {...event, kind: 'complaint' as const, snsId: randomUUID(), eventId: randomUUID()};
+  const policy = {paidMailComplaintMinimum: 1, paidMailNotices: {outbox, operatorAccountId: operator}};
+  const reply = () => applySesFeedback(pool, config, keys, complaint, transaction, policy);
+
+  await pool.query("ALTER TABLE email_outbox ADD CONSTRAINT refuse_pause_notice CHECK(kind<>'paid_mail_pause')");
+  try {
+    await assert.rejects(reply(), {code: '23514'});
+    assert.equal(await count('paid_mail_pauses'), 0);
+    assert.equal(await count('mail_feedback_events'), 0);
+  } finally {
+    await pool.query('ALTER TABLE email_outbox DROP CONSTRAINT refuse_pause_notice');
+  }
+  assert.equal(await reply(), 'applied');
+  assert.equal(await reply(), 'duplicate');
+  assert.equal(await count('paid_mail_pauses'), 1);
+  assert.equal(await count('email_outbox'), 2);
+  const worker = new EmailWorker(pool, outbox, createLocalAccountMailer({port: Number(process.env.MAILPIT_TEST_SMTP_PORT)}),
+    {paidMailPauseOperatorId: operator});
+  while (await worker.runOnce()) {}
+  const inbox = process.env.MAILPIT_TEST_URL!;
+  const owner = await captured(inbox, 'Correo de pago en pausa', ownerEmail);
+  const alert = await captured(inbox, 'Waitron Cloud: paid venue mail paused', operatorEmail);
+  assert.match(owner.Text, /Revisa los envíos fallidos en Waitron/);
+  assert.match(alert.Text, new RegExp('/operator/venues#venue=' + venueId));
+  assert.deepEqual((await pool.query('SELECT status FROM email_outbox ORDER BY status')).rows,
+    [{status: 'sent'}, {status: 'sent'}]);
+
+  const {rows:[{pause_id: pauseId}]} = await pool.query('SELECT pause_id FROM paid_mail_pauses');
+  await transaction(pool, client => outbox.enqueue(client, 'paid_mail_pause', {email: ownerEmail, locale: 'es',
+    accountId, organisationId, venueId, pauseId, operator: false, operatorRequired: false, venueName: null}));
+  await pool.query('DELETE FROM organisation_memberships WHERE account_id=$1', [accountId]);
+  while (await worker.runOnce()) {}
+  assert.equal(await count("email_outbox WHERE status='cancelled'"), 1);
 });
 
 test('paid complaint expiry keeps a free block on the same address', async () => {

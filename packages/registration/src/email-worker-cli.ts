@@ -53,7 +53,8 @@ try {
     if (!process.env.CLOUD_EMAIL_KEYS || !process.env.CLOUD_EMAIL_ACTIVE_KEY_ID) throw new Error();
     const outbox = new EmailOutbox({activeKeyId: process.env.CLOUD_EMAIL_ACTIVE_KEY_ID, keys: JSON.parse(process.env.CLOUD_EMAIL_KEYS)});
     const ses=configuredSesHandoff();
-    const worker = new EmailWorker(pool, outbox, configuredAccountMailer(ses),{ses,checkClaimConnection,discardOnReadOnly:continuous});
+    const worker = new EmailWorker(pool, outbox, configuredAccountMailer(ses),{ses,checkClaimConnection,discardOnReadOnly:continuous,
+      paidMailPauseOperatorId:process.env.CLOUD_OPERATOR_ACCOUNT_ID});
     if (args[0] === '--once') { await worker.runOnce(); console.log(JSON.stringify(await worker.status())); }
     else await runMailWorkerLoop(worker,{signal:stop.signal,concurrency:workerConcurrency,onError(error){
       if (stop.signal.aborted) throw error;

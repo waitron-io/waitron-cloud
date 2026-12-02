@@ -740,7 +740,23 @@ export class PortalApp {
     this.operatorVenues.select(venue);
     this.focusHeading();
   }
+  #operatorProofTarget='#operator-venue-switch';
+  async resumeOperatorPaidMail(venue:OperatorVenue){
+    this.#operatorProofTarget='#operator-paid-mail-resume';
+    if(!await this.#requireActionProof())return;
+    const route=this.#route;
+    await this.operatorVenues.resumePaidMail(venue);
+    if(route!==this.#route)return;
+    if(this.operatorVenues.resumedPaidMail)this.root.querySelector<HTMLElement>('#operator-paid-mail-status')?.focus();
+    if(this.operatorVenues.error==='cloudActionsProofRequired')await this.#requireActionProof();
+  }
+  #focusOperatorAction(){
+    const target=this.root.querySelector<HTMLElement>(this.#operatorProofTarget)
+      ??this.root.querySelector<HTMLElement>('#operator-venue-switch');
+    target?.focus();
+  }
   async setOperatorVenue(venue:OperatorVenue){
+    this.#operatorProofTarget='#operator-venue-switch';
     if(!await this.#requireActionProof())return;
     await this.operatorVenues.set(venue);
     if(this.operatorVenues.error==='cloudActionsProofRequired')await this.#requireActionProof();
@@ -766,7 +782,7 @@ export class PortalApp {
     const route=this.#route,add = this.#passkeyAddRequest;
     const proved = await this.actionProof.verify(method);
     if(proved&&route===this.#route)this.backups.resumeDownloadProof();
-    if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.root.querySelector<HTMLElement>('#operator-venue-switch')?.focus();
+    if(proved&&route===this.#route&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     await this.#continuePasskeyAdd(add, proved);
   }
   async proveWithPasskey() {
@@ -782,7 +798,7 @@ export class PortalApp {
     if(proved)this.backups.resumeDownloadProof();
     if (!proved) this.actionProof.error = 'actionProofUnavailable';
     this.draw();
-    if(proved&&this.path===operatorVenuesPath)this.root.querySelector<HTMLElement>('#operator-venue-switch')?.focus();
+    if(proved&&this.path===operatorVenuesPath)this.#focusOperatorAction();
     await this.#continuePasskeyAdd(add, proved);
   }
   async #continuePasskeyAdd(add: PasskeyAddRequest | undefined, proved: boolean) {

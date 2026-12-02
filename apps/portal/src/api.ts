@@ -17,13 +17,18 @@ import {validBackupEndResult,validBillingView,validMethodPresentation,validMetho
 export const enrollmentRequiredEvent = 'cloud-enrollment-required';
 export type StaffEmailPreview={venueName:string|null;pilotEndsAt:string;proofExpiresAt:string;consentVersion:string;revision:number;revoked:boolean};
 export type ApiResult<T> = {ok: true; value: T} | {ok: false; status: number; code: string; retryAfterMs: number; recoveryExpiresAt?: string};
-export type OperatorVenue={id:string;name:string|null;stopped:boolean};
+const operatorId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+type PaidPause={pauseId:string;operatorRequired:boolean};
+export type OperatorVenue={id:string;name:string|null;stopped:boolean;paidPause?:PaidPause};
 export type OperatorVenueSearch={venues:OperatorVenue[];tooMany?:true};
 function validOperatorVenue(value:unknown):value is OperatorVenue{
-  if(!value||typeof value!=='object'||Object.keys(value).sort().join(',')!=='id,name,stopped')return false;
-  const {id,name,stopped}=value as OperatorVenue;
-  return typeof id==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(id)
-    &&(name===null||typeof name==='string')&&typeof stopped==='boolean';
+  if(!value||typeof value!=='object')return false;
+  const keys=Object.keys(value).sort().join(',');
+  if(keys!=='id,name,stopped'&&keys!=='id,name,paidPause,stopped')return false;
+  const {id,name,stopped,paidPause}=value as OperatorVenue;
+  return typeof id==='string'&&operatorId.test(id)&&(name===null||typeof name==='string')&&typeof stopped==='boolean'
+    &&(keys==='id,name,stopped'||!!paidPause&&Object.keys(paidPause).sort().join(',')==='operatorRequired,pauseId'
+      &&typeof paidPause.pauseId==='string'&&operatorId.test(paidPause.pauseId)&&typeof paidPause.operatorRequired==='boolean');
 }
 function validCountryFeatureRequests(data: Record<string, unknown>): boolean {
   return Object.keys(data).length === 1 && Array.isArray(data.requests) && data.requests.length <= 50
@@ -58,7 +63,7 @@ function validResult(path: string, value: unknown, status: number): boolean {
     return status===200&&Array.isArray(search?.venues)&&search.venues.length<=10&&search.venues.every(validOperatorVenue)
       &&(search.tooMany===undefined||search.tooMany===true&&search.venues.length===0);
   }
-  if(path==='/operator/venues/address-lookup')return status===200&&validOperatorVenue(value);
+  if(path==='/operator/venues/address-lookup'||path==='/operator/venues/paid-mail-resume')return status===200&&validOperatorVenue(value);
   if(path==='/security/email')return status===202&&!!value&&typeof value==='object'&&(value as {status?:unknown}).status==='accepted';
   if(path==='/billing/method/start')return status===200&&validMethodPresentation(value);
   if(path==='/billing/method/verify')return status===200&&validMethodResult(value);

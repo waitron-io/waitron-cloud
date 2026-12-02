@@ -5,6 +5,7 @@ export class OperatorVenuesController {
  venue:OperatorVenue|undefined;
  results:OperatorVenueSearch|undefined;
  error:keyof Copy|undefined;
+ resumedPaidMail=false;
  pending=false;
  #account:string|undefined;
  #generation=0;
@@ -14,10 +15,10 @@ export class OperatorVenuesController {
 
  account(id:string|undefined){
   if(id===this.#account)return;
-  this.#account=id;this.#generation++;this.venue=undefined;this.results=undefined;this.error=undefined;this.pending=false;
+  this.#account=id;this.#generation++;this.venue=undefined;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.pending=false;
  }
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
- select(venue:OperatorVenue){this.venue=venue;this.results=undefined;this.error=undefined;this.#changed();}
+ select(venue:OperatorVenue){this.venue=venue;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.#changed();}
 
  async #run(work:(current:()=>boolean)=>Promise<void>){
   if(!this.#account||this.pending||this.waiting)return;
@@ -51,6 +52,25 @@ export class OperatorVenuesController {
   else this.error='unavailable';
  }
  async read(venueId:string){await this.#run(current=>this.#read(venueId,current));}
+ async resumePaidMail(venue:OperatorVenue){
+  if(this.venue!==venue||!venue.paidPause)return;
+  const pauseId=venue.paidPause.pauseId;
+  await this.#run(async current=>{
+   this.resumedPaidMail=false;
+   const reply=await accountRequest<OperatorVenue>('/operator/venues/paid-mail-resume',{venueId:venue.id,pauseId});
+   if(!current())return;
+   if(reply.ok&&reply.value.id===venue.id&&!reply.value.paidPause){
+    this.venue=reply.value;this.resumedPaidMail=true;return;
+   }
+   if(!reply.ok&&reply.status>0&&reply.status<500&&reply.status!==409){this.#failure(reply);return;}
+   // A concurrent resume or a lost response can change the stored pause.
+   await this.#read(venue.id,current);
+   if(!current()||this.error)return;
+   if(!reply.ok&&reply.status===409)this.error='operatorPaidPauseChanged';
+   else if(this.venue&&!this.venue.paidPause)this.resumedPaidMail=true;
+   else this.error='unavailable';
+  });
+ }
  async set(venue:OperatorVenue){
   if(this.venue!==venue)return;
   const stopped=!venue.stopped;

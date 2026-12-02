@@ -125,7 +125,8 @@ export class InstallationStore {
           if(paidPause?.pauseId!==body.resumePaidMail)fail('conflict');
           if(paidPause.operatorRequired)fail('permission_denied');
           verifyLease(JSON.parse(c.lease),this.#trusted,this.#origin,Date.now());
-          await resumePaidMail(client,row.venue_id,body.resumePaidMail);
+          if(!await resumePaidMail(client,row.venue_id,body.resumePaidMail,
+            {organisationId:row.organisation_id,kind:'installation',id:row.id}))fail('conflict');
         }else if(paidPause)emailRelay.paidPause=paidPause;
         if(body.paidMailFailures){
           emailRelay.paidFailures=await readPaidRelayFailures(client,row.venue_id);
