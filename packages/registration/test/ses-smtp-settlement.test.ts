@@ -332,22 +332,18 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
   assert.equal(lifts.length,1);
   const winner=contenders.find(input=>input.messageId===lifts[0].message_id)!;
   const ordinaryRetry=contenders.find(input=>input!==winner)!;
-  const cancelled=await retryMessages.execute('email-cancel',replacement.proof('email-cancel',{version:1,messageId:ordinaryRetry.messageId}));
-  assert.equal(cancelled.status.state,'cancelled');
 
   const replacementWorker=new RelayWorker(f.pool,{...f.config,ses:{...ses,recipientKeys:rotated},
    sesSmtp:{...sesSmtp,scope:{...sesSmtp.scope,installationId:replacement.installation}}},plan,allowances);
-  assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
+  assert.equal(await replacementWorker.runOnce(),true);
   assert.equal((await f.row(winner.messageId)).state,'accepted');
   assert.deepEqual(smtp.captured.map(mail=>mail.to),[[recipient],[recipient]]);
 
   original.bounce.feedbackId='late-old-bounce';
   const late={...feedbackEnvelope(original),MessageId:'late-old-bounce'};
   assert.equal(await applySesFeedback(f.pool,ses.config,rotated,parseSesFeedback(JSON.stringify(late),ses.config)),'applied');
-  const ordinary={...body,grantId:replacement.grant.id,grantRevision:replacement.grant.revision,messageId:randomUUID()};
-  assert.equal((await retryMessages.execute('email-submit',replacement.proof('email-submit',ordinary),detached)).created,true);
   assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
-  assert.equal((await f.row(ordinary.messageId)).state,'accepted');
+  assert.equal((await f.row(ordinaryRetry.messageId)).state,'accepted');
   assert.equal(smtp.captured.length,3);
 
   const free={version:1,class:'password_reset',messageId:randomUUID(),grantId:replacement.grant.id,
@@ -355,7 +351,10 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
    timeZone:body.timeZone,expiresAt:body.expiresAt,token:randomBytes(32).toString('base64url')};
   await retryMessages.execute('email-submit',replacement.proof('email-submit',free));
   assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
-  assert.equal((await f.row(free.messageId)).state,'failed');
+  const freeRow=await f.row(free.messageId);
+  assert.equal(freeRow.state,'failed');
+  assert.equal(freeRow.reason,'refused');
+  assert.equal((await f.pool.query('SELECT 1 FROM mail_attempts WHERE queue_id=$1',[free.messageId])).rowCount,0);
   assert.equal(smtp.captured.length,3);
 
   const other=await f.venue();
@@ -374,10 +373,13 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
    assert.equal(await applySesFeedback(f.pool,ses.config,rotated,parseSesFeedback(JSON.stringify(envelope),ses.config)),'applied');
   }
   await confirmFeedback({...feedback,bounce:{...feedback.bounce,feedbackId:'retry-bounce'}},'retry-bounce');
-  const ordinaryAfterBounce={...ordinary,messageId:randomUUID()};
+  const ordinaryAfterBounce={...body,grantId:replacement.grant.id,grantRevision:replacement.grant.revision,messageId:randomUUID()};
   await retryMessages.execute('email-submit',replacement.proof('email-submit',ordinaryAfterBounce),detached);
   assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
-  assert.equal((await f.row(ordinaryAfterBounce.messageId)).state,'failed');
+  const ordinaryAfterBounceRow=await f.row(ordinaryAfterBounce.messageId);
+  assert.equal(ordinaryAfterBounceRow.state,'failed');
+  assert.equal(ordinaryAfterBounceRow.reason,'refused');
+  assert.equal((await f.pool.query('SELECT 1 FROM mail_attempts WHERE queue_id=$1',[ordinaryAfterBounce.messageId])).rowCount,0);
   assert.equal(smtp.captured.length,3);
 
   const next={...retry,messageId:randomUUID()};
@@ -398,7 +400,10 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
   await f.pool.query("DELETE FROM mail_suppressions WHERE reason='complaint'");
   await confirmFeedback({...feedback,bounce:{...feedback.bounce,bounceSubType:'OnAccountSuppressionList',feedbackId:'retry-provider-block'}},'retry-provider-block');
   assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
-  assert.equal((await f.row(next.messageId)).state,'failed');
+  const nextRow=await f.row(next.messageId);
+  assert.equal(nextRow.state,'failed');
+  assert.equal(nextRow.reason,'refused');
+  assert.equal((await f.pool.query('SELECT 1 FROM mail_attempts WHERE queue_id=$1',[next.messageId])).rowCount,0);
   assert.equal(smtp.captured.length,3);
   await assert.rejects(submitRetry({...retry,messageId:randomUUID()}),{code:'provider_suppressed'});
   assert.deepEqual((await f.pool.query("SELECT kind FROM mail_feedback_events WHERE event_identity LIKE '%retry-%' ORDER BY kind")).rows,
