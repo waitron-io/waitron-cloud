@@ -84,5 +84,8 @@ async function run() {
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  try {await run();} catch {console.error('remote.worker_failed'); process.exitCode = 1;}
+  try {await run();} catch (error) {
+    console.error(error?.message === 'remote.worker_scope' ? 'remote.worker_scope' : 'remote.worker_failed');
+    process.exitCode = 1;
+  }
 }
