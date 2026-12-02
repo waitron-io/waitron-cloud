@@ -1,43 +1,45 @@
 # D684 — Keep the public menu link after a box takeover
 
 After a controlled local takeover of a connected test venue, the same HTTPS link serves the
-promoted box without an owner step. In D676 the spare became the sole primary and the link returned
-503. Cloud kept the old placement because ordinary replacement needs revocation and owner approval
+promoted box without an owner step. In D676 the spare became primary and the link returned 503.
+Cloud kept the old placement because ordinary replacement needs revocation and owner approval
 (`registration/src/index.ts`). The retained placement already keeps both hostnames on replacement.
 [Customer-menu design §7](https://github.com/clintongormley/waitron/blob/ea8d5a06c30495a8fbe8205df05743b7e8974880/docs/superpowers/specs/2026-11-24-customer-menu-design.md#7-cloud-in-waitron-cloud-its-own-plan)
 
-**Decision for the owner.** The current Cloud installation key would be able to authorize its
-replacement during a verified controlled handover. The shared placement also moves staff access and
-revokes the source’s Cloud credentials. The successor gets the venue’s normal service eligibility.
-Backup locations stay on the retired installation and no backup keys or grants move. Clear that
-scope before build. Emergency and hosted handover, production enablement and fiscal changes are out.
+**Owner decision.** Allow the source’s Cloud key to authorize its replacement on Test Cloud during
+controlled handover. This moves the shared staff and guest routes and revokes the source’s Cloud
+credentials. The successor gets normal venue eligibility and obtains its own staff certificate.
+Backup locations and relay grants stay with the retired installation. If two handovers happen before
+Cloud sees the first, use ordinary owner reconnection unless Cloud is already on the serving box.
+Clear this scope before build. Emergency, hosted and production use and fiscal changes stay outside it.
 
 **Waitron.** `handover-activation.ts` already stores the source’s signed relinquishment and reads the
-promoted box’s signed membership chart. The chart names the primary, but Cloud has no trusted
-membership key for that venue or binding to the new tunnel key. After durable relinquishment,
-`handover-source-api.ts` uses the source’s existing Cloud key to sign the Cloud origin, venue,
-source installation, operation, relinquishment digest and the selected node ID and trusted key
-from verified acceptance. Carry this with the existing evidence outside the fiscal envelope. After
-commit, `cloud-worker.ts` checks that the current chart still names this box as sole primary and
-fences the source before each send, including after a restart. Sign the statement digest and the
-successor’s own persistent installation and peer keys with its node key. Send only the bounded claims.
+promoted box’s signed membership chart. The chart names the primary but lacks Cloud’s trusted venue
+and tunnel binding. In `handover-acceptance.ts`, make and persist fresh installation and peer keys
+for each takeover and include their public halves in the destination’s signed acceptance. After
+verified acceptance and durable relinquishment, `handover-source-api.ts` signs a separate statement
+with the registered source key, binding Cloud origin, venue, source installation, operation,
+successor node and keys. Carry it with the existing evidence. The claim is tied to the same current
+Cloud source. After commit and on each retry, `cloud-worker.ts` checks that the current chart still
+names the successor as sole primary and fences the source. It submits a fresh request signed by the
+successor’s new installation key and imports the verified registration into its Cloud connection.
 
-**Cloud.** Use a test-only action in `account-http/src/app.ts` and the shared signing contract. Reuse
-machine request freshness and IP and installation rate limits. Verify the source and selected node
-signatures and the new installation key’s proof of possession. Check origin, venue, eligibility and
-active placement under the enrolment lock order: organisation, venue, current installation. Reuse
-registration supersession, its service rows and monitor reset. In one transaction revoke the source
-and move the retained placement in its own cell via `placement.ts` with fresh keys. A fresh request
-signed with the successor key returns the existing result only while it matches the named predecessor
-and peer and is still current and unrevoked. The reconciler publishes the new signed route. The
-existing listener fences the source; the existing gateway drops old cached replies on route change.
+**Cloud.** Add a test-only action in `account-http/src/app.ts` and the shared signing contract. Reuse
+request freshness and IP and source-installation rate limits. Check source and successor signatures.
+Under organisation, venue and current-installation locks, read scope from the source row. Require
+active eligible remote access and no staged cell move. Portal revocation or replacement wins first.
+Reuse registration supersession, service rows and monitor reset. In one transaction revoke the source
+and move the retained placement in its own cell via `placement.ts` with the new peer. An authenticated
+retry matches the named predecessor and peer and returns only a current, unrevoked successor. The
+reconciler publishes the new signed route. The existing listener fences the source and the gateway
+invalidates old cache entries on route change.
 
 **Checks and delivery.** Reproduce the 503 first. Use real PostgreSQL in `tunnel-provision.test.ts`
-for the signed move, wrong bindings, concurrent requests and lost reply after commit or withdrawal.
-Reuse `public-gate.test.ts` coverage for expired routes and cache. Waitron’s
-`handover-controlled.e2e.test.ts` and `cloud-worker.test.ts` check the committed proof, stale operation
-refusal and restart retry. Publish the shared contract, land the Cloud reader, then enable the
-Waitron sender. Estimate Cloud 250 code and 180 test lines, Waitron and contract 250 code and 160 test
-lines. In automated-mode paired Test Cloud, require trusted HTTPS 200 on the same menu, dish, photo,
-bundle and font from the successor, the old peer withdrawn and no owner reconnection. Record the
-result in the Cloud public-menu backlog.
+for the signed move, wrong bindings, stopped access, concurrent portal revocation, lost reply and
+successive moves back to a previously serving box with fresh keys. Reuse `public-gate.test.ts` coverage.
+Waitron’s `handover-controlled.e2e.test.ts` and `cloud-worker.test.ts` check committed proof, stale
+operation refusal and restart retry. Publish the shared contract, land the Cloud reader, then enable
+the Waitron sender. Estimate Cloud 250 code and 180 test lines, Waitron and contract 250 code and 160
+test lines. In paired Test Cloud with automatic placement, require trusted HTTPS 200 on the same
+menu, dish, photo, bundle and font from the successor and refusal by the fenced box, without owner
+reconnection. Record the result in the Cloud public-menu backlog.
