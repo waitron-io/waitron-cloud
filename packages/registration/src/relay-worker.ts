@@ -16,6 +16,7 @@ import type {SmtpAccountMailConfig} from './smtp-mailer.ts';
 import {lockMailScope,advanceMailSuppressionRevision,legacySuppressionLock,legacyRecipientDigest,assertLegacySuppressionKeys,legacyRecipientIsSuppressed} from './recipient-suppression.ts';
 import {isValidatedSesFeedbackConfig,sesIdentityPrefix} from './ses-feedback-config.ts';
 import {readLocalVenueMailSender,savedRelaySender,venueMailSigningJoin} from './venue-mail-sender.ts';
+import {lockPaidMailPause,paidMailHandoffCancelled} from './paid-mail-pause.ts';
 interface RelaySesTrialScope {venueId:string;installationId:string;recipient:string;from:string}
 export interface RelayWorkerConfig {
  mode:'local-proof';grants:RelayConfig;payloadKeys:RelayKeyConfig;suppressionKeys:RelayKeyConfig;smtpPort:number;sendTimeoutMs?:number;ses?:SesHandoffConfig;
@@ -180,6 +181,7 @@ export class RelayWorker {
    const usesSesSmtp=this.#usesSesSmtp&&!!ses;
    await c.query(legacySuppressionLock);
    if(ses)await lockMailScope(c,ses.config.scope);
+   if(paid&&grant)await lockPaidMailPause(c,grant.venue_id);
    const row=(await c.query<Row>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE',key(claim))).rows[0];
    const now=(await c.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
    if(!row||row.state!=='queued'||row.claim_id!==claim.claim_id||row.lease_until.getTime()<=now)return;
@@ -189,6 +191,9 @@ export class RelayWorker {
     WHERE g.id=$1 AND g.expires_at>clock_timestamp() AND g.origin_verified_until>clock_timestamp()
     AND i.lease_expires_at>clock_timestamp()`,[row.grant_id])).rowCount;
    if(!live){await this.#terminal(c,row,'cancelled','cancelled');return;}
+   if(paid&&grant&&await paidMailHandoffCancelled(c,grant.venue_id,row.installation_id,row.message_id)){
+    await this.#terminal(c,row,'cancelled','paid_mail_paused');return;
+   }
    if(row.attempts>=8){await this.#terminal(c,row,'failed','refused');return;}
    await assertLegacySuppressionKeys(c,this.#suppression);
    if(!content){await this.#terminal(c,row,'failed','payload_unavailable');return;}

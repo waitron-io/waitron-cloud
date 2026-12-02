@@ -10,6 +10,7 @@ import {isPairingUuid} from './pairing-proof.ts';
 import {createLeaseTrust,InstallationError,readMachineClaims,verifyMachine,verifyLease,type LeaseIssuer,type MachineAction,type SignedEnvelope} from './installation-proof.ts';
 import {recordSecurityAuditEvent,securityAuditSourceId,type SecurityAuditActorKind} from './security-audit.ts';
 import {readPaidRelayFailures,readRelayConfiguration,type RelayConfiguration} from './relay-grants.ts';
+import {lockPaidMailPause,readPaidMailPause,resumePaidMail} from './paid-mail-pause.ts';
 const names=['continuous_backup','remote_access','retained_snapshots'] as const;
 type Service=typeof names[number];
 type State='unconfigured'|'provisioning'|'ready'|'failed';
@@ -30,12 +31,14 @@ function fail(code:InstallationError['code']):never {throw new InstallationError
 function object(value:unknown,keys:string[]):value is Record<string,unknown> {
   return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===[...keys].sort().join(',');
 }
-function readBody(action:MachineAction,text:string,now:number,environment:string,paidRelay:boolean):Report|{servicesVersion:2;managementOrigin?:string;paidMailFailures?:true}|undefined {
+function readBody(action:MachineAction,text:string,now:number,environment:string,paidRelay:boolean):Report|{servicesVersion:2;managementOrigin?:string;paidMailFailures?:true;resumePaidMail?:string}|undefined {
   let v:unknown;try{v=JSON.parse(text);}catch{return fail('invalid_proof');}
   if(action==='configuration'&&environment==='test'&&object(v,['servicesVersion','managementOrigin'])&&v.servicesVersion===2&&privateManagementOrigin(v.managementOrigin)
     &&JSON.stringify({servicesVersion:2,managementOrigin:v.managementOrigin})===text)return {servicesVersion:2,managementOrigin:v.managementOrigin};
   if(action==='configuration'&&text==='{"servicesVersion":2}')return {servicesVersion:2};
   if(action==='configuration'&&environment==='test'&&paidRelay&&text==='{"servicesVersion":2,"paidMailFailures":true}')return {servicesVersion:2,paidMailFailures:true};
+  if(action==='configuration'&&environment==='test'&&paidRelay&&object(v,['servicesVersion','resumePaidMail'])&&v.servicesVersion===2
+    &&typeof v.resumePaidMail==='string'&&isPairingUuid(v.resumePaidMail)&&JSON.stringify({servicesVersion:2,resumePaidMail:v.resumePaidMail})===text)return {servicesVersion:2,resumePaidMail:v.resumePaidMail};
   if(action!=='report'){if(text!=='{}')fail('invalid_proof');return;}
   if(!object(v,['revision','observedAt','services'])||!Number.isSafeInteger(v.revision)||Number(v.revision)<0
     ||!Number.isSafeInteger(v.observedAt)||Number(v.observedAt)<0||Number(v.observedAt)>now+60000||!Array.isArray(v.services)||v.services.length<1||v.services.length>3)fail('invalid_proof');
@@ -112,9 +115,18 @@ export class InstallationStore {
       const c=verifyMachine(envelope,row.public_key,this.#origin,action,now);
       const paidRelay=this.#paidRelay&&this.#planMode==='test-venue-levels';
       const body=readBody(action,c.body,now,row.environment,paidRelay),report=body&&'revision' in body?body:undefined;
-      const respond=async(result:InstallationView):Promise<InstallationView>=>{
+      const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
+        if(resume&&body.resumePaidMail)await lockPaidMailPause(client,row.venue_id);
         const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
+        const paidPause=emailRelay.grant?.paid?await readPaidMailPause(client,row.venue_id):undefined;
+        if(resume&&body.resumePaidMail){
+          if(!emailRelay.grant?.paid)fail('permission_denied');
+          if(paidPause?.pauseId!==body.resumePaidMail)fail('conflict');
+          if(paidPause.operatorRequired)fail('permission_denied');
+          verifyLease(JSON.parse(c.lease),this.#trusted,this.#origin,Date.now());
+          await resumePaidMail(client,row.venue_id,body.resumePaidMail);
+        }else if(paidPause)emailRelay.paidPause=paidPause;
         if(body.paidMailFailures){
           emailRelay.paidFailures=await readPaidRelayFailures(client,row.venue_id);
           if(this.#typedRetry&&emailRelay.grant?.paid)emailRelay.paidFailures.typedRetry=true;
@@ -164,7 +176,7 @@ export class InstallationStore {
       if(action==='renew')await recordSecurityAuditEvent(client,{organisationId:row.organisation_id,venueId:row.venue_id,type:'installation.credentials_renewed',actorKind:'installation',actorId:row.id,subjectKind:'installation',subjectId:row.id,sourceId:securityAuditSourceId('installation.credentials_renewed',row.id,c.operationId)});
       if(action==='revoke')await recordSecurityAuditEvent(client,{organisationId:row.organisation_id,venueId:row.venue_id,type:'installation.revoked',actorKind:'installation',actorId:row.id,subjectKind:'installation',subjectId:row.id,sourceId:row.id});
       await client.query('INSERT INTO installation_operations(installation_id,operation_id,digest,result) VALUES($1,$2,$3,$4)',[row.id,c.operationId,digest,result]);
-      return respond(maskPlan(result,plan,this.#planMode));
+      return respond(maskPlan(result,plan,this.#planMode),true);
     });
   }
   /** Trusted provisioning only; deliberately has no public HTTP endpoint. */

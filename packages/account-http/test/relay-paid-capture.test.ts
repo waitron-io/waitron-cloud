@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import test from 'node:test';
-import {RelayWorker} from '@waitron-cloud/registration';
+import {setTimeout as delay} from 'node:timers/promises';
+import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
 import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {lockPaidMailPause} from '../../registration/src/paid-mail-pause.ts';
 import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
 import {config as feedbackConfig, keys} from '../../registration/test/fixtures/mail-attempt.ts';
@@ -243,4 +245,172 @@ test('a pruned paid relay message stays sent and charged only once', async t => 
  const {messages} = await inbox.json() as {messages: Summary[]};
  assert.equal(messages.filter(mail => mail.MessageID.replace(/[<>]/g, '') === body.messageId + '@relay.example.test').length, 1);
  assert.deepEqual(replay.body, {error: 'relay_unavailable'});
+});
+
+test('two addressless paid complaints pause only that venue and leave signed resume available', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const smtp = await tlsSmtp({distinctProviderIds: true});
+ t.after(() => smtp.close());
+ const venue = await f.venue();
+ const other = await f.venue();
+ await f.enablePaid(venue);
+ await f.enablePaid(other);
+ const ses = {config: feedbackConfig(), recipientKeys: keys};
+ const recipient = 'owner@example.test';
+ const legacyKeys = {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}};
+ await f.restart({...f.relay, testInbox: true, typedRetry: {scope: ses.config.scope, recipientKeys: keys, legacyKeys}});
+ const workerFor = (address: string) => new RelayWorker(f.db.pool, {
+  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  suppressionKeys: legacyKeys,
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), ses, sesSmtp: {
+   smtp: {...smtpConfig, port: smtp.port}, trust: {ca: smtp.cert}, allowPaid: true,
+   scope: {venueId: venue.venueId, installationId: venue.installationId, recipient: address, from: smtpConfig.from},
+  },
+ }, paidPlan.planMode, paidPlan.allowances);
+ const worker = workerFor(recipient);
+ const send = (id: string, address = recipient, from = venue, typedRetry = false) => {
+  const {body, detached} = invoice({...from.body, recipient: address, messageId: id});
+  return f.request('submit', {...from.proof('email-submit', typedRetry ? {...body, typedRetry} : body), ...detached});
+ };
+ const configuration = (from = venue, resumePaidMail?: string) => f.request('/api/installations/configuration',
+  from.proof('configuration', resumePaidMail ? {servicesVersion: 2, resumePaidMail} : {servicesVersion: 2}));
+ const first = randomUUID(), second = randomUUID(), queued = randomUUID();
+ for (const id of [first, second]) {
+  assert.equal((await send(id)).status, 202);
+  assert.equal(await worker.runOnce(), true);
+ }
+ assert.equal(smtp.captured.length, 2);
+ assert.equal((await send(queued)).status, 202);
+ await f.db.pool.query("UPDATE relay_messages SET available_at=clock_timestamp()+interval '1 hour' WHERE message_id=$1", [queued]);
+ async function feedback(delivery: number, kind: 'complaint' | 'hard_bounce' = 'complaint', runTransaction?: typeof transaction) {
+  const raw = feedbackEvent();
+  raw.mail.tags['waitron-attempt'] = [smtp.captured[delivery - 1]!.raw.match(/waitron-attempt=([A-Za-z0-9_-]{43})/)![1]!];
+  const id = randomUUID();
+  const report = {...parseSesFeedback(JSON.stringify({...feedbackEnvelope(raw), MessageId: id}), ses.config),
+   kind, recipient: kind === 'complaint' ? null : 'corrected@example.test', providerMessageId: 'ses-message-' + delivery, eventId: id};
+  assert.equal(await applySesFeedback(f.db.pool, ses.config, keys, report, runTransaction,
+   {paidMailComplaintMinimum: 2}), 'applied');
+ }
+
+ await feedback(1);
+ await feedback(1);
+ assert.equal((await configuration()).body.emailRelay.paidPause, undefined);
+
+ let entered!: (pid: number) => void, release!: () => void;
+ const ready = new Promise<number>(resolve => { entered = resolve; });
+ const commit = new Promise<void>(resolve => { release = resolve; });
+ async function waitForLock(blocker: number) {
+  const deadline = performance.now() + 3000;
+  do {
+   if ((await f.db.secondPool.query(`SELECT 1 FROM pg_stat_activity
+    WHERE application_name=$1 AND wait_event_type='Lock' AND $2=ANY(pg_blocking_pids(pid))`, [f.db.schema, blocker])).rowCount) return true;
+   await delay(10);
+  } while (performance.now() < deadline);
+  return false;
+ }
+ const trigger = feedback(2, 'complaint', (pool, apply) => transaction(pool, async client => {
+  const result = await apply(client);
+  entered((await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
+  await commit;
+  return result;
+ }));
+ const refused = randomUUID();
+ let pending: ReturnType<typeof send> | undefined;
+ try {
+  const blocker = await Promise.race([ready, trigger.then(() => assert.fail('feedback committed before the submit'))]);
+  pending = send(refused);
+  assert.ok(await waitForLock(blocker), 'the signed submit must wait for the pause to commit');
+ } finally {
+  release();
+  await Promise.allSettled([trigger, pending]);
+ }
+ await trigger;
+ assert.ok(pending);
+ const reply = await pending;
+ assert.equal(reply.status, 403, reply.text);
+ assert.deepEqual(reply.body, {error: 'paid_mail_paused'});
+ assert.deepEqual((await f.db.pool.query('SELECT state FROM billing_allowance_reservations WHERE operation_id=$1', [refused])).rows, []);
+ const paused = await configuration();
+ assert.equal(paused.status, 200, paused.text);
+ assert.ok(paused.body.emailRelay.paidPause, paused.text);
+ const pauseId: string = paused.body.emailRelay.paidPause.pauseId;
+ assert.deepEqual(paused.body.emailRelay.paidPause, {pauseId, operatorRequired: false});
+ assert.equal((await configuration(other)).body.emailRelay.paidPause, undefined);
+ const otherPaid = randomUUID(), free = {...venue.body, messageId: randomUUID(), recipient: 'free@example.test'};
+ assert.equal((await send(otherPaid, 'other@example.test', other)).status, 202);
+ assert.equal((await f.request('submit', venue.proof('email-submit', free))).status, 202);
+ for (const [from, messageId] of [[other, otherPaid], [venue, free.messageId]] as const) {
+  assert.equal(await worker.runOnce(), true);
+  const delivered = await f.request('status', from.proof('email-status', {version: 1, messageId}));
+  assert.equal(delivered.body.state, 'accepted', delivered.text);
+ }
+ const replay = await send(first);
+ assert.equal(replay.status, 200, replay.text);
+ assert.equal(replay.body.state, 'accepted');
+
+ assert.equal((await configuration(other, pauseId)).status, 400);
+ assert.equal((await configuration(venue, randomUUID())).status, 400);
+ const start = Date.now(), expiresAt = start + 300;
+ const short = f.issuer.issue({...venue.leaseInput, issuedAt: expiresAt - 3600000, expiresAt});
+ const clock = t.mock.method(Date, 'now', () => start);
+ const blocked = await f.db.pool.connect();
+ let expired: ReturnType<typeof f.request> | undefined;
+ try {
+  await blocked.query('BEGIN');
+  await lockPaidMailPause(blocked, venue.venueId);
+  const blocker: number = (await blocked.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  expired = f.request('/api/installations/configuration',
+   venue.proof('configuration', {servicesVersion: 2, resumePaidMail: pauseId}, {lease: JSON.stringify(short)}));
+  assert.ok(await waitForLock(blocker), 'resume must wait for the existing pause transaction');
+  clock.mock.mockImplementation(() => expiresAt + 1);
+ } finally {
+  await blocked.query('ROLLBACK');
+  blocked.release();
+  await Promise.allSettled([expired]);
+  clock.mock.restore();
+ }
+ assert.ok(expired);
+ assert.deepEqual((await expired).body, {error: 'invalid_proof'});
+ assert.deepEqual((await configuration()).body.emailRelay.paidPause, {pauseId, operatorRequired: false});
+ const resumeProof = venue.proof('configuration', {servicesVersion: 2, resumePaidMail: pauseId});
+ const resume = () => f.request('/api/installations/configuration', resumeProof);
+ const resumed = await resume();
+ assert.equal(resumed.status, 200, resumed.text);
+ assert.equal(resumed.body.emailRelay.paidPause, undefined);
+ await f.db.pool.query("UPDATE relay_messages SET available_at=clock_timestamp() WHERE message_id=$1", [queued]);
+ assert.equal(await worker.runOnce(), true);
+ assert.equal(await worker.runOnce(), false);
+ const cancelled = await f.request('status', venue.proof('email-status', {version: 1, messageId: queued}));
+ assert.equal(cancelled.body.state, 'cancelled');
+ assert.equal(cancelled.body.reason, 'paid_mail_paused');
+ assert.equal(smtp.captured.length, 2);
+ assert.deepEqual((await f.db.pool.query('SELECT state FROM billing_allowance_reservations WHERE operation_id=$1', [queued])).rows,
+  [{state: 'spent'}]);
+ const after = workerFor('corrected@example.test');
+ for (const id of [refused, randomUUID()]) {
+  assert.equal((await send(id, 'corrected@example.test')).status, 202);
+  assert.equal(await after.runOnce(), true);
+ }
+ assert.equal(smtp.captured.length, 4);
+ const queuedAgain = randomUUID();
+ assert.equal((await send(queuedAgain, 'corrected@example.test')).status, 202);
+ await f.db.pool.query("UPDATE paid_mail_pauses SET paused_at=clock_timestamp()-interval '719 hours' WHERE venue_id=$1", [venue.venueId]);
+ await feedback(3, 'hard_bounce');
+ assert.equal((await configuration()).body.emailRelay.paidPause, undefined);
+ await feedback(4, 'hard_bounce');
+ const repeat = (await configuration()).body.emailRelay.paidPause;
+ assert.equal(repeat.operatorRequired, true);
+ assert.notEqual(repeat.pauseId, pauseId);
+ assert.deepEqual((await resume()).body.emailRelay.paidPause, repeat);
+ assert.equal((await configuration(venue, repeat.pauseId)).status, 403);
+ const typed = randomUUID();
+ assert.deepEqual((await send(typed, 'corrected@example.test', venue, true)).body, {error: 'paid_mail_paused'});
+ assert.equal((await f.db.pool.query('SELECT 1 FROM paid_mail_retry_lifts WHERE venue_id=$1', [venue.venueId])).rowCount, 0);
+ assert.equal((await f.db.pool.query('SELECT 1 FROM billing_allowance_reservations WHERE operation_id=$1', [typed])).rowCount, 0);
+ assert.equal(await after.runOnce(), true);
+ assert.equal(await after.runOnce(), false);
+ assert.equal(smtp.captured.length, 4);
+ const stillPaused = await f.request('status', venue.proof('email-status', {version: 1, messageId: queuedAgain}));
+ assert.equal(stillPaused.body.reason, 'paid_mail_paused');
 });

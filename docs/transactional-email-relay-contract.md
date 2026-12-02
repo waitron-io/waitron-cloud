@@ -424,7 +424,7 @@ Use message status for terminal handoff refusals, which appear as `failed` with 
 
 The box needs its own message-to-recipient map for this list. The response omits
 addresses and message contents. The offline checks cover provider feedback and
-the signed read. The Waitron reader, live paid delivery and pause controls need later releases.
+the signed read. The Waitron reader and live paid delivery need later releases.
 
 After [paid retention cleanup](history-cleanup.md#paid-venue-mail), a status or
 cancel request for a pruned message returns `grant_unavailable`. Replaying its
@@ -448,6 +448,38 @@ If a new lift would be needed within 30 days of the last one, Cloud returns
 `429 retry_cooldown` with `Retry-After` in seconds.
 Cancellation keeps the allowance debit and any lift. The capability is enabled by
 constructor injection in offline tests. The Waitron screen and live Amazon checks still follow.
+
+### Handle a paid venue pause
+
+The offline policy uses the venue's bound paid sends from the last seven days.
+It counts each hard bounce or complaint once per send. A hard bounce rate of
+2% with at least two bounces can pause the venue. The complaint rate is 0.05%
+with an explicit offline minimum. Late feedback can still block an address
+after its send ages out of the pause rate.
+
+A fresh paid submit refused by this policy returns HTTP 403 with
+`{"error":"paid_mail_paused"}`. Keep the message on the box for staff to review.
+Cloud queues nothing and keeps no debit or typed-address lift from that submit.
+Status, cancel and exact replays of already admitted messages follow the
+ordinary grant checks. Work already sending can settle. A paid message still
+queued at handoff during the pause, or queued at or before the latest pause,
+returns `cancelled` with reason `paid_mail_paused`. This offline slice keeps
+its existing debit, lift and cooldown. The allowance decision for live
+pause cancellations is still open. Free relay and account mail keep working.
+
+On signed version 2 configuration, an eligible box can read
+`emailRelay.paidPause` with `pauseId` and `operatorRequired` while the pause
+is active. To resume, sign a configuration request with the exact body
+`{"servicesVersion":2,"resumePaidMail":"<pauseId>"}` using the active ID and
+a fresh operation ID. A stale or foreign pause ID returns `400 conflict`.
+For a second pause within 30 days of the previous pause's start, the box sees
+`operatorRequired: true` and the resume request returns `403 permission_denied`.
+A successful resume omits the pause. Replaying a successful operation reads
+the current configuration and leaves any later pause in place. Address blocks
+remain and only sends admitted after resume count towards a new pause.
+
+The offline check injects the policy into feedback processing. The Waitron
+controls, notices, operator resume and live Amazon wiring follow separately.
 
 ### Full reports and invoices
 

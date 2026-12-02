@@ -1,21 +1,13 @@
 import type {PoolClient} from 'pg';
 import type {HistoryCleanupCategoryReport} from './history-cleanup.ts';
 import {advanceMailSuppressionRevision, lockMailScope} from './recipient-suppression.ts';
+import {paidMailAttemptCtes} from './paid-mail-attempts.ts';
 import type {MailScope} from './ses-feedback-config.ts';
 
 const blockingKinds = "('hard_bounce','complaint','provider_suppressed')";
 const inFlight = "('queued','sending')";
 const visibleFailure = `e.kind IN ${blockingKinds} AND e.event_time>=statement_timestamp()-interval '31 days'`;
-const candidates = `WITH paid_attempts AS NOT MATERIALIZED (
-    SELECT a.*,r.binding,r.account_id
-    FROM mail_attempts a JOIN relay_reservations r ON r.installation_id=a.installation_id AND r.message_id=a.queue_id
-    WHERE a.purpose='venue-email' AND r.paid
-  ), spent_attempts AS NOT MATERIALIZED (
-    SELECT a.*,d.venue_id
-    FROM paid_attempts a JOIN billing_allowance_reservations d ON d.service='transactional_email' AND d.state='spent'
-      AND d.installation_id=a.installation_id AND d.operation_id=a.queue_id
-      AND d.binding=a.binding AND d.account_id=a.account_id
-  ), candidates(kind,id,owner_id,country,provider_account_id,region,age,ready) AS (
+const candidates = `WITH ${paidMailAttemptCtes}, candidates(kind,id,owner_id,country,provider_account_id,region,age,ready) AS (
     SELECT 'block',e.id::text,NULL::uuid,e.country,e.provider_account_id,e.region,e.event_time,true
     FROM mail_feedback_events e JOIN spent_attempts a USING (attempt_tag)
     WHERE a.recipient_refs_sealed AND a.provider_message_id IS NOT NULL AND e.kind IN ${blockingKinds}

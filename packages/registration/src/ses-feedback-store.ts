@@ -7,10 +7,12 @@ import {transaction} from './transaction.ts';
 import {lockMailScope,advanceMailSuppressionRevision} from './recipient-suppression.ts';
 import {bindProviderId} from './mail-attempts.ts';
 import {normaliseEmail} from './account-input.ts';
+import {considerPaidMailPause,type PaidMailPausePolicy} from './paid-mail-pause.ts';
 
 /** Only the trusted queue consumer supplies parsed events; this function does not authenticate AWS. */
-export async function applySesFeedback(pool:Pool,config:SesFeedbackConfig,recipientKeys:RelayKeyConfig,event:ParsedFeedback,runTransaction:typeof transaction=transaction):Promise<'applied'|'duplicate'|'ignored'|'conflict'> {
+export async function applySesFeedback(pool:Pool,config:SesFeedbackConfig,recipientKeys:RelayKeyConfig,event:ParsedFeedback,runTransaction:typeof transaction=transaction,paidPause?:PaidMailPausePolicy):Promise<'applied'|'duplicate'|'ignored'|'conflict'> {
  if(!isValidatedSesFeedbackConfig(config)||config.policyRevision>2147483647)throw Error('mail_configuration_unavailable');
+ if(paidPause&&(!Number.isSafeInteger(paidPause.paidMailComplaintMinimum)||paidPause.paidMailComplaintMinimum<1))throw Error('mail_configuration_unavailable');
  return runTransaction(pool,async client=>{
   const {country,providerAccountId,region}=config.scope;
   await lockMailScope(client,config.scope);
@@ -63,6 +65,7 @@ export async function applySesFeedback(pool:Pool,config:SesFeedbackConfig,recipi
   if(blocking)for(const ref of refs)await client.query(`INSERT INTO mail_suppressions(country,provider_account_id,region,key_id,digest,reason,event_id)
    VALUES($1,$2,$3,$4,$5,$6,$7)`,[country,providerAccountId,region,ref.key_id,ref.digest,event.kind,id]);
   if(blocking)await advanceMailSuppressionRevision(client,config.scope);
+  if(paidPause&&attempt.purpose==='venue-email'&&(event.kind==='hard_bounce'||event.kind==='complaint'))await considerPaidMailPause(client,event.attemptTag,paidPause);
   return blocking?receipt('applied','applied'):receipt('ignored','non_blocking');
  });
 }

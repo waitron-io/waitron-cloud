@@ -11,6 +11,7 @@ import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowanc
 import {type MailScope} from './ses-feedback-config.ts';
 import {acceptPaidTypedRetry,assertLegacySuppressionKeys,legacyRecipientIsSuppressed,legacySuppressionLock,lockMailScope} from './recipient-suppression.ts';
 import {mailRecipientRefs} from './mail-attempts.ts';
+import {lockPaidMailPause,readPaidMailPause} from './paid-mail-pause.ts';
 interface TypedRetryConfig {scope:MailScope;recipientKeys:RelayKeyConfig;legacyKeys:RelayKeyConfig}
 export type RelayAction='email-submit'|'email-status'|'email-cancel';
 export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;grants:RelayConfig;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
@@ -87,12 +88,19 @@ export class RelayMessages {
     const expiry=Math.min(deadline,codeDeadline??Infinity,now+86400000);
     if(expiry<=now||deadline>claims.issuedAt+86400000||(codeDeadline!==undefined&&codeDeadline>claims.issuedAt+86400000))messageError('invalid_message');
     const counterEnd=await this.#bounds.reserve(client,{grantId,recipient:submitted.recipient});
-    if(submitted.typedRetry&&this.#typedRetry){
-     const {scope,recipientKeys,legacyKeys}=this.#typedRetry;
+    const typedRetry=submitted.typedRetry?this.#typedRetry:undefined;
+    if(typedRetry){
      await client.query(legacySuppressionLock);
-     await assertLegacySuppressionKeys(client,legacyKeys);
+     await assertLegacySuppressionKeys(client,typedRetry.legacyKeys);
+     await lockMailScope(client,typedRetry.scope);
+    }
+    if(reservation.paid){
+     await lockPaidMailPause(client,installation.venue_id);
+     if(await readPaidMailPause(client,installation.venue_id))messageError('paid_mail_paused');
+    }
+    if(typedRetry){
+     const {scope,recipientKeys,legacyKeys}=typedRetry;
      if(await legacyRecipientIsSuppressed(client,submitted.recipient,legacyKeys))messageError('retry_blocked');
-     await lockMailScope(client,scope);
      const refs=await mailRecipientRefs(client,{config:{scope},recipientKeys,recipient:submitted.recipient});
      await acceptPaidTypedRetry(client,scope,refs,{venueId:installation.venue_id,installationId:installation.id,messageId:body.messageId});
     }
