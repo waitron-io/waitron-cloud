@@ -875,11 +875,17 @@ implementation or production evidence.
   The rendered node collector targets the Spain failed-node alarm. The mocked cell plan checks
   the operator session through an existing worker to the private API on port 443. The mocked
   edge plan checks the aliases and handoff for `d667-practice.waitron.io`. The rendered proxy
-  selects that name and mounts its certificate Secret read-only. Live delegation, certificate
-  trust, staff traffic, metric delivery, private access and recovery remain open.
-  The paid run needs booking after the build. The cause of the staff HTTPS reset after
-  recovery remains open. Keep that gateway investigation separate
-  from the rehearsal relay's initial timeout. See the
+  selects that name and mounts its certificate Secret read-only. On 2 December in Spain Staging,
+  `aws sns get-topic-attributes` returned the explicit topic policy and `aws cloudwatch
+  get-metric-data` returned failed-node samples. The private `kubectl get nodes` check and the
+  paired staff HTTPS baseline passed. `node scripts/d667-spain-rehearsal.mjs` passed stop one.
+  The first attempt at stop two failed with 87 of 170 staff checks and 7 of 14 sign-ins after
+  initial recovery. Lane G restored the same workloads and paired a replacement synthetic box.
+  The observer passed stop two on retry and stop three on its second attempt. The first attempt
+  at stop three failed 12 of 177 staff checks after initial recovery. The retry signup diagnostic
+  timed out.
+  The staff HTTPS reset after recovery in a later free rehearsal remains unexplained. Keep that
+  gateway investigation separate from the rehearsal relay's initial timeout. See the
   [Stockholm result and limits](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
 
   The [practice-account setup](d618-account-setup.md) covers roles, budget, keys and owner-run

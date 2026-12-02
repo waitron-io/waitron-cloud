@@ -213,6 +213,14 @@ run "budget_source_permissions" {
     false)
     error_message = "Refuse insecure topic delivery with no extra publish permissions"
   }
+  assert {
+    condition = try(toset(flatten([jsondecode(aws_sns_topic_policy.operator.policy).Statement[2].Action])) == toset([
+      "sns:GetTopicAttributes", "sns:SetTopicAttributes", "sns:AddPermission", "sns:RemovePermission",
+      "sns:DeleteTopic", "sns:Subscribe", "sns:ListSubscriptionsByTopic", "sns:Publish"
+      ]) && jsondecode(aws_sns_topic_policy.operator.policy).Statement[2].Principal == "*" &&
+    jsondecode(aws_sns_topic_policy.operator.policy).Statement[2].Resource == aws_sns_topic.operator.arn, false)
+    error_message = "The transport deny uses the eight supported topic actions for every principal on the operator topic"
+  }
 }
 run "regional_alarm_metrics" {
   command = plan
