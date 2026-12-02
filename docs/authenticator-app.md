@@ -93,8 +93,9 @@ CLOUD_FACTOR_POLICY={"loginLifetimeMs":300000,"pendingLifetimeMs":300000,"challe
 ```
 
 Generate a fresh key with `openssl rand -hex 32` and store it in private external
-configuration. The policy above is a **local test example**, not a production allowance.
-Choose production budgets explicitly before enablement. Login and enrolment lifetimes
+configuration. Use the example policy for local tests. For production, use the
+limits approved for your country, such as the [Spain sign-in policy](superpowers/plans/2026-11-30-d667-spain-layout-build.md#spain-sign-in-policy).
+Login and enrolment lifetimes
 cannot exceed five minutes. Attempt counts must be positive integers; request limits
 must be 1–1,000,000 and their windows 1–86,400 seconds. Every named field is required.
 
