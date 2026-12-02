@@ -13,6 +13,7 @@ import {readAllowanceVersion,reserveAllowance,spendAllowance} from './billing-al
 import {RelayControl} from './relay-control.ts';
 import {localRelaySender,readLocalVenueMailSender,savedRelaySender,type LocalRelaySender} from './venue-mail-sender.ts';
 import type {RelayClass} from './relay-payload.ts';
+import type {PaidMailPause} from './paid-mail-pause.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const version=/^[a-zA-Z0-9_.:-]{1,100}$/;
@@ -41,7 +42,7 @@ interface PaidRelayFailures {
  olderCount:number;
  typedRetry?:true;
 }
-export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;consent?:boolean;sender?:LocalRelaySender|null;paidFailures?:PaidRelayFailures}
+export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;consent?:boolean;sender?:LocalRelaySender|null;paidFailures?:PaidRelayFailures;paidPause?:PaidMailPause}
 export interface RelayAfterSetupConsent {consent:true;consentVersion:string;expectedRevision:number;expectedRevoked:boolean}
 interface SetupGrantBinding {requestId:string;accountId:string;installationId:string;venueId:string;managementOrigin:string;expiresAt:Date}
 

@@ -485,8 +485,12 @@ bind a bounced invoice to its original message and give the venue’s signed box
 its recent failures. In the [offline signed retry check](transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test),
 Cloud can lift a venue’s own hard bounce for its paid mail. An operator can
 [prune old paid delivery details and expire paid blocks](history-cleanup.md#paid-venue-mail).
-Before live SES, schedule and verify the daily cleanup. The Waitron screen,
-live Amazon retry qualification, venue pause and production processor terms remain open.
+[The offline pause policy](transactional-email-relay-contract.md#handle-a-paid-venue-pause)
+refuses a paused venue's new paid sends and lets its signed box resume the first
+pause. Owner and operator notices, operator resume and the Waitron controls
+remain open. Before live SES, schedule and verify daily cleanup, qualify the
+live retry, and connect the pause policy and notices to the Amazon feedback
+consumer. Production processor terms also remain open.
 [Cloud build plan](superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
 [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
 [Decisions and open work](backlog/venue-email.md).

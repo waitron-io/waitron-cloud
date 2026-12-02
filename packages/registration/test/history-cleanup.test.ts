@@ -1,7 +1,7 @@
 import {resetSchema} from './fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {after, before, beforeEach, test} from 'node:test';
 import {tmpdir} from 'node:os';
@@ -11,7 +11,7 @@ import {Pool} from 'pg';
 import {HistoryCleanup, parseHistoryCleanupPolicy} from '../src/history-cleanup.ts';
 import {UsageReconciler} from '../src/usage-metering.ts';
 import {migrate} from '../src/migrate.ts';
-import {mailRecipientRefs} from '../src/mail-attempts.ts';
+import {bindProviderId,mailRecipientRefs} from '../src/mail-attempts.ts';
 import {readPaidRelayFailures} from '../src/relay-grants.ts';
 import {lockMailScope} from '../src/recipient-suppression.ts';
 import {applySesFeedback} from '../src/ses-feedback-store.ts';
@@ -646,6 +646,39 @@ async function seedRelayProviderHistory() {
 
 const runPaidCleanup = (asOf: string, apply: boolean) => cleanup.run(
   parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: asOf}, chunkSize: 1}), {apply});
+
+test('paid pause rate counts bound sends in the last seven days', async () => {
+  const seed = await seedRelayProviderHistory();
+  const recent = new Date(Date.now() - 6 * 86400000).toISOString();
+  const old = new Date(Date.now() - 8 * 86400000).toISOString();
+  const tag = () => randomBytes(32).toString('base64url');
+  const current = [await seed(true, recent, tag()), await seed(true, recent, tag()), await seed(true, recent, tag())];
+  for (let i = 0; i < 98; i++) {
+    const delivery = await seed(true, recent, tag());
+    await transaction(pool, client => bindProviderId(client, delivery.tag, delivery.message));
+  }
+  async function bounce(delivery: (typeof current)[number]) {
+    const {config, event} = delivery.feedback;
+    const id = randomUUID();
+    assert.equal(await applySesFeedback(pool, config, keys, {
+      ...event, recipient: 'owner@example.test', kind: 'hard_bounce', snsId: id, eventId: id,
+      eventTime: new Date().toISOString(),
+    }, undefined, {paidMailComplaintMinimum: 2}), 'applied');
+  }
+  for (const delivery of current) {
+    await transaction(pool, client => bindProviderId(client, delivery.tag, delivery.message));
+  }
+
+  await bounce(await seed(true, old, tag()));
+  await bounce(await seed(false, recent, tag()));
+  await bounce(current[0]!);
+  await bounce(current[1]!);
+  assert.equal(await count('mail_suppressions'), 4);
+  assert.equal(await count('paid_mail_pauses'), 0);
+  await bounce(current[2]!);
+  assert.deepEqual((await pool.query('SELECT venue_id,reason FROM paid_mail_pauses')).rows,
+    [{venue_id: venueId, reason: 'hard_bounce'}]);
+});
 
 test('paid complaint expiry keeps a free block on the same address', async () => {
   const seed = await seedRelayProviderHistory();

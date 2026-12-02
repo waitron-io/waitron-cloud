@@ -3,7 +3,7 @@ import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
 import {builtInRoles, securityChanges} from './relay-staff-notices.ts';
 export class RelayMessageError extends Error {
- readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict';
+ readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict'|'paid_mail_paused';
  readonly retryAfter:number|undefined;
  constructor(code:RelayMessageError['code'],retryAfter?:number){super(code);this.code=code;this.retryAfter=retryAfter;}
 }
