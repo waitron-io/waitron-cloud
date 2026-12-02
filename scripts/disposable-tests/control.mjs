@@ -113,7 +113,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   if(error.code!=='CI_REPOSITORY_RUN_LIMIT')throw error;
   readFailed=false;console.error(JSON.stringify({event:'automatic-ci-wide-inventory-pending',error:error.message}));
  }
- if(pass?.complete)await read(()=>reconcileDeadRuns({api,policy,signal,pass,hosted,onError:(error,runId)=>{
+ if(pass)await read(()=>reconcileDeadRuns({api,policy,signal,pass,hosted,onError:(error,runId)=>{
   console.error(JSON.stringify({event:'automatic-ci-dead-run-pending',runId,error:error.message}));
   if(error.status===401 || error.status===403 || Number.isFinite(error.retryAt))throw error;
  }}));

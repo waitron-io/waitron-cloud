@@ -280,6 +280,7 @@ test('a short queued run list still admits jobs found in recent runs without pub
    if(path.includes('status=in_progress'))return {total_count:0,workflow_runs:[]};
    return {total_count:2,workflow_runs:[f.run,listed]};
   }
+  if(path.includes('/runs/788/attempts/1/jobs?'))return {total_count:0,jobs:[]};
   return get(path);
  };
  const api=routingVariables(f.api);

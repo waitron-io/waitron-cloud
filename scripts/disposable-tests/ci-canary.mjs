@@ -130,7 +130,7 @@ export async function readAutomaticPass({api,policy,signal,leases}){
   for(const run of listed)runs.set(run.id,run);
  }
  await addRecentRuns({api,policy,signal,runs});
- if(complete && leases){
+ if(leases){
   for(const [id,run] of runs){
    const age=observedAt-Date.parse(run.run_started_at??run.created_at),key=id+':'+run.run_attempt;
    if(run.repository?.id!==policy.repositoryId ||
