@@ -31,6 +31,9 @@ stays separate.
   and an API-monitor failure is not a measure of a guest's speed.
 - Natural pickup after A1472's rereads and A1440's smaller pages, and sustained operation,
   remain to be measured. The old fallback's exact failed status field is unproved.
+- A1810: record the first ordinary server admission after a persistent short run list on the
+  installed controller. The local regression covers candidate admission from the recent list
+  and withholding capacity publication while the filtered list is short.
 - A run omitted from GitHub's status lists and older than the newest 100 can still be
   missed, so the campaign's SERVER STUCK alarm stays. The watcher owns connecting A1456's
   status command to it.

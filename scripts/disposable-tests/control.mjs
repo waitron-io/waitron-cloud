@@ -57,7 +57,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
  };
  const publish=async pass=>{
-  if(!pass)return;
+  if(!pass?.complete)return;
   if(lastCapacity===-Infinity)try{
    const previous=await api.get(`/repos/${policy.repository}/actions/variables/DISPOSABLE_TESTS_CAPACITY`,{signal});
    try{

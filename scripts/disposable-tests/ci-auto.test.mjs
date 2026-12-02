@@ -268,6 +268,27 @@ test('an incomplete run inventory does not hold free capacity behind a still-run
  catch(error){failure=error;}
  assert.equal(failure,undefined);assert.deepEqual(ids,[901,902,903]);assert.ok(waits.includes(30000));
 });
+test('a short queued run list still admits jobs found in recent runs without publishing capacity',async t=>{
+ const {automaticTick}=await import('./control.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get,admitted=[];
+ const listed={...f.run,id:788,workflow_id:999,status:'queued'};
+ f.run.status='queued';
+ f.jobs.splice(1);
+ f.api.get=async path=>{
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
+  if(path.includes('/actions/runs?')){
+   if(path.includes('status=queued'))return {total_count:2,workflow_runs:[listed]};
+   if(path.includes('status=in_progress'))return {total_count:0,workflow_runs:[]};
+   return {total_count:2,workflow_runs:[f.run,listed]};
+  }
+  if(path.includes('/runs/788/attempts/1/jobs?'))return {total_count:0,jobs:[]};
+  return get(path);
+ };
+ const api=routingVariables(f.api);
+ await automaticTick({configuration:'/fixture/config',config,api,transport:{healthy:async()=>true},
+  runWorker:async ci=>{admitted.push([ci.runId,ci.jobId]);return {code:0};}});
+ assert.deepEqual(admitted,[[789,901]]);
+ assert.equal((await api.get('/DISPOSABLE_TESTS_CAPACITY')).value,'');
+});
 for(const change of ['fork','retry','assigned','hosted','unsupported','stale'])test(`automatic pickup leaves ${change} jobs alone`,async()=>{
  const f=fixture();
  if(change==='fork')f.run.head_repository.id=999;
@@ -1688,21 +1709,26 @@ for(const state of ['completed','missing','active','pending-move','closed-before
  await controller.reconcileDeadRuns({api:f.api,policy});
  assert.deepEqual(JSON.parse(value),['completed','missing','closed-before-retry'].includes(state)?{}:{789:state==='pending-move'?2:1});assert.deepEqual(posts,[]);
 });
-test('a full pool still cancels an obsolete run before returning',async t=>{
+for(const short of [false,true])test(`a full pool still cancels an obsolete run with a ${short?'short':'complete'} run list`,async t=>{
  const {automaticTick}=await import('./control.mjs'),{LocalLeases}=await import('./leases.mjs');
  const config=await refusalPool(t),f=fixture(),get=f.api.get,posts=[];
  for(let slot=0;slot<6;slot++)new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6,slot}).reserveLocal({lane:'I',turn:'full-'+slot,snapshot:'a'.repeat(64),argv:['true']});
- f.api.get=async(path,options)=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:path.endsWith('/pulls/12')?{number:12,state:'closed',head:{sha:head,repo:{id:123}},base:{repo:{id:123}}}:get(path,options);
+ f.api.get=async(path,options)=>{
+  if(short && path.includes('/runs?status=in_progress'))return {total_count:2,workflow_runs:[f.run]};
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
+  if(path.endsWith('/pulls/12'))return {number:12,state:'closed',head:{sha:head,repo:{id:123}},base:{repo:{id:123}}};
+  return get(path,options);
+ };
  f.api.post=async path=>posts.push(path);
  await automaticTick({configuration:'/fixture/config',config,api:f.api,runWorker:async()=>assert.fail('Pool is full')});
  assert.deepEqual(posts,['/repos/fixture/waitron/actions/runs/789/force-cancel']);
 });
-for(const source of ['scheduled','fork'])test(`old empty queued ${source} runs are cancelled once, then omitted across controller restarts`,async t=>{
+for(const source of ['scheduled','fork','short list'])test(`old empty queued ${source} runs are cancelled once, then omitted across controller restarts`,async t=>{
  const {LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get,posts=[],logs=[];let jobReads=0;
  const ghost={...f.run,id:790,event:'schedule',workflow_id:999,path:'.github/workflows/server-health.yml',status:'queued',pull_requests:[],created_at:new Date(Date.now()-7200000).toISOString()};
  if(source==='fork')Object.assign(ghost,{event:'pull_request',head_repository:{id:999}});
  f.api.get=async(path,options)=>{
-  if(path.includes('/runs?')&&path.includes('status=queued'))return {total_count:1,workflow_runs:[ghost]};
+  if(path.includes('/runs?')&&path.includes('status=queued'))return {total_count:source==='short list'?2:1,workflow_runs:[ghost]};
   if(path.includes('/runs/790/attempts/')){jobReads++;return {total_count:0,jobs:[]};}
   return get(path,options);
  };

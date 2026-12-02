@@ -103,6 +103,7 @@ async function addRecentRuns({api,policy,signal,runs}){
 }
 export async function readAutomaticPass({api,policy,signal,leases}){
  const base=`/repos/${policy.repository}`,observedAt=Date.now(),runs=new Map(),reads=new Map();
+ let complete=true;
  const ignored=leases?.inspect().ignoredEmptyRuns??[];
  const shared={get:(path,options)=>{if(!reads.has(path))reads.set(path,api.get(path,options));return reads.get(path);}};
  const tooWide=()=>{throw Object.assign(new Error('Repository run inventory exceeds its 100-run limit'),{code:'CI_REPOSITORY_RUN_LIMIT'});};
@@ -112,10 +113,18 @@ export async function readAutomaticPass({api,policy,signal,leases}){
    const data=await runInventory(api,`${base}/actions/runs?status=${status}&per_page=100${page===1?'':'&page='+page}`,signal);
    total??=data.total_count;
    if(Number.isSafeInteger(total) && total>100+ignored.length)tooWide();
+   const expected=Math.min(100,total-listed.length);
    assert.ok(Number.isSafeInteger(total) && total>=0 && data.total_count===total && Array.isArray(data.workflow_runs) &&
-    data.workflow_runs.length===Math.min(100,total-listed.length),'Incomplete automatic run inventory');
+    data.workflow_runs.length<=expected && data.workflow_runs.every(run=>Number.isSafeInteger(run?.id) && run.id>0) &&
+    (data.workflow_runs.length>0 || expected===0),'Incomplete automatic run inventory');
    listed.push(...data.workflow_runs);
    assert.equal(new Set(listed.map(run=>run.id)).size,listed.length,'Incomplete automatic run inventory');
+   if(data.workflow_runs.length<expected){
+    // Visible runs can supply jobs, but a short list cannot describe the whole queue.
+    complete=false;
+    console.error(JSON.stringify({event:'automatic-ci-run-inventory-short',status,page,total,rows:listed.length}));
+    break;
+   }
    if(listed.length===total)break;
   }
   for(const run of listed)runs.set(run.id,run);
@@ -144,7 +153,7 @@ export async function readAutomaticPass({api,policy,signal,leases}){
  assert.ok(Array.isArray(pulls) && pulls.length<100,'Incomplete open PR inventory');
  for(const run of runs.values())reads.set(`${base}/actions/runs/${run.id}`,Promise.resolve(run));
  for(const pull of pulls)reads.set(`${base}/pulls/${pull.number}`,Promise.resolve(pull));
- return {observedAt,runs,pulls,api:shared};
+ return {observedAt,runs,pulls,api:shared,complete};
 }
 export async function overflowInventory({api,policy,signal,includeHosted=true,runs:observed}){
  const marked=includeHosted?await hostedAttempts({api,policy,signal}):{},runs=new Map(observed),snapshot=new Map();
