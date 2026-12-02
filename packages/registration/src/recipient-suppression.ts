@@ -93,9 +93,9 @@ export async function recipientIsSuppressed(client:PoolClient,scope:MailScope,re
  return mappedLegacyBlock(client,scope,refs);
 }
 
+/** The scope lock held while deriving retained digests also serialises acceptance. */
 export async function acceptPaidTypedRetry(client:PoolClient,scope:MailScope,refs:readonly RecipientRef[],
  target:{venueId:string;installationId:string;messageId:string}):Promise<void>{
- await lockMailScope(client,scope);
  const lift=await paidRetryLift(client,scope,refs,target.venueId);
  const blocks=await paidRecipientBlocks(client,scope,refs,target.venueId,lift?.accepted_at);
  if(blocks.some(block=>block.reason==='provider_suppressed'))messageError('provider_suppressed');
