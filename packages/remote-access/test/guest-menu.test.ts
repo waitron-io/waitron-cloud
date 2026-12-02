@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
+import {once} from 'node:events';
+import {connect,createServer} from 'node:net';
 import {after,before,test} from 'node:test';
 import {transaction} from '@waitron-cloud/registration';
 import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
@@ -60,4 +62,34 @@ test('the private menu read returns unavailable while a database lock stalls eli
    assert.equal(response.status,503);
   });
  }finally{await authority.close();await f.db.close();}
+});
+
+test('a cold database connection can finish before the guest permission read expires',async t=>{
+ const f=await guestMenuFixture();
+ t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,{...f.owner,venueId:f.venueId});
+
+ const database=new URL(f.db.pool.options.connectionString!);
+ const relay=createServer({pauseOnConnect:true},client=>{
+  const timer=setTimeout(()=>{
+   const upstream=connect({host:database.hostname,port:Number(database.port||5432)});
+   upstream.on('error',()=>client.destroy());
+   client.once('close',()=>upstream.destroy());
+   client.pipe(upstream).pipe(client);
+   client.resume();
+  },750);
+  client.on('error',()=>client.destroy());
+  client.once('close',()=>clearTimeout(timer));
+ });
+ relay.listen(0,'127.0.0.1');
+ await once(relay,'listening');
+ const address=relay.address();assert.ok(address&&typeof address!=='string');
+ const delayed=new URL(database);delayed.hostname='127.0.0.1';delayed.port=String(address.port);
+ try{
+  const authority=await guest.startGuestMenuAuthority({...f.db.pool.options,connectionString:delayed.href},'127.0.0.1',0);
+  try{
+   const response=await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}`,{signal:AbortSignal.timeout(2000)});
+   assert.equal(response.status,204);
+  }finally{await authority.close();}
+ }finally{await new Promise<void>((resolve,reject)=>relay.close(error=>error?reject(error):resolve()));}
 });

@@ -81,7 +81,7 @@ function matchGuestMenu(target:string):MenuKind|undefined{
 }
 async function authorizeGuestMenu(route:Readonly<{venueId:string}>,signal:AbortSignal):Promise<boolean>{
  const response=await fetch(`http://${guestMenuAuthority.host}:${guestMenuAuthority.port}/guest-menu/${route.venueId}`,{
-  method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(1000)]),
+  method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(2000)]),
  });
  await response.body?.cancel();
  if(response.status===204)return true;
@@ -137,7 +137,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   while(menuCache.size>=256||menuCacheBytes+entry.body.length>32*1024*1024)removeCachedMenu(menuCache.keys().next().value!);
   menuCache.set(key,entry);menuCacheBytes+=entry.body.length;
  }
- function admits(counts:typeof buckets,source:string){
+ function admits(counts:typeof buckets,source:string,limit:number){
   const time=now();
   for(const [key,b]of counts)if(b.until<=time)counts.delete(key);
   let bucket=counts.get(source);
@@ -145,7 +145,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(counts.size>=4096)return false;
    bucket={count:0,until:time+60000};counts.set(source,bucket);
   }
-  return ++bucket.count<=120;
+  return ++bucket.count<=limit;
  }
  async function forwardMenu(menu:MenuForward<R>,route:R,path:string,kind:MenuKind,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname;
@@ -167,7 +167,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }
   let slots:MenuSlots|undefined,boxReserved=false,upstream:IncomingMessage|undefined;
   try{
-   const deadline=performance.now()+1000;
+   const deadline=performance.now()+(kind==='asset'?5000:1000);
    const boxAvailable=()=>(menuByHost.get(host)?.box??0)<4;
    let cached:CachedMenu<R>|undefined;
    while(true){
@@ -295,12 +295,12 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const source=sourceBucket(ip);
    if(menu&&menuKind){
     const refuse=(status:number)=>{menuCounters.rejected++;reply(status,undefined,undefined,status===503?{'Retry-After':'1'}:{},true);};
-    if(!admits(menuBuckets,source)){refuse(429);return;}
+    if(!admits(menuBuckets,source,160)){refuse(429);return;}
     if(req.method!=='GET'&&req.method!=='HEAD'){refuse(405);return;}
     if(req.headers.upgrade||req.headers['transfer-encoding']||Number(req.headers['content-length']??0)!==0){refuse(413);return;}
     await forwardMenu(menu,route,path,menuKind,req,res,refuse);return;
    }
-   if(!admits(buckets,source)){counters.rejected++;reply(429);return;}
+   if(!admits(buckets,source,120)){counters.rejected++;reply(429);return;}
    if(req.headers.upgrade||Number(req.headers['content-length']??0)>2048){counters.rejected++;reply(413);return;}
    if(!availability){counters.rejected++;reply(404);return;}
    if(req.method!==(path==='/_cloud/solve'?'POST':'GET')){counters.rejected++;reply(405);return;}

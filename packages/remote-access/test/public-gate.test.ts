@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {test,mock} from 'node:test';
+import {test,mock,type TestContext} from 'node:test';
 import {createServer,request} from 'node:http';
 import {IncomingMessage,type RequestListener,type ServerResponse} from 'node:http';
 import {Socket} from 'node:net';
@@ -13,6 +13,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
+import {setTimeout as delay} from 'node:timers/promises';
 import {createPublicGate,gatewayGuestMenu,type PublicGateOptions,type PublicGateRoute} from '../src/public-gate.ts';
 const host='sol.example.test';
 const venueId='30000000-0000-4000-8000-000000000012';
@@ -866,6 +867,122 @@ test('public menu keeps forward slots while bodies stream and waits briefly for 
   await f.close();
   await settled;
  }
+});
+
+const waitingPhoto='/synthetic-menu/abc.jpg';
+const waitingDish='/synthetic-menu/es/dish/30000000-0000-4000-8000-000000000022';
+
+async function occupyMenuBox(t:TestContext){
+ const arrivals:ServerResponse[]=[];
+ const pending:Promise<Response>[]=[];
+ const f=await fixture(undefined,{
+  match:path=>path===waitingPhoto?'asset':'page',
+  respond:(_req,response)=>{arrivals.push(response);response.write('part');},
+ });
+ t.after(async()=>{
+  const settled=Promise.allSettled(pending);
+  await f.close();
+  await settled;
+ });
+ const send=(path:string)=>{
+  const response=f.send(path);
+  pending.push(response);
+  void response.catch(()=>{});
+  return response;
+ };
+ const waitFor=async(count:number)=>{
+  for(let i=0;i<100&&arrivals.length<count;i++)await delay(5);
+  assert.equal(arrivals.length,count);
+ };
+ for(let i=0;i<4;i++)send(menuPath);
+ await waitFor(4);
+ return {arrivals,send,waitFor};
+}
+
+test('a cached photo loads while a dish is waiting for a box slot',async t=>{
+ const held:ServerResponse[]=[];
+ let receiveDish!:()=>void;
+ const dishReceived=new Promise<void>(resolve=>{receiveDish=resolve;});
+ const f=await fixture(undefined,{
+  match:path=>{
+   if(path===waitingDish)receiveDish();
+   return path===waitingPhoto?'asset':'page';
+  },
+  respond:(req,res)=>{
+   if(req.url===waitingPhoto){res.writeHead(200,pageCache).end('photo');return;}
+   held.push(res);res.write('part');
+  },
+ });
+ const pages:Promise<Response>[]=[];
+ t.after(async()=>{
+  const settled=Promise.allSettled(pages);
+  await f.close();
+  await settled;
+ });
+ assert.equal(await (await f.send(waitingPhoto)).text(),'photo');
+ for(let i=0;i<4;i++)pages.push(f.send(menuPath));
+ for(let i=0;i<100&&held.length<4;i++)await delay(5);
+ assert.equal(held.length,4);
+ const dish=f.send(waitingDish);
+ pages.push(dish);
+ await dishReceived;
+ const first=await Promise.race([dish.then(()=> 'dish'),f.send(waitingPhoto).then(response=>response.text())]);
+ assert.equal(first,'photo');
+ assert.equal(f.count(),5);
+});
+
+test('a guest photo can wait past one second for a box slot',async t=>{
+ const f=await occupyMenuBox(t);
+ const photo=f.send(waitingPhoto);
+ await delay(1250);
+ f.arrivals[0]!.end();
+ await f.waitFor(5);
+ f.arrivals[4]!.end();
+ assert.equal((await photo).status,200);
+});
+
+test('a photo still returns 429 when a box slot stays busy for five seconds',{timeout:8000},async t=>{
+ const f=await occupyMenuBox(t);
+ const heartbeat=setInterval(()=>{
+  for(const response of f.arrivals)response.write('.');
+ },200);
+ const start=performance.now();
+ try{
+  assert.equal((await f.send(waitingPhoto)).status,429);
+  const elapsed=performance.now()-start;
+  assert.ok(elapsed>=4900,'the photo needs the full wait window');
+  assert.ok(elapsed<5600,`the photo should stop waiting at five seconds, took ${elapsed} ms`);
+  assert.equal(f.arrivals.length,4);
+ }finally{clearInterval(heartbeat);}
+});
+
+test('four guest browsers share a 160-request menu allowance separate from availability',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>{
+  res.writeHead(200,{'cache-control':'public, max-age=60'}).end('menu');
+ }});
+ t.after(()=>f.close());
+ for(let attempt=1;attempt<=160;attempt++)assert.equal((await f.send(menuPath)).status,200,`request ${attempt}`);
+ assert.equal((await f.send(menuPath)).status,429);
+ for(let attempt=1;attempt<=120;attempt++)assert.equal((await f.send('/_cloud/challenge')).status,200);
+ assert.equal((await f.send('/_cloud/challenge')).status,429);
+ f.advance(60_001);
+ assert.equal((await f.send(menuPath)).status,200);
+});
+
+test('a slower live guest permission reply can still admit the menu',{timeout:6000},async t=>{
+ const reader=createServer((_req,res)=>{
+  const timer=setTimeout(()=>res.writeHead(204).end(),1500);
+  res.once('close',()=>clearTimeout(timer));
+ }).listen(0,'127.0.0.1');
+ t.after(()=>{reader.closeAllConnections();reader.close();});
+ await once(reader,'listening');
+ const bound=reader.address();assert.ok(bound&&typeof bound!=='string');
+ const fetchAuthority=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',(input:string,init:RequestInit)=>fetchAuthority(`http://127.0.0.1:${bound.port}${new URL(input).pathname}`,init));
+ const {authorize}=gatewayGuestMenu(menuEnabled,false)!;
+ const f=await fixture(undefined,{authorize,respond:(_req,res)=>res.end('menu')});
+ t.after(()=>f.close());
+ assert.equal((await f.send(menuPath)).status,200);
 });
 
 test('public menu replaces an oversized response declared at headers with a readable 503',async()=>{
