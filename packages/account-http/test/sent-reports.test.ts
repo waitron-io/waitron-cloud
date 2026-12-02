@@ -145,16 +145,19 @@ test('Sent reports pages mixed receipts at tied times and opens exact suggestion
  const reportedAt = '2026-11-02T12:00:00.124Z';
  await seedFeature({ids, installationId: previous, reportedAt});
  const bugId = await seed({ids: ['f0000000-0000-4000-8000-000000000001'], installationId: previous});
+ const newest = await seedFeature({installationId: previous});
+ await db.pool.query('UPDATE country_feature_requests SET received_at=$2 WHERE operation_id=$1',
+  [newest, '2026-11-02T12:00:00.125Z']);
  const list = await request('list');
  assert.equal(list.status, 200);
  const page = await list.json();
- assert.deepEqual(page.reports.map((report: {reportId: string}) => report.reportId), [bugId, ...ids.slice(2).reverse()]);
- assert.deepEqual(page.reports[1], {installationId: previous, reportId: ids[50], reportedAt, kind: 'feature-request'});
+ assert.deepEqual(page.reports.map((report: {reportId: string}) => report.reportId), [newest, bugId, ...ids.slice(3).reverse()]);
+ assert.deepEqual(page.reports[2], {installationId: previous, reportId: ids[50], reportedAt, kind: 'feature-request'});
  assert.ok(page.nextCursor);
  const remaining = await request('list', {cursor: page.nextCursor});
  assert.equal(remaining.status, 200);
  const next = await remaining.json();
- assert.deepEqual(next.reports.map((report: {reportId: string}) => report.reportId), [ids[1], ids[0]]);
+ assert.deepEqual(next.reports.map((report: {reportId: string}) => report.reportId), [ids[2], ids[1], ids[0]]);
  assert.equal(next.nextCursor, null);
  const detail = await request('read', {installationId: previous, reportId: ids[0]});
  assert.equal(detail.status, 200);
