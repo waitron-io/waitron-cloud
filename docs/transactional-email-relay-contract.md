@@ -434,12 +434,13 @@ the box can send a new paid version 2 submit with `typedRetry: true` in the sign
 Have staff type the full address, regenerate the message and use a fresh message ID.
 An exact replay returns the stored status and spends no additional allowance.
 
-Cloud can lift the venue’s own hard bounce for that venue’s paid messages. A later bounce
-blocks the address again. Send an unblocked address through the usual paid allowance.
+Cloud can lift the venue’s own hard bounce for that venue’s paid messages. A bounce from a
+send made after the lift blocks the address again. If there is no remaining block, a typed
+request uses the usual paid allowance and records no new lift.
 A surviving shared, legacy or complaint block returns `409 retry_blocked`. A recorded
 Amazon block returns `409 provider_suppressed`. The operator handles these blocks.
-An address whose retry was accepted in the last rolling 30 days returns
-`429 retry_cooldown` with `Retry-After` in seconds while its block still exists.
+If a new lift would be needed within 30 days of the last one, Cloud returns
+`429 retry_cooldown` with `Retry-After` in seconds.
 Cancellation keeps the allowance debit and any lift. The capability is enabled by
 constructor injection in offline tests. The Waitron screen and live Amazon checks still follow.
 

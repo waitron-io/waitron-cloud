@@ -55,12 +55,22 @@ async function mappedLegacyBlock(client:PoolClient,scope:MailScope,refs:readonly
   WHERE s.country=$1 AND s.provider_account_id=$2 AND s.region=$3 LIMIT 1`,[...recipientValues(scope,refs)])).rowCount!==0;
 }
 
-async function paidRecipientBlocks(client:PoolClient,scope:MailScope,refs:readonly RecipientRef[],venueId:string){
+async function paidRetryLift(client:PoolClient,scope:MailScope,refs:readonly RecipientRef[],venueId:string){
+ const {rows}=await client.query<RecipientRef&{accepted_at:string;retry_after:number}>(`
+  SELECT l.key_id AS "keyId",l.digest,l.accepted_at::text,
+   ceil(extract(epoch FROM l.accepted_at+interval '720 hours'-statement_timestamp()))::int AS retry_after
+  FROM paid_mail_retry_lifts l JOIN unnest($4::text[],$5::text[]) AS ref(key_id,digest) USING (key_id,digest)
+  WHERE l.country=$1 AND l.provider_account_id=$2 AND l.region=$3 AND l.venue_id=$6
+  ORDER BY l.accepted_at DESC LIMIT 1`,[...recipientValues(scope,refs),venueId]);
+ return rows[0];
+}
+
+async function paidRecipientBlocks(client:PoolClient,scope:MailScope,refs:readonly RecipientRef[],venueId:string,liftedAt?:string){
  // The spent debit identifies the venue even after replacement of the box and removal of the delivery row.
- return (await client.query<{event_id:string;reason:string;own_bounce:boolean;lifted:boolean}>(`
-  SELECT DISTINCT s.event_id,s.reason,
+ return (await client.query<{reason:string;own_bounce:boolean;lifted:boolean}>(`
+  SELECT DISTINCT s.reason,
    (s.reason='hard_bounce' AND e.kind='hard_bounce' AND d.venue_id IS NOT DISTINCT FROM $6::uuid) AS own_bounce,
-   l.event_id IS NOT NULL AS lifted
+   COALESCE(a.admitted_at<$7::timestamptz,false) AS lifted
   FROM mail_suppressions s JOIN unnest($4::text[],$5::text[]) AS ref(key_id,digest) USING (key_id,digest)
   JOIN mail_feedback_events e ON e.id=s.event_id
   JOIN mail_attempts a ON a.attempt_tag=e.attempt_tag
@@ -68,14 +78,14 @@ async function paidRecipientBlocks(client:PoolClient,scope:MailScope,refs:readon
    AND r.installation_id=a.installation_id AND r.message_id=a.queue_id AND r.paid
   LEFT JOIN billing_allowance_reservations d ON d.service='transactional_email' AND d.state='spent'
    AND d.installation_id=r.installation_id AND d.operation_id=r.message_id AND d.binding=r.binding AND d.account_id=r.account_id
-  LEFT JOIN paid_mail_retry_lifts l ON l.event_id=s.event_id AND l.venue_id=$6
-  WHERE s.country=$1 AND s.provider_account_id=$2 AND s.region=$3`,[...recipientValues(scope,refs),venueId])).rows;
+  WHERE s.country=$1 AND s.provider_account_id=$2 AND s.region=$3`,[...recipientValues(scope,refs),venueId,liftedAt??null])).rows;
 }
 
 export async function recipientIsSuppressed(client:PoolClient,scope:MailScope,refs:readonly RecipientRef[],paidVenueId?:string):Promise<boolean> {
  await lockMailScope(client,scope);
  if(paidVenueId){
-  const blocks=await paidRecipientBlocks(client,scope,refs,paidVenueId);
+  const lift=await paidRetryLift(client,scope,refs,paidVenueId);
+  const blocks=await paidRecipientBlocks(client,scope,refs,paidVenueId,lift?.accepted_at);
   if(blocks.some(block=>!(block.own_bounce&&block.lifted)))return true;
  }else if((await client.query(`SELECT 1 FROM mail_suppressions s JOIN unnest($4::text[],$5::text[]) AS r(key_id,digest)
   ON s.key_id=r.key_id AND s.digest=r.digest WHERE s.country=$1 AND s.provider_account_id=$2 AND s.region=$3 LIMIT 1`,
@@ -86,23 +96,17 @@ export async function recipientIsSuppressed(client:PoolClient,scope:MailScope,re
 export async function acceptPaidTypedRetry(client:PoolClient,scope:MailScope,refs:readonly RecipientRef[],
  target:{venueId:string;installationId:string;messageId:string}):Promise<void>{
  await lockMailScope(client,scope);
- const blocks=await paidRecipientBlocks(client,scope,refs,target.venueId);
+ const lift=await paidRetryLift(client,scope,refs,target.venueId);
+ const blocks=await paidRecipientBlocks(client,scope,refs,target.venueId,lift?.accepted_at);
  if(blocks.some(block=>block.reason==='provider_suppressed'))messageError('provider_suppressed');
  if(blocks.some(block=>!block.own_bounce)||await mappedLegacyBlock(client,scope,refs))messageError('retry_blocked');
- if(!blocks.length)return;
- const {now,retry_after}=(await client.query(`
-  SELECT clock_timestamp() AS now,(
-   SELECT ceil(extract(epoch FROM max(l.accepted_at)+interval '720 hours'-statement_timestamp()))::int
-   FROM paid_mail_retry_lifts l JOIN mail_feedback_events e ON e.id=l.event_id
-   JOIN mail_attempt_recipients a ON a.attempt_tag=e.attempt_tag
-   JOIN unnest($4::text[],$5::text[]) AS ref(key_id,digest) ON a.key_id=ref.key_id AND a.digest=ref.digest
-   WHERE l.country=$1 AND l.provider_account_id=$2 AND l.region=$3 AND l.venue_id=$6
-    AND l.accepted_at>statement_timestamp()-interval '720 hours'
-  ) AS retry_after`,[...recipientValues(scope,refs),target.venueId])).rows[0];
- if(retry_after>0)throw new RelayMessageError('retry_cooldown',retry_after);
- const eventIds=blocks.filter(block=>!block.lifted).map(block=>block.event_id);
- if(!eventIds.length)return;
- await client.query(`INSERT INTO paid_mail_retry_lifts(event_id,venue_id,installation_id,message_id,country,provider_account_id,region,accepted_at)
-  SELECT event_id,$4,$5,$6,$1,$2,$3,$7 FROM unnest($8::uuid[]) AS lifted(event_id)`,
-  [...scopeValues(scope),target.venueId,target.installationId,target.messageId,now,eventIds]);
+ if(!blocks.some(block=>!block.lifted))return;
+ if(lift&&lift.retry_after>0)throw new RelayMessageError('retry_cooldown',lift.retry_after);
+ // Keep the address's existing digest when rotating keys. Retained keys match the same row.
+ const ref=lift??refs[0]!;
+ await client.query(`INSERT INTO paid_mail_retry_lifts(venue_id,country,provider_account_id,region,key_id,digest,installation_id,message_id,accepted_at)
+  VALUES($4,$1,$2,$3,$5,$6,$7,$8,clock_timestamp())
+  ON CONFLICT(venue_id,country,provider_account_id,region,key_id,digest) DO UPDATE
+  SET installation_id=EXCLUDED.installation_id,message_id=EXCLUDED.message_id,accepted_at=EXCLUDED.accepted_at`,
+  [...scopeValues(scope),target.venueId,ref.keyId,ref.digest,target.installationId,target.messageId]);
 }

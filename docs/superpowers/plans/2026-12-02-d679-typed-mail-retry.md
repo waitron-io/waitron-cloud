@@ -23,20 +23,20 @@ retention, pause and notifications follow separately. [Design points 6–7](../s
    block's venue by joining bound feedback and attempts to the paid relay reservation and spent
    `transactional_email` debit with the same installation, message and binding. The immutable debit
    venue survives box replacement and deletion of the old delivery detail. Lift only the venue's
-   own hard bounces. With no surviving block, typed retry sends normally and spends no retry.
+   own hard bounces from sends before the accepted lift. With no surviving block, typed retry sends
+   normally and spends no retry.
    A surviving other block refuses the typed retry. Ordinary submit keeps its admission path.
-   Register `100_paid_mail_typed_retry.sql` in `migrate.ts`. Save the new queue identity
-   `(installation_id, message_id)`, venue, scope and acceptance time on each lifted event row.
-   Reference `mail_feedback_events` so the operator can still remove `mail_suppressions` rows.
-   Reuse sealed attempt digests to match the address across retained keys. After
+   Register `100_paid_mail_typed_retry.sql` in `migrate.ts`. Save the latest accepted lift per
+   venue and scoped address, with its queue identity and acceptance time. Match the retained
+   recipient digests so a key rotation can still find the address. After
    `bounds.reserve`, take legacy then provider locks, check the cooldown and insert the lift before
    the queue insert takes its byte lock. Take no new locks after the queue insert. Queue, debit and
    lift commit together. Refusal rolls them back. Later cancellation preserves the lift and cooldown.
 
 3. **Reuse the same check at SMTP handoff.** In `relay-worker.ts` and `mail-attempts.ts`, check the
    current paid venue's blocks under the existing locks. A lift applies to that venue's paid queue,
-   including queued messages. Fresh feedback produces a new block. A typed submit with no saved
-   lift sends normally. Other venues, account and
+   including queued messages. A later send's bounce produces a new block even during the cooldown.
+   Other venues, account and
    free mail, complaints and legacy blocks keep their existing protections. A recorded Amazon block
    stays blocked and goes to Waitron's operator. The offline test proves the local check. Live wiring
    must settle how to detect an Amazon block before acceptance and confirm whether Amazon's account

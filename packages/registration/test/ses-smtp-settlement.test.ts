@@ -327,21 +327,28 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
   const submitRetry=(input:typeof retry,box=replacement)=>retryMessages.execute('email-submit',box.proof('email-submit',input),detached);
   const contenders=[retry,{...retry,messageId:randomUUID()}];
   const results=await Promise.allSettled(contenders.map(input=>submitRetry(input)));
-  assert.equal(results.filter(result=>result.status==='fulfilled').length,1);
-  const winner=contenders[results.findIndex(result=>result.status==='fulfilled')]!;
-  const loser=contenders.find(input=>input!==winner)!;
-  const refused=results.find(result=>result.status==='rejected')!;
-  assert.equal(refused.reason.code,'retry_cooldown');
-  assert.ok(refused.reason.retryAfter>0&&refused.reason.retryAfter<=2592000);
-  assert.equal(await f.row(loser.messageId),undefined);
-  assert.equal((await f.pool.query('SELECT 1 FROM relay_reservations WHERE message_id=$1',[loser.messageId])).rowCount,0);
-  assert.equal((await f.pool.query('SELECT 1 FROM billing_allowance_reservations WHERE operation_id=$1',[loser.messageId])).rowCount,0);
+  assert.equal(results.filter(result=>result.status==='fulfilled').length,2);
+  const lifts=(await f.pool.query('SELECT message_id FROM paid_mail_retry_lifts')).rows;
+  assert.equal(lifts.length,1);
+  const winner=contenders.find(input=>input.messageId===lifts[0].message_id)!;
+  const ordinaryRetry=contenders.find(input=>input!==winner)!;
+  const cancelled=await retryMessages.execute('email-cancel',replacement.proof('email-cancel',{version:1,messageId:ordinaryRetry.messageId}));
+  assert.equal(cancelled.status.state,'cancelled');
 
   const replacementWorker=new RelayWorker(f.pool,{...f.config,ses:{...ses,recipientKeys:rotated},
    sesSmtp:{...sesSmtp,scope:{...sesSmtp.scope,installationId:replacement.installation}}},plan,allowances);
   assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
   assert.equal((await f.row(winner.messageId)).state,'accepted');
   assert.deepEqual(smtp.captured.map(mail=>mail.to),[[recipient],[recipient]]);
+
+  original.bounce.feedbackId='late-old-bounce';
+  const late={...feedbackEnvelope(original),MessageId:'late-old-bounce'};
+  assert.equal(await applySesFeedback(f.pool,ses.config,rotated,parseSesFeedback(JSON.stringify(late),ses.config)),'applied');
+  const ordinary={...body,grantId:replacement.grant.id,grantRevision:replacement.grant.revision,messageId:randomUUID()};
+  assert.equal((await retryMessages.execute('email-submit',replacement.proof('email-submit',ordinary),detached)).created,true);
+  assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
+  assert.equal((await f.row(ordinary.messageId)).state,'accepted');
+  assert.equal(smtp.captured.length,3);
 
   const other=await f.venue();
   await enablePaid(other);
@@ -367,12 +374,15 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
    const refusal=error as {code:string;retryAfter:number};
    return refusal.code==='retry_cooldown'&&refusal.retryAfter>0&&refusal.retryAfter<=60;
   });
+  assert.equal(await f.row(next.messageId),undefined);
+  assert.equal((await f.pool.query('SELECT 1 FROM relay_reservations WHERE message_id=$1',[next.messageId])).rowCount,0);
+  assert.equal((await f.pool.query('SELECT 1 FROM billing_allowance_reservations WHERE operation_id=$1',[next.messageId])).rowCount,0);
   await f.pool.query("UPDATE paid_mail_retry_lifts SET accepted_at=clock_timestamp()-interval '720 hours'");
   assert.equal((await submitRetry(next)).created,true);
   await confirmFeedback('OnAccountSuppressionList','retry-provider-block');
   assert.equal(await replacementWorker.runOnce(),true);assert.equal(await replacementWorker.runOnce(),false);
   assert.equal((await f.row(next.messageId)).state,'failed');
-  assert.equal(smtp.captured.length,2);
+  assert.equal(smtp.captured.length,3);
   await assert.rejects(submitRetry({...retry,messageId:randomUUID()}),{code:'provider_suppressed'});
   assert.deepEqual((await f.pool.query("SELECT kind FROM mail_feedback_events WHERE event_identity LIKE '%retry-%' ORDER BY kind")).rows,
    [{kind:'hard_bounce'},{kind:'provider_suppressed'}]);
