@@ -93,7 +93,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       'remote_country_zones', 'remote_certificate_orders',
       'mail_queue_scopes', 'mail_attempts', 'mail_attempt_recipients', 'mail_feedback_receipts',
       'mail_feedback_events', 'mail_suppressions', 'mail_recipient_key_versions', 'mail_suppression_actions',
-      'mail_legacy_suppression_scopes',
+      'mail_legacy_suppression_scopes', 'paid_mail_retry_lifts',
       'mail_legacy_suppression_lifetimes', 'mail_suppression_revisions',
       'mail_unblock_requests', 'mail_unblock_outcomes',
       'mail_unblock_provider_attempts', 'mail_unblock_provider_results',

@@ -3,8 +3,9 @@ import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
 import {builtInRoles, securityChanges} from './relay-staff-notices.ts';
 export class RelayMessageError extends Error {
- readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'message_conflict';
- constructor(code:RelayMessageError['code']){super(code);this.code=code;}
+ readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict';
+ readonly retryAfter:number|undefined;
+ constructor(code:RelayMessageError['code'],retryAfter?:number){super(code);this.code=code;this.retryAfter=retryAfter;}
 }
 export function messageError(code:RelayMessageError['code']):never{throw new RelayMessageError(code);}
 type RelayV1Class = 'invitation' | 'password_reset' | 'email_change';
@@ -88,7 +89,7 @@ export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report'
   facts: {businessDay: string; salesUrl: string; totals: ReportTotals}; report: ContentProof;
 };
 export type RelayDetached = {attachment: string} | {report: string};
-export type RelayBody = RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport;
+export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport) & {typedRetry?:true};
 export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached};
 export type RelayClass = RelayBody['class'];
 
@@ -371,15 +372,16 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
   try {new Intl.DateTimeFormat('en', {timeZone: value.timeZone});}
   catch {return messageError('invalid_message');}
   if (value.version === 2) {
+    const fields = Object.hasOwn(value, 'typedRetry') ? [...submitFields, 'typedRetry'] : submitFields;
     if (value.class === 'invoice') {
-      if (!exact(value, [...submitFields, 'facts', 'attachment']) || !invoiceFacts(value.facts)
+      if (!exact(value, [...fields, 'facts', 'attachment']) || !invoiceFacts(value.facts)
         || !exact(value.attachment, ['filename', 'contentType', 'length', 'sha256'])
         || typeof value.attachment.filename !== 'string' || !/^[A-Za-z0-9_.-]+\.pdf$/.test(value.attachment.filename)
         || value.attachment.contentType !== 'application/pdf' || !contentProof(value.attachment, maxPdfBytes)) messageError('invalid_message');
     } else if (value.class === 'daily_report') {
-      if (!exact(value, [...submitFields, 'facts', 'report']) || !reportFacts(value.facts)
+      if (!exact(value, [...fields, 'facts', 'report']) || !reportFacts(value.facts)
         || !exact(value.report, ['length', 'sha256']) || !contentProof(value.report, maxReportBytes)) messageError('invalid_message');
-    } else if (!exact(value, [...submitFields, 'facts']) || !validNotice(value.class, value.facts)) {
+    } else if (!exact(value, [...fields, 'facts']) || !validNotice(value.class, value.facts)) {
       messageError('invalid_message');
     }
   } else if (value.class === 'email_change') {
@@ -393,7 +395,9 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     || Buffer.from(value.token, 'base64url').toString('base64url') !== value.token) {
     messageError('invalid_message');
   }
-  return value as unknown as RelayBody;
+  const body = value as unknown as RelayBody;
+  if (Object.hasOwn(value, 'typedRetry') && (value.typedRetry !== true || !paidRelayMessage(body))) messageError('invalid_message');
+  return body;
 }
 export interface RelayKeyConfig {activeKeyId:string;keys:Record<string,string>}
 export interface RelayPayloadBinding {installation_id:string;message_id:string;grant_id:string;grant_revision:number;class:RelayClass;key_id:string}

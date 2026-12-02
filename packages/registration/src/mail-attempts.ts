@@ -6,14 +6,14 @@ import {normaliseEmail} from './account-input.ts';
 import {lockMailScope,recipientIsSuppressed,type RecipientRef} from './recipient-suppression.ts';
 export type QueueClaim={purpose:'cloud-account-email';outboxId:string;claimId:string;attempt:number}
  |{purpose:'venue-email';installationId:string;messageId:string;claimId:string;attempt:number};
-export interface AttemptInput {config:SesFeedbackConfig;recipientKeys:RelayKeyConfig;claim:QueueClaim;recipient:string;senderIdentityArn?:string;senderFrom?:string}
+export interface AttemptInput {config:SesFeedbackConfig;recipientKeys:RelayKeyConfig;claim:QueueClaim;recipient:string;senderIdentityArn?:string;senderFrom?:string;paidVenueId?:string}
 export type SesHandoffConfig=Pick<AttemptInput,'config'|'recipientKeys'>;
 export interface HandoffAdmission {attemptTag:string;configurationSet:string;senderIdentityArn?:string}
 const accountInstallation='00000000-0000-0000-0000-000000000000';
 const uuid=(value:unknown):value is string=>typeof value==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 const fail=(reason:string):never=>{throw Error(reason);};
 
-export async function mailRecipientRefs(client:PoolClient,input:SesHandoffConfig&{recipient:string}):Promise<RecipientRef[]> {
+export async function mailRecipientRefs(client:PoolClient,input:{config:Pick<SesFeedbackConfig,'scope'>;recipientKeys:RelayKeyConfig;recipient:string}):Promise<RecipientRef[]> {
  const {country,providerAccountId,region}=input.config.scope;
  const config=input.recipientKeys,recipient=normaliseEmail(input.recipient);
  if(!recipient)return fail('mail_recipient_unavailable');
@@ -65,7 +65,7 @@ export async function admitMailAttempt(client:PoolClient,input:AttemptInput):Pro
  const pinned=(await client.query('SELECT country,provider_account_id,region FROM mail_queue_scopes WHERE purpose=$1 AND installation_id=$2 AND queue_id=$3',[claim.purpose,installation,queueId])).rows[0];
  if(pinned.country!==country||pinned.provider_account_id!==providerAccountId||pinned.region!==region)return fail('mail_scope_conflict');
  const refs=await mailRecipientRefs(client,input);
- if(await recipientIsSuppressed(client,scope,refs))return fail('mail_recipient_suppressed');
+ if(await recipientIsSuppressed(client,scope,refs,claim.purpose==='venue-email'?input.paidVenueId:undefined))return fail('mail_recipient_suppressed');
  // A SELECT predicate can run before its row-lock wait; sample deadlines after that wait.
  const deadline=claim.purpose==='cloud-account-email'
   ?await client.query('SELECT lease_until>clock_timestamp() AND expires_at>clock_timestamp() AS live FROM email_outbox WHERE id=$1',[queueId])

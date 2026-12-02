@@ -90,9 +90,9 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 /** Machine proofs are checked against the stored key while holding the same lock as revocation. */
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
-  readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false){
-    this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;this.#paidRelay=paidRelay;
+  readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;readonly #typedRetry:boolean;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false,typedRetry=false){
+    this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;this.#paidRelay=paidRelay;this.#typedRetry=typedRetry;
   }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
   async authenticate(action:MachineAction,envelope:unknown) {
@@ -115,7 +115,10 @@ export class InstallationStore {
       const respond=async(result:InstallationView):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
         const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
-        if(body.paidMailFailures)emailRelay.paidFailures=await readPaidRelayFailures(client,row.venue_id);
+        if(body.paidMailFailures){
+          emailRelay.paidFailures=await readPaidRelayFailures(client,row.venue_id);
+          if(this.#typedRetry&&emailRelay.grant?.paid)emailRelay.paidFailures.typedRetry=true;
+        }
         verifyMachine(envelope,row.public_key,this.#origin,action);
         const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
           &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();

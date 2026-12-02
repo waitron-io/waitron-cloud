@@ -58,6 +58,10 @@ with a domain step the person who set up the venue's website can finish alone.
    only that venue’s eligible block. A further bounce blocks it again and counts toward its
    pause. The watcher confirmed at 23:08 that a still-active shared or Amazon block stops the
    retry. Waitron’s operator checks that block, and the provider refusal adds no venue bounce.
+   **2 December 2026:** At 00:33 the watcher set one accepted typed retry per venue and
+   normalised address every rolling 30 days. The owner can change this limit. At 00:59 the
+   watcher clarified that a bounce from a send after the lift blocks the address again. Typing
+   an address with no remaining block uses the usual paid allowance and records no new lift.
 7. **What Cloud keeps.** No email content, attachments included: it passes to Amazon and is
    forgotten; a resend comes from the box, which holds the invoice. A delivery log (to whom, what
    kind of email, when, delivered or bounced) is kept **31 days** (owner: "make it 31 days"). The

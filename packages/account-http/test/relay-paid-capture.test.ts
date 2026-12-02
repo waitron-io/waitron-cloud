@@ -3,6 +3,11 @@ import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {RelayWorker} from '@waitron-cloud/registration';
 import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
+import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
+import {config as feedbackConfig, keys} from '../../registration/test/fixtures/mail-attempt.ts';
+import {feedbackEnvelope, feedbackEvent} from '../../registration/test/fixtures/ses-feedback.ts';
+import {smtpConfig, tlsSmtp} from '../../registration/test/fixtures/ses-smtp.ts';
 import {runVenueMailSigning} from '../../remote-access/src/venue-mail-signing.ts';
 import {fakeVenueMailProviders} from '../../remote-access/test/fixtures/venue-mail-signing.ts';
 import {paidPlan, relayFixture} from './fixtures/relay.ts';
@@ -110,4 +115,96 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
  assert.equal((await capture(venue.body.messageId)).detail.Attachments.length, 0);
  assert.equal((await f.db.pool.query('SELECT count(payload)::int AS n FROM relay_messages')).rows[0].n, 0);
  assert.equal((await f.db.pool.query('SELECT bytes::text FROM relay_queue_bytes')).rows[0].bytes, '0');
+});
+
+test('signed typed retry requires the paid capability and replays its cancelled reply without another debit', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const {body, detached} = invoice(venue.body);
+ const retry = {...body, typedRetry: true};
+ const submit = (value: object) => f.request('submit', {...venue.proof('email-submit', value), ...detached});
+ const configuration = (explicit: boolean) => f.request('/api/installations/configuration',
+  venue.proof('configuration', explicit ? {servicesVersion: 2, paidMailFailures: true} : {servicesVersion: 2}));
+ assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, undefined);
+ assert.equal((await submit(retry)).status, 400);
+ await f.restart({...f.relay, testInbox: true, typedRetry: {
+  scope: {country: 'ES', providerAccountId: '123456789012', region: 'eu-north-1'},
+  recipientKeys: {activeKeyId: 'v1', keys: {v1: '11'.repeat(32)}},
+  legacyKeys: {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}},
+ }});
+ assert.equal((await configuration(false)).body.emailRelay.paidFailures, undefined);
+ const free = await f.request('submit', venue.proof('email-submit', {...venue.body, typedRetry: true}));
+ assert.equal(free.status, 400, free.text);
+ const enabled = await configuration(true);
+ assert.equal(enabled.body.emailRelay.paidFailures.typedRetry, true, enabled.text);
+ const first = await submit(retry);
+ assert.equal(first.status, 202, first.text);
+ const cancelled = await f.request('cancel', venue.proof('email-cancel', {version: 1, messageId: body.messageId}));
+ assert.equal(cancelled.body.state, 'cancelled', cancelled.text);
+ const replay = await submit(retry);
+ assert.equal(replay.status, 200, replay.text);
+ assert.deepEqual(replay.body, cancelled.body);
+ const changed = await submit(body);
+ assert.equal(changed.status, 409, changed.text);
+ const debits = await f.db.pool.query("SELECT state FROM billing_allowance_reservations WHERE service='transactional_email'");
+ assert.deepEqual(debits.rows, [{state: 'spent'}]);
+ await f.db.pool.query('UPDATE venues SET waitron_mail_paid=false WHERE id=$1', [venue.venueId]);
+ assert.equal((await configuration(true)).body.emailRelay.paidFailures.typedRetry, undefined);
+});
+
+
+test('signed typed retry exposes the refusal code and a cooldown in seconds', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const smtp = await tlsSmtp({distinctProviderIds: true});
+ t.after(() => smtp.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const ses = {config: feedbackConfig(), recipientKeys: keys};
+ const legacyKeys = {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}};
+ await f.restart({...f.relay, testInbox: true, typedRetry: {scope: ses.config.scope, recipientKeys: keys, legacyKeys}});
+ const recipient = 'owner@example.test';
+ const worker = new RelayWorker(f.db.pool, {
+  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys, suppressionKeys: legacyKeys,
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), ses, sesSmtp: {
+   smtp: {...smtpConfig, port: smtp.port}, trust: {ca: smtp.cert}, allowPaid: true,
+   scope: {venueId: venue.venueId, installationId: venue.installationId, recipient, from: smtpConfig.from},
+  },
+ }, paidPlan.planMode, paidPlan.allowances);
+ const {body, detached} = invoice({...venue.body, recipient});
+ const submit = (value: object) => f.request('submit', {...venue.proof('email-submit', value), ...detached});
+ const retry = (address = recipient) => submit({...body, recipient: address, messageId: randomUUID(), typedRetry: true});
+ async function bounce(delivery: number, subtype: string) {
+  const event = feedbackEvent(), feedbackId = randomUUID();
+  event.mail.messageId = `ses-message-${delivery}`;
+  event.mail.tags['waitron-attempt'] = [smtp.captured[delivery - 1]!.raw.match(/waitron-attempt=([A-Za-z0-9_-]{43})/)![1]!];
+  event.bounce.bounceSubType = subtype;
+  event.bounce.feedbackId = feedbackId;
+  assert.equal(await applySesFeedback(f.db.pool, ses.config, keys,
+   parseSesFeedback(JSON.stringify({...feedbackEnvelope(event), MessageId: feedbackId}), ses.config)), 'applied');
+ }
+
+ assert.equal((await submit(body)).status, 202);
+ assert.equal(await worker.runOnce(), true);
+ await bounce(1, 'General');
+ assert.equal((await retry()).status, 202);
+ assert.equal(await worker.runOnce(), true);
+ await bounce(2, 'General');
+ const cooldown = await retry();
+ assert.equal(cooldown.status, 429);
+ assert.deepEqual(cooldown.body, {error: 'retry_cooldown'});
+ assert.ok(Number(cooldown.headers['retry-after']) > 0 && Number(cooldown.headers['retry-after']) <= 2592000);
+
+ await bounce(2, 'OnAccountSuppressionList');
+ const provider = await retry();
+ assert.equal(provider.status, 409);
+ assert.deepEqual(provider.body, {error: 'provider_suppressed'});
+
+ const legacy = 'legacy@example.test';
+ await worker.suppress(legacy);
+ const blocked = await retry(legacy);
+ assert.equal(blocked.status, 409);
+ assert.deepEqual(blocked.body, {error: 'retry_blocked'});
 });

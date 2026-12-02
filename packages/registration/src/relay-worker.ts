@@ -1,6 +1,6 @@
 import {requireTestPlanVenue,type PlanMode} from './organisation-plans.ts';
 import {readVenuePermissions} from './venue-service-permissions.ts';
-import {createHmac,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {normaliseEmail} from './account-input.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
@@ -13,7 +13,7 @@ import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowanc
 import {admitMailAttempt,mailRecipientRefs,type SesHandoffConfig,type HandoffAdmission} from './mail-attempts.ts';
 import {createSesRelaySender,settleSesRelayReceipt,type RelaySesResult} from './relay-ses-smtp.ts';
 import type {SmtpAccountMailConfig} from './smtp-mailer.ts';
-import {lockMailScope,advanceMailSuppressionRevision} from './recipient-suppression.ts';
+import {lockMailScope,advanceMailSuppressionRevision,legacySuppressionLock,legacyRecipientDigest,assertLegacySuppressionKeys,legacyRecipientIsSuppressed} from './recipient-suppression.ts';
 import {isValidatedSesFeedbackConfig,sesIdentityPrefix} from './ses-feedback-config.ts';
 import {readLocalVenueMailSender,savedRelaySender,venueMailSigningJoin} from './venue-mail-sender.ts';
 interface RelaySesTrialScope {venueId:string;installationId:string;recipient:string;from:string}
@@ -30,7 +30,6 @@ const states=['queued','sending','accepted','uncertain','failed','expired','canc
 type Terminal='accepted'|'uncertain'|'failed'|'expired'|'cancelled';
 const key=(row:Row)=>[row.installation_id,row.message_id];
 async function lockMessage(client:PoolClient,row:Row){await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-message:'||$1||':'||$2,0))",key(row));}
-const suppressionLock="SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':relay-suppression',0))";
 
 export class RelayWorker {
  readonly #pool:Pool;readonly #grants:RelayGrantStore|undefined;readonly #payload:RelayKeys|undefined;
@@ -67,25 +66,21 @@ export class RelayWorker {
    }catch{messageError('relay_unavailable');}
   }else this.#send=async(content,signal,_admission,sender)=>({outcome:await capture!(content,signal,sender)});
  }
- #digest(id:string,recipient:string){return createHmac('sha256',this.#suppression.get(id)!).update(JSON.stringify(['relay-suppression-v1',recipient])).digest('hex');}
- async #checkSuppressionKeys(client:PoolClient){
-  const ids=(await client.query('SELECT DISTINCT key_id FROM relay_suppressions')).rows;
-  if(ids.some(row=>!this.#suppression.has(row.key_id)))messageError('relay_unavailable');
- }
  /** Trusted local administration only. No unauthenticated provider event endpoint is installed. */
  async suppress(recipient:string):Promise<void>{
   if(!this.#active||normaliseEmail(recipient)!==recipient)messageError('relay_unavailable');
   if(this.#ses&&(!isValidatedSesFeedbackConfig(this.#ses.config)||!this.#ses.config.purposes.includes('venue-email')||this.#ses.config.policyRevision>2147483647))throw Error('mail_configuration_unavailable');
   await transaction(this.#pool,async c=>{
-   await c.query(suppressionLock);await this.#checkSuppressionKeys(c);
+   await c.query(legacySuppressionLock);await assertLegacySuppressionKeys(c,this.#suppression);
+   const digest=legacyRecipientDigest(this.#suppression.get(this.#active!)!,recipient);
    await c.query(`INSERT INTO relay_suppressions(key_id,digest,unscoped) VALUES($1,$2,$3) ON CONFLICT(key_id,digest)
-    DO UPDATE SET unscoped=relay_suppressions.unscoped OR EXCLUDED.unscoped`,[this.#active,this.#digest(this.#active!,recipient),!this.#ses]);
+    DO UPDATE SET unscoped=relay_suppressions.unscoped OR EXCLUDED.unscoped`,[this.#active,digest,!this.#ses]);
    if(this.#ses){
     await lockMailScope(c,this.#ses.config.scope);
     const refs=await mailRecipientRefs(c,{...this.#ses,recipient});
-    const block=(await c.query('SELECT block_id FROM relay_suppressions WHERE key_id=$1 AND digest=$2',[this.#active,this.#digest(this.#active!,recipient)])).rows[0];
+    const block=(await c.query('SELECT block_id FROM relay_suppressions WHERE key_id=$1 AND digest=$2',[this.#active,digest])).rows[0];
     for(const ref of refs){
-     const values=[this.#ses.config.scope.country,this.#ses.config.scope.providerAccountId,this.#ses.config.scope.region,ref.keyId,ref.digest,this.#active,this.#digest(this.#active!,recipient)];
+     const values=[this.#ses.config.scope.country,this.#ses.config.scope.providerAccountId,this.#ses.config.scope.region,ref.keyId,ref.digest,this.#active,digest];
      await c.query(`INSERT INTO mail_legacy_suppression_scopes(country,provider_account_id,region,key_id,digest,legacy_key_id,legacy_digest)
       VALUES($1,$2,$3,$4,$5,$6,$7) ON CONFLICT DO NOTHING`,values);
      await c.query(`INSERT INTO mail_legacy_suppression_lifetimes(country,provider_account_id,region,key_id,digest,legacy_key_id,legacy_digest,block_id)
@@ -183,7 +178,7 @@ export class RelayWorker {
    const ses=(!paid||this.#allowPaidSes)&&this.#ses&&(!trial||(grant&&grant.venue_id===trial.venueId&&candidate.installation_id===trial.installationId&&
     content?.recipient===trial.recipient))?this.#ses:undefined;
    const usesSesSmtp=this.#usesSesSmtp&&!!ses;
-   await c.query(suppressionLock);
+   await c.query(legacySuppressionLock);
    if(ses)await lockMailScope(c,ses.config.scope);
    const row=(await c.query<Row>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE',key(claim))).rows[0];
    const now=(await c.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
@@ -195,11 +190,9 @@ export class RelayWorker {
     AND i.lease_expires_at>clock_timestamp()`,[row.grant_id])).rowCount;
    if(!live){await this.#terminal(c,row,'cancelled','cancelled');return;}
    if(row.attempts>=8){await this.#terminal(c,row,'failed','refused');return;}
-   await this.#checkSuppressionKeys(c);
+   await assertLegacySuppressionKeys(c,this.#suppression);
    if(!content){await this.#terminal(c,row,'failed','payload_unavailable');return;}
-   for(const id of this.#suppression.keys()){
-    if((await c.query('SELECT 1 FROM relay_suppressions WHERE key_id=$1 AND digest=$2',[id,this.#digest(id,content.recipient)])).rowCount){await this.#terminal(c,row,'failed','refused');return;}
-   }
+   if(await legacyRecipientIsSuppressed(c,content.recipient,this.#suppression)){await this.#terminal(c,row,'failed','refused');return;}
    let sender:RelaySender|undefined;
    let senderIdentityArn:string|undefined;
    if(this.#planMode==='test-venue-levels'){
@@ -228,7 +221,7 @@ export class RelayWorker {
    let admission:HandoffAdmission|undefined;
    if(ses){
     try{admission=await admitMailAttempt(c,{...ses,recipient:content.recipient,
-     senderIdentityArn,senderFrom:sender?.from,
+     senderIdentityArn,senderFrom:sender?.from,paidVenueId:paid?grant.venue_id:undefined,
      claim:{purpose:'venue-email',installationId:row.installation_id,messageId:row.message_id,claimId:claim.claim_id,attempt:row.attempts+1}});}
     catch(error){
      if(!(error instanceof Error)||error.message!=='mail_recipient_suppressed')throw error;
