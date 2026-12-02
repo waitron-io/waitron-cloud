@@ -721,9 +721,14 @@ test('paid pause rate counts only bound sends at that venue in the last seven da
 test('paid pause rejects invalid notice configuration before processing feedback', async () => {
   const config = feedbackConfig();
   const event = parseSesFeedback(JSON.stringify(feedbackEnvelope(feedbackEvent())), config);
-  await assert.rejects(applySesFeedback(pool, config, keys, event, transaction, {
-    paidMailComplaintMinimum: 1, paidMailNotices: {outbox, operatorAccountId: 'invalid-operator'},
-  }), {message: 'mail_configuration_unavailable'});
+  for (const paidMailNotices of [
+    {outbox, operatorAccountId: 'invalid-operator'},
+    {outbox: null as unknown as typeof outbox, operatorAccountId: randomUUID()},
+  ]) {
+    await assert.rejects(applySesFeedback(pool, config, keys, event, transaction, {
+      paidMailComplaintMinimum: 1, paidMailNotices,
+    }), {message: 'mail_configuration_unavailable'});
+  }
 });
 
 test('paid pause owner notice reaches Mailpit without an operator setting', async () => {
@@ -732,11 +737,18 @@ test('paid pause owner notice reaches Mailpit without an operator setting', asyn
     VALUES($1,$2,'synthetic',clock_timestamp())`, [accountId, email]);
   await pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
     VALUES($1,$2,clock_timestamp(),'complaint',false)`, [venueId, pauseId]);
-  await transaction(pool, client => outbox.enqueue(client, 'paid_mail_pause', {email, accountId,
+  const queueNotice = () => transaction(pool, client => outbox.enqueue(client, 'paid_mail_pause', {email, accountId,
     organisationId, venueId, pauseId, operator: false, operatorRequired: false, venueName: null}));
+  await queueNotice();
   const worker = new EmailWorker(pool, outbox, createLocalAccountMailer({port: Number(process.env.MAILPIT_TEST_SMTP_PORT)}));
   while (await worker.runOnce()) {}
-  await captured(process.env.MAILPIT_TEST_URL!, 'Paid mail was paused', email);
+  const notice = await captured(process.env.MAILPIT_TEST_URL!, 'Paid mail was paused', email);
+  assert.match(notice.Text, new RegExp('Venue ID: ' + venueId));
+
+  const staleNotice = await queueNotice();
+  await pool.query('UPDATE paid_mail_pauses SET pause_id=$2 WHERE venue_id=$1', [venueId, randomUUID()]);
+  while (await worker.runOnce()) {}
+  assert.equal((await pool.query('SELECT status FROM email_outbox WHERE id=$1', [staleNotice])).rows[0].status, 'cancelled');
 });
 
 test('a paid pause queues both Mailpit notices in the same transaction as the feedback', async () => {

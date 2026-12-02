@@ -221,7 +221,9 @@ test('operator resume requires the current pause, fresh proof and the test venue
  assert.equal((await send(app(false),actor)('paid-mail-resume',{venueId,pauseId})).status,404);
  const otherActor=await session(customer);
  await openProofWindow(db.pool,otherActor.token);
- assert.equal((await send(app(),otherActor)('paid-mail-resume',{venueId,pauseId})).status,403);
+ const denied=await send(app(),otherActor)('paid-mail-resume',{venueId,pauseId});
+ assert.equal(denied.status,403);
+ assert.deepEqual(await denied.json(),{error:'permission_denied'});
  assert.equal((await send(app(true,false,'FR'),actor)('paid-mail-resume',{venueId,pauseId})).status,404);
  assert.equal((await resume(productionId,productionPause)).status,404);
  assert.equal((await resume(venueId,randomUUID())).status,409);
