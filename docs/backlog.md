@@ -428,12 +428,16 @@ Recheck the shared menu preview after Waitron A1808 and scan its QR on a phone.
 
 A local controlled handover activated the joined spare. The public menu needed the
 owner to revoke the old installation and connect the new primary to the same Cloud
-venue before the original link recovered. Qualify automatic route handover and the
-same-link checks across a Cloud image upgrade.
+venue before the original link recovered. The same menu, dish, photo, application
+bundle and font returned trusted HTTPS 200 before and after the Cloud upgrade.
+Qualify automatic route handover.
 
-Repeat the paired check with four mobile browsers on one connection. The gateway
-test covers 160 menu requests per minute per source, the five-second wait
-for a photo slot and reuse of a saved photo while a dish waits for the box.
+On one connection, all four mobile browsers opened the menu and dish on the reviewed
+Test Cloud candidate. Two browsers still lost the same photo at the five-second
+wait, down from 29 refused photos and one menu refusal on the prior image. Qualify
+the four-guest check without photo refusals. The gateway test covers 160 menu requests
+per minute per source, the five-second wait for a photo slot and reuse of a saved
+photo while a dish waits for the box.
 An IPv6 /64 network shares one allowance. `pnpm --dir packages/remote-access
 exec node --test test/public-gate.test.ts` checks the boundary and recovery.
 See the [four-guest plan](superpowers/plans/2026-12-02-d676-menu-burst.md) for
