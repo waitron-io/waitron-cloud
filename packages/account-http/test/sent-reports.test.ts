@@ -124,13 +124,13 @@ test('Sent reports pages tied receipt times over current and replaced boxes in a
 });
 
 async function seedFeature({ids = [randomUUID()], installationId = box.installationId, country = 'ES',
- receiptOwner = box.accountId, receiptBody = feature}: {
- ids?: string[]; installationId?: string; country?: string; receiptOwner?: string|null; receiptBody?: string|null;
+ receiptOwner = box.accountId, receiptBody = feature, reportedAt = cutoff}: {
+ ids?: string[]; installationId?: string; country?: string; receiptOwner?: string|null; receiptBody?: string|null; reportedAt?: string;
 } = {}) {
  await db.pool.query(`INSERT INTO country_feature_requests
   (venue_id,installation_id,operation_id,country_code,environment,digest,title,description,receipt_owner_id,receipt_body,reported_at,received_at)
   SELECT $1,$2,id,$3,'test',repeat('a',64),'Teclas','Ágil <em>así</em>',$4,$5,$6,$7 FROM unnest($8::uuid[]) AS id`,
- [box.venueId, installationId, country, receiptOwner, receiptBody, receiptBody === null ? null : cutoff,
+ [box.venueId, installationId, country, receiptOwner, receiptBody, receiptBody === null ? null : reportedAt,
   receiptBody === null ? null : receivedAt, ids]);
  return ids[0]!;
 }
@@ -141,13 +141,15 @@ test('Sent reports pages mixed receipts at tied times and opens exact suggestion
  await db.pool.query(`INSERT INTO installations(id,venue_id,public_key,superseded_by,revoked_at)
   VALUES($1,$2,'old-test-key',$3,clock_timestamp())`, [previous, box.venueId, box.installationId]);
  const ids = Array.from({length: 51}, (_, i) => `a0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`);
- await seedFeature({ids, installationId: previous});
+ // A fast box's proof time does not decide the order of tied Cloud receipts.
+ const reportedAt = '2026-11-02T12:00:00.124Z';
+ await seedFeature({ids, installationId: previous, reportedAt});
  const bugId = await seed({ids: ['f0000000-0000-4000-8000-000000000001'], installationId: previous});
  const list = await request('list');
  assert.equal(list.status, 200);
  const page = await list.json();
  assert.deepEqual(page.reports.map((report: {reportId: string}) => report.reportId), [bugId, ...ids.slice(2).reverse()]);
- assert.deepEqual(page.reports[1], {installationId: previous, reportId: ids[50], reportedAt: cutoff, kind: 'feature-request'});
+ assert.deepEqual(page.reports[1], {installationId: previous, reportId: ids[50], reportedAt, kind: 'feature-request'});
  assert.ok(page.nextCursor);
  const remaining = await request('list', {cursor: page.nextCursor});
  assert.equal(remaining.status, 200);
