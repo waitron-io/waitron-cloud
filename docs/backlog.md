@@ -878,10 +878,11 @@ implementation or production evidence.
   selects that name and mounts its certificate Secret read-only. On 2 December in Spain Staging,
   `aws sns get-topic-attributes` returned the explicit topic policy and `aws cloudwatch
   get-metric-data` returned failed-node samples. The private `kubectl get nodes` check and the
-  paired staff HTTPS baseline passed. `node scripts/d667-spain-rehearsal.mjs` passed stop one
-  and failed stop two. Stop three did not run. The cause of the Stockholm staff HTTPS reset after
-  recovery remains open. Keep that gateway investigation separate from the rehearsal relay's
-  initial timeout. See the
+  paired staff HTTPS baseline passed. `node scripts/d667-spain-rehearsal.mjs` passed stop one.
+  Stop two failed with 87 of 170 staff checks and 7 of 14 sign-ins passing after initial recovery.
+  The observer exited with no stop-three result. Completing all three stops needs a new booking.
+  The staff HTTPS reset after recovery in a later free rehearsal remains unexplained. Keep that
+  gateway investigation separate from the rehearsal relay's initial timeout. See the
   [Stockholm result and limits](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
 
   The [practice-account setup](d618-account-setup.md) covers roles, budget, keys and owner-run
