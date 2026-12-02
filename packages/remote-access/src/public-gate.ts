@@ -121,7 +121,6 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const cacheNow=options.now??(()=>performance.now());
  const buckets=new Map<string,{count:number;until:number}>(),menuBuckets=new Map<string,{count:number;until:number}>();
  const menuByHost=new Map<string,MenuSlots>();
- const waitingPages=new Map<string,number>();
  const menuCache=new Map<string,CachedMenu<R>>();
  let menuCacheBytes=0;
  let active=0,menuActive=0;
@@ -148,15 +147,6 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }
   return ++bucket.count<=limit;
  }
- function trackPageWait(host:string,kind:MenuKind){
-  if(kind==='asset')return ()=>{};
-  waitingPages.set(host,(waitingPages.get(host)??0)+1);
-  return ()=>{
-   const remaining=waitingPages.get(host)!-1;
-   if(remaining)waitingPages.set(host,remaining);
-   else waitingPages.delete(host);
-  };
- }
  async function forwardMenu(menu:MenuForward<R>,route:R,path:string,kind:MenuKind,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname;
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
@@ -179,21 +169,16 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   try{
    const deadline=performance.now()+(kind==='asset'?5000:1000);
    const boxAvailable=()=>(menuByHost.get(host)?.box??0)<4;
-   const behindPage=()=>kind==='asset'&&waitingPages.has(host);
    let cached:CachedMenu<R>|undefined;
-   const leavePageQueue=trackPageWait(host,kind);
-   try{
-    while(true){
-     // Keep the next response slot available for a waiting page while photos queue.
-     if(!behindPage()&&menuActive<16&&(menuByHost.get(host)?.active??0)<8){
-      const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
-      if(candidate&&candidate.expiresAt>cacheNow()&&isDeepStrictEqual(candidate.route,route)){cached=candidate;break;}
-      if(boxAvailable())break;
-     }
-     if(performance.now()>=deadline){refuse(429);return;}
-     await wait(20,undefined,{signal});
+   while(true){
+    if(menuActive<16&&(menuByHost.get(host)?.active??0)<8){
+     const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
+     if(candidate&&candidate.expiresAt>cacheNow()&&isDeepStrictEqual(candidate.route,route)){cached=candidate;break;}
+     if(boxAvailable())break;
     }
-   }finally{leavePageQueue();}
+    if(performance.now()>=deadline){refuse(429);return;}
+    await wait(20,undefined,{signal});
+   }
    slots=menuByHost.get(host)??{active:0,box:0};
    menuByHost.set(host,slots);
    menuActive++;slots.active++;
@@ -208,7 +193,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      await pipeline([cached.body],res,{signal});
      return;
     }
-    // This request already holds a response slot. Finish it within the original deadline.
+    // Eligibility can consume the remaining freshness. Fall through using the original slot deadline.
     while(!boxAvailable()){
      if(performance.now()>=deadline){refuse(429);return;}
      await wait(20,undefined,{signal});

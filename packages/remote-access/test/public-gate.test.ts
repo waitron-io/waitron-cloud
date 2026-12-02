@@ -86,8 +86,8 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
  const gate=createPublicGate({key:randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[]});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
- const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string,signal?:AbortSignal)=>new Promise<Response>((resolve,reject)=>{
-  const req=request({host:'127.0.0.1',port:bound.port,path,method,signal,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
+ const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
+  const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
  });
  return {send,gate,started,bound,withdraw:()=>{routed=false;},replaceBox:()=>{installationId='second-box';},setMode:(value:string)=>{mode=value;},advance:(ms:number)=>{now+=ms;},unavailable:(dropConnection=false,status=503)=>{available=false;disconnect=dropConnection;failureStatus=status;},recover:()=>{available=true;},count:()=>upstream,headers:()=>headers,async close(){server.closeAllConnections();venue.closeAllConnections();await Promise.all([new Promise<void>(r=>server.close(()=>r())),new Promise<void>(r=>venue.close(()=>r()))]);}};
 }
@@ -873,19 +873,19 @@ const waitingPhoto='/synthetic-menu/abc.jpg';
 const waitingDish='/synthetic-menu/es/dish/30000000-0000-4000-8000-000000000022';
 
 async function occupyMenuBox(t:TestContext){
- const arrivals:{path:string;response:ServerResponse}[]=[];
+ const arrivals:ServerResponse[]=[];
  const pending:Promise<Response>[]=[];
  const f=await fixture(undefined,{
   match:path=>path===waitingPhoto?'asset':'page',
-  respond:(req,response)=>{arrivals.push({path:req.url!,response});response.write('part');},
+  respond:(_req,response)=>{arrivals.push(response);response.write('part');},
  });
  t.after(async()=>{
   const settled=Promise.allSettled(pending);
   await f.close();
   await settled;
  });
- const send=(path:string,signal?:AbortSignal)=>{
-  const response=f.send(path,{},'GET',undefined,signal);
+ const send=(path:string)=>{
+  const response=f.send(path);
   pending.push(response);
   void response.catch(()=>{});
   return response;
@@ -899,46 +899,58 @@ async function occupyMenuBox(t:TestContext){
  return {arrivals,send,waitFor};
 }
 
+test('a cached photo loads while a dish is waiting for a box slot',async t=>{
+ const held:ServerResponse[]=[];
+ const {promise:dishReceived,resolve:receiveDish}=Promise.withResolvers<void>();
+ const f=await fixture(undefined,{
+  match:path=>{
+   if(path===waitingDish)receiveDish();
+   return path===waitingPhoto?'asset':'page';
+  },
+  respond:(req,res)=>{
+   if(req.url===waitingPhoto){res.writeHead(200,pageCache).end('photo');return;}
+   held.push(res);res.write('part');
+  },
+ });
+ const pages:Promise<Response>[]=[];
+ t.after(async()=>{
+  const settled=Promise.allSettled(pages);
+  await f.close();
+  await settled;
+ });
+ assert.equal(await (await f.send(waitingPhoto)).text(),'photo');
+ for(let i=0;i<4;i++)pages.push(f.send(menuPath));
+ for(let i=0;i<100&&held.length<4;i++)await delay(5);
+ assert.equal(held.length,4);
+ const dish=f.send(waitingDish);
+ pages.push(dish);
+ await dishReceived;
+ const first=await Promise.race([dish.then(()=> 'dish'),f.send(waitingPhoto).then(response=>response.text())]);
+ assert.equal(first,'photo');
+ assert.equal(f.count(),5);
+});
+
 test('a guest photo can wait past one second for a box slot',async t=>{
  const f=await occupyMenuBox(t);
  const photo=f.send(waitingPhoto);
  await delay(1250);
- f.arrivals[0]!.response.end();
+ f.arrivals[0]!.end();
  await f.waitFor(5);
- f.arrivals[4]!.response.end();
- assert.equal((await photo).status,200);
-});
-
-test('a dish gets the next box slot and a cancelled dish does not hold up an image',async t=>{
- const f=await occupyMenuBox(t);
- const photo=f.send(waitingPhoto);
- await delay(65);
- const cancelled=new AbortController();
- const abandoned=f.send('/',cancelled.signal);
- const dish=f.send(waitingDish);
- await delay(65);
- cancelled.abort();
- await assert.rejects(abandoned,{name:'AbortError'});
- f.arrivals[0]!.response.end();
- await f.waitFor(5);
- assert.equal(f.arrivals[4]!.path,waitingDish);
- f.arrivals[4]!.response.end();
- assert.equal((await dish).status,200);
- await f.waitFor(6);
- assert.equal(f.arrivals[5]!.path,waitingPhoto);
- f.arrivals[5]!.response.end();
+ f.arrivals[4]!.end();
  assert.equal((await photo).status,200);
 });
 
 test('a photo still returns 429 when a box slot stays busy for five seconds',{timeout:8000},async t=>{
  const f=await occupyMenuBox(t);
  const heartbeat=setInterval(()=>{
-  for(const {response} of f.arrivals)response.write('.');
+  for(const response of f.arrivals)response.write('.');
  },200);
  const start=performance.now();
  try{
   assert.equal((await f.send(waitingPhoto)).status,429);
-  assert.ok(performance.now()-start>=4900,'the photo needs the full wait window');
+  const elapsed=performance.now()-start;
+  assert.ok(elapsed>=4900,'the photo needs the full wait window');
+  assert.ok(elapsed<5600,`the photo should stop waiting at five seconds, took ${elapsed} ms`);
   assert.equal(f.arrivals.length,4);
  }finally{clearInterval(heartbeat);}
 });
