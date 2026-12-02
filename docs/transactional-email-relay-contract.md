@@ -447,8 +447,10 @@ A surviving shared, legacy or complaint block returns `409 retry_blocked`. A rec
 Amazon block returns `409 provider_suppressed`. The operator handles these blocks.
 If a new lift would be needed within 30 days of the last one, Cloud returns
 `429 retry_cooldown` with `Retry-After` in seconds.
-Cancellation keeps the allowance debit and any lift. The capability is enabled by
-constructor injection in offline tests. The Waitron screen and live Amazon checks still follow.
+Cancellation keeps any lift and its cooldown. The allowance unit still counts
+except when the worker [cancels the message because of a pause](#handle-a-paid-venue-pause).
+The capability is enabled by constructor injection in offline tests. The Waitron
+screen and live Amazon checks still follow.
 
 ### Handle a paid venue pause
 
