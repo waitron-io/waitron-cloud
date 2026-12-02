@@ -2,98 +2,43 @@
 
 ## Dependency-cache save stalls (D507)
 
-Cost conformance and the shared UI build use
-a stable pnpm store path across runners, restore it separately and limit optional
-cache saves to
-one minute after successful mandatory steps. A save timeout stays visible without changing the test
-result. Keep saving last so the runner promptly cleans up its child processes. The
-UI build keeps its source-lockfile cache key, package checks, publication dry run
-and artifacts; actual publishing still requires its separate manual invocation.
-The historical browser-reconnect samples below precede its observation retirement.
-
-The separate save has its own one-minute limit and still shares the job's eight minutes, so a
-successful suite alone cannot qualify a job that exhausts them: compare "Save pnpm dependency
-cache … timed out after 1 minutes" (job still passes) with "The job has exceeded the maximum
-execution time of 8m0s" (job cancelled).
+Keep optional saves last, after mandatory steps. Cost conformance and the
+shared UI build restore the stable pnpm store separately and give saving one
+minute. That minute still counts against the job's deadline. A save-step
+timeout can leave a passing job. A job-wide timeout cancels it. Shared UI
+publication still requires a separate manual invocation.
+[Cache save controls](https://github.com/waitron-io/waitron-cloud/pull/920)
 
 ### Healthy-run timing sample, 6 November 2026
 
-You can compare the phases below because the
-[GitHub incident history](https://www.githubstatus.com/api/v2/incidents.json)
-has no incident overlapping these seven runs. All 73 executing job logs were
-read: checkout steps take at most four seconds, and no actual download reports
-HTTP 5xx. Passing tests whose names contain simulated HTTP errors are excluded
-from that download check. These are observations at the linked revisions,
-not a before-and-after speed comparison or a guarantee about later runs.
-
-The table covers 67 cache-consuming jobs and all ten job definitions. Each row
-shows the slowest sampled allocation in that definition, with every duration
-in seconds. Setup runs from job start through dependency installation; for the
-UI build it stops before the first release test. Mandatory work includes tests,
-remaining installation, builds and artifact uploads. Cleanup runs from the save
-step's end through the recorded job completion, including runner bookkeeping.
-Queued time is excluded. Each row's four phases add to its total.
-
-| Definition and slowest sampled job | Jobs sampled | Setup | Mandatory work | Save | Cleanup | Total / limit | Cache path in that job |
-| --- | ---: | ---: | ---: | ---: | ---: | ---: | --- |
-| [Root, partition 6/8](https://github.com/waitron-io/waitron-cloud/actions/runs/42187779137/job/127792286156) | 8 | 17 | 322 | 0 | 5 | 344 / 480 | Hit; save skipped |
-| [Type checking](https://github.com/waitron-io/waitron-cloud/actions/runs/42187779137/job/127792285929) | 1 | 15 | 7 | 0 | 2 | 24 / 480 | Hit; save skipped |
-| [Receipts](https://github.com/waitron-io/waitron-cloud/actions/runs/42187779137/job/127792285907) | 1 | 14 | 256 | 0 | 3 | 273 / 480 | Hit; save skipped |
-| [Packages, registration partition 1/6](https://github.com/waitron-io/waitron-cloud/actions/runs/42187779137/job/127792286632) | 29 | 16 | 427 | 0 | 2 | 445 / 480 | Hit; save skipped |
-| [Cost, isolated replay partition 2/3](https://github.com/waitron-io/waitron-cloud/actions/runs/42185016066/job/127783282672) | 21 | 17 | 266 | 0 | 4 | 287 / 480 | Hit; save skipped |
-| [Password diagnostic](https://github.com/waitron-io/waitron-cloud/actions/runs/42165036422/job/127719408738) | 1 | 16 | 45 | 0 | 3 | 64 / 360 | Hit; save skipped |
-| [UI build](https://github.com/waitron-io/waitron-cloud/actions/runs/42185016191/job/127783185238) | 1 | 15 | 41 | 4 | 4 | 64 / 600 | Miss; save succeeds |
-| [Browser diagnostic, one CPU](https://github.com/waitron-io/waitron-cloud/actions/runs/41842285595/job/126616705657) | 2 | 13 | 347 | 1 | 3 | 364 / 720 | Miss; save succeeds |
-| [Relay-counter diagnostic](https://github.com/waitron-io/waitron-cloud/actions/runs/41842286340/job/126616709523) | 1 | 14 | 25 | 3 | 4 | 46 / 480 | Miss; save succeeds |
-| [Venue proof, venue group](https://github.com/waitron-io/waitron-cloud/actions/runs/42185016065/job/127783301023) | 2 | 15 | 234 | 0 | 3 | 252 / 480 | Hit; save skipped |
-
-Every sampled job finishes within its own limit. The registration allocation
-has only 35 seconds left with saving skipped. That is less than the optional
-save's 60-second allowance, so this sample cannot establish that the same work
-plus a stalled save would finish in time. A successful cache hit does not
-qualify that miss path. The UI observation covers the pinned source build and
-publication dry run; the separate registry-publishing job is skipped.
+All ten sampled job definitions finished within their caps. Registration
+partition 1/6 had 35 seconds left with a cache hit, less than the one-minute
+save limit. The older browser and relay samples came from retired diagnostics.
+[Timing table and run evidence](https://github.com/waitron-io/waitron-cloud/pull/1004)
 
 ### Historical upload transport cause (D507)
 
-**Open.** The
-[original cost job](https://github.com/waitron-io/waitron-cloud/actions/runs/41041958752/job/124016759662)
-passes its conformance step, then repeats 262,144 of 29,037,789 uploaded bytes
-across 301 progress records from 10:37:41 to 10:42:42 UTC on 30 October.
-Its retained log ends with cancellation and supplies no transport failure
-reason. The controlled archive-creation stall above proves the deadline and
-cleanup behavior, not why this upload stopped. Do not assign a network,
-GitHub or archive cause without new evidence. If it recurs, retain the complete
-save log and runner diagnostics before cancellation; a later pass is not a fix.
+Open. A cost job passed conformance and stopped advancing its cache upload
+for five minutes before cancellation. Retain the complete save log and runner
+diagnostics on recurrence before assigning a cause.
+[Original job](https://github.com/waitron-io/waitron-cloud/actions/runs/41041958752/job/124016759662)
 
 ### Cache-miss job budget qualification (D507)
 
-**Open.** Retain healthy cache-miss timings for the root, type-check, receipt,
-package, cost and venue definitions; their sampled saves are skipped.
-Keep the historical UI, browser and retired relay miss samples, plus the
-deliberate-stall and mandatory-failure controls above. Compare setup, mandatory work, save and final
-cleanup with each job's existing limit, especially registration partition 1/6.
-Any proposed limit, matrix or check change needs a separate owner decision.
-These successful samples do not establish that every future job fits its cap.
-
-Two native observations are separate and unexplained: `ci-setup-pnpm.test.mjs` once counted
-two descendant-test attempts instead of three, and the unavailable-mirror case in
-`ci-download.test.mjs` two commands instead of one. Keep both assertions.
+Open. Compare setup, mandatory work, save and cleanup in healthy cache-miss
+runs for root, type checking, receipts, packages, cost and venue. The sampled
+jobs in those definitions skipped saving. Start with registration. Keep the
+existing job caps, matrix and checks pending a separate owner decision.
+Two native cases also remain unexplained. The pnpm setup check once counted
+two descendant attempts instead of three, and the unavailable-mirror download
+check counted two commands instead of one. Keep both assertions.
+[Healthy-run method and controls](https://github.com/waitron-io/waitron-cloud/pull/1004)
 
 ## Portal shard job budget (D546 qualification)
 
-Portal work uses six file partitions so each job has less mandatory work
-before its final cleanup. The planner and independent summary policy require
-all six; missing, duplicated or obsolete three-partition allocations refuse
-qualification. Every portal assertion, the 120-second case deadline, the build
-and the eight-minute job cap stay unchanged. A Node subprocess check exercises
-every current filename plus one future filename and requires each to execute
-exactly once, with nonempty partitions and no overlapping fixture bodies.
-
-**Open.** Runtime variance and the historical cache-upload stall remain
-unexplained. [PR805](https://github.com/waitron-io/waitron-cloud/actions/runs/41212399965/job/124570013509) and
-[PR816's merge](https://github.com/waitron-io/waitron-cloud/actions/runs/41232242922/job/124628742328) passed every portal case and
-then exhausted the eight-minute job limit. Compare setup, test and cleanup timings on each six-partition
-candidate and its independent merge before claiming the five-minute job target.
-The partition change reduces work per job; it does not guarantee that all
-future jobs finish within the cap or attribute the original slowdown.
+Six complete file partitions reduce work per job. Keep every assertion,
+120-second case limit and eight-minute job cap. Earlier jobs passed every
+case and then timed out. Compare setup, tests and cleanup on a six-partition
+candidate and its merge against the five-minute job target. Runtime variance
+and the historical upload stall remain open.
+[Partition change and controls](https://github.com/waitron-io/waitron-cloud/pull/820)
