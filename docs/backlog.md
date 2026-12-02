@@ -879,8 +879,11 @@ implementation or production evidence.
   `aws sns get-topic-attributes` returned the explicit topic policy and `aws cloudwatch
   get-metric-data` returned failed-node samples. The private `kubectl get nodes` check and the
   paired staff HTTPS baseline passed. `node scripts/d667-spain-rehearsal.mjs` passed stop one.
-  Stop two failed with 87 of 170 staff checks and 7 of 14 sign-ins passing after initial recovery.
-  The observer exited with no stop-three result. Completing all three stops needs a new booking.
+  The first attempt at stop two failed with 87 of 170 staff checks and 7 of 14 sign-ins after
+  initial recovery. Lane G restored the same workloads and paired a replacement synthetic box.
+  The observer passed stop two on retry and stop three on its second attempt. The first attempt
+  at stop three failed 12 of 177 staff checks after initial recovery. The retry signup diagnostic
+  timed out.
   The staff HTTPS reset after recovery in a later free rehearsal remains unexplained. Keep that
   gateway investigation separate from the rehearsal relay's initial timeout. See the
   [Stockholm result and limits](launch-evidence.md#the-stockholm-machine-loss-rehearsal-passed-once).
