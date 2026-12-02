@@ -437,7 +437,7 @@ for a photo slot and reuse of a saved photo while a dish waits for the box.
 An IPv6 /64 network shares one allowance. `pnpm --dir packages/remote-access
 exec node --test test/public-gate.test.ts` checks the boundary and recovery.
 See the [four-guest plan](superpowers/plans/2026-12-02-d676-menu-burst.md) for
-the paired pass criteria and the measured failure on the first Test Cloud build.
+the paired pass criteria and measured photo refusals on Test Cloud.
 Production switch-on requires DNS, certificates and a venue block control.
 
 ## Custom domains with one record, and names that follow the venue

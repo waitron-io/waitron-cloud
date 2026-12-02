@@ -901,7 +901,8 @@ async function occupyMenuBox(t:TestContext){
 
 test('a cached photo loads while a dish is waiting for a box slot',async t=>{
  const held:ServerResponse[]=[];
- const {promise:dishReceived,resolve:receiveDish}=Promise.withResolvers<void>();
+ let receiveDish!:()=>void;
+ const dishReceived=new Promise<void>(resolve=>{receiveDish=resolve;});
  const f=await fixture(undefined,{
   match:path=>{
    if(path===waitingDish)receiveDish();
