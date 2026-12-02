@@ -268,6 +268,26 @@ test('an incomplete run inventory does not hold free capacity behind a still-run
  catch(error){failure=error;}
  assert.equal(failure,undefined);assert.deepEqual(ids,[901,902,903]);assert.ok(waits.includes(30000));
 });
+test('a short queued run list still admits jobs found in recent runs without publishing capacity',async t=>{
+ const {automaticTick}=await import('./control.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get,admitted=[];
+ const listed={...f.run,id:788,workflow_id:999,status:'queued'};
+ f.run.status='queued';
+ f.jobs.splice(1);
+ f.api.get=async path=>{
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
+  if(path.includes('/actions/runs?')){
+   if(path.includes('status=queued'))return {total_count:2,workflow_runs:[listed]};
+   if(path.includes('status=in_progress'))return {total_count:0,workflow_runs:[]};
+   return {total_count:2,workflow_runs:[f.run,listed]};
+  }
+  return get(path);
+ };
+ const api=routingVariables(f.api);
+ await automaticTick({configuration:'/fixture/config',config,api,transport:{healthy:async()=>true},
+  runWorker:async ci=>{admitted.push([ci.runId,ci.jobId]);return {code:0};}});
+ assert.deepEqual(admitted,[[789,901]]);
+ assert.equal((await api.get('/DISPOSABLE_TESTS_CAPACITY')).value,'');
+});
 for(const change of ['fork','retry','assigned','hosted','unsupported','stale'])test(`automatic pickup leaves ${change} jobs alone`,async()=>{
  const f=fixture();
  if(change==='fork')f.run.head_repository.id=999;

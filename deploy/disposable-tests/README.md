@@ -617,9 +617,13 @@ Automatic pickup does not read main's workflow history or use `ci.workflowHistor
 
 Pickup and capacity run-list reads make up to three fresh requests when a valid count of
 0–100 disagrees with the returned list length. Overflow uses the same capacity reader.
-A persistent mismatch retains each caller's existing refusal and polling behavior; HTTP errors,
-malformed answers and oversized counts are not reread. These local controls run through
-`node --test scripts/disposable-tests/ci-auto.test.mjs`; they do not measure live retry frequency.
+If the repository's filtered list still returns some rows but fewer than advertised, the
+controller logs `automatic-ci-run-inventory-short` with the status, page, total and rows seen.
+It checks the visible runs and the recent unfiltered list for ordinary jobs. Each candidate
+still needs its normal admission checks. Capacity publication, forward overflow and
+inventory-driven cleanup wait for a complete pass. HTTP errors, malformed answers and
+oversized counts keep their existing handling. Run these controls with
+`node --test scripts/disposable-tests/ci-auto.test.mjs`.
 
 Attempt-job reads use 30-record pages; run and runner lists keep 100-record pages. Ordinary
 job inventories retain their 100-job ceiling. Explicit manual cancellation tools retain their 1,000-job ceiling.

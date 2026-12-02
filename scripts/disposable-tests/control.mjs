@@ -57,7 +57,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
  };
  const publish=async pass=>{
-  if(!pass)return;
+  if(!pass?.complete)return;
   if(lastCapacity===-Infinity)try{
    const previous=await api.get(`/repos/${policy.repository}/actions/variables/DISPOSABLE_TESTS_CAPACITY`,{signal});
    try{
@@ -113,7 +113,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   if(error.code!=='CI_REPOSITORY_RUN_LIMIT')throw error;
   readFailed=false;console.error(JSON.stringify({event:'automatic-ci-wide-inventory-pending',error:error.message}));
  }
- if(pass)await read(()=>reconcileDeadRuns({api,policy,signal,pass,hosted,onError:(error,runId)=>{
+ if(pass?.complete)await read(()=>reconcileDeadRuns({api,policy,signal,pass,hosted,onError:(error,runId)=>{
   console.error(JSON.stringify({event:'automatic-ci-dead-run-pending',runId,error:error.message}));
   if(error.status===401 || error.status===403 || Number.isFinite(error.retryAt))throw error;
  }}));
