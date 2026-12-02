@@ -11,6 +11,14 @@ import {Pool} from 'pg';
 import {HistoryCleanup, parseHistoryCleanupPolicy} from '../src/history-cleanup.ts';
 import {UsageReconciler} from '../src/usage-metering.ts';
 import {migrate} from '../src/migrate.ts';
+import {mailRecipientRefs} from '../src/mail-attempts.ts';
+import {readPaidRelayFailures} from '../src/relay-grants.ts';
+import {lockMailScope} from '../src/recipient-suppression.ts';
+import {applySesFeedback} from '../src/ses-feedback-store.ts';
+import {parseSesFeedback} from '../src/ses-feedback-event.ts';
+import {transaction} from '../src/transaction.ts';
+import {config as feedbackConfig, keys} from './fixtures/mail-attempt.ts';
+import {feedbackEnvelope, feedbackEvent} from './fixtures/ses-feedback.ts';
 
 const url = process.env.TEST_DATABASE_URL;
 if (!url) throw new Error('Run through scripts/test-postgres.mjs');
@@ -588,4 +596,167 @@ test('mailbox cleanup deletes expired and used code rows but keeps a pending ema
   await pool.query("UPDATE email_outbox SET status='cancelled',payload=NULL,key_id=NULL,finished_at=clock_timestamp()");
   assert.equal((await cleanup.run(policy,{apply:true})).categories.signInChecks?.deleted,1);
   assert.deepEqual((await pool.query('SELECT token_hash FROM cloud_sign_in_checks')).rows,[{token_hash:hash('d')}]);
+});
+
+
+async function seedRelayProviderHistory() {
+  const grantId = randomUUID();
+  await pool.query(`INSERT INTO relay_policies (version,definition) VALUES ('history','{}');
+    INSERT INTO billing_allowance_versions VALUES (1,'2020-01-01',
+      10,0,0,0,0,10,0,0,0,0,10,0,0,0,0,0,0)`);
+  await pool.query(`INSERT INTO relay_grants
+    (id,installation_id,account_id,organisation_id,venue_id,environment,public_key,management_origin,
+     consent_version,revision,created_at,expires_at,origin_verified_until)
+    VALUES ($1,$2,$3,$4,$5,'test','public','https://manage.example.test','v1',1,$6,$7,$7)`,
+  [grantId, installationId, accountId, organisationId, venueId, old, future]);
+  const config = feedbackConfig();
+  const recipient = 'owner@example.test';
+  return async (paid: boolean, admittedAt: string, tag = (paid ? 'A' : 'B').repeat(42) + 'A') => {
+    const message = randomUUID();
+    await pool.query(`INSERT INTO relay_reservations
+      (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
+      VALUES ($1,$2,$3,1,$4,'history',$5,$6,'binding',$7)`,
+    [installationId, message, grantId, accountId, old, future, paid]);
+    await pool.query(`INSERT INTO billing_allowance_reservations
+      (id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,
+       binding,units,month,revision,state,attempted_at)
+      VALUES ($1,$2,$3,$4,$5,$6,'transactional_email',$7,'binding',1,'2024-02-01',1,'spent',$8)`,
+    [randomUUID(), accountId, organisationId, businessId, venueId, installationId, message, admittedAt]);
+    await transaction(pool, async client => {
+      const refs = await mailRecipientRefs(client, {config, recipientKeys: keys, recipient});
+      await client.query(`INSERT INTO mail_queue_scopes VALUES ('venue-email',$1,$2,'ES','123456789012','eu-north-1')`,
+      [installationId, message]);
+      await client.query(`INSERT INTO mail_attempts
+        (attempt_tag,purpose,installation_id,queue_id,country,provider_account_id,region,policy_revision,
+         configuration_revision,configuration_set,claim_id,attempt,admitted_at)
+        VALUES ($1,'venue-email',$2,$3,'ES','123456789012','eu-north-1',1,'r1',$4,$5,1,$6)`,
+      [tag, installationId, message, config.configurationSet, randomUUID(), admittedAt]);
+      await client.query(`INSERT INTO mail_attempt_recipients VALUES ($1,'ES','123456789012','eu-north-1',$2,$3)`,
+      [tag, refs[0]!.keyId, refs[0]!.digest]);
+      await client.query('UPDATE mail_attempts SET recipient_refs_sealed=true WHERE attempt_tag=$1', [tag]);
+    });
+    const event = parseSesFeedback(JSON.stringify(feedbackEnvelope(feedbackEvent())), config);
+    return {tag, message, feedback: {config, event: {...event, recipient: null, attemptTag: tag, providerMessageId: message}},
+      queue: (deadline = future) => pool.query(`INSERT INTO relay_messages
+        (installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,state,expires_at)
+        VALUES ($1,$2,$3,1,'invoice','binding','replay','payload','accepted',$4)`,
+        [installationId, message, grantId, deadline])};
+  };
+}
+
+const runPaidCleanup = (asOf: string, apply: boolean) => cleanup.run(
+  parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: asOf}, chunkSize: 1}), {apply});
+
+test('paid complaint expiry keeps a free block on the same address', async () => {
+  const seed = await seedRelayProviderHistory();
+  const paid = await seed(true, '2024-02-29T11:00:00.000Z');
+  const free = await seed(false, '2024-02-28T11:00:00.000Z');
+  await free.queue('2024-02-28T15:00:00.000Z');
+  for (const [delivery, eventTime, kind] of [
+    [paid, '2024-02-29T12:00:00.000Z', 'complaint'],
+    [paid, '2024-03-01T12:00:00.000Z', 'provider_suppressed'],
+    [free, '2024-02-28T12:00:00.000Z', 'complaint'],
+  ] as const) {
+    const {config, event} = delivery.feedback;
+    assert.equal(await applySesFeedback(pool, config, keys, {...event, kind, eventTime, snsId: randomUUID(), eventId: randomUUID()}), 'applied');
+  }
+  const blocks = async () => (await pool.query(`SELECT e.attempt_tag,s.reason FROM mail_suppressions s
+    JOIN mail_feedback_events e ON e.id=s.event_id ORDER BY e.attempt_tag,s.reason`)).rows;
+  await runPaidCleanup('2025-02-28T11:59:59.999Z', true);
+  assert.equal((await blocks()).length, 3);
+  const preview = await runPaidCleanup('2025-02-28T12:00:00.000Z', false);
+  assert.equal(preview.categories.paidRelayDeliveries?.eligible, 1);
+  assert.equal((await blocks()).length, 3);
+  assert.equal((await runPaidCleanup('2025-02-28T12:00:00.000Z', true)).categories.paidRelayDeliveries?.deleted, 1);
+  assert.deepEqual(await blocks(), [{attempt_tag: paid.tag, reason: 'provider_suppressed'}, {attempt_tag: free.tag, reason: 'complaint'}]);
+  assert.equal((await runPaidCleanup('2025-03-01T12:00:00.000Z', true)).categories.paidRelayDeliveries?.deleted, 1);
+  assert.deepEqual(await blocks(), [{attempt_tag: free.tag, reason: 'complaint'}]);
+  assert.deepEqual((await pool.query('SELECT message_id FROM relay_messages')).rows, [{message_id: free.message}]);
+  assert.equal((await pool.query('SELECT revision FROM mail_suppression_revisions')).rows[0].revision, 5);
+});
+
+test('paid cleanup uses each feedback record’s own arrival and retains its live links', async () => {
+  const seed = await seedRelayProviderHistory();
+  const {tag, message, queue} = await seed(true, '2024-01-01T12:00:00.000Z');
+  await queue();
+  await assert.rejects(transaction(pool, async client => {
+    await lockMailScope(client, feedbackConfig().scope);
+    await client.query('DELETE FROM mail_attempts WHERE attempt_tag=$1', [tag]);
+  }), /mail_binding_immutable/);
+  const retryMessage = randomUUID();
+  await pool.query(`INSERT INTO relay_reservations
+    (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
+    SELECT installation_id,$2,grant_id,grant_revision,account_id,policy_version,period_start,period_end,'retry',true
+    FROM relay_reservations WHERE message_id=$1`, [message, retryMessage]);
+  await pool.query(`INSERT INTO paid_mail_retry_lifts
+    SELECT $1,country,provider_account_id,region,key_id,digest,$2,$3,'2024-01-03T12:00:00Z'::timestamptz
+    FROM mail_attempt_recipients WHERE attempt_tag=$4`, [venueId, installationId, retryMessage, tag]);
+  await pool.query(`INSERT INTO mail_feedback_events
+    (id,attempt_tag,country,provider_account_id,region,recipient_identity,event_identity,kind,event_time,recorded_at)
+    VALUES ($1,$3,'ES','123456789012','eu-north-1',$4,'first','delivery','2024-01-01T12:10:00Z','2024-01-01T12:10:00Z'),
+           ($2,$3,'ES','123456789012','eu-north-1',$4,'late','temporary','2024-01-02T12:10:00Z','2024-01-25T12:10:00Z')`,
+  [randomUUID(), randomUUID(), tag, hash('a')]);
+  assert.deepEqual((await runPaidCleanup('2024-02-04T12:00:00.000Z', false)).categories.paidRelayDeliveries,
+    {cutoff: '2024-02-04T12:00:00.000Z', eligible: 2, blocked: 2, deleted: 0, hasMore: true});
+  assert.equal(await count('mail_feedback_events'), 2);
+  assert.equal((await runPaidCleanup('2024-02-04T12:00:00.000Z', true)).categories.paidRelayDeliveries?.hasMore, true);
+  assert.equal((await runPaidCleanup('2024-02-04T12:00:00.000Z', true)).categories.paidRelayDeliveries?.hasMore, false);
+  assert.equal(await count('relay_messages'), 0);
+  assert.deepEqual((await pool.query('SELECT event_identity FROM mail_feedback_events')).rows, [{event_identity: 'late'}]);
+  await assert.rejects(transaction(pool, async client => {
+    await lockMailScope(client, feedbackConfig().scope);
+    await client.query('DELETE FROM mail_attempt_recipients WHERE attempt_tag=$1', [tag]);
+  }), /mail_binding_immutable/);
+  await assert.rejects(pool.query('DELETE FROM mail_feedback_events WHERE attempt_tag=$1', [tag]), /mail_binding_immutable/);
+  assert.equal(await count('mail_attempt_recipients'), 1);
+  assert.equal(await count('paid_mail_retry_lifts'), 1);
+  const cutoff = '2024-02-25T12:10:00.000Z';
+  for (const hasMore of [true, true, true, false]) {
+    const report = (await runPaidCleanup(cutoff, true)).categories.paidRelayDeliveries;
+    assert.equal(report?.deleted, 1);
+    assert.equal(report?.hasMore, hasMore);
+  }
+  for (const table of ['mail_feedback_events', 'mail_attempts', 'mail_attempt_recipients', 'mail_queue_scopes', 'paid_mail_retry_lifts'])
+    assert.equal(await count(table), 0, table);
+  assert.equal(await count('relay_reservations'), 2);
+  assert.equal(await count('billing_allowance_reservations'), 1);
+});
+
+
+test('paid cleanup leaves a recent listed failure and its block intact', async () => {
+  const seed = await seedRelayProviderHistory();
+  const {message, queue, feedback: {config, event}} = await seed(true, '2024-01-01T12:00:00.000Z');
+  await queue();
+  const {rows: [clock]} = await pool.query("SELECT clock_timestamp() AS now,clock_timestamp()-interval '1 day' AS failed_at");
+  const eventTime = clock.failed_at.toISOString();
+  assert.equal(await applySesFeedback(pool, config, keys, {...event, kind: 'complaint', eventTime}), 'applied');
+  assert.equal((await runPaidCleanup(clock.now.toISOString(), true)).categories.paidRelayDeliveries?.deleted, 0);
+  assert.deepEqual(await transaction(pool, client => readPaidRelayFailures(client, venueId)), {
+    entries: [{messageId: message, class: 'invoice', failedAt: eventTime, reason: 'complaint'}], olderCount: 0,
+  });
+  assert.equal(await count('mail_suppressions'), 1);
+});
+
+
+test('paid retention refuses direct deletion of recent and free provider records', async () => {
+  const seed = await seedRelayProviderHistory();
+  const now = (await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.toISOString();
+  const paid = await seed(true, now);
+  const free = await seed(false, '2024-01-01T12:00:00.000Z');
+  const deleteWithinScope = (sql: string, value: string) => transaction(pool, async client => {
+    await lockMailScope(client, feedbackConfig().scope);
+    return client.query(sql, [value]);
+  });
+  const deleteAttempt = 'DELETE FROM mail_attempts WHERE attempt_tag=$1';
+  const eligible = await seed(true, '2024-02-01T12:00:00.000Z', 'C'.repeat(42) + 'A');
+  assert.equal((await deleteWithinScope(deleteAttempt, eligible.tag)).rowCount, 1);
+  for (const [delivery, receivedAt] of [[paid, now], [free, old]] as const) {
+    await assert.rejects(deleteWithinScope(deleteAttempt, delivery.tag), /mail_binding_immutable/);
+    const eventId = randomUUID();
+    await pool.query(`INSERT INTO mail_feedback_events
+      (id,attempt_tag,country,provider_account_id,region,recipient_identity,event_identity,kind,event_time,recorded_at)
+      VALUES ($1,$2,'ES','123456789012','eu-north-1',$3,'delivery','delivery',$4,$4)`,
+    [eventId, delivery.tag, hash('a'), receivedAt]);
+    await assert.rejects(deleteWithinScope('DELETE FROM mail_feedback_events WHERE id=$1', eventId), /mail_binding_immutable/);
+  }
 });

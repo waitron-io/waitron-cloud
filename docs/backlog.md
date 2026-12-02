@@ -483,9 +483,10 @@ still needs a matching queue policy and configuration for maximum-size invoices.
 The [offline paid failure checks](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud)
 bind a bounced invoice to its original message and give the venue’s signed box
 its recent failures. In the [offline signed retry check](transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test),
-Cloud can lift a venue’s own hard bounce for its paid mail. The Waitron screen,
-live Amazon retry qualification, expiry cleanup and venue pause still need their own slices.
-Production processor terms and sending remain open.
+Cloud can lift a venue’s own hard bounce for its paid mail. An operator can
+[prune old paid delivery details and expire paid blocks](history-cleanup.md#paid-venue-mail).
+Before live SES, schedule and verify the daily cleanup. The Waitron screen,
+live Amazon retry qualification, venue pause and production processor terms remain open.
 [Cloud build plan](superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
 [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
 [Decisions and open work](backlog/venue-email.md).

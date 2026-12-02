@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import test from 'node:test';
 import {RelayWorker} from '@waitron-cloud/registration';
+import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
 import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
 import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
@@ -207,4 +208,39 @@ test('signed typed retry exposes the refusal code and a cooldown in seconds', as
  const blocked = await retry(legacy);
  assert.equal(blocked.status, 409);
  assert.deepEqual(blocked.body, {error: 'retry_blocked'});
+});
+
+
+test('a pruned paid relay message stays sent and charged only once', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const {body, detached} = invoice(venue.body);
+ const submit = () => f.request('submit', {...venue.proof('email-submit', body), ...detached});
+ const worker = new RelayWorker(f.db.pool, {
+  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  suppressionKeys: {activeKeyId: 's1', keys: {s1: '22'.repeat(32)}},
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), freeAllowanceRequired: false,
+ }, paidPlan.planMode, paidPlan.allowances);
+ assert.equal((await submit()).status, 202);
+ assert.equal(await worker.runOnce(), true);
+ await f.db.pool.query("UPDATE relay_messages SET expires_at=clock_timestamp()-interval '32 days' WHERE message_id=$1", [body.messageId]);
+ const policy = parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: new Date().toISOString()}});
+ const report = await new HistoryCleanup(f.db.pool).run(policy, {apply: true});
+ assert.equal(report.categories.paidRelayDeliveries?.deleted, 1);
+ for (const action of ['status', 'cancel'] as const) {
+  const reply = await f.request(action, venue.proof(`email-${action}`, {version: 1, messageId: body.messageId}));
+  assert.deepEqual(reply.body, {error: 'grant_unavailable'});
+ }
+ const replay = await submit();
+ await worker.runOnce();
+ assert.equal(await worker.runOnce(), false);
+ assert.deepEqual((await f.db.pool.query("SELECT state FROM billing_allowance_reservations WHERE service='transactional_email'")).rows,
+  [{state: 'spent'}]);
+ const inbox = await fetch(process.env.MAILPIT_TEST_URL + '/api/v1/messages?limit=1000', {signal: AbortSignal.timeout(15000)});
+ assert.equal(inbox.status, 200);
+ const {messages} = await inbox.json() as {messages: Summary[]};
+ assert.equal(messages.filter(mail => mail.MessageID.replace(/[<>]/g, '') === body.messageId + '@relay.example.test').length, 1);
+ assert.deepEqual(replay.body, {error: 'relay_unavailable'});
 });
