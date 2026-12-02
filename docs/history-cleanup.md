@@ -108,6 +108,6 @@ list. Reservations, billing debits and unlinked receipt IDs remain for replay,
 billing and deduplication.
 
 Preview before applying. `eligible` counts records you can remove in the
-current state. Removing an event or attempt may make its supporting record
-eligible in a later batch. Use the same cutoff until `hasMore` is false. A later
-run can collect records that still have references today.
+current state. Removing a record can make another record it relied on eligible
+in a later batch. Use the same cutoff until `hasMore` is false. A later run can
+collect records that still have references today.

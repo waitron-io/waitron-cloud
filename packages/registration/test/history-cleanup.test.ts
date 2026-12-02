@@ -611,9 +611,8 @@ async function seedRelayProviderHistory() {
   [grantId, installationId, accountId, organisationId, venueId, old, future]);
   const config = feedbackConfig();
   const recipient = 'owner@example.test';
-  return async (paid: boolean, admittedAt: string) => {
+  return async (paid: boolean, admittedAt: string, tag = (paid ? 'A' : 'B').repeat(42) + 'A') => {
     const message = randomUUID();
-    const tag = (paid ? 'A' : 'B').repeat(42) + 'A';
     await pool.query(`INSERT INTO relay_reservations
       (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
       VALUES ($1,$2,$3,1,$4,'history',$5,$6,'binding',$7)`,
@@ -744,19 +743,20 @@ test('paid retention refuses direct deletion of recent and free provider records
   const now = (await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.toISOString();
   const paid = await seed(true, now);
   const free = await seed(false, '2024-01-01T12:00:00.000Z');
-  async function deleteWithinScope(sql: string, value: string) {
-    await assert.rejects(transaction(pool, async client => {
-      await lockMailScope(client, feedbackConfig().scope);
-      await client.query(sql, [value]);
-    }), /mail_binding_immutable/);
-  }
+  const deleteWithinScope = (sql: string, value: string) => transaction(pool, async client => {
+    await lockMailScope(client, feedbackConfig().scope);
+    return client.query(sql, [value]);
+  });
+  const deleteAttempt = 'DELETE FROM mail_attempts WHERE attempt_tag=$1';
+  const eligible = await seed(true, '2024-02-01T12:00:00.000Z', 'C'.repeat(42) + 'A');
+  assert.equal((await deleteWithinScope(deleteAttempt, eligible.tag)).rowCount, 1);
   for (const [delivery, receivedAt] of [[paid, now], [free, old]] as const) {
-    await deleteWithinScope('DELETE FROM mail_attempts WHERE attempt_tag=$1', delivery.tag);
+    await assert.rejects(deleteWithinScope(deleteAttempt, delivery.tag), /mail_binding_immutable/);
     const eventId = randomUUID();
     await pool.query(`INSERT INTO mail_feedback_events
       (id,attempt_tag,country,provider_account_id,region,recipient_identity,event_identity,kind,event_time,recorded_at)
       VALUES ($1,$2,'ES','123456789012','eu-north-1',$3,'delivery','delivery',$4,$4)`,
     [eventId, delivery.tag, hash('a'), receivedAt]);
-    await deleteWithinScope('DELETE FROM mail_feedback_events WHERE id=$1', eventId);
+    await assert.rejects(deleteWithinScope('DELETE FROM mail_feedback_events WHERE id=$1', eventId), /mail_binding_immutable/);
   }
 });
