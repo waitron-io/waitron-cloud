@@ -53,6 +53,8 @@ test('the Spain collector sends only the failed-node count to the existing alarm
   ]);
   assert.equal(config.exporters.awsemf.namespace, 'ContainerInsights');
   assert.equal(config.exporters.awsemf.log_group_name, '/aws/containerinsights/waitron-es-01/performance');
+  assert.equal(config.exporters.awsemf.dimension_rollup_option, 'NoDimensionRollup');
+  assert.equal(config.exporters.awsemf.resource_to_telemetry_conversion?.enabled, true);
 });
 
 test('the renderer refuses non-Spain and unselected handoffs', () => {

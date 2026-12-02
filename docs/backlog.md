@@ -901,6 +901,8 @@ implementation or production evidence.
   The [practice-account setup](d618-account-setup.md) covers roles, budget, keys and owner-run
   checks. Live permission enforcement, production provider identity, capacity, cost assumptions,
   the independent expiry drill, offline ARM inputs and peak resource measurements remain open.
+  Qualify sign-in, pairing, the placed-box connection and the failed-node metric with the rendered
+  settings before production launch. Use the [approved Spain sign-in policy](superpowers/plans/2026-11-30-d667-spain-layout-build.md#spain-sign-in-policy).
   Weekly automation needs scoped access and the [weekly plan](superpowers/plans/2026-11-04-kubernetes-weekly-proof.md).
   [Release waves](superpowers/plans/2026-11-17-d114-release-waves.md), hosted venues and regional
   failover remain open.

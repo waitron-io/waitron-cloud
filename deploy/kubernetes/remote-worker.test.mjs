@@ -1,7 +1,21 @@
 import assert from 'node:assert/strict';
+import {spawnSync} from 'node:child_process';
 import {generateKeyPairSync} from 'node:crypto';
 import {test} from 'node:test';
+import {fileURLToPath} from 'node:url';
 import {signManifest} from '../../packages/remote-access/src/manifest.ts';
+
+test('the Spain worker refuses startup when the gateway address is missing', () => {
+  const command = fileURLToPath(new URL('./remote-worker.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [command], {encoding: 'utf8', timeout: 10000, env: {
+    DATABASE_URL: 'postgresql://fixture@127.0.0.1:1/fixture',
+    LOCAL_STACK_CONFIG_DIR: '/unused-spain-worker-fixture',
+    CLOUD_STOCKHOLM_REMOTE_CELL: '46366bbc-4f72-4a38-b93b-40d160cf9c2b',
+  }});
+  assert.ifError(result.error);
+  assert.equal(result.status, 1);
+  assert.equal(result.stderr.trim(), 'remote.worker_scope');
+});
 
 async function publicationFixture() {
   const {secretArtifacts} = await import('./remote-worker.mjs');

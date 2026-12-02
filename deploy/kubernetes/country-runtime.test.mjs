@@ -86,6 +86,34 @@ test('mail goes only to a private, authenticated Mailpit inbox', () => {
   ]});
 });
 
+test('only the account pod receives the sign-in policy and its independent factor and pairing key rings', () => {
+  const expected = {
+    CLOUD_FACTOR_POLICY: config('factor-policy'),
+    CLOUD_FACTOR_ACTIVE_KEY_ID: secret('spain-account', 'factor-active-key-id'),
+    CLOUD_FACTOR_KEYS: secret('spain-account', 'factor-keys'),
+    CLOUD_PAIRING_ACTIVE_KEY_ID: secret('spain-account', 'pairing-active-key-id'),
+    CLOUD_PAIRING_KEYS: secret('spain-account', 'pairing-keys'),
+  };
+  const account = env(pod('account').containers[0]);
+  assert.deepEqual(Object.fromEntries(Object.keys(expected).map(name => [name, account[name]])), expected);
+  for (const deployment of [...country, schema].filter(item => item.spec?.template && item.metadata.name !== 'account')) {
+    for (const container of deployment.spec.template.spec.containers) {
+      for (const name of Object.keys(expected)) assert.ok(!(name in env(container)), container.name);
+    }
+  }
+});
+
+test('the remote worker uses the selected ingress address', () => {
+  assert.equal(env(pod('remote-worker').containers[0]).CLOUD_REMOTE_GATEWAY_ENDPOINT, 'spain-ingress.example.test:51820');
+});
+
+test('the renderer requires a DNS address and a WireGuard UDP listener', () => {
+  const ingress = infrastructure.cells['es-01'].ingress;
+  for (const setting of [undefined, {...ingress, udp_ports: []}, {...ingress, dns_name: 'spain-ingress.example.test:443'}]) {
+    assert.throws(() => renderSpain({...infrastructure, cells: {'es-01': {ingress: setting}}}), /Invalid Spain gateway ingress/);
+  }
+});
+
 test('a handoff must supply a database address and cannot inject URL settings', () => {
   assert.throws(() => renderSpain({...infrastructure, database: undefined}), /Invalid Spain database/);
   for (const endpoint of ['db.example.test?sslmode=disable', '127.0.0.1']) {

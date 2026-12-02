@@ -71,9 +71,13 @@ export async function issueTestRemoteCertificate(directory,target,publicRemote){
   target.signal.throwIfAborted();return await readFile(join(scratch,'certificate.pem'),'utf8')+await privateFile(join(directory,'lan/ca.pem'));
  }finally{await rm(scratch,{recursive:true,force:true});}
 }
-export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,resolveCname,publication}){
+export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,resolveCname,publication,gatewayEndpoint}){
  if(!['existing','test-free-paid','test-venue-levels'].includes(mode))throw Error('test_cloud.plan_mode');
- const zone=publicRemote?.zone??suffix,endpoint=publicRemote?.endpoint??'waitron.local:51820';
+ if(gatewayEndpoint!==undefined){
+  const host=typeof gatewayEndpoint==='string'&&gatewayEndpoint.split(':')[0];
+  if(!isHostname(host)||gatewayEndpoint!==host+':51820')throw Error('test_cloud.remote_settings');
+ }
+ const zone=publicRemote?.zone??suffix,endpoint=publicRemote?.endpoint??gatewayEndpoint??'waitron.local:51820';
  if(publicRemote){
   const url=new URL(publicRemote.directoryUrl);
   if(!isHostname(zone)||zone.length>180||endpoint!==zone+':51820'||url.protocol!=='https:'||url.username||url.password||url.hash)throw Error('test_cloud.remote_settings');
