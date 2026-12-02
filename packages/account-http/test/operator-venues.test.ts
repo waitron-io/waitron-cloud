@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {after,before,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {createSession} from '@waitron-cloud/identity';
-import {transaction} from '@waitron-cloud/registration';
+import {lockPaidMailPause,transaction} from '@waitron-cloud/registration';
 import {openProofWindow} from '../../registration/test/fixtures/action-proof.ts';
 import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
 import {createAccountApp} from '../src/app.ts';
@@ -15,20 +15,20 @@ let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{
  db=await database();
  await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2)',[operator,customer]);
- await db.pool.query("INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,'venue-operator@example.test','synthetic-hash',clock_timestamp())",[operator]);
+ await db.pool.query("INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,'venue-operator@example.test','synthetic-hash',clock_timestamp()),($2,'venue-customer@example.test','synthetic-hash',clock_timestamp())",[operator,customer]);
  await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[business,organisation]);
 });
 after(async()=>db?.close());
 
-function app(enabled=true,production=false,countryCode='ES'){
- const options={pool:db.pool,outbox:db.outbox,operatorAccountId:operator,operatorVenues:enabled,
+function app(enabled=true,production=false,countryCode='ES',operatorAccountId=operator){
+ const options={pool:db.pool,outbox:db.outbox,operatorAccountId,operatorVenues:enabled,
   config:{portalOrigin:origin,rateKey:db.rateKey,production,countryCode,trustedProxyIps:[]}};
  return createAccountApp(options);
 }
 const session=(accountId=operator)=>transaction(db.pool,c=>createSession(c,accountId));
 const send=(app:ReturnType<typeof createAccountApp>,actor?:Awaited<ReturnType<typeof session>>,ip='192.0.2.25')=>
- async (path:'read'|'address-lookup',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
+ async (path:'read'|'address-lookup'|'paid-mail-resume',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
   method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':actor?.csrfToken??'',
    cookie:actor?'__Host-cloud_session='+actor.token:''},body:JSON.stringify(body),
  },{incoming:{socket:{remoteAddress:ip}}} as HttpBindings);
@@ -202,4 +202,65 @@ test('the stop takes the organisation before the venue so setup can complete',as
  const result=await pending!;
  assert.equal(result.status,200);
  assert.deepEqual(await result.json(),{id:venueId,name:'Organisation lock',stopped:true});
+});
+
+
+test('operator resume requires the current pause, fresh proof and the test venue’s country',async()=>{
+ const venueId=await venue('Paid mail pause'),productionId=await venue('Production mail pause','production');
+ const pauseId=randomUUID(),productionPause=randomUUID();
+ await db.pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
+  VALUES($1,$2,clock_timestamp(),'complaint',true),($3,$4,clock_timestamp(),'complaint',true)`,
+ [venueId,pauseId,productionId,productionPause]);
+ const actor=await session(),request=send(app(),actor,'192.0.2.27');
+ const resume=(id=venueId,pause=pauseId)=>request('paid-mail-resume',{venueId:id,pauseId:pause});
+ const unproved=await resume();
+ assert.equal(unproved.status,403);
+ assert.deepEqual(await unproved.json(),{error:'proof_required'});
+ assert.deepEqual((await (await request('read',{venueId})).json()).venues[0].paidPause,{pauseId,operatorRequired:true});
+ await openProofWindow(db.pool,actor.token);
+ assert.equal((await send(app(false),actor)('paid-mail-resume',{venueId,pauseId})).status,404);
+ const otherActor=await session(customer);
+ await openProofWindow(db.pool,otherActor.token);
+ const denied=await send(app(),otherActor)('paid-mail-resume',{venueId,pauseId});
+ assert.equal(denied.status,403);
+ assert.deepEqual(await denied.json(),{error:'permission_denied'});
+ assert.equal((await send(app(true,false,'FR'),actor)('paid-mail-resume',{venueId,pauseId})).status,404);
+ assert.equal((await resume(productionId,productionPause)).status,404);
+ assert.equal((await resume(venueId,randomUUID())).status,409);
+ const {rows:[active]}=await db.pool.query('SELECT resumed_at FROM paid_mail_pauses WHERE venue_id=$1',[venueId]);
+ assert.equal(active.resumed_at,null);
+ const result=await resume();
+ assert.equal(result.status,200,await result.clone().text());
+ assert.deepEqual(await result.json(),{id:venueId,name:'Paid mail pause',stopped:false});
+ assert.equal((await resume()).status,409);
+ const {rows}=await db.pool.query(`SELECT actor_kind,actor_id,subject_id,source_id FROM security_audit_events
+  WHERE event_type='venue.paid_mail_resumed' AND venue_id=$1`,[venueId]);
+ assert.deepEqual(rows,[{actor_kind:'platform_account',actor_id:operator,subject_id:venueId,source_id:pauseId}]);
+});
+
+
+test('operator resume rolls back if fresh proof expires waiting for the pause lock',async()=>{
+ const venueId=await venue('Pause lock'),pauseId=randomUUID(),lockOperator=randomUUID();
+ await db.pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required)
+  VALUES($1,$2,clock_timestamp(),'complaint',true)`,[venueId,pauseId]);
+ await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[lockOperator]);
+ await db.pool.query(`INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at)
+  VALUES($1,'lock-operator@example.test','synthetic-hash',clock_timestamp())`,[lockOperator]);
+ const actor=await session(lockOperator);await openProofWindow(db.pool,actor.token);
+ const tokenHash=createHash('sha256').update(actor.token).digest('hex');
+ let pending:Promise<Response>|undefined;
+ await transaction(db.secondPool,async blocker=>{
+  await lockPaidMailPause(blocker,venueId);
+  const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
+  const {rows:[{deadline}]}=await db.pool.query(`UPDATE cloud_sessions SET action_proved_at=clock_timestamp()-interval '596 seconds'
+   WHERE token_hash=$1 RETURNING action_proved_at+interval '10 minutes' AS deadline`,[tokenHash]);
+  pending=send(app(true,false,'ES',lockOperator),actor,'192.0.2.28')('paid-mail-resume',{venueId,pauseId});
+  await waitLock(db.pool,db.schema,'pg_advisory_xact_lock',pid);
+  await blocker.query("SELECT pg_sleep(GREATEST(0,EXTRACT(epoch FROM ($1::timestamptz-clock_timestamp())))+0.05)",[deadline]);
+ }).catch(async error=>{await pending;throw error;});
+ const response=await pending!;
+ assert.equal(response.status,403);
+ assert.deepEqual(await response.json(),{error:'proof_required'});
+ assert.equal((await db.pool.query('SELECT resumed_at FROM paid_mail_pauses WHERE venue_id=$1',[venueId])).rows[0].resumed_at,null);
+ assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
 });

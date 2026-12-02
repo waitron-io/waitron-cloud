@@ -5,7 +5,7 @@ import {resolveSession} from '@waitron-cloud/identity';
 import {transaction} from './transaction.ts';
 
 export type SecurityAuditEventType='pairing.cloud_approved'|'pairing.local_approved'|'installation.credentials_renewed'|'installation.revoked'|'recovery.approved'|'replacement.approved'|'support.granted'|'support.revoked'|'support.accessed'
- |'venue.viewed'|'venue.address_lookup_stopped'|'venue.address_lookup_allowed';
+ |'venue.viewed'|'venue.address_lookup_stopped'|'venue.address_lookup_allowed'|'venue.paid_mail_resumed';
 export type SecurityAuditActorKind='account'|'installation'|'local_authority'|'platform_account';
 export type SecurityAuditSubjectKind='pairing_request'|'installation'|'recovery'|'replacement'|'support_grant'|'venue';
 export interface SecurityAuditInput {
@@ -32,6 +32,7 @@ const shapes:Record<SecurityAuditEventType,{actors:SecurityAuditActorKind[];subj
  'venue.viewed':{actors:['platform_account'],subject:'venue',venue:'required'},
  'venue.address_lookup_stopped':{actors:['platform_account'],subject:'venue',venue:'required'},
  'venue.address_lookup_allowed':{actors:['platform_account'],subject:'venue',venue:'required'},
+ 'venue.paid_mail_resumed':{actors:['installation','platform_account'],subject:'venue',venue:'required'},
 };
 function invalid():never{throw new SecurityAuditError('invalid_input');}
 export function securityAuditSourceId(type:SecurityAuditEventType,...ids:string[]):string{

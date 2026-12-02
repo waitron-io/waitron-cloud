@@ -378,6 +378,9 @@ test('two addressless paid complaints pause only that venue and leave signed res
  const resumed = await resume();
  assert.equal(resumed.status, 200, resumed.text);
  assert.equal(resumed.body.emailRelay.paidPause, undefined);
+ const {rows:resumeAudit}=await f.db.pool.query(`SELECT actor_kind,actor_id,subject_id,source_id FROM security_audit_events
+  WHERE event_type='venue.paid_mail_resumed' AND venue_id=$1`,[venue.venueId]);
+ assert.deepEqual(resumeAudit,[{actor_kind:'installation',actor_id:venue.installationId,subject_id:venue.venueId,source_id:pauseId}]);
  await f.db.pool.query("UPDATE relay_messages SET available_at=clock_timestamp() WHERE message_id=$1", [queued]);
  assert.equal(await worker.runOnce(), true);
  assert.equal(await worker.runOnce(), false);

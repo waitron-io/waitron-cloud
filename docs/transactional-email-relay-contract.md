@@ -478,8 +478,17 @@ A successful resume omits the pause. Replaying a successful operation reads
 the current configuration and leaves any later pause in place. Address blocks
 remain and only sends admitted after resume count towards a new pause.
 
-The offline check injects the policy into feedback processing. The Waitron
-controls, notices, operator resume and live Amazon wiring follow separately.
+The offline check injects the policy and encrypted outbox into feedback
+processing. A pause queues notices for the venue owner and the configured
+operator. The Mailpit worker checks that the notice describes the latest pause
+and the recipient still qualifies. If the pause has already been lifted, the
+notice still tells the recipient it occurred.
+
+In the test operator console, open the venue and choose **Resume paid mail**.
+Verify your sign-in if prompted. The request names the exact pause and
+returns HTTP 409 if that pause has changed. Both box and operator resumes
+record the actor, venue and pause ID in the security audit. The Waitron
+controls and live Amazon wiring follow separately.
 
 ### Full reports and invoices
 

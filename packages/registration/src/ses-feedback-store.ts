@@ -7,12 +7,16 @@ import {transaction} from './transaction.ts';
 import {lockMailScope,advanceMailSuppressionRevision} from './recipient-suppression.ts';
 import {bindProviderId} from './mail-attempts.ts';
 import {normaliseEmail} from './account-input.ts';
+import {isPairingUuid} from './pairing-proof.ts';
 import {considerPaidMailPause,type PaidMailPausePolicy} from './paid-mail-pause.ts';
 
 /** Only the trusted queue consumer supplies parsed events; this function does not authenticate AWS. */
 export async function applySesFeedback(pool:Pool,config:SesFeedbackConfig,recipientKeys:RelayKeyConfig,event:ParsedFeedback,runTransaction:typeof transaction=transaction,paidPause?:PaidMailPausePolicy):Promise<'applied'|'duplicate'|'ignored'|'conflict'> {
  if(!isValidatedSesFeedbackConfig(config)||config.policyRevision>2147483647)throw Error('mail_configuration_unavailable');
  if(paidPause&&(!Number.isSafeInteger(paidPause.paidMailComplaintMinimum)||paidPause.paidMailComplaintMinimum<1))throw Error('mail_configuration_unavailable');
+ const notices=paidPause?.paidMailNotices;
+ if(notices&&(!isPairingUuid(notices.operatorAccountId)||typeof notices.outbox?.enqueuePaidMailPause!=='function'))
+  throw Error('mail_configuration_unavailable');
  return runTransaction(pool,async client=>{
   const {country,providerAccountId,region}=config.scope;
   await lockMailScope(client,config.scope);

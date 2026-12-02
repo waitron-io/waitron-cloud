@@ -23,6 +23,11 @@ export function operatorVenuesScreen(app:PortalApp){
     <p role="status">${venue.stopped?c.operatorSuggestionsStopped:c.operatorSuggestionsAllowed}</p>
     <wt-button id="operator-venue-switch" .disabled=${disabled||app.actionProof.pending} @click=${()=>{void app.setOperatorVenue(venue);}}>
      ${venue.stopped?c.operatorAllowSuggestions:c.operatorStopSuggestions}</wt-button>
+    ${venue.paidPause?html`
+      <p>${venue.paidPause.operatorRequired?c.operatorPaidMailRepeat:c.operatorPaidMailPaused}</p>
+      <wt-button id="operator-paid-mail-resume" .disabled=${disabled||app.actionProof.pending}
+        @click=${()=>{void app.resumeOperatorPaidMail(venue);}}>${c.operatorResumePaidMail}</wt-button>`:nothing}
+    <p role="status" id="operator-paid-mail-status" tabindex="-1">${controller.resumedPaidMail?c.operatorPaidMailResumed:''}</p>
     ${app.actionProof.loaded&&!app.actionProof.status?.freshUntil?accountActionProofScreen(app,2):nothing}`:
    controller.pending||!error?html`<wt-spinner .label=${c.checking}></wt-spinner>`:
     html`<wt-button .disabled=${disabled} @click=${()=>{void controller.read(id);}}>${c.retry}</wt-button>`}

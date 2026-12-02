@@ -1,9 +1,9 @@
 # Customer security audit history
 
 Waitron Cloud records customer decisions about connection and recovery authority,
-and the operator's venue views and address suggestion changes in the LAN action
-demo. A protected action and its event share a PostgreSQL transaction, so they
-commit together.
+plus venue views, address suggestion changes and paid-mail resumes in the LAN
+action demo. A protected action and its event share a PostgreSQL transaction,
+so they commit together.
 
 This operational trail covers the events below. Assess compliance and retention
 requirements separately.
@@ -19,7 +19,7 @@ The first version records:
 - customer replacement approvals;
 - temporary support grant approvals and early revocations;
 - successful database actions protected by a temporary support grant; and
-- venue views and address suggestion changes in the LAN action demo.
+- venue views, address suggestion changes and paid-mail resumes in the LAN action demo.
 
 Each event contains a stable event UUID, timestamp, organisation, optional venue, fixed event type, actor kind and UUID, and subject kind and UUID. A local approval's actor is labelled `local_authority`; its UUID is the existing verified receipt reference, not a claim that Cloud knows the local person's identity.
 
@@ -28,19 +28,26 @@ Its subject UUID identifies the approved grant. The export deliberately omits th
 customer's reason, configured action, request parameters and callback result. No
 production support action is configured yet.
 
-In the LAN action demo, venue entries use actor kind `platform_account` and
-subject kind `venue`. Each venue disclosed by the operator search or a direct
+In the LAN action demo, venue views and address suggestion changes use actor
+kind `platform_account` and subject kind `venue`. Each venue disclosed by the
+operator search or a direct
 read gets a `venue.viewed` event before Cloud returns it. The name and search
 text stay out of the history. `venue.address_lookup_stopped` and
 `venue.address_lookup_allowed` record changes. Setting a venue to its current
 state records a view for the venue name in the reply.
 
+`venue.paid_mail_resumed` records a successful test-venue resume with subject
+kind `venue`. The actor is an `installation` for a signed box request or a
+`platform_account` for the country operator. The source identity is the pause
+ID, which stays in the internal ledger.
+
 The schema has no arbitrary details or payload field. Matching codes, session
 tokens, public keys, leases, storage credentials, recovery keys and raw errors
 therefore have nowhere to be copied. PostgreSQL rejects row updates and row
 deletes. Repeating an action with the same source identity and event fields
-returns the original event. If the fields differ, Cloud refuses it. Each venue
-event gets a fresh source identity. Credential-renewal sources combine the
+returns the original event. If the fields differ, Cloud refuses it. Venue views
+and address suggestion changes get a fresh source identity each time.
+Credential-renewal sources combine the
 installation and its installation-scoped operation ID, so another installation
 may use the same operation UUID safely.
 

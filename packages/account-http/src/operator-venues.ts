@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
-import {recordSecurityAuditEvent,requireAccountActionProof,transaction,type SecurityAuditEventType} from '@waitron-cloud/registration';
+import {lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,transaction,type SecurityAuditEventType} from '@waitron-cloud/registration';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
@@ -15,13 +15,15 @@ const missing=()=>new AccountHttpError(404,'not_found');
 const venueScope=`FROM venues v JOIN legal_businesses b ON b.id=v.legal_business_id AND b.organisation_id=v.organisation_id
  WHERE v.environment='test' AND b.country_code=$1`;
 const columns=`v.id,v.display_name AS name,v.organisation_id,
- EXISTS(SELECT 1 FROM address_lookup_stopped_venues WHERE venue_id=v.id) AS stopped`;
+ EXISTS(SELECT 1 FROM address_lookup_stopped_venues WHERE venue_id=v.id) AS stopped,
+ (SELECT jsonb_build_object('pauseId',p.pause_id,'operatorRequired',p.operator_required)
+  FROM paid_mail_pauses p WHERE p.venue_id=v.id AND p.resumed_at IS NULL) AS paid_pause`;
 const fold=(sql:string)=>String.raw`lower(regexp_replace(normalize(${sql}, NFD), U&'[\0300-\036f]', '', 'g'))`;
 const foldedName=fold('v.display_name'),foldedQuery=fold('$2::text');
 const exactName=`${foldedName}=${foldedQuery}`;
 
-type Venue={id:string;name:string|null;organisation_id:string;stopped:boolean};
-const publicVenue=({id,name,stopped}:Venue)=>({id,name,stopped});
+type Venue={id:string;name:string|null;organisation_id:string;stopped:boolean;paid_pause:PaidMailPause|null};
+const publicVenue=({id,name,stopped,paid_pause}:Venue)=>({id,name,stopped,...(paid_pause?{paidPause:paid_pause}:{})});
 const audit=(client:PoolClient,venue:Venue,actorId:string,type:SecurityAuditEventType)=>recordSecurityAuditEvent(client,{
  organisationId:venue.organisation_id,venueId:venue.id,type,actorKind:'platform_account',actorId,
  subjectKind:'venue',subjectId:venue.id,sourceId:randomUUID(),
@@ -29,8 +31,8 @@ const audit=(client:PoolClient,venue:Venue,actorId:string,type:SecurityAuditEven
 
 type Boundary={pool:Pool;operator:string|undefined;country:string;secure:boolean;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>};
 export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
- const path=c.req.path;
- if(!o||path!==base+'/read'&&path!==base+'/address-lookup')throw missing();
+ const path=c.req.path,resume=path===base+'/paid-mail-resume';
+ if(!o||!resume&&path!==base+'/read'&&path!==base+'/address-lookup')throw missing();
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==o.origin)throw new AccountHttpError(403,'forbidden');
  const token=readSessionCookie(c,o.secure)??'',csrfToken=c.req.header('x-csrf-token')??'';
@@ -44,9 +46,9 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   {scope:'operator-venue-account',subject:actor,limit:30,windowSeconds:300}]);
  const body=await readBoundedJsonObject(c.req.raw,1024);
  const venueId=typeof body.venueId==='string'&&uuid.test(body.venueId)?body.venueId:undefined;
- if(path===base+'/address-lookup'){
-  const stopped=body.stopped;
-  if(!venueId||typeof stopped!=='boolean'||Object.keys(body).length!==2)throw invalid();
+ if(resume||path===base+'/address-lookup'){
+  const {stopped,pauseId}=body;
+  if(!venueId||Object.keys(body).length!==2||(resume?typeof pauseId!=='string'||!uuid.test(pauseId):typeof stopped!=='boolean'))throw invalid();
   return c.json(await transaction(o.pool,async client=>{
    await requireAccountActionProof(client,token,csrfToken);
    const {rows:[candidate]}=await client.query<{organisation_id:string}>(`SELECT v.organisation_id ${venueScope} AND v.id=$2`,[o.country,venueId]);
@@ -56,13 +58,20 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
    const {rows:[venue]}=await client.query<Venue>(`SELECT ${columns} ${venueScope}
     AND v.id=$2 AND v.organisation_id=$3 FOR NO KEY UPDATE OF v`,[o.country,venueId,candidate.organisation_id]);
    if(!venue)throw missing();
+   if(resume){
+    await lockPaidMailPause(client,venueId);
+    if(!await resumePaidMail(client,venueId,pauseId as string,{organisationId:venue.organisation_id,kind:'platform_account',id:actor}))
+     throw new AccountHttpError(409,'conflict');
+    await requireAccountActionProof(client,token,csrfToken);
+    return publicVenue({...venue,paid_pause:null});
+   }
    const change=await client.query(stopped?
     'INSERT INTO address_lookup_stopped_venues(venue_id) VALUES($1) ON CONFLICT DO NOTHING':
     'DELETE FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId]);
    const event=change.rowCount?(stopped?'venue.address_lookup_stopped':'venue.address_lookup_allowed'):'venue.viewed';
    await audit(client,venue,actor,event);
    await requireAccountActionProof(client,token,csrfToken);
-   return publicVenue({...venue,stopped});
+   return publicVenue({...venue,stopped:stopped as boolean});
   }));
  }
  const query=typeof body.query==='string'?body.query.trim():'';

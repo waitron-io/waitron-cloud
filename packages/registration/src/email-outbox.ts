@@ -7,7 +7,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import type { Pool, PoolClient } from 'pg';
 import type { SignupMailer } from './signup.ts';
 import type { PasswordRecoveryMailer } from './password-recovery.ts';
-import { validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+import { validPaidMailPauseNotice, type PaidMailPauseNotice, validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 import { EmailDeliveryError, type EmailDeliveryFailure, type EmailDeliveryReceipt, type EmailDeliveryContext } from './email-delivery.ts';
 import {transaction,TransactionDrainExpired,type TransactionOptions} from './transaction.ts';
 import type {MailWorkerShutdown} from './mail-worker-loop.ts';
@@ -18,7 +18,10 @@ import {lockMailScope} from './recipient-suppression.ts';
 export interface OperatorNoticeMailer {sendOperatorNotice?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
 export interface OwnerTransferMailer {sendOwnerTransfer?(message:OwnerTransferMail,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
 export interface EmailRecoveryMailer {sendEmailRecovery?(message:AccountEmail,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
-export type EmailKind = 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+export interface PaidMailPauseMailer {
+  sendPaidMailPause?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
+}
+export type EmailKind = 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 type Status = 'pending' | 'processing' | 'sent' | 'expired' | 'cancelled' | 'failed';
 type Failure = EmailDeliveryFailure | 'payload_unavailable' | 'attempts_exhausted';
 interface MessageRow {
@@ -70,21 +73,41 @@ export class EmailOutbox {
     return rows.map(row=>row.id);
   }
 
-  async enqueueVenueSigningLoss(client:PoolClient,venueId:string,organisationId:string,domain:string){
+  async #venueOwners(client:PoolClient,organisationId:string){
     const {rows}=await client.query<{accountId:string;email:string;locale:'en'|'es'}>(`SELECT a.id AS "accountId",c.email,COALESCE(p.locale,'en') AS locale
       FROM organisation_memberships m JOIN cloud_accounts a ON a.id=m.account_id JOIN cloud_credentials c ON c.account_id=a.id
       LEFT JOIN account_alert_preferences p ON p.account_id=a.id
       WHERE m.organisation_id=$1 AND m.is_owner AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL`,[organisationId]);
-    for(const owner of rows)await this.enqueue(client,'venue_signing_lost',{...owner,venueId,organisationId,domain});
+    return rows;
   }
 
-  async enqueue(client: PoolClient, kind: EmailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice): Promise<string> {
-    if (!['verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
+  async enqueueVenueSigningLoss(client:PoolClient,venueId:string,organisationId:string,domain:string){
+    for(const owner of await this.#venueOwners(client,organisationId))
+      await this.enqueue(client,'venue_signing_lost',{...owner,venueId,organisationId,domain});
+  }
+
+  async enqueuePaidMailPause(client:PoolClient,notice:Omit<PaidMailPauseNotice,'accountId'|'email'|'locale'|'operator'>,operatorAccountId:string){
+    for(const owner of await this.#venueOwners(client,notice.organisationId))
+      await this.enqueue(client,'paid_mail_pause',{...notice,...owner,operator:false});
+    const {rows:[operator]}=await client.query<{email:string;locale:'en'|'es'}>(`SELECT c.email,COALESCE(p.locale,'en') AS locale
+      FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id
+      LEFT JOIN account_alert_preferences p ON p.account_id=a.id
+      WHERE a.id=$1 AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL`,[operatorAccountId]);
+    if(operator)await this.enqueue(client,'paid_mail_pause',{...notice,...operator,accountId:operatorAccountId,operator:true});
+  }
+
+  async enqueue(client: PoolClient, kind: EmailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice): Promise<string> {
+    if (!['verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
     if(kind==='service_alert')return (await this.enqueueServiceAlerts(client,[message as ServiceAlert]))[0]!;
     let tokenHash: string | null = null;
     let expiresAt: Date;
-    let content: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice = {email: message.email};
-    if(kind==='venue_signing_lost'){
+    let content: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice = {email: message.email};
+    if(kind==='paid_mail_pause'){
+      if(!validPaidMailPauseNotice(message))throw new Error('Invalid queued email');
+      const {email,accountId,organisationId,venueId,pauseId,operator,operatorRequired,venueName}=message;
+      content={email,accountId,organisationId,venueId,pauseId,operator,operatorRequired,venueName};
+      expiresAt=(await client.query("SELECT clock_timestamp()+interval '24 hours' AS expiry")).rows[0].expiry;
+    } else if(kind==='venue_signing_lost'){
       if(!validVenueSigningNotice(message))throw new Error('Invalid queued email');
       const {email,accountId,organisationId,venueId,domain}=message;
       content={email,accountId,organisationId,venueId,domain};
@@ -138,8 +161,9 @@ export class EmailOutbox {
       if (row.kind === 'service_alert' && !validServiceAlert(message))throw new Error();
       if(row.kind==='owner_transfer'&&!validOwnerTransferMail(message))throw new Error();
       if(row.kind==='venue_signing_lost'&&!validVenueSigningNotice(message))throw new Error();
+      if(row.kind==='paid_mail_pause'&&!validPaidMailPauseNotice(message))throw new Error();
       if(row.kind==='operator_notice'&&'event' in message&&!validOperatorWarning(message))throw new Error();
-      if (row.kind !== 'venue_signing_lost' && row.kind !== 'owner_transfer' && row.kind !== 'operator_notice' && row.kind !== 'password_changed' && row.kind !== 'email_changed' && row.kind !== 'service_alert' && (typeof message.token !== 'string' || digest(message.token) !== row.token_hash
+      if (row.kind !== 'paid_mail_pause' && row.kind !== 'venue_signing_lost' && row.kind !== 'owner_transfer' && row.kind !== 'operator_notice' && row.kind !== 'password_changed' && row.kind !== 'email_changed' && row.kind !== 'service_alert' && (typeof message.token !== 'string' || digest(message.token) !== row.token_hash
         || Date.parse(message.expiresAt) !== row.expires_at.getTime())) throw new Error();
       if (row.kind === 'sign_in_check' && (typeof message.code !== 'string' || !/^[0-9]{6}$/.test(message.code))) throw new Error();
       return message;
@@ -147,7 +171,7 @@ export class EmailOutbox {
   }
 }
 
-type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer> & {
+type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer> & {
   sendVenueSigningLost?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
 };
 
@@ -158,12 +182,14 @@ export class EmailWorker {
   readonly #timeout: number;
   readonly #ses:SesHandoffConfig|undefined;
   readonly #sesRecipient: {email:string;captureMailer:AccountMailer}|undefined;
+  readonly #paidMailPauseOperatorId:string|undefined;
   readonly #checkClaimConnection: ((client:PoolClient)=>Promise<void>)|undefined;
   readonly #transactionOptions: TransactionOptions;
-  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {sendTimeoutMs?: number;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & Pick<TransactionOptions,'discardOnReadOnly'> = {}) {
+  constructor(pool: Pool, outbox: EmailOutbox, mailer: AccountMailer, options: {sendTimeoutMs?: number;paidMailPauseOperatorId?:string;ses?:SesHandoffConfig;sesRecipient?:{email:string;captureMailer:AccountMailer};checkClaimConnection?:(client:PoolClient)=>Promise<void>} & Pick<TransactionOptions,'discardOnReadOnly'> = {}) {
     this.#pool = pool; this.#outbox = outbox; this.#mailer = mailer;
     this.#timeout = options.sendTimeoutMs ?? 20_000;
     this.#checkClaimConnection = options.checkClaimConnection;
+    this.#paidMailPauseOperatorId=options.paidMailPauseOperatorId;
     this.#transactionOptions = {discardOnReadOnly:options.discardOnReadOnly};
     this.#ses=options.ses&&{config:options.ses.config,recipientKeys:{activeKeyId:options.ses.recipientKeys.activeKeyId,keys:{...options.ses.recipientKeys.keys}}};
     if (options.sesRecipient) {
@@ -207,7 +233,12 @@ export class EmailWorker {
     catch { await this.#fail(claim, 'payload_unavailable'); return true; }
     // Captured messages never acquire provider locks or create an SES attempt.
     const pilot=this.#sesRecipient;
-    const signingNotice=claim.kind==='venue_signing_lost';
+    const signingNotice=claim.kind==='venue_signing_lost',pauseNotice=claim.kind==='paid_mail_pause';
+    // The local Mailpit adapter is the only sender for pause notices.
+    if(pauseNotice&&(this.#ses||!this.#mailer.sendPaidMailPause)){
+      await this.#fail(claim,'delivery_configuration',false);
+      return true;
+    }
     const ses=signingNotice||pilot&&(claim.kind==='operator_notice'||message.email!==pilot.email)?undefined:this.#ses;
     const mailer=pilot&&!ses?pilot.captureMailer:this.#mailer;
     if ((signingNotice&&!mailer.sendVenueSigningLost) || (claim.kind==='email_recovery'&&!mailer.sendEmailRecovery) || (claim.kind === 'operator_notice' && (!mailer.sendOperatorNotice || (ses && !validOperatorWarning(message))))) {
@@ -234,7 +265,7 @@ export class EmailWorker {
     let onTimeout:(()=>void)|undefined;
     try {
       if(signal.aborted)throw new EmailDeliveryError('delivery_timeout');
-      const send = () => signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
+      const send = () => pauseNotice ? this.#mailer.sendPaidMailPause!(message,context) : signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
         : claim.kind === 'password_reset' ? mailer.sendPasswordReset(message as AccountEmail, context)
         : claim.kind === 'email_recovery' ? mailer.sendEmailRecovery!(message as AccountEmail, context)
         : mailer.sendPasswordChanged(message, context);
@@ -349,6 +380,15 @@ export class EmailWorker {
   }
 
   async #live(client:PoolClient,row: MessageRow, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail): Promise<boolean> {
+    if(row.kind==='paid_mail_pause'){
+      if(!validPaidMailPauseNotice(message)||message.operator&&message.accountId!==this.#paidMailPauseOperatorId)return false;
+      return !!(await client.query(`SELECT 1 FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id
+        JOIN venues v ON v.id=$4 JOIN paid_mail_pauses p ON p.venue_id=v.id AND p.pause_id=$5
+        WHERE a.id=$1 AND c.email=$2 AND v.organisation_id=$3 AND v.environment='test'
+          AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL
+          AND ($6 OR EXISTS(SELECT 1 FROM organisation_memberships m WHERE m.account_id=a.id AND m.organisation_id=$3 AND m.is_owner))`,
+      [message.accountId,message.email,message.organisationId,message.venueId,message.pauseId,message.operator])).rowCount;
+    }
     if(row.kind==='venue_signing_lost'){
       if(!validVenueSigningNotice(message))return false;
       return !!(await client.query(`SELECT 1 FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id

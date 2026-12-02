@@ -487,10 +487,11 @@ Cloud can lift a venue’s own hard bounce for its paid mail. An operator can
 [prune old paid delivery details and expire paid blocks](history-cleanup.md#paid-venue-mail).
 [The offline pause policy](transactional-email-relay-contract.md#handle-a-paid-venue-pause)
 refuses a paused venue's new paid sends and lets its signed box resume the first
-pause. Owner and operator notices, operator resume and the Waitron controls
-remain open. Before live SES, schedule and verify daily cleanup, qualify the
-live retry, and connect the pause policy and notices to the Amazon feedback
-consumer. Production processor terms also remain open.
+pause. The offline proof sends both pause notices to Mailpit and records box and
+operator resumes in the security audit. The Waitron controls remain open.
+Before live SES, schedule and verify daily cleanup, qualify the
+live retry, connect the pause policy to the Amazon feedback consumer, and
+configure owner and operator notice delivery. Production processor terms also remain open.
 [Cloud build plan](superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
 [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
 [Decisions and open work](backlog/venue-email.md).
