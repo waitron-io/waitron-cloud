@@ -611,7 +611,8 @@ async function seedRelayProviderHistory(scope = {venueId, installationId}) {
   [grantId, installationId, accountId, organisationId, venueId, old, future]);
   const config = feedbackConfig();
   const recipient = 'owner@example.test';
-  return async (paid: boolean, admittedAt: string, tag = (paid ? 'A' : 'B').repeat(42) + 'A') => {
+  return async (paid: boolean, admittedAt: string, tag = (paid ? 'A' : 'B').repeat(42) + 'A',
+    allowanceMonth = admittedAt.slice(0, 7) + '-01') => {
     const message = randomUUID();
     await pool.query(`INSERT INTO relay_reservations
       (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
@@ -621,8 +622,7 @@ async function seedRelayProviderHistory(scope = {venueId, installationId}) {
       (id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,
        binding,units,month,revision,state,attempted_at)
       VALUES ($1,$2,$3,$4,$5,$6,'transactional_email',$7,'binding',1,$9,1,'spent',$8)`,
-    [randomUUID(), accountId, organisationId, businessId, venueId, installationId, message, admittedAt,
-      admittedAt.slice(0, 7) + '-01']);
+    [randomUUID(), accountId, organisationId, businessId, venueId, installationId, message, admittedAt, allowanceMonth]);
     await transaction(pool, async client => {
       const refs = await mailRecipientRefs(client, {config, recipientKeys: keys, recipient});
       await client.query(`INSERT INTO mail_queue_scopes VALUES ('venue-email',$1,$2,'ES','123456789012','eu-north-1')`,
@@ -654,18 +654,27 @@ test('paid pause rate counts only bound sends at that venue in the last seven da
     [other.venueId, organisationId, businessId]);
   await pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',
     [other.installationId, other.venueId, `key:${other.installationId}`]);
+  const now = '2026-03-06T12:00:00.000Z';
   await pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required,resumed_at)
-    VALUES($1,$2,clock_timestamp()-interval '721 hours','hard_bounce',false,clock_timestamp()-interval '170 hours')`,
-  [other.venueId, randomUUID()]);
+    VALUES($1,$2,$3::timestamptz-interval '721 hours','hard_bounce',false,$3::timestamptz-interval '170 hours')`,
+  [other.venueId, randomUUID(), now]);
 
+  // Fix the date only for the feedback transaction so the crossed month is exercised year-round.
+  await pool.query(`CREATE FUNCTION statement_timestamp() RETURNS timestamptz LANGUAGE sql STABLE
+    RETURN TIMESTAMPTZ '${now}';
+    CREATE FUNCTION clock_timestamp() RETURNS timestamptz LANGUAGE sql VOLATILE RETURN TIMESTAMPTZ '${now}'`);
+  const atMonthBoundary: typeof transaction = (db, apply) => transaction(db, async client => {
+    await client.query("SELECT set_config('search_path',current_schema()||',pg_catalog',true)");
+    return apply(client);
+  });
   const seed = await seedRelayProviderHistory(), seedOther = await seedRelayProviderHistory(other);
-  const recent = new Date(Date.now() - 6 * 86400000).toISOString();
-  const older = new Date(Date.now() - 8 * 86400000).toISOString();
+  const recent = '2026-03-01T04:00:00.000Z';
+  const older = '2026-02-26T12:00:00.000Z';
   const tag = () => randomBytes(32).toString('base64url');
-  async function boundSends(create: typeof seed, sends: number) {
+  async function boundSends(create: typeof seed, sends: number, previousMonth?: string) {
     const deliveries = [];
     for (let i = 0; i < sends; i++) {
-      const delivery = await create(true, recent, tag());
+      const delivery = await create(true, recent, tag(), i === 1 ? previousMonth : undefined);
       await transaction(pool, client => bindProviderId(client, delivery.tag, delivery.message));
       deliveries.push(delivery);
     }
@@ -676,13 +685,14 @@ test('paid pause rate counts only bound sends at that venue in the last seven da
     const id = randomUUID();
     assert.equal(await applySesFeedback(pool, config, keys, {
       ...event, recipient: 'owner@example.test', kind: 'hard_bounce', snsId: id, eventId: id,
-      eventTime: new Date().toISOString(),
-    }, undefined, {paidMailComplaintMinimum: 2}), 'applied');
+      eventTime: now,
+    }, atMonthBoundary, {paidMailComplaintMinimum: 2}), 'applied');
   }
   const pauses = async () => (await pool.query(`SELECT venue_id,reason,operator_required FROM paid_mail_pauses
-    WHERE resumed_at IS NULL ORDER BY venue_id`)).rows;
+    WHERE resumed_at IS NULL`)).rows;
 
-  const first = await boundSends(seed, 100), second = await boundSends(seedOther, 101);
+  // The second send was charged in February and went to the provider after midnight on 1 March.
+  const first = await boundSends(seed, 100, '2026-02-01'), second = await boundSends(seedOther, 101);
   await seed(true, recent, tag()); // Unbound: a queue admission alone is not a provider send.
   await bounce(await seed(true, older, tag()));
   await bounce(await seed(true, older, tag()));
