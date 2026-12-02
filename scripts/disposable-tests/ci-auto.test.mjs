@@ -28,7 +28,7 @@ function fixture(){
   if(path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS'))return {value:'{}'};
   if(path.endsWith('fork-pr-contributor-approval'))return {approval_policy:'all_external_contributors'};
   if(path.includes('/runs?'))return {total_count:path.includes('status=queued')?0:1,workflow_runs:path.includes('status=queued')?[]:[run]};
-  if(path.endsWith('/actions/runs/789'))return run;
+  if(path.endsWith('/actions/runs/789') || path.endsWith(`/actions/runs/789/attempts/${run.run_attempt}`))return run;
   if(path.includes('/jobs?'))return {total_count:jobs.length,jobs};
   if(path.includes('/contents/'))return {encoding:'base64',content:Buffer.from(workflow).toString('base64')};
   if(path.endsWith('/commits/'+head))return {sha:head,commit:{tree:{sha:'4'.repeat(40)}}};
