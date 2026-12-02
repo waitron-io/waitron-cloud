@@ -463,8 +463,9 @@ Cloud queues nothing and keeps no debit or typed-address lift from that submit.
 Status, cancel and exact replays of already admitted messages follow the
 ordinary grant checks. Work already sending can settle. A paid message still
 queued at handoff during the pause, or queued at or before the latest pause,
-returns `cancelled` with reason `paid_mail_paused`. Its existing debit, lift
-and cooldown stay in place. Free relay and account mail keep working.
+returns `cancelled` with reason `paid_mail_paused`. This offline slice keeps
+its existing debit, lift and cooldown. The allowance decision for live
+pause cancellations is still open. Free relay and account mail keep working.
 
 On signed version 2 configuration, an eligible box can read
 `emailRelay.paidPause` with `pauseId` and `operatorRequired` while the pause

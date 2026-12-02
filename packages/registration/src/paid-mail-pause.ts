@@ -38,7 +38,8 @@ export async function considerPaidMailPause(client: PoolClient, attemptTag: stri
   await lockPaidMailPause(client, attempt.venue_id);
   if (await readPaidMailPause(client, attempt.venue_id)) return;
 
-  // One bound send contributes at most one bounce and one complaint, even with multiple provider events.
+  // The debit can be from the previous UTC month: a send may queue for a day before its seven-day window.
+  // Bound that ledger scan while counting each provider send at most once per reason.
   const {rows:[limit]} = await client.query<{reason: 'complaint' | 'hard_bounce' | null}>(`WITH ${paidMailAttemptCtes}, recent AS (
     SELECT count(*) AS sent,
       count(*) FILTER (WHERE EXISTS (SELECT 1 FROM mail_feedback_events e
@@ -47,6 +48,7 @@ export async function considerPaidMailPause(client: PoolClient, attemptTag: stri
         WHERE e.attempt_tag=a.attempt_tag AND e.kind='complaint')) AS complaints
     FROM spent_attempts a LEFT JOIN paid_mail_pauses p ON p.venue_id=a.venue_id
     WHERE a.venue_id=$1 AND a.recipient_refs_sealed AND a.provider_message_id IS NOT NULL
+      AND a.allowance_month>=date_trunc('month',(statement_timestamp() AT TIME ZONE 'UTC')-interval '9 days')::date
       AND a.admitted_at>GREATEST(statement_timestamp()-interval '168 hours',p.resumed_at)
   )
   SELECT CASE WHEN complaints >= $2::bigint AND complaints*2000 >= sent THEN 'complaint'

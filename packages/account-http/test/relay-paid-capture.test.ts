@@ -5,6 +5,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
 import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {lockPaidMailPause} from '../../registration/src/paid-mail-pause.ts';
 import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
 import {config as feedbackConfig, keys} from '../../registration/test/fixtures/mail-attempt.ts';
@@ -299,6 +300,15 @@ test('two addressless paid complaints pause only that venue and leave signed res
  let entered!: (pid: number) => void, release!: () => void;
  const ready = new Promise<number>(resolve => { entered = resolve; });
  const commit = new Promise<void>(resolve => { release = resolve; });
+ async function waitForLock(blocker: number) {
+  const deadline = performance.now() + 3000;
+  do {
+   if ((await f.db.secondPool.query(`SELECT 1 FROM pg_stat_activity
+    WHERE application_name=$1 AND wait_event_type='Lock' AND $2=ANY(pg_blocking_pids(pid))`, [f.db.schema, blocker])).rowCount) return true;
+   await delay(10);
+  } while (performance.now() < deadline);
+  return false;
+ }
  const trigger = feedback(2, 'complaint', (pool, apply) => transaction(pool, async client => {
   const result = await apply(client);
   entered((await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
@@ -310,14 +320,7 @@ test('two addressless paid complaints pause only that venue and leave signed res
  try {
   const blocker = await Promise.race([ready, trigger.then(() => assert.fail('feedback committed before the submit'))]);
   pending = send(refused);
-  const deadline = performance.now() + 3000;
-  let waiting = false;
-  do {
-   waiting = !!(await f.db.secondPool.query(`SELECT 1 FROM pg_stat_activity
-    WHERE application_name=$1 AND wait_event_type='Lock' AND $2=ANY(pg_blocking_pids(pid))`, [f.db.schema, blocker])).rowCount;
-   if (!waiting) await delay(10);
-  } while (!waiting && performance.now() < deadline);
-  assert.ok(waiting, 'the signed submit must wait for the pause to commit');
+  assert.ok(await waitForLock(blocker), 'the signed submit must wait for the pause to commit');
  } finally {
   release();
   await Promise.allSettled([trigger, pending]);
@@ -348,6 +351,28 @@ test('two addressless paid complaints pause only that venue and leave signed res
 
  assert.equal((await configuration(other, pauseId)).status, 400);
  assert.equal((await configuration(venue, randomUUID())).status, 400);
+ const start = Date.now(), expiresAt = start + 300;
+ const short = f.issuer.issue({...venue.leaseInput, issuedAt: expiresAt - 3600000, expiresAt});
+ const clock = t.mock.method(Date, 'now', () => start);
+ const blocked = await f.db.pool.connect();
+ let expired: ReturnType<typeof f.request> | undefined;
+ try {
+  await blocked.query('BEGIN');
+  await lockPaidMailPause(blocked, venue.venueId);
+  const blocker: number = (await blocked.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  expired = f.request('/api/installations/configuration',
+   venue.proof('configuration', {servicesVersion: 2, resumePaidMail: pauseId}, {lease: JSON.stringify(short)}));
+  assert.ok(await waitForLock(blocker), 'resume must wait for the existing pause transaction');
+  clock.mock.mockImplementation(() => expiresAt + 1);
+ } finally {
+  await blocked.query('ROLLBACK');
+  blocked.release();
+  await Promise.allSettled([expired]);
+  clock.mock.restore();
+ }
+ assert.ok(expired);
+ assert.deepEqual((await expired).body, {error: 'invalid_proof'});
+ assert.deepEqual((await configuration()).body.emailRelay.paidPause, {pauseId, operatorRequired: false});
  const resumeProof = venue.proof('configuration', {servicesVersion: 2, resumePaidMail: pauseId});
  const resume = () => f.request('/api/installations/configuration', resumeProof);
  const resumed = await resume();
@@ -370,6 +395,7 @@ test('two addressless paid complaints pause only that venue and leave signed res
  assert.equal(smtp.captured.length, 4);
  const queuedAgain = randomUUID();
  assert.equal((await send(queuedAgain, 'corrected@example.test')).status, 202);
+ await f.db.pool.query("UPDATE paid_mail_pauses SET paused_at=clock_timestamp()-interval '719 hours' WHERE venue_id=$1", [venue.venueId]);
  await feedback(3, 'hard_bounce');
  assert.equal((await configuration()).body.emailRelay.paidPause, undefined);
  await feedback(4, 'hard_bounce');

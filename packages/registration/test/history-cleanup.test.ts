@@ -599,11 +599,11 @@ test('mailbox cleanup deletes expired and used code rows but keeps a pending ema
 });
 
 
-async function seedRelayProviderHistory() {
-  const grantId = randomUUID();
-  await pool.query(`INSERT INTO relay_policies (version,definition) VALUES ('history','{}');
+async function seedRelayProviderHistory(scope = {venueId, installationId}) {
+  const {venueId, installationId} = scope, grantId = randomUUID();
+  await pool.query(`INSERT INTO relay_policies (version,definition) VALUES ('history','{}') ON CONFLICT DO NOTHING;
     INSERT INTO billing_allowance_versions VALUES (1,'2020-01-01',
-      10,0,0,0,0,10,0,0,0,0,10,0,0,0,0,0,0)`);
+      10,0,0,0,0,10,0,0,0,0,10,0,0,0,0,0,0) ON CONFLICT DO NOTHING`);
   await pool.query(`INSERT INTO relay_grants
     (id,installation_id,account_id,organisation_id,venue_id,environment,public_key,management_origin,
      consent_version,revision,created_at,expires_at,origin_verified_until)
@@ -620,8 +620,9 @@ async function seedRelayProviderHistory() {
     await pool.query(`INSERT INTO billing_allowance_reservations
       (id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,
        binding,units,month,revision,state,attempted_at)
-      VALUES ($1,$2,$3,$4,$5,$6,'transactional_email',$7,'binding',1,'2024-02-01',1,'spent',$8)`,
-    [randomUUID(), accountId, organisationId, businessId, venueId, installationId, message, admittedAt]);
+      VALUES ($1,$2,$3,$4,$5,$6,'transactional_email',$7,'binding',1,$9,1,'spent',$8)`,
+    [randomUUID(), accountId, organisationId, businessId, venueId, installationId, message, admittedAt,
+      admittedAt.slice(0, 7) + '-01']);
     await transaction(pool, async client => {
       const refs = await mailRecipientRefs(client, {config, recipientKeys: keys, recipient});
       await client.query(`INSERT INTO mail_queue_scopes VALUES ('venue-email',$1,$2,'ES','123456789012','eu-north-1')`,
@@ -647,17 +648,30 @@ async function seedRelayProviderHistory() {
 const runPaidCleanup = (asOf: string, apply: boolean) => cleanup.run(
   parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: asOf}, chunkSize: 1}), {apply});
 
-test('paid pause rate counts bound sends in the last seven days', async () => {
-  const seed = await seedRelayProviderHistory();
+test('paid pause rate counts only bound sends at that venue in the last seven days', async () => {
+  const other = {venueId: randomUUID(), installationId: randomUUID()};
+  await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",
+    [other.venueId, organisationId, businessId]);
+  await pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',
+    [other.installationId, other.venueId, `key:${other.installationId}`]);
+  await pool.query(`INSERT INTO paid_mail_pauses(venue_id,pause_id,paused_at,reason,operator_required,resumed_at)
+    VALUES($1,$2,clock_timestamp()-interval '721 hours','hard_bounce',false,clock_timestamp()-interval '170 hours')`,
+  [other.venueId, randomUUID()]);
+
+  const seed = await seedRelayProviderHistory(), seedOther = await seedRelayProviderHistory(other);
   const recent = new Date(Date.now() - 6 * 86400000).toISOString();
-  const old = new Date(Date.now() - 8 * 86400000).toISOString();
+  const older = new Date(Date.now() - 8 * 86400000).toISOString();
   const tag = () => randomBytes(32).toString('base64url');
-  const current = [await seed(true, recent, tag()), await seed(true, recent, tag()), await seed(true, recent, tag())];
-  for (let i = 0; i < 98; i++) {
-    const delivery = await seed(true, recent, tag());
-    await transaction(pool, client => bindProviderId(client, delivery.tag, delivery.message));
+  async function boundSends(create: typeof seed, sends: number) {
+    const deliveries = [];
+    for (let i = 0; i < sends; i++) {
+      const delivery = await create(true, recent, tag());
+      await transaction(pool, client => bindProviderId(client, delivery.tag, delivery.message));
+      deliveries.push(delivery);
+    }
+    return deliveries;
   }
-  async function bounce(delivery: (typeof current)[number]) {
+  async function bounce(delivery: Awaited<ReturnType<typeof seed>>) {
     const {config, event} = delivery.feedback;
     const id = randomUUID();
     assert.equal(await applySesFeedback(pool, config, keys, {
@@ -665,19 +679,28 @@ test('paid pause rate counts bound sends in the last seven days', async () => {
       eventTime: new Date().toISOString(),
     }, undefined, {paidMailComplaintMinimum: 2}), 'applied');
   }
-  for (const delivery of current) {
-    await transaction(pool, client => bindProviderId(client, delivery.tag, delivery.message));
-  }
+  const pauses = async () => (await pool.query(`SELECT venue_id,reason,operator_required FROM paid_mail_pauses
+    WHERE resumed_at IS NULL ORDER BY venue_id`)).rows;
 
-  await bounce(await seed(true, old, tag()));
+  const first = await boundSends(seed, 100), second = await boundSends(seedOther, 101);
+  await seed(true, recent, tag()); // Unbound: a queue admission alone is not a provider send.
+  await bounce(await seed(true, older, tag()));
+  await bounce(await seed(true, older, tag()));
   await bounce(await seed(false, recent, tag()));
-  await bounce(current[0]!);
-  await bounce(current[1]!);
+  await bounce(first[0]!);
   assert.equal(await count('mail_suppressions'), 4);
-  assert.equal(await count('paid_mail_pauses'), 0);
-  await bounce(current[2]!);
-  assert.deepEqual((await pool.query('SELECT venue_id,reason FROM paid_mail_pauses')).rows,
-    [{venue_id: venueId, reason: 'hard_bounce'}]);
+  assert.deepEqual(await pauses(), []);
+
+  await bounce(first[1]!);
+  const paused = {venue_id: venueId, reason: 'hard_bounce', operator_required: false};
+  assert.deepEqual(await pauses(), [paused]); // Exactly 2 of 100 at the first venue.
+  await bounce(second[0]!);
+  await bounce(second[1]!);
+  assert.deepEqual(await pauses(), [paused]); // 2 of 101 at the other venue, even at the same address.
+  await bounce(second[2]!);
+  assert.deepEqual(new Set(await pauses()), new Set([
+    paused, {venue_id: other.venueId, reason: 'hard_bounce', operator_required: false},
+  ])); // The other venue's previous pause began more than 30 days ago.
 });
 
 test('paid complaint expiry keeps a free block on the same address', async () => {
