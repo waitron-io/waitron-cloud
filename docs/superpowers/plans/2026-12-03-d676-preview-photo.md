@@ -1,0 +1,9 @@
+# D676 menu preview photos
+
+When you share a public menu or dish from a paired Test Cloud venue, the messaging app can fetch the preview photo named by the Waitron box. A1808 emits `/_customer-menu/photos/v1/<file>/preview/<frame>.webp` in the page metadata. Cloud currently returns 404 before it checks whether the venue can share the menu. The local HTTP control using the same URL with `square` reached that check. [Waitron A1808](https://github.com/clintongormley/waitron/pull/4994)
+
+1. In `packages/remote-access/test/public-gate.test.ts`, use the existing HTTPS fixture with the real menu path matcher. Send GET and HEAD for the v1 photo path using A1808’s `preview/5000-5000-100.webp` ending. Require 200 from the box, its WebP content type and bytes on GET, an empty body on HEAD and the exact path upstream. Require the v2 and query-bearing variants to return 404 without an upstream request. Run the new case first and observe 404 on the valid GET.
+2. In `packages/remote-access/src/public-gate.ts`, add `preview` to the existing photo shape list. The existing version check allows v1 for every shape other than `till`, which takes v2. The new path uses the same venue eligibility, box TLS, cache and request limits as the other photo shapes. Waitron owns photo selection, size and availability. The paired checklist owns the phone QR scan and actual messaging-app result. Production switch-on follows its separate owner step.
+3. Run `pnpm --dir packages/remote-access exec node --test test/public-gate.test.ts` and `pnpm typecheck`. Update `docs/backlog.md` with what the Cloud test proved and the pending phone and messaging-app checks. In the paired window, record the running Cloud and Waitron revisions and verify a fresh dish’s actual preview-photo URL and the image shown by the app.
+
+Expect one product line changed, about 20 added test lines and one backlog sentence.
