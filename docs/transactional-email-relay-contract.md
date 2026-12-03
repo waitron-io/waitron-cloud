@@ -527,11 +527,75 @@ report sections and the cleared queue.
 node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/relay-paid-capture.test.ts
 ```
 
-This fixture gives Mailpit a 16 MB message limit and the encrypted queue a
-10,000,000-byte budget. The Compose and Kubernetes local-checks test inboxes
-have a 1 MB message limit. The shared Test Cloud has a 1,000,000-byte queue budget.
-A maximum-size invoice there needs a matching queue policy and configuration
-update first. The existing queue-budget refusal is `429 rate_limited`.
+The fixture gives Mailpit a 16 MB limit and the encrypted queue a 10,000,000-byte
+budget. After the invoice is queued, the small preceding message and the invoice
+together use between 1,000,000 and 2,000,000 bytes. The captured invoice message
+is under 2,000,000 bytes. Test Cloud sets the queue budget to 2,000,000
+bytes when venue-level relay is enabled. The Amazon override raises the private
+Mailpit limit to 2 MB. LAN and Kubernetes local-checks Mailpit use 1 MB, which
+is too small for this invoice. Start the paired invoice check with an empty
+relay queue. Two maximum-size invoices cannot wait in that queue together.
+
+### Update an existing Test Cloud queue
+
+Apply this update to an existing Amazon or LAN Test Cloud database with the old
+venue-level relay policy. Verify a private backup of the database and relay keys
+before you stop the account and email services. Save the SQL below as
+`queue-policy.sql` and run these commands from the deployment checkout. The
+PostgreSQL container stays running. On Amazon, use your deployment’s origin and
+certificate settings and add `-f deploy/test-cloud/compose.amazon.yaml` before
+`"$@"` in the helper. PostgreSQL’s port stays private.
+
+```sh
+test_cloud_compose() {
+  docker compose --project-name waitron-cloud-test --env-file deploy/test-cloud/test.env \
+    -f compose.yaml -f deploy/test-cloud/compose.yaml "$@"
+}
+test_cloud_compose stop account email-worker
+test_cloud_compose exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 < queue-policy.sql
+```
+
+The transaction takes the same lock as relay admission and changes only the
+queue cap for the exact previous Test Cloud policy. An empty table is seeded by
+the next admission. An unexpected policy aborts the transaction so you can
+inspect it before starting the services. Starting the new service against the
+old saved policy returns `503 relay_unavailable` on submit.
+
+```sql
+BEGIN;
+SELECT pg_advisory_xact_lock(hashtext(current_schema()), hashtext('relay-admission-bounds'));
+DO $$
+DECLARE
+  old_policy constant jsonb := '{"version":"local-v1","epoch":"2026-01-01T00:00:00.000Z",
+    "windowSeconds":3600,"recipientLimit":100,"grantLimit":100,
+    "queuedPayloadBytes":1000000,"maxCounterRows":1000}';
+  new_policy constant jsonb := jsonb_set(old_policy, '{queuedPayloadBytes}', '2000000');
+BEGIN
+  UPDATE relay_bounds_policy SET definition = new_policy
+  WHERE singleton AND definition = old_policy;
+  IF EXISTS (SELECT 1 FROM relay_bounds_policy WHERE singleton AND definition <> new_policy) THEN
+    RAISE EXCEPTION 'Unexpected Test Cloud relay bounds policy';
+  END IF;
+END $$;
+COMMIT;
+```
+
+Apply the same step after restoring a database with the old policy. Bring the
+services back through the [coordinated upgrade](test-cloud.md#configure-a-separate-https-test-name)
+with the new image and Compose settings. Recreating Mailpit clears the private inbox
+and restarts the email and monitor workers. If the authorised synthetic trial
+needs paid allowance, set `CLOUD_TEST_ALLOWANCES=1` and
+`CLOUD_ALLOWANCE_CALENDAR=UTC` in the Amazon host’s private
+`deploy/test-cloud/test.env`. Check the effective monthly allowance and the
+paired box’s paid grant before you send. The two settings go to the account and email services. Leave both settings
+unset to keep this option off.
+
+For rollback, stop the account service and let the email worker drain the relay
+queue. Check that `SELECT bytes FROM relay_queue_bytes WHERE singleton;` returns
+zero through the same `psql` connection, then stop the email service. With the
+same lock and transaction, swap `old_policy` and `new_policy` in the `UPDATE` and
+the final comparison, then restart with the old image and settings. This keeps
+the saved counters and keys through upgrade, restore and rollback.
 
 ## Queueing and uncertain delivery
 

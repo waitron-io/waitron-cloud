@@ -32,6 +32,8 @@ services:
       CLOUD_BILLING_ACCOUNT_TEST_IDS: ${CLOUD_BILLING_ACCOUNT_TEST_IDS:-}
       CLOUD_SETUP_PAIRING_PUBLIC_KEY: ${CLOUD_SETUP_PAIRING_PUBLIC_KEY:-}
       CLOUD_SETUP_PAIRING_REDIRECT_URI: ${CLOUD_SETUP_PAIRING_REDIRECT_URI:-}
+      CLOUD_TEST_ALLOWANCES:
+      CLOUD_ALLOWANCE_CALENDAR:
       CLOUD_TEST_RELAY_SETUP_EXPIRES_AT: ${CLOUD_TEST_RELAY_SETUP_EXPIRES_AT:-}
       CLOUD_BILLING_METHODS_MODE: ${CLOUD_BILLING_METHODS_MODE:-off}
       CLOUD_BILLING_STRIPE_TEST_ACCOUNT: ${CLOUD_BILLING_STRIPE_TEST_ACCOUNT:-}
@@ -41,7 +43,10 @@ services:
     healthcheck:
       test: ["CMD", "node", "-e", "require('node:http').get('http://localhost:3000/api/health/ready',{headers:{host:new URL(process.argv[1]).host}},r=>{r.resume();process.exit(r.statusCode===200?0:1)}).on('error',()=>process.exit(1))", "${TEST_CLOUD_ORIGIN}"]
   email-worker:
-    environment: *amazon-environment
+    environment:
+      <<: *amazon-environment
+      CLOUD_TEST_ALLOWANCES:
+      CLOUD_ALLOWANCE_CALENDAR:
   monitor-worker:
     environment: *amazon-environment
   usage-reconciler:
@@ -82,6 +87,8 @@ services:
   postgres:
     ports: !reset []
   mailpit:
+    environment:
+      MP_MAX_MESSAGE_SIZE: 2
     ports: !reset []
   proxy:
     environment:
