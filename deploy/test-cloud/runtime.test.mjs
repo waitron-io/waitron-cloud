@@ -450,3 +450,15 @@ test('guest menu forwarding opt-in reaches only the gateway child in test venue 
  for(const change of [{NODE_ENV:'production'},{CLOUD_VENUE_SERVICE_LEVELS:undefined},{GATEWAY_LIVE_GUEST_MENU:'yes'}])
   assert.throws(()=>testRuntimeEnvironment('gateway',config,{...enabled,...change}),/test_cloud.live_guest_menu/);
 });
+
+test('planned handover opt-in reaches only the test venue account worker',async t=>{
+ const {testRuntimeEnvironment}=await import('./runtime.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'cloud-planned-handover-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const config=await bootstrap(dir);
+ const enabled={CLOUD_VENUE_SERVICE_LEVELS:'test',CLOUD_TEST_PLANNED_HANDOVER:'1'};
+ assert.equal(testRuntimeEnvironment('account',config,enabled).CLOUD_TEST_PLANNED_HANDOVER,'1');
+ assert.equal(testRuntimeEnvironment('gateway',config,enabled).CLOUD_TEST_PLANNED_HANDOVER,undefined);
+ assert.equal(testRuntimeEnvironment('account',config,{CLOUD_VENUE_SERVICE_LEVELS:'test'}).CLOUD_TEST_PLANNED_HANDOVER,undefined);
+ for(const change of [{NODE_ENV:'production'},{CLOUD_VENUE_SERVICE_LEVELS:undefined},{CLOUD_TEST_PLANNED_HANDOVER:'yes'}])
+  assert.throws(()=>testRuntimeEnvironment('account',config,{...enabled,...change}),/test_cloud.planned_handover/);
+});

@@ -119,6 +119,19 @@ function isUniqueViolation(error: unknown, constraints: readonly string[]): bool
  * Internal persistence only. Callers must authenticate the installation/account and verify local
  * approval before calling these methods. Keys, account IDs and receipt IDs are not bearer credentials.
  */
+export async function insertVenueInstallation(client:PoolClient,venueId:string,publicKey:string,predecessorId?:string){
+  const id=randomUUID();
+  // The deferred foreign key lets the old row leave the unique current slot before the insert.
+  if(predecessorId)await client.query(`UPDATE installations SET superseded_by=$2,
+    revoked_at=COALESCE(revoked_at,clock_timestamp()) WHERE id=$1`,[predecessorId,id]);
+  const {rows:[installation]}=await client.query('INSERT INTO installations (id, venue_id, public_key) VALUES ($1, $2, $3) RETURNING *',
+    [id,venueId,publicKey]);
+  await client.query(`INSERT INTO installation_services (installation_id, service, state)
+    VALUES ($1, 'remote_access', 'unconfigured'), ($1, 'continuous_backup', 'unconfigured'), ($1, 'retained_snapshots', 'unconfigured'), ($1, 'content_translation', 'ready')`,[id]);
+  if(predecessorId)await resetInstallationMonitor(client,venueId);
+  return installation;
+}
+
 export class RegistrationStore {
   readonly #pool: Pool;
   readonly #client: PoolClient | undefined;
@@ -236,27 +249,18 @@ export class RegistrationStore {
         }
         const { rows: installations } = await client.query('SELECT * FROM installations WHERE venue_id = $1 AND superseded_by IS NULL FOR UPDATE', [venue.id]);
         let installation = installations[0];
-        let replacementId: string | undefined;
+        let predecessorId: string | undefined;
         if (installation) {
           if (installation.public_key === binding.installationKey) {
             if (installation.revoked_at) throw new RegistrationError('installation_unavailable');
           } else {
             if (!installation.revoked_at) throw new RegistrationError('registration_conflict');
             if (!isOwner) throw new RegistrationError('permission_denied');
-            replacementId = randomUUID();
-            // The deferred foreign key permits supersession before the unique current-row insert.
-            await client.query('UPDATE installations SET superseded_by=$2 WHERE id=$1', [installation.id, replacementId]);
+            predecessorId = installation.id;
             installation = undefined;
           }
         }
-        if (!installation) {
-          const inserted = await client.query('INSERT INTO installations (id, venue_id, public_key) VALUES ($1, $2, $3) RETURNING *',
-            [replacementId ?? randomUUID(), venue.id, binding.installationKey]);
-          installation = inserted.rows[0];
-          await client.query(`INSERT INTO installation_services (installation_id, service, state)
-            VALUES ($1, 'remote_access', 'unconfigured'), ($1, 'continuous_backup', 'unconfigured'), ($1, 'retained_snapshots', 'unconfigured'), ($1, 'content_translation', 'ready')`, [installation.id]);
-        }
-        if (replacementId) await resetInstallationMonitor(client, venue.id);
+        if (!installation) installation=await insertVenueInstallation(client,venue.id,binding.installationKey,predecessorId);
         // A competing venue/installation insert may wait past expiry; roll back all writes then.
         await requireUnexpired(client, binding);
         const result: Registration = {
@@ -301,7 +305,8 @@ export {PairingStore,type PairingView} from './pairing.ts';
 export {PairingError,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,pairingPayload,type PairingClaims,type PairingV4Claims} from './pairing-proof.ts';
 
 export {InstallationStore,installationView,type InstallationView,type DesiredService} from './installations.ts';
-export {InstallationError,createLeaseIssuer,createLeaseTrust,readMachineClaims,encodeMachine,verifyMachine,verifyLease,type MachineAction,type SignedEnvelope,type LeaseIssuer} from './installation-proof.ts';
+export {InstallationError,createLeaseIssuer,createLeaseTrust,readMachineClaims,encodeMachine,verifyMachine,verifyLease,
+  verifyPlannedHandoverConfirmation,type PlannedHandoverConfirmation,type MachineAction,type SignedEnvelope,type LeaseIssuer} from './installation-proof.ts';
 
 export {MonitorWorker,suppressAlertEpisode,resetInstallationMonitor,monitorStatus} from './monitoring.ts';
 export type {ServiceAlert,ServiceAlertMailer,IncidentKind} from './service-alert.ts';

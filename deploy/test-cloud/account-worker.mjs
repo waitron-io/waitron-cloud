@@ -48,6 +48,7 @@ try {
   const config = accountHttpConfig(process.env);
   const directory=process.env.LOCAL_STACK_CONFIG_DIR??'/run/local-stack';
   const liveGuestMenu=process.env.TEST_CLOUD_LIVE_GUEST_MENU==='1';
+  const plannedHandover=process.env.CLOUD_TEST_PLANNED_HANDOVER==='1';
   if(liveGuestMenu&&(planMode!=='test-venue-levels'||config.production))throw new Error();
   const billingMethods=billingMethodsOptionsFromEnv(process.env,planMode,billingAccount,config.portalOrigin);
   const factor = factorConfigFromEnv(process.env);
@@ -81,7 +82,7 @@ try {
         ephemeral?'127.0.0.1':guestMenuAuthority.host,ephemeral?0:guestMenuAuthority.port);
     }
     const addressLookup=addressLookupOptionsFromEnv(process.env);
-    running = await startAccountServer({liveGuestMenu,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:actionDemoEnabled?process.env.CLOUD_OPERATOR_ACCOUNT_ID:undefined,operatorVenues,planMode,allowances,staffCertificates,translation,billingAccount,billingMethods,addressLookup,tunnelProvision,captures:captures?.options,exitRanges,relay:relay?.admission,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({liveGuestMenu,plannedHandover,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:actionDemoEnabled?process.env.CLOUD_OPERATOR_ACCOUNT_ID:undefined,operatorVenues,planMode,allowances,staffCertificates,translation,billingAccount,billingMethods,addressLookup,tunnelProvision,captures:captures?.options,exitRanges,relay:relay?.admission,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     if(actionDemoEnabled)actionDemo=await startCloudActionDemo({pool,outbox,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,directory:process.env.CLOUD_ACTION_DEMO_DIR??'/run/cloud-action-demo',environment:process.env});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();

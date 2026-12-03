@@ -1,6 +1,7 @@
 import {createHash,createPublicKey,type KeyObject} from 'node:crypto';
 import {InstallationError,type LeaseIssuer} from '@waitron-io/contract';
 export {InstallationError,createLeaseIssuer,readMachineClaims,encodeMachine,verifyMachine,verifyLease,type MachineAction,type SignedEnvelope,type MachineClaims,type LeaseInput,type LeaseClaims,type LeaseIssuer} from '@waitron-io/contract';
+export {verifyPlannedHandoverConfirmation,type PlannedHandoverConfirmation} from '@waitron-io/contract';
 
 function invalid():never {throw new InstallationError('invalid_proof');}
 function decode(value:unknown,max:number):Buffer {

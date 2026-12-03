@@ -2526,7 +2526,7 @@ at the code page and before confirmation. No emergency code is saved here.
 
 ### Fetch the code only when someone asks
 
-Contract `0.2.86` refuses signed requests for `emergency-hosting-code`. To use
+Contract `0.2.91` refuses signed requests for `emergency-hosting-code`. To use
 this action, Cloud needs a signing-package release that accepts it.
 
 Proposed POST `/api/installations/emergency-hosting-code` uses the same machine
@@ -2951,6 +2951,31 @@ connection. The menu's **Online** switch in Waitron still controls publication.
 Waitron stopped sending hosted publications in [#4266](https://github.com/clintongormley/waitron/pull/4266).
 Cloud retired the three signed hosted-menu actions and the `/m/<venue>` reader.
 Migration 098 discards stored pages and keeps venue blocks and their revisions.
-The Cloud signing reader uses Contract `0.2.86`. It refuses
+The Cloud signing reader uses Contract `0.2.91`. It refuses
 `guest-menu-publish`, `guest-menu-status` and `guest-menu-withdraw` with
 `invalid_proof`.
+
+## Planned handover on Test Cloud
+
+Keep `CLOUD_TEST_PLANNED_HANDOVER` off until the paired wipe-and-rejoin rehearsal
+passes. In test venue mode, the replacement box signs both requests with its new
+Cloud key. Use action `planned-handover`, the old installation ID, an empty lease
+and a fresh outer request ID for each request. The old box's signed confirmation
+contains the shared handover ID and binds the replacement keys to the challenge.
+Keep one account worker for this rehearsal because the issuing process holds the
+challenge in memory.
+
+POST `["planned-handover-challenge", successorCloudPublicKey]` as the signed body
+to `/api/installations/planned-handover/challenge` to receive `{nonce}`. POST
+`["planned-handover-submit", {"payload":"…","signature":"…"}]` to
+`/api/installations/planned-handover` with the old box's confirmation. A `200`
+returns `{installationId,venueId,placement}` with the same hostnames and the new
+tunnel key. Use the new installation ID to renew and request a new staff
+certificate. [Shared format and rollout checks](superpowers/plans/2026-12-02-d684-menu-handover.md)
+
+On a missing reply or a `5xx` error, repeat the submission with the same
+confirmation and a fresh outer request ID. On `429`, wait for `Retry-After`
+before repeating. Cloud uses the saved handover ID and confirmation digest to
+confirm the committed placement even after the challenge expires. `400`, `401`,
+`403` and `409 handover_not_moved` are definite refusals. Reconnect with the
+Cloud owner after a refusal or an outage.
