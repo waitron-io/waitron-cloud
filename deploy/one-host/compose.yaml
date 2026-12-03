@@ -1,0 +1,118 @@
+x-cloud: &cloud
+  image: ${CLOUD_IMAGE:?set CLOUD_IMAGE to the built Cloud image}
+  init: true
+  read_only: true
+  tmpfs: [/tmp:mode=0700]
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: '5m', max-file: '2'}
+
+x-database-url: &database-url postgresql://cloud:${CLOUD_DB_PASSWORD:?set CLOUD_DB_PASSWORD}@postgres:5432/cloud
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: cloud
+      POSTGRES_DB: cloud
+      POSTGRES_PASSWORD: ${CLOUD_DB_PASSWORD:?set CLOUD_DB_PASSWORD}
+    healthcheck:
+      # TCP is available only after the init process hands off to the final server.
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, cloud, -d, cloud]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks: [private]
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging: *logging
+
+  migrate:
+    <<: *cloud
+    command: [node, packages/registration/src/migrate-cli.ts]
+    environment:
+      DATABASE_URL: *database-url
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks: [private]
+    restart: 'no'
+    logging: *logging
+
+  account:
+    <<: *cloud
+    command: [node, deploy/local-stack/schema-consumer.mjs, packages/account-http/src/server-cli.ts]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+      CLOUD_COUNTRY_CODE: ES
+      CLOUD_HTTP_HOST: 0.0.0.0
+      CLOUD_PORTAL_ORIGIN: https://${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
+      CLOUD_PORTAL_ASSETS_DIR: /app/apps/portal/dist
+      CLOUD_HTTP_TRUSTED_PROXY_IPS: 10.79.0.2
+      CLOUD_COMPROMISED_PASSWORD_CORPUS: /run/one-host/password-corpus
+      CLOUD_EMAIL_ACTIVE_KEY_ID: ${CLOUD_EMAIL_ACTIVE_KEY_ID:?set CLOUD_EMAIL_ACTIVE_KEY_ID}
+      CLOUD_EMAIL_KEYS: ${CLOUD_EMAIL_KEYS:?set CLOUD_EMAIL_KEYS}
+      CLOUD_HTTP_RATE_KEY: ${CLOUD_HTTP_RATE_KEY:?set CLOUD_HTTP_RATE_KEY}
+      CLOUD_FACTOR_ACTIVE_KEY_ID: ${CLOUD_FACTOR_ACTIVE_KEY_ID:?set CLOUD_FACTOR_ACTIVE_KEY_ID}
+      CLOUD_FACTOR_KEYS: ${CLOUD_FACTOR_KEYS:?set CLOUD_FACTOR_KEYS}
+      CLOUD_FACTOR_POLICY: ${CLOUD_FACTOR_POLICY:-}
+      CLOUD_PAIRING_ACTIVE_KEY_ID: ${CLOUD_PAIRING_ACTIVE_KEY_ID:?set CLOUD_PAIRING_ACTIVE_KEY_ID}
+      CLOUD_PAIRING_KEYS: ${CLOUD_PAIRING_KEYS:?set CLOUD_PAIRING_KEYS}
+      CLOUD_INSTALLATION_ISSUER_KEY: ${CLOUD_INSTALLATION_ISSUER_KEY:?set CLOUD_INSTALLATION_ISSUER_KEY}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: [CMD-SHELL, 'curl --fail --silent --header "Host: $${CLOUD_PORTAL_ORIGIN#https://}" http://127.0.0.1:3000/api/health/ready']
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks:
+      private:
+        ipv4_address: 10.79.0.3
+    volumes:
+      - type: bind
+        source: ${CLOUD_PASSWORD_CORPUS:?set CLOUD_PASSWORD_CORPUS to the corpus file}
+        target: /run/one-host/password-corpus
+        read_only: true
+        bind: {create_host_path: false}
+    restart: unless-stopped
+    stop_grace_period: 12s
+    logging: *logging
+
+  proxy:
+    <<: *cloud
+    command: [haproxy, -W, -db, -f, /app/deploy/one-host/haproxy.cfg]
+    environment:
+      CLOUD_HTTPS_HOST: ${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
+    depends_on:
+      account:
+        condition: service_healthy
+    networks:
+      private:
+        ipv4_address: 10.79.0.2
+    ports:
+      - '${CLOUD_HTTPS_BIND:?set CLOUD_HTTPS_BIND to a host address and port}:443'
+    volumes:
+      - type: bind
+        source: ${CLOUD_TLS_PEM:?set CLOUD_TLS_PEM to the certificate and key file}
+        target: /run/one-host/proxy.pem
+        read_only: true
+        bind: {create_host_path: false}
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging: *logging
+
+networks:
+  private:
+    ipam:
+      config:
+        - subnet: 10.79.0.0/24
+          ip_range: 10.79.0.128/25
+
+volumes:
+  postgres-data:

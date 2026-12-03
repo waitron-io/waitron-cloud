@@ -929,6 +929,10 @@ implementation or production evidence.
 - **Independent countries and the worldwide admin console (P3 / D112-S).** The
   [Replacement P3](superpowers/plans/2026-10-22-cloud-global-country-split.md)
   leaves public hosting, DNS/certificate delivery and provider qualification open.
+  The [one-host account setup](../deploy/one-host/README.md) covers local
+  HTTPS and signed pairing. The Spain pilot still needs owner onboarding and
+  email delivery, a guest-only tunnel, the menu switch and a public guest check,
+  encrypted off-host backups, outside paging and sizing of the complete workload.
   The worldwide deployment request has local coverage. When booking the live
   rehearsal, ask the owner to approve a dedicated GitHub App installed only on
   waitron-cloud, its repository Actions write grant, protection for the reviewed

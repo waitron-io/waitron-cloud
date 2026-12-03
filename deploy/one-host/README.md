@@ -1,0 +1,29 @@
+# Run the Spain account portal on one host
+
+Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup is closed, and owner onboarding, email delivery and the guest menu need further work before launch.
+
+## Start a local rehearsal
+
+From the repository root, build the image from the same revision as this Compose file. Supply your package-read token through `NODE_AUTH_TOKEN` for the build command, then clear it. BuildKit passes it to the image build as a secret.
+
+```sh
+export LOCAL_STACK_IMAGE_TAG=one-host
+NODE_AUTH_TOKEN="$(gh auth token --hostname github.com)" docker compose build bootstrap
+cp deploy/one-host/.env.example deploy/one-host/.env
+chmod 600 deploy/one-host/.env
+```
+
+Keep the credentials in `.env` outside version control. Use a URL-safe database password such as the output of `openssl rand -hex 32`. Generate independent 32-byte hexadecimal values for `CLOUD_HTTP_RATE_KEY` and for each of the email, factor and pairing key sets. Enter each key set as a JSON object such as `{"local":"<generated-hex-key>"}`. The object key must match the corresponding active key ID. For `CLOUD_INSTALLATION_ISSUER_KEY`, generate an Ed25519 private key and encode its PKCS#8 DER bytes as base64url.
+
+Set `CLOUD_HTTPS_HOST` to the hostname and, for a port other than 443, the port that clients use. Use an explicit listening IP and port in `CLOUD_HTTPS_BIND`. The sample binds to loopback. `CLOUD_TLS_PEM` points to a file containing the certificate chain and its private key. `CLOUD_PASSWORD_CORPUS` points to a file of SHA-256 password hashes, one hexadecimal digest per line. Compose resolves relative input paths against `deploy/one-host/`. The private network uses `10.79.0.0/24`, so run it on a Docker host where that subnet is free.
+
+```sh
+docker compose --env-file deploy/one-host/.env -f deploy/one-host/compose.yaml up -d --wait --wait-timeout 90
+curl --fail --cacert ./local-ca.pem \
+  --resolve account.example.test:8443:127.0.0.1 \
+  https://account.example.test:8443/api/health/ready
+```
+
+Use the certificate authority that signed your local certificate in `--cacert`. Open the same origin in a browser to reach the portal. The account waits for the migration job to finish and checks the recorded migrations before listening. The HTTPS proxy is the only service with a host port. It replaces incoming forwarding headers so the account uses the connected client's address for rate limits.
+
+To stop the stack while keeping pairing data, run the same Compose command with `down` instead of `up -d --wait --wait-timeout 90`. Keep the PostgreSQL volume and the same runtime keys when bringing it back up.
