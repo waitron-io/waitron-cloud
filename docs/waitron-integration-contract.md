@@ -1087,9 +1087,17 @@ staff private key stays on the box.
 
 
 You can send a staff CSR to Cloud without sharing the appliance's TLS private key.
-The account server exposes this local integration only when
-`CLOUD_STAFF_CERTIFICATES=1`; it also requires an installation issuer and refuses
-production-environment installations. Enable the database staff worker with it.
+Set `CLOUD_STAFF_CERTIFICATES=1` and configure the installation issuer and the
+reconciler. For production, the account server also requires the installation to
+belong to the configured guest-menu pilot and hold its current placement in the
+configured production tunnel cell. The exchange accepts only the staff hostname
+Cloud assigned to that placement. Configure the cell's worker with ACME and
+DNS authorization for that name.
+
+To withdraw the pilot, retire its installation or placement before removing the
+pilot settings. Removing the settings closes the signed exchange. The reconciler
+can still renew an already admitted request while its installation and placement
+remain current.
 Both endpoints use the existing `waitron-cloud-machine-v1` signed envelope and a
 current control lease. POST to `/api/installations/staff-certificate-submit` or
 `/api/installations/staff-certificate-status`; the signed action is the final path
@@ -1114,7 +1122,7 @@ Take hostname from the `remote_access` service’s `configuration.staffHostname`
 revision from the current signed installation configuration reply. The stored
 assigned name stays the same across cell moves; a custom name is returned once
 selected. Generate the
-CSR with Waitron's `cloud-certificate.ts csr STATE_DIR HOSTNAME FILE` command. Its
+CSR with Waitron's `waitron-cloud-certificate csr STATE_DIR HOSTNAME FILE` command. Its
 signature, RSA key size and single exact hostname must pass the existing Cloud CSR
 checks. Keep the full submit body and operation ID until you know the result. After
 a lost reply, sign that same body and ID with a fresh proof timestamp and live lease.
@@ -1187,7 +1195,7 @@ backoff. A fresh predecessor-bound request can retry a parked target.
 
 Before installing, the appliance must compare installation ID, request ID, hostname,
 revision and CSR digest with its still-current local intent, then use the existing
-`cloud-certificate.ts install` command. That command checks hostname, validity and
+`waitron-cloud-certificate install` command. That command checks hostname, validity and
 private-key matching and atomically replaces its certificate file. It does not
 establish trust in an arbitrary supplied issuer; obtain the chain through the
 trusted Cloud HTTPS origin. Cloud rechecks hostname, key and validity before

@@ -1,12 +1,16 @@
 import assert from 'node:assert/strict';
 import {request} from 'node:http';
+import {createServer as createHttpsServer} from 'node:https';
 import {createRequire} from 'node:module';
 import {createHash,randomUUID,X509Certificate} from 'node:crypto';
-import {execFileSync} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
+import {once} from 'node:events';
 import {mkdtemp,readFile,writeFile,rm,access} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
+import {promisify} from 'node:util';
 import {staffExchangeFixture} from '../packages/remote-access/test/staff-exchange-fixture.ts';
+import {startGuestMenuAuthority} from '../packages/remote-access/src/guest-menu.ts';
 import {RemoteConfigurationReconciler} from '../packages/remote-access/src/reconciler.ts';
 import {startAcme,docker} from './remote-fixtures.mjs';
 const require=createRequire(new URL('../packages/account-http/package.json',import.meta.url)),{serve}=require('@hono/node-server');
@@ -16,13 +20,15 @@ const waitron=resolve(process.env.WAITRON_CHECKOUT),file=resolve(process.argv[2]
 const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
 const waitronHead=git(waitron,'rev-parse','HEAD'),root=await mkdtemp(join(tmpdir(),'cloud-staff-exchange-'));
 const f=await staffExchangeFixture();let acme,server,receipt,ownedNetwork;const checks=[];
-const command=(state,action,hostname,path)=>execFileSync('pnpm',['--filter','@waitron/server','exec','tsx','scripts/cloud-certificate.ts',action,state,hostname,path],{cwd:waitron,encoding:'utf8',timeout:30000});
+const command=(state,action,hostname,path)=>execFileSync('pnpm',['--filter','@waitron/server','exec','tsx','src/bin-cloud-certificate.ts',action,state,hostname,path],{cwd:waitron,encoding:'utf8',timeout:30000});
+const run=promisify(execFile);
 try{
  acme=await startAcme();
  const port=new URL(acme.dnsUrl).port;
  const dns=docker('ps','--filter','name=cloud-acme-','--format','{{.Names}}').split('\n').filter(name=>name.endsWith('-dns')&&docker('port',name,'8055/tcp').split(':').at(-1)===port);
  assert.equal(dns.length,1);ownedNetwork=dns[0].replace(/-dns$/,'');
- server=serve({fetch:f.app.fetch,hostname:'127.0.0.1',port:0});if(!server.listening)await new Promise(r=>server.once('listening',r));
+ const pilot=await f.productionVenue(),pilotCell=await f.productionCell(),pilotApp=f.pilotApp(pilot.venueId,pilotCell);
+ server=serve({fetch:pilotApp.fetch,hostname:'127.0.0.1',port:0});if(!server.listening)await new Promise(r=>server.once('listening',r));
  const httpOrigin=`http://127.0.0.1:${server.address().port}`;
  async function exchange(a,action,body,id=randomUUID()){
   const payload=JSON.stringify(a.proof(action,body,id,a.lease));
@@ -79,8 +85,85 @@ try{
  assert.equal((await f.db.pool.query('SELECT certificate FROM staff_certificate_exchange WHERE installation_id=$1',[a.a.installationId])).rows[0].certificate,renewed.body.certificate);
  await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[a.a.installationId]);assert.equal((await exchange(a.a,'staff-certificate-status',{version:1,requestId:third})).status,403);
  checks.push('configuration change during real ACME issuance fenced publication; revoked installation refused reads');
+ const {placement,body:pilotBody}=await f.placePilot(pilot,pilotApp);
+ const outsider=await f.productionVenue(),{body:outsiderBody}=await f.placePilot(outsider,f.pilotApp(outsider.venueId,pilotCell));
+ const pilotState=join(root,'pilot'),pilotCsr=join(root,'pilot.csr'),pilotCert=join(root,'pilot.crt'),pilotId=randomUUID();
+ command(pilotState,'csr',pilotBody.hostname,pilotCsr);pilotBody.csr=await readFile(pilotCsr,'utf8');
+ assert.equal((await exchange(pilot,'staff-certificate-submit',{...pilotBody,hostname:outsiderBody.hostname})).status,409);
+ assert.equal((await exchange(outsider,'staff-certificate-submit',outsiderBody)).status,403);
+ const accepted=await exchange(pilot,'staff-certificate-submit',pilotBody,pilotId);assert.equal(accepted.status,200,JSON.stringify(accepted));
+ const configFile=join(root,'pilot-reconciler.json'),dnsModule=join(root,'pilot-dns.mjs'),databaseUrl=new URL(process.env.TEST_DATABASE_URL);
+ databaseUrl.searchParams.set('options','-c search_path='+f.db.schema);
+ await writeFile(dnsModule,`
+  import {pointPebbleName} from ${JSON.stringify(new URL('./remote-fixtures.mjs',import.meta.url).href)};
+  const url=${JSON.stringify(acme.dnsUrl)};
+  async function send(path,body){
+   const reply=await fetch(url+path,{method:'POST',body:JSON.stringify(body),signal:AbortSignal.timeout(3000)});
+   await reply.text();if(!reply.ok)throw Error('Pebble DNS: '+reply.status);
+  }
+  export default {point:(host,target)=>pointPebbleName(url,host,target),
+   present:(name,value)=>send('/set-txt',{host:name+'.',value}),remove:name=>send('/clear-txt',{host:name+'.'})};
+ `);
+ await writeFile(configFile,JSON.stringify({routes:[],keyDirectory:root,acme:{directoryUrl:acme.directoryUrl,email:'proof@example.test',accountKeyFile,dnsModule}}));
+ const readPilot=()=>exchange(pilot,'staff-certificate-status',{version:1,requestId:pilotId});
+ async function issuePilot(){
+  const output=execFileSync(process.execPath,['packages/remote-access/src/reconciler-cli.ts',configFile,'--once'],{encoding:'utf8',timeout:60000,
+   env:{...process.env,DATABASE_URL:databaseUrl.toString(),NODE_EXTRA_CA_CERTS:join(acme.root,'acme-root.pem')}});
+  const reply=await readPilot();assert.equal(reply.status,200,JSON.stringify(reply));
+  assert.equal(reply.body.state,'ready',output);assert.equal(reply.body.requestId,pilotId);
+  await writeFile(pilotCert,reply.body.certificate);command(pilotState,'install',pilotBody.hostname,pilotCert);
+  return readFile(join(pilotState,'cloud/staff.crt'),'utf8');
+ }
+ await worker.schedule();
+ // Keep unrelated route and certificate jobs outside the two worker invocations.
+ await f.db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE (kind,target_id)<>('certificate_staff',$1)",[pilot.installationId]);
+ const firstPilotChain=await issuePilot(),keyFile=join(pilotState,'cloud/staff.key'),key=await readFile(keyFile);
+ const upstreamFingerprints=[];
+ const upstream=createHttpsServer({key,cert:firstPilotChain},(incoming,response)=>{
+  upstreamFingerprints.push(incoming.socket.getCertificate().fingerprint256);
+  response.writeHead(200,{'content-type':'text/html','cache-control':'no-store'});response.end('<h1>Sample pilot menu</h1>');
+ });
+ const authority=await startGuestMenuAuthority(f.db.pool.options,'127.0.0.1',0,pilot.venueId);
+ try{
+  upstream.listen(0,'127.0.0.1');await once(upstream,'listening');
+  const rootFile=join(root,'pilot-pebble-ca.pem');await writeFile(rootFile,acme.certificateRoot);
+  const gateModule=new URL('../packages/remote-access/src/public-gate.ts',import.meta.url).href;
+  const route={...placement,address:'127.0.0.1',port:upstream.address().port};
+  async function menu(){
+   const {stdout}=await run(process.execPath,['--input-type=module','-e',`
+    import {createServer,get} from 'node:http';
+    import {once} from 'node:events';
+    import {createPublicGate,gatewayPublicGateOptions} from ${JSON.stringify(gateModule)};
+    const route=${JSON.stringify(route)},authority=${authority.port};
+    const options=gatewayPublicGateOptions({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'},false);
+    const gate=createPublicGate({...options,key:Buffer.alloc(32),routes:()=>[route],menu:{...options.menu,port:route.port,
+     authorize:async({venueId,installationId},signal)=>(await fetch('http://127.0.0.1:'+authority+'/guest-menu/'+venueId+'/'+installationId,{signal})).status===204}});
+    const server=createServer(gate.handle);server.listen(0,'127.0.0.1');await once(server,'listening');
+    try{
+     const response=await new Promise((resolve,reject)=>get({host:'127.0.0.1',port:server.address().port,path:'/menu',headers:{
+      'host':route.publicHostname,'x-waitron-sni':route.publicHostname,'x-waitron-client-ip':'192.0.2.1'}},resolve).on('error',reject));
+     let body='';for await(const chunk of response)body+=chunk;
+     console.log(JSON.stringify({status:response.statusCode,body}));
+    }finally{server.closeAllConnections();server.close();}
+   `],{env:{...process.env,NODE_EXTRA_CA_CERTS:rootFile},timeout:15000});
+   assert.deepEqual(JSON.parse(stdout),{status:200,body:'<h1>Sample pilot menu</h1>'});
+  }
+  await menu();
+  const expiring=join(root,'pilot-expiring.crt');
+  execFileSync('openssl',['x509','-req','-in',pilotCsr,'-signkey',keyFile,'-days','0','-out',expiring],{stdio:['ignore','ignore','pipe']});
+  await f.db.pool.query('UPDATE staff_certificate_exchange SET certificate=$2 WHERE installation_id=$1',[pilot.installationId,await readFile(expiring,'utf8')]);
+  assert.equal((await readPilot()).body.state,'pending');
+  await f.db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp() WHERE kind='certificate_staff' AND target_id=$1",[pilot.installationId]);
+  const renewedPilotChain=await issuePilot();upstream.setSecureContext({key,cert:renewedPilotChain});await menu();
+  const first=new X509Certificate(firstPilotChain).fingerprint256,second=new X509Certificate(renewedPilotChain).fingerprint256;
+  assert.notEqual(first,second);assert.deepEqual(upstreamFingerprints,[first,second]);
+ }finally{
+  if(upstream.listening){upstream.closeAllConnections();await new Promise(r=>upstream.close(r));}
+  await authority.close();
+ }
+ checks.push('signed production placement accepted only the assigned pilot name; the reconciler renewed the same request and the production guest gate fetched the sample menu over both TLS chains');
  assert.equal(git(waitron,'rev-parse','HEAD'),waitronHead,'Waitron checkout changed during proof');
- receipt={version:1,cloudHead:git(process.cwd(),'rev-parse','HEAD'),cloudDirty:git(process.cwd(),'status','--porcelain')!=='',waitronHead,waitronDirty:git(waitron,'status','--porcelain')!=='',liveResources:false,transport:'loopback HTTP with signed installation envelopes; production HTTPS not exercised',installations:venues.map(v=>({id:v.a.installationId,venueId:v.a.venueId,hostname:v.a.body.hostname,fingerprint:new X509Certificate(v.initial).fingerprint256})),issues,checks};
+ receipt={version:1,cloudHead:git(process.cwd(),'rev-parse','HEAD'),cloudDirty:git(process.cwd(),'status','--porcelain')!=='',waitronHead,waitronDirty:git(waitron,'status','--porcelain')!=='',liveResources:false,transport:'signed exchange over loopback HTTP; production guest gate to sample menu over loopback HTTPS',installations:venues.map(v=>({id:v.a.installationId,venueId:v.a.venueId,hostname:v.a.body.hostname,fingerprint:new X509Certificate(v.initial).fingerprint256})),issues:issues+2,pilot:{installationId:pilot.installationId,hostname:pilotBody.hostname,requestId:pilotId,fingerprints:upstreamFingerprints},checks};
 }finally{
  if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
  await acme?.close();await f.close();await rm(root,{recursive:true,force:true});
