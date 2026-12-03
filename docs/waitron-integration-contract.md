@@ -485,8 +485,8 @@ only when you set `CLOUD_PRODUCTION_TUNNEL_CELL_ID` and
 issuer. Use the existing plan mode. The production box signs the same request
 with a production lease matching the configured venue, installation and signing
 key. The destination must be the configured Spanish production cell. The box
-uses its own production setting and answers only menu requests on port 8443.
-Requests outside that surface receive 404.
+uses its own production setting to select the menu-only listener on port 8443.
+Verify that listener refuses staff paths in the paired Spain check.
 
 HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:
@@ -2950,10 +2950,10 @@ to trust the box’s menu certificate for that connection. Before connecting a
 production box, verify `NODE_ENV=production` on the deployed gateway, including
 with the menu switch off. The switch alone does not remove staff passthrough.
 
-Keep the gateway’s reserved request and redirect prefixes in step with
-Waitron’s named application surfaces in `packages/shared/src/app-surfaces.ts`
-and `apps/server/src/cloud-locked-start.ts`. Menu slugs are chosen at the venue,
-so the box also enforces its menu-only routes on port 8443.
+Keep the [gateway’s reserved request and redirect prefixes](../packages/remote-access/src/public-gate.ts)
+in step with `packages/shared/src/app-surfaces.ts` and
+`apps/server/src/cloud-locked-start.ts` in the Waitron repository. Each venue
+chooses its own menu slug.
 
 Keep the account reader on the private `10.79.0.3:3445` address, with no port
 published to the host. The test gateway reads `GET /guest-menu/<venueId>`.
