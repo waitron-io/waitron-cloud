@@ -9,7 +9,9 @@ test('country feature requests send browser proof and accept only public list fi
   Object.defineProperty(globalThis, key, {configurable: true, value});
   t.after(() => previous ? Object.defineProperty(globalThis, key, previous) : Reflect.deleteProperty(globalThis, key));
  }
- const entry = {title: 'Keyboard shortcuts', description: 'Show the keys.'};
+ const requestId = 'c0a84578-1234-4234-8234-123456789abc';
+ const text = {id: requestId, title: 'Keyboard shortcuts', description: 'Show the keys.'};
+ const entry = {...text, voteCount: 0, voted: false};
  const list = {requests: [entry]};
  let reply: unknown = list;
  let status = 200;
@@ -29,11 +31,36 @@ test('country feature requests send browser proof and accept only public list fi
  reply = fullList;
  assert.deepEqual(await read(), {ok: true, value: fullList});
  for (const invalid of [{...list, venueId}, {requests: [{...entry, venueId}]}, {requests: [{title: entry.title}]},
-  {requests: [{...entry, description: null}]}, {requests: Array(51).fill(entry)}]) {
+  {requests: [{...entry, description: null}]}, {requests: [{...entry, id: '32'}]},
+  {requests: [{...entry, voteCount: -1}]}, {requests: [{...entry, voted: 'false'}]}, {requests: Array(51).fill(entry)}]) {
   reply = invalid;
   assert.equal((await read()).ok, false);
  }
  reply = list;
  status = 201;
  assert.equal((await read()).ok, false);
+
+ status = 200;
+ const vote = () => accountRequest('/country-feature-requests/vote', {venueId, requestId});
+ const voted = {id: requestId, voteCount: 1, voted: true};
+ reply = voted;
+ assert.deepEqual(await vote(), {ok: true, value: reply});
+ const voteRequest = requests.at(-1)!;
+ assert.equal(voteRequest.url, '/api/account/country-feature-requests/vote');
+ assert.equal(new Headers(voteRequest.init.headers).get('x-csrf-token'), 'browser-proof');
+ assert.deepEqual(JSON.parse(String(voteRequest.init.body)), {venueId, requestId});
+ for (const invalid of [{...voted, venueId}, {...voted, voteCount: 0}, {...voted, voted: false}, {...voted, id: '42'}]) {
+  reply = invalid;
+  assert.equal((await vote()).ok, false);
+ }
+ const staffList = () => accountRequest('/operator/venues/feature-requests/list', {});
+ reply = {requests: [text]};
+ assert.deepEqual(await staffList(), {ok: true, value: reply});
+ reply = {requests: [entry]};
+ assert.equal((await staffList()).ok, false);
+ const hide = () => accountRequest('/operator/venues/feature-requests/hide', {requestId});
+ reply = {hidden: true};
+ assert.deepEqual(await hide(), {ok: true, value: reply});
+ reply = {hidden: true, title: text.title};
+ assert.equal((await hide()).ok, false);
 });

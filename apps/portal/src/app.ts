@@ -740,6 +740,16 @@ export class PortalApp {
     this.operatorVenues.select(venue);
     this.focusHeading();
   }
+  async hideOperatorFeature(requestId:string){
+    if(!this.cloudActions.view?.operatorFeatureRequests||this.operatorVenues.confirmFeatureId!==requestId)return;
+    this.#operatorProofTarget=`#confirm-feature-${requestId}`;
+    if(!await this.#requireActionProof()||this.link.operatorVenueId)return;
+    const route=this.#route;
+    await this.operatorVenues.hideFeature(requestId);
+    if(route!==this.#route)return;
+    if(this.operatorVenues.error==='cloudActionsProofRequired')await this.#requireActionProof();
+    else if(!this.operatorVenues.confirmFeatureId)this.root.querySelector<HTMLElement>('#operator-feature-requests')?.focus();
+  }
   #operatorProofTarget='#operator-venue-switch';
   async resumeOperatorPaidMail(venue:OperatorVenue){
     this.#operatorProofTarget='#operator-paid-mail-resume';

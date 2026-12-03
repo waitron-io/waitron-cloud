@@ -21,14 +21,14 @@ before(async()=>{
 });
 after(async()=>db?.close());
 
-function app(enabled=true,production=false,countryCode='ES',operatorAccountId=operator){
- const options={pool:db.pool,outbox:db.outbox,operatorAccountId,operatorVenues:enabled,
+function app(enabled=true,production=false,countryCode='ES',operatorAccountId=operator,featureRequests=false){
+ const options={pool:db.pool,outbox:db.outbox,operatorAccountId,operatorVenues:enabled,planMode:featureRequests?'test-venue-levels' as const:undefined,
   config:{portalOrigin:origin,rateKey:db.rateKey,production,countryCode,trustedProxyIps:[]}};
  return createAccountApp(options);
 }
 const session=(accountId=operator)=>transaction(db.pool,c=>createSession(c,accountId));
 const send=(app:ReturnType<typeof createAccountApp>,actor?:Awaited<ReturnType<typeof session>>,ip='192.0.2.25')=>
- async (path:'read'|'address-lookup'|'paid-mail-resume',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
+ async (path:'read'|'address-lookup'|'paid-mail-resume'|'feature-requests/list'|'feature-requests/hide',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
   method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':actor?.csrfToken??'',
    cookie:actor?'__Host-cloud_session='+actor.token:''},body:JSON.stringify(body),
  },{incoming:{socket:{remoteAddress:ip}}} as HttpBindings);
@@ -263,4 +263,52 @@ test('operator resume rolls back if fresh proof expires waiting for the pause lo
  assert.deepEqual(await response.json(),{error:'proof_required'});
  assert.equal((await db.pool.query('SELECT resumed_at FROM paid_mail_pauses WHERE venue_id=$1',[venueId])).rows[0].resumed_at,null);
  assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+});
+
+
+test('operator feature moderation requires the country list and hides a request with one audit event',async()=>{
+ const actor=await session(customer),venueId=await venue('Feature moderation');
+ const installation=randomUUID();
+ await db.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',[installation,venueId,randomUUID()]);
+ const disabled=app(true,false,'ES',customer),enabled=app(true,false,'ES',customer,true);
+ const actions=async(server:ReturnType<typeof app>)=>{
+  const reply=await server.request(origin+'/api/account/operator/actions',{headers:{cookie:'__Host-cloud_session='+actor.token}},
+   {incoming:{socket:{remoteAddress:'192.0.2.45'}}} as HttpBindings);
+  assert.equal(reply.status,200);
+  return reply.json();
+ };
+ assert.equal((await actions(disabled)).operatorFeatureRequests,undefined);
+ assert.equal((await send(disabled,actor)('feature-requests/list',{})).status,404);
+ assert.equal((await actions(enabled)).operatorFeatureRequests,true);
+ const {rows:[local,foreign]}=await db.pool.query(`INSERT INTO country_feature_requests
+  (country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
+  VALUES ('ES','test',$1,$2,gen_random_uuid(),repeat('a',64),'Shortcuts','Text'),
+   ('FR','test',$1,$2,gen_random_uuid(),repeat('a',64),'Foreign','Text') RETURNING public_id`,[venueId,installation]);
+ const request=send(enabled,actor,'192.0.2.45');
+ const list=()=>request('feature-requests/list',{});
+ const hide=(requestId=local.public_id)=>request('feature-requests/hide',{requestId});
+ assert.deepEqual(await (await list()).json(),{requests:[{id:local.public_id,title:'Shortcuts',description:'Text'}]});
+ const missingProof=await hide();
+ assert.equal(missingProof.status,403);
+ assert.deepEqual(await missingProof.json(),{error:'proof_required'});
+ await openProofWindow(db.pool,actor.token);
+ for(const id of [randomUUID(),foreign.public_id]){
+  const reply=await hide(id);
+  assert.equal(reply.status,404);
+  assert.deepEqual(await reply.json(),{error:'not_found'});
+ }
+ await db.pool.query(`ALTER TABLE security_audit_events ADD CONSTRAINT test_refuse_hide_audit
+  CHECK (venue_id IS DISTINCT FROM '${venueId}'::uuid)`);
+ try{
+  assert.equal((await hide()).status,503);
+  assert.equal((await (await list()).json()).requests.length,1);
+ }finally{await db.pool.query('ALTER TABLE security_audit_events DROP CONSTRAINT test_refuse_hide_audit');}
+ for(const reply of await Promise.all([hide(),hide()])){
+  assert.equal(reply.status,200);
+  assert.deepEqual(await reply.json(),{hidden:true});
+ }
+ assert.deepEqual(await (await list()).json(),{requests:[]});
+ const {rows}=await db.pool.query(`SELECT event_type,actor_id,subject_kind,subject_id FROM security_audit_events
+  WHERE venue_id=$1`,[venueId]);
+ assert.deepEqual(rows,[{event_type:'feature_request.hidden',actor_id:customer,subject_kind:'feature_request',subject_id:local.public_id}]);
 });

@@ -2,7 +2,8 @@ import {randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
-import {lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,transaction,type SecurityAuditEventType} from '@waitron-cloud/registration';
+import {lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,transaction,type SecurityAuditEventType} from '@waitron-cloud/registration';
+import {featureRequestCountry,listCountryFeatureRequests} from './country-feature-requests.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
@@ -29,10 +30,11 @@ const audit=(client:PoolClient,venue:Venue,actorId:string,type:SecurityAuditEven
  subjectKind:'venue',subjectId:venue.id,sourceId:randomUUID(),
 });
 
-type Boundary={pool:Pool;operator:string|undefined;country:string;secure:boolean;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>};
+type Boundary={pool:Pool;operator:string|undefined;country:string;featureRequests:boolean;secure:boolean;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>};
 export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  const path=c.req.path,resume=path===base+'/paid-mail-resume';
- if(!o||!resume&&path!==base+'/read'&&path!==base+'/address-lookup')throw missing();
+ const listFeatures=path===base+'/feature-requests/list',hideFeature=path===base+'/feature-requests/hide';
+ if(!o||((listFeatures||hideFeature)?!o.featureRequests:!resume&&path!==base+'/read'&&path!==base+'/address-lookup'))throw missing();
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==o.origin)throw new AccountHttpError(403,'forbidden');
  const token=readSessionCookie(c,o.secure)??'',csrfToken=c.req.header('x-csrf-token')??'';
@@ -45,6 +47,36 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  await o.consume([{scope:'operator-venue-ip',subject:o.ip,limit:20,windowSeconds:60},
   {scope:'operator-venue-account',subject:actor,limit:30,windowSeconds:300}]);
  const body=await readBoundedJsonObject(c.req.raw,1024);
+ if(listFeatures){
+  if(Object.keys(body).length)throw invalid();
+  return c.json(await transaction(o.pool,async client=>{
+   await authorize(client);
+   const {rows}=await listCountryFeatureRequests(client,o.country);
+   await authorize(client);
+   return {requests:rows};
+  }));
+ }
+ if(hideFeature){
+  const {requestId}=body;
+  if(Object.keys(body).length!==1||typeof requestId!=='string'||!uuid.test(requestId))throw invalid();
+  return c.json(await transaction(o.pool,async client=>{
+   await requireAccountActionProof(client,token,csrfToken);
+   const {rows:[request]}=await client.query<{id:string;venue_id:string;organisation_id:string;hidden_at:Date|null}>(`
+    SELECT f.id,f.venue_id,v.organisation_id,f.hidden_at FROM country_feature_requests f JOIN venues v ON v.id=f.venue_id
+    WHERE ${featureRequestCountry} AND f.public_id=$2 FOR NO KEY UPDATE OF f`,[o.country,requestId]);
+   await requireAccountActionProof(client,token,csrfToken);
+   if(!request)throw missing();
+   if(!request.hidden_at){
+    await client.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE id=$1',[request.id]);
+    const type='feature_request.hidden';
+    await recordSecurityAuditEvent(client,{organisationId:request.organisation_id,venueId:request.venue_id,type,
+     actorKind:'platform_account',actorId:actor,subjectKind:'feature_request',subjectId:requestId,
+     sourceId:securityAuditSourceId(type,requestId)});
+    await requireAccountActionProof(client,token,csrfToken);
+   }
+   return {hidden:true};
+  }));
+ }
  const venueId=typeof body.venueId==='string'&&uuid.test(body.venueId)?body.venueId:undefined;
  if(resume||path===base+'/address-lookup'){
   const {stopped,pauseId}=body;

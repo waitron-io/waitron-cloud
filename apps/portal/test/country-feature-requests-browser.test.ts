@@ -1,12 +1,15 @@
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
+import {createSession} from '@waitron-cloud/identity';
+import {transaction} from '@waitron-cloud/registration';
 import {connectedVenue} from '../../../packages/translation/test/fixtures.ts';
-import {contextSignIn, startPortalFixture} from './fixtures.ts';
+import {contextSignIn, prepareBrowserActionWindow, startPortalFixture} from './fixtures.ts';
 
-test('a test venue owner sees a signed box suggestion under Feature requests', async () => {
+test('an owner votes on a signed suggestion and an operator hides it from the country list', async () => {
+ const operator = randomUUID();
  const f = await startPortalFixture(undefined, undefined, undefined, undefined, false,
-  undefined, undefined, undefined, {code: 'ES', planMode: 'test-venue-levels'});
+  undefined, {id: operator, venues: true}, undefined, {code: 'ES', planMode: 'test-venue-levels'});
  try {
   const box = await connectedVenue(f.db, f.issuer, f.origin);
   const email = (await f.db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1', [box.accountId])).rows[0].email;
@@ -35,7 +38,7 @@ test('a test venue owner sees a signed box suggestion under Feature requests', a
    await page.getByRole('button', {name: label, exact: true}).press('Enter');
    await page.getByRole('heading', {name: suggestion.title, exact: true}).waitFor();
    const item = page.getByRole('listitem').filter({has: page.getByRole('heading', {name: suggestion.title, exact: true})});
-   assert.equal(await item.locator('p').textContent(), suggestion.description);
+   assert.equal(await item.locator('p').first().textContent(), suggestion.description);
    assert.equal(await item.locator('em').count(), 0);
    if (screenshots) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -43,6 +46,48 @@ test('a test venue owner sees a signed box suggestion under Feature requests', a
    }
    await page.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
   }
+  await page.goto(f.origin + '/account/venues#lang=en');
+  await page.getByRole('button', {name: 'Feature requests', exact: true}).click();
+  await page.getByRole('button', {name: /^Vote/}).click();
+  await page.getByText('1 vote', {exact: true}).waitFor();
+  await page.getByText('Voted', {exact: true}).waitFor();
+
+  await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [operator]);
+  await f.db.pool.query(`INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at)
+   VALUES($1,'operator@example.test','synthetic',clock_timestamp())`, [operator]);
+  const actor = await transaction(f.db.pool, client => createSession(client, operator));
+  const staff = await f.browser.newContext();
+  await staff.addCookies([{name: 'cloud_session', value: actor.token, url: f.origin, httpOnly: true},
+   {name: 'cloud_csrf', value: actor.csrfToken, url: f.origin}]);
+  await prepareBrowserActionWindow(f, staff);
+  const staffPage = await staff.newPage();
+  staffPage.setDefaultTimeout(7000);
+  for (const {locale, colorScheme, width} of layouts) {
+   const title = locale === 'en' ? 'Feature requests' : 'Sugerencias';
+   await staffPage.setViewportSize({width, height: 900});
+   await staffPage.emulateMedia({colorScheme});
+   await staffPage.goto(f.origin + '/operator/venues#lang=' + locale);
+   await staffPage.getByRole('button', {name: title, exact: true}).click();
+   await staffPage.getByRole('heading', {name: suggestion.title, exact: true}).waitFor();
+   if (screenshots) {
+    assert.ok(await staffPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await staffPage.locator('main').screenshot({path: `${screenshots}/operator-${locale}-${colorScheme}-${width}.png`});
+    await staffPage.getByRole('button', {name: locale === 'en' ? /^Hide suggestion/ : /^Ocultar sugerencia/}).press('Enter');
+    assert.ok(await staffPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await staffPage.locator('main').screenshot({path: `${screenshots}/confirm-${locale}-${colorScheme}-${width}.png`});
+   }
+  }
+  await staffPage.goto(f.origin + '/operator/venues#lang=en');
+  await staffPage.getByRole('button', {name: 'Feature requests', exact: true}).click();
+  await staffPage.getByRole('button', {name: /^Hide suggestion/}).click();
+  await staffPage.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await staffPage.getByRole('heading', {name: suggestion.title, exact: true}).waitFor();
+  await staffPage.getByRole('button', {name: /^Hide suggestion/}).click();
+  await staffPage.getByRole('button', {name: 'Confirm hide', exact: true}).click();
+  await staffPage.getByRole('heading', {name: suggestion.title, exact: true}).waitFor({state: 'detached'});
+  await page.reload();
+  await page.getByRole('button', {name: 'Feature requests', exact: true}).click();
+  await page.getByText('No feature requests in this country yet.', {exact: true}).waitFor();
  } finally {
   await f.close();
  }

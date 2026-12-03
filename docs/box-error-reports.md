@@ -198,12 +198,22 @@ when the legal business was created. Setup and billing can update its other
 details while keeping that country. A valid feature send outside that scope
 returns HTTP 403 `{"error":"feature_requests_unavailable"}`.
 
-For a synthetic check, a signed-in owner can POST `{"venueId":"…"}` to
-`/api/account/country-feature-requests/list` with their session cookie, same
-origin and CSRF token. It returns the newest 50 test requests in their
-country as `{"requests":[{"title":"…","description":"…"}]}`. This endpoint
-allows 30 reads per account per minute. In Cloud, choose **Feature requests**
-on your venue card to see this list. The Waitron form is tracked separately.
+In test venue levels, choose **Feature requests** on your venue card. You can
+vote once per organisation. Your other venues and a successor owner see the
+same vote. The list shows the newest 50 visible requests in your country.
+
+For a synthetic check, POST `{"venueId":"…"}` to
+`/api/account/country-feature-requests/list` with your owner session cookie,
+same origin and CSRF token. Each entry has `id`, `title`, `description`,
+`voteCount` and `voted`. To vote, POST `{"venueId":"…","requestId":"…"}` to
+`/api/account/country-feature-requests/vote`. Both routes share an allowance
+of 30 requests per account per minute. A missing, foreign or hidden request
+returns 404 when you try to vote.
+
+With the test operator console and country list enabled, choose **Feature
+requests** on **Find a venue**. Choose **Hide suggestion**, then confirm and
+verify your sign-in if prompted. The shared list stops showing the text, and
+the original sender keeps the exact private receipt under **Sent reports**.
 
 ```sh
 node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/country-feature-requests.test.ts
