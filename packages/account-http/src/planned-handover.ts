@@ -139,8 +139,8 @@ export async function plannedHandoverResponse(c:Context,options:{challenge:boole
  if(options.challenge){
   if(tag!=='planned-handover-challenge')throw invalid();
   verifyMachine(signed,body,machine.origin,'planned-handover',Date.now());
-  // The replacement proves its own key here. Only a source-signed submission can spend the source's allowance.
-  await consume([{scope:'planned-handover-challenge',subject:`${claims.installationId}:${body}`,limit:30,windowSeconds:60}]);
+  // The replacement proves its own key here. Keep this allowance separate from signed box operations.
+  await consume([{scope:'planned-handover-challenge',subject:claims.installationId,limit:30,windowSeconds:60}]);
   return c.json(await machine.issue(claims.installationId,body));
  }
  if(tag!=='planned-handover-submit')throw invalid();

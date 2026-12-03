@@ -2973,9 +2973,9 @@ returns `{installationId,venueId,placement}` with the same hostnames and the new
 tunnel key. Use the new installation ID to renew and request a new staff
 certificate. [Shared format and rollout checks](superpowers/plans/2026-12-02-d684-menu-handover.md)
 
-On a missing reply or `503`, repeat the submission with the same confirmation
-and a fresh outer request ID. On `429`, wait for `Retry-After` before repeating.
-Cloud uses the saved handover ID and confirmation digest to confirm the committed
-placement even after the challenge expires. `401`, `403` and
-`409 handover_not_moved` are definite refusals. Reconnect with the Cloud owner
-after a refusal or an outage.
+On a missing reply or a `5xx` error, repeat the submission with the same
+confirmation and a fresh outer request ID. On `429`, wait for `Retry-After`
+before repeating. Cloud uses the saved handover ID and confirmation digest to
+confirm the committed placement even after the challenge expires. `400`, `401`,
+`403` and `409 handover_not_moved` are definite refusals. Reconnect with the
+Cloud owner after a refusal or an outage.

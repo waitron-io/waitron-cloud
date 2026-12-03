@@ -131,6 +131,16 @@ test('a planned handover challenge leaves the source box renewal allowance avail
   assert.equal(renewed.status,200,await renewed.clone().text());
  }finally{await f.db.close();}
 });
+test('a planned handover challenge waits when the source challenge allowance is full',async()=>{
+ const f=await fixture('test-venue-levels');try{
+  const limiter=new AccountRateLimiter(f.db.pool,f.db.rateKey);
+  const rule={scope:'planned-handover-challenge',subject:f.v.installationId,limit:30,windowSeconds:60};
+  for(let n=0;n<30;n++)assert.equal((await limiter.consume([rule])).allowed,true);
+  const response=await plannedHandover(f).challenge();
+  assert.equal(response.status,429,await response.clone().text());
+  assert.ok(Number(response.headers.get('Retry-After'))>0);
+ }finally{await f.db.close();}
+});
 test('a planned move cannot revive access that was stopped after the challenge',async()=>{
  const f=await fixture('test-venue-levels');try{
   await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
