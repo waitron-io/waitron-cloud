@@ -1,4 +1,5 @@
 import type {AddressLookupCap} from './address-lookup-admission.ts';
+import {trialReminderDates} from './billing-trials.ts';
 
 export type AccountLocale = 'en' | 'es';
 export interface AccountNotification { email: string; locale?: AccountLocale; }
@@ -37,6 +38,25 @@ export interface SignupVolumeNotice extends AccountNotification {
 }
 
 const noticeId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+
+export interface BillingTrialReminder extends AccountNotification {
+  accountId: string;
+  organisationId: string;
+  venueId: string;
+  venueName: string | null;
+  trialEndsOn: string;
+  dueOn: string;
+}
+
+export function validBillingTrialReminder(message: AccountNotification): message is BillingTrialReminder {
+  const fields = message as Partial<BillingTrialReminder>;
+  const ends = fields.trialEndsOn;
+  return [fields.accountId, fields.organisationId, fields.venueId].every(id => typeof id === 'string' && noticeId.test(id))
+    && (fields.venueName === null || typeof fields.venueName === 'string' && fields.venueName.length <= 320)
+    && typeof ends === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(ends) && Number.isFinite(Date.parse(ends))
+    && new Date(ends).toISOString().slice(0, 10) === ends
+    && typeof fields.dueOn === 'string' && trialReminderDates(ends).includes(fields.dueOn);
+}
 
 export interface PaidMailPauseNotice extends AccountNotification {
   accountId:string;organisationId:string;venueId:string;pauseId:string;

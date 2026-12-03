@@ -610,8 +610,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
      production billing calendar keep the owner questions raised by lane B.
    - Live-account enablement, production settlement timing and the live saved-card rate. The
      reported SumUp sandbox fee was €0.25 on €10.
-   - Provider accounts, clock-drift and calendar qualification, live recovery, slice G onward
-     and production collection, invoices and deployment. An unconfirmed spent call keeps later
+   - Provider accounts, clock-drift and calendar qualification, live recovery, trial extension
+     and conversion, lapse and resubscription, and production collection, invoices and deployment.
+     An unconfirmed spent call keeps later
      trial evidence incomplete; it is never replayed to manufacture confirmation. A production
      gateway's traffic is unqualified, and stored hosted paid-period dates are bounding
      summaries: later billing views must use the exact hosted-day allocations.

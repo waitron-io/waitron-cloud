@@ -1,6 +1,7 @@
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {EmailOutbox,EmailWorker} from '../../packages/registration/src/email-outbox.ts';
+import {queueBillingTrialReminders} from '../../packages/registration/src/billing-trial-reminders.ts';
 import {createLeaseIssuer} from '../../packages/registration/src/installation-proof.ts';
 import {runMailWorkerLoop} from '../../packages/registration/src/mail-worker-loop.ts';
 import {runWorkerLoop} from '../../packages/registration/src/worker-loop.ts';
@@ -12,13 +13,18 @@ import {parsePlanMode} from '../../packages/registration/src/organisation-plans.
 import {allowanceOptionsFromEnv} from '../../packages/registration/src/billing-allowance-rules.ts';
 import {readVenueMailSigningConfig} from '../../packages/remote-access/src/venue-mail-signing-config.ts';
 const {Pool}=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('pg');
-export async function runTestEmailQueues({account,relay,signing,signal,once=false}){
+export async function runTestEmailQueues({account,relay,signing,signal,mode,trialReminders,once=false}){
+ const schedule=mode==='test-venue-levels'&&trialReminders?async()=>{
+  try{if(!signal?.aborted)await trialReminders();}
+  catch{console.error('Test trial reminder scan failed; check private configuration and schema');}
+ }:undefined;
  const runSigning=async currentSignal=>{
   try{if(!currentSignal?.aborted)await signing(currentSignal);}
   catch{console.error('Test venue signing pass failed; check private configuration and schema');}
   return false;
  };
  if(once){
+  await schedule?.();
   const runs=[Promise.resolve().then(()=>account.runOnce())];
   if(relay)runs.push(Promise.resolve().then(()=>relay.runOnce()));
   if(signing)runs.push(runSigning(signal));
@@ -27,7 +33,7 @@ export async function runTestEmailQueues({account,relay,signing,signal,once=fals
   return results.some(result=>result.value);
  }
  const stop=new AbortController(),combined=AbortSignal.any([signal,stop.signal]);
- const loops=[runMailWorkerLoop(account,{signal:combined,concurrency:relay?3:4}).finally(()=>stop.abort())];
+ const loops=[runMailWorkerLoop(account,{signal:combined,schedule,concurrency:relay?3:4}).finally(()=>stop.abort())];
  if(relay)loops.push(runMailWorkerLoop(relay,{signal:combined,concurrency:1,
   onError:()=>console.error('Test relay worker failed; check private configuration and schema')}).finally(()=>stop.abort()));
  if(signing)loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:60000,pollIntervalMs:60000,
@@ -68,7 +74,8 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
    dns=createRoute53MailDnsProvider({zoneId:signingConfig.zoneId,suffix:signingConfig.suffix});
    signing=signal=>refreshVenueMailSignings(pool,{config:signingConfig,ses,dns,outbox,setupSavedChoices:true},signal);
   }
-  return await runTestEmailQueues({account:worker,relay,signing,signal:stop.signal,once});
+  const trialReminders=pilot?undefined:()=>queueBillingTrialReminders(pool,outbox);
+  return await runTestEmailQueues({account:worker,relay,signing,signal:stop.signal,mode,trialReminders,once});
  }finally{
   signal?.removeEventListener('abort',abort);ses?.close();dns?.close();await pool.end();
  }

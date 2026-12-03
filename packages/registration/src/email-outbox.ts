@@ -7,13 +7,15 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import type { Pool, PoolClient } from 'pg';
 import type { SignupMailer } from './signup.ts';
 import type { PasswordRecoveryMailer } from './password-recovery.ts';
-import { validPaidMailPauseNotice, type PaidMailPauseNotice, validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, type PaidMailPauseNotice, validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 import { EmailDeliveryError, type EmailDeliveryFailure, type EmailDeliveryReceipt, type EmailDeliveryContext } from './email-delivery.ts';
 import {transaction,TransactionDrainExpired,type TransactionOptions} from './transaction.ts';
 import type {MailWorkerShutdown} from './mail-worker-loop.ts';
 import {admitMailAttempt,type SesHandoffConfig,type HandoffAdmission} from './mail-attempts.ts';
 import {bindSesProviderReceipt} from './ses-smtp-receipt.ts';
 import {lockMailScope} from './recipient-suppression.ts';
+import {addDays} from './billing-calendar.ts';
+import {billingTrialReminderLive} from './billing-trial-reminders.ts';
 
 export interface OperatorNoticeMailer {sendOperatorNotice?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
 export interface OwnerTransferMailer {sendOwnerTransfer?(message:OwnerTransferMail,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;}
@@ -21,7 +23,7 @@ export interface EmailRecoveryMailer {sendEmailRecovery?(message:AccountEmail,co
 export interface PaidMailPauseMailer {
   sendPaidMailPause?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
 }
-export type EmailKind = 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+export type EmailKind = 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 type Status = 'pending' | 'processing' | 'sent' | 'expired' | 'cancelled' | 'failed';
 type Failure = EmailDeliveryFailure | 'payload_unavailable' | 'attempts_exhausted';
 interface MessageRow {
@@ -96,7 +98,7 @@ export class EmailOutbox {
     if(operator)await this.enqueue(client,'paid_mail_pause',{...notice,...operator,accountId:operatorAccountId,operator:true});
   }
 
-  async enqueue(client: PoolClient, kind: EmailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice): Promise<string> {
+  async enqueue(client: PoolClient, kind: Exclude<EmailKind, 'billing_trial_reminder'>, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice): Promise<string> {
     if (!['verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
     if(kind==='service_alert')return (await this.enqueueServiceAlerts(client,[message as ServiceAlert]))[0]!;
     let tokenHash: string | null = null;
@@ -138,18 +140,31 @@ export class EmailOutbox {
     }
     if (message.locale !== undefined) content.locale = message.locale;
     const id = randomUUID();
+    await client.query(`INSERT INTO email_outbox (id, kind, token_hash, key_id, payload, expires_at)
+      VALUES ($1,$2,$3,$4,$5,$6)`, [id, kind, tokenHash, this.#active, this.#seal(id,kind,content), expiresAt]);
+    return id;
+  }
+
+  async enqueueBillingTrialReminder(client: PoolClient, id: string, message: BillingTrialReminder): Promise<boolean> {
+    if (!validBillingTrialReminder(message) || normaliseEmail(message.email)!==message.email
+      || (message.locale!==undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
+    const expiresAt = new Date(`${addDays(message.dueOn,1)}T00:00:00Z`);
+    const result = await client.query(`INSERT INTO email_outbox(id,kind,key_id,payload,expires_at)
+      VALUES ($1,'billing_trial_reminder',$2,$3,$4) ON CONFLICT(id) DO NOTHING`,
+    [id,this.#active,this.#seal(id,'billing_trial_reminder',message),expiresAt]);
+    return result.rowCount === 1;
+  }
+
+  #seal(id: string, kind: EmailKind, content: AccountNotification): Buffer {
     const nonce = randomBytes(12);
     const cipher = createCipheriv('aes-256-gcm', this.#keys.get(this.#active)!, nonce);
     cipher.setAAD(aad(id, kind, this.#active));
     const encrypted = Buffer.concat([cipher.update(JSON.stringify(content), 'utf8'), cipher.final()]);
-    const payload = Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
-    await client.query(`INSERT INTO email_outbox (id, kind, token_hash, key_id, payload, expires_at)
-      VALUES ($1,$2,$3,$4,$5,$6)`, [id, kind, tokenHash, this.#active, payload, expiresAt]);
-    return id;
+    return Buffer.concat([nonce, cipher.getAuthTag(), encrypted]);
   }
 
   /** Only the delivery worker should recover plaintext; it must never log this return value. */
-  open(row: MessageRow): AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice {
+  open(row: MessageRow): AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | BillingTrialReminder {
     try {
       const key = this.#keys.get(row.key_id);
       if (!key || row.payload.length < 29) throw new Error();
@@ -158,6 +173,10 @@ export class EmailOutbox {
       decipher.setAuthTag(row.payload.subarray(12, 28));
       const message = JSON.parse(Buffer.concat([decipher.update(row.payload.subarray(28)), decipher.final()]).toString('utf8'));
       if (!message || typeof message.email !== 'string' || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error();
+      if (row.kind === 'billing_trial_reminder') {
+        if (!validBillingTrialReminder(message)) throw new Error();
+        return message;
+      }
       if (row.kind === 'service_alert' && !validServiceAlert(message))throw new Error();
       if(row.kind==='owner_transfer'&&!validOwnerTransferMail(message))throw new Error();
       if(row.kind==='venue_signing_lost'&&!validVenueSigningNotice(message))throw new Error();
@@ -172,6 +191,7 @@ export class EmailOutbox {
 }
 
 type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer> & {
+  sendBillingTrialReminder?(message: AccountNotification, context: EmailDeliveryContext): Promise<void>;
   sendVenueSigningLost?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
 };
 
@@ -234,8 +254,10 @@ export class EmailWorker {
     // Captured messages never acquire provider locks or create an SES attempt.
     const pilot=this.#sesRecipient;
     const signingNotice=claim.kind==='venue_signing_lost',pauseNotice=claim.kind==='paid_mail_pause';
-    // The local Mailpit adapter is the only sender for pause notices.
-    if(pauseNotice&&(this.#ses||!this.#mailer.sendPaidMailPause)){
+    const trialReminder=claim.kind==='billing_trial_reminder';
+    // These notices may only reach the private Mailpit. The provider pilot forbids both.
+    if((pauseNotice&&(this.#ses||!this.#mailer.sendPaidMailPause))
+      ||(trialReminder&&(this.#ses||!this.#mailer.sendBillingTrialReminder))){
       await this.#fail(claim,'delivery_configuration',false);
       return true;
     }
@@ -265,7 +287,8 @@ export class EmailWorker {
     let onTimeout:(()=>void)|undefined;
     try {
       if(signal.aborted)throw new EmailDeliveryError('delivery_timeout');
-      const send = () => pauseNotice ? this.#mailer.sendPaidMailPause!(message,context) : signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
+      const send = () => trialReminder ? this.#mailer.sendBillingTrialReminder!(message,context)
+        : pauseNotice ? this.#mailer.sendPaidMailPause!(message,context) : signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
         : claim.kind === 'password_reset' ? mailer.sendPasswordReset(message as AccountEmail, context)
         : claim.kind === 'email_recovery' ? mailer.sendEmailRecovery!(message as AccountEmail, context)
         : mailer.sendPasswordChanged(message, context);
@@ -380,6 +403,7 @@ export class EmailWorker {
   }
 
   async #live(client:PoolClient,row: MessageRow, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail): Promise<boolean> {
+    if (row.kind === 'billing_trial_reminder') return validBillingTrialReminder(message) && billingTrialReminderLive(client,message);
     if(row.kind==='paid_mail_pause'){
       if(!validPaidMailPauseNotice(message)||message.operator&&message.accountId!==this.#paidMailPauseOperatorId)return false;
       return !!(await client.query(`SELECT 1 FROM cloud_accounts a JOIN cloud_credentials c ON c.account_id=a.id

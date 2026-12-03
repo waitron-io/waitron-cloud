@@ -1,6 +1,7 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
-import { validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
-export type AccountMailKind = 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+import {trialReminderDates} from './billing-trials.ts';
+import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+export type AccountMailKind = 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
     cloud_month:'Cloud monthly cap',cloud_day:'Cloud daily cap',free_month:'Shared monthly cap for free accounts',free_day:'Shared daily cap for free accounts'},
@@ -21,10 +22,28 @@ const copy = {
     expiry: 'Este enlace de un solo uso caduca el', ignore: 'Si no has solicitado este correo, puedes ignorarlo.',
   },
 };
-export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail): {subject: string; text: string} {
+export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder): {subject: string; text: string} {
   if (message.locale !== undefined && !validLocale(message.locale)) throw new Error('Invalid account email');
   const locale = message.locale ?? 'en';
   const text = copy[locale];
+  if (kind === 'billing_trial_reminder') {
+    if (!validBillingTrialReminder(message)) throw new Error('Invalid account email');
+    const [,lastDay] = trialReminderDates(message.trialEndsOn);
+    const date = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'es-ES', {dateStyle: 'long', timeZone: 'UTC'}).format(new Date(lastDay));
+    const venue = message.venueName ?? message.venueId;
+    const link = new URL('/account/billing', origin);
+    link.hash = new URLSearchParams({lang: locale}).toString();
+    if (locale === 'es') return {subject: 'Tu prueba Connected termina pronto', text: [
+      `Último día de la prueba de ${venue}: ${date} (UTC).`,
+      'Test Cloud no realiza cobros. Guardar un método de pago no cambia el fin de la prueba ni la fecha programada de fin de las copias de seguridad.',
+      `Abre Facturación: ${link.href}`,
+    ].join('\n')};
+    return {subject: 'Your Connected trial ends soon', text: [
+      `Last trial day for ${venue}: ${date} (UTC).`,
+      'Test Cloud collects no payment. Saving a payment method changes neither the trial end nor any scheduled backup cutoff.',
+      `Open Billing: ${link.href}`,
+    ].join('\n')};
+  }
   if(kind==='paid_mail_pause'){
     if(!validPaidMailPauseNotice(message))throw new Error('Invalid account email');
     const venue=message.venueName??`${locale==='es'?'ID del local':'Venue ID'}: ${message.venueId}`;

@@ -3,6 +3,14 @@ import {syncBuiltinESMExports} from 'node:module';
 import {test} from 'node:test';
 import {runTestEmailQueues} from './email-worker.mjs';
 
+test('one-shot email work scans trial reminders before delivery only in test venue-level mode',async()=>{
+ for(const [mode,expected] of [['existing',['deliver']],['test-free-paid',['deliver']],['test-venue-levels',['scan','deliver']]]){
+  const stages=[];
+  await runTestEmailQueues({mode,once:true,trialReminders:async()=>stages.push('scan'),account:{async runOnce(){stages.push('deliver');return false;}}});
+  assert.deepEqual(stages,expected,mode);
+ }
+});
+
 test('signing listing failures let one-shot email delivery finish',async t=>{
  const logged=t.mock.method(console,'error',()=>{});
  const signing=async()=>{throw Error('listing failed');};
