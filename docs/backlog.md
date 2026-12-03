@@ -520,8 +520,9 @@ for the test inbox. Waitron still needs to read these fields on the box for the
 paired Test Cloud check. The signed relay can deliver attendance questions, monthly hours reminders and
 five more box alerts to Mailpit in English or Spanish. These messages use the
 venue’s monthly allowance. The [disposable Mailpit check](transactional-email-relay-contract.md#full-reports-and-invoices)
-covers full daily reports and an invoice with a 1 MiB PDF. The shared Test Cloud
-still needs a matching queue policy and configuration for maximum-size invoices.
+covers full daily reports and an invoice with a 1 MiB PDF. The Amazon Test Cloud
+configuration gives that invoice room in the queue and private inbox. The shared
+instance still needs the [queue policy update and paired invoice check](transactional-email-relay-contract.md#update-an-existing-test-cloud-queue).
 The [offline paid failure checks](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud)
 bind a bounced invoice to its original message and give the venue’s signed box
 its recent failures. In the [offline signed retry check](transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test),

@@ -53,6 +53,10 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
   }
   const queued = await f.request('submit', envelope);
   assert.equal(queued.status, 202, queued.text);
+  if (body.class === 'invoice') {
+   const {bytes} = (await f.db.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0];
+   assert.ok(bytes > 1000000 && bytes < 2000000, String(bytes));
+  }
  }
  const worker = new RelayWorker(f.db.pool, {
   mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
@@ -89,9 +93,10 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
   const summary = matches[0]!;
   assert.ok(summary.Size > 0 && summary.Size < 16000000, String(summary.Size));
   const route = 'message/' + summary.ID;
-  return {route, detail: await (await get(route)).json() as Detail};
+  return {route, size: summary.Size, detail: await (await get(route)).json() as Detail};
  }
  const capturedBill = await capture(bill.body.messageId);
+ assert.ok(capturedBill.size < 2000000, String(capturedBill.size));
  assert.deepEqual(capturedBill.detail.From, {Address: beforeSigning.address, Name: beforeSigning.name});
  assert.deepEqual(capturedBill.detail.ReplyTo.map(({Address}) => Address), [beforeSigning.replyTo]);
  assert.equal(capturedBill.detail.Attachments.length, 1);

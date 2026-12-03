@@ -12,6 +12,7 @@ test('LAN override replaces ports, isolates private state and keeps independent 
  assert.equal(value.services.account.networks.default.ipv4_address,'10.79.0.3');assert.equal(value.name,'waitron-cloud-test');assert.deepEqual(value.services.account.ports,undefined);
  assert.deepEqual(value.services.proxy.ports.map(p=>[p.host_ip,p.published,p.target]),[['192.168.10.10','3000',3000]]);
  for(const service of ['postgres','mailpit','storage','gateway'])for(const port of value.services[service].ports)assert.equal(port.host_ip,'127.0.0.1',service);
+ assert.equal(value.services.mailpit.environment.MP_MAX_MESSAGE_SIZE,'1');
  assert.equal(value.services.mailpit.ports.length,2);assert.equal(value.services.postgres.ports.length,1);
  for(const [name,service] of Object.entries(value.services)){
   assert.equal(service.build,undefined,name);assert.ok(!service.volumes?.some(v=>v.type==='bind'),name);
@@ -77,12 +78,27 @@ test('Amazon gateway receives the configured remote certificate issuer',()=>{
 
 test('Amazon override configures HTTPS without publishing database, mail or internal storage',async()=>{
  const accountId='f3a33048-3e2b-498a-b8b5-66e1d143cb5b';
- const value=JSON.parse(execFileSync('docker',['compose','--profile','*','--env-file','deploy/test-cloud/test.env','-f','compose.yaml','-f','deploy/test-cloud/compose.yaml','-f','deploy/test-cloud/compose.amazon.yaml','config','--format','json'],{cwd:root,encoding:'utf8',env:{...process.env,TEST_CLOUD_ORIGIN:'https://cloud.example.test',TEST_CLOUD_CERTIFICATE_SOURCE:'/tmp/synthetic-certificates',CLOUD_BILLING_ACCOUNT_TEST_IDS:accountId}}));
+ const env={...process.env,TEST_CLOUD_ORIGIN:'https://cloud.example.test',
+  TEST_CLOUD_CERTIFICATE_SOURCE:'/tmp/synthetic-certificates',CLOUD_BILLING_ACCOUNT_TEST_IDS:accountId,
+  CLOUD_TEST_ALLOWANCES:undefined,CLOUD_ALLOWANCE_CALENDAR:undefined};
+ const render=environment=>JSON.parse(execFileSync('docker',['compose','--profile','*','--env-file','deploy/test-cloud/test.env','-f','compose.yaml','-f','deploy/test-cloud/compose.yaml','-f','deploy/test-cloud/compose.amazon.yaml','config','--format','json'],{cwd:root,encoding:'utf8',env:environment}));
+ const value=render(env);
  const{validateDeployment}=await import('../../scripts/test-cloud-deploy.mjs');assert.equal(validateDeployment(value,{image:value.services.account.image,target:'amazon',origin:'https://cloud.example.test',certificateSource:'/tmp/synthetic-certificates'}).ready,true);
  assert.equal(value.services.account.environment.CLOUD_VENUE_SERVICE_LEVELS,'test');
  assert.equal(value.services.account.environment.CLOUD_BILLING_ACCOUNT_TEST_IDS,accountId);
  for(const [name,service] of Object.entries(value.services))if(name!=='account')assert.equal(service.environment?.CLOUD_BILLING_ACCOUNT_TEST_IDS,undefined,name);
  assert.deepEqual(value.services.proxy.ports.map(p=>[p.host_ip,p.published,p.target]),[['0.0.0.0','443',443]]);
+ assert.equal(value.services.mailpit.environment.MP_MAX_MESSAGE_SIZE,'2');
+ const {testRelayQueuedPayloadBytes}=await import('./relay-runtime.mjs');
+ assert.equal(testRelayQueuedPayloadBytes,2000000);
+ const enabled=render({...env,CLOUD_TEST_ALLOWANCES:'1',CLOUD_ALLOWANCE_CALENDAR:'UTC'});
+ for(const [name,service] of Object.entries(value.services)){
+  const usesAllowance=name==='account'||name==='email-worker';
+  assert.notEqual(service.environment?.CLOUD_TEST_ALLOWANCES,'1',name);
+  assert.equal(service.environment?.CLOUD_ALLOWANCE_CALENDAR??undefined,undefined,name);
+  assert.equal(enabled.services[name].environment?.CLOUD_TEST_ALLOWANCES,usesAllowance?'1':undefined,name);
+  assert.equal(enabled.services[name].environment?.CLOUD_ALLOWANCE_CALENDAR,usesAllowance?'UTC':undefined,name);
+ }
  for(const name of ['account','postgres','mailpit','storage'])assert.equal(value.services[name].ports,undefined,name);
  assert.deepEqual(value.services.gateway.ports.map(p=>[p.host_ip,p.published,p.target,p.protocol]),[['0.0.0.0','51820',51820,'udp']]);
  const challenge=value.services['http-challenges'];assert.ok(challenge,'independent challenge listener missing');assert.equal(challenge.restart,'unless-stopped');assert.deepEqual(challenge.ports.map(p=>[p.host_ip,p.published,p.target,p.protocol]),[['0.0.0.0','80',8080,'tcp']]);assert.equal(challenge.depends_on,undefined);assert.equal(Number(challenge.mem_limit),64*1024*1024);assert.ok(challenge.volumes.every(v=>v.read_only));assert.deepEqual(challenge.volumes.map(v=>v.target).sort(),['/run/account-webroot','/run/remote-challenges']);
