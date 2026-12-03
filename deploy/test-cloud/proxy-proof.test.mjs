@@ -11,11 +11,12 @@ const exec=promisify(execFile);let image=process.env.TEST_CLOUD_DOCKER_PROOF_IMA
 before(async()=>{if(!image){const tag='cloud-test-proxy-'+randomUUID();await exec('docker',['build','-q','-f','deploy/test-cloud/test-fixtures/proxy.Dockerfile','-t',tag,'.'],{timeout:180000,maxBuffer:1024*1024});image=tag;ownedImage=tag;}},{timeout:180000});
 after(async()=>{if(ownedImage)await exec('docker',['image','rm',ownedImage],{timeout:30000});});
 for (const {name, config, certificate, targetPort} of [
- {name:'real TLS proxy enforces authority before an independent backend and removes forwarding spoof',config:'deploy/test-cloud/proxy.cfg',certificate:'/run/local-stack/lan/proxy.pem',targetPort:3000},
+ {name:'real TLS proxy enforces authority before an independent backend and removes forwarding spoof',certificate:'/run/local-stack/lan/proxy.pem',targetPort:3000},
  {name:'one-host TLS proxy refuses signup and replaces forwarding headers',config:'deploy/one-host/haproxy.cfg',certificate:'/run/one-host/proxy.pem',targetPort:443},
 ]) test(name, {timeout:45000},async t=>{
- const program=`import{bootstrapTestCloud}from'/app/deploy/test-cloud/bootstrap.mjs';import{readFile,writeFile}from'node:fs/promises';import{createServer}from'node:http';import{spawn}from'node:child_process';await bootstrapTestCloud('/tmp/private');let cfg=await readFile('/input/proxy.cfg','utf8');cfg=cfg.replace('${certificate}','/tmp/private/lan/proxy.pem').replace('account:3000','127.0.0.1:3001');if(process.env.MUTATION)cfg=cfg.split('\\n').filter(line=>!line.includes(process.env.MUTATION)).join('\\n');await writeFile('/tmp/proxy.cfg',cfg);const backend=createServer((req,res)=>res.end(JSON.stringify(req.headers)));await new Promise(r=>backend.listen(3001,'127.0.0.1',r));const child=spawn('haproxy',['-W','-db','-f','/tmp/proxy.cfg'],{stdio:'inherit'});child.on('exit',code=>process.exit(code??1));console.log('PUBLIC_CA '+(await readFile('/tmp/private/lan/ca.pem')).toString('base64'));`;
- const args=['run','--detach','--read-only','--memory','128m','--tmpfs','/tmp:mode=0700','--publish',`127.0.0.1::${targetPort}`,'--mount',`type=bind,src=${resolve(config)},dst=/input/proxy.cfg,readonly`,'--env','CLOUD_HTTPS_HOST=waitron.local:3000',...(process.env.TEST_CLOUD_PROXY_MUTATION?['--env','MUTATION='+process.env.TEST_CLOUD_PROXY_MUTATION]:[]),image,'node','--input-type=module','-e',program];
+ const configPath = config ? '/input/proxy.cfg' : '/app/deploy/test-cloud/proxy.cfg';
+ const program=`import{bootstrapTestCloud}from'/app/deploy/test-cloud/bootstrap.mjs';import{readFile,writeFile}from'node:fs/promises';import{createServer}from'node:http';import{spawn}from'node:child_process';await bootstrapTestCloud('/tmp/private');let cfg=await readFile('${configPath}','utf8');cfg=cfg.replace('${certificate}','/tmp/private/lan/proxy.pem').replace('account:3000','127.0.0.1:3001');if(process.env.MUTATION)cfg=cfg.split('\\n').filter(line=>!line.includes(process.env.MUTATION)).join('\\n');await writeFile('/tmp/proxy.cfg',cfg);const backend=createServer((req,res)=>res.end(JSON.stringify(req.headers)));await new Promise(r=>backend.listen(3001,'127.0.0.1',r));const child=spawn('haproxy',['-W','-db','-f','/tmp/proxy.cfg'],{stdio:'inherit'});child.on('exit',code=>process.exit(code??1));console.log('PUBLIC_CA '+(await readFile('/tmp/private/lan/ca.pem')).toString('base64'));`;
+ const args=['run','--detach','--read-only','--memory','128m','--tmpfs','/tmp:mode=0700','--publish',`127.0.0.1::${targetPort}`,...(config?['--mount',`type=bind,src=${resolve(config)},dst=/input/proxy.cfg,readonly`,'--env','CLOUD_HTTPS_HOST=waitron.local:3000']:[]),...(process.env.TEST_CLOUD_PROXY_MUTATION?['--env','MUTATION='+process.env.TEST_CLOUD_PROXY_MUTATION]:[]),image,'node','--input-type=module','-e',program];
  const run=async args=>(await exec('docker',args,{timeout:30000,maxBuffer:1024*1024})).stdout.trim();const id=await run(args);t.after(async()=>{await run(['stop','--time','5',id]);await run(['rm','-v',id]);});
  let ca;for(let n=0;n<100;n++){const line=(await run(['logs',id])).split('\n').find(line=>line.startsWith('PUBLIC_CA '));if(line){ca=Buffer.from(line.slice(10),'base64');break;}await new Promise(r=>setTimeout(r,100));}assert.ok(ca,'public CA missing');
  const port=Number((await run(['port',id,`${targetPort}/tcp`])).split(':').at(-1));
@@ -25,9 +26,10 @@ for (const {name, config, certificate, targetPort} of [
  const value=JSON.parse((await send({origin:'https://waitron.local:3000','x-forwarded-for':'spoof','x-forwarded-host':'evil.test','x-forwarded-proto':'http','x-forwarded-port':'1',forwarded:'for=evil','x-real-ip':'evil'})).body);
  assert.equal(value.host,'waitron.local:3000');assert.equal(value.origin,'https://waitron.local:3000');assert.notEqual(value['x-forwarded-for'],'spoof');assert.match(value['x-forwarded-for'],/^\d+\.\d+\.\d+\.\d+$/);assert.equal(value['x-forwarded-proto'],'https');
  for(const name of ['forwarded','x-forwarded-host','x-forwarded-port','x-real-ip'])assert.equal(value[name],undefined,name);
- if(targetPort===443){
+ if(config){
+  assert.equal((await send({},'/api/health/ready')).status,200);
   assert.equal((await send({},'/signup')).status,403);
-  for(const path of ['/api/account/signup/request','/api/account/signup/complete','/api/account/%73ignup/request','/api/./account/signup/request','/api/account/../account/signup/request']){
+  for(const path of ['/signup/next','/api\\account/signup/request','/api/account/signup/request','/api/account/signup/complete','/api/account/%73ignup/request','/api/./account/signup/request','/api/account/../account/signup/request']){
    assert.equal((await send({},path,'POST')).status,403,path);
   }
  }

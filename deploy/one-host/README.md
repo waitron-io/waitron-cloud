@@ -25,6 +25,6 @@ curl --fail --cacert "$HOME/.config/waitron-one-host/local-ca.pem" \
   https://account.example.test:8443/api/health/ready
 ```
 
-Use the certificate authority that signed your local certificate in `--cacert`. Open the same origin in a browser to reach the portal. The shared login screen still shows a signup link and the proxy refuses that route. The account waits for the migration job to finish and checks the recorded migrations before listening. The HTTPS proxy is the only service with a host port. It replaces incoming forwarding headers with the peer address it sees. With a loopback bind on the test box, Docker forwards the connection from its bridge gateway and the account uses that address for rate limits.
+Use the certificate authority that signed your local certificate in `--cacert`. Open the same origin in a browser to reach the portal. The shared login screen still shows a signup link and the proxy refuses that route. The account waits for the migration job to finish and checks the recorded migrations before listening. The HTTPS proxy is the only service with a host port. It replaces incoming forwarding headers with the peer address it sees. When Docker forwards loopback connections from its bridge gateway, those connections share the gateway’s rate limit.
 
 To stop the stack while keeping pairing data, run the same Compose command with `down` instead of `up -d --wait --wait-timeout 90`. Keep the PostgreSQL volume and the same runtime keys when bringing it back up.
