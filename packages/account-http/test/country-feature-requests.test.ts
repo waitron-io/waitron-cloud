@@ -7,6 +7,7 @@ import {createSession} from '@waitron-cloud/identity';
 import {createLeaseIssuer, transaction} from '@waitron-cloud/registration';
 import {migrate} from '../../registration/src/migrate.ts';
 import {migrationRelease} from '../../registration/test/fixtures/migration-release.ts';
+import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {connectedVenue, database} from '../../translation/test/fixtures.ts';
@@ -101,6 +102,20 @@ test('concurrent votes and another venue or successor owner share one organisati
  await expectReply(await vote(entry.id, venue, successor), 200, repeat);
  await expectReply(await read(next.venueId, successor), 200, {requests: [{...entry, voteCount: 1}]});
  await expectReply(await vote(entry.id, next.venueId, successor), 200, {...repeat, voteCount: 2});
+});
+
+test('a vote waiting for a hide refuses the newly hidden suggestion', async () => {
+ await expectReply(await send(), 200, {received: true});
+ const {requests: [entry]} = await (await read()).json();
+ let pending: Promise<Response>|undefined;
+ await transaction(db.secondPool, async writer => {
+  await writer.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE public_id=$1', [entry.id]);
+  const {rows: [{pid}]} = await writer.query('SELECT pg_backend_pid() AS pid');
+  pending = vote(entry.id);
+  await waitLock(db.pool, db.schema, 'FROM country_feature_requests f', pid);
+ }).catch(async error => { await pending; throw error; });
+ await expectReply(await pending!, 404, {error: 'not_found'});
+ assert.equal((await db.pool.query('SELECT 1 FROM country_feature_request_votes')).rowCount, 0);
 });
 
 test('voting gives the same not found answer for unknown, foreign and hidden requests', async () => {

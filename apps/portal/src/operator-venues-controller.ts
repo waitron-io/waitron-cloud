@@ -54,11 +54,10 @@ export class OperatorVenuesController {
   await this.#run(async current=>{
    const reply=await accountRequest('/operator/venues/feature-requests/hide',{requestId});
    if(!current())return;
-   if(reply.ok||reply.status===404){
-    this.featureRequests=this.featureRequests?.filter(entry=>entry.id!==requestId);
-    this.confirmFeatureId=undefined;
-   }
-   if(!reply.ok)this.#failure(reply);
+   if(!reply.ok&&reply.status!==404){this.#failure(reply);return;}
+   this.featureRequests=this.featureRequests?.filter(entry=>entry.id!==requestId);
+   this.confirmFeatureId=undefined;
+   if(!reply.ok)this.error='featureRequestUnavailable';
   });
  }
  async search(query:string){

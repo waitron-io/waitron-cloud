@@ -69,7 +69,7 @@ export class CountryFeatureRequestsController {
    else this.error = 'unavailable';
   } else if (reply.status === 404) {
    this.requests = this.requests?.filter(entry => entry.id !== requestId);
-   this.error = 'linkUnavailable';
+   this.error = 'featureRequestUnavailable';
   } else this.#failure(reply);
   this.#changed();
  }

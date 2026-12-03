@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {createSession} from '@waitron-cloud/identity';
 import {transaction} from '@waitron-cloud/registration';
 import {connectedVenue} from '../../../packages/translation/test/fixtures.ts';
-import {contextSignIn, prepareBrowserActionWindow, startPortalFixture} from './fixtures.ts';
+import {contextSignIn, mailFor, startPortalFixture} from './fixtures.ts';
 
 test('an owner votes on a signed suggestion and an operator hides it from the country list', async () => {
  const operator = randomUUID();
@@ -38,7 +38,7 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
    await page.getByRole('button', {name: label, exact: true}).press('Enter');
    await page.getByRole('heading', {name: suggestion.title, exact: true}).waitFor();
    const item = page.getByRole('listitem').filter({has: page.getByRole('heading', {name: suggestion.title, exact: true})});
-   assert.equal(await item.locator('p').first().textContent(), suggestion.description);
+   assert.equal(await item.locator('p').textContent(), suggestion.description);
    assert.equal(await item.locator('em').count(), 0);
    if (screenshots) {
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -59,7 +59,6 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
   const staff = await f.browser.newContext();
   await staff.addCookies([{name: 'cloud_session', value: actor.token, url: f.origin, httpOnly: true},
    {name: 'cloud_csrf', value: actor.csrfToken, url: f.origin}]);
-  await prepareBrowserActionWindow(f, staff);
   const staffPage = await staff.newPage();
   staffPage.setDefaultTimeout(7000);
   for (const {locale, colorScheme, width} of layouts) {
@@ -83,7 +82,21 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
   await staffPage.getByRole('button', {name: 'Cancel', exact: true}).click();
   await staffPage.getByRole('heading', {name: suggestion.title, exact: true}).waitFor();
   await staffPage.getByRole('button', {name: /^Hide suggestion/}).click();
-  await staffPage.getByRole('button', {name: 'Confirm hide', exact: true}).click();
+  const confirm = staffPage.getByRole('button', {name: 'Confirm hide', exact: true});
+  await confirm.click();
+  const proof = staffPage.locator('#action-proof-heading');
+  await proof.waitFor();
+  await staffPage.getByRole('button', {name: 'Email a code', exact: true}).click();
+  const input = staffPage.locator('wt-input[name=actionProofCode] input');
+  await input.waitFor();
+  await f.drainMail();
+  const mail = await mailFor('operator@example.test', 'Your Waitron Cloud verification code', f.mailEvidence);
+  const code = mail.match(/^([0-9]{6})$/m)?.[1];
+  assert.ok(code);
+  await input.fill(code);
+  await staffPage.locator('#action-proof-verify').click();
+  await proof.waitFor({state: 'detached'});
+  await confirm.click();
   await staffPage.getByRole('heading', {name: suggestion.title, exact: true}).waitFor({state: 'detached'});
   await page.reload();
   await page.getByRole('button', {name: 'Feature requests', exact: true}).click();

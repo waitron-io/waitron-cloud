@@ -212,8 +212,9 @@ returns 404 when you try to vote.
 
 With the test operator console and country list enabled, choose **Feature
 requests** on **Find a venue**. Choose **Hide suggestion**, then confirm and
-verify your sign-in if prompted. The shared list stops showing the text, and
-the original sender keeps the exact private receipt under **Sent reports**.
+verify your sign-in if prompted. The shared list removes that submission, and
+the original sender keeps the exact private receipt under **Sent reports**. A
+new submission with the same text can still appear in the shared list.
 
 ```sh
 node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/country-feature-requests.test.ts

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {accountRequest} from '../src/api.ts';
+import {CountryFeatureRequestsController} from '../src/country-feature-requests-controller.ts';
+import {OperatorVenuesController} from '../src/operator-venues-controller.ts';
 
 test('country feature requests send browser proof and accept only public list fields', async t => {
  const venueId = '12345678-1234-4234-8234-123456789abc';
@@ -63,4 +65,31 @@ test('country feature requests send browser proof and accept only public list fi
  assert.deepEqual(await hide(), {ok: true, value: reply});
  reply = {hidden: true, title: text.title};
  assert.equal((await hide()).ok, false);
+
+ await t.test('a stale action drops the suggestion and explains why', async () => {
+  let show = () => {};
+  const loaded = new Promise<void>(resolve => { show = resolve; });
+  const owner = new CountryFeatureRequestsController(() => { if (owner.requests) show(); });
+  owner.account('owner');
+  reply = list;
+  owner.open(venueId);
+  await loaded;
+  status = 404;
+  reply = {error: 'not_found'};
+  await owner.vote(requestId);
+  assert.deepEqual(owner.requests, []);
+  assert.equal(owner.error, 'featureRequestUnavailable');
+
+  const operator = new OperatorVenuesController(() => {});
+  operator.account('operator');
+  status = 200;
+  reply = {requests: [text]};
+  await operator.loadFeatures();
+  operator.confirmFeature(requestId);
+  status = 404;
+  reply = {error: 'not_found'};
+  await operator.hideFeature(requestId);
+  assert.deepEqual(operator.featureRequests, []);
+  assert.equal(operator.error, 'featureRequestUnavailable');
+ });
 });

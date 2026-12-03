@@ -312,3 +312,29 @@ test('operator feature moderation requires the country list and hides a request 
   WHERE venue_id=$1`,[venueId]);
  assert.deepEqual(rows,[{event_type:'feature_request.hidden',actor_id:customer,subject_kind:'feature_request',subject_id:local.public_id}]);
 });
+
+
+test('hiding refuses proof that expires while waiting for the request lock',async()=>{
+ const venueId=await venue('Feature proof expiry'),installationId=randomUUID();
+ await db.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',[installationId,venueId,randomUUID()]);
+ const {rows:[{public_id:requestId}]}=await db.pool.query(`INSERT INTO country_feature_requests
+  (country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
+  VALUES('ES','test',$1,$2,gen_random_uuid(),repeat('a',64),'Proof','Test') RETURNING public_id`,[venueId,installationId]);
+ const actor=await session(customer);await openProofWindow(db.pool,actor.token);
+ const tokenHash=createHash('sha256').update(actor.token).digest('hex');
+ let pending:Promise<Response>|undefined;
+ await transaction(db.secondPool,async blocker=>{
+  await blocker.query('SELECT id FROM country_feature_requests WHERE public_id=$1 FOR NO KEY UPDATE',[requestId]);
+  const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
+  const {rows:[{deadline}]}=await db.pool.query(`UPDATE cloud_sessions SET action_proved_at=clock_timestamp()-interval '596 seconds'
+   WHERE token_hash=$1 RETURNING action_proved_at+interval '10 minutes' AS deadline`,[tokenHash]);
+  pending=send(app(true,false,'ES',customer,true),actor,'192.0.2.46')('feature-requests/hide',{requestId});
+  await waitLock(db.pool,db.schema,'FROM country_feature_requests f JOIN venues v',pid);
+  await blocker.query("SELECT pg_sleep(GREATEST(0,EXTRACT(epoch FROM ($1::timestamptz-clock_timestamp())))+0.05)",[deadline]);
+ }).catch(async error=>{await pending;throw error;});
+ const reply=await pending!;
+ assert.equal(reply.status,403);
+ assert.deepEqual(await reply.json(),{error:'proof_required'});
+ assert.equal((await db.pool.query('SELECT hidden_at FROM country_feature_requests WHERE public_id=$1',[requestId])).rows[0].hidden_at,null);
+ assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+});
