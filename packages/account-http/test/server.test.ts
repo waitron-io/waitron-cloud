@@ -463,6 +463,7 @@ test('CLI refuses an invalid production guest menu venue before opening a listen
  const production={NODE_ENV:'production',CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus};
  for(const overrides of [
   {...production,CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:'invalid'},
+  {...production,CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:''},
   {CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},
  ]){
   const running=cli(overrides);
@@ -471,6 +472,7 @@ test('CLI refuses an invalid production guest menu venue before opening a listen
     running.child.stdout.once('data',()=>reject(Error('invalid production menu setting started a server'))))]);
    assert.equal(outcome.code,1);
    assert.equal(outcome.stdout,'');
+   assert.equal(outcome.stderr,'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans\n');
   }finally{if(running.child.exitCode===null)await running.stop();}
  }
 });
@@ -497,7 +499,9 @@ test('production account startup fails when its private guest menu bind is occup
  const startup=startAccountServer({pool:db.pool,outbox:db.outbox,
   config:{...config(),portalOrigin:'https://example.invalid',production:true},port:0,
   productionGuestMenuVenueId:randomUUID(),guestMenuAuthorityBind:{host:'127.0.0.1',port:address.port}});
- await assert.rejects(startup.then(async running=>{await running.close();return running;}),{code:'EADDRINUSE'});
+ await assert.rejects(startup.then(async running=>{await running.close();return running;}),error=>
+  error instanceof Error&&error.message==='production_guest_menu_bind_failed'&&
+  (error.cause as NodeJS.ErrnoException)?.code==='EADDRINUSE');
 });
 
 test('CLI forwards test plan mode to lifecycle and staff certificate boundaries',async()=>{

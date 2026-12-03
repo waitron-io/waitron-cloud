@@ -90,6 +90,7 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
   const bind=options.guestMenuAuthorityBind??guestMenuAuthority;
   const menuReader=options.productionGuestMenuVenueId
     ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,options.productionGuestMenuVenueId)
+      .catch(cause=>{throw new Error('production_guest_menu_bind_failed',{cause});})
     :undefined;
   try{
     await new Promise<void>((resolve, reject) => {

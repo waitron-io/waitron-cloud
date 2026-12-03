@@ -90,9 +90,14 @@ try {
     await stopped;
   }
 } catch(error) {
-  console.error(error instanceof Error&&error.message==='cloud_operator_account_invalid'
+  const reason=error instanceof Error?error.message:'';
+  console.error(reason==='cloud_operator_account_invalid'
     ?'Account server requires a lowercase UUID in CLOUD_OPERATOR_ACCOUNT_ID'
-    :error instanceof Error&&error.message==='backup.installation_issuer_required'
+    :reason==='production_guest_menu_invalid'
+    ?'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans'
+    :reason==='production_guest_menu_bind_failed'
+    ?'Account server could not bind the private guest menu reader'
+    :reason==='backup.installation_issuer_required'
     ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY when backup capture is configured'
     :'Account server failed; check database, migrations and configuration'); process.exitCode = 1;
 } finally {

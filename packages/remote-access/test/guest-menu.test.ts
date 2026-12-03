@@ -68,6 +68,7 @@ test('the private menu read returns unavailable while a database lock stalls eli
 test('production reader admits only the current unblocked pilot installation',async t=>{
  const f=await guestMenuFixture(db,'production');
  const other=await registerGuestMenuInstallation(db.pool,f.owner,'production');
+ const unplacedOther=await registerGuestMenuInstallation(db.pool,f.owner,'production');
  const testVenue=await registerGuestMenuInstallation(db.pool,f.owner,'test');
  const remote=new RemoteAccessStore(db.pool);
  const key=()=>randomBytes(32).toString('base64');
@@ -89,7 +90,11 @@ test('production reader admits only the current unblocked pilot installation',as
  assert.equal((await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}`)).status,404);
  assert.equal(await check(other.venueId,other.installationId),404);
  assert.equal(await check(f.venueId,other.installationId),404);
- assert.equal(await check(testVenue.venueId,testVenue.installationId,testPilot.port),404);
+ await db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[cell.id,testVenue.venueId]);
+ assert.equal(await check(testVenue.venueId,testVenue.installationId,testPilot.port),404,'a production cell cannot admit a test venue');
+ await db.pool.query('UPDATE remote_placements SET installation_id=$1 WHERE venue_id=$2',[unplacedOther.installationId,f.venueId]);
+ assert.equal(await check(f.venueId,unplacedOther.installationId),404,'a misplaced installation still belongs to another venue');
+ await db.pool.query('UPDATE remote_placements SET installation_id=$1 WHERE venue_id=$2',[f.installationId,f.venueId]);
  await db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[testCell.id,f.venueId]);
  assert.equal(await check(),404,'the production venue cannot borrow a test cell');
  await db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[cell.id,f.venueId]);
