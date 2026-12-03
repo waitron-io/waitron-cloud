@@ -1,5 +1,6 @@
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
+import {featureRequestItems} from './country-feature-requests-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 
 export function operatorVenuesScreen(app:PortalApp){
@@ -52,5 +53,31 @@ export function operatorVenuesScreen(app:PortalApp){
  ${count?html`<ul>${results!.venues.map(row=>html`<li class="venue-id"><a href=${`${path}#venue=${row.id}&lang=${app.locale}`}
   @click=${(event:MouseEvent)=>app.openOperatorVenue(event,row)}>${row.name}
   ${results!.venues.filter(other=>other.name===row.name).length>1?html`<small>${row.id}</small>`:nothing}</a></li>`)}</ul>`:nothing}
+ ${actions.view.operatorFeatureRequests?(controller.featureRequests===undefined?html`<wt-button .disabled=${disabled}
+  @click=${async()=>{
+   await controller.loadFeatures();
+   app.root.querySelector<HTMLElement>('#operator-feature-requests')?.focus();
+  }}>${c.countryFeatureRequests}</wt-button>`:html`<section class="country-feature-requests" aria-labelledby="operator-feature-requests">
+  <h2 id="operator-feature-requests" tabindex="-1">${c.countryFeatureRequests}</h2>
+  ${controller.featureRequests.length?featureRequestItems(controller.featureRequests,true,entry=>{
+    const hideId=`hide-feature-${entry.id}`,confirmId=`confirm-feature-${entry.id}`;
+    if(controller.confirmFeatureId===entry.id)return html`<div role="group" aria-label=${c.featureHide}
+     aria-describedby=${`hide-feature-help-${entry.id}`}>
+     <p id=${`hide-feature-help-${entry.id}`}>${c.featureHideHelp}</p>
+     <wt-form-actions>
+      <button class="text-button" type="button" id=${`cancel-feature-${entry.id}`} ?disabled=${disabled||app.actionProof.pending}
+       @click=${()=>{controller.confirmFeature();app.root.querySelector<HTMLElement>('#'+hideId)?.focus();}}>${c.featureHideCancel}</button>
+      <button class="text-button" type="button" id=${confirmId} ?disabled=${disabled||app.actionProof.pending}
+       @click=${()=>{void app.hideOperatorFeature(entry.id);}}>${c.featureHideConfirm}</button>
+     </wt-form-actions>
+    </div>`;
+    return html`<button class="text-button" id=${hideId} type="button" ?disabled=${disabled||app.actionProof.pending}
+     aria-label=${`${c.featureHide} · ${entry.title}`} @click=${()=>{
+      controller.confirmFeature(entry.id);
+      app.root.querySelector<HTMLElement>(`#cancel-feature-${entry.id}`)?.focus();
+     }}>${c.featureHide}</button>`;
+   }):html`<p role="status">${c.noCountryFeatureRequests}</p>`}
+  ${controller.confirmFeatureId&&app.actionProof.loaded&&!app.actionProof.status?.freshUntil?accountActionProofScreen(app,2):nothing}
+ </section>`):nothing}
  ${back}`;
 }

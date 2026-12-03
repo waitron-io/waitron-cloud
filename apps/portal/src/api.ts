@@ -30,11 +30,21 @@ function validOperatorVenue(value:unknown):value is OperatorVenue{
     &&(keys==='id,name,stopped'||!!paidPause&&Object.keys(paidPause).sort().join(',')==='operatorRequired,pauseId'
       &&typeof paidPause.pauseId==='string'&&operatorId.test(paidPause.pauseId)&&typeof paidPause.operatorRequired==='boolean');
 }
-function validCountryFeatureRequests(data: Record<string, unknown>): boolean {
+export type FeatureRequestText = {id: string; title: string; description: string};
+export type FeatureRequest = FeatureRequestText & {voteCount: number; voted: boolean};
+export type FeatureVote = {id: string; voteCount: number; voted: true};
+function validFeatureVote(data: Record<string, unknown>, cast: boolean) {
+  return typeof data.id === 'string' && operatorId.test(data.id) && typeof data.voted === 'boolean'
+    && (!cast || data.voted) && typeof data.voteCount === 'number' && Number.isSafeInteger(data.voteCount)
+    && data.voteCount >= Number(data.voted);
+}
+function validCountryFeatureRequests(data: Record<string, unknown>, votes: boolean): boolean {
+  const keys = votes ? 'description,id,title,voteCount,voted' : 'description,id,title';
   return Object.keys(data).length === 1 && Array.isArray(data.requests) && data.requests.length <= 50
     && data.requests.every(request => request && typeof request === 'object' && !Array.isArray(request)
-      && Object.keys(request).length === 2 && Object.hasOwn(request, 'title') && Object.hasOwn(request, 'description')
-      && typeof request.title === 'string' && typeof request.description === 'string');
+      && Object.keys(request).sort().join(',') === keys && typeof request.id === 'string' && operatorId.test(request.id)
+      && typeof request.title === 'string' && typeof request.description === 'string'
+      && (!votes || validFeatureVote(request, false)));
 }
 function validResult(path: string, value: unknown, status: number): boolean {
   if(path==='/staff-email/preview'){
@@ -52,9 +62,10 @@ function validResult(path: string, value: unknown, status: number): boolean {
   if(path==='/owner-transfers/accept'||path==='/owner-transfers/cancel')return status===200&&validOwnerTransfer(value);
   if(path==='/operator/actions/requests'||path==='/operator/actions/decide')return [200,201].includes(status)&&validCloudActionRequest(value);
   if(path==='/operator/actions'){
-    const view=value as {actions?:unknown;requests?:unknown;operatorVenues?:unknown}|null;
+    const view=value as {actions?:unknown;requests?:unknown;operatorVenues?:unknown;operatorFeatureRequests?:unknown}|null;
     const actions=view?.actions;
-    return status===200&&(view?.operatorVenues===undefined||view.operatorVenues===true)&&Array.isArray(view?.requests)
+    return status===200&&(view?.operatorVenues===undefined||view.operatorVenues===true)
+      &&(view?.operatorFeatureRequests===undefined||view.operatorFeatureRequests===true&&view.operatorVenues===true)&&Array.isArray(view?.requests)
       &&view.requests.every(validCloudActionRequest)&&Array.isArray(actions)&&actions.length>0&&actions.length<=16&&new Set(actions.map(a=>a?.id)).size===actions.length&&actions.every(a=>
       a&&typeof a.id==='string'&&Object.hasOwn(translations.en,`cloudAction_${a.id}`)&&['ask-first','act-and-report'].includes(a.policy)&&a.available===false);
   }
@@ -96,7 +107,10 @@ function validResult(path: string, value: unknown, status: number): boolean {
   if(path==='/usage/read')return validUsageSummary(value);
   if(path==='/diagnostics/read')return validDiagnosticExport(value);
   if(path==='/backups/list')return validBackupPage(value);
-  if(path==='/country-feature-requests/list')return status===200&&validCountryFeatureRequests(data);
+  if(path==='/country-feature-requests/list')return status===200&&validCountryFeatureRequests(data,true);
+  if(path==='/country-feature-requests/vote')return status===200&&Object.keys(data).sort().join(',')==='id,voteCount,voted'&&validFeatureVote(data,true);
+  if(path==='/operator/venues/feature-requests/list')return status===200&&validCountryFeatureRequests(data,false);
+  if(path==='/operator/venues/feature-requests/hide')return status===200&&Object.keys(data).length===1&&data.hidden===true;
   if(path==='/sent-reports/list')return status===200&&validSentReportsPage(value);
   if(path==='/sent-reports/read')return status===200&&validSentReportDetail(value);
   if (path === '/pairing/businesses') return validBusinesses(data.businesses);
@@ -123,13 +137,13 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const rangeRelease = path === '/backups/download-range/release';
   const download = wholeDownload || rangeRead || rangeRelease || path === '/backups/download-range/start';
   const installationWrite = path === '/installations/remove';
-  const reportRead = path === '/sent-reports/list' || path === '/sent-reports/read' || path === '/country-feature-requests/list';
+  const reportProof = path === '/sent-reports/list' || path === '/sent-reports/read' || path.startsWith('/country-feature-requests/');
   const businessPath = path === '/businesses' || path === '/organisations/rename';
   const operatorVenue = path.startsWith('/operator/venues/');
   const venueEmail = path.startsWith('/venue-email/'), staffEmail = path.startsWith('/staff-email/');
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
-  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || staffEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/usage/read' || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportRead || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
+  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || staffEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/usage/read' || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportProof || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
     headers['X-CSRF-Token'] = csrfOverride ?? browserCsrfToken();
   }
   try {
@@ -153,7 +167,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
       }
       return {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0};
     }
-    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/usage/read' || path === '/alerts' || path === '/backups/list' || download || reportRead || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
+    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/usage/read' || path === '/alerts' || path === '/backups/list' || download || reportProof || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
     const retry = response.headers.get('retry-after') ?? '';
     const serverDate = elapsedRetry ? Date.parse(response.headers.get('date') ?? '') : NaN;
     const retryAfterMs = Math.max(0, /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - (Number.isFinite(serverDate) ? serverDate : Date.now())) || 0;

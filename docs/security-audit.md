@@ -41,6 +41,11 @@ kind `venue`. The actor is an `installation` for a signed box request or a
 `platform_account` for the country operator. The source identity is the pause
 ID, which stays in the internal ledger.
 
+`feature_request.hidden` records the first hide in the test country feature
+list. The actor is the `platform_account` operator and the `feature_request`
+subject UUID is the public request ID. The event belongs to the source venue's
+organisation and carries no suggestion text.
+
 The schema has no arbitrary details or payload field. Matching codes, session
 tokens, public keys, leases, storage credentials, recovery keys and raw errors
 therefore have nowhere to be copied. PostgreSQL rejects row updates and row

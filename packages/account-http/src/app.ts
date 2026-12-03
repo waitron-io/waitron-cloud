@@ -155,6 +155,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const staffEmailGrants=!config.production&&options.relay?.grants?new RelayGrantStore(pool,options.relay.grants,options.planMode,allowances):undefined;
   const billingDisplay=createBillingDisplayMachine({pool,issuer:options.leaseIssuer,origin:config.portalOrigin,display:options.billingDisplay,trusted:options.leaseTrust});
   const featureCountry=!config.production&&options.planMode==='test-venue-levels'?config.countryCode:undefined;
+  const operatorFeatureRequests=operatorVenues&&!!featureCountry;
   const boxErrors=options.leaseIssuer?new BoxErrorReports(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,featureCountry):undefined;
   const limiter = new AccountRateLimiter(pool, config.rateKey);
   const verifyBrowser = config.turnstile && createTurnstileGuard({limiter, hostname: origin.hostname,
@@ -211,8 +212,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(['/api/account/staff-email/preview','/api/account/staff-email/approve'].includes(c.req.path))return staffEmailResponse(c,{pool,origin:config.portalOrigin,consume,grants:staffEmailGrants});
     if(c.req.path.startsWith('/api/account/guest-menu/'))return guestMenuResponse(c,{pool,origin:config.portalOrigin,liveGuestMenu:options.liveGuestMenu,productionGuestMenuVenueId:options.productionGuestMenuVenueId});
     if(c.req.path.startsWith('/api/account/operator/venues/'))return operatorVenuesResponse(c,operatorVenues?
-      {pool,operator:operatorAccountId,country:config.countryCode,secure,origin:config.portalOrigin,ip,consume}:undefined);
-    if(c.req.path.startsWith('/api/account/operator/'))return cloudActionsResponse(c,cloudActions,{pool,secure,origin:config.portalOrigin,ip,consume},operatorVenues);
+      {pool,operator:operatorAccountId,country:config.countryCode,featureRequests:operatorFeatureRequests,secure,origin:config.portalOrigin,ip,consume}:undefined);
+    if(c.req.path.startsWith('/api/account/operator/'))return cloudActionsResponse(c,cloudActions,{pool,secure,origin:config.portalOrigin,ip,consume},operatorVenues,operatorFeatureRequests);
     if(c.req.path.startsWith('/api/account/diagnostics/'))return diagnosticsResponse(c,{pool,origin:config.portalOrigin,secure,consume});
     if(c.req.path.startsWith('/api/account/usage/'))return usageResponse(c,{pool,origin:config.portalOrigin,secure,consume});
     if(c.req.path.startsWith('/api/account/security-audit/'))return securityAuditResponse(c,{pool,origin:config.portalOrigin,secure,consume});
@@ -242,8 +243,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(billingAccountPaths.includes(c.req.path))return billingAccountResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methodsEnabled:!!billingMethods,backupEndEnabled:options.planMode==='test-venue-levels'&&!!exitDownloads});
     if(c.req.path==='/api/account/alerts')return alertPreferencesResponse(c,{pool,origin:config.portalOrigin,consume});
     if(c.req.path.startsWith('/api/account/backups/'))return backupResponse(c,{pool,origin:config.portalOrigin,consume,exitDownloads});
-    if(featureCountry&&c.req.path==='/api/account/country-feature-requests/list')
-      return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,consume});
+    if(featureCountry&&['/api/account/country-feature-requests/list','/api/account/country-feature-requests/vote'].includes(c.req.path))
+      return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,vote:c.req.path.endsWith('/vote'),consume});
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
     if(c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
     if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});

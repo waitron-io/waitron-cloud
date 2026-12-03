@@ -7,6 +7,7 @@ import {createSession} from '@waitron-cloud/identity';
 import {createLeaseIssuer, transaction} from '@waitron-cloud/registration';
 import {migrate} from '../../registration/src/migrate.ts';
 import {migrationRelease} from '../../registration/test/fixtures/migration-release.ts';
+import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {connectedVenue, database} from '../../translation/test/fixtures.ts';
@@ -73,6 +74,61 @@ async function noIntake() {
  assert.deepEqual((await db.pool.query('SELECT * FROM installation_operations')).rows, originalOperations);
 }
 
+async function vote(requestId: string, venueId = box.venueId, session = owner) {
+ return post('account/country-feature-requests/vote', {venueId, requestId}, {
+  origin, cookie: `__Host-cloud_session=${session.token}`, 'x-csrf-token': session.csrfToken,
+ });
+}
+
+test('concurrent votes and another venue or successor owner share one organisation vote', async () => {
+ await expectReply(await send(), 200, {received: true});
+ const {requests: [entry]} = await (await read()).json();
+ assert.ok(entry?.id, 'the list exposes a public request ID');
+ assert.equal(entry.voteCount, 0);
+ assert.equal(entry.voted, false);
+ const repeat = {id: entry.id, voteCount: 1, voted: true};
+ for (const response of await Promise.all([vote(entry.id), vote(entry.id)])) await expectReply(response, 200, repeat);
+ const venue = randomUUID();
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",
+  [venue, box.organisationId, box.legalBusinessId]);
+ await db.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)', [randomUUID(), venue, randomUUID()]);
+ await expectReply(await vote(entry.id, venue), 200, repeat);
+
+ const next = await connectedVenue(db, issuer, origin);
+ const successor = await transaction(db.pool, client => createSession(client, next.accountId));
+ await db.pool.query(`UPDATE organisation_memberships SET account_id=$2, owner_since=clock_timestamp()
+  WHERE organisation_id=$1 AND is_owner`, [box.organisationId, next.accountId]);
+ await expectReply(await read(venue, successor), 200, {requests: [{...entry, ...repeat}]});
+ await expectReply(await vote(entry.id, venue, successor), 200, repeat);
+ await expectReply(await read(next.venueId, successor), 200, {requests: [{...entry, voteCount: 1}]});
+ await expectReply(await vote(entry.id, next.venueId, successor), 200, {...repeat, voteCount: 2});
+});
+
+test('a vote waiting for a hide refuses the newly hidden suggestion', async () => {
+ await expectReply(await send(), 200, {received: true});
+ const {requests: [entry]} = await (await read()).json();
+ let pending: Promise<Response>|undefined;
+ await transaction(db.secondPool, async writer => {
+  await writer.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE public_id=$1', [entry.id]);
+  const {rows: [{pid}]} = await writer.query('SELECT pg_backend_pid() AS pid');
+  pending = vote(entry.id);
+  await waitLock(db.pool, db.schema, 'FROM country_feature_requests f', pid);
+ }).catch(async error => { await pending; throw error; });
+ await expectReply(await pending!, 404, {error: 'not_found'});
+ assert.equal((await db.pool.query('SELECT 1 FROM country_feature_request_votes')).rowCount, 0);
+});
+
+test('voting gives the same not found answer for unknown, foreign and hidden requests', async () => {
+ const missing = {error: 'not_found'};
+ await expectReply(await vote(randomUUID()), 404, missing);
+ const {rows} = await db.pool.query(`INSERT INTO country_feature_requests
+  (country_code,environment,venue_id,installation_id,operation_id,digest,title,description,hidden_at)
+  VALUES ('FR','test',$1,$2,gen_random_uuid(),repeat('a',64),'Foreign','Text',NULL),
+   ('ES','test',$1,$2,gen_random_uuid(),repeat('a',64),'Hidden','Text',clock_timestamp()) RETURNING public_id`,
+ [box.venueId, box.installationId]);
+ for (const row of rows) await expectReply(await vote(row.public_id), 404, missing);
+});
+
 test('a paired box sends one country feature request even when two deliveries race', async () => {
  const operation = randomUUID();
  const responses = await Promise.all([send(suggestion, operation), send(suggestion, operation)]);
@@ -113,14 +169,22 @@ test('upgrading and retrying an earlier feature request leaves it without an exa
   box = await connectedVenue(db, issuer, origin);
   const operation = randomUUID();
   await db.pool.query(`INSERT INTO country_feature_requests(country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
-   VALUES('ES','test',$1,$2,$3,$4,'Shortcuts','Use the keyboard.')`,
+   VALUES('ES','test',$1,$2,$3,$4,'Shortcuts','Use the keyboard.'),
+    ('ES','test',$1,$2,gen_random_uuid(),$4,'Another suggestion','Another description')`,
   [box.venueId, box.installationId, operation, createHash('sha256').update(suggestion).digest('hex')]);
 
   await migrate(db.pool);
+  const publicIds = async () => (await db.pool.query(
+   'SELECT public_id FROM country_feature_requests ORDER BY id',
+  )).rows.map(row => row.public_id);
+  const ids = await publicIds();
+  assert.equal(new Set(ids).size, 2);
+  for (const id of ids) assert.match(id, /^[a-f0-9-]{36}$/);
   await expectReply(await send(suggestion, operation), 200, {received: true});
   const {rows: [{receipt}]} = await db.pool.query(
    'SELECT to_jsonb(f) AS receipt FROM country_feature_requests f WHERE operation_id=$1', [operation],
   );
+  assert.deepEqual(await publicIds(), ids);
   assert.deepEqual(
    [receipt.receipt_body, receipt.receipt_owner_id, receipt.reported_at, receipt.received_at],
    [null, null, null, null],
@@ -216,12 +280,13 @@ test('feature and bug operations conflict in both directions without weakening o
  await expectReply(await send(bug, randomUUID(), {}), 200, {received: true});
 });
 
-test('the country list returns the newest 50 requests with only their title and description', async () => {
+test('the country list returns the newest 50 visible requests with only public text and vote fields', async () => {
  await expectReply(await read(), 200, {requests: []});
  const other = await connectedVenue(db, issuer, origin);
  const otherOwner = await transaction(db.pool, client => createSession(client, other.accountId));
- await db.pool.query(`INSERT INTO country_feature_requests(country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
-  SELECT 'ES','test',$1,$2,gen_random_uuid(),repeat('a',64),'Title '||n,'Description '||n FROM generate_series(1,52) n`,
+ const {rows: seeds} = await db.pool.query(`INSERT INTO country_feature_requests(country_code,environment,venue_id,installation_id,operation_id,digest,title,description,hidden_at)
+  SELECT 'ES','test',$1,$2,gen_random_uuid(),repeat('a',64),'Title '||n,'Description '||n,
+   CASE WHEN n=52 THEN clock_timestamp() END FROM generate_series(1,52) n RETURNING title,public_id`,
  [box.venueId, box.installationId]);
  app = server('test-venue-levels', false, 'IT');
  await db.pool.query("UPDATE legal_businesses SET country_code='IT' WHERE id=$1", [other.legalBusinessId]);
@@ -229,7 +294,10 @@ test('the country list returns the newest 50 requests with only their title and 
  await db.pool.query("UPDATE legal_businesses SET country_code='ES' WHERE id=$1", [other.legalBusinessId]);
  app = server();
  await expectReply(await read(other.venueId, otherOwner), 200, {
-  requests: Array.from({length: 50}, (_, i) => ({title: `Title ${52-i}`, description: `Description ${52-i}`})),
+  requests: Array.from({length: 50}, (_, i) => {
+   const title = `Title ${51-i}`;
+   return {id: seeds.find(row => row.title === title).public_id, title, description: `Description ${51-i}`, voteCount: 0, voted: false};
+  }),
  });
 });
 
@@ -281,13 +349,14 @@ test('the country list requires a live scoped owner with an eligible venue', asy
  await expectReply(await read(), 404, {error: 'not_found'});
 });
 
-test('the country list checks the same-origin browser proof and limits reads per account', async () => {
+test('the country list checks browser proof and shares its account allowance with voting', async () => {
  await expectReply(await read(), 200, {requests: []});
  assert.equal((await read(box.venueId, owner, {cookie: ''})).status, 401);
  assert.equal((await read(box.venueId, owner, {'x-csrf-token': ''})).status, 403);
  assert.equal((await read(box.venueId, owner, {origin: 'https://elsewhere.example.test'})).status, 403);
  for (let i = 1; i < 30; i++) await expectReply(await read(), 200, {requests: []});
  assert.equal((await read()).status, 429);
+ assert.equal((await vote(randomUUID())).status, 429);
 });
 
 test('feature send and list can finish while setup edits the business name', async t => {

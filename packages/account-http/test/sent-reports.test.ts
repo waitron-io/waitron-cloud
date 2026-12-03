@@ -274,3 +274,16 @@ for (const [action, invalidated] of [['read', 'membership'], ['read', 'session']
   await response?.catch(() => {});
  }
 });
+
+
+test('a hidden suggestion still has its exact private Sent receipt',async()=>{
+ app=server(true);
+ const reportId=await seedFeature();
+ await db.pool.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE operation_id=$1',[reportId]);
+ const list=await request('list');
+ assert.equal(list.status,200);
+ assert.deepEqual((await list.json()).reports.map((row:{reportId:string})=>row.reportId),[reportId]);
+ const receipt=await request('read',{installationId:box.installationId,reportId});
+ assert.equal(receipt.status,200);
+ assert.equal((await receipt.json()).reportBody,feature);
+});

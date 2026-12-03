@@ -1,7 +1,5 @@
-import {accountRequest} from './api.ts';
+import {accountRequest, type ApiResult, type FeatureRequest, type FeatureVote} from './api.ts';
 import type {Copy} from './locale.ts';
-
-type FeatureRequest = {title: string; description: string};
 
 export class CountryFeatureRequestsController {
  venueId: string|undefined;
@@ -51,11 +49,35 @@ export class CountryFeatureRequestsController {
   if (request.signal.aborted) return;
   this.#request = undefined;
   if (reply.ok) this.requests = reply.value.requests;
-  else {
-   this.#retryUntil = Math.max(this.#retryUntil, performance.now() + reply.retryAfterMs);
-   this.error = reply.status === 429 ? 'limited' : reply.status === 401 ? 'pairSession'
-    : reply.status === 403 ? (reply.code === 'permission_denied' ? 'permissionBusiness' : 'forbidden') : 'unavailable';
-  }
+  else this.#failure(reply);
   this.#changed();
+ }
+
+ async vote(requestId: string) {
+  const venueId = this.venueId;
+  if (!this.#account || !venueId || this.pending || this.waiting ||
+    !this.requests?.some(entry => entry.id === requestId && !entry.voted)) return;
+  const request = new AbortController();
+  this.#request = request;
+  this.error = undefined;
+  this.#changed();
+  const reply = await accountRequest<FeatureVote>('/country-feature-requests/vote', {venueId, requestId}, request.signal);
+  if (request.signal.aborted) return;
+  this.#request = undefined;
+  if (reply.ok) {
+   if (reply.value.id === requestId) this.requests = this.requests?.map(entry => entry.id === requestId ? {...entry, ...reply.value} : entry);
+   else this.error = 'unavailable';
+  } else if (reply.status === 404) {
+   this.requests = this.requests?.filter(entry => entry.id !== requestId);
+   this.error = 'featureRequestUnavailable';
+  } else this.#failure(reply);
+  this.#changed();
+ }
+
+ #failure(reply: Extract<ApiResult<unknown>, {ok: false}>) {
+  if (reply.status === 401 || reply.status === 403) this.requests = undefined;
+  this.#retryUntil = Math.max(this.#retryUntil, performance.now() + reply.retryAfterMs);
+  this.error = reply.status === 429 ? 'limited' : reply.status === 401 ? 'pairSession'
+   : reply.status === 403 ? (reply.code === 'permission_denied' ? 'permissionBusiness' : 'forbidden') : 'unavailable';
  }
 }

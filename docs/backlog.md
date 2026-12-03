@@ -655,13 +655,15 @@ order. Remote access matters most because Waitron's customer-facing features wai
    reports for the current owner.
    Waitron's A1047 owns the staff form, checked sending and offline retries.
    Cloud's [browser rehearsal](../apps/portal/test/country-feature-requests-browser.test.ts)
-   covers a signed box suggestion appearing in the country list for a test venue owner.
-   The Waitron feature form and staff hiding remain open.
+   covers sending, voting and hiding shared text. The [account check](../packages/account-http/test/country-feature-requests.test.ts)
+   checks that two venues or successive owners in the same organisation share a vote. The Waitron
+   feature form remains open.
    Cloud still needs automatic-report opt-in and Sent reports for automatic sends,
-   production private bug status and authenticated country issue linking, country features with votes
-   and comments, the rest of the operator console and common country routes, grant integration and
+   production private bug status and authenticated country issue linking, country feature comments, the rest of the operator console and common country routes, grant integration and
    customer-visible staff history. Joining country lists waits for a second country and an
    owner decision. Privacy, retention and qualified country support authority remain open.
+   Decide how to handle repeated personal-data text and how to erase votes when you erase
+   the associated suggestions or organisations.
    Pending-action operator notices still need a production mail route.
 
 Production email (D102: bounces and complaints) is already tracked and is not repeated here.

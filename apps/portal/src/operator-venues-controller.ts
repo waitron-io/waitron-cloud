@@ -1,9 +1,11 @@
-import {accountRequest,type ApiResult,type OperatorVenue,type OperatorVenueSearch} from './api.ts';
+import {accountRequest,type ApiResult,type FeatureRequestText,type OperatorVenue,type OperatorVenueSearch} from './api.ts';
 import type {Copy} from './locale.ts';
 
 export class OperatorVenuesController {
  venue:OperatorVenue|undefined;
  results:OperatorVenueSearch|undefined;
+ featureRequests:FeatureRequestText[]|undefined;
+ confirmFeatureId:string|undefined;
  error:keyof Copy|undefined;
  resumedPaidMail=false;
  pending=false;
@@ -16,9 +18,10 @@ export class OperatorVenuesController {
  account(id:string|undefined){
   if(id===this.#account)return;
   this.#account=id;this.#generation++;this.venue=undefined;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.pending=false;
+  this.featureRequests=undefined;this.confirmFeatureId=undefined;
  }
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
- select(venue:OperatorVenue){this.venue=venue;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.#changed();}
+ select(venue:OperatorVenue){this.venue=venue;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.confirmFeatureId=undefined;this.#changed();}
 
  async #run(work:(current:()=>boolean)=>Promise<void>){
   if(!this.#account||this.pending||this.waiting)return;
@@ -32,7 +35,30 @@ export class OperatorVenuesController {
   this.error=reply.code==='proof_required'?'cloudActionsProofRequired':reply.status===403?'cloudActionsDenied':
    reply.status===401?'pairSession':reply.status===404?'linkUnavailable':reply.status===429?'limited':
    reply.status===400?'operatorVenueSearchHint':'unavailable';
-  if(reply.status===401||reply.status===403&&reply.code!=='proof_required'){this.venue=undefined;this.results=undefined;}
+  if(reply.status===401||reply.status===403&&reply.code!=='proof_required'){this.venue=undefined;this.results=undefined;this.featureRequests=undefined;this.confirmFeatureId=undefined;}
+ }
+ async loadFeatures(){
+  await this.#run(async current=>{
+   const reply=await accountRequest<{requests:FeatureRequestText[]}>('/operator/venues/feature-requests/list',{});
+   if(!current())return;
+   if(reply.ok)this.featureRequests=reply.value.requests;else this.#failure(reply);
+  });
+ }
+ confirmFeature(requestId?:string){
+  if(this.pending||requestId&&!this.featureRequests?.some(entry=>entry.id===requestId))return;
+  this.confirmFeatureId=requestId;
+  this.#changed();
+ }
+ async hideFeature(requestId:string){
+  if(this.confirmFeatureId!==requestId)return;
+  await this.#run(async current=>{
+   const reply=await accountRequest('/operator/venues/feature-requests/hide',{requestId});
+   if(!current())return;
+   if(!reply.ok&&reply.status!==404){this.#failure(reply);return;}
+   this.featureRequests=this.featureRequests?.filter(entry=>entry.id!==requestId);
+   this.confirmFeatureId=undefined;
+   if(!reply.ok)this.error='featureRequestUnavailable';
+  });
  }
  async search(query:string){
   await this.#run(async current=>{
