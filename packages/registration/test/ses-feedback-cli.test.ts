@@ -24,6 +24,7 @@ test('consumer startup requires explicit opt-in plus independently qualified set
   const loaded=configuredSesFeedbackConsumer(f.env,f.policy);
   assert.equal(loaded.config.scope.region,'eu-north-1');assert.equal(loaded.config.purposes[0],'cloud-account-email');
   assert.deepEqual(loaded.recipientKeys,keys);assert.equal(loaded.databaseUrl,f.env.DATABASE_URL);
+  assert.equal('paidPause' in loaded,false);
   for(const field of Object.keys(f.env)){
    assert.throws(()=>configuredSesFeedbackConsumer({...f.env,[field]:''},f.policy),/^Error: ses_feedback_configuration_failed$/);
   }
@@ -174,6 +175,7 @@ test('the test venue reader requires the combined binding, retained keys and exp
   const loaded=command.configuredTestVenueSesFeedbackConsumer(env,pinned);
   assert.deepEqual(loaded.config.purposes,['cloud-account-email','venue-email']);
   assert.equal(loaded.config.venueIdentityArn,input.venueIdentityArn);
+  assert.deepEqual(loaded.paidPause,{paidMailComplaintMinimum:2});
   assert.deepEqual(loaded.recipientKeys,keys);
   assert.deepEqual(loaded.credentials,{accessKeyId:'TESTACCESS',secretAccessKey:'synthetic-secret',sessionToken:'synthetic-session'});
   for(const field of ['CLOUD_TEST_VENUE_SES_FEEDBACK','AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN','CLOUD_MAIL_RECIPIENT_KEYS'])

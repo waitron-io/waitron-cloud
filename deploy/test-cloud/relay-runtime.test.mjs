@@ -14,6 +14,7 @@ import {BillingStore,createLeaseIssuer,EmailOutbox,InstallationStore,RelayMessag
 import {RelayGrantStore} from '../../packages/registration/src/relay-grants.ts';
 import {tlsSmtp,smtpConfig} from '../../packages/registration/test/fixtures/ses-smtp.ts';
 import {config as sesConfig,keys as recipientKeys} from '../../packages/registration/test/fixtures/mail-attempt.ts';
+import {seedRelayProviderHistory} from '../../packages/registration/test/fixtures/paid-history.ts';
 import {connectedVenue,database} from '../../packages/translation/test/fixtures.ts';
 import {fakeVenueMailProviders} from '../../packages/remote-access/test/fixtures/venue-mail-signing.ts';
 import {runVenueMailSigning} from '../../packages/remote-access/src/venue-mail-signing.ts';
@@ -294,6 +295,20 @@ async function waitForRelayStage(read,stage,child){
  }while(performance.now()<until);
  assert.fail('relay did not reach '+stage);
 }
+
+test('the continuous email command removes old paid delivery history on startup',async t=>{
+ const {db,context}=await setup(t),config=await prepareAccount(t,context);
+ const box=await connectedVenue(db,createLeaseIssuer(config.installation.issuerKey),origin);
+ const seed=await seedRelayProviderHistory(db.pool,{...box,businessId:box.legalBusinessId},'2020-01-01','2099-01-01');
+ const {tag}=await seed(true,'2025-01-01T10:00:00.000Z');
+ const present=async()=>Boolean((await db.pool.query('SELECT 1 FROM mail_attempts WHERE attempt_tag=$1',[tag])).rowCount);
+ assert.equal(await present(),true);
+ const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true});
+ try{await waitForRelayStage(async()=>!await present(),'paid history removal',child);}
+ finally{child.stop();}
+ const {code,signal,stderr}=await child.exited;
+ assert.equal(signal,null,stderr);assert.equal(code,0,stderr);
+});
 
 for(const stage of ['claim','cancelled claim','released claim','held admission','released admission','SMTP reply']){
  test('the email command stops the venue relay during '+stage,{timeout:30000},async t=>{

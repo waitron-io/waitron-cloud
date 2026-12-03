@@ -9,7 +9,8 @@ test('one-shot email work scans before delivery only in test venue-level mode wi
   ['test-venue-levels',true,['deliver']],['test-venue-levels',false,['scan','deliver']],
  ]){
   const stages=[];
-  await runTestEmailQueues({mode,providerEnabled,once:true,trialReminders:async()=>stages.push('scan'),account:{async runOnce(){stages.push('deliver');return false;}}});
+  await runTestEmailQueues({mode,providerEnabled,once:true,trialReminders:async()=>stages.push('scan'),
+   paidHistoryCleanup:async()=>stages.push('cleanup'),account:{async runOnce(){stages.push('deliver');return false;}}});
   assert.deepEqual(stages,expected,`${mode}, provider ${providerEnabled?'on':'off'}`);
  }
 });
@@ -57,6 +58,38 @@ test('signing waits a minute between passes and drains the active pass on shutdo
   stop.abort();held.resolve();
   try{await running;}finally{t.mock.timers.reset();syncBuiltinESMExports();}
  }
+});
+
+for(const [mode,providerEnabled,scheduled] of [
+ ['test-venue-levels',false,1],['test-venue-levels',true,1],['existing',false,0],
+])test(`paid mail history cleanup in ${mode} with the account pilot ${providerEnabled?'on':'off'}`,async t=>{
+ t.mock.timers.enable({apis:['setTimeout']});
+ syncBuiltinESMExports();
+ const stop=new AbortController(),turn=()=>new Promise(resolve=>setImmediate(resolve));
+ let passes=0;
+ const running=runTestEmailQueues({mode,providerEnabled,signal:stop.signal,
+  account:{runOnce:async()=>false},paidHistoryCleanup:async()=>{passes++;}});
+ try{
+  await turn();assert.equal(passes,scheduled);
+  t.mock.timers.tick(86_399_999);await turn();assert.equal(passes,scheduled);
+  t.mock.timers.tick(1);await turn();assert.equal(passes,2*scheduled);
+ }finally{
+  stop.abort();try{await running;}finally{t.mock.timers.reset();syncBuiltinESMExports();}
+ }
+ assert.equal(passes,2*scheduled);
+});
+
+test('paid mail history cleanup leaves email delivery running after a failed pass',async t=>{
+ const logged=t.mock.method(console,'error',()=>{});
+ const stop=new AbortController(),signal=AbortSignal.any([stop.signal,AbortSignal.timeout(5_000)]);
+ let deliveries=0;
+ await runTestEmailQueues({mode:'test-venue-levels',signal,
+  paidHistoryCleanup:async()=>{throw Error('private database failure');},
+  account:{async runOnce(){if(++deliveries===5)stop.abort();return false;}},
+ });
+ assert.ok(deliveries>=5,'the account queue starts another batch after cleanup fails');
+ assert.deepEqual(logged.mock.calls.map(call=>call.arguments),
+  [['Test paid mail history cleanup failed; check private configuration and schema']]);
 });
 
 for(const withRelay of [false,true])test(`email loops bound active handoffs and drain on account failure, relay ${withRelay?'on':'off'}`,async()=>{

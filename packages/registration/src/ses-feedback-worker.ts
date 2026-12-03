@@ -1,6 +1,7 @@
 import type {Pool} from 'pg';
 import type {SesFeedbackConfig} from './ses-feedback-config.ts';
 import type {RelayKeyConfig} from './relay-payload.ts';
+import type {PaidMailPausePolicy} from './paid-mail-pause.ts';
 import type {SesFeedbackQueue} from './ses-feedback-queue.ts';
 import {parseSesFeedback} from './ses-feedback-event.ts';
 import {applySesFeedback} from './ses-feedback-store.ts';
@@ -11,6 +12,7 @@ interface SesFeedbackWorkerOptions {
  config:SesFeedbackConfig;
  recipientKeys:RelayKeyConfig;
  queue:SesFeedbackQueue;
+ paidPause?:PaidMailPausePolicy;
  now?:()=>number;
 }
 
@@ -80,7 +82,7 @@ export class SesFeedbackWorker {
  #fail(consumer:Consumer,failure:Failure):never{consumer.failure=failure;throw Error(failure);}
 
  async #runOnce(signal:AbortSignal,consumer:Consumer):Promise<boolean> {
-  const {pool,config,recipientKeys,queue}=this.#options;
+  const {pool,config,recipientKeys,queue,paidPause}=this.#options;
   let messages;
   try {
    messages=await queue.receive(signal);
@@ -102,7 +104,7 @@ export class SesFeedbackWorker {
      WHERE country=$1 AND topic_arn=$2 AND sns_id=$3 AND content_digest=$4 AND result='conflict'`,
     [config.scope.country,config.topicArn,event.snsId,event.contentDigest])).rowCount!>0;
     return outcome;
-   }));}
+   }),paidPause);}
   catch{this.#fail(consumer,'ses_feedback_processing_failed');}
   if(result==='conflict'||duplicateConflict)this.#fail(consumer,'ses_feedback_conflict');
   consumer.commit=this.#now();

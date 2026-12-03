@@ -7,6 +7,7 @@ import {RelayKeys,type RelayKeyConfig} from './relay-payload.ts';
 import {testVenueSesFeedbackPolicy} from './ses-feedback-test-venue-policy.ts';
 import {createSesFeedbackQueue} from './ses-feedback-queue.ts';
 import {runSesFeedbackConsumer} from './ses-feedback-service.ts';
+import type {PaidMailPausePolicy} from './paid-mail-pause.ts';
 
 function readBoundedJson(path:string):unknown {
  let fd:number|undefined;
@@ -43,7 +44,8 @@ export function configuredTestVenueSesFeedbackConsumer(env:NodeJS.ProcessEnv=pro
  const settings=readFeedbackSettings(env,typeof policy==='function'?policy:()=>policy);
  const {purposes,identityArn,venueIdentityArn}=settings.config;
  if(purposes.length!==2||!venueIdentityArn||venueIdentityArn===identityArn)throw Error('ses_feedback_configuration_failed');
- return {...settings,credentials:{accessKeyId,secretAccessKey,sessionToken}};
+ const paidPause:PaidMailPausePolicy={paidMailComplaintMinimum:2};
+ return {...settings,paidPause,credentials:{accessKeyId,secretAccessKey,sessionToken}};
 }
 
 export function createSesFeedbackPool(databaseUrl:string):Pool {

@@ -454,7 +454,7 @@ screen and live Amazon checks still follow.
 
 ### Handle a paid venue pause
 
-The offline policy uses the venue's bound paid sends from the last seven days.
+The pause policy uses the venue's bound paid sends from the last seven days.
 It counts each hard bounce or complaint once per send. A hard bounce rate of
 2% with at least two bounces can pause the venue. A complaint rate of 0.05%
 with at least two complaints can also pause it. Late feedback can still block an address
@@ -484,9 +484,12 @@ A successful resume omits the pause. Replaying a successful operation reads
 the current configuration and leaves any later pause in place. Address blocks
 remain and only sends admitted after resume count towards a new pause.
 
-The offline check injects the policy and encrypted outbox into feedback
-processing. A pause queues notices for the venue owner and the configured
-operator. The Mailpit worker checks that the notice describes the latest pause
+When separately enabled for the Stockholm trial, the scoped `--test-venue`
+feedback reader saves the test venue’s pause in the same database transaction
+as the feedback, before it acknowledges the queue message.
+
+The offline notice check supplies an encrypted outbox. With that setup, a pause
+queues notices for the venue owner and the configured operator. The Mailpit worker checks that the notice describes the latest pause
 and the recipient still qualifies. If the pause has already been lifted, the
 notice still tells the recipient it occurred.
 
@@ -494,7 +497,7 @@ In the test operator console, open the venue and choose **Resume paid mail**.
 Verify your sign-in if prompted. The request names the exact pause and
 returns HTTP 409 if that pause has changed. Both box and operator resumes
 record the actor, venue and pause ID in the security audit. The Waitron
-controls and live Amazon wiring follow separately.
+controls, live Amazon qualification and notice delivery remain open.
 
 ### Full reports and invoices
 
