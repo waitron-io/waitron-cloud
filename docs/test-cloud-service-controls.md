@@ -267,3 +267,52 @@ you inspect or change its provider records.
    interrupted create or delete. Preserve the held row and record what you
    found in the private test receipt. Reuse the domain only after the
    interrupted operation and the saved claim have been resolved.
+
+## Check the public menu as a guest
+
+Start with the venue’s public menu address. Use trusted HTTPS and a browser
+session with no sign-in. The Spain deployment operator runs this check on the
+production menu for D112-S.
+
+In a paired Test Cloud rehearsal, use the existing
+[menu switch instructions](test-cloud.md#rehearse-the-synthetic-venues-live-menu).
+Save the current publication, venue block and both switch settings first.
+Keep the pairing and restore and verify those settings after the check,
+including on failure.
+
+1. Open the public menu address. Its final GET must return HTTP 200 on the same
+   origin and show the expected menu and photos. An initial language redirect
+   on the same origin is fine. Check the GET status in your browser’s Network
+   panel.
+2. Ask the venue’s menu publisher to publish a fresh test dish with a known
+   photo. The fresh dish is only needed so WhatsApp cannot show a saved preview
+   for an old link. Open the dish from the menu and set the shell variable
+   `dish` to its clean public address. In a scratch directory, check HEAD and
+   GET separately:
+
+   ```sh
+   curl -sS -I "$dish"
+   curl -sS -D - -o dish.html "$dish"
+   ```
+
+   Both must return HTTP 200. In `dish.html`, check the preview title, venue,
+   description and public URL (`og:title`, `og:site_name`, `og:description`
+   and `og:url`). The URL must point to the same dish.
+3. Set `photo` to the exact `og:image` address. It must be on the same origin
+   and use a preview photo path accepted by the gateway, such as
+   `/_customer-menu/photos/v1/…/preview/…webp`. Fetch it:
+
+   ```sh
+   curl -sS -D - -o preview.webp -w '%{size_download} bytes\n' "$photo"
+   ```
+
+   Require HTTP 200, `Content-Type: image/webp` and at most 2 MiB. Open the
+   downloaded photo, check that it matches the dish and record its dimensions.
+4. With Wi-Fi off, scan the venue’s menu QR code. Check that the expected menu
+   and photos open over mobile data. Separately, paste the fresh dish link into
+   WhatsApp’s **Message yourself** chat. Give the preview time to load. If the
+   first paste shows only text, try once more. Pass when the card shows the
+   expected dish title and photo. Record the QR and preview results separately.
+
+Have the menu publisher remove the temporary dish and restore the intended
+publication after the check.
