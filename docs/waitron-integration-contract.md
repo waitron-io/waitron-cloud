@@ -2962,6 +2962,8 @@ passes. In test venue mode, the replacement box signs both requests with its new
 Cloud key. Use action `planned-handover`, the old installation ID, an empty lease
 and a fresh outer request ID for each request. The old box's signed confirmation
 contains the shared handover ID and binds the replacement keys to the challenge.
+Keep one account worker for this rehearsal because the issuing process holds the
+challenge in memory.
 
 POST `["planned-handover-challenge", successorCloudPublicKey]` as the signed body
 to `/api/installations/planned-handover/challenge` to receive `{nonce}`. POST
@@ -2972,7 +2974,8 @@ tunnel key. Use the new installation ID to renew and request a new staff
 certificate. [Shared format and rollout checks](superpowers/plans/2026-12-02-d684-menu-handover.md)
 
 On a missing reply or `503`, repeat the submission with the same confirmation
-and a fresh outer request ID. Cloud checks the committed placement before
-confirming the replacement, using the saved handover ID and confirmation digest
-to match the original move. `409 handover_not_moved` is a definite refusal.
-Reconnect with the Cloud owner after a refusal or an outage.
+and a fresh outer request ID. On `429`, wait for `Retry-After` before repeating.
+Cloud uses the saved handover ID and confirmation digest to confirm the committed
+placement even after the challenge expires. `401`, `403` and
+`409 handover_not_moved` are definite refusals. Reconnect with the Cloud owner
+after a refusal or an outage.

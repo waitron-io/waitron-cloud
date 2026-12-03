@@ -136,16 +136,16 @@ export async function plannedHandoverResponse(c:Context,options:{challenge:boole
  const claims=readMachineClaims(signed);
  if(claims.action!=='planned-handover')throw invalid();
  const [tag,body]=JSON.parse(claims.body);
- const keyLimit=[{scope:'installation-key',subject:claims.installationId,limit:30,windowSeconds:60}];
  if(options.challenge){
   if(tag!=='planned-handover-challenge')throw invalid();
   verifyMachine(signed,body,machine.origin,'planned-handover',Date.now());
-  await consume(keyLimit);
+  // The replacement proves its own key here. Only a source-signed submission can spend the source's allowance.
+  await consume([{scope:'planned-handover-challenge',subject:`${claims.installationId}:${body}`,limit:30,windowSeconds:60}]);
   return c.json(await machine.issue(claims.installationId,body));
  }
  if(tag!=='planned-handover-submit')throw invalid();
  const {old,move,digest}=await machine.checkSubmission(claims.installationId,body);
  verifyMachine(signed,move.successorCloudPublicKey,machine.origin,'planned-handover',Date.now());
- await consume(keyLimit);
+ await consume([{scope:'installation-key',subject:claims.installationId,limit:30,windowSeconds:60}]);
  return c.json(await machine.submit(old,move,digest));
 }

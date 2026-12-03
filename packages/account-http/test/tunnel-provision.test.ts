@@ -17,6 +17,7 @@ import {createPublicGate,type PublicGateRoute} from '../../remote-access/src/pub
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {connectedVenue,database} from '../../translation/test/fixtures.ts';
 import {createAccountApp} from '../src/app.ts';
+import {AccountRateLimiter} from '../src/rate-limit.ts';
 import {startAccountServer} from '../src/server.ts';
 import {TunnelProvisionMachine} from '../src/tunnel-provision.ts';
 
@@ -119,6 +120,17 @@ test('a planned move refuses the wrong venue, signer or nonce and leaves the ori
   assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM installations')).rows[0].n,1);
  }finally{await f.db.close();}
 });
+test('a planned handover challenge leaves the source box renewal allowance available',async()=>{
+ const f=await fixture('test-venue-levels');try{
+  const limiter=new AccountRateLimiter(f.db.pool,f.db.rateKey);
+  const rule={scope:'installation-key',subject:f.v.installationId,limit:30,windowSeconds:60};
+  for(let n=0;n<29;n++)assert.equal((await limiter.consume([rule])).allowed,true);
+  const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  const renewed=await h.app.request(origin+'/api/installations/renew',{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify(f.v.proof('renew'))},{incoming:{socket:{remoteAddress:'203.0.113.1'}}} as HttpBindings);
+  assert.equal(renewed.status,200,await renewed.clone().text());
+ }finally{await f.db.close();}
+});
 test('a planned move cannot revive access that was stopped after the challenge',async()=>{
  const f=await fixture('test-venue-levels');try{
   await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
@@ -189,6 +201,23 @@ test('a repeated planned move stays unresolved when readback takes the venue loc
   assert.equal(readback.headers.get('retry-after'),'1');
   await holder.query('COMMIT');assert.equal((await pending).status,200);
  }finally{await holder.query('ROLLBACK');holder.release();await pending?.catch(()=>{});await f.db.close();}
+});
+test('a repeated planned move waits for the venue write and returns the same committed placement',async()=>{
+ const f=await fixture('test-venue-levels'),holder=await f.db.secondPool.connect();
+ let first:Promise<Response>|undefined,repeat:Promise<Response>|undefined;
+ try{
+  await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+  const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  const {nonce}=await challenge.json();
+  await holder.query('BEGIN');await holder.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[f.v.installationId]);
+  const pid=(await holder.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  first=h.submit(nonce);const writer=await blocked(f,pid);
+  repeat=h.submit(nonce);await blocked(f,writer);
+  await holder.query('COMMIT');
+  const [submitted,retried]=await Promise.all([first,repeat]);
+  assert.equal(submitted.status,200,await submitted.clone().text());assert.equal(retried.status,200,await retried.clone().text());
+  assert.deepEqual(await retried.json(),await submitted.json());
+ }finally{await holder.query('ROLLBACK');holder.release();await Promise.allSettled([first,repeat]);await f.db.close();}
 });
 async function untouched(f:Fixture){
  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements')).rows[0].n,0);
@@ -333,7 +362,8 @@ test('execution binds the signed installation even without preliminary HTTP auth
 });
 async function blocked(f:Fixture,pid:number){
  const end=Date.now()+10000;while(Date.now()<end){
-  if((await f.db.secondPool.query('SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))',[f.db.schema,pid])).rowCount)return;
+  const {rows:[waiting]}=await f.db.secondPool.query<{pid:number}>('SELECT pid FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))',[f.db.schema,pid]);
+  if(waiting)return waiting.pid;
   await delay(10);
  }assert.fail('the signed provision never reached its controlled database lock');
 }
