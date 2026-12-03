@@ -467,9 +467,10 @@ The [production pilot switches](waitron-integration-contract.md#live-guest-menu-
 default to off. The gateway and account tests exercise the private permission
 check, the current installation and the owner block using sample data.
 The owner approved a [billing waiver for the first venue](superpowers/plans/2026-12-03-d676-production-menu-switch.md).
-Replace the waiver as part of enabling production billing. The production box connection has local
-coverage with a signed sample box and an HTTPS menu stand-in. Production switch-on still needs
-the Waitron box build, gateway certificate trust and public DNS. D112-S runs the
+Replace the waiver as part of enabling production billing. The production box connection and
+certificate exchange have local coverage with a signed sample box and an HTTPS menu stand-in.
+Production switch-on still needs Waitron's automatic certificate collection, the paired box check,
+Spain worker wiring, gateway certificate trust and public DNS. D112-S runs the
 [guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
 on the Spain deployment.
 

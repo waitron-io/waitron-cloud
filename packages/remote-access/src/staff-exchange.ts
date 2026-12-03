@@ -20,20 +20,31 @@ export async function publishStaffCertificate(client:PoolClient,request:StaffCer
 }
 export class StaffCertificateExchange {
  readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing'){this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;}
+ readonly #productionPilot?:{venueId:string;cellId:string};
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',productionPilot?:{venueId:string;cellId:string}){
+  this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;
+  this.#productionPilot=productionPilot&&{venueId:productionPilot.venueId,cellId:productionPilot.cellId};
+ }
  authenticate(action:StaffCertificateAction,envelope:unknown){return new InstallationStore(this.#pool,this.#issuer,this.#origin,this.#trusted).authenticate(action,envelope);}
  async execute(action:StaffCertificateAction,envelope:unknown){
   if(this.#planMode!=='existing')await this.authenticate(action,envelope);
   const routing=readMachineClaims(envelope);
   return transaction(this.#pool,async client=>{
    try{await requireRemotePlan(client,routing.installationId,this.#planMode);}catch(error){if(error instanceof Error&&error.message==='permission_denied')throw new InstallationError('permission_denied');throw error;}
-   const row=(await client.query(`SELECT i.*,v.environment,h.hostname,s.state FROM installations i JOIN venues v ON v.id=i.venue_id
+   // Read the placement after taking the installation lock so a waiting request sees any committed move.
+   const locked=await client.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[routing.installationId]);
+   if(!locked.rowCount)throw new InstallationError('invalid_proof');
+   const row=(await client.query(`SELECT i.*,v.environment,h.hostname,h.assigned_hostname,p.cell_id,p.venue_id AS placement_venue_id,s.state
+    FROM installations i JOIN venues v ON v.id=i.venue_id
     LEFT JOIN remote_placements p ON p.installation_id=i.id LEFT JOIN remote_hostnames h ON h.venue_id=p.venue_id AND h.kind='staff'
-    JOIN installation_services s ON s.installation_id=i.id AND s.service='remote_access' WHERE i.id=$1 FOR UPDATE OF i`,[routing.installationId])).rows[0];
+    JOIN installation_services s ON s.installation_id=i.id AND s.service='remote_access' WHERE i.id=$1`,[routing.installationId])).rows[0];
    if(!row)throw new InstallationError('invalid_proof');
    const claims=verifyMachine(envelope,row.public_key,this.#origin,action);
    if(row.revoked_at)throw new InstallationError('revoked');
-   if(row.environment!=='test'||!row.hostname||row.state==='unconfigured')throw new InstallationError('permission_denied');
+   const pilot=this.#productionPilot;
+   const productionAllowed=row.environment==='production'&&pilot!==undefined&&row.venue_id===pilot.venueId
+    &&row.placement_venue_id===pilot.venueId&&row.cell_id===pilot.cellId&&row.hostname===row.assigned_hostname;
+   if((row.environment!=='test'&&!productionAllowed)||!row.hostname||row.state==='unconfigured')throw new InstallationError('permission_denied');
    let encodedLease:unknown;try{encodedLease=JSON.parse(claims.lease);}catch{throw new InstallationError('invalid_proof');}
    if(JSON.stringify(encodedLease)!==claims.lease)throw new InstallationError('invalid_proof');
    const lease=verifyLease(encodedLease,this.#trusted,this.#origin);

@@ -260,9 +260,10 @@ value; issuance can still succeed because the ACME library suppresses cleanup
 errors. A lost reply leaves cleanup uncertain, and a later issue replaces that TXT.
 
 Use Let's Encrypt's staging directory first, then its production directory once
-issuance works. This changes the DNS provider only: the existing CSR checks,
-reconciler and staff exchange still decide who can receive a certificate, and the
-staff exchange still refuses production installations. Each box keeps its own key.
+issuance works. The existing CSR checks, reconciler and staff exchange still
+decide who can receive a certificate. In production the
+[exchange serves only the configured pilot](waitron-integration-contract.md#staff-certificate-exchange-version-1).
+Each box keeps its own key.
 The trial's wildcard address points at one gateway. Certificate authorization and
 renewal use each venue's stored assigned name, including after a cross-suffix move.
 The local two-cell proof exercises the name switch on commit across distinct cell suffixes.
@@ -373,7 +374,8 @@ Use the [version 1 machine exchange](waitron-integration-contract.md#staff-certi
 for every test installation's staff certificate. Set
 `CLOUD_STAFF_CERTIFICATES=1` on the account service (also forwarded by the local
 Compose account service); the default is disabled and returns 503. This opt-in
-requires the installation issuer and currently refuses production installations.
+requires the installation issuer. Production requires the configured pilot's
+current placement in its assigned cell and its Cloud-assigned staff hostname.
 The reconciler always uses this exchange for staff certificates. Signed requests
 arrive through the installation API and the worker reads and writes their bounded
 PostgreSQL rows. Without a current request, no staff certificate job is queued.
@@ -388,7 +390,8 @@ cannot replace it. A changed hostname requires a new CSR and request at the curr
 revision. Installation replacement also requires the new installation's own proof,
 lease and request; it cannot read the old installation's chain.
 
-Run the local two-installation proof against an isolated Waitron checkout:
+Run the local proof against an isolated Waitron checkout with the
+`waitron-cloud-certificate` entry point:
 
 ```sh
 WAITRON_CHECKOUT=/absolute/path/to/waitron \
@@ -399,11 +402,13 @@ WAITRON_CHECKOUT=/absolute/path/to/waitron \
 The proof uses real PostgreSQL, signed requests over loopback HTTP, local Pebble/DNS
 issuance and Waitron's unchanged CSR/install CLI. It checks two separate owners,
 lost-reply retries, cross-tenant refusal, failed renewal retention, successful
-replacement, stale issuance and revocation. It verifies removal of its ACME
-containers/network, temporary state and database schema before writing the receipt.
-Loopback HTTP exercises the handler, not production transport security. The proof
-does not deploy a live provider, test appliance polling/TLS reload or make a
-production certificate-availability promise.
+replacement, stale issuance and revocation. It also uses the production pilot
+settings with a sample box, renews its existing request through the worker
+command, and fetches a sample menu through the production guest gate over loopback
+HTTPS with both certificates. It verifies removal of its ACME containers and
+network, temporary state and database schema before writing the receipt.
+Automatic collection and reload on the appliance still need the paired Waitron
+check before rollout.
 
 ## Move a venue between existing cells
 
@@ -463,7 +468,7 @@ command.
 
 The box submits its staff CSR through the database exchange. Its RSA key remains
 local; the current CSR contract requires at least 2048 bits. The worker returns
-only the chain. Waitron's `cloud-certificate.ts install` command validates the
+only the chain. Waitron's `waitron-cloud-certificate install` command validates the
 hostname and local key before replacing the file and reloading future TLS
 connections. The local proofs use that interface; production appliance scheduling
 and deployment still need qualification.

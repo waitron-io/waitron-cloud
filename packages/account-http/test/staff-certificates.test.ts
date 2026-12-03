@@ -93,3 +93,38 @@ test('local exchange refuses a production installation even with its matching li
  assert.equal(claims.expiresAt-claims.issuedAt,3600000);
  assert.equal((await f.request(submit,a.proof(submit,a.body,randomUUID(),lease))).status,403);
 });
+
+test('only the placed production pilot can exchange its assigned certificate',async t=>{
+ const f=await staffExchangeFixture();t.after(()=>f.close());
+ const cellId=await f.productionCell(),pilot=await f.productionVenue(),other=await f.productionVenue();
+ const app=f.pilotApp(pilot.venueId,cellId),read={version:1,requestId:null};
+ const request=async(box:typeof pilot,action:string,body:unknown,id?:ReturnType<typeof randomUUID>,target=app)=>
+  f.request(action,box.proof(action,body,id),{},target);
+ assert.equal((await request(pilot,status,read)).status,403);
+ const {body}=await f.placePilot(pilot,app);
+ const {body:otherBody}=await f.placePilot(other,f.pilotApp(other.venueId,cellId));
+ const id=randomUUID(),accepted=await request(pilot,submit,body,id);
+ assert.equal(accepted.status,200,await accepted.clone().text());
+ const lookup={version:1,requestId:id};
+ const ready=await request(pilot,status,lookup);
+ assert.equal(ready.status,200,await ready.clone().text());
+ assert.deepEqual(await ready.json(),{version:1,installationId:pilot.installationId,requestId:id,
+  hostname:body.hostname,revision:body.revision,csrDigest:createHash('sha256').update(body.csr).digest('hex'),state:'pending'});
+ assert.equal((await request(pilot,submit,{...body,hostname:otherBody.hostname})).status,409);
+ assert.equal((await request(pilot,submit,{...body,csr:otherBody.csr})).status,400);
+ assert.equal((await request(other,submit,otherBody)).status,403);
+ assert.equal((await request(other,status,read)).status,403);
+ assert.equal((await request(pilot,status,lookup,undefined,f.app)).status,403);
+ assert.equal((await request(pilot,submit,body,id,f.pilotApp(pilot.venueId,cellId,false))).status,503);
+ const wrongCell=f.pilotApp(pilot.venueId,randomUUID());
+ assert.equal((await request(pilot,submit,body,id,wrongCell)).status,403);
+ assert.equal((await request(pilot,status,lookup,undefined,wrongCell)).status,403);
+ await f.db.pool.query("UPDATE remote_hostnames SET hostname=$2 WHERE venue_id=$1 AND kind='staff'",[pilot.venueId,'custom.example.test']);
+ assert.equal((await request(pilot,submit,body,id)).status,403);
+ assert.equal((await request(pilot,status,read)).status,403);
+ await f.db.pool.query("UPDATE remote_hostnames SET hostname=assigned_hostname WHERE venue_id=$1 AND kind='staff'",[pilot.venueId]);
+ await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[pilot.installationId]);
+ assert.equal((await request(pilot,status,lookup)).status,403);
+ assert.deepEqual((await f.db.pool.query('SELECT installation_id,request_id FROM staff_certificate_exchange WHERE installation_id IN ($1,$2)',
+  [pilot.installationId,other.installationId])).rows,[{installation_id:pilot.installationId,request_id:id}]);
+});

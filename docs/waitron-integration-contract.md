@@ -376,12 +376,12 @@ cell move and revocation with acknowledgements and expiry enforcement. A move mu
 retire the old route/peer and settle existing connections without resuming an old
 writer. Tunnel reconnection itself grants no trading authority.
 
-Reuse the landed [staff certificate exchange v1](#staff-certificate-exchange-version-1),
-whose current Cloud handler is opt-in and test-installation-only. Waitron/A951 still
+Reuse the opt-in [staff certificate exchange v1](#staff-certificate-exchange-version-1).
+Its production scope is the configured pilot box's assigned name. Waitron/A951
 owns durable submission/polling, lease renewal, stale-result checks against local
 installation/request/hostname/revision/CSR digest, atomic install and TLS reload,
-including crash recovery. Do not widen v1 to production by implication. Its staff
-chain is separate from Waitron's local CA/trust and the gateway's public certificate.
+including crash recovery. Its staff chain is separate from Waitron's local CA/trust
+and the gateway's public certificate.
 
 Failed DNS provisioning, issuance, renewal or apply retains a prior usable revision
 and certificate without extending their authority. Expired/revoked authority or an
@@ -570,7 +570,8 @@ includes work parked after eight issuer failures; operator status distinguishes 
 | Ready-chain renewal eligibility | Outside the last `min(30 days, certificate lifetime / 3)` and matching hostname/key. This server eligibility rule does not define the client's renewal schedule. |
 
 G3 remains open for the client limits listed above. Keep the opt-in flag and
-installation issuer requirement, and refuse production installations. Treat
+installation issuer requirement. Production uses the
+[configured pilot scope](#staff-certificate-exchange-version-1). Treat
 400/401/403/408/409/413/415/429/503 by their actual cause; oversized requests do not
 become valid after lease renewal. Issuance never proves local install or TLS reload.
 
@@ -1087,9 +1088,18 @@ staff private key stays on the box.
 
 
 You can send a staff CSR to Cloud without sharing the appliance's TLS private key.
-The account server exposes this local integration only when
-`CLOUD_STAFF_CERTIFICATES=1`; it also requires an installation issuer and refuses
-production-environment installations. Enable the database staff worker with it.
+Set `CLOUD_STAFF_CERTIFICATES=1` and configure the installation issuer and the
+reconciler. For production, the account server also requires the installation to
+belong to the configured guest-menu pilot and hold its current placement in the
+configured production tunnel cell. The exchange accepts only the staff hostname
+Cloud assigned to that placement. Before rollout, configure the cell's worker
+with ACME and DNS authorization for that name and qualify the gateway's trust
+of public roots with the paired box check.
+
+To withdraw the pilot, revoke its installation before removing the pilot settings.
+Revocation ends the installation's Cloud access, including its guest menu.
+Removing the settings closes the signed exchange. The reconciler can still renew
+an already admitted request while its installation and placement remain current.
 Both endpoints use the existing `waitron-cloud-machine-v1` signed envelope and a
 current control lease. POST to `/api/installations/staff-certificate-submit` or
 `/api/installations/staff-certificate-status`; the signed action is the final path
@@ -1114,7 +1124,7 @@ Take hostname from the `remote_access` service’s `configuration.staffHostname`
 revision from the current signed installation configuration reply. The stored
 assigned name stays the same across cell moves; a custom name is returned once
 selected. Generate the
-CSR with Waitron's `cloud-certificate.ts csr STATE_DIR HOSTNAME FILE` command. Its
+CSR with Waitron's `waitron-cloud-certificate csr STATE_DIR HOSTNAME FILE` command. Its
 signature, RSA key size and single exact hostname must pass the existing Cloud CSR
 checks. Keep the full submit body and operation ID until you know the result. After
 a lost reply, sign that same body and ID with a fresh proof timestamp and live lease.
@@ -1180,14 +1190,15 @@ and configuration revision. Another installation cannot read this
 request even if it knows its ID. Invalid action-body fields are HTTP 400. Malformed or oversized signed envelopes,
 bodies beyond the existing 4096-character signed-body limit, and invalid proofs or
 leases are 401. If the envelope is too large, reduce it; renewing a lease cannot fix
-its size. Revoked, production-environment or unconfigured authority is 403; stale configuration is 409. Pending
+its size. Revoked or unconfigured installations and production installations
+outside the configured pilot scope receive 403. Stale configuration is 409. Pending
 includes work waiting, retrying or parked after the reconciler's eight failures.
 Use operator reconciler status to distinguish these states; do not poll without a
 backoff. A fresh predecessor-bound request can retry a parked target.
 
 Before installing, the appliance must compare installation ID, request ID, hostname,
 revision and CSR digest with its still-current local intent, then use the existing
-`cloud-certificate.ts install` command. That command checks hostname, validity and
+`waitron-cloud-certificate install` command. That command checks hostname, validity and
 private-key matching and atomically replaces its certificate file. It does not
 establish trust in an arbitrary supplied issuer; obtain the chain through the
 trusted Cloud HTTPS origin. Cloud rechecks hostname, key and validity before
