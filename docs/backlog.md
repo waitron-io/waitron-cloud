@@ -430,7 +430,8 @@ embedded menu, cache reuse, an uploaded font and the box-only outage response.
 Migration 098 retired the [hosted copy](backlog/guest-menu.md) and preserved its
 venue blocks. The [signing reader](waitron-integration-contract.md#live-guest-menu-controls)
 refused all three retired actions. A WhatsApp dish preview showed its photo.
-Recheck the shared menu preview after Waitron A1808 and scan its QR on a phone.
+The gateway test serves Waitron A1808's v1 preview photo from a stand-in box.
+The paired Test Cloud check still needs a phone QR scan and a fresh dish preview in the messaging app.
 
 A local controlled handover activated the joined spare. The public menu needed the
 owner to revoke the old installation and connect the new primary to the same Cloud

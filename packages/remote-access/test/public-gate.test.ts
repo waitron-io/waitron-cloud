@@ -717,19 +717,21 @@ test('public menu admits only the box’s public assets and photo recipes',async
  const f=await fixture(undefined,{match,respond:(_req,res)=>res.end('published')});
  const assets='/_customer-menu/assets/',photos='/_customer-menu/photos/',image='a'.repeat(64)+'.webp';
  const square=`${photos}v1/${image}/square/0-50-100.webp`,dish=`${photos}v2/${image}/till/10-0-125.webp`;
+ const preview=`${photos}v1/${image}/preview/5000-5000-100.webp`;
  try{
   for(const path of [assets+'chunk-A_1.js','/_customer-menu/favicon.ico','/_customer-menu/favicon.svg',
-   '/_customer-menu/apple-touch-icon.png',square,`${photos}v1/${image}/display/0-50-100.webp`,dish])
+   '/_customer-menu/apple-touch-icon.png',square,`${photos}v1/${image}/display/0-50-100.webp`,dish,preview])
    assert.equal((await f.send(path)).status,200,path);
-  assert.equal(f.count(),7);
+  assert.equal(f.count(),8);
   for(const path of ['/public/availability','/_cloud/challenge','/_cloud/challenge.js','/_cloud/worker.js','/_cloud/solve'])
    assert.equal((await f.send(path+'?x=1')).status,404,path);
   for(const path of ['//synthetic-menu','/synthetic-menu/../es','/synthetic-menu/.','/synthetic-menu/..',
    '/synthetic-menu%2fes','/synthetic-menu\\es','/synthetic-menu-','/Synthetic-menu','/'+ 'a'.repeat(64),assets+'.',assets+'..',assets+'nested/chunk.js',
    assets+'chunk.js?',square+'?quality=1',dish.replace('/v2/','/v1/'),square.replace('/v1/','/v2/'),
+   preview+'?quality=1',preview.replace('/v1/','/v2/'),
    square.replace('0-50','00-50'),square.replace('a'.repeat(64),'A'.repeat(64)),square.replace('.webp/','.svg/')])
    assert.equal((await f.send(path)).status,404,path);
-  assert.equal(f.count(),7);
+  assert.equal(f.count(),8);
  }finally{await f.close();}
 });
 

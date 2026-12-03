@@ -69,7 +69,7 @@ function matchesDishPage(path:string):boolean{
  return match!==null&&menuPage.test(match[1]!)&&isUuid(match[2]);
 }
 const menuAsset=/^\/_customer-menu\/(?:assets\/(?!\.{1,2}$)[A-Za-z0-9._-]+|favicon\.(?:ico|svg)|apple-touch-icon\.png|fonts\/[a-f0-9]{64}\.woff2)$/;
-const menuPhoto=/^\/_customer-menu\/photos\/(v[12])\/[a-f0-9]{64}\.(?:jpg|png|webp)\/(square|display|till)\/(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)\.webp$/;
+const menuPhoto=/^\/_customer-menu\/photos\/(v[12])\/[a-f0-9]{64}\.(?:jpg|png|webp)\/(square|display|preview|till)\/(?:0|[1-9]\d*)-(?:0|[1-9]\d*)-(?:0|[1-9]\d*)\.webp$/;
 function matchGuestMenu(target:string):MenuKind|undefined{
  const query=target.indexOf('?');
  const path=query===-1?target:target.slice(0,query);
