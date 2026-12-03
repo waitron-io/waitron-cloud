@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFileSync} from 'node:child_process';
 import test from 'node:test';
-import {existsSync,mkdtempSync,writeFileSync,rmSync} from 'node:fs';
+import {existsSync,mkdtempSync,readFileSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 const root=new URL('../../',import.meta.url).pathname;
@@ -76,25 +76,32 @@ test('Amazon gateway receives the configured remote certificate issuer',()=>{
  }
 });
 
-test('Amazon override configures HTTPS without publishing database, mail or internal storage',async()=>{
+test('Amazon override configures HTTPS without publishing database, mail or internal storage',async t=>{
  const accountId='f3a33048-3e2b-498a-b8b5-66e1d143cb5b';
  const env={...process.env,TEST_CLOUD_ORIGIN:'https://cloud.example.test',
   TEST_CLOUD_CERTIFICATE_SOURCE:'/tmp/synthetic-certificates',CLOUD_BILLING_ACCOUNT_TEST_IDS:accountId,
   CLOUD_TEST_ALLOWANCES:undefined,CLOUD_ALLOWANCE_CALENDAR:undefined};
- const render=environment=>JSON.parse(execFileSync('docker',['compose','--profile','*','--env-file','deploy/test-cloud/test.env','-f','compose.yaml','-f','deploy/test-cloud/compose.yaml','-f','deploy/test-cloud/compose.amazon.yaml','config','--format','json'],{cwd:root,encoding:'utf8',env:environment}));
- const value=render(env);
+ const envFile='deploy/test-cloud/test.env';
+ const render=(file=envFile)=>JSON.parse(execFileSync('docker',['compose','--profile','*','--env-file',file,'-f','compose.yaml','-f','deploy/test-cloud/compose.yaml','-f','deploy/test-cloud/compose.amazon.yaml','config','--format','json'],{cwd:root,encoding:'utf8',env}));
+ const value=render();
  const{validateDeployment}=await import('../../scripts/test-cloud-deploy.mjs');assert.equal(validateDeployment(value,{image:value.services.account.image,target:'amazon',origin:'https://cloud.example.test',certificateSource:'/tmp/synthetic-certificates'}).ready,true);
  assert.equal(value.services.account.environment.CLOUD_VENUE_SERVICE_LEVELS,'test');
  assert.equal(value.services.account.environment.CLOUD_BILLING_ACCOUNT_TEST_IDS,accountId);
  for(const [name,service] of Object.entries(value.services))if(name!=='account')assert.equal(service.environment?.CLOUD_BILLING_ACCOUNT_TEST_IDS,undefined,name);
  assert.deepEqual(value.services.proxy.ports.map(p=>[p.host_ip,p.published,p.target]),[['0.0.0.0','443',443]]);
  assert.equal(value.services.mailpit.environment.MP_MAX_MESSAGE_SIZE,'2');
- const {testRelayQueuedPayloadBytes}=await import('./relay-runtime.mjs');
- assert.equal(testRelayQueuedPayloadBytes,2000000);
- const enabled=render({...env,CLOUD_TEST_ALLOWANCES:'1',CLOUD_ALLOWANCE_CALENDAR:'UTC'});
+ const directory=mkdtempSync(join(tmpdir(),'test-cloud-deployment-'));
+ t.after(()=>rmSync(directory,{recursive:true,force:true}));
+ const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
+ const relay=await openTestRelayRuntime({directory,origin:env.TEST_CLOUD_ORIGIN,mode:'test-venue-levels',
+  issuer:{keyId:'fixture',publicKey:'fixture'},pool:{query:async()=>({rows:[{present:false}]})}});
+ assert.equal(relay.admission.bounds.queuedPayloadBytes,2000000);
+ const settings=join(directory,'test.env');
+ writeFileSync(settings,readFileSync(join(root,envFile),'utf8')+'\nCLOUD_TEST_ALLOWANCES=1\nCLOUD_ALLOWANCE_CALENDAR=UTC\n');
+ const enabled=render(settings);
  for(const [name,service] of Object.entries(value.services)){
   const usesAllowance=name==='account'||name==='email-worker';
-  assert.notEqual(service.environment?.CLOUD_TEST_ALLOWANCES,'1',name);
+  assert.equal(service.environment?.CLOUD_TEST_ALLOWANCES??undefined,undefined,name);
   assert.equal(service.environment?.CLOUD_ALLOWANCE_CALENDAR??undefined,undefined,name);
   assert.equal(enabled.services[name].environment?.CLOUD_TEST_ALLOWANCES,usesAllowance?'1':undefined,name);
   assert.equal(enabled.services[name].environment?.CLOUD_ALLOWANCE_CALENDAR,usesAllowance?'UTC':undefined,name);

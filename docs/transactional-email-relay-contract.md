@@ -530,20 +530,33 @@ node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node -
 The fixture gives Mailpit a 16 MB limit and the encrypted queue a 10,000,000-byte
 budget. The invoice uses between 1,000,000 and 2,000,000 queue bytes and arrives
 as a message under 2,000,000 bytes. Test Cloud sets the queue budget to 2,000,000
-bytes. The Amazon override raises the private Mailpit limit to 2 MB. LAN and
-Kubernetes local-checks Mailpit use 1 MB. Leave queue headroom before sending the
-invoice. Two maximum-size invoices cannot wait in that queue together.
+bytes when venue-level relay is enabled. The Amazon override raises the private
+Mailpit limit to 2 MB. LAN and Kubernetes local-checks Mailpit use 1 MB, which
+is too small for this invoice. Start the paired invoice check with an empty
+relay queue. Two maximum-size invoices cannot wait in that queue together.
 
 ### Update an existing Test Cloud queue
 
-Stop the account and email services before changing the policy. Verify a private
-backup of the database and relay keys, and use the Test Cloud database and schema
-those services use. Run the entire transaction with `psql -v ON_ERROR_STOP=1`.
-It takes the same lock as relay admission and changes only the queue cap for the
-exact previous Test Cloud policy. An empty table is seeded by the next admission.
-An unexpected policy aborts the transaction so you can inspect it before you
-start the services. Starting the new service against the old saved policy returns
-`503 relay_unavailable` on submit.
+Apply this update to an existing Amazon or LAN Test Cloud database with the old
+venue-level relay policy. Verify a private backup of the database and relay keys
+before you stop the account and email services. Save the SQL below as
+`queue-policy.sql` and run these commands from the deployment checkout. The
+PostgreSQL container stays running and its port stays private on Amazon.
+
+```sh
+test_cloud_compose() {
+  docker compose --project-name waitron-cloud-test --env-file deploy/test-cloud/test.env \
+    -f compose.yaml -f deploy/test-cloud/compose.yaml "$@"
+}
+test_cloud_compose stop account email-worker
+test_cloud_compose exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 < queue-policy.sql
+```
+
+The transaction takes the same lock as relay admission and changes only the
+queue cap for the exact previous Test Cloud policy. An empty table is seeded by
+the next admission. An unexpected policy aborts the transaction so you can
+inspect it before starting the services. Starting the new service against the
+old saved policy returns `503 relay_unavailable` on submit.
 
 ```sql
 BEGIN;
@@ -568,14 +581,14 @@ Apply the same step after restoring a database with the old policy. Use the new
 image and Compose settings together. Recreating Mailpit clears the private inbox
 and restarts the email and monitor workers. If the authorised synthetic trial
 needs paid allowance, set `CLOUD_TEST_ALLOWANCES=1` and
-`CLOUD_ALLOWANCE_CALENDAR=UTC` in the private Amazon deployment environment, then
-check the effective monthly allowance and the paired box’s paid grant before you
-send. The two settings go to the account and email services. Leave both settings
+`CLOUD_ALLOWANCE_CALENDAR=UTC` in the Amazon host’s private
+`deploy/test-cloud/test.env`. Check the effective monthly allowance and the
+paired box’s paid grant before you send. The two settings go to the account and email services. Leave both settings
 unset to keep this option off.
 
-For rollback, pause submissions and drain the relay queue before stopping the
-account and email services. Confirm `relay_queue_bytes.bytes` is zero. With the
-same lock and transaction, swap `old_policy` and `new_policy` in the `UPDATE` and
+For rollback, stop the account service and let the email worker drain the relay
+queue. Confirm `relay_queue_bytes.bytes` is zero, then stop the email service.
+With the same lock and transaction, swap `old_policy` and `new_policy` in the `UPDATE` and
 the final comparison, then restart with the old image and settings. This keeps
 the saved counters and keys through upgrade, restore and rollback.
 
