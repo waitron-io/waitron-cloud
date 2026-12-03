@@ -441,7 +441,11 @@ owner to revoke the old installation and connect the new primary to the same Clo
 venue before the original link recovered. The same menu, dish, photo, application
 bundle and font returned trusted HTTPS 200 before and after the Cloud upgrade.
 Build and qualify [automatic route handover for planned moves](superpowers/plans/2026-12-02-d684-menu-handover.md)
-after Waitron releases the shared A1818 contract.
+after Waitron releases the shared A1818 contract. The [D685 emergency design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)
+proposes moving the same guest and staff addresses automatically on Test Cloud
+when the nominated spare takes over within 24 hours of the latest signed renewal
+that names it. The reconnect the owner approves remains the fallback on Test Cloud.
+Implementation waits for D684. The paired rehearsal and production recovery remain open.
 
 On Amazon Test Cloud with CPU headroom, four fresh mobile browser sessions on one
 IPv4 connection opened a synthetic menu and dish. All 132 requests completed
@@ -887,7 +891,8 @@ implementation or production evidence.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous
-  restart journey; production replacement setup, box self-service and the A1018
+  restart journey. Production replacement setup still needs to preserve the guest and
+  staff addresses after a planned move or an emergency. Box self-service and the A1018
   retirement adapter remain separate. See [the requirements and deliberate limits](backlog/venue-registration.md).
 - **Provisioning and placement.** The owner approved the
   [production deployment design](superpowers/specs/2026-10-22-cloud-production-deployment-design.md)
