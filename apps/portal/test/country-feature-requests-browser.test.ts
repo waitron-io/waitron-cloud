@@ -8,6 +8,7 @@ import {contextSignIn, mailFor, startPortalFixture} from './fixtures.ts';
 
 test('an owner votes on a signed suggestion and an operator hides it from the country list', async () => {
  const operator = randomUUID();
+ const operatorEmail = `operator-${operator}@example.test`;
  const f = await startPortalFixture(undefined, undefined, undefined, undefined, false,
   undefined, {id: operator, venues: true}, undefined, {code: 'ES', planMode: 'test-venue-levels'});
  try {
@@ -54,7 +55,7 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
 
   await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [operator]);
   await f.db.pool.query(`INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at)
-   VALUES($1,'operator@example.test','synthetic',clock_timestamp())`, [operator]);
+   VALUES($1,$2,'synthetic',clock_timestamp())`, [operator, operatorEmail]);
   const actor = await transaction(f.db.pool, client => createSession(client, operator));
   const staff = await f.browser.newContext();
   await staff.addCookies([{name: 'cloud_session', value: actor.token, url: f.origin, httpOnly: true},
@@ -90,7 +91,7 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
   const input = staffPage.locator('wt-input[name=actionProofCode] input');
   await input.waitFor();
   await f.drainMail();
-  const mail = await mailFor('operator@example.test', 'Your Waitron Cloud verification code', f.mailEvidence);
+  const mail = await mailFor(operatorEmail, 'Your Waitron Cloud verification code', f.mailEvidence);
   const code = mail.match(/^([0-9]{6})$/m)?.[1];
   assert.ok(code);
   await input.fill(code);
