@@ -376,12 +376,12 @@ cell move and revocation with acknowledgements and expiry enforcement. A move mu
 retire the old route/peer and settle existing connections without resuming an old
 writer. Tunnel reconnection itself grants no trading authority.
 
-Reuse the landed [staff certificate exchange v1](#staff-certificate-exchange-version-1),
-whose current Cloud handler is opt-in and test-installation-only. Waitron/A951 still
+Reuse the opt-in [staff certificate exchange v1](#staff-certificate-exchange-version-1).
+Its production scope is the configured pilot box's assigned name. Waitron/A951
 owns durable submission/polling, lease renewal, stale-result checks against local
 installation/request/hostname/revision/CSR digest, atomic install and TLS reload,
-including crash recovery. Do not widen v1 to production by implication. Its staff
-chain is separate from Waitron's local CA/trust and the gateway's public certificate.
+including crash recovery. Its staff chain is separate from Waitron's local CA/trust
+and the gateway's public certificate.
 
 Failed DNS provisioning, issuance, renewal or apply retains a prior usable revision
 and certificate without extending their authority. Expired/revoked authority or an
@@ -1092,11 +1092,12 @@ Set `CLOUD_STAFF_CERTIFICATES=1` and configure the installation issuer and the
 reconciler. For production, the account server also requires the installation to
 belong to the configured guest-menu pilot and hold its current placement in the
 configured production tunnel cell. The exchange accepts only the staff hostname
-Cloud assigned to that placement. Configure the cell's worker with ACME and
-DNS authorization for that name. Leave `GATEWAY_UPSTREAM_CA` unset for the public
-issuer so the gateway uses its default trusted roots.
+Cloud assigned to that placement. Before rollout, configure the cell's worker
+with ACME and DNS authorization for that name and qualify the gateway's trust
+of public roots with the paired box check.
 
 To withdraw the pilot, revoke its installation before removing the pilot settings.
+Revocation ends the installation's Cloud access, including its guest menu.
 Removing the settings closes the signed exchange. The reconciler can still renew
 an already admitted request while its installation and placement remain current.
 Both endpoints use the existing `waitron-cloud-machine-v1` signed envelope and a
@@ -1189,7 +1190,8 @@ and configuration revision. Another installation cannot read this
 request even if it knows its ID. Invalid action-body fields are HTTP 400. Malformed or oversized signed envelopes,
 bodies beyond the existing 4096-character signed-body limit, and invalid proofs or
 leases are 401. If the envelope is too large, reduce it; renewing a lease cannot fix
-its size. Revoked, production-environment or unconfigured authority is 403; stale configuration is 409. Pending
+its size. Revoked or unconfigured installations and production installations
+outside the configured pilot scope receive 403. Stale configuration is 409. Pending
 includes work waiting, retrying or parked after the reconciler's eight failures.
 Use operator reconciler status to distinguish these states; do not poll without a
 backoff. A fresh predecessor-bound request can retry a parked target.
