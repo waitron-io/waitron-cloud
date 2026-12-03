@@ -75,8 +75,8 @@ for(const outcome of ['403','429','network','worker','challenge','success'])test
  }finally{await f.close();}
 });
 async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
- liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[]}){
- let routed=true,installationId='first-box';
+ liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string}){
+ let routed=true,installationId=liveMenu?.installationId??'first-box';
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
  const root=await mkdtemp(join(tmpdir(),'cloud-gate-pki-'));
@@ -1042,6 +1042,38 @@ test('gateway menu options use the box’s dedicated port only with explicit opt
  assert.equal(gatewayGuestMenu(menuEnabled,false)?.port,8443);
 });
 
+const productionMenuEnabled={NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'};
+
+test('production gateway requires its private reader even for a cached menu',async t=>{
+ assert.equal(gatewayGuestMenu({NODE_ENV:'production'},false),undefined);
+ const menu=gatewayGuestMenu(productionMenuEnabled,false);
+ assert.ok(menu,'the production switch should enable menu forwarding');
+ const installationId='40000000-0000-4000-8000-000000000013';
+ const destinations:string[]=[];
+ let permission=204;
+ const reader=createServer((_req,res)=>res.writeHead(permission).end()).listen(0,'127.0.0.1');
+ t.after(()=>{reader.close();reader.closeAllConnections();});
+ await once(reader,'listening');
+ const bound=reader.address();assert.ok(bound&&typeof bound!=='string');
+ const fetchAuthority=globalThis.fetch;
+ t.mock.method(globalThis,'fetch',(input:string,init:RequestInit)=>{
+  destinations.push(input);
+  return fetchAuthority('http://127.0.0.1:'+bound.port+new URL(input).pathname,init);
+ });
+ const f=await fixture(undefined,{...menu,installationId,
+  respond:(_req,res)=>res.writeHead(200,pageCache).end('sample menu')});
+ t.after(()=>f.close());
+ assert.equal(await (await f.send(menuPath)).text(),'sample menu');
+ assert.equal(await (await f.send(menuPath)).text(),'sample menu');
+ permission=404;
+ assert.equal((await f.send(menuPath)).status,404);
+ permission=503;
+ assert.equal((await f.send(menuPath)).status,503);
+ assert.equal(f.count(),1);
+ assert.deepEqual(destinations,Array(5).fill(
+  'http://10.79.0.3:3445/guest-menu/30000000-0000-4000-8000-000000000012/40000000-0000-4000-8000-000000000013'));
+});
+
 test('gateway validates the public menu switch before network startup',()=>{
  const metered={GATEWAY_CELL_ID:'00000000-0000-0000-0000-000000000001',GATEWAY_TRAFFIC_MODE:'test',GATEWAY_TRAFFIC_COUNTRY:'ES',
   GATEWAY_TRAFFIC_ENVIRONMENT:'test',GATEWAY_TRAFFIC_SOCKET_DIRECTORY:'/state/traffic',GATEWAY_TRAFFIC_OPERATIONAL_SOURCES:'["127.0.0.2"]'};
@@ -1059,6 +1091,19 @@ test('gateway validates the public menu switch before network startup',()=>{
   });
   assert.equal(result.status,1);
   assert.match(result.stderr,expected);
+ }
+});
+
+test('gateway refuses invalid or conflicting production menu settings before network startup',()=>{
+ for(const [overrides,metered,expected] of [
+  [{GATEWAY_PRODUCTION_GUEST_MENU:'yes'},false,/invalid_guest_menu_switch/],
+  [{NODE_ENV:'test'},false,/guest_menu_production_mode_required/],
+  [{CLOUD_VENUE_SERVICE_LEVELS:'test'},false,/guest_menu_production_mode_required/],
+  [{CLOUD_TEST_SERVICE_PLANS:'1'},false,/guest_menu_production_mode_required/],
+  [{GATEWAY_LIVE_GUEST_MENU:'1'},false,/guest_menu_switch_conflict/],
+  [{},true,/guest_menu_metering_incompatible/],
+ ] as const){
+  assert.throws(()=>gatewayGuestMenu({...productionMenuEnabled,...overrides},metered),expected);
  }
 });
 

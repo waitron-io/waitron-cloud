@@ -451,8 +451,12 @@ An IPv6 /64 network shares one allowance. `pnpm --dir packages/remote-access
 exec node --test test/public-gate.test.ts` checks the boundary and recovery.
 See the [four-guest plan](superpowers/plans/2026-12-02-d676-menu-burst.md) for the
 paired pass criteria.
-Production switch-on requires DNS, certificates and a venue block control.
-D112-S runs the [guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
+The [production pilot switches](waitron-integration-contract.md#live-guest-menu-controls)
+default to off. The gateway and account tests exercise the private permission
+check, the current installation and the owner block using sample data.
+Production switch-on still needs the billing decision, the production box
+connection, DNS and certificates. D112-S runs the
+[guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
 on the Spain deployment.
 
 ## Custom domains with one record, and names that follow the venue

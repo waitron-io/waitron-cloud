@@ -19,13 +19,14 @@ import { clientAddress } from './client-address.ts';
 import { submitPath, submitRequestMs, submitSlots } from './translation.ts';
 import {RequestMetrics,requestGroup} from './request-metrics.ts';
 import type {Duplex} from 'node:stream';
+import {guestMenuAuthority,startGuestMenuAuthority} from '@waitron-cloud/remote-access/guest-menu';
 function unavailable(request?: Request, portal = false, testBillingMethods=false) {
   if (request && portal && !new URL(request.url).pathname.startsWith('/api/')) return portalErrorResponse(request, 503,testBillingMethods);
   return Response.json({error: 'temporarily_unavailable'}, {status: 503, headers: {
     ...securityHeaders, 'Retry-After': '1',
   }});
 }
-export async function startAccountServer(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig; host?: string; port?: number;localMetrics?:{host:string;port:number}; portalAssets?: PortalAssets;relay?:RelayAdmissionConfig;staffCertificates?:boolean;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch}): Promise<{server: Server;metricsServer?:Server; close(): Promise<void>}> {
+export async function startAccountServer(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;productionGuestMenuVenueId?:string;guestMenuAuthorityBind?:{host:string;port:number};venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig; host?: string; port?: number;localMetrics?:{host:string;port:number}; portalAssets?: PortalAssets;relay?:RelayAdmissionConfig;staffCertificates?:boolean;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch}): Promise<{server: Server;metricsServer?:Server;guestMenuAuthorityPort?:number;close(): Promise<void>}> {
   const config = validateConfig(options.config);
   if(options.localMetrics&&config.production)throw Error('Local metrics are unavailable in production');
   const app = createAccountApp({...options, config});
@@ -86,10 +87,16 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
     const body = '{"error":"invalid_input"}';
     socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\r\n${body}`);
   });
-  await new Promise<void>((resolve, reject) => {
-    server.once('error', reject);
-    server.listen(options.port ?? 3000, options.host ?? '127.0.0.1', () => {server.removeListener('error', reject); resolve();});
-  });
+  const bind=options.guestMenuAuthorityBind??guestMenuAuthority;
+  const menuReader=options.productionGuestMenuVenueId
+    ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,options.productionGuestMenuVenueId)
+    :undefined;
+  try{
+    await new Promise<void>((resolve, reject) => {
+      server.once('error', reject);
+      server.listen(options.port ?? 3000, options.host ?? '127.0.0.1', () => {server.removeListener('error', reject); resolve();});
+    });
+  }catch(error){await menuReader?.close();throw error;}
   let metricsServer:Server|undefined;
   if(options.localMetrics){
     metricsServer=createServer((request,response)=>{
@@ -100,13 +107,13 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
     try{await new Promise<void>((resolve,reject)=>{metricsServer!.once('error',reject);metricsServer!.listen(options.localMetrics!.port,options.localMetrics!.host,()=>{metricsServer!.removeListener('error',reject);resolve();});});}
     catch(error){await new Promise<void>(resolve=>{server.close(()=>resolve());server.closeAllConnections();});throw error;}
   }
-  return {server,metricsServer, close() {
+  return {server,metricsServer,guestMenuAuthorityPort:menuReader?.port, close() {
     if (!closing) {
       stopping = true;
-      closing = Promise.all([server,...(metricsServer?[metricsServer]:[])].map(current=>new Promise<void>((resolve, reject) => {
+      closing = (menuReader?.close()??Promise.resolve()).finally(()=>Promise.all([server,...(metricsServer?[metricsServer]:[])].map(current=>new Promise<void>((resolve, reject) => {
         const deadline = setTimeout(() => current.closeAllConnections(), 10000); deadline.unref();
         current.close(error => {clearTimeout(deadline); if (error) reject(error); else resolve();});
-      }))).then(()=>{});
+      })))).then(()=>{});
     }
     return closing;
   }};

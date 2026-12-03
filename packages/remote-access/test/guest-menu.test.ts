@@ -1,13 +1,14 @@
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {once} from 'node:events';
 import {connect,createServer} from 'node:net';
 import {after,before,test} from 'node:test';
 import {transaction} from '@waitron-cloud/registration';
 import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
 import * as guest from '../src/guest-menu.ts';
-import {guestMenuFixture,startGuestMenuTrial} from './fixtures/guest-menu.ts';
+import {guestMenuFixture,registerGuestMenuInstallation,startGuestMenuTrial} from './fixtures/guest-menu.ts';
 import {guestMenuStatus,setGuestMenuBlocked} from '../src/guest-menu.ts';
+import {RemoteAccessStore} from '../src/placement.ts';
 
 let db:Awaited<ReturnType<typeof guestMenuFixture>>['db'],venueId:string;
 before(async()=>{
@@ -62,6 +63,47 @@ test('the private menu read returns unavailable while a database lock stalls eli
    assert.equal(response.status,503);
   });
  }finally{await authority.close();await f.db.close();}
+});
+
+test('production reader admits only the current unblocked pilot installation',async t=>{
+ const f=await guestMenuFixture(db,'production');
+ const other=await registerGuestMenuInstallation(db.pool,f.owner,'production');
+ const testVenue=await registerGuestMenuInstallation(db.pool,f.owner,'test');
+ const remote=new RemoteAccessStore(db.pool);
+ const key=()=>randomBytes(32).toString('base64');
+ const cell={id:randomUUID(),country:'ES',provider:'aws',environment:'production',suffix:'pilot.example.test',subnet:20,publicKey:key(),endpoint:'gateway.example.test:51820'} as const;
+ const testCell={...cell,id:randomUUID(),environment:'test',suffix:'test-pilot.example.test',subnet:21,publicKey:key()} as const;
+ await remote.createCell(cell);
+ await remote.createCell(testCell);
+ await remote.provision(other.installationId,cell.id,key());
+ await remote.provision(testVenue.installationId,testCell.id,key());
+ const authority=await guest.startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,f.venueId);
+ t.after(()=>authority.close());
+ const testPilot=await guest.startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,testVenue.venueId);
+ t.after(()=>testPilot.close());
+ const check=async(id=f.venueId,installation=f.installationId,port=authority.port)=>
+  (await fetch(`http://127.0.0.1:${port}/guest-menu/${id}/${installation}`)).status;
+ assert.equal(await check(),404,'a venue without a placement is refused');
+ await remote.provision(f.installationId,cell.id,key());
+ assert.equal(await check(),204);
+ assert.equal((await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}`)).status,404);
+ assert.equal(await check(other.venueId,other.installationId),404);
+ assert.equal(await check(f.venueId,other.installationId),404);
+ assert.equal(await check(testVenue.venueId,testVenue.installationId,testPilot.port),404);
+ await db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[testCell.id,f.venueId]);
+ assert.equal(await check(),404,'the production venue cannot borrow a test cell');
+ await db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[cell.id,f.venueId]);
+ await transaction(db.pool,c=>setGuestMenuBlocked(c,f.venueId,true));
+ assert.equal(await check(),404);
+ await transaction(db.pool,c=>setGuestMenuBlocked(c,f.venueId,false));
+ assert.equal(await check(),204);
+ await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installationId]);
+ assert.equal(await check(),404);
+ const replacement=await registerGuestMenuInstallation(db.pool,f.owner,'production',f.venueId);
+ assert.equal(await check(f.venueId,replacement.installationId),404,'an unplaced replacement is refused');
+ await db.pool.query('UPDATE remote_placements SET installation_id=$1 WHERE venue_id=$2',[replacement.installationId,f.venueId]);
+ assert.equal(await check(),404,'the old signed route stays refused after replacement');
+ assert.equal(await check(f.venueId,replacement.installationId),204);
 });
 
 test('a cold database connection can finish before the guest permission read expires',async t=>{
