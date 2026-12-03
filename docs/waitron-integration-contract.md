@@ -2943,9 +2943,10 @@ has that placement in a Spanish production cell, the installation belongs to
 the venue and is unrevoked, and sharing is allowed. A `204` permits forwarding,
 a `404` refuses it and a `503` means the reader could not make the decision.
 
-The pilot ID stands in for a billing check in the local rehearsal. Live use
-requires the owner's billing decision and a working production box connection.
-The menu's **Online** switch in Waitron still controls publication.
+The first production venue can use the pilot without a paid plan until
+production billing is available. Live use requires a working production box
+connection. The menu's **Online** switch in Waitron still controls publication.
+[Pilot decision](superpowers/plans/2026-12-03-d676-production-menu-switch.md)
 
 Waitron stopped sending hosted publications in [#4266](https://github.com/clintongormley/waitron/pull/4266).
 Cloud retired the three signed hosted-menu actions and the `/m/<venue>` reader.

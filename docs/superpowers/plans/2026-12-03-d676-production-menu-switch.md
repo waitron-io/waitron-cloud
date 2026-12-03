@@ -6,7 +6,7 @@ Prove locally that both services default to off, an operator can select one synt
 
 - Set `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID` on the account service to the lowercase pilot UUID and `GATEWAY_PRODUCTION_GUEST_MENU=1` on the gateway. Both default to off. Reuse the private `10.79.0.3:3445` address, with no host port published. The private reader makes the venue decision.
 - Require `NODE_ENV=production` and `existing` plan mode. Refuse conflicting Test Cloud switches and gateway metering. Test Cloud keeps its venue-only reader path and trial rules.
-- The pilot ID limits the local proof to one venue and bypasses §7’s Connected or Hosted check (`packages/registration/src/organisation-plans.ts:91`). Live enablement needs the owner’s decision on that billing exception. The venue owner chooses which menus are Online in Waitron and can block sharing in the Cloud account.
+- The pilot ID limits the switch to one venue. The owner answered “1. yes” to the one-venue pilot on 3 December, including “the first venue's guest menu without a paid plan until billing exists” (desk decision `20261203-1423-g-d112-s-one-venue.md`, recorded by the watcher at 15:33). Only that venue can skip §7’s Connected or Hosted check until production billing is available. The venue owner chooses which menus are Online in Waitron and can block sharing in the Cloud account.
 
 ## Build and verification
 

@@ -454,8 +454,9 @@ paired pass criteria.
 The [production pilot switches](waitron-integration-contract.md#live-guest-menu-controls)
 default to off. The gateway and account tests exercise the private permission
 check, the current installation and the owner block using sample data.
-Production switch-on still needs the billing decision, the production box
-connection, DNS and certificates. D112-S runs the
+The owner approved a [billing waiver for the first venue](superpowers/plans/2026-12-03-d676-production-menu-switch.md)
+until production billing is available. Production switch-on still needs the
+production box connection, DNS and certificates. D112-S runs the
 [guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
 on the Spain deployment.
 
