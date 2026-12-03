@@ -437,7 +437,8 @@ A local controlled handover activated the joined spare. The public menu needed t
 owner to revoke the old installation and connect the new primary to the same Cloud
 venue before the original link recovered. The same menu, dish, photo, application
 bundle and font returned trusted HTTPS 200 before and after the Cloud upgrade.
-Qualify automatic route handover.
+Build and qualify [automatic route handover for planned moves](superpowers/plans/2026-12-02-d684-menu-handover.md)
+after Waitron releases the shared A1818 contract.
 
 On Amazon Test Cloud with CPU headroom, four fresh mobile browser sessions on one
 IPv4 connection opened a synthetic menu and dish. All 132 requests completed
