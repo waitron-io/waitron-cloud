@@ -76,6 +76,11 @@ export function testRuntimeEnvironment(role,config,environment={}){
    if(liveMenu!=='1'||mode!=='test-venue-levels'||environment.NODE_ENV==='production')throw Error('test_cloud.live_guest_menu');
    result.TEST_CLOUD_LIVE_GUEST_MENU='1';
   }
+  const handover=environment.CLOUD_TEST_PLANNED_HANDOVER??'0';
+  if(handover!=='0'){
+   if(handover!=='1'||mode!=='test-venue-levels'||environment.NODE_ENV==='production')throw Error('test_cloud.planned_handover');
+   result.CLOUD_TEST_PLANNED_HANDOVER='1';
+  }
  }
  if(role==='gateway'){
   const liveMenu=environment.GATEWAY_LIVE_GUEST_MENU??'0';

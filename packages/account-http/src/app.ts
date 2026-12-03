@@ -19,6 +19,7 @@ import {validateBillingAccountOptions,type BillingAccountOptions} from './config
 import {BoxErrorReports} from '@waitron-cloud/registration';
 import {boxErrorResponse} from './box-error-reports.ts';
 import {TunnelProvisionMachine,tunnelProvisionResponse,type TunnelProvisionOptions} from './tunnel-provision.ts';
+import {PlannedHandover,plannedHandoverResponse} from './planned-handover.ts';
 import {AddressLookupMachine,addressLookupResponse,warnAboutAddressCap,type AddressLookupOptions} from './address-lookup.ts';
 import {createBillingDisplayMachine,billingDisplayResponse,type BillingDisplayOptions} from './billing-display.ts';
 import {validateAllowanceOptions,type AllowanceOptions,type PlanMode} from '@waitron-cloud/registration';
@@ -107,7 +108,7 @@ function publicError(error: unknown): AccountHttpError {
   }
   return new AccountHttpError(503, 'temporarily_unavailable', 1);
 }
-export function createAccountApp(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;productionGuestMenuVenueId?:string;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig;relay?:RelayAdmissionConfig;staffCertificates?:boolean;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;billingDisplay?:BillingDisplayOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch;passkeyAdapter?:PasskeyCeremonyAdapter;pairingCodeKeys?:PairingCodeKeys|null;recoveryCodeKeys?:RecoveryCodeKeys|null}) {
+export function createAccountApp(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;plannedHandover?:boolean;productionGuestMenuVenueId?:string;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig;relay?:RelayAdmissionConfig;staffCertificates?:boolean;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;billingDisplay?:BillingDisplayOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch;passkeyAdapter?:PasskeyCeremonyAdapter;pairingCodeKeys?:PairingCodeKeys|null;recoveryCodeKeys?:RecoveryCodeKeys|null}) {
   const allowances=validateAllowanceOptions(options.allowances,options.planMode??'existing');
   const config = validateConfig(options.config);
   const venueMailDnsSuffix=options.venueMailDnsSuffix;
@@ -117,6 +118,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   if(config.setupPairing&&options.planMode!=='test-venue-levels')throw Error('setup_pairing.test_mode_required');
   validateProductionGuestMenu(options.productionGuestMenuVenueId,config.production,options.planMode,options.liveGuestMenu);
   if(options.liveGuestMenu&&(config.production||options.planMode!=='test-venue-levels'))throw Error('live_guest_menu.test_mode_required');
+  if(options.plannedHandover&&(config.production||options.planMode!=='test-venue-levels'||!options.leaseIssuer))throw Error('planned_handover.test_mode_required');
   const billingAccount=validateBillingAccountOptions(options.billingAccount,options.planMode??'existing');
   const billingMethods=validateBillingMethodsOptions(options.billingMethods,options.planMode??'existing',billingAccount);
   if(options.tunnelProvision&&!options.leaseIssuer)throw Error('tunnel_provision.installation_issuer_required');
@@ -155,6 +157,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const addressLookup=options.addressLookup&&options.leaseIssuer?new AddressLookupMachine(pool,options.leaseIssuer,config.portalOrigin,config.rateKey,options.addressLookup,options.leaseTrust,
    (cap,venueId)=>warnAboutAddressCap(pool,limiter,outbox,operatorAccountId,cap,venueId,operatorVenues)):undefined;
   const tunnelProvision=options.tunnelProvision&&options.leaseIssuer?new TunnelProvisionMachine(pool,options.leaseIssuer,config.portalOrigin,options.tunnelProvision,options.leaseTrust,options.planMode):undefined;
+  const plannedHandover=options.plannedHandover?new PlannedHandover(pool,config.portalOrigin):undefined;
   const signup = new SignupStore(pool, outbox, options.passwordScreening); const recovery = new PasswordRecoveryStore(pool, outbox, options.passwordScreening);
   const passkeys = new PasskeyStore(pool, {rpName: 'Waitron Cloud', rpId: origin.hostname, origin: config.portalOrigin}, options.passkeyAdapter,outbox);
   const ownerRecovery=options.leaseIssuer&&config.countryCode?new OwnerRecoveryStore(pool,outbox,{origin:config.portalOrigin,countryCode:config.countryCode,issuer:options.leaseIssuer,trusted:options.leaseTrust,screening:options.passwordScreening,operatorAccountId}):undefined;
@@ -220,6 +223,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path.startsWith('/api/recovery/')||c.req.path.startsWith('/api/account/recovery/'))return recoveryResponse(c,{pool,origin:config.portalOrigin,ip,captures:options.captures?{...options.captures,planMode:options.planMode}:undefined,consume,recoveryCodeKeys});
     if(['/api/installations/error-report','/api/installations/release-held','/api/installations/staff-report','/api/installations/staff-description'].includes(c.req.path))return boxErrorResponse(c,{machine:boxErrors,ip,consume});
     if(c.req.path==='/api/installations/tunnel-provision')return tunnelProvisionResponse(c,{machine:tunnelProvision,ip,consume});
+    if(c.req.path==='/api/installations/planned-handover/challenge'||c.req.path==='/api/installations/planned-handover')
+     return plannedHandoverResponse(c,{challenge:c.req.path.endsWith('/challenge'),machine:plannedHandover,ip,consume});
     if(c.req.path==='/api/installations/address-lookup')return addressLookupResponse(c,{machine:addressLookup,ip,consume});
     if(translationPaths.includes(c.req.path))return translationResponse(c,{machine:translation,ip,consume});
     if(['/api/installations/staff-certificate-submit','/api/installations/staff-certificate-status'].includes(c.req.path))return staffCertificateResponse(c,{exchange:staffExchange,ip,consume});

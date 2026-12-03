@@ -1,11 +1,19 @@
 import assert from 'node:assert/strict';
-import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
-import {request as httpRequest} from 'node:http';
+import {execFileSync} from 'node:child_process';
+import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
+import {once} from 'node:events';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {createServer as httpServer,request as httpRequest} from 'node:http';
+import {createServer as httpsServer} from 'node:https';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
-import {BillingStore,createLeaseIssuer,OrganisationPlanStore,type PlanMode} from '@waitron-cloud/registration';
+import {BillingStore,createLeaseIssuer,encodeMachine,InstallationStore,OrganisationPlanStore,type PlanMode} from '@waitron-cloud/registration';
 import {event} from '../../registration/test/fixtures/venue-service.ts';
+import {startGuestMenuTrial} from '../../remote-access/test/fixtures/guest-menu.ts';
+import {createPublicGate,type PublicGateRoute} from '../../remote-access/src/public-gate.ts';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {connectedVenue,database} from '../../translation/test/fixtures.ts';
 import {createAccountApp} from '../src/app.ts';
@@ -31,6 +39,157 @@ async function fixture(planMode:PlanMode='existing'){
  }catch(error){await db.close();throw error;}
 }
 type Fixture=Awaited<ReturnType<typeof fixture>>;
+function plannedHandover(f:Fixture){
+ const options={...f.options,plannedHandover:true,config:{...f.options.config,production:false}};
+ const app=createAccountApp(options);
+ const successor=generateKeyPairSync('ed25519'),successorKey=successor.publicKey.export({type:'spki',format:'der'}).toString('base64url');
+ const tunnelKey=peer(),handoverId=randomUUID(),nodeId=randomUUID();
+ const post=async(path:string,body:unknown,target=app,key=successor.privateKey)=>{
+  const payload=encodeMachine({origin,action:'planned-handover',installationId:f.v.installationId,operationId:randomUUID(),issuedAt:Date.now(),lease:'',body:JSON.stringify(body)});
+  return target.request(origin+'/api/installations/planned-handover'+path,{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({payload:payload.toString('base64url'),signature:sign(null,payload,key).toString('base64url')})},
+  {incoming:{socket:{remoteAddress:'203.0.113.1'}}} as HttpBindings);
+ };
+ const confirm=(nonce:string,changes:{venueId?:string;successorKey?:string;tunnelKey?:string;operationId?:string}={})=>f.v.signProof(Buffer.from(JSON.stringify([
+  'waitron-cloud-planned-handover-v1',origin,changes.venueId??f.v.venueId,f.v.installationId,changes.operationId??handoverId,nodeId,
+  changes.successorKey??successorKey,changes.tunnelKey??tunnelKey,nonce,
+ ])));
+ return {app,options,post,tunnelKey,successorKey,confirm,
+  challenge:()=>post('/challenge',['planned-handover-challenge',successorKey]),
+  submit:(nonce:string,target=app)=>post('',['planned-handover-submit',confirm(nonce)],target)};
+}
+test('a signed planned move restores the same guest menu URL after the old box stops serving',async t=>{
+ const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,f.v);
+ const before=await f.store.provision(f.v.installationId,f.cellId,f.key);
+ const [originalRoute]=(await f.store.manifest(f.cellId,Date.now())).routes;
+ assert.equal(originalRoute?.installationId,f.v.installationId);
+ const scratch=await mkdtemp(join(tmpdir(),'d684-tls-'));t.after(()=>rm(scratch,{recursive:true}));
+ const keyFile=join(scratch,'key.pem'),certFile=join(scratch,'cert.pem');
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj',`/CN=${before.staffHostname}`,
+  '-addext',`subjectAltName=DNS:${before.staffHostname}`,'-keyout',keyFile,'-out',certFile],{stdio:'ignore'});
+ const cert=await readFile(certFile);
+ const successor=httpsServer({key:await readFile(keyFile),cert},(_req,res)=>{res.setHeader('content-type','text/html');res.end('Menu from the new box');});
+ successor.listen(0,'127.0.0.1');await once(successor,'listening');t.after(()=>{successor.closeAllConnections();successor.close();});
+ const target=successor.address();assert.ok(target&&typeof target==='object');
+ const handover=plannedHandover(f);
+ let routes:PublicGateRoute[]=[];
+ const refresh=async()=>{routes=(await f.store.manifest(f.cellId,Date.now())).routes.map(route=>({
+  ...route,address:route.peerPublicKey===handover.tunnelKey?'127.0.0.1':'127.0.0.2',
+ }));};
+ const gate=createPublicGate({key:randomBytes(32),ca:cert,routes:()=>routes,
+  menu:{port:target.port,match:path=>path==='/menu'?'page':undefined,authorize:async()=>true}});
+ const server=httpServer(gate.handle);server.listen(0,'127.0.0.1');await once(server,'listening');t.after(()=>{server.closeAllConnections();server.close();});
+ const address=server.address();assert.ok(address&&typeof address==='object');
+ const menu=()=>new Promise<{status:number;body:string}>((resolve,reject)=>{
+  const req=httpRequest({host:'127.0.0.1',port:address.port,path:'/menu',headers:{host:before.publicHostname,
+   'x-waitron-sni':before.publicHostname,'x-waitron-client-ip':'192.0.2.1'}},res=>{
+   let body='';res.setEncoding('utf8');res.on('data',part=>{body+=part;});res.on('error',reject);
+   res.on('end',()=>resolve({status:res.statusCode!,body}));
+  });req.on('error',reject);req.end();
+ });
+ await refresh();assert.equal((await menu()).status,503,'the gateway still points to the stopped box');
+ const challenge=await handover.challenge();
+ const response=challenge.ok?await handover.post('',['planned-handover-submit',handover.confirm((await challenge.json()).nonce)]):challenge;
+ await refresh();
+ const recovered=await menu();assert.equal(recovered.status,200,`handover replied ${response.status}: ${await response.clone().text()}`);
+ assert.equal(recovered.body,'Menu from the new box');
+ assert.equal(response.status,200);
+ const {installationId}=await response.json();assert.notEqual(installationId,f.v.installationId);
+ const [route]=(await f.store.manifest(f.cellId,Date.now())).routes;
+ assert.deepEqual(route,{...originalRoute,installationId,peerPublicKey:handover.tunnelKey});
+ const installations=new InstallationStore(f.db.pool,f.issuer,origin);
+ await assert.rejects(installations.execute('renew',f.v.proof('renew')), {code:'revoked'});
+});
+test('a planned move refuses the wrong venue, signer or nonce and leaves the original placement intact',async()=>{
+ const f=await fixture('test-venue-levels');try{
+  await startGuestMenuTrial(f.db.pool,f.v);
+  await f.store.provision(f.v.installationId,f.cellId,f.key);
+  const h=plannedHandover(f),forged=generateKeyPairSync('ed25519').privateKey;
+  assert.equal((await h.post('/challenge',['planned-handover-challenge',h.successorKey],h.app,forged)).status,401);
+  assert.equal((await h.post('/challenge',['planned-handover-challenge',h.successorKey],
+   createAccountApp({...h.options,plannedHandover:false}))).status,503);
+  const challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  const {nonce}=await challenge.json();
+  assert.equal((await h.post('',['planned-handover-submit',h.confirm(nonce,{venueId:randomUUID()})])).status,401);
+  assert.equal((await h.post('',['planned-handover-submit',h.confirm(nonce)],h.app,forged)).status,401);
+  const otherSuccessor=plannedHandover(f);
+  assert.equal((await otherSuccessor.submit(nonce,h.app)).status,409);
+  assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes.map(route=>route.installationId),[f.v.installationId]);
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM installations')).rows[0].n,1);
+ }finally{await f.db.close();}
+});
+test('a planned move cannot revive access that was stopped after the challenge',async()=>{
+ const f=await fixture('test-venue-levels');try{
+  await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+  const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  await f.db.pool.query("UPDATE installation_services SET state='unconfigured' WHERE installation_id=$1 AND service='remote_access'",[f.v.installationId]);
+  const denied=await h.submit((await challenge.json()).nonce);assert.equal(denied.status,403,await denied.clone().text());
+  assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes,[]);
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM installations')).rows[0].n,1);
+ }finally{await f.db.close();}
+});
+test('a planned move refuses while the source has a staged cell move',async()=>{
+ const f=await fixture('test-venue-levels');try{
+  await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+  const target={...f.cell,id:randomUUID(),subnet:18,suffix:'second.example.test',publicKey:peer()};
+  await f.store.createCell(target);
+  const {rows:[current]}=await f.db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[f.v.installationId]);
+  await f.store.stageMove({operationId:randomUUID(),installationId:f.v.installationId,targetCellId:target.id,
+   targetPeerPublicKey:peer(),expectedRevision:current.configuration_revision});
+  const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  const denied=await h.submit((await challenge.json()).nonce);assert.equal(denied.status,403,await denied.clone().text());
+  assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes.map(route=>route.installationId),[f.v.installationId]);
+ }finally{await f.db.close();}
+});
+test('a planned move that expires while waiting for the venue lock rolls back',async t=>{
+ const f=await fixture('test-venue-levels'),holder=await f.db.secondPool.connect();let pending:Promise<Response>|undefined;
+ try{
+  let elapsed=100;t.mock.method(performance,'now',()=>elapsed);
+  await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+  const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  const {nonce}=await challenge.json();
+  await holder.query('BEGIN');await holder.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[f.v.venueId]);
+  const pid=(await holder.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  pending=h.submit(nonce);await blocked(f,pid);elapsed+=15_001;await holder.query('COMMIT');
+  assert.equal((await pending).status,409);
+  assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes.map(route=>route.installationId),[f.v.installationId]);
+ }finally{await holder.query('ROLLBACK');holder.release();await pending?.catch(()=>{});await f.db.close();}
+});
+test('a repeated planned move reads the committed replacement after account restart',async()=>{
+ const f=await fixture('test-venue-levels');try{
+  await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+  const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  const {nonce}=await challenge.json();
+  const restarted=createAccountApp({...h.options,pool:f.db.secondPool});
+  assert.equal((await h.submit(nonce,restarted)).status,409,'a new process cannot make a new move with the old nonce');
+  await h.submit(nonce); // The box never received the first response.
+  const {rows:[committed]}=await f.db.secondPool.query('SELECT installation_id FROM remote_placements WHERE venue_id=$1',[f.v.venueId]);
+  assert.notEqual(committed.installation_id,f.v.installationId);
+  const response=await h.submit(nonce,restarted);assert.equal(response.status,200,await response.clone().text());
+  const {installationId}=await response.json();assert.equal(installationId,committed.installation_id);
+ const different=await h.post('',['planned-handover-submit',h.confirm(nonce,{operationId:randomUUID()})],restarted);
+ assert.equal(different.status,409,'matching keys do not prove a different signed handover committed');
+  const changed=await h.post('',['planned-handover-submit',h.confirm(randomBytes(32).toString('base64url'))],restarted);
+  assert.equal(changed.status,409,'the same handover ID does not prove a changed confirmation committed');
+  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM installations')).rows[0].n,2);
+  assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes.map(route=>route.installationId),[installationId]);
+ }finally{await f.db.close();}
+});
+test('a repeated planned move stays unresolved when readback takes the venue lock first',async()=>{
+ const f=await fixture('test-venue-levels'),holder=await f.db.secondPool.connect();let pending:Promise<Response>|undefined;
+ try{
+  await startGuestMenuTrial(f.db.pool,f.v);await f.store.provision(f.v.installationId,f.cellId,f.key);
+  const h=plannedHandover(f),challenge=await h.challenge();assert.equal(challenge.status,200,await challenge.clone().text());
+  const {nonce}=await challenge.json();
+  await holder.query('BEGIN');await holder.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE',[f.v.organisationId]);
+  const pid=(await holder.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  pending=h.submit(nonce);await blocked(f,pid);
+  const readback=await h.submit(nonce);assert.equal(readback.status,503,await readback.clone().text());
+  assert.equal(readback.headers.get('retry-after'),'1');
+  await holder.query('COMMIT');assert.equal((await pending).status,200);
+ }finally{await holder.query('ROLLBACK');holder.release();await pending?.catch(()=>{});await f.db.close();}
+});
 async function untouched(f:Fixture){
  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements')).rows[0].n,0);
  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_hostnames')).rows[0].n,0);
