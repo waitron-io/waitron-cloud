@@ -47,13 +47,13 @@ stays separate.
 
 ### CI self-recovery (A1473)
 
-The controller supports quota holds, one delayed HTTP 5xx retry for the final admission reads or
-runner registration, obsolete-PR cancellation and forward overflow. The
+The controller supports quota holds, one delayed retry for HTTP 5xx on the final admission reads or
+runner registration or HTTP 409 on registration, obsolete-PR cancellation and forward overflow. The
 [forward-overflow plan](superpowers/plans/2026-11-10-a1473-forward-overflow.md) records
 the rules and their measurement prerequisite. One owned overflow drill ran on 13 November;
 it qualifies no product test or speed.
 
-**Open:** natural pickup after an admission or registration 5xx, a live rate limit (the six recorded
+**Open:** natural pickup after an admission or registration 5xx or a registration 409, a live rate limit (the six recorded
 403s have no headers), the busy-runner retry, obsolete-PR cancellation, marker retirement
 and stale queued runs, and an owned stuck cancel. The watcher held new code for the
 five-minute untaken-job rule (13 November 07:02) until a real case is measured; reverse

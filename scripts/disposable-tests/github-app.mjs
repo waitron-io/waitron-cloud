@@ -92,7 +92,14 @@ export class GithubApp {
    if(cacheable && attempt===0)continue;
   }
   if(!response.ok){
-   await response.body?.cancel();const error=new Error(`GitHub ${method} refused (${response.status})`);error.status=response.status;
+   let detail='';
+   if(method==='POST' && path.endsWith('/actions/runners/generate-jitconfig')){
+    try{
+     const body=(await boundedBody(response,8192)).toString().trim();
+     detail=body?`: ${body.replaceAll(authorization,'[redacted]')}`:'';
+    }catch{detail=' (response body unavailable)';}
+   }else await response.body?.cancel();
+   const error=new Error(`GitHub ${method} refused (${response.status})${detail}`);error.status=response.status;
    const after=response.headers.get('retry-after'),remaining=response.headers.get('x-ratelimit-remaining'),reset=response.headers.get('x-ratelimit-reset');
    if(response.status===429 || response.status===403 && (after!==null || remaining==='0')){
     const now=Date.now(),times=[];

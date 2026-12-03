@@ -37,6 +37,21 @@ test('job-log reads are bounded plain text without exposing token-bearing redire
  assert.equal(typeof app.jobLog,'function');assert.match(await app.jobLog('/job-log'),/^Source /);
 });
 
+test('a refused runner registration preserves the response body and HTTP status',async t=>{
+ const {GithubApp}=await import('./github-app.mjs');
+ const server=createServer((_req,res)=>{
+  res.writeHead(409,{'content-type':'application/json'});
+  res.end('{"message":"A runner with this name already exists"}');
+ });
+ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>new Promise(resolve=>server.close(resolve)));
+ const app=new GithubApp({apiBase:`http://127.0.0.1:${server.address().port}`});
+ app.token=async()=>'synthetic';
+ await assert.rejects(app.post('/repos/fixture/cloud/actions/runners/generate-jitconfig',{}),{
+  status:409,message:/GitHub POST refused \(409\).*A runner with this name already exists/,
+ });
+});
+
 // GitHub's compare separator is a literal triple dot, not a parent path.
 test('the App can read exact immutable Git comparisons without admitting parent paths',async t=>{
  const {GithubApp}=await import('./github-app.mjs');const seen=[];
