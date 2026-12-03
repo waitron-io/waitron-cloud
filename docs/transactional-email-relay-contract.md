@@ -542,7 +542,9 @@ Apply this update to an existing Amazon or LAN Test Cloud database with the old
 venue-level relay policy. Verify a private backup of the database and relay keys
 before you stop the account and email services. Save the SQL below as
 `queue-policy.sql` and run these commands from the deployment checkout. The
-PostgreSQL container stays running and its port stays private on Amazon.
+PostgreSQL container stays running. On Amazon, use your deployment’s origin and
+certificate settings and add `-f deploy/test-cloud/compose.amazon.yaml` before
+`"$@"` in the helper. PostgreSQL’s port stays private.
 
 ```sh
 test_cloud_compose() {
@@ -578,8 +580,9 @@ END $$;
 COMMIT;
 ```
 
-Apply the same step after restoring a database with the old policy. Use the new
-image and Compose settings together. Recreating Mailpit clears the private inbox
+Apply the same step after restoring a database with the old policy. Bring the
+services back through the [coordinated upgrade](test-cloud.md#configure-a-separate-https-test-name)
+with the new image and Compose settings. Recreating Mailpit clears the private inbox
 and restarts the email and monitor workers. If the authorised synthetic trial
 needs paid allowance, set `CLOUD_TEST_ALLOWANCES=1` and
 `CLOUD_ALLOWANCE_CALENDAR=UTC` in the Amazon host’s private
@@ -588,8 +591,9 @@ paired box’s paid grant before you send. The two settings go to the account an
 unset to keep this option off.
 
 For rollback, stop the account service and let the email worker drain the relay
-queue. Confirm `relay_queue_bytes.bytes` is zero, then stop the email service.
-With the same lock and transaction, swap `old_policy` and `new_policy` in the `UPDATE` and
+queue. Check that `SELECT bytes FROM relay_queue_bytes WHERE singleton;` returns
+zero through the same `psql` connection, then stop the email service. With the
+same lock and transaction, swap `old_policy` and `new_policy` in the `UPDATE` and
 the final comparison, then restart with the old image and settings. This keeps
 the saved counters and keys through upgrade, restore and rollback.
 
