@@ -1,0 +1,23 @@
+# D676 production menu switch
+
+With both services off by default, an operator can select one synthetic production venue and serve its menu through the existing gateway and box. Its owner can block and restore sharing in the existing account screen. The watcher assigned this local, no-spend slice to Lane J at 14:47 on 3 December under the owner’s “queue it all” for [Waitron customer-menu §§6–7](https://github.com/clintongormley/waitron/blob/bd5d2dbf1976ede08efc2ebaf0e01b9063aaf884/docs/superpowers/specs/2026-11-24-customer-menu-design.md#6-serving-it-and-protecting-the-till).
+
+## Settings agreed with Lane G at 14:49
+
+- Set `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID` on the account service to the lowercase pilot UUID, with `CLOUD_GUEST_MENU_AUTHORITY_BIND` set to an explicit loopback or RFC1918 IPv4 address. The reader listens on private port 3445. Require both or neither.
+- Set `CLOUD_GUEST_MENU_AUTHORITY_ORIGIN` on the gateway to the exact `http://<private IPv4>:3445` origin. The private reader makes the venue decision. All three are unset by default. Require `NODE_ENV=production` and `existing` plan mode for the new settings. Refuse conflicting Test Cloud switches and gateway metering. Test Cloud keeps its fixed reader and trial rules.
+- The pilot ID limits the local proof to one venue. Existing production mode has no Connected or Hosted check (`packages/registration/src/organisation-plans.ts:91`). Real pilot enablement and the general billing rule in §7 remain launch decisions.
+
+## Build and verification
+
+Write each named test first and observe its intended failure before implementing it. Reuse the existing synthetic fixtures and preserve existing assertions.
+
+1. In `packages/account-http/src/{server-cli,server,app,guest-menu,remote-access}.ts`, validate before startup, start and close the bounded private reader with the CLI, and pass the pilot to the existing owner controls and status. Retain the session, exact Origin, anti-forgery and organisation checks. Owners can block the pilot before placement. Add `production menu CLI starts and closes its private reader` and `production menu CLI rejects invalid settings` in `test/server.test.ts`. Add `only the production pilot owner can block and restore sharing` in `test/guest-menu.test.ts` to cover status, off, block/restore and another venue under the same owner.
+   `node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test --test-concurrency=1 test/server.test.ts test/guest-menu.test.ts`
+2. In `packages/remote-access/src/guest-menu.ts`, reuse the reader’s timeouts and 204/404/503 replies. The production read of `/guest-menu/<venueId>/<installationId>` checks the pilot, the exact non-revoked ES production placement and the existing block. The installation ID prevents an old signed route from being admitted when a replacement is placed. Test this in `test/guest-menu.test.ts` with `production reader admits only the current unblocked pilot installation` using the placement store and PostgreSQL. Reuse `test/fixtures/guest-menu.ts` for production sample rows as needed.
+   `node scripts/test-postgres.mjs exec pnpm --dir packages/remote-access exec node --test --test-concurrency=1 test/guest-menu.test.ts`
+3. In `packages/remote-access/src/{config,public-gate}.ts`, pass both signed IDs to the private reader through the existing gateway command. Keep Test Cloud’s venue-only URL. In `test/public-gate.test.ts`, use the existing HTTPS fixture and a loopback reader for `production gateway requires its private reader even for a cached menu`. Check default off, the destination and IDs, success, refusal and an unavailable reader. Extend the existing CLI setting cases with malformed or public origins, wrong modes and conflicting switches. Keep the existing TLS and manifest tests.
+   `pnpm --dir packages/remote-access exec node --test test/public-gate.test.ts test/manifest.test.ts`
+4. Record the settings in `docs/waitron-integration-contract.md` and the local result in `docs/backlog.md`. Run `pnpm typecheck` and `git diff --check`.
+
+Estimate 100–150 code lines and 120–180 test lines, plus the two short doc edits. Lane G owns deployment wiring and the live guest check from #1569. DNS, TLS, deployment, payments and automatic handover stay outside this slice. A real box also needs production provisioning and peer setup, which currently require Test Cloud. [`tunnel-provision.ts:31`](../../../packages/account-http/src/tunnel-provision.ts#L31) · [Waitron peer setup](https://github.com/clintongormley/waitron/blob/cb89b6bb3e838f0799e63221b92971288c988969/apps/server/src/cloud-tunnel.ts#L95-L124)
