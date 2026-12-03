@@ -182,9 +182,12 @@ function startedWork(job){
  return job.runner_id>0 || job.status==='in_progress' || job.status==='completed'&&!['skipped','cancelled'].includes(job.conclusion);
 }
 const blocksRecovery=job=>job.name!=='ci' && startedWork(job);
-export async function publishCapacity({api,policy,state,snapshot,healthy,pending=[],signal,now=Date.now()}){
- const promises=healthy===false || Array.isArray(healthy)&&healthy.length===0?[]:pending;
- const capacity=memoryCapacity(state,healthy,promises);
+export async function publishCapacity({api,policy,state,snapshot,healthy=true,pending=[],signal,now=Date.now()}){
+ const available=memoryCapacity(state,healthy);
+ const promises=state.memory
+  ?pending.filter(({slot})=>healthy===true || Array.isArray(healthy)&&healthy.includes(slot))
+  :pending.slice(0,available.slots-available.busy);
+ const capacity=promises.length?memoryCapacity(state,healthy,promises):available;
  const admitted=new Set([
   ...state.slots.flatMap(s=>[s.ciInvocation?.jobId,s.lease?.ci?.jobId]).filter(Boolean),
   ...promises.map(p=>p.jobId)

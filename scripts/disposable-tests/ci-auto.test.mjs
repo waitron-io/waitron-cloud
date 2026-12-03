@@ -104,8 +104,8 @@ test('publishes the last fitting slot as busy only while its admission is promis
  let value='';
  const api={get:async()=>({value}),patch:async(_path,body)=>{value=body.value;}};
  const promise={slot:14,jobId:job.id,guestMemoryMiB:14336};
- const publish=async(pending,healthy=true)=>{
-  await controller.publishCapacity({api,policy,state,snapshot,healthy,now:123000,pending});
+ const publish=async(pending,healthy=true,ledger=state)=>{
+  await controller.publishCapacity({api,policy,state:ledger,snapshot,healthy,now:123000,pending});
   const {slots,serverRunning,serverWaiting}=JSON.parse(value);
   return {slots,serverRunning,serverWaiting};
  };
@@ -113,6 +113,11 @@ test('publishes the last fitting slot as busy only while its admission is promis
  assert.deepEqual(await publish([]),{slots:14,serverRunning:13,serverWaiting:1});
  for(const unavailable of [false,[]])
   assert.deepEqual(await publish([promise],unavailable),{slots:0,serverRunning:0,serverWaiting:1});
+ const healthy=state.slots.map(slot=>slot.id).filter(id=>id!==14);
+ assert.deepEqual(await publish([promise],healthy),{slots:14,serverRunning:13,serverWaiting:1});
+ const busySlots=state.slots.filter(slot=>slot.state==='running').map(slot=>slot.id);
+ assert.deepEqual(await publish([{...promise,slot:undefined}],busySlots,{slots:state.slots}),
+  {slots:13,serverRunning:13,serverWaiting:1});
 });
 for(const action of ['overflow','recover'])for(const [name,status,runner,blocked,conclusion,recovery] of [
  ['bundle-smoke','in_progress',7,true,undefined,'cancel'],['bundle-smoke','queued',7,true,undefined,'cancel'],
@@ -374,6 +379,25 @@ test('one automatic recovery retries the completed old attempt without switching
  const leases={inspect:()=>({ciInvocation:{ordinaryStage:'cancel-requested',runId:789,attempt:1,jobId:901}})};
  const result=await controller.fallbackOrdinary({api:routingVariables(api),policy,ci:{repositoryId:123,workflowId:456,workflowSha:head,sourceSha:head,runId:789,attempt:1,jobId:901},leases,automatic:true});
  assert.equal(result.retry,true);assert.equal(reruns,1);
+});
+
+test('automatic pickup publishes a promise before its worker records a runner',async t=>{
+ const {automaticTick}=await import('./control.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
+ f.jobs.splice(2);
+ f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:get(path);
+ const held=Promise.withResolvers(),signal=AbortSignal.timeout(10000);let published='';
+ signal.addEventListener('abort',held.resolve,{once:true});
+ routingStores.set(f.api,{
+  value:'{}',get capacity(){return published;},set capacity(value){published=value;held.resolve();}
+ });
+ await automaticTick({configuration:'/fixture/config',config,api:routingVariables(f.api),
+  transport:{healthy:async()=>true},signal,
+  runWorker:async ci=>{
+   if(ci.jobId===902)await held.promise;
+   return {code:0};
+  }});
+ const {serverRunning,serverWaiting}=JSON.parse(published);
+ assert.deepEqual({serverRunning,serverWaiting},{serverRunning:1,serverWaiting:1});
 });
 
 test('automatic pickup fills free slots while an independent manual test keeps its slot',async t=>{

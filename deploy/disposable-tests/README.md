@@ -527,8 +527,8 @@ as “Host capacity refused after reservation”; cleanup runs, but that attempt
 automatically retried. Cleanup-aware waiting after reservation is outside this cut. Four reserved physical cores and the disk reserve
 still apply; live free memory is not a second admission gate.
 
-Published routing capacity counts occupied usable identifiers and pending admissions plus the
-number of additional 18 GiB caps that fit, bounded by free healthy identifiers on each host.
+Published routing capacity counts occupied usable identifiers and pending admissions for usable
+slots, plus the number of additional 18 GiB caps that fit on each host’s free healthy identifiers.
 An idle sixteen-identifier pool therefore publishes twelve slots on these hosts;
 small active jobs can raise that figure. This conservative spare-cap calculation can
 understate room for small jobs. A full memory budget also triggers the existing
@@ -592,7 +592,7 @@ Age uses the attempt's start, falling back to run creation. Known ignored attemp
 do not consume the existing 100-run allowance; listings can read their extra pages.
 A later attempt is checked separately. This does not delete a run from GitHub.
 
-The polling path publishes `DISPOSABLE_TESTS_CAPACITY` at most once per minute across pickup restarts using existing inventories and variable readback. It reports observed time, healthy usable capacity, occupied/manual/preparing slots and distinct server/hosted queues; with memory budgets, spare capacity uses the conservative 18 GiB calculation above. Each promised or admitted job is counted once. A cleared promise frees its slot for the next snapshot. Quarantined slots and retained runners contribute no usable capacity. A failed existing free-capacity host check publishes zero slots; a pool without free identifiers retains ledger-only health publication. A memory-full
+The polling path publishes `DISPOSABLE_TESTS_CAPACITY` at most once per minute across pickup restarts using existing inventories and variable readback. It reports observed time, healthy usable capacity, occupied/manual/preparing slots and distinct server/hosted queues; with memory budgets, spare capacity uses the conservative 18 GiB calculation above. Each promised or admitted job is counted once. If a promise clears before the worker takes the slot, the next reading can show that slot as free. Quarantined slots and retained runners contribute no usable capacity. A failed existing free-capacity host check publishes zero slots; a pool without free identifiers retains ledger-only health publication. A memory-full
 host now answers healthy, including without the optional memory configuration;
 after a host refusal, slot selection can try the other host. Authentication and rate-limit refusals stop the tick through its existing refusal or retry path; other capacity-publication errors are logged while pickup continues. Waitron compares queue pressure against its stipulated 20 hosted slots; this snapshot reserves nothing and variable delivery still needs live qualification before activation.
 
