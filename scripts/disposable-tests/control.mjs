@@ -33,7 +33,7 @@ export async function withOrdinaryController({state,hostGeneration,api,policy,ap
 // Each child owns one slot lock and its temporary directory through guest cleanup.
 export async function automaticTick({configuration,config,api,signal,runWorker,transport,recover,wait=delay}){
  const policy=config.ci,slots=configuredSlots(config);
- const active=new Map(),seen=new Set();
+ const active=new Map(),seen=new Set(),finishedWorkers=new Set();
  const waitForWorker=async()=>{
   const wake=new AbortController();
   try{await Promise.race([...active.keys(),delay(30000,undefined,{signal:signal?AbortSignal.any([signal,wake.signal]):wake.signal})]);}
@@ -72,8 +72,9 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
    snapshot=await overflowInventory({api:pass.api,policy,signal,runs:pass.runs});
    const state=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots}).inspect();
    held=(state.quotaHoldUntil??0)>Date.now();
-   await publishCapacity({api,policy,state,snapshot,healthy:held?false:healthy??true,
-    pending:pendingMemory(state),signal,now:pass.observedAt});
+   // A retry pause keeps the worker active after its slot promise has ended.
+   const pending=pendingMemory(state).filter(({jobId})=>!finishedWorkers.has(jobId));
+   await publishCapacity({api,policy,state,snapshot,healthy:held?false:healthy??true,pending,signal,now:pass.observedAt});
    lastCapacity=Date.now();
   }catch(error){signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-capacity-pending',error:error.message}));
    if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
@@ -185,6 +186,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   let result;
   try{result=await runWorker(ci,admission);}
   catch(error){result={code:125,error:error.message};}
+  finishedWorkers.add(ci.jobId);
   const shouldPause=()=>{
    const latest=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots}).inspect();
    if(latest.slots.some(slot=>slot.ciInvocation?.jobId===ci.jobId))return false;
@@ -200,7 +202,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   return result;
   })().then(result=>console.log(JSON.stringify({event:'automatic-ci-job',at:new Date().toISOString(),runId:ci.runId,jobId:ci.jobId,...result})),
    error=>console.log(JSON.stringify({event:'automatic-ci-job',at:new Date().toISOString(),runId:ci.runId,jobId:ci.jobId,code:125,error:error.message})))
-   .finally(()=>active.delete(worker));
+   .finally(()=>{active.delete(worker);finishedWorkers.delete(ci.jobId);});
   active.set(worker,memorySlot===undefined?ci:{...ci,memorySlot});
  }
  if(active.size)await waitForWorker();

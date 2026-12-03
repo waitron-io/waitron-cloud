@@ -381,7 +381,7 @@ test('one automatic recovery retries the completed old attempt without switching
  assert.equal(result.retry,true);assert.equal(reruns,1);
 });
 
-test('automatic pickup publishes a promise before its worker records a runner',async t=>{
+for(const refused of [false,true])test(`automatic pickup publishes the last promise while its worker is starting, refused=${refused}`,async t=>{
  const {automaticTick}=await import('./control.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
  f.jobs.splice(2);
  f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:get(path);
@@ -392,12 +392,15 @@ test('automatic pickup publishes a promise before its worker records a runner',a
  });
  await automaticTick({configuration:'/fixture/config',config,api:routingVariables(f.api),
   transport:{healthy:async()=>true},signal,
+  wait:async()=>{await held.promise;f.jobs[1].status='completed';},
   runWorker:async ci=>{
-   if(ci.jobId===902)await held.promise;
+   if(ci.jobId===901){f.jobs[0].status='completed';return {code:0};}
+   if(refused)return {code:75};
+   await held.promise;
    return {code:0};
   }});
  const {serverRunning,serverWaiting}=JSON.parse(published);
- assert.deepEqual({serverRunning,serverWaiting},{serverRunning:1,serverWaiting:1});
+ assert.deepEqual({serverRunning,serverWaiting},{serverRunning:refused?0:1,serverWaiting:refused?1:0});
 });
 
 test('automatic pickup fills free slots while an independent manual test keeps its slot',async t=>{
