@@ -385,6 +385,8 @@ account key in the configuration volume and registers no email contact.
 Use the [live menu switches and block control](test-cloud-service-controls.md)
 with a paired test box and a Connected trial. The [paired phone rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable)
 covers the live link and QR code.
+Use the [guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
+to verify the public pages, photo, phone QR scan and WhatsApp preview.
 
 Migration 098 removes saved menu copies and keeps each venue’s live sharing
 block. Take the coordinated backup for the upgrade. Recover an older image

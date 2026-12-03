@@ -1,36 +1,31 @@
 # D676 Spain menu acceptance plan
 
-A Cloud operator can repeat the guest menu check in an existing paired Test Cloud
-window and record whether a synthetic venue serves the expected menu, dish and photo.
+A Cloud operator can check any serving Cloud venue from its public menu address
+and record whether it serves the expected menu, dish and photo.
 The watcher assigned the check on 3 December at 13:56 CET and put release-request
-preparation on hold at 14:03 in Lane J `questions.md`. Lane G owns the production
-layout and wiring. Use an existing synthetic venue and resources in the agreed window.
+preparation on hold at 14:03 in Lane J `questions.md`. Claude read the plan and
+its fixes. At 14:11 the watcher cleared the docs-only check with the changes
+below. D112-S in Lane G owns the production layout, wiring and run of this check.
 
-1. Add the check to `docs/test-cloud-service-controls.md` and link to it from **Public
-   customer menus (D643)** in `docs/backlog.md`. Replace the pending phone sentence
-   with the 3 December paired Test Cloud result. The owner confirmed the QR opened on
-   mobile data. The matching WhatsApp photo appeared on the second paste. Production
-   qualification remains open.
-2. Before requesting the menu, have the operator record the serving Cloud account,
-   gateway and Waitron revisions and save the box publication, venue block and two
-   live switch settings. Use the existing account, gateway and venue controls, keep
-   the pairing, and publish a fresh synthetic dish with a known photo. Take the menu
-   QR from **Copy link** and get the clean dish URL from the menu.
-3. Give `curl` commands for trusted public HTTPS without sign-in. Require menu GET
-   200 after any expected same-origin language redirect, with the expected menu.
-   Require dish HEAD and GET 200 and check title, venue, description and canonical
-   URL in the dish HTML. Fetch its exact same-origin `og:image` on the v1 preview
-   WebP route. Require 200, `image/webp` and at most 2 MiB
-   (`packages/remote-access/src/public-gate.ts:94`). Record the image dimensions.
-   Require the QR to open the menu with photos over mobile data. Require WhatsApp
-   **Message yourself** to show the matching fresh dish and photo. Allow one repeat
-   paste if the first shows only text. Record the QR and preview separately.
-4. Restore and read back publication, block and switch settings after the check,
-   including failures. Leave the pairing in place. Require trusted 200 on the
-   account’s `/api/health/ready` and compare the public and staff routes with their
-   baseline. Check the commands and pass rules against the paired receipt and run
-   the repository Markdown check. Use a future agreed paired window for a live
-   repeat. Report the 3 December result separately from any future run.
+1. Add the check to `docs/test-cloud-service-controls.md`. Link it from the
+   synthetic menu rehearsal in `docs/test-cloud.md` and **Public customer menus
+   (D643)** in `docs/backlog.md`. Replace the pending phone sentence with the
+   3 December paired Test Cloud result. Production qualification remains open.
+2. In Test Cloud, link to the existing switches. Save, restore and read back the
+   publication, venue block and switch settings. Keep the existing pairing.
+3. Start with the public menu address and require trusted HTTPS without sign-in.
+   The menu GET must return 200 after any same-origin language redirect. Check
+   the dish's HEAD and GET for 200 and check the title, venue, description and
+   public URL in the HTML. Fetch its exact same-origin `og:image` using a preview
+   route the gateway accepts. Require 200, `image/webp` and at most 2 MiB, and
+   record the image dimensions. Require the phone QR scan to open the expected
+   menu with photos over mobile data. Have the venue’s menu publisher publish a
+   fresh test dish so WhatsApp cannot show a saved preview. Require the expected
+   title and photo in **Message yourself** and allow one repeat paste if needed.
+   Record the QR and WhatsApp results separately.
+4. Check the commands and pass rules against the paired receipt and run the
+   repository Markdown check. The watcher’s 14:11 clearance calls for no new
+   Test Cloud switch-on for this docs change.
 
 Expected change is 0 production lines, 0 test lines and about 45 guide lines plus a
 short backlog edit.

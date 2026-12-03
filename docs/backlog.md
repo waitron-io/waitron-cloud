@@ -429,9 +429,11 @@ The paired Amazon Test Cloud rehearsal checked **Copy link**, QR generation, an
 embedded menu, cache reuse, an uploaded font and the box-only outage response.
 Migration 098 retired the [hosted copy](backlog/guest-menu.md) and preserved its
 venue blocks. The [signing reader](waitron-integration-contract.md#live-guest-menu-controls)
-refused all three retired actions. A WhatsApp dish preview showed its photo.
+refused all three retired actions.
 The gateway test serves Waitron A1808's v1 preview photo from a stand-in box.
-The paired Test Cloud check still needs a phone QR scan and a fresh dish preview in the messaging app.
+On 3 December the owner opened the paired Test Cloud menu by scanning its QR
+code on mobile data. WhatsApp showed the fresh dish and its photo on the
+second paste.
 
 A local controlled handover activated the joined spare. The public menu needed the
 owner to revoke the old installation and connect the new primary to the same Cloud
@@ -450,6 +452,8 @@ exec node --test test/public-gate.test.ts` checks the boundary and recovery.
 See the [four-guest plan](superpowers/plans/2026-12-02-d676-menu-burst.md) for the
 paired pass criteria.
 Production switch-on requires DNS, certificates and a venue block control.
+D112-S runs the [guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
+on the Spain deployment.
 
 ## Custom domains with one record, and names that follow the venue
 
