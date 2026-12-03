@@ -37,18 +37,18 @@ test('job-log reads are bounded plain text without exposing token-bearing redire
  assert.equal(typeof app.jobLog,'function');assert.match(await app.jobLog('/job-log'),/^Source /);
 });
 
-test('a refused runner registration preserves the response body and HTTP status',async t=>{
+test('a refused runner registration preserves its diagnostic and masks an echoed token',async t=>{
  const {GithubApp}=await import('./github-app.mjs');
- const server=createServer((_req,res)=>{
+ const server=createServer((req,res)=>{
   res.writeHead(409,{'content-type':'application/json'});
-  res.end('{"message":"A runner with this name already exists"}');
+  res.end(JSON.stringify({message:'A runner with this name already exists',echo:req.headers.authorization}));
  });
  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
  t.after(()=>new Promise(resolve=>server.close(resolve)));
  const app=new GithubApp({apiBase:`http://127.0.0.1:${server.address().port}`});
- app.token=async()=>'synthetic';
+ app.token=async()=>'synthetic-echo-token';
  await assert.rejects(app.post('/repos/fixture/cloud/actions/runners/generate-jitconfig',{}),{
-  status:409,message:/GitHub POST refused \(409\).*A runner with this name already exists/,
+  status:409,message:'GitHub POST refused (409): {"message":"A runner with this name already exists","echo":"Bearer [redacted]"}',
  });
 });
 
