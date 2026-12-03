@@ -570,7 +570,8 @@ includes work parked after eight issuer failures; operator status distinguishes 
 | Ready-chain renewal eligibility | Outside the last `min(30 days, certificate lifetime / 3)` and matching hostname/key. This server eligibility rule does not define the client's renewal schedule. |
 
 G3 remains open for the client limits listed above. Keep the opt-in flag and
-installation issuer requirement, and refuse production installations. Treat
+installation issuer requirement. Production uses the
+[configured pilot scope](#staff-certificate-exchange-version-1). Treat
 400/401/403/408/409/413/415/429/503 by their actual cause; oversized requests do not
 become valid after lease renewal. Issuance never proves local install or TLS reload.
 
@@ -1092,12 +1093,12 @@ reconciler. For production, the account server also requires the installation to
 belong to the configured guest-menu pilot and hold its current placement in the
 configured production tunnel cell. The exchange accepts only the staff hostname
 Cloud assigned to that placement. Configure the cell's worker with ACME and
-DNS authorization for that name.
+DNS authorization for that name. Leave `GATEWAY_UPSTREAM_CA` unset for the public
+issuer so the gateway uses its default trusted roots.
 
-To withdraw the pilot, retire its installation or placement before removing the
-pilot settings. Removing the settings closes the signed exchange. The reconciler
-can still renew an already admitted request while its installation and placement
-remain current.
+To withdraw the pilot, revoke its installation before removing the pilot settings.
+Removing the settings closes the signed exchange. The reconciler can still renew
+an already admitted request while its installation and placement remain current.
 Both endpoints use the existing `waitron-cloud-machine-v1` signed envelope and a
 current control lease. POST to `/api/installations/staff-certificate-submit` or
 `/api/installations/staff-certificate-status`; the signed action is the final path

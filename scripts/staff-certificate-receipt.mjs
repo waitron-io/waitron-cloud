@@ -15,6 +15,7 @@ import {RemoteConfigurationReconciler} from '../packages/remote-access/src/recon
 import {startAcme,docker} from './remote-fixtures.mjs';
 const require=createRequire(new URL('../packages/account-http/package.json',import.meta.url)),{serve}=require('@hono/node-server');
 const acmeRequire=createRequire(new URL('../packages/remote-access/package.json',import.meta.url)),{crypto:acmeCrypto}=acmeRequire('acme-client');
+const forge=acmeRequire('node-forge');
 assert(process.env.WAITRON_CHECKOUT,'Set WAITRON_CHECKOUT');
 const waitron=resolve(process.env.WAITRON_CHECKOUT),file=resolve(process.argv[2]??'/tmp/cloud-staff-certificate-receipt.json');
 const git=(cwd,...args)=>execFileSync('git',args,{cwd,encoding:'utf8'}).trim();
@@ -134,10 +135,11 @@ try{
     import {createServer,get} from 'node:http';
     import {once} from 'node:events';
     import {createPublicGate,gatewayPublicGateOptions} from ${JSON.stringify(gateModule)};
-    const route=${JSON.stringify(route)},authority=${authority.port};
+    import {guestMenuAuthority} from ${JSON.stringify(new URL('../packages/remote-access/src/config.ts',import.meta.url).href)};
+    Object.assign(guestMenuAuthority,{host:'127.0.0.1',port:${authority.port}});
+    const route=${JSON.stringify(route)};
     const options=gatewayPublicGateOptions({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'},false);
-    const gate=createPublicGate({...options,key:Buffer.alloc(32),routes:()=>[route],menu:{...options.menu,port:route.port,
-     authorize:async({venueId,installationId},signal)=>(await fetch('http://127.0.0.1:'+authority+'/guest-menu/'+venueId+'/'+installationId,{signal})).status===204}});
+    const gate=createPublicGate({...options,key:Buffer.alloc(32),routes:()=>[route],menu:{...options.menu,port:route.port}});
     const server=createServer(gate.handle);server.listen(0,'127.0.0.1');await once(server,'listening');
     try{
      const response=await new Promise((resolve,reject)=>get({host:'127.0.0.1',port:server.address().port,path:'/menu',headers:{
@@ -149,9 +151,17 @@ try{
    assert.deepEqual(JSON.parse(stdout),{status:200,body:'<h1>Sample pilot menu</h1>'});
   }
   await menu();
-  const expiring=join(root,'pilot-expiring.crt');
-  execFileSync('openssl',['x509','-req','-in',pilotCsr,'-signkey',keyFile,'-days','0','-out',expiring],{stdio:['ignore','ignore','pipe']});
-  await f.db.pool.query('UPDATE staff_certificate_exchange SET certificate=$2 WHERE installation_id=$1',[pilot.installationId,await readFile(expiring,'utf8')]);
+  const expiring=forge.pki.createCertificate(),now=Date.now();
+  expiring.publicKey=forge.pki.certificationRequestFromPem(pilotBody.csr).publicKey;
+  expiring.serialNumber='01';
+  expiring.validity.notBefore=new Date(now-86400000);
+  expiring.validity.notAfter=new Date(now+300000);
+  expiring.setSubject([{name:'commonName',value:pilotBody.hostname}]);
+  expiring.setIssuer(expiring.subject.attributes);
+  expiring.setExtensions([{name:'subjectAltName',altNames:[{type:2,value:pilotBody.hostname}]}]);
+  expiring.sign(forge.pki.privateKeyFromPem(key.toString()),forge.md.sha256.create());
+  await f.db.pool.query('UPDATE staff_certificate_exchange SET certificate=$2 WHERE installation_id=$1',
+   [pilot.installationId,forge.pki.certificateToPem(expiring)]);
   assert.equal((await readPilot()).body.state,'pending');
   await f.db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp() WHERE kind='certificate_staff' AND target_id=$1",[pilot.installationId]);
   const renewedPilotChain=await issuePilot();upstream.setSecureContext({key,cert:renewedPilotChain});await menu();
@@ -163,7 +173,7 @@ try{
  }
  checks.push('signed production placement accepted only the assigned pilot name; the reconciler renewed the same request and the production guest gate fetched the sample menu over both TLS chains');
  assert.equal(git(waitron,'rev-parse','HEAD'),waitronHead,'Waitron checkout changed during proof');
- receipt={version:1,cloudHead:git(process.cwd(),'rev-parse','HEAD'),cloudDirty:git(process.cwd(),'status','--porcelain')!=='',waitronHead,waitronDirty:git(waitron,'status','--porcelain')!=='',liveResources:false,transport:'signed exchange over loopback HTTP; production guest gate to sample menu over loopback HTTPS',installations:venues.map(v=>({id:v.a.installationId,venueId:v.a.venueId,hostname:v.a.body.hostname,fingerprint:new X509Certificate(v.initial).fingerprint256})),issues:issues+2,pilot:{installationId:pilot.installationId,hostname:pilotBody.hostname,requestId:pilotId,fingerprints:upstreamFingerprints},checks};
+ receipt={version:1,cloudHead:git(process.cwd(),'rev-parse','HEAD'),cloudDirty:git(process.cwd(),'status','--porcelain')!=='',waitronHead,waitronDirty:git(waitron,'status','--porcelain')!=='',liveResources:false,transport:'signed exchange over loopback HTTP; production guest gate to sample menu over loopback HTTPS',installations:venues.map(v=>({id:v.a.installationId,venueId:v.a.venueId,hostname:v.a.body.hostname,fingerprint:new X509Certificate(v.initial).fingerprint256})),issues,pilot:{installationId:pilot.installationId,hostname:pilotBody.hostname,requestId:pilotId,fingerprints:upstreamFingerprints},checks};
 }finally{
  if(server){server.closeAllConnections();await new Promise(r=>server.close(r));}
  await acme?.close();await f.close();await rm(root,{recursive:true,force:true});
