@@ -39,8 +39,8 @@ stays separate.
   stale-marker fix.
 - A run omitted from GitHub's status lists and older than the newest 100 can still be
   missed, so the campaign's SERVER STUCK alarm stays. The watcher owns connecting A1456's
-  status command to it. When the health alert calls a full pool stuck, use its occupied
-  and promised slot counts and ledger read time to diagnose the alert (Waitron A1834).
+  status command to it. After installing D690, use the health alert's occupied and promised
+  slot counts and ledger read time to diagnose a full pool called stuck (Waitron A1834).
 - Physical Mac sleep is watcher-deferred to a coordinated window. Guest-tools adoption, the
   coordinated Waitron workflow, first-day queue measurements, the first ordinary Cloud
   typecheck with hosted fallback, frozen transitive guest packages and permanent-host

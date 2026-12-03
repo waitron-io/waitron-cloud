@@ -404,8 +404,9 @@ for(const refused of [false,true])test(`automatic pickup publishes the last prom
    await held.promise;
    return {code:0};
   }});
- const {serverRunning,serverWaiting}=JSON.parse(published);
+ const {serverRunning,serverWaiting,serverOccupied,serverPromised}=JSON.parse(published);
  assert.deepEqual({serverRunning,serverWaiting},{serverRunning:refused?0:1,serverWaiting:refused?1:0});
+ assert.deepEqual({serverOccupied,serverPromised},{serverOccupied:0,serverPromised:refused?0:1});
 });
 
 test('automatic pickup fills free slots while an independent manual test keeps its slot',async t=>{
@@ -1683,10 +1684,24 @@ for(const [label,slow,initial] of [['immediate',false,''],['delayed',true,''],['
  const {automaticTick}=await import('./control.mjs'),{LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
  for(let slot=0;slot<6;slot++)new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6,slot}).reserveLocal({lane:'I',turn:'manual-'+slot,snapshot:'a'.repeat(64),argv:['true']});
  f.jobs.length=0;let now=Date.now(),capacity=initial,writes=0,publishedAt;t.mock.method(Date,'now',()=>now);
- f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:path.endsWith('DISPOSABLE_TESTS_CAPACITY')?{value:capacity,updated_at:publishedAt}:get(path);
+ const firstPassAt=now;
+ f.api.get=async path=>{
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
+  if(path.endsWith('DISPOSABLE_TESTS_CAPACITY')){
+   if(slow && !writes)now+=1000;
+   return {value:capacity,updated_at:publishedAt};
+  }
+  return get(path);
+ };
  f.api.patch=async(path,body)=>{assert.ok(path.endsWith('DISPOSABLE_TESTS_CAPACITY'));writes++;capacity=body.value;if(slow)now+=35000;publishedAt=new Date(now).toISOString();};
  const tick=()=>automaticTick({configuration:'/fixture/config',config,api:f.api});
- await tick();now+=30000;await tick();assert.equal(writes,1);
+ await tick();
+ if(slow){
+  const {observedAt,serverOccupancyObservedAt}=JSON.parse(capacity);
+  assert.equal(observedAt,firstPassAt);
+  assert.equal(serverOccupancyObservedAt,firstPassAt+1000);
+ }
+ now+=30000;await tick();assert.equal(writes,1);
  now+=30000;await tick();assert.equal(writes,2);
 });
 
