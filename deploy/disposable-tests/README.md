@@ -596,6 +596,11 @@ The polling path publishes `DISPOSABLE_TESTS_CAPACITY` at most once per minute a
 host now answers healthy, including without the optional memory configuration;
 after a host refusal, slot selection can try the other host. Authentication and rate-limit refusals stop the tick through its existing refusal or retry path; other capacity-publication errors are logged while pickup continues. Waitron compares queue pressure against its stipulated 20 hosted slots; this snapshot reserves nothing and variable delivery still needs live qualification before activation.
 
+For alert diagnosis, `serverOccupied` counts occupied usable slots and `serverPromised`
+counts usable slots promised to jobs before the ledger records their admission. Their
+sum is `serverRunning`. `serverOccupancyObservedAt` is the ledger read time in Unix
+milliseconds. Older controllers omit these three fields.
+
 Multi-slot controller and worker responses reporting core use of at least 4,000 retain the returned reset
 in the existing durable ledger. New placements use GitHub when the next due capacity pass
 publishes zero slots; existing server labels still drain, and active reservations stay owned.

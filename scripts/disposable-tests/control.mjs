@@ -72,10 +72,11 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   try{
    snapshot=await overflowInventory({api:pass.api,policy,signal,runs:pass.runs});
    const state=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots}).inspect();
-   held=(state.quotaHoldUntil??0)>Date.now();
+   const serverOccupancyObservedAt=Date.now();
+   held=(state.quotaHoldUntil??0)>serverOccupancyObservedAt;
    // A retry pause keeps the worker active after its slot promise has ended.
    await publishCapacity({api,policy,state,snapshot,healthy:held?false:healthy??true,
-    pending:pendingMemory(state,true),signal,now:pass.observedAt});
+    pending:pendingMemory(state,true),signal,now:pass.observedAt,serverOccupancyObservedAt});
    lastCapacity=Date.now();
   }catch(error){signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-capacity-pending',error:error.message}));
    if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
