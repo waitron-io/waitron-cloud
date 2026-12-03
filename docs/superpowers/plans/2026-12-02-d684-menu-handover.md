@@ -1,70 +1,67 @@
 # D684 · Keep the menu and staff links after a planned handover
 
-In D676, box B took over but the original menu link returned 503 until the owner reconnected it
-(`docs/backlog.md`, Public customer menus).
-After a signed planned move between local boxes on Test Cloud, Cloud should send the same menu
-and staff HTTPS links to B and retire A's credentials. B gets a fresh staff certificate. Reconnect
-backups and staff email separately, as agreed on 2 December in `desk/done/20261202-2133-g-d684.md`.
+In D676, B took over but the original menu link returned 503. Cloud still routed to A's placement.
+Moving it required owner registration after revocation (`packages/registration/src/index.ts:237–258`,
+`packages/remote-access/src/placement.ts:101–116`). After a signed planned move between local boxes on Test Cloud,
+the same guest and staff HTTPS links should reach B. B gets a fresh staff certificate. Reconnect backups and staff email separately.
 
-**Owner decision.** At 12:25 on 3 December 2026 the owner chose “Build on that proof (Recommended)”.
-The watcher recorded the choice and its scope in `~/waitron-campaign-g/questions.md` at 12:25 and in
-`~/waitron-campaign-shared/desk/done/20261202-2348-g-d684-proof.md`. The move must land within the
-measured time to wipe and rejoin A, and the test must show A cannot serve before then. You still
-approve in Cloud after any refusal or outage. Production, hosted venues and emergency moves are outside scope.
+**Owner decision.** “Yes, planned only (Recommended)” on 2 December (`desk/done/20261202-2133-g-d684.md`).
+“Build on that proof (Recommended)” at 12:25 on 3 December 2026 (`desk/done/20261202-2348-g-d684-proof.md`).
+The move must land within the time to wipe and rejoin A, and the test must show A cannot serve before then.
+You still approve in Cloud after a definite refusal or an outage. This covers Test Cloud local boxes.
 
-**Shared proof.** Follow Lane I's `docs/superpowers/plans/2026-12-02-a1818-planned-cloud-handover.md`
-and the watcher's 23:36 and 23:41 notes on 2 December. Cloud issues a one-use challenge. A signs the compact UTF-8 JSON array
-`["waitron-cloud-planned-handover-v1", origin, venueId, sourceInstallationId, operationId, successorNodeId, successorCloudPublicKey, successorTunnelPublicKey, challengeNonce]`
-with its registered Ed25519 key. Use `{payload, signature}` and canonical unpadded base64url for both
-fields, the 32 random nonce bytes and B's Ed25519 SPKI DER public key. B's 32-byte WireGuard key uses
-padded base64. B signs the Cloud request carrying A's exact envelope.
+**Shared proof.** Lane I's `docs/superpowers/plans/2026-12-02-a1818-planned-cloud-handover.md` covers the box.
+A signs the compact UTF-8 array `["waitron-cloud-planned-handover-v1", origin, venueId, sourceInstallationId,
+operationId, successorNodeId, successorCloudPublicKey, successorTunnelPublicKey, challengeNonce]` with its
+registered Ed25519 key. Use `{payload, signature}` and canonical unpadded base64url for both fields, the
+32-byte nonce and B's Ed25519 SPKI DER public key. B's 32-byte WireGuard key uses padded base64.
+B signs a fresh `planned-handover` machine request with no lease, carrying A's exact envelope on submit.
 
-**Cloud timing.** Keep the challenge in the issuing account process. Use its monotonic clock, which
-measures elapsed time independently of wall time, to check the 15 s age on submission and under lock
-before sending `COMMIT`. Admit a move only with room for the 3 s transaction budget inside those 15 s.
-Refuse new moves with unknown, expired or spent challenges. Keep this state local and bounded.
-A restart or another instance cannot start a move with the old challenge. Test Cloud runs one account replica at a
-fixed address (`deploy/test-cloud/compose.yaml:57–73`, confirmed by the static Compose render).
-The public account HTTPS listener defaults to the `account` backend (`deploy/test-cloud/proxy.amazon.cfg:20–40`),
-whose sole target is `account:3000` (`deploy/test-cloud/proxy.cfg:16–29`). `deploy/test-cloud/runtime.mjs:10,116–129`
-launches one worker, which starts one app (`deploy/test-cloud/account-worker.mjs:84`, `packages/account-http/src/server.ts:28–36`).
+**Cloud timing.** B requests a challenge with its fresh key and signed source installation ID. Verify B's signature
+and current test source, then reuse the existing IP and source rate limits. Keep one live nonce per source and B key,
+with a bounded process-local store. Refuse issuance at capacity. The Test Cloud Compose render shows one fixed-address
+account container (`deploy/test-cloud/compose.yaml:57–73`). The sole account proxy target is `account:3000`
+(`deploy/test-cloud/proxy.cfg:16–29`, `proxy.amazon.cfg:20–40`). One worker starts one account app
+(`deploy/test-cloud/runtime.mjs:116–129`, `account-worker.mjs:84`). A different or restarted process refuses a new move.
 
-Use the remaining budget for PostgreSQL lock waits, individual statements and the open transaction,
-following `packages/registration/src/ses-feedback-transaction.ts:22–31`. PostgreSQL disables its
-transaction timer and defers cancellation before the durable commit, so even a client timeout cannot
-recall it. In the 18.7 readback, a pre-commit sleep rolled back. With all three limits at 50 ms, a
-fresh connection saw the delayed write after the 50 ms mark. The commit was bracketed at 35.472 and
-50.433 ms. Use the measured return margin. [PostgreSQL commit source](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xact.c#L2197-L2222), `~/waitron-campaign-g/receipts/d684-menu-handover/postgres-commit-budget-readback.log`.
+Use the issuing process's elapsed clock. Reserve the nonce once, admit only if the 3 s database budget fits within 15 s
+of issue, and recheck under lock before sending `COMMIT`. Use the timeout settings in
+`packages/registration/src/ses-feedback-transaction.ts:22–24` for the work before commit. A saves a 20 s monotonic
+hold after issue and before signing. Sending `COMMIT` by issue + 15 s leaves at least 5 s before that hold can end.
+PostgreSQL defers cancellation during durable commit. The isolated 18.7 receipt brackets a delayed commit between
+35.472 and 50.433 ms despite 50 ms limits. [PostgreSQL commit source](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xact.c#L2197-L2222)
 
-1. **Lane I contract first** (about 80 code and 65 test lines). Add the format in `packages/contract/src/signing/installation-proof.ts`
-   and export it from `packages/contract/src/index.ts`. Pin the bytes and reject changed fields in `installation-proof.test.ts`.
-2. **Lane G reader and Lane I source changes after the contract.** Lane G wires the test-only reader in
-   `packages/account-http/src/app.ts` and `deploy/test-cloud/account-worker.mjs`. Reuse the IP and installation rate limits
-   in `tunnel-provision.ts`. Derive scope from A's row and lock organisation, venue and current installation.
-   Refuse stale authority, stopped or ineligible access and staged cell moves. In one transaction reuse
-   `packages/registration/src/index.ts` supersession and monitor reset and `packages/remote-access/src/placement.ts`
-   to revoke A and transfer its retained route to B's fresh peer. The existing `reconciler.ts` publishes it.
-   If the reply is lost, read back the same committed move only after authenticating the matching current successor
-   and peer. A timeout after sending `COMMIT` leaves an unknown result until that readback. Use real PostgreSQL in
-   `packages/account-http/test/tunnel-provision.test.ts` for expiry under lock, wrong bindings, stopped access,
-   competing revocation, replay, restart, return with fresh keys and a lost reply. Keep the existing gateway cache checks
-   in `packages/remote-access/test/public-gate.test.ts`. About 250 code and 180 test lines.
-   Lane I pins B's keys in `handover-acceptance.ts` and `handover-source-api.ts`. In `peer-status-api.ts`, A checks the
-   exact controlled restriction and writes the 20 s monotonic hold before signing. Same-boot restart keeps the deadline,
-   reboot starts a full hold, and unreadable uptime requires a fresh full hold. Lane I gates `reset-order-duty.ts`,
-   `rejoin-command.ts` and `restore-command.ts` and checks restart and restore in `handover-controlled.e2e.test.ts` and
-   `restore-command.test.ts`. Those files are under `apps/server/src/`. About 250 code and 160 test lines.
-3. **Lane I sender, then paired check.** After both changes, `cloud-worker.ts` and `cloud-client.ts` recheck the chart and
-   A's restriction on send and retry, and match the reply before adopting credentials. Cover stale operations and lost replies
-   in `cloud-worker.test.ts` and `cloud-tunnel-provision.test.ts`. About 120 code and 90 test lines.
+1. **Lane I contract first** (about 80 code and 65 test lines). Add the shared format and machine action in
+   `packages/contract/src/signing/installation-proof.ts` and export them from `packages/contract/src/index.ts`.
+   Pin the bytes and reject changed fields in `installation-proof.test.ts`. Cloud pins the published A1818 version
+   once available, following `2026-12-02-d676-contract-0286.md` for the lockfile and disposable inputs.
+2. **Lane G reader** (about 290 code and 205 test lines, plus the dependency files). Start by reproducing the 503
+   with the real PostgreSQL setup in `packages/account-http/test/tunnel-provision.test.ts`: B is active, Cloud
+   still points to A and the original menu URL refuses. Then wire `/api/installations/planned-handover` in
+   `app.ts`, enabled only for `test-venue-levels` by `CLOUD_TEST_PLANNED_HANDOVER` in Test Cloud `compose.yaml`,
+   `runtime.mjs` and `account-worker.mjs`. Lock the organisation, venue and source. Derive scope from A and refuse
+   stale authority, stopped or ineligible access and staged cell moves. Share registration's installation/service
+   insert and supersession in `packages/registration/src/index.ts`. Revoke A, reset monitoring and move the retained
+   placement to B's fresh peer through `packages/remote-access/src/placement.ts` in one transaction.
+   The existing reconciler publishes the route. Confirm B's installation and placement in the success reply.
+   B uses existing signed renewal to get a lease (`packages/registration/src/installations.ts:150–162`).
+   A rolled-back move is refused. A missing reply after sending `COMMIT` is unresolved. The same signed operation
+   may read back under the venue lock, then check the committed successor and peer in a fresh query. If the lock
+   still cannot be obtained, return a retryable result. Only readback can settle it after a lost commit reply.
+   PostgreSQL tests cover expiry under lock, wrong binding, replay, stopped access, revocation and lost reply.
+3. **Lane I box work** (about 370 code and 250 test lines). Pin B's keys in the signed acceptance. Save A's hold
+   in `peer-status-api.ts` before signing. A same-nonce retry keeps the original deadline. A different nonce needs a
+   new hold. Persist the hold across a process restart and start a fresh hold on reboot or unreadable uptime.
+   Gate reset, terminal rejoin and terminal restore in `reset-order-duty.ts`, `rejoin-command.ts` and `restore-command.ts`.
+   Run the restart and restore checks in `handover-controlled.e2e.test.ts` and `restore-command.test.ts`. After both
+   readers land, submit from `cloud-worker.ts` and `cloud-client.ts`, recheck the chart on retry and adopt credentials
+   only after a matching success. `cloud-worker.test.ts` and `cloud-tunnel-provision.test.ts` check stale and lost replies.
 
-**Paired checks.** Lane G owns Cloud and HTTPS observations, Lane I drives the real box paths. On one harness monotonic
-clock, record local handover commit, nonce issue, hold and signature, database commit send and durable readback, restart,
-wipe, rejoin and first actual return to serving. Probe A directly with uncached menu and staff requests before and after
-restart. Attempt early reset, terminal rejoin and restore of a pre-handover backup, then take the fastest supported wipe,
-rejoin and activation path without operator delays. Any serving before wipe and rejoin fails. From the same handover
-milestone, the earliest return's lower bound must exceed the latest durable commit readback, including an admitted
-request that uses nearly the full transaction budget. Count probe and polling uncertainty in the bounds.
-Submit B's held proof after A returns. Cloud must refuse it and preserve A's route and credentials. In the automatic
-control, B serves trusted HTTPS on the original menu, dish, photo, bundle, font and staff URLs. Keep the switch off
-outside the isolated rehearsal until both controls and the margin pass. Record the measurements in `docs/backlog.md`.
+**Paired checks.** In automatic Test Cloud mode, first identify A by its menu and staff responses. Restart and try
+an early reset, rejoin and restore. Probe A directly without cache and require it to refuse serving until wiped and
+rejoined. After the fastest supported return, submit B's held expired proof and require no change to A's route or
+credentials. In the successful move, identify B on the original HTTPS menu, dish, photo, bundle, font and staff URLs.
+On one observer's elapsed clock, record issue, commit send, durable readback and earliest return. Hold a database lock
+briefly in the isolated run to use nearly the full budget. Require the latest durable readback to beat the earliest return
+by more than the probe interval. In a disposable run, show an artificially delayed durable commit fails that comparison.
+Record the margin in `docs/backlog.md`. Keep the switch off for normal Test Cloud use until the paired checks pass.
