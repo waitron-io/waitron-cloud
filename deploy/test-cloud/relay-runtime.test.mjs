@@ -310,14 +310,18 @@ test('the continuous email command removes old paid history and leaves locked wo
   await lock.query('BEGIN');
   await lock.query('SELECT 1 FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE',[box.installationId,locked.message]);
   const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true});
+  const leftWork='paid mail history cleanup left work for the next pass';
+  let result;
   try{
-   await waitForRelayStage(()=>child.stderr.includes('paid mail history cleanup left work for the next pass'),'paid history pass',child);
+   await waitForRelayStage(()=>child.stderr.includes(leftWork),'paid history pass',child);
    assert.equal(await present(),false);
-  }finally{
-   child.stop();
-   const {code,signal,stderr}=await child.exited;
-   assert.equal(signal,null,stderr);assert.equal(code,0,stderr);
-  }
+   const outbox=new EmailOutbox(config.email);
+   const id=await transaction(db.pool,client=>outbox.enqueue(client,'password_changed',{email:'history-test@example.test',locale:'en'}));
+   await waitForRelayStage(async()=>(await db.pool.query('SELECT status FROM email_outbox WHERE id=$1',[id])).rows[0].status==='sent',
+    'account delivery after the cleanup pass',child);
+  }finally{child.stop();result=await child.exited;}
+  assert.equal(result.signal,null,result.stderr);assert.equal(result.code,0,result.stderr);
+  assert.equal(result.stderr.split(leftWork).length-1,1,'cleanup must leave a blocked batch until its next scheduled pass');
  }finally{try{await lock.query('ROLLBACK');}finally{lock.release();}}
 });
 
