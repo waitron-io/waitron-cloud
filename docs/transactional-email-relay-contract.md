@@ -528,8 +528,9 @@ node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node -
 ```
 
 The fixture gives Mailpit a 16 MB limit and the encrypted queue a 10,000,000-byte
-budget. The invoice uses between 1,000,000 and 2,000,000 queue bytes and arrives
-as a message under 2,000,000 bytes. Test Cloud sets the queue budget to 2,000,000
+budget. After the invoice is queued, the small preceding message and the invoice
+together use between 1,000,000 and 2,000,000 bytes. The captured invoice message
+is under 2,000,000 bytes. Test Cloud sets the queue budget to 2,000,000
 bytes when venue-level relay is enabled. The Amazon override raises the private
 Mailpit limit to 2 MB. LAN and Kubernetes local-checks Mailpit use 1 MB, which
 is too small for this invoice. Start the paired invoice check with an empty

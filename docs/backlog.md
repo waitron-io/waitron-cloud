@@ -523,6 +523,7 @@ venue’s monthly allowance. The [disposable Mailpit check](transactional-email-
 covers full daily reports and an invoice with a 1 MiB PDF. The Amazon Test Cloud
 configuration gives that invoice room in the queue and private inbox. The shared
 instance still needs the [queue policy update and paired invoice check](transactional-email-relay-contract.md#update-an-existing-test-cloud-queue).
+The full daily report exceeds the Amazon inbox’s 2 MB limit.
 The [offline paid failure checks](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud)
 bind a bounced invoice to its original message and give the venue’s signed box
 its recent failures. In the [offline signed retry check](transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test),
