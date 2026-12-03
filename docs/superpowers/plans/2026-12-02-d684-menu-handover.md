@@ -10,7 +10,7 @@ the same guest and staff HTTPS links should reach B. B gets a fresh staff certif
 The move must land within the time to wipe and rejoin A, and the test must show A cannot serve before then.
 You still approve in Cloud after a definite refusal or an outage. This covers Test Cloud local boxes.
 
-**Shared proof.** Lane I's `docs/superpowers/plans/2026-12-02-a1818-planned-cloud-handover.md` covers the box.
+**Shared proof.** A1818 covers the box in Waitron’s `docs/superpowers/plans/2026-12-02-a1818-planned-cloud-handover.md`.
 A signs the compact UTF-8 array `["waitron-cloud-planned-handover-v1", origin, venueId, sourceInstallationId,
 operationId, successorNodeId, successorCloudPublicKey, successorTunnelPublicKey, challengeNonce]` with its
 registered Ed25519 key. Use `{payload, signature}` and canonical unpadded base64url for both fields, the
@@ -29,7 +29,7 @@ of issue, and recheck under lock before sending `COMMIT`. Use the timeout settin
 `packages/registration/src/ses-feedback-transaction.ts:22–24` for the work before commit. A saves a 20 s monotonic
 hold after issue and before signing. Sending `COMMIT` by issue + 15 s leaves at least 5 s before that hold can end.
 PostgreSQL defers cancellation during durable commit. The isolated 18.7 receipt brackets a delayed commit between
-35.472 and 50.433 ms despite 50 ms limits. [PostgreSQL commit source](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xact.c#L2197-L2222)
+35.472 and 50.433 ms despite 50 ms limits. Qualification uses the measured lockout window. [PostgreSQL commit source](https://github.com/postgres/postgres/blob/REL_18_STABLE/src/backend/access/transam/xact.c#L2197-L2222)
 
 1. **Lane I contract first** (about 80 code and 65 test lines). Add the shared format and machine action in
    `packages/contract/src/signing/installation-proof.ts` and export them from `packages/contract/src/index.ts`.
@@ -47,8 +47,9 @@ PostgreSQL defers cancellation during durable commit. The isolated 18.7 receipt 
    B uses existing signed renewal to get a lease (`packages/registration/src/installations.ts:150–162`).
    A rolled-back move is refused. A missing reply after sending `COMMIT` is unresolved. The same signed operation
    may read back under the venue lock, then check the committed successor and peer in a fresh query. If the lock
-   still cannot be obtained, return a retryable result. Only readback can settle it after a lost commit reply.
-   PostgreSQL tests cover expiry under lock, wrong binding, replay, stopped access, revocation and lost reply.
+   still cannot be obtained, return a retryable result. Readback never moves the route and works after restart or
+   expiry without a stored nonce. PostgreSQL tests cover expiry under lock, wrong binding, replay, stopped access,
+   revocation and lost reply followed by account restart.
 3. **Lane I box work** (about 370 code and 250 test lines). Pin B's keys in the signed acceptance. Save A's hold
    in `peer-status-api.ts` before signing. A same-nonce retry keeps the original deadline. A different nonce needs a
    new hold. Persist the hold across a process restart and start a fresh hold on reboot or unreadable uptime.
@@ -61,7 +62,8 @@ PostgreSQL defers cancellation during durable commit. The isolated 18.7 receipt 
 an early reset, rejoin and restore. Probe A directly without cache and require it to refuse serving until wiped and
 rejoined. After the fastest supported return, submit B's held expired proof and require no change to A's route or
 credentials. In the successful move, identify B on the original HTTPS menu, dish, photo, bundle, font and staff URLs.
-On one observer's elapsed clock, record issue, commit send, durable readback and earliest return. Hold a database lock
-briefly in the isolated run to use nearly the full budget. Require the latest durable readback to beat the earliest return
-by more than the probe interval. In a disposable run, show an artificially delayed durable commit fails that comparison.
+On one observer's elapsed clock, record issue, commit send, durable readback and earliest return. Submit near issue + 12 s
+and hold a database lock briefly to exercise most of the budget before sending `COMMIT` near issue + 15 s. Require A to
+remain restricted through issue + 20 s within probe uncertainty and require durable readback before earliest return by
+more than that uncertainty. In a disposable run at the same timing, show a delayed durable commit fails the comparison.
 Record the margin in `docs/backlog.md`. Keep the switch off for normal Test Cloud use until the paired checks pass.
