@@ -1,0 +1,9 @@
+# D676 menu preview photos
+
+When you share a public menu or dish from a paired Test Cloud venue, the messaging app can fetch the preview photo named by the Waitron box. A1808 emits `/_customer-menu/photos/v1/<file>/preview/<frame>.webp` in the page metadata. Cloud currently returns 404 before it checks whether the venue can share the menu. The local HTTP control using the same URL with `square` reached that check. [Waitron A1808](https://github.com/clintongormley/waitron/pull/4994)
+
+1. In `packages/remote-access/test/public-gate.test.ts`, extend `public menu admits only the box’s public assets and photo recipes`. Require 200 from the box for the v1 photo path using A1808’s `preview/5000-5000-100.webp` ending. Require 404 for the v2 and query-bearing variants, with eight upstream requests after each list. Run the named case first and observe 404 on the valid path. The existing font test covers GET and HEAD for public menu assets.
+2. In `packages/remote-access/src/public-gate.ts`, add `preview` to the existing photo shape list. The existing version check allows v1 for every shape other than `till`, which takes v2. The new path uses the same venue eligibility, box TLS, cache and request limits as the other photo shapes. Waitron owns photo selection, size and availability. The paired checklist owns the phone QR scan and actual messaging-app result. Production switch-on follows its separate owner step.
+3. Run `pnpm --dir packages/remote-access exec node --test test/public-gate.test.ts` and `pnpm typecheck`. Replace the existing A1808 sentence in `docs/backlog.md` with what the Cloud test proved and the pending phone and messaging-app checks. In the paired window, record the running Cloud and Waitron revisions, the real v1 preview-photo URL and response size against the 2 MiB asset limit, and the image shown by the app for a fresh dish.
+
+Expect one product line changed, about five test lines changed and one backlog sentence replaced.
