@@ -91,12 +91,14 @@ try {
   }
 } catch(error) {
   const reason=error instanceof Error?error.message:'';
+  const bindCode=error instanceof Error?(error.cause as NodeJS.ErrnoException|undefined)?.code:undefined;
+  const bindDetail=bindCode==='EADDRINUSE'||bindCode==='EADDRNOTAVAIL'?` (${bindCode})`:'';
   console.error(reason==='cloud_operator_account_invalid'
     ?'Account server requires a lowercase UUID in CLOUD_OPERATOR_ACCOUNT_ID'
     :reason==='production_guest_menu_invalid'
     ?'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans'
     :reason==='production_guest_menu_bind_failed'
-    ?'Account server could not bind the private guest menu reader'
+    ?`Account server could not bind the private guest menu reader${bindDetail}`
     :reason==='backup.installation_issuer_required'
     ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY when backup capture is configured'
     :'Account server failed; check database, migrations and configuration'); process.exitCode = 1;

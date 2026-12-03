@@ -457,7 +457,7 @@ test('CLI refuses malformed test plan flags before opening a listener',async()=>
  }
 });
 
-test('CLI refuses an invalid production guest menu venue before opening a listener',async t=>{
+test('CLI diagnoses production guest menu startup failures before opening a listener',async t=>{
  const directory=await mkdtemp(join(tmpdir(),'cloud-menu-cli-'));t.after(()=>rm(directory,{recursive:true}));
  const corpus=join(directory,'passwords.sha256');await writeFile(corpus,'33'.repeat(32)+'\n');
  const production={NODE_ENV:'production',CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus};
@@ -475,6 +475,21 @@ test('CLI refuses an invalid production guest menu venue before opening a listen
    assert.equal(outcome.stderr,'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans\n');
   }finally{if(running.child.exitCode===null)await running.stop();}
  }
+ const busy=createServer();
+ t.after(()=>{if(busy.listening)busy.close();});
+ const bindCode=await new Promise<string>(resolve=>{
+  busy.once('error',(error:NodeJS.ErrnoException)=>resolve(error.code??''));
+  busy.listen(3445,'10.79.0.3',()=>resolve('EADDRINUSE'));
+ });
+ assert.match(bindCode,/^EADDR(INUSE|NOTAVAIL)$/);
+ const running=cli({...production,CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()});
+ try{
+  const outcome=await Promise.race([running.exited,new Promise<never>((_resolve,reject)=>
+   running.child.stdout.once('data',()=>reject(Error('unavailable private address started an account server'))))]);
+  assert.equal(outcome.code,1);
+  assert.equal(outcome.stdout,'');
+  assert.ok(outcome.stderr.includes(`Account server could not bind the private guest menu reader (${bindCode})\n`));
+ }finally{if(running.child.exitCode===null)await running.stop();}
 });
 
 test('production account starts and closes the private guest menu listener',async t=>{
