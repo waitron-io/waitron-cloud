@@ -30,16 +30,18 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
     if (!validBillingTrialReminder(message)) throw new Error('Invalid account email');
     const [,lastDay] = trialReminderDates(message.trialEndsOn);
     const date = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'es-ES', {dateStyle: 'long', timeZone: 'UTC'}).format(new Date(lastDay));
-    const venue = message.venueName ?? message.venueId;
+    const venue = message.venueName ?? `${locale === 'es' ? 'ID del local' : 'Venue ID'} ${message.venueId}`;
     const link = new URL('/account/billing', origin);
     link.hash = new URLSearchParams({lang: locale}).toString();
     if (locale === 'es') return {subject: 'Tu prueba Connected termina pronto', text: [
-      `Último día de la prueba de ${venue}: ${date} (UTC).`,
+      venue,
+      `Último día de la prueba: ${date} (UTC).`,
       'Test Cloud no realiza cobros. Guardar un método de pago no cambia el fin de la prueba ni la fecha programada de fin de las copias de seguridad.',
       `Abre Facturación: ${link.href}`,
     ].join('\n')};
     return {subject: 'Your Connected trial ends soon', text: [
-      `Last trial day for ${venue}: ${date} (UTC).`,
+      venue,
+      `Last trial day: ${date} (UTC).`,
       'Test Cloud collects no payment. Saving a payment method changes neither the trial end nor any scheduled backup cutoff.',
       `Open Billing: ${link.href}`,
     ].join('\n')};

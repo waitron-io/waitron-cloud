@@ -13,8 +13,8 @@ import {parsePlanMode} from '../../packages/registration/src/organisation-plans.
 import {allowanceOptionsFromEnv} from '../../packages/registration/src/billing-allowance-rules.ts';
 import {readVenueMailSigningConfig} from '../../packages/remote-access/src/venue-mail-signing-config.ts';
 const {Pool}=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('pg');
-export async function runTestEmailQueues({account,relay,signing,signal,mode,trialReminders,once=false}){
- const schedule=mode==='test-venue-levels'&&trialReminders?async()=>{
+export async function runTestEmailQueues({account,relay,signing,signal,mode,providerEnabled,trialReminders,once=false}){
+ const schedule=mode==='test-venue-levels'&&!providerEnabled&&trialReminders?async()=>{
   try{if(!signal?.aborted)await trialReminders();}
   catch{console.error('Test trial reminder scan failed; check private configuration and schema');}
  }:undefined;
@@ -74,8 +74,8 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
    dns=createRoute53MailDnsProvider({zoneId:signingConfig.zoneId,suffix:signingConfig.suffix});
    signing=signal=>refreshVenueMailSignings(pool,{config:signingConfig,ses,dns,outbox,setupSavedChoices:true},signal);
   }
-  const trialReminders=pilot?undefined:()=>queueBillingTrialReminders(pool,outbox);
-  return await runTestEmailQueues({account:worker,relay,signing,signal:stop.signal,mode,trialReminders,once});
+  return await runTestEmailQueues({account:worker,relay,signing,signal:stop.signal,mode,providerEnabled:Boolean(pilot),
+   trialReminders:()=>queueBillingTrialReminders(pool,outbox),once});
  }finally{
   signal?.removeEventListener('abort',abort);ses?.close();dns?.close();await pool.end();
  }

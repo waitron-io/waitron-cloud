@@ -3,11 +3,14 @@ import {syncBuiltinESMExports} from 'node:module';
 import {test} from 'node:test';
 import {runTestEmailQueues} from './email-worker.mjs';
 
-test('one-shot email work scans trial reminders before delivery only in test venue-level mode',async()=>{
- for(const [mode,expected] of [['existing',['deliver']],['test-free-paid',['deliver']],['test-venue-levels',['scan','deliver']]]){
+test('one-shot email work scans before delivery only in test venue-level mode without a provider',async()=>{
+ for(const [mode,providerEnabled,expected] of [
+  ['existing',false,['deliver']],['test-free-paid',false,['deliver']],
+  ['test-venue-levels',true,['deliver']],['test-venue-levels',false,['scan','deliver']],
+ ]){
   const stages=[];
-  await runTestEmailQueues({mode,once:true,trialReminders:async()=>stages.push('scan'),account:{async runOnce(){stages.push('deliver');return false;}}});
-  assert.deepEqual(stages,expected,mode);
+  await runTestEmailQueues({mode,providerEnabled,once:true,trialReminders:async()=>stages.push('scan'),account:{async runOnce(){stages.push('deliver');return false;}}});
+  assert.deepEqual(stages,expected,`${mode}, provider ${providerEnabled?'on':'off'}`);
  }
 });
 

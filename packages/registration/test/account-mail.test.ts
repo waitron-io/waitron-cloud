@@ -5,17 +5,21 @@ import { createLocalAccountMailer } from '../src/local-mailer.ts';
 const token = 'a'.repeat(43);
 
 for (const locale of ['en', 'es'] as const) test(`Connected trial reminder explains the test trial in ${locale}`, () => {
-  const mail = accountMail(new URL('https://cloud.example.test'), 'billing_trial_reminder', {
+  const origin = new URL('https://cloud.example.test');
+  const reminder = {
     email: 'owner@example.test', locale, accountId: '11111111-2222-4333-8444-555555555555',
     organisationId: '22222222-3333-4444-8555-666666666666', venueId: '33333333-4444-4555-8666-777777777777',
     venueName: 'Café Olivo', trialEndsOn: '2030-01-08', dueOn: '2030-01-01',
-  });
+  };
+  const mail = accountMail(origin, 'billing_trial_reminder', reminder);
   assert.match(mail.subject, locale === 'en' ? /Connected trial/ : /prueba Connected/);
   assert.match(mail.text, /Café Olivo/);
   assert.match(mail.text, locale === 'en' ? /January 7, 2030/ : /7 de enero de 2030/);
   assert.match(mail.text, locale === 'en' ? /collects no payment/ : /no realiza cobros/);
   assert.match(mail.text, locale === 'en' ? /changes neither the trial end nor any scheduled backup cutoff/ : /no cambia el fin de la prueba ni la fecha programada de fin de las copias/);
   assert.ok(mail.text.includes(`https://cloud.example.test/account/billing#lang=${locale}`));
+  const anonymousVenue = accountMail(origin, 'billing_trial_reminder', {...reminder, venueName: null});
+  assert.match(anonymousVenue.text, locale === 'en' ? /Venue ID 33333333/ : /ID del local 33333333/);
 });
 
 for(const locale of ['en','es'] as const)test(`email recovery warning uses a private cancellation link in ${locale}`,()=>{
