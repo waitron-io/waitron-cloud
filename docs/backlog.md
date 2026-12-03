@@ -523,8 +523,8 @@ five more box alerts to Mailpit in English or Spanish. These messages use the
 venue’s monthly allowance. The [disposable Mailpit check](transactional-email-relay-contract.md#full-reports-and-invoices)
 covers full daily reports and an invoice with a 1 MiB PDF. Shared Amazon Test Cloud
 accepted the signed invoice into its queue, then the 64 MiB email worker ran out
-of memory before delivery. The Amazon configuration raises the worker's limit to
-96 MiB. Repeat the paired invoice check to confirm delivery to the private inbox.
+of memory before delivery. Apply the updated Amazon Compose settings to recreate
+the worker with its 96 MiB limit, then repeat the paired invoice check.
 The full daily report exceeds the Amazon inbox’s 2 MB limit.
 The [offline paid failure checks](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud)
 bind a bounced invoice to its original message and give the venue’s signed box
