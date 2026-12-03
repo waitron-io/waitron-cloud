@@ -441,8 +441,9 @@ venue before the original link recovered. The same menu, dish, photo, applicatio
 bundle and font returned trusted HTTPS 200 before and after the Cloud upgrade.
 Build and qualify [automatic route handover for planned moves](superpowers/plans/2026-12-02-d684-menu-handover.md)
 after Waitron releases the shared A1818 contract. The [D685 emergency design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)
-proposes qualifying the reconnect the owner approves on Test Cloud. The paired
-emergency rehearsal and production recovery remain open.
+proposes moving the same guest and staff addresses automatically on Test Cloud
+when the nominated spare takes over. The reconnect the owner approves remains
+the fallback on Test Cloud. The paired rehearsal and production recovery remain open.
 
 On Amazon Test Cloud with CPU headroom, four fresh mobile browser sessions on one
 IPv4 connection opened a synthetic menu and dish. All 132 requests completed
