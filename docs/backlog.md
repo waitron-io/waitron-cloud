@@ -53,7 +53,8 @@ runner registration or HTTP 409 on registration, obsolete-PR cancellation and fo
 the rules and their measurement prerequisite. One owned overflow drill ran on 13 November;
 it qualifies no product test or speed.
 
-**Open:** natural pickup after an admission or registration 5xx or a registration 409, a live rate limit (the six recorded
+**Open:** natural pickup after an admission or registration 5xx or a registration 409, a live
+capacity reading through an admission that takes the last slot and then clears after refusal, a live rate limit (the six recorded
 403s have no headers), the busy-runner retry, obsolete-PR cancellation, marker retirement
 and stale queued runs, and an owned stuck cancel. The watcher held new code for the
 five-minute untaken-job rule (13 November 07:02) until a real case is measured; reverse

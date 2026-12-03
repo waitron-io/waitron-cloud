@@ -95,6 +95,25 @@ test('capacity publication accounts for memory behind idle and occupied identifi
   assert.equal(published.slots,wantSlots);assert.equal(published.serverRunning,wantRunning);
  }
 });
+test('publishes the last fitting slot as busy only while its admission is promised',async()=>{
+ const state={memory:memoryBudget,slots:Array.from({length:16},(_,id)=>{
+  const occupied=id<7 || id>=8 && id<14;
+  return {id,state:occupied?'running':'free',lease:occupied?{guestMemoryMiB:13312}:null};
+ })};
+ const f=fixture(),job=f.jobs[0],snapshot=new Map([[f.run.id,{jobs:[job]}]]);
+ let value='';
+ const api={get:async()=>({value}),patch:async(_path,body)=>{value=body.value;}};
+ const promise={slot:14,jobId:job.id,guestMemoryMiB:14336};
+ const publish=async(pending,healthy=true)=>{
+  await controller.publishCapacity({api,policy,state,snapshot,healthy,now:123000,pending});
+  const {slots,serverRunning,serverWaiting}=JSON.parse(value);
+  return {slots,serverRunning,serverWaiting};
+ };
+ assert.deepEqual(await publish([promise]),{slots:14,serverRunning:14,serverWaiting:0});
+ assert.deepEqual(await publish([]),{slots:14,serverRunning:13,serverWaiting:1});
+ for(const unavailable of [false,[]])
+  assert.deepEqual(await publish([promise],unavailable),{slots:0,serverRunning:0,serverWaiting:1});
+});
 for(const action of ['overflow','recover'])for(const [name,status,runner,blocked,conclusion,recovery] of [
  ['bundle-smoke','in_progress',7,true,undefined,'cancel'],['bundle-smoke','queued',7,true,undefined,'cancel'],
  ['bundle-smoke','in_progress',0,true,undefined,'force-cancel'],['server-queue-watchdog','in_progress',7,false,undefined,'cancel'],
