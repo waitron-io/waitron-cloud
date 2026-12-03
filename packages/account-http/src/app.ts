@@ -121,6 +121,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   if(options.plannedHandover&&(config.production||options.planMode!=='test-venue-levels'||!options.leaseIssuer))throw Error('planned_handover.test_mode_required');
   const billingAccount=validateBillingAccountOptions(options.billingAccount,options.planMode??'existing');
   const billingMethods=validateBillingMethodsOptions(options.billingMethods,options.planMode??'existing',billingAccount);
+  if(options.tunnelProvision?.mode==='production'&&
+    (!config.production||options.tunnelProvision.venueId!==options.productionGuestMenuVenueId))throw Error('production_tunnel_invalid');
   if(options.tunnelProvision&&!options.leaseIssuer)throw Error('tunnel_provision.installation_issuer_required');
   if(options.addressLookup&&!options.leaseIssuer)throw Error('address_lookup.installation_issuer_required');
   if(options.relay&&!options.leaseIssuer)throw Error('relay.installation_issuer_required');

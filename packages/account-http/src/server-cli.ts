@@ -9,6 +9,8 @@ import { loadPortalAssets } from './portal.ts';
 import { startAccountServer } from './server.ts';
 import { addressLookupOptionsFromEnv } from './address-lookup.ts';
 import {validateProductionGuestMenu} from './guest-menu.ts';
+import {isUuid} from '@waitron-cloud/remote-access/manifest';
+import type {TunnelProvisionOptions} from './tunnel-provision.ts';
 let captures:ReturnType<typeof captureRuntime>;
 let pool: Pool | undefined;
 let running: Awaited<ReturnType<typeof startAccountServer>> | undefined;
@@ -31,6 +33,14 @@ try {
   const planMode=parsePlanMode(process.env.CLOUD_TEST_SERVICE_PLANS,process.env.CLOUD_VENUE_SERVICE_LEVELS);
   const productionGuestMenuVenueId=process.env.CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID;
   validateProductionGuestMenu(productionGuestMenuVenueId,process.env.NODE_ENV==='production',planMode);
+  const productionCellId=process.env.CLOUD_PRODUCTION_TUNNEL_CELL_ID;
+  let tunnelProvision:TunnelProvisionOptions|undefined;
+  if(productionCellId!==undefined){
+    if(!isUuid(productionCellId)||productionGuestMenuVenueId===undefined)
+      throw new Error('production_tunnel_invalid');
+    if(!process.env.CLOUD_INSTALLATION_ISSUER_KEY)throw new Error('production_tunnel_issuer_required');
+    tunnelProvision={mode:'production',venueId:productionGuestMenuVenueId,cellId:productionCellId};
+  }
   const allowances=allowanceOptionsFromEnv(process.env,planMode);
   const billingAccount=billingAccountOptionsFromEnv(process.env,planMode);
   const staffFlag=process.env.CLOUD_STAFF_CERTIFICATES??'0';if(!['0','1'].includes(staffFlag))throw new Error();
@@ -62,7 +72,7 @@ try {
     captures=captureRuntime(process.env);
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
-    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
@@ -97,6 +107,10 @@ try {
     ?'Account server requires a lowercase UUID in CLOUD_OPERATOR_ACCOUNT_ID'
     :reason==='production_guest_menu_invalid'
     ?'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans'
+    :reason==='production_tunnel_invalid'
+    ?'CLOUD_PRODUCTION_TUNNEL_CELL_ID requires a lowercase UUID and CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID in production with existing plans'
+    :reason==='production_tunnel_issuer_required'
+    ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY for the production tunnel'
     :reason==='production_guest_menu_bind_failed'
     ?`Account server could not bind the private guest menu reader${bindDetail}`
     :reason==='backup.installation_issuer_required'

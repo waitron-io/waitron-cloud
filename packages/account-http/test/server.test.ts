@@ -492,6 +492,39 @@ test('CLI diagnoses production guest menu startup failures before opening a list
  }finally{if(running.child.exitCode===null)await running.stop();}
 });
 
+test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'cloud-tunnel-cli-'));t.after(()=>rm(directory,{recursive:true}));
+ const corpus=join(directory,'passwords.sha256');await writeFile(corpus,'33'.repeat(32)+'\n');
+ const production={NODE_ENV:'production',CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus};
+ const off=cli(production);
+ try{
+  const port=await off.ready();
+  const response=await new Promise<{status:number;body:string}>((resolve,reject)=>{
+   const req=request({host:'127.0.0.1',port,path:'/api/installations/tunnel-provision',method:'POST',
+    headers:{host:'example.invalid'}},res=>{
+    let body='';res.on('data',chunk=>body+=chunk);res.on('error',reject);res.on('end',()=>resolve({status:res.statusCode!,body}));
+   });req.on('error',reject);req.end();
+  });
+  assert.equal(response.status,503);assert.deepEqual(JSON.parse(response.body),{error:'temporarily_unavailable'});
+ }finally{if(off.child.exitCode===null)await off.stop();}
+ const pilot={CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},cell={CLOUD_PRODUCTION_TUNNEL_CELL_ID:randomUUID()};
+ for(const [overrides,diagnostic] of [
+  [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'invalid'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*UUID/],
+  [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*lowercase UUID/],
+  [{...production,...cell},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID/],
+  [{...cell,...pilot},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans/],
+  [{...production,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans/],
+  [{...production,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
+ ] as const){
+  const running=cli(overrides);
+  try{
+   const outcome=await Promise.race([running.exited,new Promise<never>((_resolve,reject)=>
+    running.child.stdout.once('data',()=>reject(Error('invalid production tunnel started an account server'))))]);
+   assert.equal(outcome.code,1);assert.equal(outcome.stdout,'');assert.match(outcome.stderr,diagnostic);
+  }finally{if(running.child.exitCode===null)await running.stop();}
+ }
+});
+
 test('production account starts and closes the private guest menu listener',async t=>{
  const options={pool:db.pool,outbox:db.outbox,config:{...config(),portalOrigin:'https://example.invalid',production:true},
   planMode:'existing' as const,port:0,guestMenuAuthorityBind:{host:'127.0.0.1',port:0}};
