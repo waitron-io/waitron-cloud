@@ -14,7 +14,7 @@ import {join} from 'node:path';
 import {randomBytes,createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 import {setTimeout as delay} from 'node:timers/promises';
-import {createPublicGate,gatewayGuestMenu,type PublicGateOptions,type PublicGateRoute} from '../src/public-gate.ts';
+import {createPublicGate,gatewayGuestMenu,gatewayPublicGateOptions,type PublicGateOptions,type PublicGateRoute} from '../src/public-gate.ts';
 const host='sol.example.test';
 const venueId='30000000-0000-4000-8000-000000000012';
 type SignedRoute=PublicGateRoute&{venueId:string;installationId:string};
@@ -75,7 +75,7 @@ for(const outcome of ['403','429','network','worker','challenge','success'])test
  }finally{await f.close();}
 });
 async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
- liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string}){
+ liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string;gatewayEnv?:NodeJS.ProcessEnv;gateKey?:Buffer}){
  let routed=true,installationId=liveMenu?.installationId??'first-box';
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
@@ -84,7 +84,8 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  const key=await readFile(join(root,'key.pem')),certificate=await readFile(join(root,'cert.pem'));await rm(root,{recursive:true});
  let upstream=0;let headers:Record<string,unknown>={};
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
- const gate=createPublicGate({key:randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[]});
+ const gatewayOptions=liveMenu?.gatewayEnv&&gatewayPublicGateOptions(liveMenu.gatewayEnv,false);
+ const gate=createPublicGate({key:liveMenu?.gateKey??randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:gatewayOptions?(gatewayOptions.menu&&{...gatewayOptions.menu,port:address.port}):liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu&&!gatewayOptions?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[],...gatewayOptions&&{production:gatewayOptions.production}});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
  const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
   const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
@@ -1043,6 +1044,41 @@ test('gateway menu options use the box’s dedicated port only with explicit opt
 });
 
 const productionMenuEnabled={NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'};
+
+test('production gate forwards only menu traffic',async t=>{
+ const gateKey=randomBytes(32);
+ const legacy=await fixture(undefined,{gateKey,respond:(_req,res)=>res.end()});
+ t.after(()=>legacy.close());
+ const cookie=await accessCookie(legacy);
+ t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:204}));
+ for(const enabled of ['0','1']){
+  const f=await fixture(undefined,{gateKey,installationId:'40000000-0000-4000-8000-000000000013',
+   gatewayEnv:{NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:enabled},
+   respond:(req,res)=>req.url==='/'
+    ?res.writeHead(302,{Location:'/api/session'}).end()
+    :res.end('fake box: '+req.url)});
+  try{
+   for(const path of ['/public/availability','/_cloud/challenge','/_cloud/challenge.js','/_cloud/worker.js',
+    '/pos','/api/session','/management-api/session','/setup-api','/setup-assets','/recovery-api','/locked-api',
+    '/print-api','/webhooks','/health','/help','/legal','/media','/public','/handover','/carry-on','/restore-clock',
+    '/setup','/till','/assets','/api/es?guest=1']){
+    assert.equal((await f.send(path,{cookie})).status,404,path+' with switch '+enabled);
+   }
+   assert.equal((await f.send('/_cloud/solve',{cookie},'POST','{}')).status,404);
+   assert.equal(f.count(),0,'no denied request should reach the box');
+   if(enabled==='1'){
+    for(const path of [menuPath,'/_customer-menu/favicon.svg'])
+     assert.equal(await (await f.send(path)).text(),'fake box: '+path);
+    const redirect=await f.send('/');
+    assert.equal(redirect.status,503);assert.equal(redirect.headers.get('location'),null);
+    assert.equal(f.count(),3);
+   }else{
+    assert.equal((await f.send(menuPath)).status,404);
+    assert.equal(f.count(),0);
+   }
+  }finally{await f.close();}
+ }
+});
 
 test('production gateway requires its private reader even for a cached menu',async t=>{
  assert.equal(gatewayGuestMenu({NODE_ENV:'production'},false),undefined);

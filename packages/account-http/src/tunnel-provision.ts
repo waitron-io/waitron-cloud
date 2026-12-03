@@ -8,17 +8,22 @@ import {AccountHttpError} from './errors.ts';
 import {readAccountBody} from './request.ts';
 import type {RateRule} from './rate-limit.ts';
 
-export type TunnelProvisionOptions={mode?:'pinned';installationId:string;cellId:string}|{mode:'automatic';cellId:string};
+export type TunnelProvisionOptions=
+ |{mode?:'pinned';installationId:string;cellId:string}
+ |{mode:'automatic';cellId:string}
+ |{mode:'production';venueId:string;cellId:string};
 export class TunnelProvisionMachine{
  readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
- readonly #trial:TunnelProvisionOptions;readonly #store:RemoteAccessStore;
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trial:TunnelProvisionOptions,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing'){
-  if(!trial||!isUuid(trial.cellId)||(trial.mode==='automatic'?planMode!=='test-venue-levels':!isUuid(trial.installationId)))throw Error('invalid_tunnel_provision_configuration');
-  this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#trial={...trial};this.#store=new RemoteAccessStore(pool,planMode);
+ readonly #options:TunnelProvisionOptions;readonly #store:RemoteAccessStore;
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,options:TunnelProvisionOptions,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing'){
+  const validScope=options?.mode==='production'?planMode==='existing'&&isUuid(options.venueId):
+   options?.mode==='automatic'?planMode==='test-venue-levels':isUuid(options?.installationId);
+  if(!validScope||!isUuid(options.cellId))throw Error('invalid_tunnel_provision_configuration');
+  this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#options={...options};this.#store=new RemoteAccessStore(pool,planMode);
  }
  async authenticate(envelope:SignedEnvelope){
   const claims=await new InstallationStore(this.#pool,this.#issuer,this.#origin,this.#trusted).authenticate('tunnel-provision',envelope);
-  if(this.#trial.mode!=='automatic'&&claims.installationId!==this.#trial.installationId)throw new InstallationError('permission_denied');
+  if('installationId' in this.#options&&claims.installationId!==this.#options.installationId)throw new InstallationError('permission_denied');
   return claims;
  }
  async #authorize(client:PoolClient,envelope:SignedEnvelope,id:string,venueId?:string){
@@ -28,7 +33,9 @@ export class TunnelProvisionMachine{
   if(venueId!==undefined&&row.venue_id!==venueId)throw new InstallationError('permission_denied');
   const claims=verifyMachine(envelope,row.public_key,this.#origin,'tunnel-provision',row.now.getTime());
   if(claims.installationId!==row.id)throw new InstallationError('invalid_proof');
-  if(row.environment!=='test')throw new InstallationError('permission_denied');
+  if(this.#options.mode==='production'){
+   if(row.environment!=='production'||row.venue_id!==this.#options.venueId)throw new InstallationError('permission_denied');
+  }else if(row.environment!=='test')throw new InstallationError('permission_denied');
   let lease:unknown;try{lease=JSON.parse(claims.lease);}catch{throw new InstallationError('invalid_proof');}
   if(JSON.stringify(lease)!==claims.lease)throw new InstallationError('invalid_proof');
   const live=verifyLease(lease,this.#trusted,this.#origin,row.now.getTime());
@@ -41,11 +48,15 @@ export class TunnelProvisionMachine{
   if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='peerPublicKey'
    ||!isPeerKey((body as {peerPublicKey:unknown}).peerPublicKey)||JSON.stringify(body)!==claims.body)throw new AccountHttpError(400,'invalid_input');
   try{return await transaction(this.#pool,async client=>{
-   const automatic=this.#trial.mode==='automatic';
-   const id=this.#trial.mode==='automatic'?claims.installationId:this.#trial.installationId;
+   const automatic=this.#options.mode==='automatic';
+   const id='installationId' in this.#options?this.#options.installationId:claims.installationId;
    const initial=await this.#authorize(client,envelope,id);
-   try{await this.#store.provisionInTransaction(client,id,this.#trial.cellId,(body as {peerPublicKey:string}).peerPublicKey,443,automatic?'restore-cleared':'restore-any');}
+   try{await this.#store.provisionInTransaction(client,id,this.#options.cellId,(body as {peerPublicKey:string}).peerPublicKey,443,automatic?'restore-cleared':'restore-any');}
    catch(error){
+    if(this.#options.mode==='production'&&error instanceof Error&&error.message==='local_integration_only'){
+     await this.#authorize(client,envelope,id,initial.venue_id);
+     throw new AccountHttpError(409,'placement_conflict');
+    }
     if(error instanceof Error&&error.message==='cell_unavailable')await this.#authorize(client,envelope,id,initial.venue_id);
     if(error instanceof Error&&error.message==='permission_denied'&&
       (error.cause==='remote_plan_required'||error.cause==='venue_service_plan_required')){

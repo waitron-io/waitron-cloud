@@ -251,6 +251,66 @@ test('the configured box allocates once and concurrent fresh-proof retries retur
   assert.equal(responses[0]!.headers.get('cache-control'),'no-store');
  }finally{await f.db.close();}
 });
+test('only the signed production pilot box provisions once',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const productionCell={...f.cell,id:randomUUID(),environment:'production',subnet:18,suffix:'production-cell.example.test',publicKey:peer()};
+ await f.store.createCell(productionCell);
+ const asProduction=async(venueId:string)=>f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[venueId]);
+ await asProduction(f.v.venueId);
+ const app=(cellId=productionCell.id)=>createAccountApp({...f.options,productionGuestMenuVenueId:f.v.venueId,
+  tunnelProvision:{mode:'production',venueId:f.v.venueId,cellId}});
+ assert.throws(()=>createAccountApp({...f.options,productionGuestMenuVenueId:randomUUID(),
+  tunnelProvision:{mode:'production',venueId:f.v.venueId,cellId:productionCell.id}}),/production_tunnel_invalid/);
+ const target=app();
+ const now=Date.now();
+ const lease=(overrides:Partial<Parameters<typeof f.issuer.issue>[0]>={})=>f.issuer.issue({
+  origin,leaseId:randomUUID(),installationId:f.v.installationId,venueId:f.v.venueId,environment:'production',
+  publicKey:f.v.installationKey,issuedAt:now,expiresAt:now+60000,...overrides});
+ const other=await connectedVenue(f.db,f.issuer,origin);
+ await asProduction(other.venueId);
+ const otherLease=lease({installationId:other.installationId,venueId:other.venueId,publicKey:other.installationKey});
+ const otherProof=()=>other.proof('tunnel-provision',{peerPublicKey:peer()},randomUUID(),otherLease);
+ const productionProof=()=>f.proof(undefined,lease());
+ assert.equal((await f.request(otherProof(),target)).status,403);
+ for(const wrong of [f.v.lease,lease({installationId:other.installationId}),lease({venueId:other.venueId}),
+  lease({publicKey:other.installationKey}),lease({issuedAt:now-60000,expiresAt:now-1000})]){
+  assert.equal((await f.request(f.proof(undefined,wrong),target)).status,401);
+ }
+ await f.db.pool.query("UPDATE venues SET environment='test' WHERE id=$1",[f.v.venueId]);
+ assert.equal((await f.request(f.proof(),target)).status,403);
+ await asProduction(f.v.venueId);
+ for(const cellId of [f.cellId,randomUUID()]){
+  const response=await f.request(productionProof(),app(cellId));
+  assert.equal(response.status,503);assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
+ }
+ await untouched(f);
+ const nextAddress=async()=>Number((await f.db.pool.query('SELECT next_address FROM remote_cells WHERE id=$1',[productionCell.id])).rows[0].next_address);
+ assert.equal(await nextAddress(),2);
+
+ const first=await f.request(productionProof(),target);
+ assert.equal(first.status,200,await first.clone().text());
+ const view=await first.json();
+ assert.equal(view.revision,1);assert.equal(view.lease,undefined);
+ assert.deepEqual(view.services.map((s:{service:string})=>s.service),['continuous_backup','remote_access','retained_snapshots']);
+ assert.deepEqual(view.services[1],{service:'remote_access',state:'provisioning',health:'unknown',failure:null,observedAt:null,configuration:{
+  version:1,installationId:f.v.installationId,venueId:f.v.venueId,cellId:productionCell.id,address:'10.77.18.2',port:443,
+  peerPublicKey:f.key,gatewayPublicKey:productionCell.publicKey,endpoint:'gateway.example.test:51820',
+  staffHostname:`staff-v-${f.v.venueId}.production-cell.example.test`,publicHostname:`v-${f.v.venueId}.production-cell.example.test`,
+ }});
+ const retry=await f.request(productionProof(),target);
+ assert.equal(retry.status,200);assert.deepEqual(await retry.json(),view);
+ const changed=await f.request(f.proof({peerPublicKey:peer()},lease()),target);
+ assert.equal(changed.status,409);assert.deepEqual(await changed.json(),{error:'placement_conflict'});
+
+ await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp(),superseded_by=$2 WHERE id=$1',[f.v.installationId,other.installationId]);
+ await f.db.pool.query('UPDATE installations SET venue_id=$2 WHERE id=$1',[other.installationId,f.v.venueId]);
+ const replacementLease=lease({installationId:other.installationId,publicKey:other.installationKey});
+ const replacement=await f.request(other.proof('tunnel-provision',{peerPublicKey:peer()},randomUUID(),replacementLease),target);
+ assert.equal(replacement.status,409);assert.deepEqual(await replacement.json(),{error:'placement_conflict'});
+ assert.equal(await nextAddress(),3);
+ assert.deepEqual((await f.db.pool.query('SELECT installation_id FROM remote_placements')).rows,[{installation_id:f.v.installationId}]);
+});
+
 test('automatic mode provisions only eligible signed boxes and preserves a stopped setup on retry',async()=>{
  const f=await fixture('test-venue-levels');try{
   const automatic={mode:'automatic' as const,cellId:f.cellId};
@@ -292,7 +352,7 @@ test('disabled and browser requests refuse before parsing; incomplete options ca
   const disabled=await f.request({},createAccountApp({...f.options,tunnelProvision:undefined}));assert.equal(disabled.status,503);assert.equal(disabled.headers.get('retry-after'),'1');
   assert.equal((await f.request({},f.app,{origin})).status,403);assert.equal((await f.request({},f.app,{},'GET')).status,405);
   assert.throws(()=>createAccountApp({...f.options,leaseIssuer:undefined}),/tunnel_provision.installation_issuer_required/);
-  for(const trial of [{installationId:f.v.installationId},{cellId:f.cellId},{installationId:'bad',cellId:f.cellId}])
+  for(const trial of [{installationId:f.v.installationId},{cellId:f.cellId},{installationId:'bad',cellId:f.cellId},{mode:'unknown',cellId:f.cellId}])
    assert.throws(()=>createAccountApp({...f.options,tunnelProvision:trial as typeof f.options.tunnelProvision}),/invalid_tunnel_provision_configuration/);
   await untouched(f);
  }finally{await f.db.close();}

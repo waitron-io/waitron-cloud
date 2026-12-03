@@ -3,7 +3,7 @@ import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
 export const guestMenuAuthority={host:'10.79.0.3',port:3445};
-interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string}
+interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
  const value=env.GATEWAY_LIVE_GUEST_MENU??'0';
  if(value==='0')return false;
@@ -48,12 +48,14 @@ export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
   `  use_backend ${name(r,'ops','public')} if traffic_operational { req.ssl_sni -m str ${r.publicHostname} }`,
   `  use_backend ${name(r,'user','staff')} if { req.ssl_sni -m str ${r.staffHostname} }`,
   `  use_backend ${name(r,'user','public')} if { req.ssl_sni -m str ${r.publicHostname} }`,
- ].join('\n')).join('\n'):routes.map(r=>`  use_backend venue_${r.installationId.replaceAll('-','')} if { req.ssl_sni -m str ${r.staffHostname} }
-  use_backend public_tls if { req.ssl_sni -m str ${r.publicHostname} }`).join('\n');
+ ].join('\n')).join('\n'):routes.flatMap(r=>[
+  ...(o.guestOnly?[]:[`  use_backend venue_${r.installationId.replaceAll('-','')} if { req.ssl_sni -m str ${r.staffHostname} }`]),
+  `  use_backend public_tls if { req.ssl_sni -m str ${r.publicHostname} }`,
+ ]).join('\n');
  const backends=o.traffic?routes.map(r=>(['user','ops'] as const).map(kind=>`backend ${name(r,kind,'staff')}
   server venue ${r.address}:${r.port} maxconn 32
 backend ${name(r,kind,'public')}
-  server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn 128`).join('\n')).join('\n'):routes.map(r=>`backend venue_${r.installationId.replaceAll('-','')}
+  server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn 128`).join('\n')).join('\n'):o.guestOnly?'':routes.map(r=>`backend venue_${r.installationId.replaceAll('-','')}
   server venue ${r.address}:${r.port} maxconn 32`).join('\n');
  // Split counters share the original destination ceilings across user and operational backends.
  const limits=o.traffic?routes.map(r=>`  tcp-request content track-sc1 str(staff_${r.installationId.replaceAll('-','')}) table traffic_connection_limits if { req.ssl_sni -m str ${r.staffHostname} }

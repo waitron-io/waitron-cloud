@@ -18,7 +18,7 @@ interface MenuForward<R> {
 }
 export interface PublicGateOptions<R extends PublicGateRoute=PublicGateRoute> {
  key:Buffer;ca?:string|Buffer;routes:()=>R[];difficulty?:number;now?:()=>number;
- menu?:MenuForward<R>;
+ menu?:MenuForward<R>;production?:boolean;
  beginForward?:(route:Readonly<R>,startedAt:number)=>((category:ForwardCause|null,observedAt:number)=>void)|undefined;
 }
 function sourceBucket(ip:string):string{
@@ -79,6 +79,14 @@ function matchGuestMenu(target:string):MenuKind|undefined{
  const photo=menuPhoto.exec(path);
  if(photo&&(photo[1]==='v2')===(photo[2]==='till'))return 'asset';
 }
+const productionReservedPaths=new Set([
+ 'api','management-api','setup-api','setup-assets','recovery-api','locked-api','print-api','webhooks','health','help',
+ 'legal','media','public','handover','carry-on','restore-clock','setup','pos','till','assets',
+]);
+function matchProductionGuestMenu(target:string):MenuKind|undefined{
+ const first=target.split(/[/?]/,2)[1]??'';
+ if(!productionReservedPaths.has(first))return matchGuestMenu(target);
+}
 async function authorizeGuestMenu(path:string,signal:AbortSignal):Promise<boolean>{
  const response=await fetch(`http://${guestMenuAuthority.host}:${guestMenuAuthority.port}/guest-menu/${path}`,{
   method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(2000)]),
@@ -89,10 +97,15 @@ async function authorizeGuestMenu(path:string,signal:AbortSignal):Promise<boolea
  throw new Error('guest_menu_authority_unavailable');
 }
 export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string;installationId?:string}>|undefined{
- if(gatewayProductionGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
+ if(gatewayProductionGuestMenu(env,metered))return {port:8443,match:matchProductionGuestMenu,
   authorize:async({venueId,installationId},signal)=>isUuid(installationId)&&authorizeGuestMenu(`${venueId}/${installationId}`,signal)};
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
   authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
+}
+export function gatewayPublicGateOptions(env:NodeJS.ProcessEnv,metered:boolean){
+ const production=env.NODE_ENV==='production';
+ if(production&&metered)throw new Error('guest_menu_metering_incompatible');
+ return {production,menu:gatewayGuestMenu(env,metered)};
 }
 const menuBytes=2*1024*1024;
 const publicMenuCache=/^public,\s*max-age=(\d+)(,\s*immutable)?$/i;
@@ -303,6 +316,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     if(req.headers.upgrade||req.headers['transfer-encoding']||Number(req.headers['content-length']??0)!==0){refuse(413);return;}
     await forwardMenu(menu,route,path,menuKind,req,res,refuse);return;
    }
+   if(options.production){counters.rejected++;reply(404,undefined,undefined,{},true);return;}
    if(!admits(buckets,source,120)){counters.rejected++;reply(429);return;}
    if(req.headers.upgrade||Number(req.headers['content-length']??0)>2048){counters.rejected++;reply(413);return;}
    if(!availability){counters.rejected++;reply(404);return;}

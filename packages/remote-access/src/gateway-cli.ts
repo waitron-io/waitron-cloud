@@ -11,7 +11,7 @@ import {gatewayTrafficOptions,trafficManifestOptions,gatewayTrafficFingerprint} 
 import {gatewayTrafficRuntimeConfiguration,gatewayTrafficRuntimeOptions} from './gateway-traffic-runtime-options.ts';
 import {GatewayTrafficRuntime} from './gateway-traffic-runtime.ts';
 import {AlpnResponder} from './alpn-responder.ts';
-import {createPublicGate,gatewayGuestMenu} from './public-gate.ts';
+import {createPublicGate,gatewayPublicGateOptions} from './public-gate.ts';
 import {isUuid,isPeerKey,verifyManifest,type GatewayRoute} from './manifest.ts';
 const root=process.env.GATEWAY_STATE_DIR??'/state',input=process.env.GATEWAY_MANIFEST??'/input/manifest.json',cell=process.env.GATEWAY_CELL_ID??'';
 const statusDirectory=process.env.GATEWAY_STATUS_DIR,checkFolder=process.env.GATEWAY_CHALLENGES;
@@ -23,7 +23,7 @@ if(statusDirectory!==undefined&&(!isAbsolute(statusDirectory)||
  [root,...(checkFolder?[checkFolder]:[])].some(directory=>containsPath(directory,statusDirectory)||containsPath(statusDirectory,directory))))
  throw new Error('Invalid gateway status directory');
 const trafficOptions=gatewayTrafficOptions(process.env);
-const menu=gatewayGuestMenu(process.env,trafficOptions!==undefined);
+const gateOptions=gatewayPublicGateOptions(process.env,trafficOptions!==undefined);
 const publicCertificates=process.env.GATEWAY_PUBLIC_CERTIFICATES??'/input/public-certs';
 const artifactBundle=process.env.GATEWAY_ARTIFACT_BUNDLE;
 const certificateRefresh=process.env.GATEWAY_CERTIFICATE_REFRESH??'1';if(!['0','1'].includes(certificateRefresh))throw new Error('Invalid gateway certificate refresh');
@@ -70,7 +70,7 @@ async function apply(routes:GatewayRoute[]){
  if(trafficOptions)await mkdir(trafficOptions.socketDirectory,{recursive:true,mode:0o700});
  await atomic('wireguard.conf',`[Interface]\nPrivateKey = ${wgKey}\nListenPort = 51820\n\n${renderWireGuard(routes)}`);
  run('wg',['syncconf','wg-cloud',join(root,'wireguard.conf')]);
- await atomic('haproxy.cfg',renderHaproxy(routes,{port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:publicCertificates,traffic,...(process.env.GATEWAY_PROXY_SOURCE?{proxySource:process.env.GATEWAY_PROXY_SOURCE}:{})}));
+ await atomic('haproxy.cfg',renderHaproxy(routes,{port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:publicCertificates,traffic,guestOnly:gateOptions.production,...(process.env.GATEWAY_PROXY_SOURCE?{proxySource:process.env.GATEWAY_PROXY_SOURCE}:{})}));
  run('haproxy',['-c','-f',join(root,'haproxy.cfg')]);
  const previousPid=trafficRuntime&&currentTraffic?trafficRuntime.pid(currentTraffic):current?.pid;
  // The traffic supervisor must retain the predecessor's stats socket through its final sample.
@@ -94,7 +94,7 @@ const challenges=checkFolder?new AlpnResponder({folder:checkFolder,
 const forwardReports=new GatewayForwardReports(authority,{directory:process.env.GATEWAY_FORWARD_REPORT_DIR,keyFile:process.env.GATEWAY_FORWARD_REPORT_KEY,issuerKey:trust,otherKeyFiles:[wireGuardKeyFile,botKeyFile]});
 const gate=createPublicGate<GatewayRoute>({beginForward:(route,startedAt)=>forwardReports.beginForward(route,startedAt),
  key:await readFile(botKeyFile),ca:process.env.GATEWAY_UPSTREAM_CA?await readFile(process.env.GATEWAY_UPSTREAM_CA):undefined,routes:()=>authority.routes,
- menu});
+ ...gateOptions});
 const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000},gate.handle);server.maxConnections=128;
 await new Promise<void>(resolve=>server.listen(8080,'127.0.0.1',resolve));
 // Delivery can wait seconds per child. Authority expiry and withdrawal must keep their own clock.

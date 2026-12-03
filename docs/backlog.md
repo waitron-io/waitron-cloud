@@ -463,8 +463,9 @@ The [production pilot switches](waitron-integration-contract.md#live-guest-menu-
 default to off. The gateway and account tests exercise the private permission
 check, the current installation and the owner block using sample data.
 The owner approved a [billing waiver for the first venue](superpowers/plans/2026-12-03-d676-production-menu-switch.md).
-Replace the waiver as part of enabling production billing. Production switch-on still needs the
-production box connection, DNS and certificates. D112-S runs the
+Replace the waiver as part of enabling production billing. The production box connection has local
+coverage with a signed sample box and an HTTPS menu stand-in. Production switch-on still needs
+the Waitron box build, gateway certificate trust and public DNS. D112-S runs the
 [guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
 on the Spain deployment.
 
@@ -947,8 +948,8 @@ implementation or production evidence.
   leaves public hosting, DNS/certificate delivery and provider qualification open.
   The [one-host account setup](../deploy/one-host/README.md) covers local
   HTTPS and signed pairing. The Spain pilot still needs owner onboarding and
-  email delivery, a guest-only tunnel, the menu switch and a public guest check,
-  encrypted off-host backups, outside paging and sizing of the complete workload.
+  email delivery, the guest-only tunnel and menu switch qualified on the Spain deployment,
+  a public guest check, encrypted off-host backups, outside paging and sizing of the complete workload.
   The worldwide deployment request has local coverage. When booking the live
   rehearsal, ask the owner to approve a dedicated GitHub App installed only on
   waitron-cloud, its repository Actions write grant, protection for the reviewed

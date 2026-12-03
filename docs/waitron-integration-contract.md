@@ -458,7 +458,7 @@ policy, no real admission and no customer routes. This is not another owner buil
 question. Resolve technical contract amendments between the named owners; escalate
 only a concrete product or security choice left to the owner.
 
-#### Test-box tunnel key submission
+#### Box tunnel key submission
 
 To connect without an operator copying your tunnel key, persist its private half
 on the box, then submit the public half over your signed Cloud connection.
@@ -474,10 +474,19 @@ must belong to a test venue that has remote access through Connected or Hosted.
 Cloud chooses the cell and destination port 443. The cell accepts requests once
 the manifest worker creates it.
 
-Other account workers leave the route closed by default. The app/server option
+The route defaults to closed. The app/server option
 `tunnelProvision:{installationId,cellId}` still enables the single-box trial.
 That option admits only the named test installation. In `existing` mode it
 accepts that installation without a paid-plan check.
+
+For the Spanish production menu pilot, the account command enables issuance
+only when you set `CLOUD_PRODUCTION_TUNNEL_CELL_ID` and
+`CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID` to lowercase UUIDs and configure the lease
+issuer. Use the existing plan mode. The production box signs the same request
+with a production lease matching the configured venue, installation and signing
+key. The destination must be the configured Spanish production cell. The box
+uses its own production setting to select the menu-only listener on port 8443.
+Verify that listener refuses staff paths in the paired Spain check.
 
 HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:
@@ -516,9 +525,9 @@ limits follow the existing machine routes. Failures return `{error:code}`:
 | --- | --- |
 | 400 / 408 / 413 / 415 | `invalid_input`: malformed body, read timeout, size or content type. |
 | 401 | `invalid_proof`: signature, action, proof time, changed key or foreign/expired/untrusted lease. |
-| 403 | `remote_plan_required`: the signed installation's venue plan excludes remote access; `permission_denied`: foreign installation, production, changed venue/environment or a revoked or superseded installation whose plan excludes remote access; `revoked` also covers supersession; `forbidden` rejects any browser Origin. |
+| 403 | `remote_plan_required`: the signed installation's venue plan excludes remote access; `permission_denied`: installation outside the configured scope, changed venue or environment or a revoked or superseded installation whose plan excludes remote access; `revoked` also covers supersession; `forbidden` rejects any browser Origin. |
 | 405 | `method_not_allowed`. |
-| 409 | `placement_conflict`: changed placement or a peer key already claimed. |
+| 409 | `placement_conflict`: changed placement, a peer key already claimed or a replacement production installation trying to take an existing placement. |
 | 429 | `rate_limited`, with `Retry-After`. |
 | 503 | `temporarily_unavailable`, with `Retry-After: 1`: disabled route, unavailable installation/cell, full cell or infrastructure failure. |
 
@@ -2930,10 +2939,21 @@ unchanged when the state already matches. You can still block sharing after
 revoking a connection.
 
 The production pilot defaults to off. To rehearse it with a sample venue, set
-`CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID` on the account service to its lowercase
-UUID and set `GATEWAY_PRODUCTION_GUEST_MENU=1` on the gateway. Both services run
-in production mode with the existing plan mode. The account exposes the same
-owner controls for the selected production venue.
+the [box tunnel settings](#box-tunnel-key-submission) on the account service and
+set `GATEWAY_PRODUCTION_GUEST_MENU=1` on the gateway. Run both services with
+`NODE_ENV=production` and the existing plan mode. The account exposes the same
+owner controls for the selected production venue. The production gateway
+refuses staff TLS passthrough, the old availability and browser challenge
+routes, and test traffic metering with either switch setting. With the switch
+on, it forwards guest menu traffic over HTTPS on port 8443. The gateway needs
+to trust the box’s menu certificate for that connection. Before connecting a
+production box, verify `NODE_ENV=production` on the deployed gateway, including
+with the menu switch off. The switch alone does not remove staff passthrough.
+
+Keep the [gateway’s reserved request and redirect prefixes](../packages/remote-access/src/public-gate.ts)
+in step with `packages/shared/src/app-surfaces.ts` and
+`apps/server/src/cloud-locked-start.ts` in the Waitron repository. Each venue
+chooses its own menu slug.
 
 Keep the account reader on the private `10.79.0.3:3445` address, with no port
 published to the host. The test gateway reads `GET /guest-menu/<venueId>`.
@@ -2944,8 +2964,8 @@ the venue and is unrevoked, and sharing is allowed. A `204` permits forwarding,
 a `404` refuses it and a `503` means the reader could not make the decision.
 
 The first production venue can use the pilot without a paid plan until
-production billing is available. Live use requires a working production box
-connection. The menu's **Online** switch in Waitron still controls publication.
+production billing is available. Before live use, qualify the connection with
+the production box on the Spain deployment. The menu's **Online** switch in Waitron still controls publication.
 [Pilot decision](superpowers/plans/2026-12-03-d676-production-menu-switch.md)
 
 Waitron stopped sending hosted publications in [#4266](https://github.com/clintongormley/waitron/pull/4266).

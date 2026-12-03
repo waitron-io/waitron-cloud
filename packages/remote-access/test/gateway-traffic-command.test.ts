@@ -39,7 +39,7 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
   release();if(gateway?.exitCode===null&&gateway.signalCode===null){if(!gateway.killed)gateway.kill('SIGTERM');try{await waitFor(async()=>assert.ok(gateway!.exitCode!==null||gateway!.signalCode!==null),10000);}catch{gateway.kill('SIGKILL');await waitFor(async()=>assert.ok(gateway!.signalCode));}}
   try{await server?.close();}finally{for(const c of await children()){t.diagnostic(`owned child PID ${c.pid}`);try{process.kill(c.pid,'SIGKILL');}catch(e){assert.equal((e as NodeJS.ErrnoException).code,'ESRCH');}await waitFor(async()=>assert.throws(()=>process.kill(c.pid,0),/ESRCH/));}await rm(root,{recursive:true,force:true});}
  });
- const launch=(overrides:Record<string,string>={})=>{gateway=spawn(process.execPath,[join(root,'src','gateway-cli.ts')],{env:{...env,...(checks?{GATEWAY_CHALLENGES:checkDirectory,GATEWAY_STATUS_DIR:statusDirectory}:{}),...overrides},stdio:['ignore','pipe','pipe']});t.diagnostic(`owned gateway PID ${gateway.pid}`);gateway.stdout!.on('data',b=>{output+=b;});gateway.stderr!.on('data',b=>{output+=b;});return gateway;};
+ const launch=(overrides:Record<string,string>={},metered=true)=>{gateway=spawn(process.execPath,[join(root,'src','gateway-cli.ts')],{env:{...(metered?env:Object.fromEntries(Object.entries(env).filter(([name])=>!name.startsWith('GATEWAY_TRAFFIC_')))),...(checks?{GATEWAY_CHALLENGES:checkDirectory,GATEWAY_STATUS_DIR:statusDirectory}:{}),...overrides},stdio:['ignore','pipe','pipe']});t.diagnostic(`owned gateway PID ${gateway.pid}`);gateway.stdout!.on('data',b=>{output+=b;});gateway.stderr!.on('data',b=>{output+=b;});return gateway;};
  const holdCountry=async()=>{
   const gate=new Promise<void>(r=>{release=r;});
   server=await serveTrafficLifetimes({socket:env.GATEWAY_TRAFFIC_LIFETIME_SOCKET,mappings:[{country:'ES',environment:'test',cellId,directory:reports,writerUid:process.geteuid!(),readerGid:process.getegid!()}],store:{async recordLifecycle(_m,e){lifetimes.push(e);await gate;}}});
@@ -48,6 +48,33 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
  const prepared=()=>waitFor(async()=>{const cs=await children();assert.ok(cs.length>0,output);assert.equal(cs[0]!.prepared,true,'command must use durable owned traffic preparation');await readFile(join(root,cs[0]!.processId+'.ready'));return cs[0]!;});
  return {root,state,reports,checkDirectory,statusDirectory,status,manifest,reporter,publish,children,launch,holdCountry,prepared,lifetimes,output:()=>output};
 }
+
+test('production gateway restores a saved route without staff passthrough',async t=>{
+ const f=await fixture(t);
+ const gateway=f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'},false);
+ await waitFor(async()=>assert.equal((await f.status()).ready,true,f.output()));
+ gateway.kill('SIGTERM');await waitFor(async()=>assert.equal(gateway.exitCode,0,f.output()));
+ const saved=JSON.parse(await readFile(join(f.root,'gateway','accepted.json'),'utf8'));
+ assert.ok(saved.signature);
+ await rm(join(f.root,'manifest.json'));
+ await rm(join(f.root,'gateway','status.json'));
+ f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'0'},false);
+ await waitFor(async()=>assert.equal((await f.status()).ready,true,f.output()));
+ const config=await readFile(join(f.root,'gateway','haproxy.cfg'),'utf8');
+ assert.match(config,/use_backend public_tls if [^\n]+sol\.example\.test/);
+ assert.doesNotMatch(config,/staff\.sol\.example\.test|server venue 10\.77\.0\.2/);
+});
+
+test('production gateway refuses test metering even with the menu off',async t=>{
+ const f=await fixture(t),gateway=f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'0'});
+ const [code]=await Promise.race([
+  new Promise<unknown[]>(resolve=>gateway.once('exit',(...result)=>resolve(result))),
+  delay(2000).then(()=>{throw Error('production metering did not stop gateway startup');}),
+ ]);
+ assert.equal(code,1);
+ assert.match(f.output(),/guest_menu_metering_incompatible/);
+ assert.deepEqual(await f.children(),[]);
+});
 
 // Omitting command consumption leaves no signed lifetime, sample or durable preparation.
 test('source-only gateway command prepares its child and periodically exports exact signed bytes',async t=>{
