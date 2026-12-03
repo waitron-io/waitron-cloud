@@ -534,8 +534,9 @@ signed box resume the first pause. The offline proof sends both pause notices
 to Mailpit and records box and
 operator resumes in the security audit. The Waitron controls remain open.
 The scoped Test Cloud feedback reader applies the pause policy before it
-acknowledges feedback. The continuous Test Cloud email worker runs paid history
-cleanup at startup and daily. Both paths were checked offline.
+acknowledges feedback. In venue-level mode, the continuous Test Cloud email
+worker runs paid history cleanup at startup and daily. Both paths were checked
+offline.
 Before live SES, verify the feedback pause with the live provider, qualify live
 retry, and configure owner and operator notice delivery. Production cleanup
 scheduling and processor terms remain open.

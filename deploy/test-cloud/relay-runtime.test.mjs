@@ -283,7 +283,7 @@ function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false}={}){
  const watchdog=setTimeout(()=>child.kill('SIGKILL'),23000).unref();
  const exited=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>{clearTimeout(watchdog);resolve({code,signal,stdout,stderr});});});
  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;});child.stdin.end(script);
- return {exited,stop:()=>child.kill('SIGTERM'),get stopping(){return stdout.includes('stopping');}};
+ return {exited,stop:()=>child.kill('SIGTERM'),get stopping(){return stdout.includes('stopping');},get stderr(){return stderr;}};
 }
 
 async function waitForRelayStage(read,stage,child){
@@ -296,18 +296,29 @@ async function waitForRelayStage(read,stage,child){
  assert.fail('relay did not reach '+stage);
 }
 
-test('the continuous email command removes old paid delivery history on startup',async t=>{
+test('the continuous email command removes old paid history and leaves locked work for the next pass',async t=>{
  const {db,context}=await setup(t),config=await prepareAccount(t,context);
  const box=await connectedVenue(db,createLeaseIssuer(config.installation.issuerKey),origin);
  const seed=await seedRelayProviderHistory(db.pool,{...box,businessId:box.legalBusinessId},'2020-01-01','2099-01-01');
  const {tag}=await seed(true,'2025-01-01T10:00:00.000Z');
+ const locked=await seed(true,'2025-01-01T10:00:00.000Z',randomBytes(32).toString('base64url'));
+ await locked.queue();
  const present=async()=>Boolean((await db.pool.query('SELECT 1 FROM mail_attempts WHERE attempt_tag=$1',[tag])).rowCount);
  assert.equal(await present(),true);
- const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true});
- try{await waitForRelayStage(async()=>!await present(),'paid history removal',child);}
- finally{child.stop();}
- const {code,signal,stderr}=await child.exited;
- assert.equal(signal,null,stderr);assert.equal(code,0,stderr);
+ const lock=await db.secondPool.connect();
+ try{
+  await lock.query('BEGIN');
+  await lock.query('SELECT 1 FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE',[box.installationId,locked.message]);
+  const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true});
+  try{
+   await waitForRelayStage(()=>child.stderr.includes('paid mail history cleanup left work for the next pass'),'paid history pass',child);
+   assert.equal(await present(),false);
+  }finally{
+   child.stop();
+   const {code,signal,stderr}=await child.exited;
+   assert.equal(signal,null,stderr);assert.equal(code,0,stderr);
+  }
+ }finally{try{await lock.query('ROLLBACK');}finally{lock.release();}}
 });
 
 for(const stage of ['claim','cancelled claim','released claim','held admission','released admission','SMTP reply']){

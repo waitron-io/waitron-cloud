@@ -639,6 +639,11 @@ docker run -d --name waitron-test-venue-feedback --restart unless-stopped \
   node packages/registration/src/ses-feedback-cli.ts --test-venue
 ```
 
+The scoped reader can [pause the test venue’s paid mail](transactional-email-relay-contract.md#handle-a-paid-venue-pause)
+when feedback reaches the policy’s thresholds. This trial reader sends no pause
+notices. Check the venue in the test operator console and choose **Resume paid
+mail** once you have reviewed the feedback.
+
 Stop and remove that reader with `docker stop waitron-test-venue-feedback`
 and `docker rm waitron-test-venue-feedback` before taking down the test stack or
 replacing the reader’s settings. Repeat the schema check after a test Cloud

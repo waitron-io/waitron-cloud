@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {once} from 'node:events';
+import {on,once} from 'node:events';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {mkdtempSync,writeFileSync,rmSync,openSync,writeSync,closeSync,symlinkSync,existsSync,constants} from 'node:fs';
@@ -225,10 +225,13 @@ test('the test venue command polls with its supplied role session',async()=>{
   stdio:['ignore','ignore','pipe','ipc']});
  let stderr='';child.stderr!.on('data',b=>{stderr+=b;});
  const exited=once(child,'close');
+ const messages=on(child,'message',{signal:AbortSignal.timeout(2500),close:['close']});
  try{
-  const [observed]=await Promise.race([once(child,'message',{signal:AbortSignal.timeout(2500)}),exited]);
-  assert.deepEqual(observed,{stage:'receive',roleSigned:true},stderr);
+  const [worker]=(await messages.next()).value??[];
+  assert.deepEqual(worker,{stage:'worker',paidPause:{paidMailComplaintMinimum:2}},stderr);
+  const [received]=(await messages.next()).value??[];
+  assert.deepEqual(received,{stage:'receive',roleSigned:true},stderr);
   child.kill('SIGTERM');
   assert.deepEqual(await exited,[0,null],stderr);
- }finally{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;f.close();}
+ }finally{await messages.return?.();if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;f.close();}
 });
