@@ -14,6 +14,7 @@ import {parsePlanMode} from '../../packages/registration/src/organisation-plans.
 import {allowanceOptionsFromEnv} from '../../packages/registration/src/billing-allowance-rules.ts';
 import {readVenueMailSigningConfig} from '../../packages/remote-access/src/venue-mail-signing-config.ts';
 const {Pool}=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('pg');
+const reportPaidHistoryFailure=()=>console.error('Test paid mail history cleanup failed; check private configuration and schema');
 export async function runTestEmailQueues({account,relay,signing,signal,mode,providerEnabled,trialReminders,paidHistoryCleanup,once=false}){
  const schedule=mode==='test-venue-levels'&&!providerEnabled&&trialReminders?async()=>{
   try{if(!signal?.aborted)await trialReminders();}
@@ -44,7 +45,7 @@ export async function runTestEmailQueues({account,relay,signing,signal,mode,prov
   loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:dayMs,pollIntervalMs:dayMs,
    async runOnce(currentSignal){
     try{if(!currentSignal.aborted)await paidHistoryCleanup(currentSignal);}
-    catch{console.error('Test paid mail history cleanup failed; check private configuration and schema');}
+    catch{reportPaidHistoryFailure();}
     return false;
    }}).finally(()=>stop.abort()));
  }
@@ -73,9 +74,9 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
  const venueSes=loadTestVenueSesRuntime(process.env);
  const config=await loadRuntime(directory),environment=testRuntimeEnvironment('email',config,process.env);
  await checkConsumerDatabase(environment.DATABASE_URL,root);
- const pool=new Pool({connectionString:environment.DATABASE_URL,max:6,connectionTimeoutMillis:5000,statement_timeout:10000});
+ const pool=new Pool({connectionString:environment.DATABASE_URL,max:5,connectionTimeoutMillis:5000,statement_timeout:10000});
  const stop=new AbortController(),abort=()=>stop.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();pool.on('error',abort);
- let ses,dns;
+ let ses,dns,historyPool;
  try{
   const outbox=new EmailOutbox({activeKeyId:config.email.activeKeyId,keys:config.email.keys});
   const captureMailer=createTestCaptureMailer({origin:environment.CLOUD_PORTAL_ORIGIN,port:1025},process.env.TEST_CLOUD_ORIGIN??'https://waitron.local:3000');
@@ -98,10 +99,19 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
    dns=createRoute53MailDnsProvider({zoneId:signingConfig.zoneId,suffix:signingConfig.suffix});
    signing=signal=>refreshVenueMailSignings(pool,{config:signingConfig,ses,dns,outbox,setupSavedChoices:true},signal);
   }
+  if(!once&&mode==='test-venue-levels'){
+   const historyUrl=new URL(environment.DATABASE_URL);
+   historyUrl.searchParams.set('application_name','test-paid-mail-history');
+   // Cleanup must drain promptly even when a relay table is locked during shutdown.
+   historyPool=new Pool({connectionString:historyUrl.href,max:1,connectionTimeoutMillis:5000,statement_timeout:5000});
+   historyPool.on('error',reportPaidHistoryFailure);
+  }
   return await runTestEmailQueues({account:worker,relay,signing,signal:stop.signal,mode,providerEnabled:Boolean(pilot),
-   trialReminders:()=>queueBillingTrialReminders(pool,outbox),paidHistoryCleanup:signal=>cleanPaidMailHistory(pool,signal),once});
+   trialReminders:()=>queueBillingTrialReminders(pool,outbox),
+   paidHistoryCleanup:historyPool?signal=>cleanPaidMailHistory(historyPool,signal):undefined,once});
  }finally{
-  signal?.removeEventListener('abort',abort);ses?.close();dns?.close();await pool.end();
+  signal?.removeEventListener('abort',abort);ses?.close();dns?.close();
+  await Promise.all([pool.end(),historyPool?.end()]);
  }
 }
 if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
