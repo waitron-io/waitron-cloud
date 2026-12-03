@@ -14,6 +14,7 @@ import {BillingStore,createLeaseIssuer,EmailOutbox,InstallationStore,RelayMessag
 import {RelayGrantStore} from '../../packages/registration/src/relay-grants.ts';
 import {tlsSmtp,smtpConfig} from '../../packages/registration/test/fixtures/ses-smtp.ts';
 import {config as sesConfig,keys as recipientKeys} from '../../packages/registration/test/fixtures/mail-attempt.ts';
+import {seedRelayProviderHistory} from '../../packages/registration/test/fixtures/paid-history.ts';
 import {connectedVenue,database} from '../../packages/translation/test/fixtures.ts';
 import {fakeVenueMailProviders} from '../../packages/remote-access/test/fixtures/venue-mail-signing.ts';
 import {runVenueMailSigning} from '../../packages/remote-access/src/venue-mail-signing.ts';
@@ -282,7 +283,7 @@ function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false}={}){
  const watchdog=setTimeout(()=>child.kill('SIGKILL'),23000).unref();
  const exited=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>{clearTimeout(watchdog);resolve({code,signal,stdout,stderr});});});
  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;});child.stdin.end(script);
- return {exited,stop:()=>child.kill('SIGTERM'),get stopping(){return stdout.includes('stopping');}};
+ return {exited,stop:()=>child.kill('SIGTERM'),get stopping(){return stdout.includes('stopping');},get stderr(){return stderr;}};
 }
 
 async function waitForRelayStage(read,stage,child){
@@ -294,6 +295,35 @@ async function waitForRelayStage(read,stage,child){
  }while(performance.now()<until);
  assert.fail('relay did not reach '+stage);
 }
+
+test('the continuous email command removes old paid history and leaves locked work for the next pass',async t=>{
+ const {db,context}=await setup(t),config=await prepareAccount(t,context);
+ const box=await connectedVenue(db,createLeaseIssuer(config.installation.issuerKey),origin);
+ const seed=await seedRelayProviderHistory(db.pool,{...box,businessId:box.legalBusinessId},'2020-01-01','2099-01-01');
+ const {tag}=await seed(true,'2025-01-01T10:00:00.000Z');
+ const locked=await seed(true,'2025-01-01T10:00:00.000Z',randomBytes(32).toString('base64url'));
+ await locked.queue();
+ const present=async()=>Boolean((await db.pool.query('SELECT 1 FROM mail_attempts WHERE attempt_tag=$1',[tag])).rowCount);
+ assert.equal(await present(),true);
+ const lock=await db.secondPool.connect();
+ try{
+  await lock.query('BEGIN');
+  await lock.query('SELECT 1 FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE',[box.installationId,locked.message]);
+  const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true});
+  const leftWork='paid mail history cleanup left work for the next pass';
+  let result;
+  try{
+   await waitForRelayStage(()=>child.stderr.includes(leftWork),'paid history pass',child);
+   assert.equal(await present(),false);
+   const outbox=new EmailOutbox(config.email);
+   const id=await transaction(db.pool,client=>outbox.enqueue(client,'password_changed',{email:'history-test@example.test',locale:'en'}));
+   await waitForRelayStage(async()=>(await db.pool.query('SELECT status FROM email_outbox WHERE id=$1',[id])).rows[0].status==='sent',
+    'account delivery after the cleanup pass',child);
+  }finally{child.stop();result=await child.exited;}
+  assert.equal(result.signal,null,result.stderr);assert.equal(result.code,0,result.stderr);
+  assert.equal(result.stderr.split(leftWork).length-1,1,'cleanup must leave a blocked batch until its next scheduled pass');
+ }finally{try{await lock.query('ROLLBACK');}finally{lock.release();}}
+});
 
 for(const stage of ['claim','cancelled claim','released claim','held admission','released admission','SMTP reply']){
  test('the email command stops the venue relay during '+stage,{timeout:30000},async t=>{

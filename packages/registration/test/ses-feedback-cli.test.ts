@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {once} from 'node:events';
+import {on,once} from 'node:events';
 import {spawn,spawnSync} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {mkdtempSync,writeFileSync,rmSync,openSync,writeSync,closeSync,symlinkSync,existsSync,constants} from 'node:fs';
@@ -24,6 +24,7 @@ test('consumer startup requires explicit opt-in plus independently qualified set
   const loaded=configuredSesFeedbackConsumer(f.env,f.policy);
   assert.equal(loaded.config.scope.region,'eu-north-1');assert.equal(loaded.config.purposes[0],'cloud-account-email');
   assert.deepEqual(loaded.recipientKeys,keys);assert.equal(loaded.databaseUrl,f.env.DATABASE_URL);
+  assert.equal('paidPause' in loaded,false);
   for(const field of Object.keys(f.env)){
    assert.throws(()=>configuredSesFeedbackConsumer({...f.env,[field]:''},f.policy),/^Error: ses_feedback_configuration_failed$/);
   }
@@ -174,6 +175,7 @@ test('the test venue reader requires the combined binding, retained keys and exp
   const loaded=command.configuredTestVenueSesFeedbackConsumer(env,pinned);
   assert.deepEqual(loaded.config.purposes,['cloud-account-email','venue-email']);
   assert.equal(loaded.config.venueIdentityArn,input.venueIdentityArn);
+  assert.deepEqual(loaded.paidPause,{paidMailComplaintMinimum:2});
   assert.deepEqual(loaded.recipientKeys,keys);
   assert.deepEqual(loaded.credentials,{accessKeyId:'TESTACCESS',secretAccessKey:'synthetic-secret',sessionToken:'synthetic-session'});
   for(const field of ['CLOUD_TEST_VENUE_SES_FEEDBACK','AWS_ACCESS_KEY_ID','AWS_SECRET_ACCESS_KEY','AWS_SESSION_TOKEN','CLOUD_MAIL_RECIPIENT_KEYS'])
@@ -223,10 +225,13 @@ test('the test venue command polls with its supplied role session',async()=>{
   stdio:['ignore','ignore','pipe','ipc']});
  let stderr='';child.stderr!.on('data',b=>{stderr+=b;});
  const exited=once(child,'close');
+ const messages=on(child,'message',{signal:AbortSignal.timeout(2500),close:['close']});
  try{
-  const [observed]=await Promise.race([once(child,'message',{signal:AbortSignal.timeout(2500)}),exited]);
-  assert.deepEqual(observed,{stage:'receive',roleSigned:true},stderr);
+  const [worker]=(await messages.next()).value??[];
+  assert.deepEqual(worker,{stage:'worker',paidPause:{paidMailComplaintMinimum:2}},stderr);
+  const [received]=(await messages.next()).value??[];
+  assert.deepEqual(received,{stage:'receive',roleSigned:true},stderr);
   child.kill('SIGTERM');
   assert.deepEqual(await exited,[0,null],stderr);
- }finally{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;f.close();}
+ }finally{await messages.return?.();if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;f.close();}
 });

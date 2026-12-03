@@ -533,9 +533,13 @@ while paused, returns the allowance unit for pause-cancelled mail and lets the
 signed box resume the first pause. The offline proof sends both pause notices
 to Mailpit and records box and
 operator resumes in the security audit. The Waitron controls remain open.
-Before live SES, schedule and verify daily cleanup, qualify the
-live retry, connect the pause policy to the Amazon feedback consumer, and
-configure owner and operator notice delivery. Production processor terms also remain open.
+The scoped Test Cloud feedback reader applies the pause policy before it
+acknowledges feedback. In venue-level mode, the continuous Test Cloud email
+worker runs paid history cleanup at startup and daily. Both paths were checked
+offline.
+Before live SES, verify the feedback pause with the live provider, qualify live
+retry, and configure owner and operator notice delivery. Production cleanup
+scheduling and processor terms remain open.
 [Cloud build plan](superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
 [Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
 [Decisions and open work](backlog/venue-email.md).

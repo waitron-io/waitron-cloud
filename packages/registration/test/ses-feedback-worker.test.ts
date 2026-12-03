@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {admitMailAttempt} from '../src/mail-attempts.ts';
 import {transaction} from '../src/transaction.ts';
@@ -6,6 +7,8 @@ import {lockMailScope} from '../src/recipient-suppression.ts';
 import {setTimeout as delay} from 'node:timers/promises';
 import {fixture,config,keys} from './fixtures/mail-attempt.ts';
 import {feedbackEnvelope,feedbackEvent} from './fixtures/ses-feedback.ts';
+import {seedRelayProviderHistory} from './fixtures/paid-history.ts';
+import {venueServiceFixture} from './fixtures/venue-service.ts';
 
 async function workerModule() {
  // Assert the missing behavior before opening a database fixture.
@@ -38,6 +41,35 @@ test('queue deletion observes feedback committed through another database connec
   assert.equal(await w.runOnce(new AbortController().signal),true);
   assert.deepEqual(observed,[{receipts:1,events:1,blocks:1}]);
   assert.deepEqual(q.deleted,['private-handle']);
+ }finally{await f.close();}
+});
+
+test('the second paid complaint commits the venue pause before queue acknowledgement',async()=>{
+ const {SesFeedbackWorker}=await workerModule(),f=await venueServiceFixture();
+ try{
+  const venueId=f.venues[0],accountId=randomUUID();
+  assert.ok(venueId);
+  const {rows:[{id:installationId}]}=await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venueId]);
+  await f.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[accountId]);
+  const seed=await seedRelayProviderHistory(f.pool,{
+   accountId,venueId,installationId,organisationId:f.scope.organisationId,businessId:f.scope.legalBusinessId,
+  },'2020-01-01','2099-01-01');
+  const {rows:[{now}]}=await f.pool.query('SELECT clock_timestamp() AS now');
+  const timestamp=now.toISOString(),observed:unknown[]=[];
+  const options={pool:f.pool,config:config(),recipientKeys:keys,queue:queue(''),paidPause:{paidMailComplaintMinimum:2}};
+  options.queue.delete=async()=>{
+   observed.push((await f.peer.query('SELECT venue_id,reason FROM paid_mail_pauses WHERE resumed_at IS NULL')).rows);
+  };
+  const worker=new SesFeedbackWorker(options),signal=new AbortController().signal;
+  for(let n=0;n<2;n++){
+   const {tag,message}=await seed(true,timestamp,randomBytes(32).toString('base64url'));
+   const {mail}=feedbackEvent(),event={eventType:'Complaint',mail:{...mail,timestamp,messageId:message,
+    tags:{...mail.tags,'waitron-attempt':[tag]}},complaint:{timestamp,feedbackId:message}};
+   const body=JSON.stringify({...feedbackEnvelope(event),MessageId:message,Timestamp:timestamp});
+   options.queue.receive=async()=>[{body,receiptHandle:message}];
+   assert.equal(await worker.runOnce(signal),true);
+  }
+  assert.deepEqual(observed,[[],[{venue_id:venueId,reason:'complaint'}]]);
  }finally{await f.close();}
 });
 

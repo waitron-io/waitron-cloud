@@ -83,7 +83,13 @@ The command does not delete current incident, monitor or probe rows. Those table
 
 ## Paid venue mail
 
-Set `cutoffs.paidRelayDeliveries` to the time you want to clean up through, with
+In Test Cloud’s venue-level mode, the continuous email worker prunes paid relay
+history at startup and again 24 hours after each pass. It uses PostgreSQL time
+and removes up to 100 records per transaction so delivery can continue between
+batches. If a batch cannot make progress or a pass fails, the worker logs it
+and tries in the next daily pass. Production scheduling is still open.
+
+For a manual run, set `cutoffs.paidRelayDeliveries` to the time you want to clean up through, with
 an explicit time zone. Use the current UTC time for a daily run. Enable this
 category only where you operate the paid venue relay. Use a policy like this:
 
