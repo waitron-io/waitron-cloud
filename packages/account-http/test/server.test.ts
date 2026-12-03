@@ -466,7 +466,7 @@ test('CLI refuses an invalid production guest menu venue before opening a listen
   {...production,CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:''},
   {CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},
  ]){
-  const running=cli(overrides);
+  const running=cli({DATABASE_URL:'postgresql://unused@127.0.0.1:1/unused',...overrides});
   try{
    const outcome=await Promise.race([running.exited,new Promise<never>((_resolve,reject)=>
     running.child.stdout.once('data',()=>reject(Error('invalid production menu setting started a server'))))]);
@@ -502,6 +502,23 @@ test('production account startup fails when its private guest menu bind is occup
  await assert.rejects(startup.then(async running=>{await running.close();return running;}),error=>
   error instanceof Error&&error.message==='production_guest_menu_bind_failed'&&
   (error.cause as NodeJS.ErrnoException)?.code==='EADDRINUSE');
+});
+
+test('production account closes its private guest menu reader when the account bind fails',async t=>{
+ const busy=createServer().listen(0,'127.0.0.1');
+ t.after(()=>{busy.close();});
+ await once(busy,'listening');
+ const account=busy.address();assert.ok(account&&typeof account!=='string');
+ const probe=createServer().listen(0,'127.0.0.1');
+ await once(probe,'listening');
+ const reader=probe.address();assert.ok(reader&&typeof reader!=='string');
+ await new Promise<void>(resolve=>probe.close(()=>resolve()));
+ await assert.rejects(startAccountServer({pool:db.pool,outbox:db.outbox,
+  config:{...config(),portalOrigin:'https://example.invalid',production:true},port:account.port,
+  productionGuestMenuVenueId:randomUUID(),guestMenuAuthorityBind:{host:'127.0.0.1',port:reader.port}}),{code:'EADDRINUSE'});
+ const rebound=createServer().listen(reader.port,'127.0.0.1');
+ t.after(()=>{rebound.close();});
+ await once(rebound,'listening');
 });
 
 test('CLI forwards test plan mode to lifecycle and staff certificate boundaries',async()=>{
