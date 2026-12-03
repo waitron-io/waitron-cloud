@@ -182,9 +182,16 @@ function startedWork(job){
  return job.runner_id>0 || job.status==='in_progress' || job.status==='completed'&&!['skipped','cancelled'].includes(job.conclusion);
 }
 const blocksRecovery=job=>job.name!=='ci' && startedWork(job);
-export async function publishCapacity({api,policy,state,snapshot,healthy,signal,now=Date.now()}){
- const capacity=memoryCapacity(state,healthy);
- const admitted=new Set(state.slots.flatMap(s=>[s.ciInvocation?.jobId,s.lease?.ci?.jobId]).filter(Boolean));
+export async function publishCapacity({api,policy,state,snapshot,healthy=true,pending=[],signal,now=Date.now()}){
+ const available=memoryCapacity(state,healthy);
+ const promises=state.memory
+  ?pending.filter(({slot})=>healthy===true || Array.isArray(healthy)&&healthy.includes(slot))
+  :pending.slice(0,available.slots-available.busy);
+ const capacity=promises.length?memoryCapacity(state,healthy,promises):available;
+ const admitted=new Set([
+  ...state.slots.flatMap(s=>[s.ciInvocation?.jobId,s.lease?.ci?.jobId]).filter(Boolean),
+  ...promises.map(p=>p.jobId)
+ ]);
  const value={observedAt:now,slots:capacity.slots,serverRunning:capacity.busy,serverWaiting:0,hostedRunning:0,hostedWaiting:0};
  for(const {jobs} of snapshot.values())for(const job of jobs){
   if(!job.labels.length)continue;
