@@ -457,6 +457,85 @@ test('CLI refuses malformed test plan flags before opening a listener',async()=>
  }
 });
 
+test('CLI diagnoses production guest menu startup failures before opening a listener',async t=>{
+ const directory=await mkdtemp(join(tmpdir(),'cloud-menu-cli-'));t.after(()=>rm(directory,{recursive:true}));
+ const corpus=join(directory,'passwords.sha256');await writeFile(corpus,'33'.repeat(32)+'\n');
+ const production={NODE_ENV:'production',CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus};
+ for(const overrides of [
+  {...production,CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:'invalid'},
+  {...production,CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:''},
+  {CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},
+ ]){
+  const running=cli({DATABASE_URL:'postgresql://unused@127.0.0.1:1/unused',...overrides});
+  try{
+   const outcome=await Promise.race([running.exited,new Promise<never>((_resolve,reject)=>
+    running.child.stdout.once('data',()=>reject(Error('invalid production menu setting started a server'))))]);
+   assert.equal(outcome.code,1);
+   assert.equal(outcome.stdout,'');
+   assert.equal(outcome.stderr,'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans\n');
+  }finally{if(running.child.exitCode===null)await running.stop();}
+ }
+ const busy=createServer();
+ t.after(()=>{if(busy.listening)busy.close();});
+ const bindCode=await new Promise<string>(resolve=>{
+  busy.once('error',(error:NodeJS.ErrnoException)=>resolve(error.code??''));
+  busy.listen(3445,'10.79.0.3',()=>resolve('EADDRINUSE'));
+ });
+ assert.match(bindCode,/^EADDR(INUSE|NOTAVAIL)$/);
+ const running=cli({...production,CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()});
+ try{
+  const outcome=await Promise.race([running.exited,new Promise<never>((_resolve,reject)=>
+   running.child.stdout.once('data',()=>reject(Error('unavailable private address started an account server'))))]);
+  assert.equal(outcome.code,1);
+  assert.equal(outcome.stdout,'');
+  assert.ok(outcome.stderr.includes(`Account server could not bind the private guest menu reader (${bindCode})\n`));
+ }finally{if(running.child.exitCode===null)await running.stop();}
+});
+
+test('production account starts and closes the private guest menu listener',async t=>{
+ const options={pool:db.pool,outbox:db.outbox,config:{...config(),portalOrigin:'https://example.invalid',production:true},
+  planMode:'existing' as const,port:0,guestMenuAuthorityBind:{host:'127.0.0.1',port:0}};
+ const off=await startAccountServer(options);
+ try{assert.equal(off.guestMenuAuthorityPort,undefined);}finally{await off.close();}
+ const running=await startAccountServer({...options,productionGuestMenuVenueId:randomUUID()});
+ t.after(()=>running.close());
+ assert.ok(running.guestMenuAuthorityPort);
+ const url=`http://127.0.0.1:${running.guestMenuAuthorityPort}/guest-menu/${randomUUID()}/${randomUUID()}`;
+ assert.equal((await fetch(url)).status,404);
+ await running.close();
+ await assert.rejects(fetch(url));
+});
+
+test('production account startup fails when its private guest menu bind is occupied',async t=>{
+ const busy=createServer().listen(0,'127.0.0.1');
+ t.after(()=>{busy.close();});
+ await once(busy,'listening');
+ const address=busy.address();assert.ok(address&&typeof address!=='string');
+ const startup=startAccountServer({pool:db.pool,outbox:db.outbox,
+  config:{...config(),portalOrigin:'https://example.invalid',production:true},port:0,
+  productionGuestMenuVenueId:randomUUID(),guestMenuAuthorityBind:{host:'127.0.0.1',port:address.port}});
+ await assert.rejects(startup.then(async running=>{await running.close();return running;}),error=>
+  error instanceof Error&&error.message==='production_guest_menu_bind_failed'&&
+  (error.cause as NodeJS.ErrnoException)?.code==='EADDRINUSE');
+});
+
+test('production account closes its private guest menu reader when the account bind fails',async t=>{
+ const busy=createServer().listen(0,'127.0.0.1');
+ t.after(()=>{busy.close();});
+ await once(busy,'listening');
+ const account=busy.address();assert.ok(account&&typeof account!=='string');
+ const probe=createServer().listen(0,'127.0.0.1');
+ await once(probe,'listening');
+ const reader=probe.address();assert.ok(reader&&typeof reader!=='string');
+ await new Promise<void>(resolve=>probe.close(()=>resolve()));
+ await assert.rejects(startAccountServer({pool:db.pool,outbox:db.outbox,
+  config:{...config(),portalOrigin:'https://example.invalid',production:true},port:account.port,
+  productionGuestMenuVenueId:randomUUID(),guestMenuAuthorityBind:{host:'127.0.0.1',port:reader.port}}),{code:'EADDRINUSE'});
+ const rebound=createServer().listen(reader.port,'127.0.0.1');
+ t.after(()=>{rebound.close();});
+ await once(rebound,'listening');
+});
+
 test('CLI forwards test plan mode to lifecycle and staff certificate boundaries',async()=>{
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'),issuer=createLeaseIssuer(issuerKey),v=await connectedVenue(db,issuer,'http://localhost'),remote=new RemoteAccessStore(db.pool),cellId=randomUUID();
  await remote.createCell({id:cellId,country:'ES',provider:'aws',environment:'test',suffix:'cli-plan.example.test',subnet:91,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.example.test:51820'});await remote.provision(v.installationId,cellId,randomBytes(32).toString('base64'));

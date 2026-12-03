@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
-import {guestMenuFixture} from '../../remote-access/test/fixtures/guest-menu.ts';
+import {guestMenuFixture,registerGuestMenuInstallation} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {transaction} from '@waitron-cloud/registration';
 import {createAccountApp} from '../src/app.ts';
 import {completeEmailProof,emailLoginPolicy} from './fixtures.ts';
@@ -72,4 +72,47 @@ test('recovered scope: guest sharing cannot be changed outside the recovered bus
   await setRecoveryScope(f.db.pool,f.owner.accountId);assert.equal((await send()).status,403);
   await setRecoveryScope(f.db.pool,f.owner.accountId,f.owner.organisationId);assert.equal((await send()).status,200);
  }finally{await f.db.close();}
+});
+
+test('only the pilot production venue owner can see and change its guest menu block',async t=>{
+ const f=await guestMenuFixture(undefined,'production'),origin='https://cloud.example.test';
+ t.after(()=>f.db.close());
+ const other=await registerGuestMenuInstallation(f.db.pool,f.owner,'production');
+ const stranger=await guestMenuFixture(f.db,'production');
+ const ownerSession=await transaction(f.db.pool,c=>createSession(c,f.owner.accountId));
+ const strangerSession=await transaction(f.db.pool,c=>createSession(c,stranger.owner.accountId));
+ const config={portalOrigin:origin,production:true,rateKey:f.db.rateKey,trustedProxyIps:[]};
+ const options={pool:f.db.pool,outbox:f.db.outbox,planMode:'existing' as const,config};
+ const pilot={...options,productionGuestMenuVenueId:f.venueId};
+ const app=createAccountApp(pilot),off=createAccountApp(options);
+ const send=(path:string,body:object,session=ownerSession,target=app)=>target.request(origin+'/api/account/'+path,{
+  method:'POST',headers:{origin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken},
+  body:JSON.stringify(body)
+ },{incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings);
+ const status='remote-access/status',takedown='guest-menu/takedown',venue={venueId:f.venueId},installation={installationId:f.installationId};
+ assert.equal((await send(takedown,venue,ownerSession,off)).status,503);
+ assert.equal((await (await send(status,installation,ownerSession,off)).json()).guestMenu,undefined);
+ assert.equal((await send(takedown,{venueId:other.venueId})).status,403);
+ assert.equal((await (await send(status,{installationId:other.installationId})).json()).guestMenu,undefined);
+ assert.equal((await send(status,installation,strangerSession)).status,403);
+ assert.equal((await send(takedown,venue,strangerSession)).status,403);
+ const stopped=await send(takedown,venue);
+ assert.equal(stopped.status,200);
+ assert.deepEqual((await (await send(status,installation)).json()).guestMenu,
+  {version:1,venueId:f.venueId,live:true,revision:1,state:'blocked'});
+ const enabled=await send('guest-menu/enable',venue);
+ assert.equal(enabled.status,200);
+ assert.equal((await enabled.json()).state,'off');
+});
+
+test('the production menu setting requires a production account in existing plan mode',()=>{
+ const config={portalOrigin:'https://cloud.example.test',production:true,rateKey:'01'.repeat(32),trustedProxyIps:[]};
+ for(const [options, expected] of [
+  [{config:{...config,production:false}},/production_guest_menu/],
+  [{planMode:'test-venue-levels' as const},/production_guest_menu/],
+  [{liveGuestMenu:true},/production_guest_menu/],
+ ] as const){
+  const unused={pool:null!,outbox:null!};
+  assert.throws(()=>createAccountApp({...unused,config,productionGuestMenuVenueId:randomUUID(),...options}),expected);
+ }
 });

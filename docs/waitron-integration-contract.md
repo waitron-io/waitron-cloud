@@ -2929,6 +2929,25 @@ Enable moves a blocked venue to `off`. Repeating an action leaves the revision
 unchanged when the state already matches. You can still block sharing after
 revoking a connection.
 
+The production pilot defaults to off. To rehearse it with a sample venue, set
+`CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID` on the account service to its lowercase
+UUID and set `GATEWAY_PRODUCTION_GUEST_MENU=1` on the gateway. Both services run
+in production mode with the existing plan mode. The account exposes the same
+owner controls for the selected production venue.
+
+Keep the account reader on the private `10.79.0.3:3445` address, with no port
+published to the host. The test gateway reads `GET /guest-menu/<venueId>`.
+The production gateway reads `GET /guest-menu/<venueId>/<installationId>` using
+the two IDs from its signed route. The reader grants access only when the pilot
+has that placement in a Spanish production cell, the installation belongs to
+the venue and is unrevoked, and sharing is allowed. A `204` permits forwarding,
+a `404` refuses it and a `503` means the reader could not make the decision.
+
+The first production venue can use the pilot without a paid plan until
+production billing is available. Live use requires a working production box
+connection. The menu's **Online** switch in Waitron still controls publication.
+[Pilot decision](superpowers/plans/2026-12-03-d676-production-menu-switch.md)
+
 Waitron stopped sending hosted publications in [#4266](https://github.com/clintongormley/waitron/pull/4266).
 Cloud retired the three signed hosted-menu actions and the `/m/<venue>` reader.
 Migration 098 discards stored pages and keeps venue blocks and their revisions.

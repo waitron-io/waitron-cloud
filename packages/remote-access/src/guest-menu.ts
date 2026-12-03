@@ -2,6 +2,7 @@ import {createServer} from 'node:http';
 import {isUuid} from './manifest.ts';
 import {Pool,type PoolClient,type PoolConfig} from 'pg';
 import {effectiveVenueLevel,type BillingLevel,type TrialView} from '@waitron-cloud/registration';
+export {guestMenuAuthority} from './config.ts';
 export interface GuestMenuView {
  version:1;revision:number;state:'off'|'blocked';
 }
@@ -37,17 +38,32 @@ async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Pr
  return {revision,state,eligible:environment==='test'&&effectiveVenueLevel(level,trials,today)!=='registered'};
 }
 
-export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number){
+async function productionMenuAllowed(pool:Pool,venueId:string,installationId:string):Promise<boolean>{
+ const {rowCount}=await pool.query(`
+  SELECT 1 FROM venues v
+  JOIN remote_placements p ON p.venue_id=v.id AND p.installation_id=$2
+  JOIN remote_cells c ON c.id=p.cell_id
+  JOIN installations i ON i.id=p.installation_id AND i.venue_id=v.id
+  LEFT JOIN guest_menus m ON m.venue_id=v.id
+  WHERE v.id=$1 AND v.environment='production' AND c.country='ES' AND c.environment='production'
+   AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked'`,[venueId,installationId]);
+ return rowCount===1;
+}
+
+export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,productionVenueId?:string){
  const pool=new Pool({...database,max:4,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
  pool.on('error',()=>console.error('Guest menu authority database connection failed'));
  const server=createServer({maxHeaderSize:8192,headersTimeout:1000,requestTimeout:1000,connectionsCheckingInterval:100},async(req,res)=>{
-  const path=req.url??'',id=path.slice('/guest-menu/'.length);
+  const path=/^\/guest-menu\/([^/]+)(?:\/([^/]+))?$/.exec(req.url??'');
+  const id=path?.[1],installationId=path?.[2];
   let status=404;
-  if(req.method==='GET'&&path.startsWith('/guest-menu/')&&isUuid(id)){
+  if(req.method==='GET'&&isUuid(id)){
    // The dedicated pool bounds the number of queries and the time spent waiting for a connection.
    try{
-    const current=await readGuestMenuRelease(pool,id);
-    status=current?.eligible&&current.state!=='blocked'?204:404;
+    if(productionVenueId===undefined&&installationId===undefined){
+     const current=await readGuestMenuRelease(pool,id);
+     if(current?.eligible&&current.state!=='blocked')status=204;
+    }else if(id===productionVenueId&&isUuid(installationId)&&await productionMenuAllowed(pool,id,installationId))status=204;
    }catch{status=503;}
   }
   if(!res.destroyed)res.writeHead(status,{'cache-control':'no-store'}).end();

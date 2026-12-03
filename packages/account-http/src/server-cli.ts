@@ -8,6 +8,7 @@ import { AccountRateLimiter } from './rate-limit.ts';
 import { loadPortalAssets } from './portal.ts';
 import { startAccountServer } from './server.ts';
 import { addressLookupOptionsFromEnv } from './address-lookup.ts';
+import {validateProductionGuestMenu} from './guest-menu.ts';
 let captures:ReturnType<typeof captureRuntime>;
 let pool: Pool | undefined;
 let running: Awaited<ReturnType<typeof startAccountServer>> | undefined;
@@ -28,6 +29,8 @@ process.once('SIGINT', stop); process.once('SIGTERM', stop);
 try {
   if (process.argv.length !== 2 || !process.env.DATABASE_URL || !process.env.CLOUD_EMAIL_ACTIVE_KEY_ID || !process.env.CLOUD_EMAIL_KEYS) throw new Error();
   const planMode=parsePlanMode(process.env.CLOUD_TEST_SERVICE_PLANS,process.env.CLOUD_VENUE_SERVICE_LEVELS);
+  const productionGuestMenuVenueId=process.env.CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID;
+  validateProductionGuestMenu(productionGuestMenuVenueId,process.env.NODE_ENV==='production',planMode);
   const allowances=allowanceOptionsFromEnv(process.env,planMode);
   const billingAccount=billingAccountOptionsFromEnv(process.env,planMode);
   const staffFlag=process.env.CLOUD_STAFF_CERTIFICATES??'0';if(!['0','1'].includes(staffFlag))throw new Error();
@@ -59,7 +62,7 @@ try {
     captures=captureRuntime(process.env);
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
-    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
@@ -87,9 +90,16 @@ try {
     await stopped;
   }
 } catch(error) {
-  console.error(error instanceof Error&&error.message==='cloud_operator_account_invalid'
+  const reason=error instanceof Error?error.message:'';
+  const bindCode=error instanceof Error?(error.cause as NodeJS.ErrnoException|undefined)?.code:undefined;
+  const bindDetail=bindCode==='EADDRINUSE'||bindCode==='EADDRNOTAVAIL'?` (${bindCode})`:'';
+  console.error(reason==='cloud_operator_account_invalid'
     ?'Account server requires a lowercase UUID in CLOUD_OPERATOR_ACCOUNT_ID'
-    :error instanceof Error&&error.message==='backup.installation_issuer_required'
+    :reason==='production_guest_menu_invalid'
+    ?'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans'
+    :reason==='production_guest_menu_bind_failed'
+    ?`Account server could not bind the private guest menu reader${bindDetail}`
+    :reason==='backup.installation_issuer_required'
     ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY when backup capture is configured'
     :'Account server failed; check database, migrations and configuration'); process.exitCode = 1;
 } finally {

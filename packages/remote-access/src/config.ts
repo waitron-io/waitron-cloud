@@ -13,6 +13,17 @@ export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):bool
   throw new Error('guest_menu_test_mode_required');
  return true;
 }
+export function gatewayProductionGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
+ const value=env.GATEWAY_PRODUCTION_GUEST_MENU??'0';
+ if(value==='0')return false;
+ if(value!=='1')throw new Error('invalid_guest_menu_switch');
+ if(env.GATEWAY_LIVE_GUEST_MENU!==undefined&&env.GATEWAY_LIVE_GUEST_MENU!=='0')
+  throw new Error('guest_menu_switch_conflict');
+ if(metered)throw new Error('guest_menu_metering_incompatible');
+ if(env.NODE_ENV!=='production'||(env.CLOUD_VENUE_SERVICE_LEVELS??'0')!=='0'||(env.CLOUD_TEST_SERVICE_PLANS??'0')!=='0')
+  throw new Error('guest_menu_production_mode_required');
+ return true;
+}
 export function validateTrafficRenderOptions(value:TrafficRenderOptions):void{
  if(!value||typeof value.socket!=='string'||value.socket.length>100||!/^\/(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.sock$/.test(value.socket)
   ||!Array.isArray(value.operationalSources)||value.operationalSources.length<1||value.operationalSources.length>64

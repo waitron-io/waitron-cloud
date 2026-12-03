@@ -1,7 +1,7 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
-import {gatewayLiveGuestMenu,guestMenuAuthority} from './config.ts';
+import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
 import {isUuid} from './manifest.ts';
 import {request} from 'node:https';
 import {pipeline} from 'node:stream/promises';
@@ -79,8 +79,8 @@ function matchGuestMenu(target:string):MenuKind|undefined{
  const photo=menuPhoto.exec(path);
  if(photo&&(photo[1]==='v2')===(photo[2]==='till'))return 'asset';
 }
-async function authorizeGuestMenu(route:Readonly<{venueId:string}>,signal:AbortSignal):Promise<boolean>{
- const response=await fetch(`http://${guestMenuAuthority.host}:${guestMenuAuthority.port}/guest-menu/${route.venueId}`,{
+async function authorizeGuestMenu(path:string,signal:AbortSignal):Promise<boolean>{
+ const response=await fetch(`http://${guestMenuAuthority.host}:${guestMenuAuthority.port}/guest-menu/${path}`,{
   method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(2000)]),
  });
  await response.body?.cancel();
@@ -88,8 +88,11 @@ async function authorizeGuestMenu(route:Readonly<{venueId:string}>,signal:AbortS
  if(response.status===404)return false;
  throw new Error('guest_menu_authority_unavailable');
 }
-export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string}>|undefined{
- if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,authorize:authorizeGuestMenu};
+export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string;installationId?:string}>|undefined{
+ if(gatewayProductionGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
+  authorize:async({venueId,installationId},signal)=>isUuid(installationId)&&authorizeGuestMenu(`${venueId}/${installationId}`,signal)};
+ if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
+  authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
 }
 const menuBytes=2*1024*1024;
 const publicMenuCache=/^public,\s*max-age=(\d+)(,\s*immutable)?$/i;
