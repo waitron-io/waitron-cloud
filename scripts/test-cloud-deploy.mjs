@@ -124,7 +124,7 @@ export function validateDeployment(value,{image,target='lan',origin,certificateS
  }
  // The backup override leaves the unavailable profile off when starting Compose.
  const budgeted=Object.values(services).filter(s=>!backups||s.profiles?.length!==1||s.profiles[0]!=='unavailable');
- if(budgeted.reduce((sum,service)=>sum+Number(service.mem_limit),0)>(amazon?2112:2048)*1024*1024)throw new Error('test_cloud.rendered');
+ if(budgeted.reduce((sum,service)=>sum+Number(service.mem_limit),0)>(amazon?2144:2048)*1024*1024)throw new Error('test_cloud.rendered');
  if(services.proxy.ports?.length!==1||services.account.ports?.length)throw new Error('test_cloud.rendered');
  for(const [name,expected] of [['postgres',[['55432',5432]]],['mailpit',[['1125',1025],['8125',8025]]]]){
   const actual=(services[name].ports??[]).map(p=>[String(p.published),p.target]);if(JSON.stringify(actual)!==JSON.stringify(amazon?[]:expected))throw new Error('test_cloud.rendered');

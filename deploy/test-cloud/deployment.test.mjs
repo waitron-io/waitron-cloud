@@ -13,6 +13,7 @@ test('LAN override replaces ports, isolates private state and keeps independent 
  assert.deepEqual(value.services.proxy.ports.map(p=>[p.host_ip,p.published,p.target]),[['192.168.10.10','3000',3000]]);
  for(const service of ['postgres','mailpit','storage','gateway'])for(const port of value.services[service].ports)assert.equal(port.host_ip,'127.0.0.1',service);
  assert.equal(value.services.mailpit.environment.MP_MAX_MESSAGE_SIZE,'1');
+ assert.equal(Number(value.services['email-worker'].mem_limit),64*1024*1024);
  assert.equal(value.services.mailpit.ports.length,2);assert.equal(value.services.postgres.ports.length,1);
  for(const [name,service] of Object.entries(value.services)){
   assert.equal(service.build,undefined,name);assert.ok(!service.volumes?.some(v=>v.type==='bind'),name);
@@ -90,6 +91,7 @@ test('Amazon override configures HTTPS without publishing database, mail or inte
  for(const [name,service] of Object.entries(value.services))if(name!=='account')assert.equal(service.environment?.CLOUD_BILLING_ACCOUNT_TEST_IDS,undefined,name);
  assert.deepEqual(value.services.proxy.ports.map(p=>[p.host_ip,p.published,p.target]),[['0.0.0.0','443',443]]);
  assert.equal(value.services.mailpit.environment.MP_MAX_MESSAGE_SIZE,'2');
+ assert.equal(Number(value.services['email-worker'].mem_limit),96*1024*1024);
  const directory=mkdtempSync(join(tmpdir(),'test-cloud-deployment-'));
  t.after(()=>rmSync(directory,{recursive:true,force:true}));
  const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
@@ -117,7 +119,7 @@ test('Amazon override configures HTTPS without publishing database, mail or inte
   ['gateway','GATEWAY_CHALLENGES','/run/remote-tls-challenges'],
   ['gateway','GATEWAY_STATUS_DIR','/run/remote-gateway-status']
  ])assert.equal(value.services[service].environment[variable],path);
- assert.ok(Object.values(value.services).reduce((sum,v)=>sum+Number(v.mem_limit),0)<=2112*1024*1024);
+ assert.ok(Object.values(value.services).reduce((sum,v)=>sum+Number(v.mem_limit),0)<=2144*1024*1024);
  for(const name of ['bootstrap','account','email-worker'])assert.equal(value.services[name].environment.TEST_CLOUD_ORIGIN,'https://cloud.example.test');
  assert.equal(value.services.bootstrap.environment.TEST_CLOUD_CERTIFICATE_SOURCE,'/run/public-certificate');
  assert.ok(value.services.bootstrap.volumes.some(v=>v.type==='bind'&&v.source==='/tmp/synthetic-certificates'&&v.target==='/run/public-certificate'&&v.read_only));

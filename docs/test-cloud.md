@@ -494,8 +494,10 @@ the machine size.
 the checked-in override and explicit settings; ambient Compose files, profiles,
 build tokens and bind overrides remain excluded. Its initial-account admission
 requires 2,048 MiB available RAM and 8 GiB free disk, and unused TCP ports 80/443
-and UDP port 51820. Amazon permits a total container memory budget of 2,112 MiB
-for the independent 64 MiB challenge service; LAN retains its 2,048 MiB ceiling.
+and UDP port 51820. The Amazon container budget is 2,144 MiB, including 64 MiB
+for the independent challenge service and 96 MiB for the email worker. The
+worker needs room to encode an invoice with a 1 MiB PDF attachment. LAN retains
+its 2,048 MiB ceiling and 64 MiB email worker.
 Monitoring aborts after three consecutive readings below 512 MiB or 4 GiB.
 Owned out-of-memory events and protected Waitron regressions retain their original
 refusal. The LAN command and its stricter original thresholds are unchanged.
