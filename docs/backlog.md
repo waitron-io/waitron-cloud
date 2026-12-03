@@ -889,7 +889,8 @@ implementation or production evidence.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous
-  restart journey; production replacement setup, box self-service and the A1018
+  restart journey. Production replacement setup still needs to preserve the guest and
+  staff addresses after a planned move or an emergency. Box self-service and the A1018
   retirement adapter remain separate. See [the requirements and deliberate limits](backlog/venue-registration.md).
 - **Provisioning and placement.** The owner approved the
   [production deployment design](superpowers/specs/2026-10-22-cloud-production-deployment-design.md)
