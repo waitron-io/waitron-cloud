@@ -243,7 +243,8 @@ export class HistoryCleanup {
       OR EXISTS(SELECT 1 FROM usage_events u WHERE u.event_type='message.service_alert_'||e.status
        AND u.source_kind='service_alert' AND u.source_reference=e.id::text))`;
     // A sent warning's finish time is needed until the account can no longer use it to recover.
-    const protectedDelivery = `(${currentIncident} OR (e.kind='email_recovery' AND e.status='sent' AND EXISTS(
+    // The reminder's terminal row prevents another scan from queuing it again on the same UTC day.
+    const protectedDelivery = `(${currentIncident} OR (e.kind='billing_trial_reminder' AND e.expires_at>clock_timestamp()) OR (e.kind='email_recovery' AND e.status='sent' AND EXISTS(
       SELECT 1 FROM password_reset_requests r WHERE r.token_hash=e.token_hash AND r.recovery_warning_id=e.id
       AND r.consumed_at IS NULL AND r.expires_at>clock_timestamp())))`;
     const eligible = await count(client, `SELECT count(*)::integer AS count FROM email_outbox e WHERE ${terminal} AND NOT ${protectedDelivery} AND ${metered}`, [cutoff]);

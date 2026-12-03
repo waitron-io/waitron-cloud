@@ -315,6 +315,14 @@ In **Billing**, choose the venue by the name shown under **Venues**. If names
 match, use the short ID to tell them apart. Removing a venue hides it from
 Billing. Its Connected trial keeps its original end date.
 
+With Amazon Test Cloud’s captured email, check the private Mailpit inbox for
+the Connected trial reminder a week before expiry and again on the last trial
+day. A new trial reaches these dates on days 23 and 29 after it starts. For a
+local rehearsal, seed disposable test trials that already fall on those dates.
+Each message gives the last day in UTC and links to **Billing**. Saving a test
+payment method leaves the trial end and any scheduled backup cutoff in place.
+The reminders are unavailable while the Amazon email provider pilot is enabled.
+
 During a Connected trial with exit downloads configured, open **Billing** and
 choose **Schedule end of test backups**. Verify it’s you with an enrolled passkey
 or authenticator, then choose the button again if prompted. Check both UTC dates

@@ -13,6 +13,8 @@ import { login, resolveSession } from '@waitron-cloud/identity';
 import { migrate } from '../src/migrate.ts';
 import { transaction } from '../src/transaction.ts';
 import type { AccountEmail } from '../src/account-input.ts';
+import {savedTrial} from './fixtures/billing-trial-reminder.ts';
+import {config as sesConfig, keys as recipientKeys} from './fixtures/mail-attempt.ts';
 
 if (!process.env.TEST_DATABASE_URL) throw new Error('Run pnpm test with Docker');
 const schema = `outbox_${randomUUID().replaceAll('-', '')}`;
@@ -40,6 +42,45 @@ before(async () => { await admin.query(`CREATE SCHEMA ${schema}`); await migrate
 after(async () => { await pool.end(); await admin.query(`DROP SCHEMA ${schema} CASCADE`); await admin.end(); });
 beforeEach(async () => { delivered.length = 0; await resetSchema(pool); });
 async function clean() { await pool.query('DELETE FROM email_outbox'); }
+
+test('Connected trial reminders go only to a capture sender, even for the SES pilot recipient', async () => {
+  const reminder = await savedTrial(pool);
+  const captureMailer = {...mailer, async sendBillingTrialReminder(message: {email: string}) {delivered.push(message);}};
+  for (const [sender,options] of [[mailer,{}], [captureMailer,{
+    ses:{config:sesConfig(),recipientKeys}, sesRecipient:{email:reminder.email,captureMailer},
+  }]] as const) {
+    await transaction(pool, client => outbox.enqueueBillingTrialReminder(client,randomUUID(),reminder));
+    const worker = new EmailWorker(pool,outbox,sender,options);
+    while (await worker.runOnce()) {}
+    const {status,last_error} = await row();
+    assert.deepEqual({status,last_error},{status:'failed',last_error:'delivery_configuration'});
+    assert.deepEqual(delivered,[]);
+    assert.equal((await pool.query('SELECT count(*) FROM mail_attempts')).rows[0].count,'0');
+    await clean();
+  }
+});
+
+test('Connected trial reminders recheck the owner, address, venue and trial before handing off', async () => {
+  const capture = new EmailWorker(pool,outbox,{...mailer,async sendBillingTrialReminder(message: {email: string}) {delivered.push(message);}});
+  for (const changed of ['owner','address','venue','trial'] as const) {
+    const reminder = await savedTrial(pool);
+    await transaction(pool, client => outbox.enqueueBillingTrialReminder(client,randomUUID(),reminder));
+    if (changed === 'owner') await pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[reminder.accountId]);
+    if (changed === 'address') await pool.query('UPDATE cloud_credentials SET email=$2 WHERE account_id=$1',[reminder.accountId,`new-${reminder.email}`]);
+    if (changed === 'venue') await pool.query('INSERT INTO installations(id,venue_id,public_key,portal_removed_at) VALUES($1,$2,$3,clock_timestamp())',
+      [randomUUID(),reminder.venueId,randomUUID()]);
+    if (changed === 'trial') await pool.query("UPDATE billing_trials SET ends_on=ends_on+30,extended=true WHERE venue_id=$1",[reminder.venueId]);
+    while (await capture.runOnce()) {}
+    assert.equal((await row()).status,'cancelled',changed);
+    assert.deepEqual(delivered,[],changed);
+    await clean();
+  }
+  const current = await savedTrial(pool);
+  await transaction(pool, client => outbox.enqueueBillingTrialReminder(client,randomUUID(),current));
+  while (await capture.runOnce()) {}
+  assert.deepEqual(delivered,[current]);
+  assert.equal((await row()).status,'sent');
+});
 
 test('rollback removes the message with its request; commit stores no plaintext token or recipient', async () => {
   await assert.rejects(transaction(pool, async client => {

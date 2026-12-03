@@ -2,7 +2,7 @@ import {runWorkerLoop} from './worker-loop.ts';
 
 export type MailWorkerShutdown = {stop:AbortSignal;drain:AbortSignal};
 
-export async function runMailWorkerLoop(worker:{runOnce(shutdown:MailWorkerShutdown):Promise<boolean>},options:Pick<Parameters<typeof runWorkerLoop>[0],'signal'|'concurrency'|'onError'>):Promise<void>{
+export async function runMailWorkerLoop(worker:{runOnce(shutdown:MailWorkerShutdown):Promise<boolean>},options:Pick<Parameters<typeof runWorkerLoop>[0],'signal'|'concurrency'|'onError'|'schedule'>):Promise<void>{
   const {signal:stop}=options;
   const drain=new AbortController();
   let timer:ReturnType<typeof setTimeout>|undefined;

@@ -1,11 +1,15 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {trialEnd,trialReminderDates,trialWasUsed,trialAllowanceTier,trialOutcome,mayStartTrial} from '../src/index.ts';
+import * as trialDates from '../src/billing-trials.ts';
 const unused={remoteTrafficDays:2,translationRuns:0,solverRuns:0};
 
 test('a trial lasts 30 days and reminds a week before and on its last day',()=>{
  assert.equal(trialEnd('2026-10-31'),'2026-11-30');
  assert.deepEqual(trialReminderDates('2026-11-30'),['2026-11-23','2026-11-29']);
+});
+test('a UTC reminder day selects trial ends one week and one day later across a month boundary',()=>{
+ assert.deepEqual(trialDates.trialEndsForReminderDay('2028-02-29'),['2028-03-07','2028-03-01']);
 });
 test('remote access counts as used on three different days; one translation or solver run counts',()=>{
  assert.equal(trialWasUsed(unused),false);

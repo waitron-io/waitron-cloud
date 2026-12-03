@@ -2,6 +2,7 @@ import {addDays,type CivilDate,type PaidLevel} from './billing-calendar.ts';
 
 export const TRIAL_DAYS = 30;
 export const TRIAL_EXTENSION_DAYS = 30;
+const WEEK_BEFORE = 7, LAST_DAY = 1;
 export type TrialUsage = {remoteTrafficDays:number;translationRuns:number;solverRuns:number};
 export type TrialOutcome = 'extend' | 'convert' | 'lapse';
 
@@ -10,7 +11,11 @@ export function trialEnd(start:CivilDate):CivilDate {
 }
 
 export function trialReminderDates(end:CivilDate):[CivilDate,CivilDate] {
-  return [addDays(end,-7),addDays(end,-1)];
+  return [addDays(end,-WEEK_BEFORE),addDays(end,-LAST_DAY)];
+}
+
+export function trialEndsForReminderDay(today:CivilDate):[CivilDate,CivilDate] {
+  return [addDays(today,WEEK_BEFORE),addDays(today,LAST_DAY)];
 }
 
 export function trialWasUsed(usage:TrialUsage):boolean {

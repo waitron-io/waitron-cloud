@@ -599,7 +599,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    (rules), C (country-local store), D (per-venue levels), E (allowances and signed traffic,
    test/UTC use only) and J (the box's billing view) are built, and slice A's
    [sandbox receipt](billing-provider-test.md) exists. Enforcement, production allowance sizes
-   and provider credentials stay off. Open:
+   and provider credentials stay off. The two Connected trial reminders reached the private
+   Test Cloud inbox in a local rehearsal. Open:
    - Prices and allowance sizes wait for measurement (the design's §11), except the separately
      decided [SMS figures](superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). The
      owner approved its per-venue design on 9 November 2026; sender/privacy/delivery
@@ -610,8 +611,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
      production billing calendar keep the owner questions raised by lane B.
    - Live-account enablement, production settlement timing and the live saved-card rate. The
      reported SumUp sandbox fee was €0.25 on €10.
-   - Provider accounts, clock-drift and calendar qualification, live recovery, slice G onward
-     and production collection, invoices and deployment. An unconfirmed spent call keeps later
+   - Provider accounts, clock-drift and calendar qualification, live recovery, trial extension
+     and conversion, lapse and resubscription, and production collection, invoices and deployment.
+     An unconfirmed spent call keeps later
      trial evidence incomplete; it is never replayed to manufacture confirmation. A production
      gateway's traffic is unqualified, and stored hosted paid-period dates are bounding
      summaries: later billing views must use the exact hosted-day allocations.
