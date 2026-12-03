@@ -43,6 +43,7 @@ services:
     healthcheck:
       test: ["CMD", "node", "-e", "require('node:http').get('http://localhost:3000/api/health/ready',{headers:{host:new URL(process.argv[1]).host}},r=>{r.resume();process.exit(r.statusCode===200?0:1)}).on('error',()=>process.exit(1))", "${TEST_CLOUD_ORIGIN}"]
   email-worker:
+    mem_limit: 96m
     environment:
       <<: *amazon-environment
       CLOUD_TEST_ALLOWANCES:
