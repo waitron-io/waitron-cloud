@@ -182,7 +182,7 @@ function startedWork(job){
  return job.runner_id>0 || job.status==='in_progress' || job.status==='completed'&&!['skipped','cancelled'].includes(job.conclusion);
 }
 const blocksRecovery=job=>job.name!=='ci' && startedWork(job);
-export async function publishCapacity({api,policy,state,snapshot,healthy=true,pending=[],signal,now=Date.now()}){
+export async function publishCapacity({api,policy,state,snapshot,healthy=true,pending=[],signal,now=Date.now(),serverOccupancyObservedAt}){
  const available=memoryCapacity(state,healthy);
  const promises=state.memory
   ?pending.filter(({slot})=>healthy===true || Array.isArray(healthy)&&healthy.includes(slot))
@@ -193,6 +193,9 @@ export async function publishCapacity({api,policy,state,snapshot,healthy=true,pe
   ...promises.map(p=>p.jobId)
  ]);
  const value={observedAt:now,slots:capacity.slots,serverRunning:capacity.busy,serverWaiting:0,hostedRunning:0,hostedWaiting:0};
+ value.serverOccupied=available.busy;
+ value.serverPromised=capacity.busy-available.busy;
+ value.serverOccupancyObservedAt=serverOccupancyObservedAt;
  for(const {jobs} of snapshot.values())for(const job of jobs){
   if(!job.labels.length)continue;
   const server=job.labels.includes('self-hosted');

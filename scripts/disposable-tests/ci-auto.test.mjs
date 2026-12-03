@@ -80,8 +80,9 @@ for(const healthy of [true,false])test(`capacity publication counts usable occup
  const state={slots:[{state:'running',ciInvocation:{jobId:901}},{state:'running',lease:{lane:'I'}},{state:'free'},
   {state:'quarantined',lease:{ci:{jobId:902}}},{state:'free',ciInvocation:{jobId:903}},{state:'free',orphanRunners:[{}]}]};
  assert.equal(typeof controller.publishCapacity,'function');
- await controller.publishCapacity({api:f.api,policy,state,snapshot,healthy,now:123000});
- assert.deepEqual(JSON.parse(published),{observedAt:123000,slots:healthy?4:0,serverRunning:healthy?3:0,serverWaiting:2,hostedRunning:2,hostedWaiting:4});
+ await controller.publishCapacity({api:f.api,policy,state,snapshot,healthy,now:123000,serverOccupancyObservedAt:124000});
+ assert.deepEqual(JSON.parse(published),{observedAt:123000,slots:healthy?4:0,serverRunning:healthy?3:0,serverWaiting:2,hostedRunning:2,hostedWaiting:4,
+  serverOccupied:healthy?3:0,serverPromised:0,serverOccupancyObservedAt:124000});
 });
 
 test('capacity publication accounts for memory behind idle and occupied identifiers',async()=>{
@@ -91,7 +92,7 @@ test('capacity publication accounts for memory behind idle and occupied identifi
     state:id%8<occupied?'running':'free',lease:id%8<occupied?{guestMemoryMiB:guestMiB}:null}))};
   let published,value='';
   const api={get:async()=>({value}),patch:async(_path,body)=>{value=body.value;published=JSON.parse(value);}};
-  await controller.publishCapacity({api,policy,state,snapshot:new Map(),healthy:true,now:123000});
+  await controller.publishCapacity({api,policy,state,snapshot:new Map(),healthy:true,now:123000,serverOccupancyObservedAt:124000});
   assert.equal(published.slots,wantSlots);assert.equal(published.serverRunning,wantRunning);
  }
 });
@@ -105,11 +106,15 @@ test('publishes the last fitting slot as busy only while its admission is promis
  const api={get:async()=>({value}),patch:async(_path,body)=>{value=body.value;}};
  const promise={slot:14,jobId:job.id,guestMemoryMiB:14336};
  const publish=async(pending,healthy=true,ledger=state)=>{
-  await controller.publishCapacity({api,policy,state:ledger,snapshot,healthy,now:123000,pending});
+  await controller.publishCapacity({api,policy,state:ledger,snapshot,healthy,now:123000,serverOccupancyObservedAt:124000,pending});
   const {slots,serverRunning,serverWaiting}=JSON.parse(value);
   return {slots,serverRunning,serverWaiting};
  };
  assert.deepEqual(await publish([promise]),{slots:14,serverRunning:14,serverWaiting:0});
+ const {serverOccupied,serverPromised,serverOccupancyObservedAt,serverRunning}=JSON.parse(value);
+ assert.deepEqual({serverOccupied,serverPromised,serverOccupancyObservedAt},
+  {serverOccupied:13,serverPromised:1,serverOccupancyObservedAt:124000});
+ assert.equal(serverOccupied+serverPromised,serverRunning);
  assert.deepEqual(await publish([]),{slots:14,serverRunning:13,serverWaiting:1});
  for(const unavailable of [false,[]])
   assert.deepEqual(await publish([promise],unavailable),{slots:0,serverRunning:0,serverWaiting:1});
@@ -399,8 +404,9 @@ for(const refused of [false,true])test(`automatic pickup publishes the last prom
    await held.promise;
    return {code:0};
   }});
- const {serverRunning,serverWaiting}=JSON.parse(published);
+ const {serverRunning,serverWaiting,serverOccupied,serverPromised}=JSON.parse(published);
  assert.deepEqual({serverRunning,serverWaiting},{serverRunning:refused?0:1,serverWaiting:refused?1:0});
+ assert.deepEqual({serverOccupied,serverPromised},{serverOccupied:0,serverPromised:refused?0:1});
 });
 
 test('automatic pickup fills free slots while an independent manual test keeps its slot',async t=>{
@@ -419,8 +425,10 @@ test('automatic pickup fills free slots while an independent manual test keeps i
  assert.deepEqual(ids,[901,902,903,904,905]);assert.equal(peak,5);assert.equal(result.served,5);
  const published=await routingVariables(f.api).get('/repos/fixture/waitron/actions/variables/DISPOSABLE_TESTS_CAPACITY');
  assert.ok(published.value,'The controller must publish its capacity');
- const {observedAt,...counts}=JSON.parse(published.value);
+ const {observedAt,serverOccupancyObservedAt,serverOccupied,serverPromised,...counts}=JSON.parse(published.value);
  assert.deepEqual(counts,{slots:6,serverRunning:1,serverWaiting:5,hostedRunning:0,hostedWaiting:0});
+ assert.equal(serverOccupied,1);assert.equal(serverPromised,0);
+ assert.ok(Number.isSafeInteger(serverOccupancyObservedAt) && serverOccupancyObservedAt>=observedAt && serverOccupancyObservedAt<=Date.now());
  assert.equal(manual.inspect().slots[0].lease.resourceId,lease.resourceId);
  const pending=new LocalLeases(root+'/ledger',{hostGeneration:'test',slots:6,slot:1});
  pending.setInvocation({nonce:'a'.repeat(32),sourceSha:head,workflowSha:head,route:'server',createdAt:Date.now(),runId:789,attempt:1,jobId:901,ordinaryStage:'cancel-requested'});
@@ -1676,10 +1684,24 @@ for(const [label,slow,initial] of [['immediate',false,''],['delayed',true,''],['
  const {automaticTick}=await import('./control.mjs'),{LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
  for(let slot=0;slot<6;slot++)new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6,slot}).reserveLocal({lane:'I',turn:'manual-'+slot,snapshot:'a'.repeat(64),argv:['true']});
  f.jobs.length=0;let now=Date.now(),capacity=initial,writes=0,publishedAt;t.mock.method(Date,'now',()=>now);
- f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:path.endsWith('DISPOSABLE_TESTS_CAPACITY')?{value:capacity,updated_at:publishedAt}:get(path);
+ const firstPassAt=now;
+ f.api.get=async path=>{
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
+  if(path.endsWith('DISPOSABLE_TESTS_CAPACITY')){
+   if(slow && !writes)now+=1000;
+   return {value:capacity,updated_at:publishedAt};
+  }
+  return get(path);
+ };
  f.api.patch=async(path,body)=>{assert.ok(path.endsWith('DISPOSABLE_TESTS_CAPACITY'));writes++;capacity=body.value;if(slow)now+=35000;publishedAt=new Date(now).toISOString();};
  const tick=()=>automaticTick({configuration:'/fixture/config',config,api:f.api});
- await tick();now+=30000;await tick();assert.equal(writes,1);
+ await tick();
+ if(slow){
+  const {observedAt,serverOccupancyObservedAt}=JSON.parse(capacity);
+  assert.equal(observedAt,firstPassAt);
+  assert.equal(serverOccupancyObservedAt,firstPassAt+1000);
+ }
+ now+=30000;await tick();assert.equal(writes,1);
  now+=30000;await tick();assert.equal(writes,2);
 });
 
