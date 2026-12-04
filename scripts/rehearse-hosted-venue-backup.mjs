@@ -34,9 +34,10 @@ import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { openVenueDatabase } from '@waitron/db';
 import { ALL_MODULES } from '@waitron/composition';
-import { establishNodeSigningKey, loadKeyRing, makeMasterKey, sealingPublicKey } from '@waitron/credentials';
+import { establishNodeSigningKey, loadKeyRing, sealingPublicKey } from '@waitron/credentials';
 import { parseEnvFile } from './src/env-file.ts';
 import { mintMasterKey } from './src/testing/master-key.ts';
+import { HELD_MASTER_KEY } from './src/testing/recovery-key.ts';
 import { createSealedStateRefresher } from './src/sealed-state.ts';
 import { runCloudArchive } from './src/testing/cloud-archive.ts';
 const [sourceNodeId, legalName] = process.argv.slice(2);
@@ -47,15 +48,14 @@ try {
   const trading = parseEnvFile(await readFile(stateDir + '/trading.env', 'utf8'));
   assert(trading.WAITRON_NODE_ID === sourceNodeId);
   assert(db.get('select legal_name from taxpayer').legal_name === legalName);
-  const masterKey = makeMasterKey();
-  await mintMasterKey(db, { bytes: masterKey });
+  await mintMasterKey(db, { bytes: HELD_MASTER_KEY });
   const ring = loadKeyRing(parseEnvFile(await readFile(stateDir + '/secrets.env', 'utf8')));
   await establishNodeSigningKey(db, node, ring, sourceNodeId);
   await writeFile(stateDir + '/backup.env', 'WAITRON_BACKUP_RECOVERY_KEY=synthetic-box-backup-key\n', { mode: 0o600 });
   const deps = { db, node, modules: ALL_MODULES, environment: 'preproduction', stateDir, venueDir: stateDir + '/venue' };
   const now = () => new Date();
   const refresher = createSealedStateRefresher({ ...deps, nodeId: sourceNodeId, resolvers: {}, now,
-    readSealingKey: async () => sealingPublicKey(masterKey), log: () => {}, status: { failedSince: null, errorCode: null } });
+    readSealingKey: async () => sealingPublicKey(HELD_MASTER_KEY), log: () => {}, status: { failedSince: null, errorCode: null } });
   assert.equal(await refresher.refresh(), 'sealed');
   const secret = randomBytes(32).toString('base64url');
   await runCloudArchive({ ...deps, sourceNodeId }, secret, now(), AbortSignal.timeout(90_000), async (grant, file, metadata) => {
