@@ -272,8 +272,9 @@ The [local hosted venue rehearsal](local-deployment.md#rehearse-a-hosted-venue-r
 proved that one demo Waitron can serve from gVisor beside the local Spain cell and keep
 its data when its pod is replaced. Replace the hand-written manifest when the P6 renderer
 produces venue workloads. Qualify runtime and network isolation on the production layout.
-The [machine-loss check](superpowers/plans/2026-11-30-d115-first-hosted-venue.md) uses the
-approved emergency handover and will report missing sales and measure recovery time.
+The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
+still calls for two checks. Measure recovery time and missing sales after host loss.
+Cut power with a sale in flight and check that every acknowledged sale returns once.
 Reliability promises and pricing await measurements at launch. A1018's design, examples
 and defaults are approved at Waitron `060966c2b3e9203acf0849042814997307cae463`; exact
 formats, compatible A947 amendments, separate A1018 build authority and runtime proof
