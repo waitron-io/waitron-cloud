@@ -6,6 +6,24 @@ On 24 November 2026 the [customer-menu design](https://github.com/clintongormley
 
 Waitron stopped the sender in [#4266](https://github.com/clintongormley/waitron/pull/4266). Cloud migration 098 removes the saved pages and keeps existing venue blocks. The old `/m/<venue>` address retires before the [paired phone rehearsal](../superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable). Use the [test Cloud guide](../test-cloud-service-controls.md) for the live block control.
 
+## Handover and the Spain guest check
+
+Qualify [planned handover](../superpowers/plans/2026-12-02-d684-menu-handover.md)
+with the Waitron box hold and sender and a paired wipe-and-rejoin rehearsal
+before turning on its Test Cloud switch. In the [paired emergency takeover
+check](../test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover),
+the original guest and staff links must follow the nominated spare even while
+the old box can reach Cloud. Confirm the old box steps down when it receives
+the signed chart. The separate emergency switch defaults to off. Recovery
+at the same address in production still needs qualification.
+
+The [production pilot switches](../waitron-integration-contract.md#live-guest-menu-controls)
+default to off. Spain still needs the worker and gateway wiring, trusted
+certificates and public DNS for the [live guest check](../test-cloud-service-controls.md#check-the-public-menu-as-a-guest).
+The [temporary named test box setting](../superpowers/plans/2026-12-04-d112-s-named-test-box.md)
+requires the exact installation, venue and Spanish test cell. Remove the setting
+after the guest check.
+
 ## Live ordering
 
 [Waitron A509](https://github.com/clintongormley/waitron/blob/main/docs/backlog/till.md#a509-online-ordering-for-collection-at-the-counter) owns online ordering. The 13 November 2026 design expected a stored read-only fallback for menus. The 24 November customer-menu design above supersedes that choice.
