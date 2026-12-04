@@ -432,7 +432,7 @@ JS
 snapshot() {
   local ns="hosted-venue-$1"
   k -n "$ns" get pod venue-0 -o jsonpath='{.metadata.namespace} {.metadata.uid} {.spec.nodeName}{"\n"}' &&
-    k -n "$ns" get pvc state-venue-0 -o jsonpath='{.metadata.uid} {.spec.volumeName}{"\n"}'
+    k -n "$ns" get pvc state-venue-0 -o jsonpath='{.metadata.uid} {.status.phase} {.spec.volumeName}{"\n"}'
 }
 assignments=()
 for key in cafe local annex; do
@@ -444,6 +444,9 @@ for key in cafe local annex; do
   k -n "$venue" wait pod/venue-0 --for=jsonpath='{.status.phase}'=Running --timeout=120s
   pod_node=$(k -n "$venue" get pod venue-0 -o jsonpath='{.spec.nodeName}')
   worker=$(k get node "$pod_node" -o jsonpath='{.metadata.labels.kubernetes\.io/hostname}')
+  selected_worker=$(k -n "$venue" get pod venue-0 -o jsonpath='{.spec.nodeSelector.kubernetes\.io/hostname}')
+  test -n "$selected_worker"
+  test "$worker" = "$selected_worker"
   test "$(k -n "$venue" get pod venue-0 -o jsonpath='{.spec.runtimeClassName}')" = runsc
   test "$(k -n "$venue" get pvc state-venue-0 -o jsonpath='{.status.phase}')" = Bound
   volume=$(k -n "$venue" get pvc state-venue-0 -o jsonpath='{.spec.volumeName}')
@@ -468,9 +471,10 @@ test -z "$refused_namespace"
 
 Expect `cafe` on the first worker by hostname and `local` on the other worker.
 Expect `annex` to join `cafe`. Joining `local` would have a lower peak, but both
-venues are busy at 18:00. The commands check each pod's runtime class and its
-disk's worker, then compare the earlier pods and disks with their saved IDs and
-workers. The fourth venue would exceed the hourly limit on both workers. Keep
+venues are busy at 18:00. The commands check that each pod and its disk use the
+selected worker and that the pod uses `runsc`. They compare the earlier pod IDs
+and workers, disk claim IDs, bound status and volume names with the saved values.
+The fourth venue would exceed the hourly limit on both workers. Keep
 each saved manifest for reapply and delete the disposable cluster when you finish.
 
 ## Know what stays on your machine

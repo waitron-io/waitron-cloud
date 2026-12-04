@@ -97,7 +97,7 @@ const hourly = (...loads) => Array.from({ length: 168 }, (_, hour) => loads[hour
 const resident = (worker, ...loads) => ({ venueKey: `venue-${worker}`, worker, profile: hourly(...loads) });
 const placement = { workers: ['worker-b', 'worker-a'], existing: [], profile: hourly(0, 2), capacity: 10, spareRoom: 2 };
 
-for (const [criterion, existing, worker] of [
+for (const [criterion, existing, worker, profile = placement.profile] of [
   ['overlap ahead of peak', [resident('worker-a', 0, 1), resident('worker-b', 6)], 'worker-b'],
   ['peak after overlap', [resident('worker-a', 6), resident('worker-b', 4)], 'worker-b'],
   ['hostname after peak', [], 'worker-a'],
@@ -107,11 +107,14 @@ for (const [criterion, existing, worker] of [
     { ...resident('worker-a', 0, 1), venueKey: 'second-a' },
     resident('worker-b', 0, 1, 0, 5),
   ], 'worker-a'],
+  ['overlapping hours count equally across incoming loads', [
+    resident('worker-a', 1), resident('worker-b', 0, 1, 1),
+  ], 'worker-a', hourly(4, 1, 1)],
 ]) {
   test(`hosted venue placement uses ${criterion}`, () => {
     const expected = renderHostedVenue('new');
     expected.items.find(item => item.kind === 'StatefulSet').spec.template.spec.nodeSelector = { 'kubernetes.io/hostname': worker };
-    assert.deepEqual(renderHostedVenue('new', { ...placement, existing }), expected);
+    assert.deepEqual(renderHostedVenue('new', { ...placement, existing, profile }), expected);
   });
 }
 
