@@ -675,6 +675,52 @@ that default in place. Qualify every production network boundary, including
 venue-to-worker traffic, with the EKS networking design.
 [Cell template](../deploy/aws/modules/cell/main.tf) · [EKS network policy defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
 
+## Verify a hosted demo backup in a fresh pod
+
+Use a fresh Linux kind cluster named `d115-backup-<letters-or-digits>` and its own
+kubeconfig. Follow the [local isolation setup](#put-both-venues-on-one-worker)
+through the Calico and `runsc` setup, the cell workloads and the `venue-client`.
+Set `CLOUD_TEST_SERVICE_PLANS=0` on both `storage` and `account` when you render
+the cell workloads. This keeps the test storage keys active for the two synthetic
+venue IDs. Provision only the `local` demo, with the legal name `Sandbox D115 local SL`.
+
+Build the verifier in a disposable build context from the same Waitron commit as
+the hosted demo, `cd3ae745c950964e2c6cf6fb8c4ef36ea619da59`. Follow the context
+layout in the [verifier build script](../scripts/build-backup-verifier.mjs).
+Build the Waitron half of the [Dockerfile](../deploy/backup-verifier/Dockerfile)
+through the server build. Use a private BuildKit secret named `npm_token` for the
+GitHub Packages token. From the build context, tag that image as `$capture_image`
+and generate the verifier descriptor.
+
+```sh
+awk '/^WORKDIR \/verifier$/{exit} {print}' Dockerfile > Dockerfile.capture
+docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -f Dockerfile.capture -t "$capture_image" .
+docker run --rm --network=none --entrypoint node "$capture_image" --input-type=module -e '
+  import { currentBackupVerificationTarget } from "/waitron/apps/server/dist/backup-verification.js";
+  console.log(JSON.stringify(currentBackupVerificationTarget()));' > verifier/target.json
+docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t "$verifier_image" .
+```
+
+Load the verifier image into kind. From the Cloud checkout, pass the build-stage
+image and the complete verifier image to the rehearsal.
+
+```sh
+kind load docker-image --name "$cluster" "$verifier_image"
+node scripts/rehearse-hosted-venue-backup.mjs \
+  "$kubeconfig" "$cluster" "$capture_image" "$verifier_image"
+```
+
+The command stops the demo and archives a private copy of its disk. It re-seals
+the copy with a test key, so the sealed state is synthetic. The command uploads
+and retrieves the archive under the demo's synthetic storage prefix. Expect two
+cross-prefix refusals with successful controls, a matching SHA-256 digest on the
+download, `restore: passed/none`, and `corrupt: invalid/archive_digest_mismatch`.
+Both fresh verification pods report `activation not_attempted`.
+The [pass rule](superpowers/plans/2026-12-04-d115-local-venue-backup.md#pass-rule-before-the-first-run)
+lists the evidence to keep. Delete the disposable cluster after the run to
+remove the test bucket, credentials and venue disk. Starting a restored venue
+server needs the handover contract.
+
 ## Know what stays on your machine
 
 ### Inspect the test organisation plan
