@@ -4,23 +4,30 @@ Maintainers can scan the open work in `docs/backlog.md` under 99,000 bytes and
 follow each shortened entry to its existing topic file. Make one pass, as
 queued by the watcher at 22:48 CET on 4 December 2026.
 
-1. Keep the existing headings and the full Decisions and deliberate limits
-   section. Shorten the public customer menu, paid venue email, free services
-   and D613 CI entries. Keep the next checks visible and move the longer notes
-   to `docs/backlog/guest-menu.md`, `docs/backlog/venue-email.md`,
-   `docs/backlog/free-services.md` and `docs/backlog/package-ci-runtime.md`.
-   Rebase relative paths in moved links and preserve the original wording of
-   decisions and open requirements. Keep the Spain guest and Madrid setup,
-   emergency handover, live mail, shared signing and production gates explicit.
-2. Remove the completed Waitron opt-in from the monitoring entry after checking
-   Waitron #4025 and the current support entry. Keep the switch-on example and
-   production report gates. Drop repeated build history where the delivery or
-   the existing area file already records it. Use the five Markdown paths above
-   for the pruning itself. Make no changes to product behaviour or checks.
-3. Run `wc -c docs/backlog.md`, compare the index headings and decisions with
-   the base, and check the moved and inbound links. Run `git diff --check` and
-   the saved-document checker on the committed Markdown. Verify the docs-only
-   PR and exact merge CI and record the size in lane J's progress log.
+1. Shorten public menus, paid venue email and free services. Move open detail
+   to `docs/backlog/guest-menu.md`, `docs/backlog/venue-email.md` and
+   `docs/backlog/free-services.md`. Fix relative links. Keep the paired emergency
+   handover check, Spain worker and gateway wiring, certificate trust, public DNS,
+   live mail, shared signing and production gates visible. Drop repeated delivery
+   history whose detail already has a home. Keep every index heading. Move the
+   cited first-venue billing waiver into Decisions and deliberate limits and
+   preserve every existing decision there. Check the three entries for any
+   other cited decisions before moving text.
+2. The three entries take 11,339 bytes at the 108,515-byte base. Budget 480 bytes
+   each for menus and mail, 450 for free services and 230 for the waiver, with
+   headings and links included. That leaves an index of at most 98,816 bytes
+   before removing finished work. If needed, tighten D613 in the index by
+   linking to its existing measurement and keeping all of its open checks.
+3. Remove open-work wording for Waitron’s delivered opt-in and automatic sender
+   (#4025), paired staff diagnostic sender (#4098) and administrator form (#4104).
+   Keep the switch-on example and any outstanding staff and release checks.
+   Remove the stale open stop-button line from the free-services area file after
+   checking Cloud #1413 and keep the deployment boundary. Changes stay in the
+   index and its three area files. Product and test code change by zero lines.
+4. Run `wc -c docs/backlog.md`, compare the index headings and decisions with
+   the base, and check moved and inbound links. Run `git diff --check` and
+   `node scripts/ci-docs.mjs` with the saved Markdown path plan in `CI_PLAN`.
+   Verify the docs-only pull request and exact merge CI and record the size in
+   lane J's progress log.
 
-Expect about 170 Markdown lines removed and 170 added, mostly moved text.
-Product and test code each change by zero lines.
+Expect about 160 Markdown lines removed and up to 160 added, mostly moved text.
