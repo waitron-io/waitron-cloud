@@ -12,8 +12,8 @@ changes and provider work are outside this slice.
 1. Assert both limits in `deploy/kubernetes/render.test.mjs`, preserving every existing check. Run `node
    --test --test-name-pattern='local hosted venue|hosted venue placement'
    deploy/kubernetes/render.test.mjs`. See the new check fail for missing limits. Add only `500m` CPU and
-   `768Mi` memory limits in `deploy/kubernetes/hosted-venue-local.yaml`, then require all ten cases to
-   pass.
+   `768Mi` memory limits in `deploy/kubernetes/hosted-venue-local.yaml`, then require all ten filtered
+   cases to pass.
 2. Extend `docs/local-deployment.md` alongside the restart and placement guides. Reuse #1588’s images,
    demo and cell client on the locked Linux test box. Use a dedicated kubeconfig, kind 0.31.0 and the
    Kubernetes 1.34.3 image digest, with one control plane and one worker. Use #1589’s placement input for

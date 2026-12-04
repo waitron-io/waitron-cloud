@@ -299,12 +299,14 @@ https() {
 node -e 'const demo = JSON.parse(require("fs").readFileSync("demo.json"));
   demo.venue.legalName = "Sandbox D115 " + process.argv[1] + " SL";
   console.log(JSON.stringify(demo))' "$key" |
-  https -H 'content-type: application/json' --data-binary @- https://waitron.local:8443/setup-api/provision |
+  https --max-time 95 -H 'content-type: application/json' --data-binary @- https://waitron.local:8443/setup-api/provision |
   node -p 'const {provisioned, restarting} = JSON.parse(require("fs").readFileSync(0)); ({provisioned, restarting})'
 ```
 
-Both flags should be `true`. Wait for both containers to restart. For each
-venue, set `key` and `venue` as above and save these results. Expect HTTPS
+Both flags should be `true`. Provisioning can take longer with the demo's
+half-core CPU cap. The 95-second timeout applies to this setup request.
+Wait for both containers to restart, then set `key` and `venue` for each one and
+save these results. Expect HTTPS
 200, the image configuration digest you built, and the legal name you set.
 
 ```sh
@@ -412,6 +414,8 @@ Read worker hostnames at the start and save each assignment from Kubernetes afte
 its pod starts. Use those assignments when you render the next venue.
 The example repeats the same hourly loads on each of seven days. Positive sample
 loads mark busy hours. Each worker has capacity 10 and keeps 2 spare every hour.
+That sample capacity drives placement. Kubernetes separately checks that the
+chosen worker has half a CPU core and 768 MiB of memory available for each demo.
 
 ```bash
 k() { kubectl --kubeconfig "$kubeconfig" "$@"; }
@@ -481,9 +485,9 @@ each saved manifest for reapply and delete the disposable cluster when you finis
 
 Put two synthetic venues on the same worker to check the boundaries they share.
 Each venue should see its own disk and receive HTTPS from the cell client.
-While one venue uses its CPU allowance, both should stay Ready and the other
-should keep answering `/health` within the limits below. This rehearsal covers
-the disposable local cluster. Production sizing and isolation need their own checks.
+While one venue uses its CPU allowance, the other should keep answering
+`/health`. Check that both are Ready afterward. This rehearsal covers the
+disposable local cluster. Production sizing and isolation need their own checks.
 
 ### Put both venues on one worker
 
@@ -501,10 +505,10 @@ networking:
   podSubnet: 10.244.0.0/16
 ```
 
-Use Calico v3.33.1 to block connections from a venue to its own worker. The
-upstream manifest explicitly allows traffic to the worker, so change that
-setting to `DROP` before installing it. Run these commands from the disposable
-cluster's working directory, with `k` using its dedicated kubeconfig.
+Use Calico v3.33.1 to block pod connections to their own nodes across the
+disposable cluster. The upstream manifest sets the action to `ACCEPT`. Set it
+to `DROP` before installing Calico. Run these commands from the cluster's
+working directory, with `k` using its dedicated kubeconfig.
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml -o calico.yaml
@@ -527,9 +531,8 @@ workloads from the restart guide. Wait for them to be Ready.
 
 Use the placement example with `local` and `annex` only. Render each onto the
 one worker, then use the restart guide to provision both demos and copy their
-certificates into the cell client. Give each one-time provisioning request up
-to 95 seconds. Check the worker and the bound volume for each venue. Run the
-cell client on that worker too, using
+certificates into the cell client. Check the worker and the bound volume for
+each venue. Run the cell client on that worker too, using
 `--overrides="{\"spec\":{\"nodeName\":\"$node\"}}"` when you start it.
 Kubernetes reserves half a CPU core and 768 MiB of memory for each demo because
 the template sets those limits and Kubernetes gives the requests the same
@@ -616,9 +619,10 @@ client can still connect.
 ### Measure one venue while the other is busy
 
 Read `cpu.max`, `memory.max` and `memory.peak` from each pod's resource group on
-the worker. On the rehearsal cluster, look for `pod<POD_UID>` under
-`/sys/fs/cgroup/kubelet/kubepods`. The limits should be `50000 100000` (half a
-CPU core) and `805306368` bytes (768 MiB). Record peak memory for both pods.
+the worker. With `uid` set to the pod's Kubernetes ID, the rehearsal used
+`docker exec "$node" find /sys/fs/cgroup -type d -name "pod$uid"`. It found the
+groups under `/sys/fs/cgroup/kubelet/kubepods` and recorded each peak. The
+limits should read `50000 100000` for CPU and `805306368` bytes for memory.
 
 From the cell client, time 20 certificate-verified HTTPS requests to annex's
 `/health`, one per second. Use curl's `%{time_total}` so the measurement
@@ -633,10 +637,10 @@ k -n "$cell" exec venue-client -- curl --fail --silent --show-error \
   --write-out '%{http_code} %{time_total}\n' https://waitron.local:8443/health
 ```
 
-Start a 35-second CPU load in the local venue with one busy thread per CPU
-reported by the worker. In another terminal, take another 20 health samples
-starting five seconds after `load started`. Read `cpu.stat` from the local
-pod's resource group immediately before and after the loaded samples.
+Use a four-core Linux worker as in the rehearsal. Start a 35-second CPU load in
+the local venue with one busy thread per CPU. From another terminal, take 20
+health samples starting five seconds after `load started`. Read `cpu.stat`
+from the local pod's resource group just before and after the loaded samples.
 
 ```bash
 cpus=$(docker exec "$node" nproc)
@@ -650,22 +654,21 @@ k -n hosted-venue-local exec venue-0 -- node -e '
 ' "$cpus"
 ```
 
-Require HTTP 200 on every request. In each set of 20, sort the responses by
-duration. The 19th-fastest response must take at most 250 ms and go up by at
-most 100 ms under load. The local pod must average at least 0.4 CPU cores over
-that interval, calculated from the change in `usage_usec` divided by elapsed
-microseconds. The change in `nr_throttled` must be positive to show the worker
-enforced the CPU allowance. Both pod IDs and restart counts must match the
-values before the run, and both venues must be Ready at the end.
+Sort each set of 20 responses by duration and compare the 19th-fastest response.
+Divide the change in `usage_usec` by elapsed microseconds to get the local pod's
+average CPU cores during the loaded samples. Record the change in `nr_throttled`,
+each pod ID and restart count before and after the load, and the final Ready
+status. Check the results against the [written pass rule](superpowers/plans/2026-12-04-d115-local-venue-isolation.md#pass-rule-for-the-first-run).
 
 Remove the temporary listeners and clients, then delete the disposable cluster
 and the image tags and Docker network you created for it.
 
-The production cell template leaves the EKS networking defaults in place.
-That means Amazon VPC CNI, the plugin that connects pods to the AWS network.
-The local Calico result applies to this kind cluster. The production worker
-boundary needs its own qualification against the networking it will use.
-[Cell template](../deploy/aws/modules/cell/main.tf) · [EKS networking defaults](https://docs.aws.amazon.com/eks/latest/APIReference/API_CreateCluster.html)
+The Calico results apply to the disposable kind cluster. The planned EKS cell
+uses Amazon VPC CNI, the plugin that connects pods to the AWS network. Its
+network policy enforcement is off by default, and the cell template leaves
+that default in place. Qualify every production network boundary, including
+venue-to-worker traffic, with the EKS networking design.
+[Cell template](../deploy/aws/modules/cell/main.tf) · [EKS network policy defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
 
 ## Know what stays on your machine
 

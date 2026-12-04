@@ -277,8 +277,10 @@ from the cell client and cannot reach the other test targets. Calico blocks conn
 to the shared worker in that cluster. Both demos have CPU and memory limits, and
 one stays responsive while the other reaches its CPU limit. Replace the local template
 with workloads from the production release when the deployment renderer supports
-them. Qualify runtime, network isolation, storage limits and resource limits on
-the production layout, which currently plans for EKS's default networking.
+them. Qualify runtime, storage and resource limits, and all network boundaries on
+the production layout. The EKS template leaves Amazon VPC CNI policy enforcement
+off. Start with that networking design and check venue-to-worker traffic as part
+of production qualification. [EKS network policy defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
 The [local placement rehearsal](local-deployment.md#rehearse-hosted-venue-placement-by-busy-hours)
 uses sample busy hours and spare capacity to place new demos on two workers. Production
 load measurement, the threshold for measured busy hours, and moves between workers remain open.
