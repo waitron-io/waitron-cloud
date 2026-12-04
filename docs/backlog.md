@@ -271,8 +271,9 @@ takeover. P6/D115 owns delivery with P1/P4/P7, D608's owner checks, A951 and D10
 The [local hosted venue rehearsal](local-deployment.md#rehearse-a-hosted-venue-restart)
 renders two gVisor demos from one template. Each keeps its data through reapply and
 replacement of one pod, with its own storage claim backed by a directory on the same
-kind node. Qualify runtime and network isolation, storage limits and resource limits
-on the production layout.
+kind node. Replace the local template with workloads from the production release
+when the deployment renderer supports them. Qualify runtime and network isolation,
+storage limits and resource limits on the production layout.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.
