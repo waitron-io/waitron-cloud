@@ -160,6 +160,26 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 - **The free level** shares one per-account allowance across account email and staff
   notices. See [free services](free-services.md).
 
+## Remaining paid delivery checks
+
+- Use the pinned test venue, box and sender to check a direct invitation to the
+  approved inbox and read the feedback. The first forwarded invitation kept
+  the venue signature and reached spam. [Stockholm trial](../superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
+- Read the [paid grant and sender details](../transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request)
+  on the paired Waitron box. Apply the updated Amazon Test Cloud Compose
+  settings with the existing add-ons to recreate the email worker at 96 MiB.
+  The signed invoice reached the queue, then the 64 MiB worker ran out of
+  memory. Repeat the paired check. The full daily report exceeds the Amazon
+  inbox's 2 MB limit. [Report and invoice checks](../transactional-email-relay-contract.md#full-reports-and-invoices).
+- Qualify live shared sending and signing-key rotation, feedback that pauses a
+  venue, and retry after lifting a hard bounce. Waitron still needs its pause
+  controls. Configure owner and operator notice delivery and production cleanup
+  scheduling. The test worker runs cleanup at startup and daily in venue-level
+  mode. [Pause policy](../transactional-email-relay-contract.md#handle-a-paid-venue-pause) ·
+  [Retry check](../transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test) ·
+  [Cleanup](../history-cleanup.md#paid-venue-mail).
+- Complete the processor terms. [Cloud build plan](../superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
+
 ## Still to decide
 
 - **Data protection.** At level 2 Cloud handles the venue's customers' email addresses and

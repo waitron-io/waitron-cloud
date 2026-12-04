@@ -182,6 +182,10 @@ PR #1282) has no proved cause and no established link to D574;
   limit (owner, 21 November 2026 at 10:34). The private launcher still serves one approved box;
   [what is left](backlog/free-services.md).
 
+- The owner approved skipping the Connected or Hosted plan check for the first
+  guest-menu venue until production billing is available (3 December 2026).
+  [Pilot decision](superpowers/plans/2026-12-03-d676-production-menu-switch.md#settings-cleared-by-the-watcher-at-1504).
+
 ### CI policy
 
 - The owner closed D69 on 20 October 2026 with "run all when unsure" and accepted
@@ -453,59 +457,10 @@ until release qualification. Recheck active migration reservations before new da
 
 ## Public customer menus (D643)
 
-In the [test Cloud](test-cloud-service-controls.md), an owner can block sharing before
-the venue publishes a menu. The private eligibility check applies the same block.
-With the test gateway switch on, a stand-in box served menu pages, photos, fonts
-and relative redirects in `packages/remote-access/test/public-gate.test.ts`. The
-gateway switch defaults to off. The [local paired-box proof](local-remote-access.md#run-the-proof)
-reads menu readiness on the box as the real route checks pass, go stale and recover.
-The paired Amazon Test Cloud rehearsal checked **Copy link**, QR generation, an
-embedded menu, cache reuse, an uploaded font and the box-only outage response.
-Migration 098 retired the [hosted copy](backlog/guest-menu.md) and preserved its
-venue blocks. The [signing reader](waitron-integration-contract.md#live-guest-menu-controls)
-refused all three retired actions.
-The gateway test serves Waitron A1808's v1 preview photo from a stand-in box.
-On 3 December the owner opened the paired Test Cloud menu by scanning its QR
-code on mobile data. WhatsApp showed the fresh dish and its photo on the
-second paste.
-
-A local controlled handover activated the joined spare. The public menu needed the
-owner to revoke the old installation and connect the new primary to the same Cloud
-venue before the original link recovered. The same menu, dish, photo, application
-bundle and font returned trusted HTTPS 200 before and after the Cloud upgrade.
-Qualify [automatic route handover for planned moves](superpowers/plans/2026-12-02-d684-menu-handover.md)
-with the Waitron box hold and sender and the paired wipe-and-rejoin rehearsal
-before turning on the Test Cloud switch.
-
-Qualify the [paired emergency takeover](test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover)
-once Waitron can send the move and the original box can apply the signed chart.
-Show that the original guest and staff links follow the nominated spare even while
-the old box can still contact Cloud, and that the old box steps down when it
-receives the chart. The Cloud reader is gated by a separate Test Cloud switch
-that defaults to off. Production recovery at the same address remains open.
-
-On Amazon Test Cloud with CPU headroom, four fresh mobile browser sessions on one
-IPv4 connection opened a synthetic menu and dish. All 132 requests completed
-without a refusal, and all 112 photo requests returned HTTP 200. The gateway test
-covers 160 menu requests per minute per source, the five-second wait for a photo
-slot and reuse of a saved photo while a dish waits for the box.
-An IPv6 /64 network shares one allowance. `pnpm --dir packages/remote-access
-exec node --test test/public-gate.test.ts` checks the boundary and recovery.
-See the [four-guest plan](superpowers/plans/2026-12-02-d676-menu-burst.md) for the
-paired pass criteria.
-The [production pilot switches](waitron-integration-contract.md#live-guest-menu-controls)
-default to off. The gateway and account tests exercise the private permission
-check, the current installation and the owner block using sample data.
-The owner approved a [billing waiver for the first venue](superpowers/plans/2026-12-03-d676-production-menu-switch.md).
-Replace the waiver as part of enabling production billing. The production box connection and
-certificate exchange have local coverage with a signed sample box and an HTTPS menu stand-in.
-A synthetic Waitron box also collected and renewed its assigned certificate in the local paired
-rehearsal. For D112-S, the [temporary named test box](superpowers/plans/2026-12-04-d112-s-named-test-box.md)
-requires its exact installation, venue and Spanish test cell. The account and gateway tests
-cover the permission and withdrawal checks. The Spain deployment still needs its worker and gateway
-wiring, certificate trust and public DNS before the
-[guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest).
-Remove the temporary setting after that check.
+Qualify the paired planned handover and emergency takeover in Test Cloud. The
+Spain guest check needs worker and gateway wiring, trusted certificates and
+public DNS. Remove the named test box setting after that check. Production
+recovery at the original address remains open. [Menu backlog](backlog/guest-menu.md).
 
 ## Custom domains with one record, and names that follow the venue
 
@@ -523,66 +478,10 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
-**Open.** The owner approved the
-[paid venue email design](superpowers/specs/2026-11-23-venue-email-paid-design.md)
-on 23 November 2026, for release soon after go-live. A venue’s own mail server
-always wins. Without one, the free relay pilot covers staff account emails and
-five staff notices. The paid design covers every email the box sends, from the
-venue’s own domain or a Waitron address. In test setup you can save your sending
-address, check the DNS aliases and copy or download the list. With fake
-providers, a verified venue sender reaches Mailpit with the saved reply address.
-A confirmed loss on the next operator check restores the Waitron sender and
-queues a notice for verified owners. Gmail and Mailgun verified a Stockholm
-sandbox message whose signing alias and key were in separate zones. An offline
-SES rehearsal tests signing freshness, fallback after refusal and feedback for
-one configured venue identity. A local rehearsal with fake providers proved that
-the opt-in email worker sets up signing after an owner saves an allowed address
-and publishes the exact DNS alias. It retires signing for a cleared address or
-changed domain. Offline Test Cloud startup and relay routing now isolate the
-planned trial’s venue, box and inbox. Stockholm verified signing for the
-current Test Cloud pairing. The first invitation reached the owner's Gmail spam
-folder through a forward, with the venue signature intact. The worker returned
-to Mailpit. The build pins the same venue, box and sender to the single approved
-Gmail inbox. A direct invitation still needs the live route and feedback check.
-In **Remote access**, test owners can see the signing
-status and the From address used for new staff mail. The local shared relay test
-delivers two venues’ staff messages to Mailpit through a signing-key rotation.
-The venue keeps its DNS alias. The relay uses the Waitron From while the new
-key verifies and then restores the venue’s address.
-Live qualification for shared sending and rotation remains open.
-Connected and Hosted test venues can choose Waitron sending in **Remote access**.
-The [reply to the box’s signed configuration request](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request)
-gives the box the saved choice, current paid grant and From and Reply-To details
-for the test inbox. Waitron still needs to read these fields on the box for the
-paired Test Cloud check. The signed relay can deliver attendance questions, monthly hours reminders and
-five more box alerts to Mailpit in English or Spanish. These messages use the
-venue’s monthly allowance. The [disposable Mailpit check](transactional-email-relay-contract.md#full-reports-and-invoices)
-covers full daily reports and an invoice with a 1 MiB PDF. Shared Amazon Test Cloud
-accepted the signed invoice into its queue, then the 64 MiB email worker ran out
-of memory before delivery. Apply the updated Amazon Compose settings with the
-existing add-ons to recreate the worker at 96 MiB, then repeat the paired check.
-The full daily report exceeds the Amazon inbox’s 2 MB limit.
-The [offline paid failure checks](transactional-email-relay-contract.md#read-paid-delivery-failures-in-test-cloud)
-bind a bounced invoice to its original message and give the venue’s signed box
-its recent failures. In the [offline signed retry check](transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test),
-Cloud can lift a venue’s own hard bounce for its paid mail. An operator can
-[prune old paid delivery details and expire paid blocks](history-cleanup.md#paid-venue-mail).
-[The offline pause policy](transactional-email-relay-contract.md#handle-a-paid-venue-pause)
-requires at least two complaints as well as the rate, refuses new paid sends
-while paused, returns the allowance unit for pause-cancelled mail and lets the
-signed box resume the first pause. The offline proof sends both pause notices
-to Mailpit and records box and
-operator resumes in the security audit. The Waitron controls remain open.
-The scoped Test Cloud feedback reader applies the pause policy before it
-acknowledges feedback. In venue-level mode, the continuous Test Cloud email
-worker runs paid history cleanup at startup and daily. Both paths were checked
-offline.
-Before live SES, verify the feedback pause with the live provider, qualify live
-retry, and configure owner and operator notice delivery. Production cleanup
-scheduling and processor terms remain open.
-[Cloud build plan](superpowers/plans/2026-11-25-paid-venue-email-cloud.md).
-[Stockholm trial plan](superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
-[Decisions and open work](backlog/venue-email.md).
+Complete the paid box integration and paired delivery checks. Qualify live
+invitation delivery, feedback, retry, shared signing and key rotation. Production
+mail still needs notice delivery, cleanup scheduling and processor terms.
+[Venue email backlog](backlog/venue-email.md).
 
 ## Launch platform work, in priority order
 
@@ -692,9 +591,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    browser check](../apps/portal/test/sent-reports-browser.test.ts) covers exact Sent
    reports for the current owner, including automatic sends for test venues.
    Cloud accepts a report dated before the current owner took over and omits it from both accounts' Sent reports.
-   Waitron supplies the default-off choice. The report example at switch-on stays
-   with Waitron.
-   Waitron's A1047 owns the staff form, checked sending and offline retries.
+   The report example at switch-on stays with Waitron.
    Cloud's [browser rehearsal](../apps/portal/test/country-feature-requests-browser.test.ts)
    covers sending, voting and hiding shared text. The [account check](../packages/account-http/test/country-feature-requests.test.ts)
    checks that two venues or successive owners in the same organisation share a vote. The Waitron
@@ -803,36 +700,10 @@ remain open.
 
 ## Free services for open-source Waitron
 
-**Open; production enablement is not approved.** Offer address lookup and transactional
-email to open-source Waitron users with a Cloud login, without a paid subscription.
-The [signed address service](address-lookup-trial.md#test-the-signed-route) lets
-registered test boxes with a single verified owner search simultaneously under
-their own and shared limits. The HTTP status and recognised error codes help operators
-[diagnose Google refusals](address-lookup-trial.md#diagnose-a-provider-refusal).
-Simulated replies and the signed route test cover selected place IDs through
-Google Address Validation, including editable partial addresses. Qualify venue-name
-selection on a paired box after the Waitron integration and new trial clearance.
-The [test setup contract](waitron-integration-contract.md#test-box-sign-in-before-the-venue-form)
-lets a configured box register during sign-in for a new account or an account with one empty business.
-Cloud browser checks cover verified signup and a return to the same tab after enrolment
-and fresh sign-in. The [test relay contract](transactional-email-relay-contract.md#choose-staff-email-in-test-setup)
-covers Cloud's signed staff-email choice. The Mailpit rehearsal in
-`deploy/test-cloud/free-services-relay.test.mjs` covers delivery after sign-out.
-The [joint Stockholm rehearsal](superpowers/plans/2026-11-21-cloud-setup-qualification.md#stockholm-result-21-november-2026)
-covered the Waitron setup screen and one staff password reset delivered to private
-Mailpit with the local mail server blank. The [Mac address trial](address-lookup-trial.md#what-the-mac-trial-measured)
-measured first-choice drafts for 40 public addresses. The LAN action demo
-supports [stopping and allowing suggestions from a venue page](address-lookup-trial.md#stop-or-resume-a-test-venue)
-and cap emails that link to it. Other test deployments use the database
-fallback. Deployed operator email still needs a configured operator and a
-qualified relay.
-For a box that is already set up, the [staff email plan](superpowers/plans/2026-11-28-d654-post-setup-staff-email.md)
-still needs the Waitron email settings control and a joint Mailpit rehearsal.
-Confirm Google’s billing category and project quotas, check the four forms on a
-connected box and publish the reviewed privacy wording before enabling production.
-Qualify providers, storage rights, account allowances and abuse limits against
-the [requirements and open work](backlog/free-services.md).
-Evaluate mobile notifications separately.
+Cloud accounts can try address suggestions and staff email without a subscription
+in the test pilot. Finish the connected-box address and staff email checks, and
+qualify provider terms, quotas, allowances and abuse limits before production.
+[Free services backlog](backlog/free-services.md).
 
 ## Decisions in progress
 

@@ -20,10 +20,13 @@ venue does not subscribe to remote access or backups.
   uses **Save** to confirm editable fields. The [Mac trial](../address-lookup-trial.md)
   measured first-choice drafts for 40 addresses. The signed test service allows parallel searches
   under per-owner, per-venue and shared limits. Each search counts even when you keep the
-  manually entered address. Test operators can stop a venue in the account database, and the LAN
-  action demo captures cap warnings. A stop button on the venue's operator page, billing-category
-  and project quota readback, production limits, configured operator delivery,
-  published privacy wording and the four Waitron forms on a connected box remain open.
+  manually entered address. In the LAN action demo, operators can [stop and resume suggestions
+  on a venue's page](../address-lookup-trial.md#stop-or-resume-a-test-venue), and cap warnings
+  link to that page. Other test deployments use the database fallback. Deployed operator mail
+  needs a configured operator and qualified relay. Confirm Google's billing category and project
+  quotas, set production limits, publish the reviewed privacy wording and check the four
+  Waitron forms on a connected box. Qualify venue-name selection on a paired box after the
+  Waitron integration and fresh trial clearance.
 - **Transactional email.** The [test relay](../transactional-email-relay-contract.md)
   covers staff invitations, password resets and email-change codes, plus old-address
   warnings, security changes, role changes, box alerts and certificate reminders.
@@ -42,8 +45,12 @@ venue does not subscribe to remote access or backups.
   recipient-key custody, policy replacement (the immutable local policy refuses mismatched limits
   rather than resetting budgets) and admission-lock contention, which status, cancellation and
   retries share.
-  Separately queue Waitron's durable caller/status work before a joint
-  local proof.
+  The [test setup contract](../waitron-integration-contract.md#test-box-sign-in-before-the-venue-form)
+  covers registration at sign-in. The [Stockholm setup rehearsal](../superpowers/plans/2026-11-21-cloud-setup-qualification.md#stockholm-result-21-november-2026)
+  exercised the Waitron screen and delivered a staff password reset to Mailpit with the venue's
+  mail server blank. The [post-setup staff email plan](../superpowers/plans/2026-11-28-d654-post-setup-staff-email.md)
+  still needs the Waitron settings control and a joint inbox check. Separately queue Waitron's
+  durable caller and status work before its joint local proof.
   Decide provider, processing location, account consent, allowance/debit policy and
   password-reset-limit behaviour before production. The source trace also found
   Waitron's profile-email catch logs raw exception text (`apps/server/src/me-api.ts`
