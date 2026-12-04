@@ -489,10 +489,11 @@ uses its own production setting to select the menu-only listener on port 8443.
 Verify that listener refuses staff paths in the paired Spain check.
 
 For Spain's [temporary guest check](superpowers/plans/2026-12-04-d112-s-named-test-box.md),
-pair a preproduction box and set `CLOUD_NAMED_TEST_BOX_INSTALLATION_ID` to that
-venue's installation ID. Set `CLOUD_PRODUCTION_TUNNEL_CELL_ID` to its Spanish test
-cell. The production gateway checks the exact venue, installation and cell on
-each menu request. Revoke the installation to end the check.
+pair a preproduction box. Set `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID` to its venue ID,
+`CLOUD_NAMED_TEST_BOX_INSTALLATION_ID` to its installation ID and
+`CLOUD_PRODUCTION_TUNNEL_CELL_ID` to its Spanish test cell ID. The gateway asks
+the account's private reader to check all three on every menu request. Revoke the
+installation to end the check.
 
 HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:

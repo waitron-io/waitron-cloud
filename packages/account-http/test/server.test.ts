@@ -589,7 +589,8 @@ test('production tunnel CLI serves the menu when all three test box settings are
    return listen.call(this,port,host,...args);
   };
  `).toString('base64');
- const running=cli({NODE_ENV:'production',NODE_OPTIONS:`--import=data:text/javascript;base64,${bindLoopback}`,
+ const nodeOptions=[process.env.NODE_OPTIONS,`--import=data:text/javascript;base64,${bindLoopback}`].filter(Boolean).join(' ');
+ const running=cli({NODE_ENV:'production',NODE_OPTIONS:nodeOptions,
   CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus,
   CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:box.venueId,CLOUD_PRODUCTION_TUNNEL_CELL_ID:cellId,
   CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:box.installationId,CLOUD_INSTALLATION_ISSUER_KEY:issuerKey});
