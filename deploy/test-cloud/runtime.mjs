@@ -81,6 +81,11 @@ export function testRuntimeEnvironment(role,config,environment={}){
    if(handover!=='1'||mode!=='test-venue-levels'||environment.NODE_ENV==='production')throw Error('test_cloud.planned_handover');
    result.CLOUD_TEST_PLANNED_HANDOVER='1';
   }
+  const emergency=environment.CLOUD_TEST_EMERGENCY_HANDOVER??'0';
+  if(emergency!=='0'){
+   if(emergency!=='1'||mode!=='test-venue-levels'||environment.NODE_ENV==='production')throw Error('test_cloud.emergency_handover');
+   result.CLOUD_TEST_EMERGENCY_HANDOVER='1';
+  }
  }
  if(role==='gateway'){
   const liveMenu=environment.GATEWAY_LIVE_GUEST_MENU??'0';

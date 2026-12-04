@@ -3010,3 +3010,38 @@ before repeating. Cloud uses the saved handover ID and confirmation digest to
 confirm the committed placement even after the challenge expires. `400`, `401`,
 `403` and `409 handover_not_moved` are definite refusals. Reconnect with the
 Cloud owner after a refusal or an outage.
+
+## Emergency handover on Test Cloud
+
+Set `CLOUD_TEST_EMERGENCY_HANDOVER=1` for the paired rehearsal in test venue
+mode. An authenticated `renew` can name one spare using Contract 0.2.96’s
+`encodeEmergencySpareRenewal`. Cloud saves both local node IDs and the spare’s
+local signing, Cloud signing and tunnel public keys. Each fresh naming renewal
+gives the spare 24 hours to take over and gives the current box its usual
+one-hour lease. Replaying a renewal leaves the deadline unchanged. A fresh
+renewal that omits the spare withdraws permission. So does Cloud revocation.
+Send the existing `{}` renewal body when the switch is off or in production.
+A renewal naming a spare in either setting receives `401 invalid_proof`.
+
+After local emergency activation commits, POST to
+`/api/installations/emergency-handover` with the spare’s Cloud signature,
+action `emergency-handover`, the source installation ID, the takeover operation
+ID and an empty lease. Use `encodeEmergencyHandover` for the signed body and
+include the exact membership chart bytes as unpadded base64url. Cloud checks both
+signatures, the nominated identities and current service eligibility. A successful
+response has the same `{installationId,venueId,placement}` shape as a planned
+move. Renew and obtain a fresh staff certificate with the new installation ID.
+
+After a missing reply, retry with the same operation ID and chart and a fresh
+signature timestamp. Cloud returns the committed result while that replacement
+still owns the nominated tunnel route. A different operation or chart gets
+`409 handover_not_moved` once the permission has been used. The spare can
+recover its installation ID after the venue’s trial expires. Access still
+follows the venue’s current service level. On `429`, wait for `Retry-After`.
+The emergency request limit is 65,536 bytes, including JSON.
+
+The old box receives `403 {"error":"revoked","emergencyChart":"…"}` on its next
+authenticated lifecycle call, including a fresh renewal after its lease expires.
+It uses the signed chart to step down. Ordinary revocation returns only
+`{"error":"revoked"}`. Production keeps the existing same-address replacement
+refusal. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)

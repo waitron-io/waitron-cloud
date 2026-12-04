@@ -20,6 +20,7 @@ import {BoxErrorReports} from '@waitron-cloud/registration';
 import {boxErrorResponse} from './box-error-reports.ts';
 import {TunnelProvisionMachine,tunnelProvisionResponse,type TunnelProvisionOptions} from './tunnel-provision.ts';
 import {PlannedHandover,plannedHandoverResponse} from './planned-handover.ts';
+import {emergencyHandoverResponse} from './emergency-handover.ts';
 import {AddressLookupMachine,addressLookupResponse,warnAboutAddressCap,type AddressLookupOptions} from './address-lookup.ts';
 import {createBillingDisplayMachine,billingDisplayResponse,type BillingDisplayOptions} from './billing-display.ts';
 import {validateAllowanceOptions,type AllowanceOptions,type PlanMode} from '@waitron-cloud/registration';
@@ -108,7 +109,7 @@ function publicError(error: unknown): AccountHttpError {
   }
   return new AccountHttpError(503, 'temporarily_unavailable', 1);
 }
-export function createAccountApp(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;plannedHandover?:boolean;productionGuestMenuVenueId?:string;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig;relay?:RelayAdmissionConfig;staffCertificates?:boolean;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;billingDisplay?:BillingDisplayOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch;passkeyAdapter?:PasskeyCeremonyAdapter;pairingCodeKeys?:PairingCodeKeys|null;recoveryCodeKeys?:RecoveryCodeKeys|null}) {
+export function createAccountApp(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;plannedHandover?:boolean;emergencyHandover?:boolean;productionGuestMenuVenueId?:string;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig;relay?:RelayAdmissionConfig;staffCertificates?:boolean;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;billingDisplay?:BillingDisplayOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch;passkeyAdapter?:PasskeyCeremonyAdapter;pairingCodeKeys?:PairingCodeKeys|null;recoveryCodeKeys?:RecoveryCodeKeys|null}) {
   const allowances=validateAllowanceOptions(options.allowances,options.planMode??'existing');
   const config = validateConfig(options.config);
   const venueMailDnsSuffix=options.venueMailDnsSuffix;
@@ -119,6 +120,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   validateProductionGuestMenu(options.productionGuestMenuVenueId,config.production,options.planMode,options.liveGuestMenu);
   if(options.liveGuestMenu&&(config.production||options.planMode!=='test-venue-levels'))throw Error('live_guest_menu.test_mode_required');
   if(options.plannedHandover&&(config.production||options.planMode!=='test-venue-levels'||!options.leaseIssuer))throw Error('planned_handover.test_mode_required');
+  if(options.emergencyHandover&&(config.production||options.planMode!=='test-venue-levels'||!options.leaseIssuer))throw Error('emergency_handover.test_mode_required');
   const billingAccount=validateBillingAccountOptions(options.billingAccount,options.planMode??'existing');
   const billingMethods=validateBillingMethodsOptions(options.billingMethods,options.planMode??'existing',billingAccount);
   if(options.tunnelProvision?.mode==='production'&&
@@ -231,6 +233,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path==='/api/installations/tunnel-provision')return tunnelProvisionResponse(c,{machine:tunnelProvision,ip,consume});
     if(c.req.path==='/api/installations/planned-handover/challenge'||c.req.path==='/api/installations/planned-handover')
      return plannedHandoverResponse(c,{challenge:c.req.path.endsWith('/challenge'),machine:plannedHandover,ip,consume});
+    if(options.emergencyHandover&&c.req.path==='/api/installations/emergency-handover')
+     return emergencyHandoverResponse(c,{pool,origin:config.portalOrigin,ip,consume});
     if(c.req.path==='/api/installations/address-lookup')return addressLookupResponse(c,{machine:addressLookup,ip,consume});
     if(translationPaths.includes(c.req.path))return translationResponse(c,{machine:translation,ip,consume});
     if(['/api/installations/staff-certificate-submit','/api/installations/staff-certificate-status'].includes(c.req.path))return staffCertificateResponse(c,{exchange:staffExchange,ip,consume});
@@ -247,7 +251,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
       return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,vote:c.req.path.endsWith('/vote'),consume});
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
     if(c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
-    if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
+    if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
     if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing:config.setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants});
     const path = c.req.path.startsWith('/api/account/') ? c.req.path.slice('/api/account'.length) : '';
     const fields = paths[path];

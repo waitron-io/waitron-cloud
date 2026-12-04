@@ -462,3 +462,16 @@ test('planned handover opt-in reaches only the test venue account worker',async 
  for(const change of [{NODE_ENV:'production'},{CLOUD_VENUE_SERVICE_LEVELS:undefined},{CLOUD_TEST_PLANNED_HANDOVER:'yes'}])
   assert.throws(()=>testRuntimeEnvironment('account',config,{...enabled,...change}),/test_cloud.planned_handover/);
 });
+
+test('emergency handover needs its own Test Cloud account opt-in',async t=>{
+ const {testRuntimeEnvironment}=await import('./runtime.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'cloud-emergency-handover-'));t.after(()=>rm(dir,{recursive:true,force:true}));
+ const config=await bootstrap(dir);
+ const planned={CLOUD_VENUE_SERVICE_LEVELS:'test',CLOUD_TEST_PLANNED_HANDOVER:'1'};
+ const enabled={CLOUD_VENUE_SERVICE_LEVELS:'test',CLOUD_TEST_EMERGENCY_HANDOVER:'1'};
+ assert.equal(testRuntimeEnvironment('account',config,planned).CLOUD_TEST_EMERGENCY_HANDOVER,undefined);
+ assert.equal(testRuntimeEnvironment('account',config,enabled).CLOUD_TEST_EMERGENCY_HANDOVER,'1');
+ assert.equal(testRuntimeEnvironment('gateway',config,enabled).CLOUD_TEST_EMERGENCY_HANDOVER,undefined);
+ for(const change of [{NODE_ENV:'production'},{CLOUD_VENUE_SERVICE_LEVELS:undefined},{CLOUD_TEST_EMERGENCY_HANDOVER:'yes'}])
+  assert.throws(()=>testRuntimeEnvironment('account',config,{...enabled,...change}),/test_cloud.emergency_handover/);
+});

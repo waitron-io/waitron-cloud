@@ -304,7 +304,8 @@ export type { AccountLocale, AccountNotification } from './account-input.ts';
 export {PairingStore,type PairingView} from './pairing.ts';
 export {PairingError,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,pairingPayload,type PairingClaims,type PairingV4Claims} from './pairing-proof.ts';
 
-export {InstallationStore,installationView,type InstallationView,type DesiredService} from './installations.ts';
+export {InstallationStore,installationView,EmergencyInstallationRevoked,type EmergencyHandoverState,type InstallationView,type DesiredService} from './installations.ts';
+export {verifyEmergencyHandover,EMERGENCY_HANDOVER_REQUEST_MAX_BYTES} from '@waitron-io/contract';
 export {InstallationError,createLeaseIssuer,createLeaseTrust,readMachineClaims,encodeMachine,verifyMachine,verifyLease,
   verifyPlannedHandoverConfirmation,type PlannedHandoverConfirmation,type MachineAction,type SignedEnvelope,type LeaseIssuer} from './installation-proof.ts';
 
@@ -349,7 +350,7 @@ export {authorizeFlow,FlowAuthorityError} from './flow-authority.ts';
 export type {BoundFlow,FlowPermit} from './flow-authority.ts';
 
 export {readBillingVenue,readVenueHistory} from './billing-venues.ts';
-export {effectiveVenueLevel} from './venue-service-rules.ts';
+export {effectiveVenueLevel,levelAllows} from './venue-service-rules.ts';
 
 export {SignInCheckError, type SignInCheckMailer} from './sign-in-check.ts';
 

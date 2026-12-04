@@ -43,6 +43,28 @@ beforeEach(async()=>{
   owner=await signup.complete(mail.token,{password,organisationName:'Sol',legalBusinessName:'Sol SL',countryCode:'ES'});
   session=await transaction(db.pool,c=>login(c,{email:'owner@example.test',password}));a=await installation();b=await installation();
 });
+test('only a fresh naming renewal extends the spare permission and omission withdraws it',async t=>{
+  const enabled=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,false,false,true);
+  const spare={sourceNodeId:randomUUID(),nodeId:randomUUID(),
+    localPublicKey:b.key.publicKey.export({type:'spki',format:'der'}).toString('base64'),
+    cloudPublicKey:b.publicKey,tunnelPublicKey:randomBytes(32).toString('base64')};
+  const saved=async()=>(await db.pool.query("SELECT to_jsonb(i)->'emergency_handover' AS grant FROM installations i WHERE id=$1",[a.installationId])).rows[0].grant;
+  let now=Date.now();t.mock.method(Date,'now',()=>now);
+  const operation=randomUUID(),naming=()=>request(a,'renew',undefined,{emergencySpare:spare},operation);
+  const result=await enabled.execute('renew',naming());
+  assert.equal(Date.parse(result.leaseExpiresAt!),now+3_600_000);
+  assert.deepEqual(await saved(),{spare,expiresAt:now+86_400_000});
+  const initial=await saved();
+  now+=3_600_001;
+  await enabled.execute('renew',naming());
+  assert.deepEqual(await saved(),initial);
+  await enabled.execute('renew',request(a,'renew',undefined,{emergencySpare:spare}));
+  assert.equal((await saved()).expiresAt,now+86_400_000);
+  await enabled.execute('renew',request());
+  await enabled.execute('renew',naming());
+  assert.equal(await saved(),null);
+});
+
 test('version two discovers only its installation grant without changing service configuration',async()=>{
   await store.configure(a.installationId,0,[{service:'remote_access',state:'ready',configuration:{hostname:'venue.example.test'}}]);
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);

@@ -41,8 +41,8 @@ export async function readBoundedJsonObjectWithSize(request: Request, maxBytes: 
     if (reader) {void reader.cancel().catch(() => {}); reader.releaseLock();}
   }
 }
-export async function readAccountBody(request: Request, fields: readonly string[], optional: readonly string[] = []): Promise<Record<string, string>> {
-  const parsed = await readBoundedJsonObject(request);
+export async function readAccountBody(request: Request, fields: readonly string[], optional: readonly string[] = [], maxBytes?:number): Promise<Record<string, string>> {
+  const parsed = await readBoundedJsonObject(request,maxBytes);
   if (Object.keys(parsed).length < fields.length
       || optional.some(field => field in (parsed as object) && typeof (parsed as Record<string, unknown>)[field] !== 'string')
       || fields.some(field => typeof (parsed as Record<string, unknown>)[field] !== 'string')

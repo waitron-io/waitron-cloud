@@ -268,6 +268,25 @@ you inspect or change its provider records.
    found in the private test receipt. Reuse the domain only after the
    interrupted operation and the saved claim have been resolved.
 
+## Rehearse the public links after an emergency takeover
+
+Use paired synthetic boxes in Test Cloud with venue levels and
+`CLOUD_TEST_EMERGENCY_HANDOVER=1`. Switch on the existing live menu settings
+to exercise the guest link. Warm the original box’s menu and hold a staff
+connection open. Cut the link between the boxes while the original can still
+contact Cloud, then take over on the spare.
+
+The menu and staff links should follow the spare even while the old box is still
+running. Record the last response from the old box and the first from the spare
+on both links. Require the old responses and the existing staff connection to
+stop first. Confirm the spare’s own menu and new staff certificate. Check that
+the old box steps down after reading the signed chart from Cloud and that both
+links still reach the spare after the old box returns.
+
+Restore the switch and publication settings after the rehearsal. Use the
+existing owner-approved reconnect if the spare’s permission expires before it
+takes over. [Emergency request and retry contract](waitron-integration-contract.md#emergency-handover-on-test-cloud)
+
 ## Check the public menu as a guest
 
 Start with the venue’s public menu address. Use trusted HTTPS and a browser
