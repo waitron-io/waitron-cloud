@@ -278,8 +278,9 @@ the larger samples have 1,000. Each report has one source, two structured log
 entries and one to five occurrences. Bulk loading includes foreign keys, indexes
 and commit time, but excludes signing and HTTP. The runner then submits signed
 reports, retries one and reads the latest, first and absent versions through the
-real HTTP routes. Each request captures and explains all eight actual reads with
-`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`; `BOX_REPORT_COST` contains the full plans.
+real HTTP routes. Each request captures and explains eight separate reads with
+`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`. `BOX_REPORT_COST` contains the full plans.
+Cloud looks up the owner for an automatic receipt inside the write that saves it.
 
 On 7 November 2026, this command used PostgreSQL 18.6 on the Debian x86 test
 box with four CPUs and Node 26.11.1. Sizes below include table overhead and

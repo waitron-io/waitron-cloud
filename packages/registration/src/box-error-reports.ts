@@ -105,6 +105,10 @@ function body(action:Action,text:string,now:number):Report|{version:string}{
  return v as unknown as Report;
 }
 
+// Read the last committed owner without waiting on membership while the venue is locked.
+const receiptOwnerJoin=`FROM venues v LEFT JOIN organisation_memberships m
+ ON m.organisation_id=v.organisation_id AND m.is_owner`;
+
 /** Report identities belong here: installation_operations also feeds customer usage. */
 export class BoxErrorReports{
  readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;readonly #featureCountry:string|undefined;
@@ -164,13 +168,13 @@ export class BoxErrorReports{
      SELECT digest,'feature-request',operation_id FROM country_feature_requests WHERE installation_id=$1 AND operation_id=$2`,
     [routing.installationId,claims.operationId])).rows[0];
     if(prior&&(prior.digest!==digest||prior.kind!=='automatic'||prior.operation_id!==claims.operationId))throw new BoxErrorReportError('conflict');
-    if(!prior){
-     const reportedAt=new Date(report.time);
-     const owner=venue.environment==='test'?await this.#receiptOwner(client,initial.venue_id,reportedAt):null;
-     await client.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,code,source,version_major,version_minor,version_patch,reported_at,occurrences,logs,automatic_receipt_owner_id,automatic_report_body)
-      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14)`,
-     [routing.installationId,claims.operationId,venue.environment,digest,report.code,report.source,...parts,reportedAt,report.count,JSON.stringify(report.logs),owner,owner===null?null:claims.body]);
-    }
+    if(!prior)await client.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,code,source,version_major,version_minor,version_patch,reported_at,occurrences,logs,automatic_receipt_owner_id,automatic_report_body)
+     SELECT $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,m.account_id,
+      CASE WHEN m.account_id IS NOT NULL THEN $14::text END
+     ${receiptOwnerJoin} AND $4='test' AND m.owner_since <= $11
+     WHERE v.id=$1`,
+    [initial.venue_id,routing.installationId,claims.operationId,venue.environment,digest,report.code,report.source,...parts,new Date(report.time),
+     report.count,JSON.stringify(report.logs),venue.environment==='test'?claims.body:null]);
     this.#verify(action,envelope,row,venue.environment,routing.installationId);return {accepted:true};
    }
    const result=await client.query<{held:boolean}>(`WITH predecessor AS MATERIALIZED (
@@ -225,12 +229,6 @@ export class BoxErrorReports{
     (SELECT m.account_id FROM organisation_memberships m JOIN venues v ON v.organisation_id=m.organisation_id
      WHERE v.id=$3 AND m.is_owner))`,[country,environment,venueId,installationId,operationId,digest,title,description,exactBody,reportedAt]);
  }
- // Read the last committed owner without waiting on membership while the venue is locked.
- async #receiptOwner(client:PoolClient,venueId:string,reportedAt:Date|null=null):Promise<string|null>{
-  return (await client.query<{account_id:string}>(`SELECT m.account_id FROM organisation_memberships m
-   JOIN venues v ON v.organisation_id=m.organisation_id WHERE v.id=$1 AND m.is_owner
-    AND ($2::timestamptz IS NULL OR m.owner_since <= $2)`,[venueId,reportedAt])).rows[0]?.account_id??null;
- }
  async #staff(client:PoolClient,action:'staff-report'|'staff-description',installationId:string,venueId:string,environment:string,operationId:string,signed:string,{value,text}:StaffAttachment){
   if(await this.#featureDigest(client,installationId,operationId))throw new BoxErrorReportError('conflict');
   const digest=createHash('sha256').update(JSON.stringify([action,signed])).digest('hex');
@@ -246,7 +244,7 @@ export class BoxErrorReports{
     :prior.description_operation_id===operationId&&prior.description_digest===digest;
    if(!identical||prior.environment!==environment)throw new BoxErrorReportError('conflict');return;
   }
-  const owner=await this.#receiptOwner(client,venueId);
+  const owner=(await client.query<{account_id:string|null}>(`SELECT m.account_id ${receiptOwnerJoin} WHERE v.id=$1`,[venueId])).rows[0]?.account_id??null;
   if(action==='staff-description'){
    if(target!.description!==null)throw new BoxErrorReportError('conflict');
    const d=value as StaffDescription,copy=owner!==null&&owner===target!.staff_receipt_owner_id;
