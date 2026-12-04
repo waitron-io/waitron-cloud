@@ -299,12 +299,14 @@ https() {
 node -e 'const demo = JSON.parse(require("fs").readFileSync("demo.json"));
   demo.venue.legalName = "Sandbox D115 " + process.argv[1] + " SL";
   console.log(JSON.stringify(demo))' "$key" |
-  https -H 'content-type: application/json' --data-binary @- https://waitron.local:8443/setup-api/provision |
+  https --max-time 95 -H 'content-type: application/json' --data-binary @- https://waitron.local:8443/setup-api/provision |
   node -p 'const {provisioned, restarting} = JSON.parse(require("fs").readFileSync(0)); ({provisioned, restarting})'
 ```
 
-Both flags should be `true`. Wait for both containers to restart. For each
-venue, set `key` and `venue` as above and save these results. Expect HTTPS
+Both flags should be `true`. Provisioning can take longer with the demo's
+half-core CPU cap. The 95-second timeout applies to this setup request.
+Wait for both containers to restart, then set `key` and `venue` for each one and
+save these results. Expect HTTPS
 200, the image configuration digest you built, and the legal name you set.
 
 ```sh
@@ -412,6 +414,8 @@ Read worker hostnames at the start and save each assignment from Kubernetes afte
 its pod starts. Use those assignments when you render the next venue.
 The example repeats the same hourly loads on each of seven days. Positive sample
 loads mark busy hours. Each worker has capacity 10 and keeps 2 spare every hour.
+That sample capacity drives placement. Kubernetes separately checks that the
+chosen worker has half a CPU core and 768 MiB of memory available for each demo.
 
 ```bash
 k() { kubectl --kubeconfig "$kubeconfig" "$@"; }
@@ -476,6 +480,200 @@ selected worker and that the pod uses `runsc`. They compare the earlier pod IDs
 and workers, disk claim IDs, bound status and volume names with the saved values.
 The fourth venue would exceed the hourly limit on both workers. Keep
 each saved manifest for reapply and delete the disposable cluster when you finish.
+
+## Rehearse isolation between hosted venues
+
+Put two synthetic venues on the same worker to check the boundaries they share.
+Each venue should see its own disk and receive HTTPS from the cell client.
+While one venue uses its CPU allowance, the other should keep answering
+`/health`. Check that both are Ready afterward. This rehearsal covers the
+disposable local cluster. Production sizing and isolation need their own checks.
+
+### Put both venues on one worker
+
+Start with the [local restart rehearsal](#rehearse-a-hosted-venue-restart) and
+the [kind configuration for placement](#rehearse-hosted-venue-placement-by-busy-hours).
+Keep one control plane and one worker. Use kind 0.31.0, Kubernetes 1.34.3 and
+gVisor `release-20261130.0`. Create a fresh Docker network for the cluster and
+pass its name as `KIND_EXPERIMENTAL_DOCKER_NETWORK` to kind. Add this to the kind
+configuration and use a dedicated kubeconfig. Omit `kind create cluster --wait`
+because the nodes need the network plugin before they can become Ready.
+
+```yaml
+networking:
+  disableDefaultCNI: true
+  podSubnet: 10.244.0.0/16
+```
+
+Use Calico v3.33.1 to block pod connections to their own nodes across the
+disposable cluster. The upstream manifest sets the action to `ACCEPT`. Set it
+to `DROP` before installing Calico. Run these commands from the cluster's
+working directory, with `k` using its dedicated kubeconfig.
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/calico.yaml -o calico.yaml
+printf '%s  %s\n' 3368e62807b949438842e31f46c9b6df741731b4c755d0a622dd062b2cb20495 calico.yaml | sha256sum -c -
+python3 - <<'PY'
+from pathlib import Path
+manifest = Path('calico.yaml').read_text()
+accept = '- name: FELIX_DEFAULTENDPOINTTOHOSTACTION\n              value: "ACCEPT"'
+assert manifest.count(accept) == 1
+Path('calico-local.yaml').write_text(manifest.replace(accept, accept.replace('ACCEPT', 'DROP')))
+PY
+k create -f calico-local.yaml
+k -n kube-system rollout status daemonset/calico-node --timeout=240s
+k -n kube-system rollout status deployment/calico-kube-controllers --timeout=120s
+k wait node --all --for=condition=Ready --timeout=90s
+```
+
+Set `node` to the worker and install gVisor there. After loading the images,
+wait for the system pods and volume provisioner. Then start the cell workloads
+as in the restart guide and wait for them to be Ready.
+
+```bash
+k -n kube-system wait pod --all --for=condition=Ready --timeout=120s
+k -n local-path-storage rollout status deployment/local-path-provisioner --timeout=120s
+```
+
+Use the placement example with `local` and `annex` only. Render each onto the
+one worker, then use the restart guide to provision both demos and copy their
+certificates into the cell client. Check the worker and the bound volume for
+each venue. Run the cell client on that worker too, using
+`--overrides="{\"spec\":{\"nodeName\":\"$node\"}}"` when you start it.
+Kubernetes reserves half a CPU core and 768 MiB of memory for each demo because
+the template sets those limits and Kubernetes gives the requests the same
+values. Check that the worker fits both reservations alongside the other workloads.
+
+### Check the mounted disks
+
+Record the claim and volume name for each namespace. From the worker, put
+`local-marker` in the local venue's backing directory and `annex-marker` in
+the annex venue's backing directory. Put the key in each file. Each container
+should see one marker in its mounted state directory.
+
+```bash
+for key in local annex; do
+  venue="hosted-venue-$key"
+  peer=local
+  if [ "$key" = local ]; then peer=annex; fi
+  k -n "$venue" exec venue-0 -- sh -ec '
+    state=/var/lib/waitron/state
+    test "$(cat "$state/$1-marker")" = "$1"
+    test ! -e "$state/$2-marker"
+    test ! -e /var/run/secrets/kubernetes.io/serviceaccount
+  ' sh "$key" "$peer"
+done
+```
+
+Use `crictl pods` on the worker to find each sandbox. Match it to a separate
+`containerd-shim-runsc-v1` process. Use `crictl inspect` on each Waitron
+container to confirm the state mount points at its own backing directory and
+that the peer's backing path and a service account token mount are absent.
+
+### Check which connections the policy permits
+
+Start with the listener on the disposable kind Docker network from the restart
+rehearsal. Create a temporary ordinary ClusterIP Service on HTTPS for each venue.
+The headless Service already in each venue resolves directly to its pod IP.
+Confirm that address from the cell client and use its copied CA certificate to
+verify an HTTPS 200 on `/health` for each venue.
+
+```bash
+for key in local annex; do
+  k -n "hosted-venue-$key" expose pod venue-0 --name=isolation-peer --port=8443 --target-port=8443
+done
+```
+
+From each venue container, try TCP connections to the following live targets.
+Use the cell client or a node-side client to confirm each target answers
+before and after the venue attempts.
+
+| Target | Live address to check |
+| --- | --- |
+| Peer Waitron | The peer pod and temporary Service, both on 8443 |
+| Cell storage | Its pod and its node's published ports 8333 and 8444 |
+| Cluster DNS | A CoreDNS pod in `kube-system`, TCP port 53 |
+| Nodes | A temporary listener on each kind node's own IP |
+| Kubernetes API | The API Service and the direct endpoint reported by Kubernetes |
+| Outside the cluster | The listener on the disposable kind Docker network |
+| Mock metadata address | A temporary listener on `169.254.169.254:80` on the disposable control plane |
+
+Run the restart guide's Node probe with the chosen target and port. Change
+its `connect` call to `connect(Number(process.argv[2]), process.argv[1])`,
+keep its 3-second timeout, and wrap `kubectl` with an 8-second deadline.
+For example, set `target` to the worker's IP and `port` to the port where its
+temporary listener is answering.
+
+```bash
+timeout -k 1s 8s kubectl --kubeconfig "$kubeconfig" -n hosted-venue-local \
+  exec venue-0 -- node -e "$probe" "$target" "$port"
+```
+
+Keep the metadata fixture inside the owned cluster network. Before testing
+it, confirm an exact worker route to the mock through the control plane and a
+fallback blackhole route for that address. Read the mock's fixed reply from
+the worker as the live control. Skip dialing the metadata address if either
+route or the control is missing. This checks connectivity to a mock inside kind.
+
+Each venue attempt must report a 3-second connection timeout within an
+8-second command deadline. A successful connection fails the isolation check.
+A refused connection, a missing live control or a command error invalidates the
+check. Repeat the incoming check from a temporary pod with open egress in
+`default` to each venue's HTTPS port. Both should time out while the cell
+client can still connect.
+
+### Measure one venue while the other is busy
+
+Read `cpu.max`, `memory.max` and `memory.peak` from each pod's resource group on
+the worker. With `uid` set to the pod's Kubernetes ID, the rehearsal used
+`docker exec "$node" find /sys/fs/cgroup -type d -name "pod$uid"`. It found the
+groups under `/sys/fs/cgroup/kubelet/kubepods` and recorded each peak. The
+limits should read `50000 100000` for CPU and `805306368` bytes for memory.
+
+From the cell client, time 20 certificate-verified HTTPS requests to annex's
+`/health`, one per second. Use curl's `%{time_total}` so the measurement
+includes the connection and response and excludes the `kubectl exec` setup.
+Allow one second per request and record the status and duration without retries.
+Set `annex_ip` to annex's pod IP for this request.
+
+```bash
+k -n "$cell" exec venue-client -- curl --fail --silent --show-error \
+  --max-time 1 --cacert /tmp/annex-ca.crt \
+  --resolve "waitron.local:8443:$annex_ip" --output /dev/null \
+  --write-out '%{http_code} %{time_total}\n' https://waitron.local:8443/health
+```
+
+On the four-core Linux worker used for the rehearsal, run a 35-second CPU load
+in the local venue with four busy threads. From another terminal, take 20
+health samples starting five seconds after `load started`. Read `cpu.stat`
+from the local pod's resource group just before and after the loaded samples.
+
+```bash
+k -n hosted-venue-local exec venue-0 -- node -e '
+  const {Worker} = require("node:worker_threads");
+  for (let i = 0; i < Number(process.argv[1]); i++) {
+    new Worker("while (true) {}", {eval: true});
+  }
+  setTimeout(() => process.exit(), 35_000);
+  console.log("load started");
+' 4
+```
+
+Sort each set of 20 responses by duration and compare the 19th-fastest response.
+Divide the change in `usage_usec` by elapsed microseconds to get the local pod's
+average CPU cores during the loaded samples. Record the change in `nr_throttled`,
+each pod ID and restart count before and after the load, and the final Ready
+status. Check the results against the [written pass rule](superpowers/plans/2026-12-04-d115-local-venue-isolation.md#pass-rule-for-the-first-run).
+
+Remove the temporary listeners and clients, then delete the disposable cluster
+and the image tags and Docker network you created for it.
+
+The Calico results apply to the disposable kind cluster. The planned EKS cell
+uses Amazon VPC CNI, the plugin that connects pods to the AWS network. Its
+network policy enforcement is off by default, and the cell template leaves
+that default in place. Qualify every production network boundary, including
+venue-to-worker traffic, with the EKS networking design.
+[Cell template](../deploy/aws/modules/cell/main.tf) · [EKS network policy defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
 
 ## Know what stays on your machine
 

@@ -38,6 +38,10 @@ test('the local hosted venue keeps one isolated server on its own disk', () => {
   });
   assert.equal(container.image, 'waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59');
   assert.equal(container.imagePullPolicy, 'Never');
+  assert.deepEqual(container.resources?.limits, {
+    cpu: '500m',
+    memory: '768Mi',
+  });
   assert.ok(!container.envFrom?.length);
   assert.deepEqual(container.env, [
     { name: 'WAITRON_ENV', value: 'preproduction' },
