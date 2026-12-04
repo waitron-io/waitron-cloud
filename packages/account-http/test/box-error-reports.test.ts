@@ -35,6 +35,42 @@ test('a free registered box submits through the real signed route without usage 
  }finally{await f.db.close();}
 });
 
+test('the first signed test report keeps its exact body and owner across a retry',async()=>{
+ const f=await fixture();try{
+  const successor=await connectedVenue(f.db,f.issuer,origin);
+  const operationId=randomUUID(),body={...report(),time:Date.now()};
+  const {logs,...fields}=body;
+  const raw=JSON.stringify({logs,...fields});
+  const send=async()=>{
+   const reply=await f.request('error-report',f.box.proof('error-report',body,operationId,f.box.lease,raw));
+   assert.equal(reply.status,200,await reply.clone().text());
+  };
+  await send();
+  await f.db.pool.query('DELETE FROM organisation_memberships WHERE organisation_id=$1',[f.box.organisationId]);
+  await f.db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,owner_since) VALUES($1,$2,true,$3)',
+   [successor.accountId,f.box.organisationId,new Date(body.time+1)]);
+  await send();
+  const earlier=randomUUID();
+  assert.equal((await f.send(body,f.box,earlier)).status,200);
+  const {rows}=await f.db.pool.query(`SELECT automatic_receipt_owner_id AS owner,automatic_report_body AS body
+   FROM installation_error_reports WHERE operation_id IN ($1,$2) ORDER BY operation_id=$2`,[operationId,earlier]);
+  assert.deepEqual(rows,[{owner:f.box.accountId,body:raw},{owner:null,body:null}]);
+ }finally{await f.db.close();}
+});
+
+test('a production automatic report is accepted without retaining its exact body',async()=>{
+ const f=await fixture();try{
+  const {box}=f,now=Date.now(),operationId=randomUUID();
+  await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[box.venueId]);
+  const lease=f.issuer.issue({origin,leaseId:randomUUID(),installationId:box.installationId,venueId:box.venueId,environment:'production',
+   publicKey:box.installationKey,issuedAt:now,expiresAt:now+3600000});
+  const reply=await f.request('error-report',box.proof('error-report',{...report(),time:now},operationId,lease));
+  assert.equal(reply.status,200,await reply.clone().text());
+  const {rows}=await f.db.pool.query('SELECT environment,automatic_receipt_owner_id,automatic_report_body FROM installation_error_reports WHERE operation_id=$1',[operationId]);
+  assert.deepEqual(rows,[{environment:'production',automatic_receipt_owner_id:null,automatic_report_body:null}]);
+ }finally{await f.db.close();}
+});
+
 test('new errors need five occurrences and two boxes; a lone invented predecessor cannot hide the hold',async()=>{
  const f=await fixture();try{
   const b=await connectedVenue(f.db,f.issuer,origin);

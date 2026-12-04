@@ -38,6 +38,12 @@ const visibleReports = `
  WHERE v.id=$1 AND r.kind='staff' AND r.staff_receipt_owner_id=$2
   AND r.reported_at >= $3::timestamptz AND r.staff_report_body IS NOT NULL
  UNION ALL
+ SELECT r.installation_id,r.operation_id,r.reported_at,r.received_at,'automatic',
+  r.version_major,r.version_minor,r.version_patch,NULL,NULL,r.automatic_report_body,NULL
+ FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id JOIN venues v ON v.id=i.venue_id
+ WHERE v.id=$1 AND r.kind='automatic' AND r.environment='test' AND v.environment='test'
+  AND r.automatic_receipt_owner_id=$2 AND r.reported_at >= $3::timestamptz AND r.automatic_report_body IS NOT NULL
+ UNION ALL
  SELECT f.installation_id,f.operation_id,f.reported_at,f.received_at,'feature-request',
   NULL,NULL,NULL,NULL,NULL,f.receipt_body,NULL
  FROM country_feature_requests f
@@ -51,7 +57,7 @@ type SummaryRow = {
  operation_id: string;
  reported_at: Date;
 } & ({kind: 'feature-request'} | {
- kind: 'staff';
+ kind: 'staff'|'automatic';
  version_major: number;
  version_minor: number;
  version_patch: number;
@@ -92,7 +98,7 @@ export async function sentReportsResponse(c: Context, {pool, origin, featureCoun
    if (!row) throw denied();
    await resolveSession(client, token, proof);
    const detail = {venueId, installationId, reportId, reportBody: row.report_body};
-   return row.kind === 'feature-request' ? {...detail, kind: row.kind} : {...detail, descriptionBody: row.description_body};
+   return row.kind === 'staff' ? {...detail, descriptionBody: row.description_body} : {...detail, kind: row.kind};
   }
 
   let cursorTime: string|null = null;
@@ -109,10 +115,10 @@ export async function sentReportsResponse(c: Context, {pool, origin, featureCoun
    ORDER BY received_at DESC,installation_id DESC,operation_id DESC LIMIT $8`, [...scope, cursorTime, after?.[0], after?.[1], pageSize + 1]);
   const reports = rows.slice(0, pageSize).map(row => {
    const summary = {installationId: row.installation_id, reportId: row.operation_id, reportedAt: row.reported_at.toISOString()};
-   return row.kind === 'feature-request' ? {...summary, kind: row.kind} : {
-    ...summary, version: `${row.version_major}.${row.version_minor}.${row.version_patch}`,
-    bugStatus: row.bug_status, fixedVersion: row.fixed_version,
-   };
+   if (row.kind === 'feature-request') return {...summary, kind: row.kind};
+   const version = `${row.version_major}.${row.version_minor}.${row.version_patch}`;
+   return row.kind === 'automatic' ? {...summary, version, kind: row.kind}
+    : {...summary, version, bugStatus: row.bug_status, fixedVersion: row.fixed_version};
   });
   const last = reports.at(-1);
   const nextCursor = rows.length > pageSize && last

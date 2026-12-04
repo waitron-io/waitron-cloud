@@ -617,6 +617,10 @@ use separate actions and rate scopes for registered installations, including fre
 ones. See the [box report contract](../../docs/box-error-reports.md) for the bounded
 fields, retry rules and synthetic-only version holds.
 
+In **Sent reports**, a test venue's current owner can read the exact body of
+an automatic report accepted during their ownership. Cloud keeps the first copy
+across retries. The box supplies the automatic reporting choice.
+
 From the account portal, you can inspect your organisation's installations. The
 account API provides GET `/api/account/installations`. POST
 `/api/account/installations/revoke` stops the Cloud connection. POST

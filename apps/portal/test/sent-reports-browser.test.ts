@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {createHash, randomUUID} from 'node:crypto';
+import {createHash, createHmac, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {bugStatusCommand} from '../../../packages/operations/test/staff-bug-status-fixture.ts';
 import {connectedVenue} from '../../../packages/translation/test/fixtures.ts';
@@ -27,6 +27,13 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    const reply = await fetch(f.origin + '/api/installations/' + action, {method: 'POST', headers: {'content-type': 'application/json'}, body: JSON.stringify({...signed, body})});
    assert.equal(reply.status, 200, await reply.clone().text());
   }
+  const automatic = {code: 'storage.disk_full', source: 'disk.ts#write', time: Date.now(), version: '2.3.4', count: 1, logs: []};
+  const automaticBody = JSON.stringify(automatic);
+  const automaticSend = await fetch(f.origin + '/api/installations/error-report', {
+   method: 'POST', headers: {'content-type': 'application/json'},
+   body: JSON.stringify(box.proof('error-report', automatic, randomUUID(), box.lease)),
+  });
+  assert.equal(automaticSend.status, 200, await automaticSend.clone().text());
   const context = await f.browser.newContext({locale: 'en', colorScheme: 'light', viewport: {width: 390, height: 844}});
   const page = await context.newPage();
   page.setDefaultTimeout(7000);
@@ -44,7 +51,11 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
   const layouts = screenshots
    ? (['en', 'es'] as const).flatMap(locale => (['light', 'dark'] as const).flatMap(colorScheme => [390, 1280].map(width => ({locale, colorScheme, width}))))
    : [{locale: 'en', colorScheme: 'light', width: 390} as const];
+  const sentReportsRateKey = createHmac('sha256', Buffer.from(f.db.rateKey, 'hex'))
+   .update(JSON.stringify(['sent-reports-account', box.accountId])).digest('hex');
   for (const {locale, colorScheme, width} of layouts) {
+   // Each screenshot layout gets its own request budget.
+   if (screenshots) await f.db.pool.query('DELETE FROM account_rate_limits WHERE key=$1', [sentReportsRateKey]);
    const label = locale === 'en' ? 'Sent reports' : 'Informes enviados';
    await page.setViewportSize({width, height: 900});
    await page.emulateMedia({colorScheme});
@@ -79,6 +90,15 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    assert.equal(await region.locator('pre em').count(), 0);
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
    if (screenshots) await region.screenshot({path: `${screenshots}/feature-${locale}-${colorScheme}-${width}.png`});
+   const automaticButton = region.getByRole('button', {
+    name: locale === 'en' ? /Automatic report.*2\.3\.4$/ : /Informe automático.*2\.3\.4$/,
+   });
+   await automaticButton.press('Enter');
+   await region.getByRole('heading', {name: locale === 'en' ? 'Report' : 'Informe', exact: true}).waitFor();
+   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H5');
+   assert.deepEqual(await region.locator('pre').allTextContents(), [automaticBody]);
+   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+   if (screenshots) await region.screenshot({path: `${screenshots}/automatic-${locale}-${colorScheme}-${width}.png`});
    if (!compared) {
     await page.getByRole('button', {name: 'Feature requests', exact: true}).press('Enter');
     const country = page.locator('.country-feature-requests');
