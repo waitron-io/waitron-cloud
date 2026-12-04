@@ -715,8 +715,9 @@ docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t "$verifier_image" .
 ```
 
 Follow the [local isolation setup](#put-both-venues-on-one-worker) through Calico,
-`runsc`, the cell workloads and `venue-client`. In the command that renders the
-cell workloads, add these lines just after it defines `account`.
+`runsc`, the cell workloads and `venue-client`. Add `--nodes "$cluster-worker"`
+when you load the cell and demo images. In the command that renders the cell
+workloads, add these lines just after it defines `account`.
 
 ```js
 account.env.find(e => e.name === 'CLOUD_TEST_SERVICE_PLANS').value = '0';
@@ -730,7 +731,7 @@ from the Cloud checkout.
 ```sh
 (
   trap 'KUBECONFIG="$kubeconfig" kind delete cluster --name "$cluster"' EXIT
-  kind load docker-image --name "$cluster" "$verifier_image" &&
+  kind load docker-image --name "$cluster" --nodes "$cluster-worker" "$verifier_image" &&
     node scripts/rehearse-hosted-venue-backup.mjs \
       "$kubeconfig" "$cluster" "$capture_image" "$verifier_image"
 )
