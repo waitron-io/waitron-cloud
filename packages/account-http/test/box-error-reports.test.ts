@@ -35,8 +35,8 @@ test('a free registered box submits through the real signed route without usage 
  }finally{await f.db.close();}
 });
 
-test('the first signed test report keeps its exact body and owner across a retry',async()=>{
- const f=await fixture();try{
+test('the first signed test report keeps its exact body and committed owner through handover and retry',async()=>{
+ const f=await fixture(),holder=await f.db.secondPool.connect();try{
   const successor=await connectedVenue(f.db,f.issuer,origin);
   const operationId=randomUUID(),body={...report(),time:Date.now()};
   const {logs,...fields}=body;
@@ -45,17 +45,23 @@ test('the first signed test report keeps its exact body and owner across a retry
    const reply=await f.request('error-report',f.box.proof('error-report',body,operationId,f.box.lease,raw));
    assert.equal(reply.status,200,await reply.clone().text());
   };
-  await send();
-  await f.db.pool.query('DELETE FROM organisation_memberships WHERE organisation_id=$1',[f.box.organisationId]);
-  await f.db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,owner_since) VALUES($1,$2,true,$3)',
+  await holder.query('BEGIN');
+  await holder.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE',[f.box.organisationId]);
+  await holder.query('DELETE FROM organisation_memberships WHERE organisation_id=$1',[f.box.organisationId]);
+  await holder.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,owner_since) VALUES($1,$2,true,$3)',
    [successor.accountId,f.box.organisationId,new Date(body.time+1)]);
+  const firstSend=send();
+  try{
+   const deadline=new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('automatic receipt waited for handover')),2500).unref());
+   await Promise.race([firstSend,deadline]);
+  }finally{await holder.query('COMMIT');await firstSend;}
   await send();
   const earlier=randomUUID();
   assert.equal((await f.send(body,f.box,earlier)).status,200);
   const {rows}=await f.db.pool.query(`SELECT automatic_receipt_owner_id AS owner,automatic_report_body AS body
    FROM installation_error_reports WHERE operation_id IN ($1,$2) ORDER BY operation_id=$2`,[operationId,earlier]);
   assert.deepEqual(rows,[{owner:f.box.accountId,body:raw},{owner:null,body:null}]);
- }finally{await f.db.close();}
+ }finally{await holder.query('ROLLBACK');holder.release();await f.db.close();}
 });
 
 test('a production automatic report is accepted without retaining its exact body',async()=>{
