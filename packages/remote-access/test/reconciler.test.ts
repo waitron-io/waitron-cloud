@@ -53,7 +53,7 @@ async function csrAndCertificate(hostname:string,days=90){
 }
 function certificateFor(key:string,csr:string,hostname:string,days:number){
  const request=forge.pki.certificationRequestFromPem(csr);
- const certificate=forge.pki.createCertificate();certificate.publicKey=request.publicKey!;certificate.serialNumber=randomBytes(8).toString('hex');certificate.setSubject([{name:'commonName',value:hostname}]);certificate.setIssuer(certificate.subject.attributes);
+ const certificate=forge.pki.createCertificate();certificate.publicKey=request.publicKey!;certificate.serialNumber=randomBytes(8).toString('hex');certificate.setSubject(request.subject.attributes);certificate.setIssuer([{name:'commonName',value:'Synthetic certificate authority'}]);
  certificate.validity.notBefore=new Date(Date.now()-90*86400000);certificate.validity.notAfter=new Date(Date.now()+days*86400000);certificate.setExtensions([{name:'subjectAltName',altNames:[{type:2,value:hostname}]}]);certificate.sign(forge.pki.privateKeyFromPem(key));
  return forge.pki.certificateToPem(certificate);
 }

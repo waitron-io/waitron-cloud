@@ -48,7 +48,6 @@
       "spec": {"replicas": 2, "template": {"spec": {"containers": [{
         "name": "remote-worker", "image": "remote-reconciler", "workingDir": "/app",
         "command": ["node", "deploy/kubernetes/remote-worker.mjs"],
-        "resources": {"limits": {"memory": "256Mi"}},
         "readinessProbe": {"exec": {"command": ["test", "-f", "/tmp/remote-worker-ready"]}, "periodSeconds": 2}
       }]}}}
     }

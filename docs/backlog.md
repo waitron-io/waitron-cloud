@@ -513,8 +513,10 @@ are built; the [local two-cell proof](local-remote-access.md#run-the-proof) cove
 real-domain trial still needs a certificate readback and a page load on mobile data;
 automatic staff certificate installation on the appliance needs qualification. Waitron owns
 taking its staff name from Cloud and omitting the Common Name from certificate requests
-for staff addresses longer than 64 characters (A1863). Live Let’s Encrypt,
-Route53, production keys and multi-gateway coordination remain production gates.
+for staff addresses longer than 64 characters (A1863). The country manifest leaves
+memory sizing for its local signer to the cluster. Size the live issuer when wiring
+production certificate issuance. Live Let’s Encrypt, Route53, production keys and
+multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
