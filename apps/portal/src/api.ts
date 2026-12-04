@@ -129,7 +129,7 @@ export function browserCsrfToken() {
  const values=document.cookie.split(';').map(value=>value.trim()).filter(value=>value.startsWith(name+'='));
  return values.length===1?values[0]!.slice(name.length+1):'';
 }
-export async function accountRequest<T>(path: string, body?: Record<string, unknown>, signal?: AbortSignal, csrfOverride?: string): Promise<ApiResult<T>> {
+export async function accountRequest<T>(path: string, body?: Record<string, unknown>, signal?: AbortSignal, csrfOverride?: string, options?: {recoverySources?: boolean}): Promise<ApiResult<T>> {
   const keyDownload = path === '/backups/download-key';
   const manifestDownload = path === '/backups/download-manifest';
   const wholeDownload = keyDownload || manifestDownload || path === '/backups/download';
@@ -143,7 +143,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const venueEmail = path.startsWith('/venue-email/'), staffEmail = path.startsWith('/staff-email/');
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
-  if (path === '/recovery/inspect') headers['X-Waitron-Recovery-Sources'] = '1';
+  if (path === '/recovery/inspect' && options?.recoverySources) headers['X-Waitron-Recovery-Sources'] = '1';
   if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || staffEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/usage/read' || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportProof || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
     headers['X-CSRF-Token'] = csrfOverride ?? browserCsrfToken();
   }

@@ -17,6 +17,7 @@ export function recoveryScreen(app:PortalApp){
  const continuous=accepted==='snapshot'?undefined:b.page?.continuousRecovery,usingContinuous=r.source==='continuous';
  const snapshotAvailable=accepted!=='continuous'&&b.hasCheckedSnapshot;
  const check=r.snapshotCheck?.venueId===b.venueId?r.snapshotCheck?.status:undefined;
+ const noCheckedSnapshots=!!b.page&&b.page.venueId===b.venueId&&accepted!=='continuous'&&!snapshotAvailable&&check!=='checked';
  const sourceDisabled=selectionDisabled||b.pending;
  const ready=available&&b.page?.venueId===r.venueId&&(usingContinuous?!!continuous:r.source==='snapshot'&&snapshotAvailable);
  const selectingSnapshot=op?op.source.kind==='snapshot'&&op.pointId===null:!usingContinuous;
@@ -59,9 +60,9 @@ export function recoveryScreen(app:PortalApp){
       ${b.pending?html`<p role="status">${c.wait}</p>`:nothing}
       ${b.waiting?html`<p role="status">${c.recoverySourceRetry}</p>`:nothing}
       ${b.error?html`<wt-button .disabled=${sourceDisabled} @click=${()=>{void b.load();}}>${c.retry}</wt-button>`:nothing}
-      ${accepted==='snapshot'?html`<p>${c.recoveryAcceptsSnapshot}</p><p role="status">${check==='checked'?c.recoverySnapshotChecked:check==='none'?c.recoverySnapshotNone:check==='unavailable'?c.recoverySnapshotCheckUnavailable:nothing}</p>`:nothing}
+      ${accepted==='snapshot'?html`<p>${c.recoveryAcceptsSnapshot}</p><p role="status">${check==='checked'?c.recoverySnapshotChecked:check==='none'&&!noCheckedSnapshots?c.recoverySnapshotNone:check==='unavailable'?c.recoverySnapshotCheckUnavailable:nothing}</p>`:nothing}
       ${accepted==='continuous'?html`<p>${continuous?c.recoveryAcceptsContinuous:c.recoveryContinuousUnavailable}</p>`:nothing}
-      ${!accepted&&b.page&&!snapshotAvailable?html`<p>${b.page.points.length?c.recoveryNoCheckedSnapshots:c.noSnapshots}</p>`:nothing}
+      ${noCheckedSnapshots?html`<p>${b.page?.points.length?c.recoveryNoCheckedSnapshots:c.noSnapshots}</p>`:nothing}
       ${ready?html`
         ${continuous?html`<label class="disclosure"><input type="radio" name="recovery-source" .checked=${usingContinuous} ?disabled=${sourceDisabled} @change=${()=>b.selectContinuous()}> ${c.recoveryContinuous}</label>
           <dl><dt>${c.recoveryRecoverable}</dt><dd><time datetime=${continuous.recoverableAt}>${formatDateTime(continuous.recoverableAt,app.locale)}</time></dd><dt>${c.recoveryChecked}</dt><dd><time datetime=${continuous.checkedAt}>${formatDateTime(continuous.checkedAt,app.locale)}</time></dd></dl>`:nothing}

@@ -22,6 +22,9 @@ export class RecoveryController {
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  inspect(){return this.#exchange('inspect');}
+ #inspectRequest(body:Record<string,string>){
+  return this.#request<RecoveryView>('/recovery/inspect',body,undefined,undefined,{recoverySources:true});
+ }
  async checkSnapshots(venueId:string|undefined,refresh=false){
   const requestId=this.requestId;
   if(!venueId||!requestId||this.view?.acceptedSource!=='snapshot'){
@@ -31,7 +34,7 @@ export class RecoveryController {
   if(this.waiting||(!refresh&&this.snapshotCheck?.venueId===venueId))return;
   const pending={venueId,status:'pending' as const};
   this.snapshotCheck=pending;this.#changed();
-  const result=await this.#request<RecoveryView>('/recovery/inspect',{requestId,code:this.code,venueId});
+  const result=await this.#inspectRequest({requestId,code:this.code,venueId});
   if(this.snapshotCheck!==pending)return;
   if(!result.ok){
    if([401,403,410].includes(result.status)){
@@ -67,7 +70,8 @@ export class RecoveryController {
   const body:Record<string,string>={requestId:this.requestId,code:this.code};if(action==='approve')Object.assign(body,approvalPoint?{source:'snapshot',pointId:approvalPoint}:{source:approvalSource,venueId:approvalVenue},{oldServerUnavailable:'true',acceptDataLoss:'true'});
   if(action==='replace')Object.assign(body,{oldInstallationId:replacement!.oldInstallationId,oldServerUnavailable:'true',confirmReplacement:'true'});
   const generation=this.#generation,point=approvalPoint,venue=approvalVenue,source=approvalSource,proposal=this.#proposal();this.pending=true;this.error=undefined;this.#changed();
-  const result=await this.#request<RecoveryView>('/recovery/'+action,body);if(generation!==this.#generation)return;this.pending=false;
+  const result=action==='inspect'?await this.#inspectRequest(body):await this.#request<RecoveryView>('/recovery/'+action,body);
+  if(generation!==this.#generation)return;this.pending=false;
   this.recoveryExpiresAt=result.ok?undefined:result.recoveryExpiresAt;
   // A confirmed or uncertain approval consumes its confirmations before another authorisation.
   // The box can select a copy after the last inspection of a venue-only approval.
