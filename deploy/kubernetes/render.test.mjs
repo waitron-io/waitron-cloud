@@ -70,8 +70,14 @@ test('the local hosted venue keeps one isolated server on its own disk', () => {
   assert.equal(workload.metadata.name, 'venue');
   assert.equal(claim.metadata.name, 'state');
   assert.deepEqual(renderHostedVenue('annex'), annex);
+  // Rendering another venue must leave an earlier manifest in its original namespace.
   assert.deepEqual(local, template);
   assert.deepEqual(renderHostedVenue('local'), template);
+
+  for (const key of ['a', 'a-b', 'a'.repeat(50)]) {
+    const namespace = renderHostedVenue(key).items.find(item => item.kind === 'Namespace');
+    assert.equal(namespace.metadata.name, `hosted-venue-${key}`);
+  }
 });
 
 test('the local hosted venue renderer refuses invalid venue keys without a manifest', () => {
