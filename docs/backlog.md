@@ -293,7 +293,9 @@ sign-in before pairing the demo. The local account pod had no email sign-in poli
 An isolated account check reproduced HTTP 503 with those settings and received an
 email challenge after supplying the existing Test Cloud policy. Automatic capture,
 verification of a running demo's archive, production venue-to-prefix assignment,
-activation and production recovery checks remain open.
+activation and production recovery checks remain open. The production country render starts
+no backup verifier. Wire the production worker to bounded disk scratch before using it.
+The default 256 MiB memory scratch leaves no space above Waitron’s unpacking reserve.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.
