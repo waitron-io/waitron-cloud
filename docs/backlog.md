@@ -688,6 +688,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    author names and letting staff hide text that contains personal data. The [synthetic
    browser check](../apps/portal/test/sent-reports-browser.test.ts) covers exact Sent
    reports for the current owner, including automatic sends for test venues.
+   Cloud accepts a report dated before the current owner took over and omits it from both accounts' Sent reports.
    Waitron supplies the default-off choice. The report example at switch-on stays
    with Waitron.
    Waitron's A1047 owns the staff form, checked sending and offline retries.
