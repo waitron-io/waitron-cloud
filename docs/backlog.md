@@ -461,8 +461,9 @@ that names it. The reconnect the owner approves remains the fallback on Test Clo
 The [manual Docker check](test-cloud.md#local-remote-authority) exercises the signed
 planned move that emergency handover will reuse. It checks that both links refuse
 requests and an open staff connection closes after a failed apply, and that only
-the spare answers after retry and restart. The emergency reader needs Lane I’s
-published contract. The paired emergency rehearsal and production recovery remain open.
+the spare answers after retry and restart. Cloud pins Lane I’s published
+Contract 0.2.96. The Cloud emergency reader, paired rehearsal and production
+recovery remain open.
 
 On Amazon Test Cloud with CPU headroom, four fresh mobile browser sessions on one
 IPv4 connection opened a synthetic menu and dish. All 132 requests completed
