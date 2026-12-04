@@ -514,9 +514,23 @@ profile, create the paid DNS zone or request production sending access.
 
 ## Check a hosted till through the Test Cloud gateway
 
-Use the agreed shared Test Cloud window. Build the synthetic Waitron image at `8d53ce8ceb9e712b3b60880ddcf7a6dc47026797` for Linux amd64 and load it on the existing host. Measure `MemAvailable` from `/proc/meminfo` on that host. Preflight requires 2,048 MiB available before the 768 MiB till starts. Keep the existing 512 MiB running floor. Follow the coordinated backup and image upgrade above if the current Cloud image lacks this gateway feature.
+Use the agreed shared Test Cloud window. In the Waitron repository, build `deploy/Dockerfile` at revision `8d53ce8ceb9e712b3b60880ddcf7a6dc47026797` with `--platform linux/amd64 --target runtime` and load it on the existing host. Measure `MemAvailable` from `/proc/meminfo` on that host. Preflight requires 2,048 MiB available before the 768 MiB till starts. Keep the existing 512 MiB running floor. Follow the coordinated backup and image upgrade above if the current Cloud image lacks this gateway feature.
 
-Pick one synthetic venue UUID. Use `staff-v-<uuid>.<account-host>` and check that DNS already resolves it to the Test Cloud host. Create the pilot's private `waitron-cloud-test_d115-till-state` volume with the Compose project label `waitron-cloud-test` and volume label `d115-till-state`. Mount it in a one-shot container and generate a key and request with `openssl req -new -newkey rsa:2048 -nodes`, with the exact hostname as the CN and a DNS subject alternative name. Set the `tls` directory and key to UID and GID 10001, with modes `0700` and `0600`. The till needs the chain and matching key before startup. Run `node scripts/remote-acme-worker.mjs <private-configuration.json>` on the manifest worker with its existing port-80 challenge volume and ACME account key. Set the configuration's `hostname`, `csrFile`, `accountKeyFile`, `output`, `directoryUrl` and `http` fields as in the [assigned-name certificate check](#configure-a-separate-https-test-name). Set `http.zone` to the account hostname and `http.challengeDirectory` to `/run/remote-challenges`. Use `https://acme-v02.api.letsencrypt.org/directory` for this invocation. Copy only the request into the issuer's working area and copy the returned chain into the till's `tls/fullchain.pem`, beside `tls/privkey.pem`. The gateway receives neither file. Record the certificate's expiry and public certificate log entry in the pilot receipt.
+Pick one synthetic venue UUID. Use `staff-v-<uuid>.<account-host>` and check that DNS already resolves it to the Test Cloud host. Create the private `waitron-cloud-test_d115-till-state` volume with the Compose project label `waitron-cloud-test` and volume label `d115-till-state`. Mount it at `/state` in a one-shot container and generate the key and request there.
+
+```sh
+umask 077
+install -d -m 0700 /state/tls
+openssl req -new -newkey rsa:2048 -nodes -subj / \
+  -addext "subjectAltName=DNS:$TEST_CLOUD_HOSTED_TILL_HOST" \
+  -keyout /state/tls/privkey.pem -out /state/tls/request.pem
+chown 10001:10001 /state /state/tls /state/tls/*.pem
+chmod 0700 /state /state/tls
+```
+
+The Test Cloud hostname is 66 characters. The request names it in the DNS subject alternative name field because the Common Name field takes up to 64 characters. Use the approved one-shot ACME client with the existing Test Cloud account and the `/run/remote-challenges` HTTP challenge directory. Limit it to the exact DNS name in the request and use `https://acme-v02.api.letsencrypt.org/directory`. The ordinary remote staff issuer requires a Common Name. [Let's Encrypt certificate profiles](https://cps.letsencrypt.org/ca/docs/profiles/)
+
+Send only the request to the issuer. Save the returned chain as `/state/tls/fullchain.pem`, owned by UID and GID 10001. The till needs the chain and matching private key to start. Record the certificate's expiry and public certificate log entry in the pilot receipt.
 
 Run the deployment driver with the existing Cloud image ID and `amazon`. Supply the local Waitron image ID in `TEST_CLOUD_HOSTED_TILL_IMAGE` and the hostname in `TEST_CLOUD_HOSTED_TILL_HOST`. Supply `TEST_CLOUD_HOSTED_TILL_ROUTE` as the following JSON on one line, replacing the example UUID and hostname. The overlay gives the till one private address and publishes no port on the host.
 
@@ -524,7 +538,16 @@ Run the deployment driver with the existing Cloud image ID and `amazon`. Supply 
 {"venueId":"00000000-0000-4000-8000-000000000115","hostname":"staff-v-00000000-0000-4000-8000-000000000115.cloud.example.test","address":"10.80.115.2","port":8443}
 ```
 
-Start with an empty route and finish the normal preproduction setup through the gateway container’s private connection to the till. Publish the route only once setup is complete. From the Mac, check `/health` and `/pos` with `curl --write-out '%{http_code} %{ssl_verify_result}\n'` without suppressing certificate verification. Require HTTP 200 and TLS verification 0 for each. Sign in, save a cash demo sale and find it after reloading the till. Record the sale before inviting the owner to try the same address on a phone.
+Start with an empty route. Prepare the [synthetic setup JSON](local-deployment.md#rehearse-a-hosted-venue-restart) with fresh test sign-in details, then send it through the gateway container’s private connection:
+
+```sh
+docker compose exec -T gateway curl --fail --max-time 115 \
+  --connect-to "$TEST_CLOUD_HOSTED_TILL_HOST:443:10.80.115.2:8443" \
+  -H 'content-type: application/json' --data-binary @- \
+  "https://$TEST_CLOUD_HOSTED_TILL_HOST/setup-api/provision" < demo.json
+```
+
+Wait for the setup restart and check `/health` over the same private connection. Confirm the till’s restart count stays steady during the check. Publish the route only once setup is complete. From the Mac, check `/health` and `/pos` with `curl --write-out '%{http_code} %{ssl_verify_result}\n'` without suppressing certificate verification. Require HTTP 200 and TLS verification 0 for each. Sign in, save a cash demo sale and find it after reloading the till. Record the sale before inviting the owner to try the same address on a phone.
 
 To withdraw the route, run the same driver command with `TEST_CLOUD_HOSTED_TILL_ROUTE=''` and the same image and hostname. Compare the sequence before and after the change. Read `/state/accepted.json` in the gateway container, decode its `payload` from base64url and require a newer sequence and version 1. Check that `/state/status.json` reports that sequence and `ready: true`. Open a fresh TLS connection from the Mac and require it to fail. Then run the same command with the empty route and `TEST_CLOUD_HOSTED_TILL_REMOVE=1` to remove the till container. Run the usual deployment command with the pilot settings unset to detach the gateway from the pilot network. Remove only the owned `waitron-cloud-test_d115-till` network and `waitron-cloud-test_d115-till-state` volume after the slot is released. The public certificate log keeps the issued name.
 
