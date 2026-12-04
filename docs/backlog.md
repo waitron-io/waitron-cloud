@@ -602,6 +602,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    fiscal-only transfer amendments, authorised A1034 test-service receipts, build
    authority and all eight scenario/direction runtime checks remain open. Country
    rebuild and action status supply no venue declaration or activation authority.
+   [D634 and A1505](superpowers/plans/2026-12-04-d634-a1505-cloud-to-box.md) cover
+   controlled and emergency moves from a hosted server to an on-site box.
 2. **Production monitoring, alerting and the status page — DESIGNED AND APPROVED (2026-10-24).**
    The [design](superpowers/specs/2026-10-24-cloud-monitoring-alerting-status-design.md) was
    approved by the owner for building and rehearsing locally; the paging, outside-machine and
@@ -853,6 +855,7 @@ implementation or production evidence.
   The evidence tool also refuses CI 44104446979 attempt 2 (44 latest final jobs against 45
   attempt-specific records); the watcher closed that merge on the native view on 17 November
   at 16:10, leaving this readback gap open.
+  For CI 47336287088, retrying failed jobs left only the attempt 1 decision artifact, which strict readback refused against attempt 2.
 
 - **CI execution budget.** Hosted browser qualification still owns removal of the retained
   apt-only setup. Record D614's first natural proof-only PR hosted selection.
