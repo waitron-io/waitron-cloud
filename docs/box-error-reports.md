@@ -1,9 +1,9 @@
 # Receive box error reports and read version holds
 
 You can rehearse Cloud's receiver with signed synthetic reports from registered
-installations. Waitron's opt-in setting, sender, offline queue and updater are still
-separate work under A1048. Nothing sends reports automatically or deploys this
-service. The contract follows [monitoring section 10](superpowers/specs/2026-10-24-cloud-monitoring-alerting-status-design.md#10-error-reports-from-boxes).
+installations. Waitron supplies the default-off setting and sender. You can turn
+on automatic error reports from the paired box. The box's example at switch-on
+is tracked in Waitron. The report contract follows [monitoring section 10](superpowers/specs/2026-10-24-cloud-monitoring-alerting-status-design.md#10-error-reports-from-boxes).
 
 Run the signed route and database cases with Node 26, pnpm 9.15.0 and Docker:
 
@@ -223,14 +223,20 @@ node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node -
 ## See what your venue sent
 
 Sign in to Cloud, open **Venues**, and choose **Sent reports** on your venue card.
-Open a report to see the exact body the box sent. A description sent separately
-appears below it. Choose **Older reports** to continue through the list.
+Open a report to see what the box sent. A staff description sent separately
+appears below its report. Choose **Older reports** to continue through the list.
+
+For a test venue, open **Automatic report** to see the exact body of a new send.
+Cloud saves it on first acceptance when the report time falls within the owner's
+current tenure. For a batch of errors, the signed time is the last occurrence in
+the batch. A retry keeps the original copy and owner. Earlier automatic reports
+lack a saved copy. Exact automatic copies are limited to test venues.
 
 For an eligible test venue, open a **Feature suggestion** to see its original
 title and description, including spacing. **Feature requests** shows the
 country list with surrounding whitespace trimmed.
 
-Bug reports received while a venue is marked test show **Open**, **Being worked on**
+Staff bug reports received while a venue is marked test show **Open**, **Being worked on**
 or **Fixed in version X** as long as it stays marked test. A report starts open.
 Choose **Refresh** after staff refresh the linked issue to read the latest saved
 status. You can see the status without a GitHub account. [Staff instructions](local-monitoring.md#link-a-test-report-to-an-issue).
@@ -272,8 +278,9 @@ the larger samples have 1,000. Each report has one source, two structured log
 entries and one to five occurrences. Bulk loading includes foreign keys, indexes
 and commit time, but excludes signing and HTTP. The runner then submits signed
 reports, retries one and reads the latest, first and absent versions through the
-real HTTP routes. Each request captures and explains all eight actual reads with
-`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`; `BOX_REPORT_COST` contains the full plans.
+real HTTP routes. Each request captures and explains eight separate reads with
+`EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON)`. `BOX_REPORT_COST` contains the full plans.
+Cloud looks up the owner for an automatic receipt inside the write that saves it.
 
 On 7 November 2026, this command used PostgreSQL 18.6 on the Debian x86 test
 box with four CPUs and Node 26.11.1. Sizes below include table overhead and

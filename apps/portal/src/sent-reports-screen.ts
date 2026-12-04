@@ -22,8 +22,9 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
   ${reports.pending ? html`<p role="status">${c.wait}</p>` : nothing}
   ${reports.page && !reports.page.reports.length ? html`<p>${c.noSentReports}</p>` : nothing}
   ${reports.page?.reports.length ? html`<ul>${reports.page.reports.map(report => {
-   const label = report.kind === 'feature-request' ? c.sentFeatureSuggestion : report.version;
-   const status = report.kind === 'feature-request' ? ''
+   const label = report.kind === 'feature-request' ? c.sentFeatureSuggestion
+    : report.kind === 'automatic' ? `${c.sentAutomaticReport} · ${report.version}` : report.version;
+   const status = report.kind !== undefined ? ''
     : report.fixedVersion ? c.sentReportFixed.replace('{version}', report.fixedVersion)
     : report.bugStatus === 'open' ? c.sentReportOpen : report.bugStatus === 'in_progress' ? c.sentReportInProgress : '';
    return html`<li>
@@ -48,7 +49,8 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
   </div>
   ${detail?.kind === 'feature-request' ? featureDetail(detail.reportBody, detailId, c) :
    detail ? html`<h5 id=${detailId} tabindex="-1">${c.sentReportBody}</h5><pre>${detail.reportBody}</pre>
-    ${detail.descriptionBody === null ? nothing : html`<h5>${c.sentReportDescription}</h5><pre>${detail.descriptionBody}</pre>`}` : nothing}
+    ${detail.kind === undefined && detail.descriptionBody !== null
+     ? html`<h5>${c.sentReportDescription}</h5><pre>${detail.descriptionBody}</pre>` : nothing}` : nothing}
  </section>`;
 }
 

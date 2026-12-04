@@ -55,4 +55,17 @@ test('Sent reports sends browser proof and accepts only a scoped list or exact d
   reply = {...featureDetail, ...fields};
   assert.equal((await accountRequest('/sent-reports/read', {venueId, installationId, reportId})).ok, false);
  }
+
+ const automatic = {...feature, kind: 'automatic', version: '2.3.4'};
+ reply = {...list, reports: [automatic]};
+ assert.deepEqual(await accountRequest('/sent-reports/list', {venueId}), {ok: true, value: reply});
+ for (const fields of [{bugStatus: 'open'}, {version: null}]) {
+  reply = {...list, reports: [{...automatic, ...fields}]};
+  assert.equal((await accountRequest('/sent-reports/list', {venueId})).ok, false);
+ }
+ const automaticDetail = {venueId, installationId, reportId, kind: 'automatic', reportBody: '{"code":"storage.disk_full"}'};
+ reply = automaticDetail;
+ assert.deepEqual(await accountRequest('/sent-reports/read', {venueId, installationId, reportId}), {ok: true, value: automaticDetail});
+ reply = {...automaticDetail, descriptionBody: null};
+ assert.equal((await accountRequest('/sent-reports/read', {venueId, installationId, reportId})).ok, false);
 });

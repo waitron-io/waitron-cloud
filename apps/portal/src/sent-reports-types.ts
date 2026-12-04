@@ -5,7 +5,7 @@ interface SentReportKey {
 
 export type SentReportSummary = SentReportKey & {
  reportedAt: string;
-} & ({kind: 'feature-request'} | {
+} & ({kind: 'feature-request'} | {kind: 'automatic'; version: string} | {
  kind?: never;
  version: string;
  bugStatus: 'open'|'in_progress'|'fixed'|null;
@@ -21,7 +21,7 @@ export interface SentReportsPage {
 export type SentReportDetail = SentReportKey & {
  venueId: string;
  reportBody: string;
-} & ({kind: 'feature-request'} | {kind?: never; descriptionBody: string|null});
+} & ({kind: 'feature-request'|'automatic'} | {kind?: never; descriptionBody: string|null});
 
 const uuid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
 const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
@@ -47,6 +47,10 @@ function validSummary(value: unknown): value is SentReportSummary {
  if (fields(value, ['installationId', 'reportId', 'reportedAt', 'kind'])) {
   return value.kind === 'feature-request' && uuid(value.installationId) && uuid(value.reportId) && timestamp(value.reportedAt);
  }
+ if (fields(value, ['installationId', 'reportId', 'reportedAt', 'kind', 'version'])) {
+  return value.kind === 'automatic' && uuid(value.installationId) && uuid(value.reportId)
+   && timestamp(value.reportedAt) && version(value.version);
+ }
  return fields(value, ['installationId', 'reportId', 'reportedAt', 'version', 'bugStatus', 'fixedVersion'])
   && uuid(value.installationId) && uuid(value.reportId) && timestamp(value.reportedAt)
   && version(value.version)
@@ -63,8 +67,9 @@ export function validSentReportsPage(value: unknown): value is SentReportsPage {
 
 export function validSentReportDetail(value: unknown): value is SentReportDetail {
  if (fields(value, ['venueId', 'installationId', 'reportId', 'reportBody', 'kind'])) {
-  return value.kind === 'feature-request' && uuid(value.venueId) && uuid(value.installationId) && uuid(value.reportId)
-   && typeof value.reportBody === 'string' && body(value.reportBody) && sentFeatureText(value.reportBody) !== null;
+  return uuid(value.venueId) && uuid(value.installationId) && uuid(value.reportId)
+   && typeof value.reportBody === 'string' && body(value.reportBody)
+   && (value.kind === 'automatic' || value.kind === 'feature-request' && sentFeatureText(value.reportBody) !== null);
  }
  return fields(value, ['venueId', 'installationId', 'reportId', 'reportBody', 'descriptionBody'])
   && uuid(value.venueId) && uuid(value.installationId) && uuid(value.reportId)

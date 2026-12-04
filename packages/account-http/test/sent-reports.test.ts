@@ -170,6 +170,56 @@ test('Sent reports pages mixed receipts at tied times and opens exact suggestion
  assert.equal((await request('read', {installationId: previous, reportId: bugId})).status, 200);
 });
 
+test('an automatic receipt can anchor a mixed page only while it belongs to the current test venue owner', async () => {
+ app = server(true);
+ const reportId = '10000000-0000-4000-8000-000000000001';
+ const suggestionId = await seedFeature({ids: ['00000000-0000-4000-8000-000000000001']});
+ await seed({ids: Array.from({length: 49}, (_, i) => `a0000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`)});
+ const legacyId = randomUUID();
+ const reportBody = ' {"code":"storage.disk_full","source":"disk.ts#write","version":"2.3.4","time":1793534400000,"count":1,"logs":[]}\n';
+ await db.pool.query(`INSERT INTO installation_error_reports
+  (installation_id,operation_id,environment,digest,code,source,version_major,version_minor,version_patch,
+   reported_at,received_at,occurrences,logs,automatic_receipt_owner_id,automatic_report_body)
+  VALUES($1,$2,'test',repeat('a',64),'storage.disk_full','disk.ts#write',2,3,4,$4,$5,1,'[]',$6,$7),
+        ($1,$3,'test',repeat('a',64),'storage.disk_full','disk.ts#write',2,3,4,$4,$5,1,'[]',NULL,NULL)`,
+ [box.installationId, reportId, legacyId, cutoff, receivedAt, box.accountId, reportBody]);
+
+ const list = await request('list');
+ assert.equal(list.status, 200);
+ const page = await list.json();
+ assert.equal(page.reports.length, 50);
+ assert.deepEqual(page.reports.at(-1), {installationId: box.installationId, reportId, reportedAt: cutoff, kind: 'automatic', version: '2.3.4'});
+ const next = await request('list', {cursor: page.nextCursor});
+ assert.equal(next.status, 200);
+ assert.deepEqual((await next.json()).reports.map((report: {reportId: string}) => report.reportId), [suggestionId]);
+ const read = (id = reportId, venueId = box.venueId) => request('read', {installationId: box.installationId, reportId: id, venueId});
+ const detail = await read();
+ assert.equal(detail.status, 200);
+ assert.deepEqual(await detail.json(), {venueId: box.venueId, installationId: box.installationId, reportId, kind: 'automatic', reportBody});
+ assert.equal((await read(legacyId)).status, 403);
+
+ const otherVenue = randomUUID();
+ await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",
+  [otherVenue, box.organisationId, box.legalBusinessId]);
+ assert.equal((await read(reportId, otherVenue)).status, 403);
+ const assertHidden = async (reason: string) => {
+  assert.equal((await read()).status, 403, reason);
+  assert.equal((await request('list', {cursor: page.nextCursor})).status, 400, reason);
+  const visible = await (await request('list')).json();
+  assert.ok(visible.reports.every((report: {reportId: string}) => report.reportId !== reportId), reason);
+ };
+ await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [box.venueId]);
+ await assertHidden('the venue is now in production');
+ await db.pool.query("UPDATE venues SET environment='test' WHERE id=$1", [box.venueId]);
+ await db.pool.query("UPDATE organisation_memberships SET owner_since=$2::timestamptz+interval '1 microsecond' WHERE organisation_id=$1",
+  [box.organisationId, cutoff]);
+ await assertHidden('the owner took over again after the report');
+ await db.pool.query('UPDATE organisation_memberships SET owner_since=$2 WHERE organisation_id=$1', [box.organisationId, cutoff]);
+ await db.pool.query('UPDATE installation_error_reports SET automatic_receipt_owner_id=$3 WHERE installation_id=$1 AND operation_id=$2',
+  [box.installationId, reportId, randomUUID()]);
+ await assertHidden('the receipt is for a different account');
+});
+
 test('Sent reports refuses feature receipts outside the venue, country or current ownership', async () => {
  app = server(true);
  const visible = await seedFeature();
