@@ -38,19 +38,24 @@ async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Pr
  return {revision,state,eligible:environment==='test'&&effectiveVenueLevel(level,trials,today)!=='registered'};
 }
 
-async function productionMenuAllowed(pool:Pool,venueId:string,installationId:string):Promise<boolean>{
+type NamedTestBox={installationId:string;cellId:string};
+
+async function productionMenuAllowed(pool:Pool,venueId:string,installationId:string,namedTestBox?:NamedTestBox):Promise<boolean>{
+ if(namedTestBox&&installationId!==namedTestBox.installationId)return false;
+ const environment=namedTestBox?'test':'production';
  const {rowCount}=await pool.query(`
   SELECT 1 FROM venues v
   JOIN remote_placements p ON p.venue_id=v.id AND p.installation_id=$2
   JOIN remote_cells c ON c.id=p.cell_id
   JOIN installations i ON i.id=p.installation_id AND i.venue_id=v.id
   LEFT JOIN guest_menus m ON m.venue_id=v.id
-  WHERE v.id=$1 AND v.environment='production' AND c.country='ES' AND c.environment='production'
-   AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked'`,[venueId,installationId]);
+  WHERE v.id=$1 AND v.environment=$3 AND c.country='ES' AND c.environment=$3
+   AND ($4::uuid IS NULL OR c.id=$4)
+   AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked'`,[venueId,installationId,environment,namedTestBox?.cellId??null]);
  return rowCount===1;
 }
 
-export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,productionVenueId?:string){
+export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,productionVenueId?:string,namedTestBox?:NamedTestBox){
  const pool=new Pool({...database,max:4,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
  pool.on('error',()=>console.error('Guest menu authority database connection failed'));
  const server=createServer({maxHeaderSize:8192,headersTimeout:1000,requestTimeout:1000,connectionsCheckingInterval:100},async(req,res)=>{
@@ -63,7 +68,7 @@ export async function startGuestMenuAuthority(database:PoolConfig,host:string,po
     if(productionVenueId===undefined&&installationId===undefined){
      const current=await readGuestMenuRelease(pool,id);
      if(current?.eligible&&current.state!=='blocked')status=204;
-    }else if(id===productionVenueId&&isUuid(installationId)&&await productionMenuAllowed(pool,id,installationId))status=204;
+    }else if(id===productionVenueId&&isUuid(installationId)&&await productionMenuAllowed(pool,id,installationId,namedTestBox))status=204;
    }catch{status=503;}
   }
   if(!res.destroyed)res.writeHead(status,{'cache-control':'no-store'}).end();

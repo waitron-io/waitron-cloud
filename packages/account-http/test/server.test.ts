@@ -15,6 +15,7 @@ import { startAccountServer } from '../src/server.ts';
 import {migrationNames,createLeaseIssuer,transaction} from '@waitron-cloud/registration';
 import {connectedVenue} from '../../translation/test/fixtures.ts';
 import {RemoteAccessStore} from '../../remote-access/src/placement.ts';
+import {guestMenuFixture} from '../../remote-access/test/fixtures/guest-menu.ts';
 import { database } from './fixtures.ts';
 let db: Awaited<ReturnType<typeof database>>;
 before(async () => {db = await database();});
@@ -508,6 +509,7 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   assert.equal(response.status,503);assert.deepEqual(JSON.parse(response.body),{error:'temporarily_unavailable'});
  }finally{if(off.child.exitCode===null)await off.stop();}
  const pilot={CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},cell={CLOUD_PRODUCTION_TUNNEL_CELL_ID:randomUUID()};
+ const namedBox={CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:randomUUID()};
  for(const [overrides,diagnostic] of [
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'invalid'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*UUID/],
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*lowercase UUID/],
@@ -515,6 +517,12 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...cell,...pilot},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans/],
   [{...production,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans/],
   [{...production,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
+  [{...production,...namedBox},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*CLOUD_PRODUCTION_TUNNEL_CELL_ID/],
+  [{...production,...pilot,...namedBox},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*CLOUD_PRODUCTION_TUNNEL_CELL_ID/],
+  [{...production,...pilot,...cell,CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*lowercase UUID/],
+  [{...namedBox,...cell,...pilot},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
+  [{...production,...namedBox,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
+  [{...production,...namedBox,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
  ] as const){
   const running=cli(overrides);
   try{
@@ -537,6 +545,24 @@ test('production account starts and closes the private guest menu listener',asyn
  assert.equal((await fetch(url)).status,404);
  await running.close();
  await assert.rejects(fetch(url));
+});
+
+test('production account starts the private guest menu reader with its test box pin',async t=>{
+ const box=await guestMenuFixture(db);
+ const key=()=>randomBytes(32).toString('base64');
+ const cellId=randomUUID(),remote=new RemoteAccessStore(db.pool);
+ await remote.createCell({id:cellId,country:'ES',provider:'aws',environment:'test',suffix:'named-box-account.example.test',
+  subnet:24,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ await remote.provision(box.installationId,cellId,key());
+ const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ const running=await startAccountServer({pool:db.pool,outbox:db.outbox,
+  config:{...config(),portalOrigin:'https://example.invalid',production:true},planMode:'existing',
+  leaseIssuer:createLeaseIssuer(issuerKey),productionGuestMenuVenueId:box.venueId,
+  tunnelProvision:{mode:'pinned',installationId:box.installationId,cellId},
+  guestMenuAuthorityBind:{host:'127.0.0.1',port:0},port:0});
+ t.after(()=>running.close());
+ const response=await fetch(`http://127.0.0.1:${running.guestMenuAuthorityPort}/guest-menu/${box.venueId}/${box.installationId}`);
+ assert.equal(response.status,204);
 });
 
 test('production account startup fails when its private guest menu bind is occupied',async t=>{
