@@ -598,10 +598,13 @@ order. Remote access matters most because Waitron's customer-facing features wai
    temporary per-chain apply pauses and domain filing-case holds remain. Fresh
    target chains, fiscal-only return and the visible business gap stay. This
    supersedes #312’s M1 filing assignment and #300’s external stop proof. Waitron
-   owns one short revised owner design question; formats, actor bridge, A947
-   fiscal-only transfer amendments, authorised A1034 test-service receipts, build
-   authority and all eight scenario/direction runtime checks remain open. Country
+   records the owner’s 24 October design approval. The shared formats, account-to-venue
+   permission, A947 fiscal-only transfer amendments, authorised A1034 test-service
+   receipts, build authority and all eight scenario/direction runtime checks remain open. Country
    rebuild and action status supply no venue declaration or activation authority.
+   [D634 and A1505](superpowers/plans/2026-12-04-d634-a1505-cloud-to-box.md) add the
+   [hosted-to-box cases and draft signed example](waitron-integration-contract.md#move-a-hosted-venue-to-an-on-site-box-d634-and-a1505).
+   Their build plans wait for D115 and the shared formats.
 2. **Production monitoring, alerting and the status page — DESIGNED AND APPROVED (2026-10-24).**
    The [design](superpowers/specs/2026-10-24-cloud-monitoring-alerting-status-design.md) was
    approved by the owner for building and rehearsing locally; the paging, outside-machine and
