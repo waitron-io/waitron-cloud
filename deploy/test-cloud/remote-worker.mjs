@@ -16,7 +16,7 @@ try{
   if(!process.env.DATABASE_URL)throw Error();
   pool=new Pool({connectionString:process.env.DATABASE_URL,max:3,connectionTimeoutMillis:5000,statement_timeout:10000});pool.on('error',()=>{console.error('Test remote database unavailable');stop.abort();process.exitCode=1;});
   const publicRemote=await loadPublicRemoteSettings(directory,process.env);
-  const {worker}=await openTestRemoteRuntime({pool,directory,mode,publicRemote});
+  const {worker}=await openTestRemoteRuntime({pool,directory,mode,publicRemote,environment:process.env});
   // Placement needs the committed cell, not merely a running worker process.
   await writeFile(ready,'ready\n',{mode:0o600});
   await runWorkerLoop({signal:stop.signal,concurrency:1,scheduleIntervalMs:1000,pollIntervalMs:250,schedule:()=>worker.schedule(),runOnce:signal=>worker.runOnce(signal),onError:()=>console.error('Test remote reconciliation unavailable; retrying')});

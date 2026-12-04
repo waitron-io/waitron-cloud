@@ -7,7 +7,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
 import {connect} from 'node:tls';
 import {gatewayAlpnPort} from '../src/config.ts';
-import {signManifest,type ReportingGatewayManifest} from '../src/manifest.ts';
+import {signManifest,type AcceptedGatewayManifest,type ReportingGatewayManifest} from '../src/manifest.ts';
 import {serveTrafficLifetimes} from '../src/traffic-lifetime-transport.ts';
 import {verifyTrafficReport} from '../src/traffic-report.ts';
 import {challengeCertificate} from './fixtures/challenge-certificate.ts';
@@ -22,7 +22,7 @@ async function fixture(t:{after:(fn:()=>Promise<void>)=>void;diagnostic:(s:strin
  const issuer=generateKeyPairSync('ed25519'),reporter=generateKeyPairSync('ed25519'),cellId=randomUUID(),input=join(root,'manifest.json');
  const route={installationId:randomUUID(),venueId:randomUUID(),revision:1,staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
  const now=Date.now(),manifest:ReportingGatewayManifest={version:2,audience:'waitron-cloud-gateway',cellId,sequence:1,issuedAt:now,expiresAt:now+ttl,reporter:{gatewayId:randomUUID(),generation:1},routes:[route]};
- const publish=async(value=manifest)=>{await writeFile(input,JSON.stringify(signManifest(value,issuer.privateKey)));};await publish();
+ const publish=async(value:AcceptedGatewayManifest=manifest)=>{await writeFile(input,JSON.stringify(signManifest(value,issuer.privateKey)));};await publish();
  await writeFile(join(root,'issuer.pem'),issuer.publicKey.export({type:'spki',format:'pem'}));await writeFile(join(root,'reporter.pem'),reporter.privateKey.export({type:'pkcs8',format:'pem'}),{mode:0o600});
  await writeFile(join(root,'wg.key'),randomBytes(32).toString('base64'));await writeFile(join(root,'bot.key'),randomBytes(32));
  await cp(new URL('../src',import.meta.url),join(root,'src'),{recursive:true});
@@ -237,4 +237,25 @@ test('a certificate-status path cannot alias the gateway state directory',async 
  const f=await fixture(t,60_000,true),gateway=f.launch({GATEWAY_STATUS_DIR:join(f.root,'gateway')+'/.'});
  await waitFor(async()=>assert.equal(gateway.exitCode,1),3000);
  assert.match(f.output(),/Invalid gateway status directory/);
+});
+
+
+test('changing just the signed hosted till replaces its proxy destination and withdrawal removes it',async t=>{
+ const f=await fixture(t),{reporter:_reporter,routes,...envelope}=f.manifest;
+ const base={...envelope,routes:routes.map(({revision:_revision,...route})=>route)};
+ const venueId='00000000-0000-4000-8000-000000000115';
+ const hostedStaff={venueId,hostname:`staff-v-${venueId}.example.test`,address:'10.80.115.2',port:8443 as const};
+ await f.publish({...base,version:1});
+ f.launch({CLOUD_VENUE_SERVICE_LEVELS:'test',GATEWAY_TEST_CLOUD_HOSTED_TILL:'1'},false);
+ const applied=async(sequence:number)=>waitFor(async()=>{
+  const view=await f.status();assert.equal(view.ready,true,f.output());assert.equal(view.sequence,sequence,'gateway did not apply the signed list');
+  return readFile(join(f.root,'gateway','haproxy.cfg'),'utf8');
+ },2500);
+ const initial=await applied(1);assert.doesNotMatch(initial,/backend hosted_staff/);
+ await f.publish({...base,version:3,sequence:2,hostedStaff});
+ assert.match(await applied(2),/server till 10\.80\.115\.2:8443/);
+ await f.publish({...base,version:3,sequence:3,hostedStaff:{...hostedStaff,address:'10.80.115.3'}});
+ const changed=await applied(3);assert.match(changed,/server till 10\.80\.115\.3:8443/);assert.doesNotMatch(changed,/10\.80\.115\.2:8443/);
+ await f.publish({...base,version:1,sequence:4});
+ assert.doesNotMatch(await applied(4),/backend hosted_staff|10\.80\.115\./);
 });

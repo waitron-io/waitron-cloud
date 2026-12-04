@@ -36,6 +36,21 @@ const venueSesSettingsTarget='/run/test-cloud-venue-ses.json';
 function containsPath(directory,file){
  return file===directory||file.startsWith(directory.endsWith('/')?directory:directory+'/');
 }
+const hostedTillMemoryMiB=768,hostedTillNetwork='d115-till',hostedTillService='hosted-till',hostedTillState='/var/lib/waitron/state';
+function validateHostedTill(value,till){
+ const network=value.networks?.[hostedTillNetwork],services=value.services,venue=services[hostedTillService];
+ const keys=service=>Object.keys(service?.networks??{}).sort().join(',');
+ const [mount]=venue?.volumes??[],env=venue?.environment,subnet=network?.ipam?.config?.[0];
+ if(network?.internal!==true||network.ipam?.config?.length!==1||subnet?.subnet!=='10.80.115.0/28'||subnet.ip_range!=='10.80.115.8/29'||
+  !venue||keys(venue)!==hostedTillNetwork||venue.networks[hostedTillNetwork]?.ipv4_address!=='10.80.115.2'||keys(services.gateway)!=='d115-till,default'||
+  venue.ports?.length||venue.network_mode||venue.privileged||venue.cap_add?.join(',')!=='NET_BIND_SERVICE'||Number(venue.mem_limit)!==hostedTillMemoryMiB*1024*1024||
+  venue.user!=='10001:10001'||venue.restart!=='unless-stopped'||Number(venue.cpus)!==0.5||venue.cap_drop?.join(',')!=='ALL'||!venue.security_opt?.includes('no-new-privileges:true')||
+  venue.volumes?.length!==1||mount?.type!=='volume'||mount.source!=='d115-till-state'||mount.target!==hostedTillState||mount.read_only===true||
+  env?.WAITRON_ENV!=='preproduction'||env.WAITRON_HTTP_PORT!=='8443'||env.WAITRON_HTTP_LANDING_PORT!=='0'||env.WAITRON_MANAGEMENT_ORIGIN!=='https://'+till.hostname||
+  env.WAITRON_MANAGEMENT_RP_ID!==till.hostname||env.WAITRON_VENUE_DOMAIN!==till.hostname||env.WAITRON_TLS_CERT_FILE!==hostedTillState+'/tls/fullchain.pem'||env.WAITRON_TLS_KEY_FILE!==hostedTillState+'/tls/privkey.pem')throw new Error('test_cloud.rendered');
+ for(const [name,service] of Object.entries(services))if(name!==hostedTillService&&(
+  name!=='gateway'&&Object.hasOwn(service.networks??{},hostedTillNetwork)||service.volumes?.some(v=>v.source==='d115-till-state')))throw new Error('test_cloud.rendered');
+}
 const dockerSocket='/var/run/docker.sock';
 const workerStage='/opt/waitron-cloud/amazon-backup-stages/worker/mount/work';
 const verifierStage='/opt/waitron-cloud/amazon-backup-stages/verifier/mount/work';
@@ -64,15 +79,21 @@ function validateBackupWorker(services,image){
   !mounts.some(v=>v.type==='volume'&&v.source==='local-stack-config'&&v.target==='/run/local-stack'&&v.read_only===true)||
   !mounts.some(v=>v.type==='volume'&&v.source==='test-backup-verifier-state'&&v.target==='/run/backup-verifier'&&!v.read_only))throw new Error('test_cloud.rendered');
 }
-export function validateDeployment(value,{image,target='lan',origin,certificateSource,backupVerifierImage,sesSettingsSource,venueSesSettingsSource}){
+export function validateDeployment(value,{image,target='lan',origin,certificateSource,backupVerifierImage,sesSettingsSource,venueSesSettingsSource,hostedTill}){
  targetLimits(target);const amazon=target==='amazon',services=value?.services,backups=backupVerifierImage!==undefined;
  if(backups&&(!amazon||!imagePattern.test(backupVerifierImage)))throw new Error('test_cloud.rendered');
  if(value?.name!==project||!services?.account||!services?.proxy||!services?.postgres||!services?.mailpit)throw new Error('test_cloud.rendered');
  if(backups)validateBackupWorker(services,backupVerifierImage);
+ if(hostedTill){
+  if(!amazon||!imagePattern.test(hostedTill.image))throw new Error('test_cloud.rendered');
+  validateHostedTill(value,hostedTill);
+ }else if(services[hostedTillService]||value.networks?.[hostedTillNetwork])throw new Error('test_cloud.rendered');
  if(sesSettingsSource!==undefined&&(!amazon||!services['email-worker']||!isAbsolute(sesSettingsSource)))throw new Error('test_cloud.rendered');
  if(venueSesSettingsSource!==undefined&&(!sesSettingsSource||!isAbsolute(venueSesSettingsSource)||venueSesSettingsSource===sesSettingsSource))throw new Error('test_cloud.rendered');
  const settings=[[sesSettingsSource,sesSettingsTarget],[venueSesSettingsSource,venueSesSettingsTarget]];
  for(const [name,service] of Object.entries(services)){
+  if(service.environment?.GATEWAY_TEST_CLOUD_HOSTED_TILL!==(hostedTill&&name==='gateway'?'1':undefined)||
+   service.environment?.TEST_CLOUD_HOSTED_TILL_ROUTE!==(hostedTill&&name==='gateway-manifest'?hostedTill.route:undefined))throw new Error('test_cloud.rendered');
   const sesWorker=sesSettingsSource!==undefined&&name==='email-worker';
   const venueWorker=sesWorker&&venueSesSettingsSource!==undefined,settingsMounts=[];
   if(service.environment?.TEST_CLOUD_AMAZON_SES!==(sesWorker&&!venueWorker?'1':undefined)||
@@ -92,7 +113,7 @@ export function validateDeployment(value,{image,target='lan',origin,certificateS
   }))throw new Error('test_cloud.rendered');
   if(service.environment?.CLOUD_TEST_AMAZON_BACKUPS!==(backups&&backupRoles.has(name)?'1':undefined)||
    name!=='backup-worker'&&service.volumes?.some(v=>v.source==='test-backup-verifier-state'||v.target==='/run/backup-verifier'))throw new Error('test_cloud.rendered');
-  if(!Number.isFinite(Number(service.mem_limit))||Number(service.mem_limit)<=0||service.build||service.volumes?.some(v=>v.type==='bind'&&!(amazon&&name==='bootstrap'&&v.source===resolve(certificateSource)&&v.target==='/run/public-certificate'&&v.read_only===true||amazon&&name==='http-challenges'&&v.source==='/opt/waitron-cloud/acme-webroot'&&v.target==='/run/account-webroot'&&v.read_only===true||backups&&name==='backup-worker'&&(isBackupSocket(v)||isBackupStage(v))||settingsMounts.includes(v)))||service.environment?.CLOUD_TEST_SERVICE_PLANS==='1'||service.environment?.CLOUD_TRANSLATION==='1'||!['postgres','mailpit'].includes(name)&&service.image!==image)throw new Error('test_cloud.rendered');
+  if(!Number.isFinite(Number(service.mem_limit))||Number(service.mem_limit)<=0||service.build||service.volumes?.some(v=>v.type==='bind'&&!(amazon&&name==='bootstrap'&&v.source===resolve(certificateSource)&&v.target==='/run/public-certificate'&&v.read_only===true||amazon&&name==='http-challenges'&&v.source==='/opt/waitron-cloud/acme-webroot'&&v.target==='/run/account-webroot'&&v.read_only===true||backups&&name==='backup-worker'&&(isBackupSocket(v)||isBackupStage(v))||settingsMounts.includes(v)))||service.environment?.CLOUD_TEST_SERVICE_PLANS==='1'||service.environment?.CLOUD_TRANSLATION==='1'||!['postgres','mailpit'].includes(name)&&service.image!==(name===hostedTillService?hostedTill?.image:image))throw new Error('test_cloud.rendered');
   for(const port of service.ports??[]){
    if(name==='proxy'){if(port.host_ip!==(amazon?'0.0.0.0':'192.168.10.10')||String(port.published)!==(amazon?'443':'3000')||port.target!==(amazon?443:3000)||port.protocol&&port.protocol!=='tcp')throw new Error('test_cloud.rendered');}
    else if(amazon&&name==='http-challenges'){if(port.host_ip!=='0.0.0.0'||String(port.published)!=='80'||port.target!==8080||port.protocol!=='tcp')throw new Error('test_cloud.rendered');}
@@ -123,7 +144,7 @@ export function validateDeployment(value,{image,target='lan',origin,certificateS
   for(const name of ['bootstrap','account','email-worker'])if(services[name]?.environment?.TEST_CLOUD_ORIGIN!==origin)throw new Error('test_cloud.rendered');
  }
  // The backup override leaves the unavailable profile off when starting Compose.
- const budgeted=Object.values(services).filter(s=>!backups||s.profiles?.length!==1||s.profiles[0]!=='unavailable');
+ const budgeted=Object.entries(services).filter(([name,s])=>name!==hostedTillService&&(!backups||s.profiles?.length!==1||s.profiles[0]!=='unavailable')).map(([,s])=>s);
  if(budgeted.reduce((sum,service)=>sum+Number(service.mem_limit),0)>(amazon?2144:2048)*1024*1024)throw new Error('test_cloud.rendered');
  if(services.proxy.ports?.length!==1||services.account.ports?.length)throw new Error('test_cloud.rendered');
  for(const [name,expected] of [['postgres',[['55432',5432]]],['mailpit',[['1125',1025],['8125',8025]]]]){
@@ -205,7 +226,7 @@ function assertOwned(state,current){assertState(state);if(current.containers.som
 export async function deploy(mode,options){
  const target=options.target??'lan',backupVerifierImage=options.backupVerifierImage;targetLimits(target);
  if(backupVerifierImage!==undefined&&(mode!=='up'||target!=='amazon'||!imagePattern.test(backupVerifierImage)))throw new Error('test_cloud.amazon_backups');
- let origin,certificateSource,sesSettingsSource,venueSesSettingsSource;
+ let origin,certificateSource,sesSettingsSource,venueSesSettingsSource,hostedTill;
  if(options.sesSettingsSource!==undefined){
   if(mode!=='up'||target!=='amazon'||!isAbsolute(options.sesSettingsSource))throw new Error('test_cloud.amazon_ses');
   sesSettingsSource=resolve(options.sesSettingsSource);
@@ -215,6 +236,15 @@ export async function deploy(mode,options){
   venueSesSettingsSource=resolve(options.venueSesSettingsSource);
  }
  if(mode==='up'&&target==='amazon'){origin=canonicalHttpsOrigin(options.origin);if(!isAbsolute(options.certificateSource??''))throw new Error('test_cloud.certificate_source');certificateSource=resolve(options.certificateSource);}
+ const {hostedTillImage,hostedTillHostname,hostedTillRoute,hostedTillRemove}=options;
+ if([hostedTillImage,hostedTillHostname,hostedTillRoute,hostedTillRemove].some(value=>value!==undefined)){
+  const venueId=/^staff-v-([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\./.exec(hostedTillHostname??'')?.[1];
+  if(mode!=='up'||target!=='amazon'||!imagePattern.test(hostedTillImage??'')||!venueId||hostedTillHostname!==`staff-v-${venueId}.${new URL(origin).hostname}`||
+   (hostedTillRemove!==undefined&&hostedTillRemove!=='1')||(hostedTillRemove==='1'&&hostedTillRoute!==''))throw new Error('test_cloud.hosted_till');
+  const route=JSON.stringify({venueId,hostname:hostedTillHostname,address:'10.80.115.2',port:8443});
+  if(hostedTillRoute!==''&&hostedTillRoute!==route)throw new Error('test_cloud.hosted_till');
+  hostedTill={image:hostedTillImage,hostname:hostedTillHostname,route:hostedTillRoute,remove:hostedTillRemove==='1'};
+ }
  if(!['preflight','load','up','status','stop'].includes(mode))throw new Error('test_cloud.mode');
  if(options.signal?.aborted)throw new Error('test_cloud.cancelled');
  const run=options.execute??execute,inspect=options.inventory??(()=>inventory(run)),readState=options.readState??(async()=>null),saveState=options.saveState??(async()=>{});
@@ -224,6 +254,7 @@ export async function deploy(mode,options){
  if(mode==='stop'){assertOwned(previous,current);if(previous.ids.length)await run('docker',['stop','--time','15',...previous.ids]);return{stopped:previous.ids};}
  if(mode==='status'){if(previous)assertOwned(previous,current);else if(current.containers.some(c=>c.project===project))throw new Error('test_cloud.ownership');return{project,containers:current.containers.filter(c=>previous?.ids.includes(c.id))};}
  if(previous)assertOwned(previous,current);
+ if(mode==='up'&&!hostedTill&&current.containers.some(container=>container.project===project&&container.name===`${project}-${hostedTillService}-1`))throw new Error('test_cloud.hosted_till_withdraw_first');
  validatePreflight(current,{image:options.image,ownedIds:previous?.ids??[],target});
  if(mode==='preflight')return{ready:true};
  if(mode==='load'){
@@ -233,7 +264,7 @@ export async function deploy(mode,options){
   if(loaded.Id!==options.image||loaded.Architecture!=='amd64'||loaded.Os!=='linux')throw new Error('test_cloud.image_platform');
   return{loaded:options.image};
  }
- for(const image of [options.image,...(backupVerifierImage?[backupVerifierImage]:[])]){
+ for(const image of [options.image,...(backupVerifierImage?[backupVerifierImage]:[]),...(hostedTill?[hostedTill.image]:[])]){
   const candidate=JSON.parse(await run('docker',['image','inspect',image,'--format','{"Id":{{json .Id}},"Architecture":{{json .Architecture}},"Os":{{json .Os}}}']));
   if(candidate.Id!==image||candidate.Architecture!=='amd64'||candidate.Os!=='linux')throw new Error('test_cloud.image_platform');
  }
@@ -242,15 +273,17 @@ export async function deploy(mode,options){
  if(target==='amazon')compose.push('-f','deploy/test-cloud/compose.amazon.yaml');
  if(sesSettingsSource)compose.push('-f',venueSesSettingsSource?'deploy/test-cloud/compose.amazon-venue-ses.yaml':'deploy/test-cloud/compose.amazon-ses.yaml');
  if(backupVerifierImage)compose.push('-f','deploy/test-cloud/compose.amazon-backups.yaml');
+ if(hostedTill)compose.push('-f','deploy/test-cloud/compose.amazon-d115.yaml');
  const environment={TEST_CLOUD_IMAGE:options.image,CLOUD_TEST_SERVICE_PLANS:'0',CLOUD_TRANSLATION:'0',...(target==='amazon'?{TEST_CLOUD_ORIGIN:origin,TEST_CLOUD_CERTIFICATE_SOURCE:certificateSource}:{}),...(backupVerifierImage?{CLOUD_VERIFIER_IMAGE:backupVerifierImage}:{}),...(sesSettingsSource?{TEST_CLOUD_SES_SETTINGS_SOURCE:sesSettingsSource}:{})};
  if(venueSesSettingsSource)environment.TEST_CLOUD_VENUE_SES_SETTINGS_SOURCE=venueSesSettingsSource;
+ if(hostedTill)Object.assign(environment,{TEST_CLOUD_HOSTED_TILL_IMAGE:hostedTill.image,TEST_CLOUD_HOSTED_TILL_HOST:hostedTill.hostname,TEST_CLOUD_HOSTED_TILL_ROUTE:hostedTill.route});
  const rendered=JSON.parse(await run('docker',[...compose,'--profile','*','config','--format','json'],{environment}));
- validateDeployment(rendered,{image:options.image,target,origin,certificateSource,backupVerifierImage,sesSettingsSource,venueSesSettingsSource});await saveState(state);
+ validateDeployment(rendered,{image:options.image,target,origin,certificateSource,backupVerifierImage,sesSettingsSource,venueSesSettingsSource,hostedTill});await saveState(state);
  let failure,monitorFailure,below=0,busy=false,activeSample=Promise.resolve();const abort=new AbortController();const cancel=()=>abort.abort();options.signal?.addEventListener('abort',cancel,{once:true});if(options.signal?.aborted)cancel();
  const sample=async()=>{const value=await inspect();below=resourceGuard(current,value,below,{target});};
  const pause=()=>new Promise(resolve=>{const done=()=>{clearTimeout(timer);abort.signal.removeEventListener('abort',done);resolve();};const timer=setTimeout(done,5000);abort.signal.addEventListener('abort',done,{once:true});if(abort.signal.aborted)done();});
  const monitor=setInterval(()=>{if(busy)return;busy=true;activeSample=sample().catch(error=>{monitorFailure=error;abort.abort();}).finally(()=>{busy=false;});},5000);
- try{await run('docker',[...compose,'up','--no-build','--pull','never','--detach','--wait','--wait-timeout','120'],{environment,signal:abort.signal});
+ try{await run('docker',[...compose,'up','--no-build','--pull','never','--detach','--wait','--wait-timeout','120',...(hostedTill?.remove?['--scale','hosted-till=0']:[])],{environment,signal:abort.signal});
   if(options.signal?.aborted)throw new Error('test_cloud.cancelled');
   for(let n=0;n<(options.settledSamples??12);n++){await pause();if(options.signal?.aborted)throw new Error('test_cloud.cancelled');if(monitorFailure)throw monitorFailure;}
  }
@@ -291,7 +324,7 @@ if(process.argv[1]&&import.meta.url===pathToFileURL(process.argv[1]).href){
   const saveState=async value=>{await mkdir(dirname(path),{recursive:true,mode:0o700});await writeFile(path+'.tmp',JSON.stringify(value)+'\n',{mode:0o600});await rename(path+'.tmp',path);};
   await withTestCloudProjectLock(async()=>{
   const stop=new AbortController(),shutdown=()=>stop.abort();process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
-  try{console.log(JSON.stringify(await deploy(mode,{image,target,origin:process.env.TEST_CLOUD_ORIGIN,certificateSource:process.env.TEST_CLOUD_CERTIFICATE_SOURCE,backupVerifierImage:mode==='up'?process.env.CLOUD_TEST_AMAZON_VERIFIER_IMAGE:undefined,sesSettingsSource:mode==='up'?process.env.TEST_CLOUD_SES_SETTINGS_SOURCE:undefined,venueSesSettingsSource:mode==='up'?process.env.TEST_CLOUD_VENUE_SES_SETTINGS_SOURCE:undefined,input:mode==='load'?process.stdin:undefined,readState,saveState,signal:stop.signal})));}
+  try{console.log(JSON.stringify(await deploy(mode,{image,target,origin:process.env.TEST_CLOUD_ORIGIN,certificateSource:process.env.TEST_CLOUD_CERTIFICATE_SOURCE,backupVerifierImage:mode==='up'?process.env.CLOUD_TEST_AMAZON_VERIFIER_IMAGE:undefined,sesSettingsSource:mode==='up'?process.env.TEST_CLOUD_SES_SETTINGS_SOURCE:undefined,venueSesSettingsSource:mode==='up'?process.env.TEST_CLOUD_VENUE_SES_SETTINGS_SOURCE:undefined,...(mode==='up'?{hostedTillImage:process.env.TEST_CLOUD_HOSTED_TILL_IMAGE,hostedTillHostname:process.env.TEST_CLOUD_HOSTED_TILL_HOST,hostedTillRoute:process.env.TEST_CLOUD_HOSTED_TILL_ROUTE,hostedTillRemove:process.env.TEST_CLOUD_HOSTED_TILL_REMOVE}:{}),input:mode==='load'?process.stdin:undefined,readState,saveState,signal:stop.signal})));}
   finally{process.removeListener('SIGINT',shutdown);process.removeListener('SIGTERM',shutdown);}
   });
  }catch(error){console.error(error?.message==='test_cloud.cleanup_incomplete'?'Test Cloud cleanup is incomplete; retain its state and inspect the recorded IDs':'Test Cloud refused or failed; check target, HTTPS origin, certificate folder, image, capacity, ports and recorded ownership. Amazon commands require an explicit amazon argument after the image ID.');printDeploymentError(error);process.exitCode=1;}

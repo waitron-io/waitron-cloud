@@ -291,9 +291,13 @@ restores it into a fresh verification pod. The [running-backup check](superpower
 passed the private TLS and network isolation checks and stopped at Cloud password
 sign-in before pairing the demo. The local account pod had no email sign-in policy.
 An isolated account check reproduced HTTP 503 with those settings and received an
-email challenge after supplying the existing Test Cloud policy. Automatic capture,
-verification of a running demo's archive, production venue-to-prefix assignment,
-activation and production recovery checks remain open.
+email challenge after supplying the existing Test Cloud policy. The [Test Cloud
+till rehearsal](test-cloud.md#check-a-hosted-till-through-the-test-cloud-gateway)
+still needs the shared-cell sale, trusted TLS, route withdrawal and the owner’s
+phone check. Production venue-to-prefix assignment, activation and production
+recovery remain open. The country deployment starts no backup verifier. Use bounded
+disk scratch when wiring it. The [test verifier notes](test-cloud.md#rehearse-backup-on-the-amazon-test-cloud)
+explain why the 256 MiB memory setting leaves no room to unpack a backup.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.

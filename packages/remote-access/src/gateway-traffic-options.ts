@@ -1,10 +1,10 @@
 import {createHash,type KeyObject} from 'node:crypto';
 import {validateTrafficRenderOptions,type TrafficRenderOptions} from './config.ts';
-import {isUuid,verifyManifest,type GatewayRoute} from './manifest.ts';
+import {isUuid,verifyManifest,type GatewayRoute,type HostedStaffRoute} from './manifest.ts';
 
 export interface GatewayTrafficOptions {socketDirectory:string;operationalSources:readonly string[]}
-export function gatewayTrafficFingerprint(routes:GatewayRoute[],certificates:unknown[],envelope?:unknown):string{
- return JSON.stringify([routes,certificates,...(envelope===undefined?[]:[createHash('sha256').update(JSON.stringify(envelope)).digest('hex')])]);
+export function gatewayTrafficFingerprint(routes:GatewayRoute[],certificates:unknown[],envelope?:unknown,hostedStaff?:HostedStaffRoute):string{
+ return JSON.stringify([routes,certificates,...(envelope===undefined?[]:[createHash('sha256').update(JSON.stringify(envelope)).digest('hex')]),...(hostedStaff?[hostedStaff]:[])]);
 }
 const names=['MODE','COUNTRY','ENVIRONMENT','SOCKET_DIRECTORY','OPERATIONAL_SOURCES'].map(name=>'GATEWAY_TRAFFIC_'+name);
 export function gatewayTrafficOptions(env:NodeJS.ProcessEnv):GatewayTrafficOptions|undefined{

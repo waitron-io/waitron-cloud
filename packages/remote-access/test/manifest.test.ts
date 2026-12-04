@@ -31,3 +31,16 @@ test('v2_requires_revision_and_reporter while preserving strict v1 shape',()=>{
  for(const input of bad)assert.throws(()=>signManifest(input as unknown as GatewayManifest,keys.privateKey,now),/invalid_manifest/);
  for(const [time,sequence] of [[value.expiresAt,0],[now,1]])assert.throws(()=>verifyManifest(envelope,keys.publicKey,cellId,time,sequence),/invalid_manifest/);
 });
+
+test('v3 signs a distinct hosted staff destination and refuses duplicate names or venue IDs',()=>{
+ const venueId='00000000-0000-4000-8000-000000000115';
+ const hostedStaff={venueId,hostname:`staff-v-${venueId}.example.test`,address:'10.80.115.2',port:8443 as const};
+ const v3={...value,version:3 as const,hostedStaff};
+ const envelope=signManifest(v3,keys.privateKey,now);
+ assert.deepEqual(verifyManifest(envelope,keys.publicKey,cellId,now),v3);
+ for(const entry of [{...hostedStaff,hostname:'staff.other.example.test'},{...hostedStaff,port:443},{...hostedStaff,address:'10.79.0.3'},
+  {...hostedStaff,extra:true},undefined,[hostedStaff,hostedStaff]])
+  assert.throws(()=>signManifest({...v3,hostedStaff:entry} as unknown as typeof v3,keys.privateKey,now),/invalid_manifest/);
+ for(const route of [{...value.routes[0]!,venueId},{...value.routes[0]!,staffHostname:hostedStaff.hostname},{...value.routes[0]!,publicHostname:hostedStaff.hostname}])
+  assert.throws(()=>signManifest({...v3,routes:[route]},keys.privateKey,now),/invalid_manifest/);
+});

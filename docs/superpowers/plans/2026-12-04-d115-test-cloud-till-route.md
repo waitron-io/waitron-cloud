@@ -1,0 +1,21 @@
+# D115 · Open a hosted till through the Test Cloud gateway
+
+A tester can open one synthetic preproduction till from the Mac, sign in and save a cash sale. The Test Cloud cell gateway passes encrypted bytes to Waitron, which holds the key for that hostname. The watcher set the pass rule on 4 December 2026 at 17:52 CET. The owner’s phone check follows. Customer traffic, handover, backups and production deployment stay outside this check. [Hosted venue design](../specs/2026-10-21-cloud-hosted-venue-design.md#reach-cloud-and-the-devices-in-your-venue)
+
+Test Cloud’s Compose entry sends venue connections to its gateway. Wildcard DNS resolved from the Mac and account readiness returned HTTP 200 with TLS verification 0. The local hosted template’s private listener, persistent disk and 768 MiB limit supported a demo sale. Serve the ordinary Waitron listener, since the existing remote Staff listener refuses till requests. [Test Cloud HTTPS](../../test-cloud.md#configure-a-separate-https-test-name)
+
+## Connect one venue
+
+1. Measure available host memory before deployment. Compare it with the till’s 768 MiB limit and the existing Test Cloud deployment floor. In `deploy/test-cloud/compose.amazon-d115.yaml`, reuse the pinned demo, persistent disk and normal synthetic administrator and till setup. Give it a static IP on a dedicated internal Docker subnet shared only with the gateway. Publish zero venue ports. Use the existing Test Cloud runtime for this synthetic check. Production isolation remains open. Admit the overlay in `scripts/test-cloud-deploy.mjs` using the existing ownership and upgrade checks.
+2. In `packages/remote-access/src/{manifest,reconciler,authority,gateway-cli,gateway-traffic-options,config}.ts` and `deploy/test-cloud/{runtime,remote-runtime,remote-worker}.mjs`, use a version 3 signed list only for the unmetered Test Cloud pilot. Leave version 1 and reporting version 2 as they are. Add one separate `hostedStaff` field with the venue UUID, exact `staff-v-<uuid>` hostname and IP at port 8443. The worker reads one private `TEST_CLOUD_HOSTED_TILL_ROUTE` setting. Include it in the publication fingerprint so enabling or removing it publishes immediately. Reject duplicates, disabled or production cells and IPs outside the dedicated subnet. Only the staff TCP renderer reads the field. Withdraw the setting, confirm the fresh version 1 list is applied, then remove the demo route and workload.
+3. In an authorised window, the operator generates the key and request with OpenSSL in the venue’s private volume. Use `scripts/remote-acme-worker.mjs` with the existing HTTP challenge directory and a trusted Let’s Encrypt directory URL for this invocation. Mount the returned chain and key at Waitron through `WAITRON_TLS_CERT_FILE` and `WAITRON_TLS_KEY_FILE`. Set the management origin and passkey domain to the exact public hostname. Record the public certificate log entry and certificate expiry in `docs/test-cloud.md` with the teardown steps.
+
+**Production backup verification.** Neither mode is deployed. The country render starts no backup worker. Its generic default of 256 MiB in memory leaves no room above Waitron’s unpacking reserve. The production worker needs bounded disk scratch. [Hosted venue backlog](../../backlog.md#current-state)
+
+## Prove the route
+
+Use `manifest.test.ts` for the entry shape and duplicate venue or host names. Check the real reconciler with PostgreSQL for reading the test setting, refusing production cells and destinations outside the isolated subnet, and signing a fresh list when the setting changes. Use `haproxy.test.ts` for the till’s exact staff hostname and destination. Use `gateway-traffic-command.test.ts` to prove that a till-only change rewrites the running proxy settings and that withdrawal removes the destination.
+
+From the Mac, require HTTP 200 and `ssl_verify_result=0` for `/pos` and `/health`. Sign in to the till, save the demo sale and find it after reloading. Withdraw the setting, check the fresh version 1 list is applied, then require a fresh TLS connection to the same name to fail before removing the demo. Estimate 185–245 Cloud code and configuration lines and 90–140 test lines.
+
+The watcher cleared this plan with these changes at 18:15 CET on 4 December 2026. Claude reviewed the preceding plan and its fixes.

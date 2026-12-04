@@ -11,7 +11,11 @@ export type ReportingGatewayRoute=GatewayRoute&{revision:number};
 export interface ReportingGatewayManifest extends Omit<GatewayManifest,'version'|'routes'> {
  version:2;routes:ReportingGatewayRoute[];reporter:{gatewayId:string;generation:number};
 }
-export type AcceptedGatewayManifest=GatewayManifest|ReportingGatewayManifest;
+export interface HostedStaffRoute {venueId:string;hostname:string;address:string;port:8443}
+export interface HostedStaffGatewayManifest extends Omit<GatewayManifest,'version'> {
+ version:3;hostedStaff:HostedStaffRoute;
+}
+export type AcceptedGatewayManifest=GatewayManifest|ReportingGatewayManifest|HostedStaffGatewayManifest;
 export interface ManifestEnvelope {payload:string;signature:string}
 export const isUuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 export const isHostname=(v:unknown):v is string=>typeof v==='string'&&v.length<=253&&v.includes('.')&&v.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))&&!/^\d+(\.\d+){3}$/.test(v);
@@ -19,9 +23,15 @@ export const isPeerKey=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-
 export const isAddress=(v:unknown):v is string=>typeof v==='string'&&/^10\.77\.(0|[1-9]\d{0,2})\.([1-9]\d{0,2})$/.test(v)&&Number(v.split('.')[2])<=255&&Number(v.split('.')[3])>=2&&Number(v.split('.')[3])<=254;
 function invalid():never{throw new Error('invalid_manifest');}
 function object(v:unknown,keys:string[]):v is Record<string,unknown>{return !!v&&typeof v==='object'&&!Array.isArray(v)&&Object.keys(v).sort().join(',')===[...keys].sort().join(',');}
+export function isHostedStaffRoute(value:unknown):value is HostedStaffRoute {
+ return object(value,['venueId','hostname','address','port'])&&isUuid(value.venueId)&&isHostname(value.hostname)
+  &&value.hostname.startsWith(`staff-v-${value.venueId}.`)&&typeof value.address==='string'
+  &&/^10\.80\.115\.(?:[2-9]|1[0-4])$/.test(value.address)&&value.port===8443;
+}
 function validate(v:unknown,now:number):asserts v is AcceptedGatewayManifest {
- const reporting=!!v&&typeof v==='object'&&'version'in v&&v.version===2;
- if(!object(v,['version','audience','cellId','sequence','issuedAt','expiresAt','routes',...(reporting?['reporter']:[])])||(v.version!==1&&v.version!==2)||v.audience!=='waitron-cloud-gateway'||!isUuid(v.cellId)
+ const version=v&&typeof v==='object'&&'version'in v?v.version:undefined;
+ const reporting=version===2,hosted=version===3;
+ if(!object(v,['version','audience','cellId','sequence','issuedAt','expiresAt','routes',...(reporting?['reporter']:hosted?['hostedStaff']:[])])||(version!==1&&!reporting&&!hosted)||v.audience!=='waitron-cloud-gateway'||!isUuid(v.cellId)
   ||!Number.isSafeInteger(v.sequence)||Number(v.sequence)<1||!Number.isSafeInteger(v.issuedAt)||Number(v.issuedAt)<0||!Number.isSafeInteger(v.expiresAt)
   ||Number(v.expiresAt)<=now||Number(v.issuedAt)>now+60000||Number(v.expiresAt)<=Number(v.issuedAt)||Number(v.expiresAt)-Number(v.issuedAt)>600000
   ||!Array.isArray(v.routes)||v.routes.length>64)invalid();
@@ -34,6 +44,7 @@ function validate(v:unknown,now:number):asserts v is AcceptedGatewayManifest {
   if(reporting&&(!Number.isSafeInteger(r.revision)||Number(r.revision)<0))invalid();
   ids.add(r.installationId);venues.add(r.venueId);names.add(r.staffHostname);names.add(r.publicHostname);addresses.add(r.address);keys.add(r.peerPublicKey);
  }
+ if(hosted&&(!isHostedStaffRoute(v.hostedStaff)||venues.has(v.hostedStaff.venueId)||names.has(v.hostedStaff.hostname)))invalid();
 }
 export function signManifest(value:AcceptedGatewayManifest,key:KeyObject,now=Date.now()):ManifestEnvelope {
  validate(value,now);if(key.asymmetricKeyType!=='ed25519')invalid();
