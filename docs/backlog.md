@@ -599,8 +599,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    deployment. Open: account and state custody, populated secrets, actual service and
    collector permissions, recovery and provider availability under separate authorisation;
    state qualification (first initialization at an absent key, separate bootstrap-key
-   creation, later deployment-role refresh); database recovery grants (P7); removing the
-   global email/sign-in secret metadata, which has no reader, under its own plan; and the
+   creation, later deployment-role refresh); database recovery grants (P7); and the
    cause of the provider startup failure in nightly 43495535547.
    The owner approved gVisor for P6 and running Spain from Paris for P7 on
    2026-10-23. P6 still waits for P1/P4, the accepted Waitron handover contract

@@ -19,14 +19,14 @@ resource "aws_iam_role_policy" "replication" {
   ] })
 }
 resource "aws_iam_role_policy" "recovery" {
-  name = "waitron-${var.scope}-cold-recovery"
-  role = reverse(split("/", var.recovery_role_arn))[0]
-  policy = jsonencode({ Version = "2012-10-17", Statement = concat([
+  count = var.scope == "es" ? 1 : 0
+  name  = "waitron-${var.scope}-cold-recovery"
+  role  = reverse(split("/", var.recovery_role_arn))[0]
+  policy = jsonencode({ Version = "2012-10-17", Statement = [
     { Sid = "ReadRetainedSecrets", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = values(var.custody_refs.backup_secret_refs) },
-    { Sid = "DecryptRetainedSecrets", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.backup_kms.secrets, Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${local.backup_region}.amazonaws.com", "kms:EncryptionContext:SecretARN" = values(var.custody_refs.backup_secret_refs) } } }
-    ], flatten([for enabled in(var.scope == "es" ? [true] : []) : [
-      { Sid = "ReadColdObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectVersion"], Resource = local.backup_objects },
-      { Sid = "ListColdVersions", Effect = "Allow", Action = ["s3:ListBucket", "s3:ListBucketVersions"], Resource = [for name in values(var.storage_refs.backup_buckets) : "arn:aws:s3:::${name}"], Condition = { StringLike = { "s3:prefix" = ["${var.prefixes.stream}*", "${var.prefixes.snapshot}*"] } } },
-      { Sid = "DecryptColdSnapshots", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.backup_kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.backup_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.backup_objects[1] } } }
-  ]])) })
+    { Sid = "DecryptRetainedSecrets", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.backup_kms.secrets, Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${local.backup_region}.amazonaws.com", "kms:EncryptionContext:SecretARN" = values(var.custody_refs.backup_secret_refs) } } },
+    { Sid = "ReadColdObjects", Effect = "Allow", Action = ["s3:GetObject", "s3:GetObjectVersion"], Resource = local.backup_objects },
+    { Sid = "ListColdVersions", Effect = "Allow", Action = ["s3:ListBucket", "s3:ListBucketVersions"], Resource = [for name in values(var.storage_refs.backup_buckets) : "arn:aws:s3:::${name}"], Condition = { StringLike = { "s3:prefix" = ["${var.prefixes.stream}*", "${var.prefixes.snapshot}*"] } } },
+    { Sid = "DecryptColdSnapshots", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.backup_kms.storage, Condition = { StringEquals = { "kms:ViaService" = "s3.${local.backup_region}.amazonaws.com" }, StringLike = { "kms:EncryptionContext:aws:s3:arn" = local.backup_objects[1] } } }
+  ] })
 }

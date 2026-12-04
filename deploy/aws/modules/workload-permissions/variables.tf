@@ -50,7 +50,7 @@ variable "recovery_role_arn" {
 variable "custody_refs" {
   type = object({ kms = map(string), backup_kms = map(string), secrets = map(string), backup_secret_refs = map(string), replication_role_arn = string })
   validation {
-    condition     = toset(keys(var.custody_refs.kms)) == toset(["storage", "database", "secrets", "logs"]) && toset(keys(var.custody_refs.backup_kms)) == toset(["storage", "database", "secrets", "logs"]) && toset(keys(var.custody_refs.secrets)) == toset(var.scope == "global" ? ["email-key-ring", "sign-in-signing"] : ["backup-master-key", "email-key-ring", "gateway-signing", "wireguard", "installation-signing"]) && toset(keys(var.custody_refs.backup_secret_refs)) == toset(keys(var.custody_refs.secrets))
+    condition     = toset(keys(var.custody_refs.kms)) == toset(["storage", "database", "secrets", "logs"]) && toset(keys(var.custody_refs.backup_kms)) == toset(["storage", "database", "secrets", "logs"]) && toset(keys(var.custody_refs.secrets)) == toset(var.scope == "global" ? [] : ["backup-master-key", "email-key-ring", "gateway-signing", "wireguard", "installation-signing"]) && toset(keys(var.custody_refs.backup_secret_refs)) == toset(keys(var.custody_refs.secrets))
     error_message = "Use complete closed primary and backup custody references"
   }
 }
