@@ -292,9 +292,11 @@ assignment, activation and production recovery checks remain open.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.
+The [hosted source draft](waitron-integration-contract.md#move-a-hosted-venue-to-an-on-site-box-d634-and-a1505)
+identifies an emergency move’s source by StatefulSet UID, Cloud installation and allocation number.
 Reliability promises and pricing await measurements at launch. A1018's design, examples
-and defaults are approved at Waitron `060966c2b3e9203acf0849042814997307cae463`; exact
-formats, compatible A947 amendments, separate A1018 build authority and runtime proof
+and defaults are approved at Waitron `060966c2b3e9203acf0849042814997307cae463`. The joint
+format pin, compatible A947 amendments, separate A1018 build authority and runtime proof
 remain open.
 
 **A951 tunnel.** Waitron owns the lasting tunnel and certificate client; its accepted
