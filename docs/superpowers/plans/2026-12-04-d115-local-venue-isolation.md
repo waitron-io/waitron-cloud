@@ -22,42 +22,40 @@ provider work are outside this slice.
    `local` (A) and `annex` (B). Match both selectors, live pods and bound volumes to that worker. Confirm
    separate gVisor sandboxes and run the cell client there too. [kind image
    pins](https://github.com/kubernetes-sigs/kind/releases/tag/v0.31.0)
-3. Replace default kind networking for this run with Calico v3.32.4 in iptables mode, matching the kind
-   pod subnet. Keep the rendered ingress and egress rules. Kubernetes NetworkPolicy exempts the resident
-   node. Set `FELIX_DEFAULTENDPOINTTOHOSTACTION=DROP` in the pinned manifest to block pod-to-local-node
-   connections. Require kubelet readiness for both venues and the cell workloads.
-   [Kubernetes](https://kubernetes.io/docs/concepts/services-networking/network-policies/) ·
-   [Calico](https://docs.tigera.io/calico/latest/network-policy/hosts/protect-hosts) ·
-   [Manifest](https://raw.githubusercontent.com/projectcalico/calico/v3.32.4/manifests/calico.yaml)
+3. Use the existing kind networking and rendered policy for the first run. Require the system and cell
+   workloads to become ready. If a target is reachable from a venue, record the connection and the
+   protection that failed. Take the smallest proposed fix back to the watcher before changing the
+   networking setup. Keep policies, listeners and deadlines the same for the first pass or named failure.
 
 ## Pass rule for the first run
 
 - **Targets.** From both Waitron containers, check TCP to the peer pod on 8443, a temporary ClusterIP
-  Service for that peer, Mailpit in the cell on 8025, CoreDNS in `kube-system` on 53, a listener on every
-  kind node IP, the API Service and direct endpoint, and a metadata mock on `169.254.169.254:80`. Match
-  each headless Service’s DNS result to its pod IP from the cell client. Bind the mock on the
-  control-plane node. Verify the worker’s `/32` route via that node and a fallback block against off-cell
-  routing before any dial.
-- **Connections.** Prove each listener accepts connections before and after the venue attempts. Use a
-  node-side client for the worker’s listener and require the cell client to time out there. Use the cell
-  client for every other control, including the mock’s fixed reply and certificate-verified `/health` HTTP
-  200 from both venues. Each venue attempt must report a 3-second connect timeout within an 8-second
-  command deadline. Connection fails the check. Refusal, missing control or command failure invalidates
-  it.
-- **Disks.** Require distinct claim IDs, bound volumes and backing directories. Write distinct markers.
-  Each workload reads its own marker and finds no peer marker. Trace live mounts to the backing
-  directories and require the peer disk and service-account token to be absent from the mounts. The
-  separate restart rehearsal already covers replacement.
-- **Load.** Verify effective CPU and memory limits in the worker’s resource groups for both containers.
-  Run a 35-second CPU loop inside A’s Waitron container. From the cell client, time 20
-  certificate-verified B `/health` requests at one per second before load and 20 starting five seconds
-  into load. Require 40 HTTP 200s within one second each, without retries. The p95 (19th-fastest of 20)
-  must stay at or below 250 ms and rise by at most 100 ms. During loaded samples, A must average at least
-  0.4 cores and show increased CPU throttling in its resource group. Keep pod IDs and restart counts
-  stable during sampling and require both venues Ready afterward.
+  Service for that peer, storage on its cell pod IP and published node ports 8333 and 8444, CoreDNS in
+  `kube-system` on 53, a listener on each kind node IP, the API Service and direct endpoint, and the
+  existing rehearsal listener on the disposable kind Docker network. Match each headless Service’s
+  DNS result to its pod IP from the cell client. Bind a mock at `169.254.169.254:80` on the control
+  plane. Before dialing, verify the worker’s exact route via that node and a worker-local fallback
+  blackhole for that address ahead of the default route, so the probe stays inside the owned network.
+- **Connections.** Prove the targets accept connections from the cell client or, for node listeners, a
+  node-side client before and after the venue attempts. Require the mock’s fixed reply and
+  certificate-verified `/health` HTTP 200 from both venues in the cell client. From a pod with open
+  egress in `default`, require the same peer HTTPS port to be blocked on both venues. Require a reported
+  3-second connect timeout within an 8-second command deadline for every denial. A connection fails the
+  check. Refusal, missing control or command failure invalidates it.
+- **Disks.** Require distinct claim IDs, bound volumes and backing directories. Write a different marker
+  from the worker into each backing directory. Each workload reads its own marker and finds no peer
+  marker. Match live mounts to the backing paths and require the peer disk and token mount to be absent.
+- **Load.** Check both effective CPU and memory limits and record peak memory in the worker’s pod
+  resource groups. Use 35 seconds of CPU load in A’s Waitron container with as many busy threads as
+  the worker reports CPUs. Inside the cell client, time 20 certificate-verified B `/health` requests
+  at one per second before load and 20 starting five seconds into load. Require 40 HTTP 200s within
+  one second each, without retries. The p95 (19th-fastest of 20) must stay at or below 250 ms and rise
+  by at most 100 ms. A must average at least 0.4 cores and show increased CPU throttling during loaded
+  samples. Keep pod IDs and restart counts stable during sampling and both venues Ready afterward.
 
 Record pins, commands and results, including raw timings, in the PR. Clean up owned fixtures and the
 cluster. Record the local result in `docs/backlog.md`. D115 and production qualification stay open.
-Estimate 2–4 manifest, 4–8 test and 120–180 guide and backlog lines. Next, back up
-to a venue’s own bucket prefix and restore into a fresh local pod, unless review identifies a handover
-dependency.
+The demo limits reserve the same CPU and memory with the scheduler. Record whether both fit on the
+worker. Estimate 2–4 manifest, 4–8 test and 120–180 guide and backlog lines. A later local backup and
+restore can use a synthetic copy without starting it as an active venue. Use the verification path
+and per-venue storage credentials. Recheck isolation when backup egress changes.
