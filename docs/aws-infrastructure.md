@@ -643,8 +643,8 @@ roles and runtime policies. Instantiate `scope-permissions` once per scope for
 recovery and replication; it consumes the completed key, store and database
 references and creates no cell identity. The two-cell fixture checks seven
 runtime policies and eight roles in each country cell, plus two shared policies.
-The same exact action, resource and encryption-context checks cover both policy
-sets. Global outputs an empty policy attachment map.
+The policy tests check actions, resource references and encryption contexts for
+both sets. Global outputs an empty policy attachment map.
 
 The country root derives planned bucket names from its authenticated account and
 passes them to the shared policies. The replication-role reference waits for
