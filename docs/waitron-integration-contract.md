@@ -1721,16 +1721,18 @@ a test on each side compares its copy with it.
 
 ## Handover between local and hosted machines: A1018
 
-**Cloud direction agreement, 2026-10-23, including the owner’s 15:37 correction;
-full owner design approval and build authority remain pending.** This supersedes
+**Cloud direction agreement, 2026-10-23, including the owner’s 15:37 correction.**
+The owner [approved the revised design on 24 October at 04:07](https://github.com/clintongormley/waitron/blob/95179358519e25ba033ada65ad159d9a5dcfafb5/docs/superpowers/specs/2026-10-23-a1018-simple-handover-design.md#L29-L37).
+The exact formats, compatible A947 changes, separate build authority and runtime
+checks remain open. This supersedes
 #312’s emergency M1 filing assignment and #300’s rejected external stop proof
 (`6700d6f2319ff0b62b0ccc27e833487935ad2174`). The shared proposal is
 Waitron's [simple handover design at
 `d9252ac34f2b7e946e1154dd5af1a443c2c39ad4`](https://github.com/clintongormley/waitron/blob/d9252ac34f2b7e946e1154dd5af1a443c2c39ad4/docs/superpowers/specs/2026-10-23-a1018-simple-handover-design.md),
 SHA-256 `5fabaad0ff946f410c68fd71f46cffa497c3f562ae7f8776c71f61de96265aa3`.
-Cloud accepts its direction and the boundaries below. Waitron owns the one combined
-owner design question, including the proposed policy defaults and both worked
-examples. This is the shared Cloud home; pin its publication revision in Waitron
+Cloud accepts its direction and the boundaries below. Waitron records the owner’s
+answer, policy defaults and both worked examples. Pin the shared contract’s
+publication revision in Waitron
 before building. No wire format or runtime behaviour is qualified by this agreement.
 The broader [hosted lifecycle](#hosted-lifecycle-and-promotion-proposed) remains
 proposed and unimplemented.
@@ -1816,8 +1818,7 @@ resist an unknown old clone, rolled-back disk, copied private identity or root a
 
 ### Map the person and the retry without granting new authority
 
-**Recommendation included in Waitron's owner question:** venue permission
-`node.promote`, exercised by the owner or an authorised manager with fresh passkey
+Require a person whose venue role grants `node.manage`, with fresh passkey
 or password plus enrolled authenticator code. A till PIN is insufficient. Cloud
 account authority must be explicitly bound to that same venue actor and operation;
 matching email, a hosting purchase, organisation ownership or a support grant alone
@@ -1828,7 +1829,7 @@ stop but cannot declare or activate for a venue without that venue authority.
 Source inspection at Cloud `a886559aab6b4427ca3fb62ea8865c6f594ba5a0` found
 organisation-owner service checks in `packages/account-http/src/backups.ts:35` and
 scoped support grants in `packages/registration/src/support-grants.ts:68`. These
-are not a `node.promote` mapping. That bridge, fresh authentication evidence,
+are not a `node.manage` mapping. That bridge, fresh authentication evidence,
 expiry, revocation and replay refusal need a jointly pinned format and tests before
 implementation; no current endpoint is claimed here.
 
@@ -1848,8 +1849,7 @@ acceptance, no authorised relinquishment and no possible activation. Persist the
 replacement, continued M1 restriction and sole M2 AEAT assignment before activation.
 Accepted or unknown history keeps the original controlled
 operation until its copy and filing assignment are recovered. A lost relinquishment
-reply reads M1's durable record; it never permits both machines to file. This waiting
-trade-off remains part of the combined owner question.
+reply reads M1’s durable record so only one machine can file.
 
 ### Return fiscal facts, preserve the business gap
 
@@ -1901,8 +1901,8 @@ invented amounts. Returning M1 transfers invoice 218 and received outcomes witho
 AEAT contact. M2 reconciles those facts and files it if unfiled, preserving M1’s
 identity. Only then can the list show its €100.00 taxable, €10.00 tax and €110.00
 gross business gap; its cash payment and bill are not replayed. A missing disk leaves
-that interval unknown. The remaining policy defaults and both revised examples
-await E’s single short owner design question.
+that interval unknown. The owner’s 24 October design approval covers both revised
+examples and the retained policy defaults.
 
 An explicitly selected cold restore remains separate: fresh chain, accepted tail
 loss, existing source, recovery-key, node-recovery-key, operation and sole-recovery
@@ -1910,9 +1910,85 @@ gates, with no added hard-stop proof. A failed handover never silently becomes a
 emergency or cold restore. P6, P7, D88 and production section 9 use these boundaries;
 automation permission and regional recovery provide none of the missing venue
 facts. All eight scenario/direction combinations and the proposal's adverse controls
-remain UNRUN. Owner design approval, separate build authority, compatible pinned
-consumers and runtime qualification precede enablement; no provider operation,
+remain UNRUN. Separate build authority, compatible pinned consumers and runtime
+qualification precede enablement. No provider operation,
 spending, live mail or production schema change follows from publication.
+
+### Move a hosted venue to an on-site box (D634 and A1505)
+
+A venue can move from its original hosted server to its first box, or from the
+temporary server started under A1188 to a replacement box. In both cases the
+hosted server is M1 and the box taking over is M2. This draft contributes the two
+moves to the shared D115 formats. Lane G and the Waitron counterpart must pin the
+same format revision before either side builds it.
+
+**Controlled move.** Use fresh venue sign-in with `node.manage` to start the move.
+M1 steps down and signs the operation and the final-state indicator, which describes
+the frozen copy. M2 checks it and signs the same operation and the digest of the
+signed indicator when it accepts the copy. A digest identifies the exact signed
+record. M1 then signs the operation, both signed-record digests, the authorised
+person and the assignment to M2. M2 records that assignment before it activates.
+[Waitron’s acceptance and assignment](https://github.com/clintongormley/waitron/blob/b178cec033914426ffc119e71ea84de1ca6fdb7b/apps/server/src/handover-source-api.ts#L223-L284)
+
+**Emergency move.** Before an outage, the box needs a trusted copy and an
+authenticated reference to the exact hosted server. A person with authority to
+stop that resource does so and prevents it restarting. The person declaring the
+emergency signs in to the venue with `node.manage`, confirms that stop against
+the saved reference, confirms nobody is recovering in parallel and accepts that
+changes after the last copy may be missing. The two people can be the same.
+If the box lacks a trusted copy, a trusted signer or the exact resource reference,
+it must wait. A failed connection alone cannot establish that the server stopped.
+
+The draft uses `waitron.handover.declaration.v2` for a hosted source. Local
+`waitron.handover.declaration.v1` keeps `provider: null`. The box signs with its
+enrolled Ed25519 key. As in v1, the signed bytes are UTF-8 JSON with object keys
+sorted recursively, covering `purpose`, `signerNodeId` and the complete `body`.
+The body names the operation, venue, source, destination, membership revision and
+digest, person, copy, declarations, reason and time. The hosted `provider` field
+also names the provider, account scope, cell, immutable resource ID, allocation
+number, Cloud installation and restart prevention. The allocation number changes
+when Cloud assigns a replacement so a declaration about the old assignment cannot
+carry over. The signature records the person’s declaration through the box.
+[Waitron’s existing signature inputs](https://github.com/clintongormley/waitron/blob/b178cec033914426ffc119e71ea84de1ca6fdb7b/packages/handover/src/envelope.ts#L36-L64)
+
+**Signed example.** Harbour Kitchen’s synthetic box uses the test public key
+`MCowBQYDK2VwAyEAn//YrdFohgy5dkQklqyC2PJfzlpR3YSRwfEIO3jrcew=` (base64 SPKI).
+
+```json
+{
+  "purpose": "waitron.handover.declaration.v2",
+  "signerNodeId": "harbour-box",
+  "body": {
+    "binding": {
+      "operationId": "34567812-3456-4234-8234-345678129abc",
+      "scenario": "emergency",
+      "venue": {"country": "ES", "taxId": "synthetic-harbour", "environment": "preproduction"},
+      "sourceNodeId": "harbour-hosted", "destinationNodeId": "harbour-box",
+      "membership": {"term": 7, "digest": "1111111111111111111111111111111111111111111111111111111111111111"}
+    },
+    "wordingVersion": "a1018-emergency-v3", "locale": "en",
+    "statements": {"sourceSwitchedOff": true, "noParallelRecovery": true, "missingTailAccepted": true},
+    "reason": "Hosted server stopped from the console",
+    "lastCopy": {"source": "mirror-copy", "identifier": "2222222222222222222222222222222222222222222222222222222222222222", "lastChangeAtMs": 1796391000000},
+    "provider": {"provider": "example-cloud", "accountScope": "demo-account", "cell": "demo-cell-es", "resourceUid": "host-117", "allocationGeneration": 4, "installationId": "hosted-harbour", "restartPrevented": true},
+    "actor": {"personId": "demo-admin", "method": "passkey"},
+    "declaredAtMs": 1796391300000, "replaces": null
+  },
+  "signature": "eAs6hWRU1aXP94BQ+H8BxwPf0fl46CKX7hzRCo6Ca2zKpLSTtBWFv43WX+H9kzuWL/aTmxlFqqCBPA3DdA09Bw=="
+}
+```
+
+**Retry example.** The reply for `34567812-3456-4234-8234-345678129abc` was lost.
+After the current access check, submitting the same signed declaration returns the
+stored outcome for the same box. If the box submits a newly signed declaration
+for that operation with allocation `5` in place of `4`, Cloud refuses it as a
+conflict. A retry never starts another move or uses a new declaration time.
+
+**After the box takes over.** Once Cloud verifies that M2 recorded its activation,
+Cloud shuts down the old hosted server or keeps it stopped if it was already off,
+and ends the hosting charge for that server. Cloud deletes the hosted server’s
+data after the [return and retention checks above](#return-fiscal-facts-preserve-the-business-gap)
+pass, so outstanding original records and required archives survive the move.
 
 ### A951 routing revision 2 response, 2026-10-23 (D136)
 
@@ -2768,8 +2844,8 @@ Cloud runtime receipt or agreement to the whole emergency-read proposal.
    audience, authentication method/time, issue/expiry times, unique nonce and
    revocation generation. The receiving Waitron node must verify the venue
    permission independently. The offer's `authorisedBy` must identify an active
-   person in the received copy whose role holds `node.promote`, following its
-   successor only when A1002 provides it. The inspected Slice 5 comparison
+   person in the received copy whose role holds `node.manage` (Waitron #2947).
+   The inspected Slice 5 comparison
    refuses otherwise with `handover.authoriser_not_permitted`. The hosted
    bridge must preserve this local check and bind that same person; a Cloud
    account alone cannot satisfy it. Cloud ownership, matching email and support access
