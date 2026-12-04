@@ -251,7 +251,9 @@ POST JSON to `https://waitron.local:8443/setup-api/provision` with `mode` set to
 }
 ```
 
-Wait for the setup restart. Record HTTPS `/health` returning 200 and read
+Record only `provisioned` and `restarting` from the setup response. The
+other fields include recovery credentials for the demo. Wait for the setup
+restart. Record HTTPS `/health` returning 200 and read
 `taxpayer.legal_name` from `venue/venue.db` on the claim in read-only mode.
 Match the running sandbox ID to `containerd-shim-runsc-v1` and the running
 image to the saved configuration digest. Verify that a TCP connection to an
