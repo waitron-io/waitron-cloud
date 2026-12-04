@@ -13,6 +13,8 @@ services:
     pull_policy: never
     mem_limit: 768m
     cpus: 0.5
+    user: "10001:10001"
+    restart: unless-stopped
     cap_drop: [ALL]
     security_opt: [no-new-privileges:true]
     environment:
@@ -36,6 +38,7 @@ networks:
     ipam:
       config:
         - subnet: 10.80.115.0/28
+          ip_range: 10.80.115.8/29
 
 volumes:
   d115-till-state:

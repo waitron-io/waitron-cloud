@@ -33,10 +33,10 @@ export class GatewayAuthority {
   catch(error){this.#manifest=undefined;await this.#hooks.close();throw error;}
  }
  async restore(envelope:unknown){
-  // An expired, authentically signed cache still supplies the anti-rollback floor.
+  // A signed cache still fences replay when its routes expire or the pilot is disabled.
   let issuedAt:number;try{issuedAt=JSON.parse(Buffer.from((envelope as {payload:string}).payload,'base64url').toString()).issuedAt;}catch{throw new Error('invalid_manifest');}
   const value=verifyManifest(envelope,this.#key,this.#cell,issuedAt,0);
-  if(value.expiresAt<=this.#now()){this.#sequence=value.sequence;await this.#hooks.close();return;}
+  if(value.expiresAt<=this.#now()||value.version===3&&!this.#hooks.allowHostedStaff){this.#sequence=value.sequence;await this.#hooks.close();return;}
   await this.accept(envelope);
  }
  async tick(){if(this.#manifest&&this.#manifest.expiresAt<=this.#now()){this.#manifest=undefined;await this.#hooks.close();}}

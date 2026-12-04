@@ -40,10 +40,11 @@ const hostedTillMemoryMiB=768,hostedTillNetwork='d115-till',hostedTillService='h
 function validateHostedTill(value,till){
  const network=value.networks?.[hostedTillNetwork],services=value.services,venue=services[hostedTillService];
  const keys=service=>Object.keys(service?.networks??{}).sort().join(',');
- const [mount]=venue?.volumes??[],env=venue?.environment;
- if(network?.internal!==true||network.ipam?.config?.length!==1||network.ipam.config[0].subnet!=='10.80.115.0/28'||
+ const [mount]=venue?.volumes??[],env=venue?.environment,subnet=network?.ipam?.config?.[0];
+ if(network?.internal!==true||network.ipam?.config?.length!==1||subnet?.subnet!=='10.80.115.0/28'||subnet.ip_range!=='10.80.115.8/29'||
   !venue||keys(venue)!==hostedTillNetwork||venue.networks[hostedTillNetwork]?.ipv4_address!=='10.80.115.2'||keys(services.gateway)!=='d115-till,default'||
   venue.ports?.length||venue.network_mode||venue.privileged||venue.cap_add?.length||Number(venue.mem_limit)!==hostedTillMemoryMiB*1024*1024||
+  venue.user!=='10001:10001'||venue.restart!=='unless-stopped'||Number(venue.cpus)!==0.5||venue.cap_drop?.join(',')!=='ALL'||!venue.security_opt?.includes('no-new-privileges:true')||
   venue.volumes?.length!==1||mount?.type!=='volume'||mount.source!=='d115-till-state'||mount.target!==hostedTillState||mount.read_only===true||
   env?.WAITRON_ENV!=='preproduction'||env.WAITRON_HTTP_PORT!=='8443'||env.WAITRON_HTTP_LANDING_PORT!=='0'||env.WAITRON_MANAGEMENT_ORIGIN!=='https://'+till.hostname||
   env.WAITRON_MANAGEMENT_RP_ID!==till.hostname||env.WAITRON_VENUE_DOMAIN!==till.hostname||env.WAITRON_TLS_CERT_FILE!==hostedTillState+'/tls/fullchain.pem'||env.WAITRON_TLS_KEY_FILE!==hostedTillState+'/tls/privkey.pem')throw new Error('test_cloud.rendered');
@@ -253,6 +254,7 @@ export async function deploy(mode,options){
  if(mode==='stop'){assertOwned(previous,current);if(previous.ids.length)await run('docker',['stop','--time','15',...previous.ids]);return{stopped:previous.ids};}
  if(mode==='status'){if(previous)assertOwned(previous,current);else if(current.containers.some(c=>c.project===project))throw new Error('test_cloud.ownership');return{project,containers:current.containers.filter(c=>previous?.ids.includes(c.id))};}
  if(previous)assertOwned(previous,current);
+ if(mode==='up'&&!hostedTill&&current.containers.some(container=>container.project===project&&container.name===`${project}-${hostedTillService}-1`))throw new Error('test_cloud.hosted_till_withdraw_first');
  validatePreflight(current,{image:options.image,ownedIds:previous?.ids??[],target});
  if(mode==='preflight')return{ready:true};
  if(mode==='load'){

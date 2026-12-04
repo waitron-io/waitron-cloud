@@ -38,3 +38,15 @@ test('failed_apply_or_expired_manifest_has_no_binding and returned binding is im
  const restarted=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{}},()=>time);
  await restarted.restore(signed(v2));assert.equal(restarted.sequence,1);assert.equal(restarted.forwardBinding(route.installationId),undefined);
 });
+
+test('restart with the hosted till disabled closes the cached pilot and retains the signed sequence',async()=>{
+ const venueId='00000000-0000-4000-8000-000000000115';
+ const pilot=signManifest({...v1,version:3,sequence:2,hostedStaff:{venueId,hostname:`staff-v-${venueId}.example.test`,address:'10.80.115.2',port:8443}},keys.privateKey,now);
+ let closes=0;
+ const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{closes++;}},()=>now);
+ await authority.restore(pilot);
+ assert.equal(closes,1);assert.equal(authority.hasAuthority,false);assert.equal(authority.sequence,2);
+ await assert.rejects(authority.accept(signed(v1)),/invalid_manifest/);
+ await authority.accept(signed({...v1,sequence:3}));
+ assert.deepEqual(authority.routes,[route]);
+});
