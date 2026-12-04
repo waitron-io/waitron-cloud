@@ -27,6 +27,10 @@ provider work are outside this slice.
    protection that failed. Take the smallest proposed fix back to the watcher before changing the
    networking setup. Keep policies, listeners and deadlines the same for the first pass or named failure.
 
+The first completed run on kind networking reached the shared worker from both venue pods. At
+12:20 CET the watcher cleared a repeat of the same checks on a fresh kind cluster with pinned
+Calico and its workload-to-host drop. This clearance covers the disposable cluster.
+
 ## Pass rule for the first run
 
 - **Targets.** From both Waitron containers, check TCP to the peer pod on 8443, a temporary ClusterIP
