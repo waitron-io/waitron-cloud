@@ -140,7 +140,7 @@ test('the spare can move the route while the old box’s renewal allowance is fu
  const h=emergencyHandover(f);
  assert.equal((await h.nominate()).status,200);
  const limiter=new AccountRateLimiter(f.db.pool,f.db.rateKey);
- for(let n=0;n<29;n++)await limiter.consume([{scope:'installation-key',subject:f.v.installationId,limit:30,windowSeconds:60}]);
+ for(let n=0;n<30;n++)await limiter.consume([{scope:'installation-key',subject:f.v.installationId,limit:30,windowSeconds:60}]);
  const moved=await h.submit();
  assert.equal(moved.status,200,await moved.text());
 });
