@@ -333,15 +333,16 @@ diff -u cell-before.txt cell-after.txt
 The claims have the same name, `state-venue-0`, in different namespaces.
 Check that their IDs, bound volumes and backing paths differ and that each
 path contains its own database. The default local storage provisioner backs
-each volume with a directory on the kind node. Running `fallocate -l 1073741825`
-on a temporary file in one of those directories allocated 1,073,741,825 bytes
-with a 1 GiB claim. Qualify production storage limits separately.
+each volume with a directory on the kind node. The rehearsal used
+`fallocate -l 1073741825 "$probe"` on a temporary file in one of those
+directories. The allocation succeeded with a 1 GiB claim. The rehearsal removed
+the probe file. Qualify production storage limits separately.
 
 Set `node_network` to your kind node’s Docker network. Start a listener on
 that network, outside Kubernetes. The cell client should connect. Both venues
-should time out. Check that the `annex` outgoing block also applies when it
-tries the HTTPS port on `local`. Wait for the listener to print `listening`
-before probing it.
+should time out. Expect `annex` to time out on `local`'s HTTPS port too.
+Either venue's network policy can account for that timeout. Wait for the
+listener to print `listening` before probing it.
 
 ```sh
 listener="$cluster-egress-check"
