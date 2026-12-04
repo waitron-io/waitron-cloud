@@ -715,9 +715,20 @@ docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t "$verifier_image" .
 ```
 
 Follow the [local isolation setup](#put-both-venues-on-one-worker) through Calico,
-`runsc`, the cell workloads and `venue-client`. Add `--nodes "$cluster-worker"`
-when you load the cell and demo images. In the command that renders the cell
-workloads, add these lines just after it defines `account`.
+`runsc`, the cell workloads and `venue-client`. After creating the cluster and
+before installing Calico, put DNS and the local volume provisioner on the worker.
+This keeps their calls to the Kubernetes API on a different node from the API
+server while the pod-to-own-node block is active.
+
+```bash
+worker_placement='{"spec":{"template":{"spec":{"nodeSelector":{"kubernetes.io/hostname":"'"$cluster-worker"'"}}}}}'
+k -n kube-system patch deployment/coredns --type=merge -p "$worker_placement"
+k -n local-path-storage patch deployment/local-path-provisioner --type=merge -p "$worker_placement"
+```
+
+Add `--nodes "$cluster-worker"` when you load the cell and demo images. In the
+command that renders the cell workloads, add these lines just after it defines
+`account`.
 
 ```js
 account.env.find(e => e.name === 'CLOUD_TEST_SERVICE_PLANS').value = '0';
