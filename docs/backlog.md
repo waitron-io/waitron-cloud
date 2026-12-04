@@ -287,8 +287,13 @@ uses sample busy hours and spare capacity to place new demos on two workers. Pro
 load measurement, the threshold for measured busy hours, and moves between workers remain open.
 The [local backup rehearsal](local-deployment.md#verify-a-hosted-demo-backup-in-a-fresh-pod)
 checks a stopped demo's backup under a synthetic venue grant's storage prefix and
-restores it into a fresh verification pod. Live capture, production venue-to-prefix
-assignment, activation and production recovery checks remain open.
+restores it into a fresh verification pod. The [running-backup check](superpowers/plans/2026-12-04-d115-running-managed-backup.md)
+passed the private TLS and network isolation checks and stopped at Cloud password
+sign-in before pairing the demo. The local account pod had no email sign-in policy.
+An isolated account check reproduced HTTP 503 with those settings and received an
+email challenge after supplying the existing Test Cloud policy. Automatic capture,
+verification of a running demo's archive, production venue-to-prefix assignment,
+activation and production recovery checks remain open.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.
