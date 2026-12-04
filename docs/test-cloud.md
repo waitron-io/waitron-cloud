@@ -512,6 +512,22 @@ The [owner’s Amazon access steps](test-cloud-amazon-access.md) are still requi
 There is no dedicated launch profile yet. Do not substitute the staging or D618
 profile, create the paid DNS zone or request production sending access.
 
+## Check a hosted till through the Test Cloud gateway
+
+Use the agreed shared Test Cloud window. Build the [pinned synthetic Waitron image](../deploy/kubernetes/hosted-venue-local.yaml) for Linux amd64 and load it on the existing host. Measure `MemAvailable` from `/proc/meminfo` on that host. Preflight requires 2,048 MiB available before the 768 MiB till starts. Keep the existing 512 MiB running floor. Follow the coordinated backup and image upgrade above if the current Cloud image lacks this gateway feature.
+
+Pick one synthetic venue UUID. Use `staff-v-<uuid>.<account-host>` and check that DNS already resolves it to the Test Cloud host. In the pilot's private `d115-till-state` volume, generate a key and request with `openssl req -new -newkey rsa:2048 -nodes`, with the exact hostname as the CN and a DNS subject alternative name. Restrict the key to its owner. Run `node scripts/remote-acme-worker.mjs <private-configuration.json>` on the manifest worker with its existing port-80 challenge volume and ACME account key. Set the configuration's `hostname`, `csrFile`, `accountKeyFile`, `output`, `directoryUrl` and `http` fields as in the [assigned-name certificate check](#configure-a-separate-https-test-name). Set `http.zone` to the account hostname and `http.challengeDirectory` to `/run/remote-challenges`. Use `https://acme-v02.api.letsencrypt.org/directory` for this invocation. Copy only the request into the issuer's working area and copy the returned chain into the till's `tls/fullchain.pem`, beside `tls/privkey.pem`. The gateway receives neither file. Record the certificate's expiry and public certificate log entry in the pilot receipt.
+
+Run the deployment driver with the existing Cloud image ID and `amazon`. Supply the local Waitron image ID in `TEST_CLOUD_HOSTED_TILL_IMAGE` and the hostname in `TEST_CLOUD_HOSTED_TILL_HOST`. Supply `TEST_CLOUD_HOSTED_TILL_ROUTE` as the following JSON on one line, replacing the example UUID and hostname. The overlay gives the till one private address and publishes no port on the host.
+
+```json
+{"venueId":"00000000-0000-4000-8000-000000000115","hostname":"staff-v-00000000-0000-4000-8000-000000000115.cloud.example.test","address":"10.80.115.2","port":8443}
+```
+
+Finish the normal preproduction setup with synthetic data. From the Mac, check `/health` and `/pos` with `curl --write-out '%{http_code} %{ssl_verify_result}\n'` without suppressing certificate verification. Require HTTP 200 and TLS verification 0 for each. Sign in, save a cash demo sale and find it after reloading the till. Record the sale before inviting the owner to try the same address on a phone.
+
+To withdraw the route, run the same driver command with `TEST_CLOUD_HOSTED_TILL_ROUTE=''` and the same image and hostname. Confirm the gateway applied a newer version 1 signed list. Open a fresh TLS connection from the Mac and require it to fail. Then run the same command with the empty route and `TEST_CLOUD_HOSTED_TILL_REMOVE=1` to remove the till container. Remove only the owned `d115-till-state` volume once the test data is no longer needed. The public certificate log keeps the issued name.
+
 ## Configure address lookup for test boxes
 
 Address lookup starts disabled. For an approved rehearsal, wait fifteen minutes

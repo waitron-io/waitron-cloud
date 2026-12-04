@@ -1,9 +1,9 @@
-import {isAddress,isHostname,isPeerKey,isUuid,type GatewayRoute} from './manifest.ts';
+import {isHostedStaffRoute,type HostedStaffRoute,isAddress,isHostname,isPeerKey,isUuid,type GatewayRoute} from './manifest.ts';
 import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
 export const guestMenuAuthority={host:'10.79.0.3',port:3445};
-interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean}
+interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;hostedStaff?:HostedStaffRoute}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
  const value=env.GATEWAY_LIVE_GUEST_MENU??'0';
  if(value==='0')return false;
@@ -37,6 +37,8 @@ function validate(routes:GatewayRoute[]){
 }
 export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
  const alpnPort=o.alpnPort??gatewayAlpnPort,ports=[o.port,o.publicTlsPort,o.gatePort,alpnPort];
+ const hosted=o.hostedStaff;
+ if(hosted&&(o.traffic||o.guestOnly||!isHostedStaffRoute(hosted)))throw new Error('invalid_gateway_options');
  validate(routes);if(!ports.every(p=>Number.isInteger(p)&&p>0&&p<=65535)||new Set(ports).size!==ports.length||!/^\/[A-Za-z0-9_/-]+$/.test(o.certificateDirectory))throw new Error('invalid_gateway_options');
  if(o.traffic)validateTrafficRenderOptions(o.traffic);
  if(o.proxySource!==undefined&&isIP(o.proxySource)!==4)throw new Error('invalid_gateway_options');
@@ -81,7 +83,7 @@ ${o.proxySource?`  tcp-request connection expect-proxy layer4 if { src ${o.proxy
 ${limits}  tcp-request content accept if { req.ssl_hello_type 1 }
 ${o.traffic?`  acl traffic_operational src ${o.traffic.operationalSources.join(' ')}\n`:''}  use_backend acme_alpn if { req.ssl_alpn -m str acme-tls/1 }
 ${selectors}
-  default_backend denied
+${hosted?`  use_backend hosted_staff if { req.ssl_sni -m str ${hosted.hostname} }\n`:``}  default_backend denied
 backend denied
   tcp-request content reject
 backend acme_alpn
@@ -103,7 +105,7 @@ backend public_gate
   mode http
   server gate 127.0.0.1:${o.gatePort} maxconn 128
 ${backends}
-${o.traffic?'backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur\n':''}`;
+${hosted?`backend hosted_staff\n  server till ${hosted.address}:${hosted.port} maxconn 32\n`:``}${o.traffic?'backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur\n':''}`;
 }
 export function renderWireGuard(routes:GatewayRoute[]):string{
  validate(routes);return routes.map(r=>`[Peer]\nPublicKey = ${r.peerPublicKey}\nAllowedIPs = ${r.address}/32\n`).join('\n');

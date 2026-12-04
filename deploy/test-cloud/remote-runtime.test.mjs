@@ -308,3 +308,32 @@ test('Amazon worker issues a custom certificate through the gateway responder',{
  assert.ok(intermediate.verify(new X509Certificate(acme.certificateRoot).publicKey));
  assert.deepEqual(await readdir(challenges),[]);
 });
+
+
+test('the Test Cloud reconciler signs the isolated till setting and republishes immediately on withdrawal', {timeout:30000}, async t=>{
+ const {openTestRemoteRuntime}=await import('./remote-runtime.mjs');
+ const db=await venueServiceFixture();t.after(()=>db.close());
+ const directory=await mkdtemp(join(tmpdir(),'cloud-hosted-staff-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ await bootstrapTestCloud(directory);
+ const zone='till.example.test',options={pool:db.pool,directory,mode:'test-venue-levels',publicRemote:{zone,endpoint:zone+':51820',
+  directoryUrl:'https://acme.example.test/directory',accountKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({format:'pem',type:'pkcs8'})}};
+ const venueId=db.venues[0],entry={venueId,hostname:`staff-v-${venueId}.${zone}`,address:'10.80.115.2',port:8443};
+ const read=async cellId=>verifyManifest(JSON.parse(await readFile(join(directory,'gateway-manifest.json'),'utf8')),
+  createPublicKey(await readFile(join(directory,'gateway-issuer.pem'))),cellId);
+ const publish=async environment=>{
+  const {cellId,worker}=await openTestRemoteRuntime({...options,environment});
+  assert.equal(await worker.schedule(),1);
+  assert.equal(await worker.runOnce(),true);
+  assert.equal(await worker.runOnce(),false);
+  return read(cellId);
+ };
+ const first=await publish({TEST_CLOUD_HOSTED_TILL_ROUTE:JSON.stringify(entry)});
+ assert.equal(first.version,3);assert.deepEqual(first.hostedStaff,entry);
+ for(const invalid of [{...entry,address:'10.79.0.3'},{...entry,hostname:`staff-v-${venueId}.elsewhere.test`}]){
+  await assert.rejects(openTestRemoteRuntime({...options,environment:{TEST_CLOUD_HOSTED_TILL_ROUTE:JSON.stringify(invalid)}}),/test_cloud.hosted_till/);
+ }
+ await db.pool.query("UPDATE remote_cells SET environment='production' WHERE id=$1",[first.cellId]);
+ await assert.rejects(openTestRemoteRuntime({...options,environment:{TEST_CLOUD_HOSTED_TILL_ROUTE:JSON.stringify(entry)}}),/test_cloud.remote_cell_conflict/);
+ await db.pool.query("UPDATE remote_cells SET environment='test' WHERE id=$1",[first.cellId]);
+ const withdrawn=await publish({});assert.equal(withdrawn.version,1);assert.ok(withdrawn.sequence>first.sequence);
+});

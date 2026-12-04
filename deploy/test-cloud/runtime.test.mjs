@@ -475,3 +475,19 @@ test('emergency handover needs its own Test Cloud account opt-in',async t=>{
  for(const change of [{NODE_ENV:'production'},{CLOUD_VENUE_SERVICE_LEVELS:undefined},{CLOUD_TEST_EMERGENCY_HANDOVER:'yes'}])
   assert.throws(()=>testRuntimeEnvironment('account',config,{...enabled,...change}),/test_cloud.emergency_handover/);
 });
+
+test('the hosted till settings reach only the Test Cloud manifest worker and gateway', async t=>{
+ const {testRuntimeEnvironment}=await import('./runtime.mjs');
+ const directory=await mkdtemp(join(tmpdir(),'cloud-test-hosted-till-'));t.after(()=>rm(directory,{recursive:true,force:true}));
+ const config=await bootstrap(directory),mode={CLOUD_VENUE_SERVICE_LEVELS:'test',TEST_CLOUD_PUBLIC_REMOTE:'1'};
+ const route='{"venueId":"00000000-0000-4000-8000-000000000115","hostname":"staff-v-00000000-0000-4000-8000-000000000115.cloud.example.test","address":"10.80.115.2","port":8443}';
+ const settings={...mode,TEST_CLOUD_HOSTED_TILL_ROUTE:route,GATEWAY_TEST_CLOUD_HOSTED_TILL:'1'};
+ const manifest=testRuntimeEnvironment('manifest',config,settings),gateway=testRuntimeEnvironment('gateway',config,settings);
+ assert.equal(manifest.TEST_CLOUD_HOSTED_TILL_ROUTE,route);
+ assert.equal(gateway.GATEWAY_TEST_CLOUD_HOSTED_TILL,'1');
+ assert.equal(gateway.TEST_CLOUD_HOSTED_TILL_ROUTE,undefined);
+ for(const role of ['manifest','gateway']){
+  assert.throws(()=>testRuntimeEnvironment(role,config,{...settings,NODE_ENV:'production'}),/test_cloud.hosted_till/);
+  assert.throws(()=>testRuntimeEnvironment(role,config,{...settings,TEST_CLOUD_PUBLIC_REMOTE:'0'}),/test_cloud.hosted_till/);
+ }
+});

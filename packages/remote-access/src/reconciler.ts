@@ -11,7 +11,7 @@ import type {ChallengeFile} from './challenge-files.ts';
 import {boundedResolveCname,type ResolveCname} from './dns-lookup.ts';
 import {awaitAnswerable,type GatewayChallengeStatus} from './gateway-status.ts';
 import {certificateDigest,routeCells} from './certificate-digest.ts';
-import {signManifest,type GatewayRoute,type ReportingGatewayRoute} from './manifest.ts';
+import {isHostedStaffRoute,isUuid,signManifest,type AcceptedGatewayManifest,type GatewayRoute,type HostedStaffRoute,type ReportingGatewayRoute} from './manifest.ts';
 
 export type RemoteConfigurationKind='route'|'certificate_staff'|'certificate_public'|'name';
 type ReleaseReason='reconcile_failed'|'order_in_flight'|'dns_not_verified'|'challenge_not_answerable';
@@ -34,7 +34,9 @@ type CheckValidation={type:'dns-01';dnsName:string}|Extract<CertificateValidatio
 export interface CertificateIssueTarget extends CertificateAuthorization {
  installationId:string;kind:'staff'|'public';csr:string;signal:AbortSignal;validation:CheckValidation;
 }
+interface HostedTill {cellId:string;entry:HostedStaffRoute}
 interface ReconcilerOptions {
+ hostedTill?:HostedTill;
  planMode?:PlanMode;
  forwardReports?:boolean;
  trafficCoverage?:TrafficCoverageJournal;
@@ -57,7 +59,7 @@ const rowJob=(row:Record<string,unknown>):RemoteConfigurationJob=>({kind:row.kin
 
 const staffDigest=(authorityDigest:string,request:StaffCertificateRequest)=>digest({authorityDigest,requestId:request.request_id,requestDigest:request.request_digest});
 
-async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boolean,scope?:Pick<RemoteConfigurationJob,'kind'|'targetId'>):Promise<DesiredTarget[]>{
+async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boolean,scope?:Pick<RemoteConfigurationJob,'kind'|'targetId'>,hostedTill?:HostedTill):Promise<DesiredTarget[]>{
  const cellId=scope?.kind==='route'?scope.targetId:null,installationId=scope&&scope.kind!=='route'?scope.targetId:null;
  let eligibleIds:string[]|undefined;
  if(mode==='test-venue-levels'){
@@ -82,7 +84,7 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boo
  }else eligibleIds=await eligibleRemoteInstallations(client,mode);
  const eligible=eligibleIds===undefined?undefined:new Set(eligibleIds);
  const cells=installationId?[]:(await client.query(forwardReports?`SELECT c.id,r.gateway_id,r.generation,r.revoked_at FROM remote_cells c
-  LEFT JOIN remote_forward_reporters r ON r.cell_id=c.id WHERE ($1::uuid IS NULL OR c.id=$1) ORDER BY c.id`:'SELECT id FROM remote_cells WHERE ($1::uuid IS NULL OR id=$1) ORDER BY id',[cellId])).rows;
+  LEFT JOIN remote_forward_reporters r ON r.cell_id=c.id WHERE ($1::uuid IS NULL OR c.id=$1) ORDER BY c.id`:'SELECT id,environment,suffix FROM remote_cells WHERE ($1::uuid IS NULL OR id=$1) ORDER BY id',[cellId])).rows;
  const targets:DesiredTarget[]=[];
  const active=installationId?[]:(await client.query(`SELECT p.cell_id,p.installation_id,p.venue_id,host(p.address) AS address,p.port,p.peer_public_key,
     s.hostname AS staff_hostname,u.hostname AS public_hostname,i.configuration_revision
@@ -103,7 +105,12 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boo
   let routes=routesByCell.get(row.cell_id);if(!routes){routes=[];routesByCell.set(row.cell_id,routes);}
   routes.push({...(forwardReports||mode==='test-venue-levels'?{revision:Number(row.configuration_revision)}:{}),installationId:row.installation_id,venueId:row.venue_id,address:row.address,port:row.port,peerPublicKey:row.peer_public_key,staffHostname:row.staff_hostname,publicHostname:row.public_hostname});
  }
- for(const cell of cells)targets.push({kind:'route',targetId:cell.id,digest:publicationDigest(routesByCell.get(cell.id)??[],forwardReports&&cell.gateway_id&&!cell.revoked_at?{gatewayId:cell.gateway_id,generation:Number(cell.generation)}:undefined,mode==='test-venue-levels')});
+ for(const cell of cells){
+  const routesDigest=publicationDigest(routesByCell.get(cell.id)??[],forwardReports&&cell.gateway_id&&!cell.revoked_at?{gatewayId:cell.gateway_id,generation:Number(cell.generation)}:undefined,mode==='test-venue-levels');
+  const entry=hostedTill?.cellId===cell.id?hostedTill?.entry:undefined;
+  if(entry&&(cell.environment!=='test'||entry.hostname!==`staff-v-${entry.venueId}.${cell.suffix}`))throw new Error('invalid_hosted_staff_cell');
+  targets.push({kind:'route',targetId:cell.id,digest:entry?digest({routesDigest,hostedStaff:entry}):routesDigest});
+ }
  const cellsByInstallation=new Map<string,Set<string>>();for(const row of [...active,...staged]){let ids=cellsByInstallation.get(row.installation_id);if(!ids){ids=new Set();cellsByInstallation.set(row.installation_id,ids);}ids.add(row.cell_id);}
  const certificates=cellId?[]:(await client.query(`SELECT i.id,i.configuration_revision,p.venue_id,s.hostname AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned,c.endpoint
   FROM installations i JOIN remote_placements p ON p.installation_id=i.id JOIN remote_cells c ON c.id=p.cell_id
@@ -127,15 +134,18 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boo
 export class RemoteConfigurationReconciler {
  readonly #forwardReports:boolean;readonly #planMode:PlanMode;readonly #pool:Pool;readonly #execute:ReconcilerOptions['execute'];readonly #artifacts:ReconcilerArtifacts|undefined;
  readonly #issueCertificate:ReconcilerOptions['issueCertificate'];readonly #signingKeyForCell:ReconcilerOptions['signingKeyForCell'];readonly #pointName:ReconcilerOptions['pointName'];readonly #now:()=>number;readonly #store:RemoteAccessStore;
+ readonly #hostedTill:HostedTill|undefined;
  readonly #gatewayStatus:GatewayChallengeStatus|undefined;readonly #resolveCname:ResolveCname|undefined;
  constructor(pool:Pool,options:ReconcilerOptions={}){
   if(options.trafficCoverage&&(!options.forwardReports||options.execute))throw new Error('invalid_traffic_options');
   this.#forwardReports=options.forwardReports??false;this.#planMode=options.planMode??'existing';this.#pool=pool;this.#store=new RemoteAccessStore(pool,this.#planMode,options.trafficCoverage);this.#execute=options.execute;this.#artifacts=options.artifacts;this.#issueCertificate=options.issueCertificate;this.#signingKeyForCell=options.signingKeyForCell;this.#pointName=options.pointName;this.#now=options.now??Date.now;
+  if(options.hostedTill&&(this.#planMode!=='test-venue-levels'||this.#forwardReports||!isUuid(options.hostedTill.cellId)||!isHostedStaffRoute(options.hostedTill.entry)))throw new Error('invalid_hosted_staff_cell');
+  this.#hostedTill=options.hostedTill;
   this.#gatewayStatus=options.gatewayStatus;this.#resolveCname=options.resolveCname;
  }
  async schedule():Promise<number>{return transaction(this.#pool,async client=>{
   await client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('remote_configuration_schedule'))");
-  const desired=await desiredTargets(client,this.#planMode,this.#forwardReports),keys=new Set(desired.map(target=>`${target.kind}:${target.targetId}`));let changed=0;
+  const desired=await desiredTargets(client,this.#planMode,this.#forwardReports,undefined,this.#hostedTill),keys=new Set(desired.map(target=>`${target.kind}:${target.targetId}`));let changed=0;
   const existing=(await client.query('SELECT kind,target_id FROM remote_configuration_jobs WHERE enabled')).rows;
   for(const row of existing)if(!keys.has(`${row.kind}:${row.target_id}`)){
    const result=await client.query(`UPDATE remote_configuration_jobs SET enabled=false,status='pending',claim_id=NULL,lease_until=NULL,attempts=0,last_error=NULL,updated_at=clock_timestamp()
@@ -158,7 +168,7 @@ export class RemoteConfigurationReconciler {
   return changed;
  });}
  async #eligible(job:RemoteConfigurationJob,client:PoolClient):Promise<boolean>{
-  return this.#planMode==='existing'&&!this.#forwardReports||(await desiredTargets(client,this.#planMode,this.#forwardReports,job)).some(t=>t.kind===job.kind&&t.targetId===job.targetId&&t.digest===job.desiredDigest);
+  return this.#planMode==='existing'&&!this.#forwardReports||(await desiredTargets(client,this.#planMode,this.#forwardReports,job,this.#hostedTill)).some(t=>t.kind===job.kind&&t.targetId===job.targetId&&t.digest===job.desiredDigest);
  }
  async #current(job:RemoteConfigurationJob,client?:PoolClient):Promise<boolean>{
   if(!client)return transaction(this.#pool,c=>this.#current(job,c));
@@ -206,7 +216,8 @@ export class RemoteConfigurationReconciler {
  }
  async #route(job:RemoteConfigurationJob){
   if(!this.#artifacts||!this.#signingKeyForCell)throw new Error('reconciler_not_configured');const now=this.#now();
-  const manifest=this.#forwardReports?await this.#store.reportingManifest(job.targetId,now):await this.#store.manifest(job.targetId,now);
+  let manifest:AcceptedGatewayManifest=this.#forwardReports?await this.#store.reportingManifest(job.targetId,now):await this.#store.manifest(job.targetId,now);
+  if(manifest.version===1&&this.#hostedTill?.cellId===job.targetId)manifest={...manifest,version:3,hostedStaff:this.#hostedTill.entry};
   // Venue generations fence the job privately, including when the gateway wire has no reporter or revision.
   if(this.#planMode==='test-venue-levels'?!await this.#current(job):publicationDigest(manifest.routes,manifest.version===2?manifest.reporter:undefined)!==job.desiredDigest)throw new Error('stale_configuration');
   const key=await this.#signingKeyForCell(job.targetId),envelope=JSON.stringify(signManifest(manifest,key,now));

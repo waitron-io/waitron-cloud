@@ -484,3 +484,24 @@ test('venue SES mounts both private files on the email worker and leaves account
  value.services.account.volumes=[worker.volumes[1]];
  assert.throws(()=>validateDeployment(value,options),/test_cloud.rendered/);
 });
+
+test('the Test Cloud deployment admits only the pinned isolated hosted till',async()=>{
+ const {validateDeployment}=await api(),value=amazonDeployment();
+ const venueId='00000000-0000-4000-8000-000000000115',hostname=`staff-v-${venueId}.cloud.example.test`;
+ const hostedTill={image:'sha256:'+'f'.repeat(64),hostname,route:JSON.stringify({venueId,hostname,address:'10.80.115.2',port:8443})};
+ const options={image,target:'amazon',origin:'https://cloud.example.test',certificateSource:'/private/certificates',hostedTill};
+ value.networks={'d115-till':{internal:true,ipam:{config:[{subnet:'10.80.115.0/28'}]}}};
+ const services=value.services;
+ services.gateway={...services.gateway,environment:{...services.gateway.environment,GATEWAY_TEST_CLOUD_HOSTED_TILL:'1'},networks:{default:null,'d115-till':null}};
+ services['gateway-manifest']={...services['gateway-manifest'],environment:{...services['gateway-manifest'].environment,TEST_CLOUD_HOSTED_TILL_ROUTE:hostedTill.route}};
+ services['hosted-till']={image:hostedTill.image,mem_limit:768*1024*1024,networks:{'d115-till':{ipv4_address:'10.80.115.2'}},
+  volumes:[{type:'volume',source:'d115-till-state',target:'/var/lib/waitron/state'}],environment:{WAITRON_ENV:'preproduction',WAITRON_HTTP_PORT:'8443',WAITRON_HTTP_LANDING_PORT:'0',
+   WAITRON_MANAGEMENT_ORIGIN:'https://'+hostname,WAITRON_MANAGEMENT_RP_ID:hostname,WAITRON_VENUE_DOMAIN:hostname,
+   WAITRON_TLS_CERT_FILE:'/var/lib/waitron/state/tls/fullchain.pem',WAITRON_TLS_KEY_FILE:'/var/lib/waitron/state/tls/privkey.pem'}};
+ assert.equal(validateDeployment(value,options).ready,true);
+ for(const change of [{ports:[{host_ip:'127.0.0.1',published:'8443',target:8443}]},{image},{networks:{...services['hosted-till'].networks,default:null}}]){
+  const altered={...value,services:{...services,'hosted-till':{...services['hosted-till'],...change}}};
+  assert.throws(()=>validateDeployment(altered,options),/test_cloud.rendered/);
+ }
+ assert.throws(()=>validateDeployment(value,{...options,hostedTill:undefined}),/test_cloud.rendered/);
+});

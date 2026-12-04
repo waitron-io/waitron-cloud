@@ -26,3 +26,14 @@ test('ACME checks select the loopback backend before staff and public routes in 
  assert.throws(()=>renderHaproxy([],{...options,alpnPort:options.gatePort}),/invalid_gateway_options/);
  assert.throws(()=>renderHaproxy([],{...options,publicTlsPort:8445}),/invalid_gateway_options/);
 });
+
+test('hosted tills use exact staff TLS passthrough to the private venue port',()=>{
+ const venueId='00000000-0000-4000-8000-000000000115',hostname=`staff-v-${venueId}.example.test`;
+ const hostedStaff={venueId,hostname,address:'10.80.115.2',port:8443 as const};
+ const options={port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:'/run/public-certs',hostedStaff};
+ const config=renderHaproxy([],options);
+ assert.ok(config.includes(`use_backend hosted_staff if { req.ssl_sni -m str ${hostname} }`));
+ assert.match(config,/^backend hosted_staff\n  server till 10\.80\.115\.2:8443 maxconn 32$/m);
+ assert.throws(()=>renderHaproxy([],{...options,guestOnly:true}),/invalid_gateway_options/);
+ assert.throws(()=>renderHaproxy([],{...options,traffic:{socket:'/run/gateway.sock',operationalSources:['127.0.0.1']}}),/invalid_gateway_options/);
+});

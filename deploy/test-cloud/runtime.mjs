@@ -50,6 +50,11 @@ export function testRuntimeEnvironment(role,config,environment={}){
    for(const name of ['GATEWAY_CHALLENGES','GATEWAY_STATUS_DIR'])if(environment[name]!==undefined)result[name]=environment[name];
   }
  }
+ const hostedTillSetting=role==='manifest'?'TEST_CLOUD_HOSTED_TILL_ROUTE':role==='gateway'?'GATEWAY_TEST_CLOUD_HOSTED_TILL':undefined;
+ if(hostedTillSetting&&environment[hostedTillSetting]){
+  if(environment.NODE_ENV==='production'||mode!=='test-venue-levels'||environment.TEST_CLOUD_PUBLIC_REMOTE!=='1'||role==='gateway'&&environment[hostedTillSetting]!=='1')throw Error('test_cloud.hosted_till');
+  result[hostedTillSetting]=environment[hostedTillSetting];
+ }
  if(role==='email'){
   result.CLOUD_MAIL_TRANSPORT='test-capture';
   const flag=environment.CLOUD_TEST_VENUE_MAIL_SIGNING??'0';

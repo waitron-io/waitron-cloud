@@ -12,7 +12,7 @@ import {gatewayTrafficRuntimeConfiguration,gatewayTrafficRuntimeOptions} from '.
 import {GatewayTrafficRuntime} from './gateway-traffic-runtime.ts';
 import {AlpnResponder} from './alpn-responder.ts';
 import {createPublicGate,gatewayPublicGateOptions} from './public-gate.ts';
-import {isUuid,isPeerKey,verifyManifest,type GatewayRoute} from './manifest.ts';
+import {isUuid,isPeerKey,verifyManifest,type GatewayRoute,type HostedStaffRoute} from './manifest.ts';
 const root=process.env.GATEWAY_STATE_DIR??'/state',input=process.env.GATEWAY_MANIFEST??'/input/manifest.json',cell=process.env.GATEWAY_CELL_ID??'';
 const statusDirectory=process.env.GATEWAY_STATUS_DIR,checkFolder=process.env.GATEWAY_CHALLENGES;
 function containsPath(directory:string,path:string):boolean{
@@ -24,6 +24,9 @@ if(statusDirectory!==undefined&&(!isAbsolute(statusDirectory)||
  throw new Error('Invalid gateway status directory');
 const trafficOptions=gatewayTrafficOptions(process.env);
 const gateOptions=gatewayPublicGateOptions(process.env,trafficOptions!==undefined);
+const allowHostedStaff=process.env.GATEWAY_TEST_CLOUD_HOSTED_TILL==='1';
+if(allowHostedStaff&&(trafficOptions||process.env.NODE_ENV==='production'||process.env.CLOUD_VENUE_SERVICE_LEVELS!=='test'||(process.env.CLOUD_TEST_SERVICE_PLANS??'0')!=='0'))
+ throw new Error('invalid_hosted_staff_gateway');
 const publicCertificates=process.env.GATEWAY_PUBLIC_CERTIFICATES??'/input/public-certs';
 const artifactBundle=process.env.GATEWAY_ARTIFACT_BUNDLE;
 const certificateRefresh=process.env.GATEWAY_CERTIFICATE_REFRESH??'1';if(!['0','1'].includes(certificateRefresh))throw new Error('Invalid gateway certificate refresh');
@@ -57,12 +60,12 @@ async function stop(){
  await atomic('wireguard.conf',`[Interface]\nPrivateKey = ${wgKey}\nListenPort = 51820\n`);run('wg',['syncconf','wg-cloud',join(root,'wireguard.conf')]);await drained;
 }
 let stopping=false;for(const signal of ['SIGTERM','SIGINT'])process.once(signal,()=>{stopping=true;void trafficRuntime?.withdraw().catch(trafficError);});
-async function apply(routes:GatewayRoute[]){
+async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
  if(stopping)throw new Error('gateway_start_failed');
  let names:string[]=[];if(certificateRefresh==='1')try{names=await readdir(publicCertificates);}catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='ENOENT'))throw error;}
  const certificates=await Promise.all(names.filter(name=>name.endsWith('.pem')).sort().map(async name=>[name,createHash('sha256').update(await readFile(join(publicCertificates,name))).digest('hex')]));
  const envelope=trafficOptions?JSON.parse(await readFile(join(root,'accepted.json'),'utf8')):undefined;
- const fingerprint=gatewayTrafficFingerprint(routes,certificates,envelope);if(fingerprint===lastRoutes&&alive())return;
+ const fingerprint=gatewayTrafficFingerprint(routes,certificates,envelope,hostedStaff);if(fingerprint===lastRoutes&&alive())return;
  if(trafficRuntime&&routes.length===0){await stop();return;}
  const processId=trafficOptions?randomUUID():undefined;
  const traffic=trafficOptions?trafficManifestOptions(trafficOptions,envelope,trust,cell,routes,processId!):undefined;
@@ -70,7 +73,7 @@ async function apply(routes:GatewayRoute[]){
  if(trafficOptions)await mkdir(trafficOptions.socketDirectory,{recursive:true,mode:0o700});
  await atomic('wireguard.conf',`[Interface]\nPrivateKey = ${wgKey}\nListenPort = 51820\n\n${renderWireGuard(routes)}`);
  run('wg',['syncconf','wg-cloud',join(root,'wireguard.conf')]);
- await atomic('haproxy.cfg',renderHaproxy(routes,{port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:publicCertificates,traffic,guestOnly:gateOptions.production,...(process.env.GATEWAY_PROXY_SOURCE?{proxySource:process.env.GATEWAY_PROXY_SOURCE}:{})}));
+ await atomic('haproxy.cfg',renderHaproxy(routes,{port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:publicCertificates,traffic,hostedStaff,guestOnly:gateOptions.production,...(process.env.GATEWAY_PROXY_SOURCE?{proxySource:process.env.GATEWAY_PROXY_SOURCE}:{})}));
  run('haproxy',['-c','-f',join(root,'haproxy.cfg')]);
  const previousPid=trafficRuntime&&currentTraffic?trafficRuntime.pid(currentTraffic):current?.pid;
  // The traffic supervisor must retain the predecessor's stats socket through its final sample.
@@ -87,7 +90,7 @@ async function apply(routes:GatewayRoute[]){
  await new Promise<void>((resolve,reject)=>{child.once('error',reject);const timer=setTimeout(resolve,200);child.once('exit',()=>{clearTimeout(timer);reject(new Error('gateway_start_failed'));});});
  current=child;lastRoutes=fingerprint;
 }
-const authority=new GatewayAuthority(trust,cell,{persist:async envelope=>{await atomic('accepted.json',JSON.stringify(envelope));await atomic('initialized','1\n');},apply,close:stop});
+const authority=new GatewayAuthority(trust,cell,{persist:async envelope=>{await atomic('accepted.json',JSON.stringify(envelope));await atomic('initialized','1\n');},apply,close:stop,allowHostedStaff});
 const challenges=checkFolder?new AlpnResponder({folder:checkFolder,
  routeNames:()=>new Set(!stopping&&alive()?authority.routes.flatMap(route=>[route.staffHostname,route.publicHostname]):[]),
 }):undefined;
@@ -135,7 +138,7 @@ while(!stopping){
  try{await refreshInput();}
  catch(error){if(error instanceof Error&&error.message!=='invalid_manifest')console.error('gateway.refresh_unavailable');}
  if(authority.hasAuthority&&(!alive()||certificateRefresh==='1')){
-  try{await apply(authority.routes);}catch{await stop();console.error('gateway.restart_unavailable');}
+  try{await apply(authority.routes,authority.hostedStaff);}catch{await stop();console.error('gateway.restart_unavailable');}
  }
  await challenges?.refresh().catch(()=>console.error('gateway.challenges_unavailable'));
  await forwardReports.flush(Date.now());

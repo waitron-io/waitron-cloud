@@ -7,7 +7,7 @@ import {promisify} from 'node:util';
 import {createRequire} from 'node:module';
 import {transaction} from '../../packages/registration/src/transaction.ts';
 import {RemoteConfigurationReconciler} from '../../packages/remote-access/src/reconciler.ts';
-import {isUuid,isHostname,verifyManifest} from '../../packages/remote-access/src/manifest.ts';
+import {isUuid,isHostname,isHostedStaffRoute,verifyManifest} from '../../packages/remote-access/src/manifest.ts';
 import {challengeHandlers,validateCsr} from '../../packages/remote-access/src/certificates.ts';
 import {deleteChallenge,writeChallenge} from '../../packages/remote-access/src/challenge-files.ts';
 import {answerableNames} from '../../packages/remote-access/src/gateway-status.ts';
@@ -71,7 +71,7 @@ export async function issueTestRemoteCertificate(directory,target,publicRemote){
   target.signal.throwIfAborted();return await readFile(join(scratch,'certificate.pem'),'utf8')+await privateFile(join(directory,'lan/ca.pem'));
  }finally{await rm(scratch,{recursive:true,force:true});}
 }
-export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,resolveCname,publication,gatewayEndpoint}){
+export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,resolveCname,publication,gatewayEndpoint,environment={}}){
  if(!['existing','test-free-paid','test-venue-levels'].includes(mode))throw Error('test_cloud.plan_mode');
  if(gatewayEndpoint!==undefined){
   const host=typeof gatewayEndpoint==='string'&&gatewayEndpoint.split(':')[0];
@@ -84,6 +84,14 @@ export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,re
   createPrivateKey(publicRemote.accountKey);
  }
  const cellId=publication?.cellId??(await loadRuntime(directory)).gateway.cellId;
+ let hostedTill;
+ const route=environment.TEST_CLOUD_HOSTED_TILL_ROUTE;
+ if(route!==undefined&&route!==''){
+  let entry;
+  try{entry=JSON.parse(route);}catch{throw Error('test_cloud.hosted_till');}
+  if(!publicRemote||publication||mode!=='test-venue-levels'||environment.NODE_ENV==='production'||!isHostedStaffRoute(entry)||entry.hostname!==`staff-v-${entry.venueId}.${zone}`)throw Error('test_cloud.hosted_till');
+  hostedTill={cellId,entry};
+ }
  const key=createPrivateKey(await privateFile(join(directory,'gateway-signing-key.pem'))),trust=createPublicKey(await privateFile(join(directory,'gateway-issuer.pem')));
  if(!createPublicKey(key).equals(trust))throw Error('test_cloud.remote_state_invalid');
  const wireguard=Buffer.from((await privateFile(join(directory,'gateway-wireguard.key'))).trim(),'base64');if(wireguard.length!==32)throw Error('test_cloud.remote_state_invalid');
@@ -146,6 +154,6 @@ export async function openTestRemoteRuntime({pool,directory,mode,publicRemote,re
   }};
  }
  // The operator wildcard supplies assigned names. The reconciler verifies the owner's CNAME.
- const worker=new RemoteConfigurationReconciler(pool,{planMode:mode,artifacts,gatewayStatus,resolveCname,pointName:async()=>{},signingKeyForCell:async id=>{if(id!==cellId)throw Error('test_cloud.remote_target');return key;},issueCertificate:target=>issueTestRemoteCertificate(directory,target,publicRemote)});
+ const worker=new RemoteConfigurationReconciler(pool,{planMode:mode,hostedTill,artifacts,gatewayStatus,resolveCname,pointName:async()=>{},signingKeyForCell:async id=>{if(id!==cellId)throw Error('test_cloud.remote_target');return key;},issueCertificate:target=>issueTestRemoteCertificate(directory,target,publicRemote)});
  return {worker,cellId};
 }
