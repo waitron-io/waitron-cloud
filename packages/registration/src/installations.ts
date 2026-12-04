@@ -174,8 +174,11 @@ export class InstallationStore {
       let lease:SignedEnvelope|undefined;
       if(action==='renew'){
         lease=this.#issuer.issue({origin:this.#origin,leaseId:randomUUID(),installationId:row.id,venueId:row.venue_id,environment:row.environment,publicKey:row.public_key,issuedAt:now,expiresAt:now+3600000});
-        const nomination=spare?{spare,expiresAt:now+86_400_000}:null;
-        await client.query('UPDATE installations SET lease_expires_at=$2,emergency_handover=$3 WHERE id=$1',[row.id,new Date(now+3600000),nomination]);
+        const leaseExpiresAt=new Date(now+3600000);
+        if(spare||row.emergency_handover){
+          const nomination=spare?{spare,expiresAt:now+86_400_000}:null;
+          await client.query('UPDATE installations SET lease_expires_at=$2,emergency_handover=$3 WHERE id=$1',[row.id,leaseExpiresAt,nomination]);
+        }else await client.query('UPDATE installations SET lease_expires_at=$2 WHERE id=$1',[row.id,leaseExpiresAt]);
       }
       if(report){
         if(report.revision!==row.configuration_revision)fail('conflict');
