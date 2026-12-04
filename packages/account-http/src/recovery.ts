@@ -31,7 +31,9 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
    const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'',csrf=c.req.header('x-csrf-token')??'';
    const session=await transaction(pool,client=>resolveSession(client,token,{csrfToken:csrf,touch:false}));
    await consume([{scope:'recovery-account',subject:session.accountId,limit:30,windowSeconds:60}]);
-   const body=await readAccountBody(c.req.raw,['requestId','code',...(action==='approve'?['oldServerUnavailable','acceptDataLoss']:action==='replace'?['oldInstallationId','oldServerUnavailable','confirmReplacement']:[])],action==='approve'?['source','pointId','venueId']:[]),id=body.requestId!,code=body.code!;
+   // Older portal bundles validate the exact inspection reply.
+   const inspectSources=action==='inspect'&&c.req.header('x-waitron-recovery-sources')==='1';
+   const body=await readAccountBody(c.req.raw,['requestId','code',...(action==='approve'?['oldServerUnavailable','acceptDataLoss']:action==='replace'?['oldInstallationId','oldServerUnavailable','confirmReplacement']:[])],action==='approve'?['source','pointId','venueId']:inspectSources?['venueId']:[]),id=body.requestId!,code=body.code!;
    const withReplacement=async(view:Awaited<ReturnType<typeof requests.inspect>>)=>({...view,replacement:view.operationId?await replacements.inspect(view.operationId,token,csrf):null});
    if(action==='approve'){
     const confirmation={oldServerUnavailable:body.oldServerUnavailable==='true',acceptDataLoss:body.acceptDataLoss==='true'};
@@ -41,7 +43,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
     if(!selection)throw new AccountHttpError(400,'invalid_input');
     return c.json(await withReplacement(await requests.approve(id,code,token,csrf,selection)));
    }
-   const view=await requests.inspect(id,code,token,csrf);
+   const view=await requests.inspect(id,code,token,csrf,inspectSources?{venueId:body.venueId}:undefined);
    if(action==='replace'){
     if(!view.operationId)throw new AccountHttpError(409,'approval_required');
     await replacements.complete(view.operationId,token,csrf,{oldInstallationId:body.oldInstallationId!,oldServerUnavailable:body.oldServerUnavailable==='true',confirmReplacement:body.confirmReplacement==='true'});

@@ -497,6 +497,22 @@ export class BackupRecovery {
       return {...binding,source:snapshotSource(row),point:{...p!,verification:"verified" as const},location:location(l),keys,operationExpiresAt};
     });
   }
+  async snapshotCheck(accountId: string, venueId: string, target: unknown) {
+    if (!uuid(venueId)) backupFail('invalid_input');
+    return this.#transaction(async (client) => {
+      await permission(client, accountId, venueId, true);
+      await backupPlan(client, venueId, this.#planMode);
+      await lockVerificationPolicy(client);
+      try {
+        await lockVenue(client, venueId);
+      } catch (error) {
+        if (error instanceof Error && error.message === 'backup.unavailable') return {venueId, status:'unavailable' as const};
+        throw error;
+      }
+      const points = await checkedRecoveryPoints(client, venueId, snapshotRecoveryTarget(target).digest);
+      return {venueId, status:points.length ? 'checked' as const : 'none' as const};
+    });
+  }
   async catalogue(token: string, venueId: string) {
     if (!uuid(venueId)) backupFail("unavailable");
     return this.#transaction(async (client) => {

@@ -173,3 +173,64 @@ for(const code of ['enrollment_required','proof_required'] as const)test(`recove
  assert.equal(c.view,pending);assert.equal(c.venueId,venueId);assert.equal(c.source,'snapshot');assert.equal(c.stopped,true);assert.equal(c.acceptLoss,true);
  assert.deepEqual(calls,['/recovery/approve']);assert.equal(c.uncertain,false);
 });
+
+test('snapshot inspection refreshes the request after approval elsewhere',async()=>{
+ let reads=0;
+ const c=new RecoveryController(()=>{},async<T>(_path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
+  if(body?.venueId)return {ok:false,status:409,code:'conflict',retryAfterMs:0};
+  return {ok:true,value:(reads++?unselected:{...pending,acceptedSource:'snapshot'}) as T};
+ });
+ c.open(id);c.account('owner');c.code='12345678';await c.inspect();
+ await c.checkSnapshots(venueId);
+ assert.equal(c.view?.operation?.id,id);
+ assert.equal(c.snapshotCheck,undefined);
+});
+
+for(const [status,code,error] of [[401,'unauthenticated','pairSession'],[403,'permission_denied','permissionBusiness'],[403,'local_integration_only','recoveryTestOnly'],[403,'forbidden','forbidden'],[410,'unexpected_response','recoveryExpired']] as const)
+ test(`snapshot inspection ${status}/${code} clears approval and retains the code`,async()=>{
+  const c=new RecoveryController(()=>{},async<T>(_path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>
+   body?.venueId?{ok:false,status,code,retryAfterMs:0}:{ok:true,value:{...pending,acceptedSource:'snapshot'} as T});
+  c.open(id);c.account('owner');c.code='12345678';await c.inspect();
+  c.choose(venueId);c.stopped=true;c.acceptLoss=true;
+  await c.checkSnapshots(venueId);
+  assert.equal(c.view,undefined);
+  assert.equal(c.error,error);
+  assert.equal(c.code,'12345678');
+  assert.equal(c.venueId,undefined);
+  assert.equal(c.stopped,false);
+  assert.equal(c.acceptLoss,false);
+ });
+
+test('snapshot inspection discards replies from a previous or different venue',async()=>{
+ const otherVenue='52345678-1234-4234-8234-123456789abc';
+ const resolve=new Map<string,(result:ApiResult<unknown>)=>void>();
+ const c=new RecoveryController(()=>{},<T>(_path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
+  if(body?.venueId)return new Promise(finish=>resolve.set(String(body.venueId),finish as (result:ApiResult<unknown>)=>void));
+  return Promise.resolve({ok:true,value:{...pending,acceptedSource:'snapshot'} as T});
+ });
+ c.open(id);c.account('owner');c.code='12345678';await c.inspect();
+ const first=c.checkSnapshots(venueId),second=c.checkSnapshots(otherVenue);
+ const oldReply={ok:true,value:{...pending,acceptedSource:'snapshot',snapshotCheck:{venueId,status:'checked'}}} as const;
+ resolve.get(venueId)!(oldReply);await first;
+ assert.deepEqual(c.snapshotCheck,{venueId:otherVenue,status:'pending'});
+ resolve.get(otherVenue)!(oldReply);await second;
+ assert.deepEqual(c.snapshotCheck,{venueId:otherVenue,status:'unavailable'});
+});
+
+test('approval respects the source accepted by the current request',async()=>{
+ const writes:unknown[]=[];
+ const c=new RecoveryController(()=>{},async<T>(path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
+  if(path==='/recovery/approve'){writes.push(body?.source);return {ok:true,value:unselected as T};}
+  return {ok:true,value:{...pending,acceptedSource:'snapshot'} as T};
+ });
+ c.open(id);c.account('owner');c.code='12345678';await c.inspect();
+ c.chooseContinuous(venueId);c.stopped=true;c.acceptLoss=true;await c.approve();
+ assert.deepEqual(writes,[]);
+ c.choose(venueId);c.stopped=true;c.acceptLoss=true;await c.approve();
+ assert.deepEqual(writes,['snapshot']);
+});
+
+test('only the unapproved recovery view can carry the accepted source',()=>{
+ assert(validRecoveryView({...pending,acceptedSource:'snapshot'}));
+ assert(!validRecoveryView({...unselected,acceptedSource:'snapshot'}));
+});

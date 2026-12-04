@@ -1393,11 +1393,9 @@ causes; most rows are delivered and it records their limits. Authentication, rec
 permissions and fiscal changes keep their full review and owner gates. Still open, each a
 separate small change with tests first:
 
-- R2: malformed JSON (400) feedback outside Billing. Concurrent background passkey
-  list reads are unqualified. An earlier [reconnect check](https://github.com/waitron-io/waitron-cloud/actions/runs/40246747289/job/121329853937)
+- R2: concurrent background passkey list reads are unqualified. An earlier [reconnect check](https://github.com/waitron-io/waitron-cloud/actions/runs/40246747289/job/121329853937)
   refusal belongs to the shared CI-failure investigation.
-- R3: finding another recovery request without its original link, showing source compatibility
-  before approval, and the box button to set aside an unreadable reconnection request.
+- R3: the box button to set aside an unreadable reconnection request belongs to Waitron.
 - R5: customer plan, setup and restart controls and membership changes need real product
   paths.
 - R8: same-account membership and business creation during connection.

@@ -13,7 +13,7 @@ async function fixture(){
  const f=await recoveryFixture(db);let grants=0,credentialBytes=6;
  const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{vault:f.vault,objects:()=>f.store,async grant(){grants++;return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
  const bindings={incoming:{socket:{remoteAddress:'192.0.2.'+(++fixtureNumber)}}};
- const post=(action:string,body:unknown,owner=false)=>app.request(origin+(owner?'/api/account/recovery/':'/api/recovery/')+action,{method:'POST',headers:{'content-type':'application/json',...(owner?{origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken}:{})},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
+ const post=(action:string,body:unknown,owner=false,headers:Record<string,string>={})=>app.request(origin+(owner?'/api/account/recovery/':'/api/recovery/')+action,{method:'POST',headers:{'content-type':'application/json',...(owner?{origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken}:{}),...headers},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
  return {...f,post,app,bindings,grants:()=>grants,setCredentialBytes:(bytes:number)=>{credentialBytes=bytes;}};
 }
 for(const action of ['read','restored'] as const)test(`a lapsed approving session asks for fresh proof on machine ${action}`,async()=>{
@@ -60,6 +60,47 @@ test('machine HTTP negotiates v2 and returns the same approved verification on m
  const restored=await f.post('restored',t.envelope('restored',f.point.digest));assert.deepEqual(await restored.json(),{version:2,status:'restored'});
  const bad=await f.post('read',t.envelope('read',f.point.digest,Date.now(),origin,1));assert.equal(bad.status,401);assert.equal(f.grants(),1);
 });
+test('source inspection checks only the requested box’s target and venue',async()=>{
+ const foreign=await fixture(),f=await fixture(),matching=machineTarget(),other=machineTarget(otherTarget()),legacy=machineTarget();
+ const venueId=f.installed.venueId,headers={'x-waitron-recovery-sources':'1'};
+ const started=await f.post('start',matching.envelope('start'));
+ assert.equal(started.status,200);
+ const {expiresAt}=await started.json();
+ assert.equal((await f.post('start',other.envelope('start'))).status,200);
+ assert.equal((await f.post('start',legacy.envelope('start','',Date.now(),origin,1))).status,200);
+ const body={requestId:matching.id,code:matching.code};
+ const oldReply=await f.post('inspect',body,true);
+ assert.equal(oldReply.status,200);
+ assert.deepEqual(await oldReply.json(),{requestId:matching.id,state:'awaiting_owner',expiresAt,operationId:null,operation:null,replacement:null});
+ const inspected=await f.post('inspect',body,true,headers);
+ assert.equal(inspected.status,200);
+ assert.equal((await inspected.json()).acceptedSource,'snapshot');
+ const stream=await f.post('inspect',{requestId:legacy.id,code:legacy.code},true,headers);
+ assert.equal(stream.status,200);
+ assert.equal((await stream.json()).acceptedSource,'continuous');
+ for(const [target,status] of [[matching,'checked'],[other,'none']] as const){
+  const checked=await f.post('inspect',{requestId:target.id,code:target.code,venueId},true,headers);
+  assert.equal(checked.status,200);
+  assert.deepEqual((await checked.json()).snapshotCheck,{venueId,status});
+ }
+ const denied=await foreign.post('inspect',{...body,venueId},true,headers);
+ assert.equal(denied.status,403);
+ assert.deepEqual(await denied.json(),{error:'permission_denied'});
+ assert.equal(f.grants(),0);
+ const {rows}=await db.pool.query('SELECT operation_id FROM backup_recovery_requests WHERE id=$1',[matching.id]);
+ assert.equal(rows[0].operation_id,null);
+});
+
+test('snapshot inspection shares the existing request-code limit',async()=>{
+ const f=await fixture(),t=machineTarget(),headers={'x-waitron-recovery-sources':'1'};
+ assert.equal((await f.post('start',t.envelope('start'))).status,200);
+ const body={requestId:t.id,venueId:f.installed.venueId};
+ for(let attempt=0;attempt<5;attempt++)assert.equal((await f.post('inspect',{...body,code:'00000000'},true,headers)).status,410);
+ const inspect=await f.post('inspect',{requestId:t.id,code:t.code},true);
+ assert.equal(inspect.status,410);
+ assert.deepEqual(await inspect.json(),{error:'unavailable'});
+});
+
 test('machine HTTP accepts a 32-owner target above the generic 16KiB body cap without widening owner forms',async()=>{
  const f=await fixture(),target=otherTarget();for(const m of target.modules){m.packageVersion='v'.repeat(256);}
  // Recompute a valid large descriptor independently of the HTTP reader.

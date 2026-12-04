@@ -149,8 +149,10 @@ export class PortalApp {
     void clearAbandonedDatabaseDownload();
     this.backups = new BackupController(() => {
       const {page,selectedSource,hasCheckedSnapshot}=this.backups;
-      if(page?.continuousRecovery&&(selectedSource==='continuous'||!hasCheckedSnapshot))this.recovery.chooseContinuous(page.venueId);
-      else this.recovery.choose(hasCheckedSnapshot?page?.venueId:undefined);
+      const accepted=this.recovery.view?.acceptedSource;
+      if(page?.continuousRecovery&&accepted!=='snapshot'&&(accepted==='continuous'||selectedSource==='continuous'||!hasCheckedSnapshot))this.recovery.chooseContinuous(page.venueId);
+      else this.recovery.choose(hasCheckedSnapshot&&accepted!=='continuous'?page?.venueId:undefined);
+      if(this.path==='/recover')void this.recovery.checkSnapshots(this.backups.venueId);
       this.draw();
     });
     this.sentReports = new SentReportsController(() => this.draw());

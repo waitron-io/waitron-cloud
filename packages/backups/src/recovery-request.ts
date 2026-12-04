@@ -8,6 +8,7 @@ import {backupFail,uuid,uniqueViolation} from './catalogue.ts';
 import type {BackupKeyVault} from './keys.ts';
 import {recoveryNegotiation,requestPayloadV2,type RecoveryMachineEnvelope} from './recovery-v2.ts';
 import type {BackupVerificationTarget} from './verification-protocol.ts';
+type SourceInspection={venueId?:string};
 type Action='start'|'status';
 interface Claims {id:string;publicKey:string;code:string;issuedAt:number;version:1|2;target:BackupVerificationTarget|null;}
 interface Row {id:string;public_key:string;code_hash:string;expires_at:Date;failed_codes:number;account_id:string|null;operation_id:string|null;protocol_version:2|null;verification_target:BackupVerificationTarget|null;}
@@ -41,7 +42,7 @@ export class RecoveryRequests {
    const row=await lock(client,c.id);if((row.protocol_version??1)!==c.version||(row.verification_target?.digest??null)!==(c.target?.digest??null)||row.public_key!==c.publicKey||!this.#codes.matches(row,row.code_hash,c.code))backupFail('conflict');await available(client,row);verifyRecoveryRequest(this.origin,action,proof);return {...(row.protocol_version===2?{version:2 as const}:{}),...view(row)};
   }).catch(error=>{if(uniqueViolation(error,'backup_recovery_requests_public_key_key'))backupFail('target_not_fresh');throw error;});
  }
- async #browser(id:string,code:string,token:string,csrf:string,input?:RecoveryApprovalInput){
+ async #browser(id:string,code:string,token:string,csrf:string,input?:RecoveryApprovalInput,sources?:SourceInspection){
   const result=await transaction(this.pool,async client=>{
    const row=await lock(client,id),session=input?await requireConnectionProof(client,token,csrf):await resolveSession(client,token,{csrfToken:csrf,touch:false});await available(client,row);
    if(row.account_id&&row.account_id!==session.accountId)backupFail('permission_denied');
@@ -57,12 +58,17 @@ export class RecoveryRequests {
     if(!venue)backupFail('unavailable');
     await recordSecurityAuditEvent(client,{organisationId:venue.organisation_id,venueId:operation.venueId,type:'recovery.approved',actorKind:'account',actorId:session.accountId,subjectKind:'recovery',subjectId:id,sourceId:id});
    }
+   const acceptedSource=row.protocol_version===2?'snapshot' as const:'continuous' as const;
+   const venueId=sources?.venueId;
+   if(venueId!==undefined&&(row.operation_id||acceptedSource!=='snapshot'))backupFail('conflict');
+   const snapshotCheck=venueId===undefined?undefined:await recovery.snapshotCheck(session.accountId,venueId,row.verification_target);
    const operation=row.operation_id?await recovery.status(token,row.operation_id):null;
-   await resolveSession(client,token,{csrfToken:csrf,touch:false});await available(client,row);return {...view(row),operation};
+   await resolveSession(client,token,{csrfToken:csrf,touch:false});await available(client,row);
+   return {...view(row),operation,...(sources&&!operation?{acceptedSource}:{}),...(snapshotCheck?{snapshotCheck}:{})};
   });
   // A rejected code must commit its attempt counter without committing an approval.
   if(!result)backupFail('unavailable');return result;
  }
- inspect(id:string,code:string,token:string,csrf:string){return this.#browser(id,code,token,csrf);}
+ inspect(id:string,code:string,token:string,csrf:string,sources?:SourceInspection){return this.#browser(id,code,token,csrf,undefined,sources);}
  approve(id:string,code:string,token:string,csrf:string,input:RecoveryApprovalInput){return this.#browser(id,code,token,csrf,input);}
 }
