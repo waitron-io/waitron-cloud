@@ -1953,11 +1953,12 @@ sign-in method, copy, declaration wording version and language, statements, reas
 `replaces` names an earlier operation only if the emergency replacement rules above
 allow it. It is `null` for a first declaration. The `provider` field adds the provider,
 account scope, hosting cell, immutable resource ID, allocation number, Cloud
-installation and restart prevention. For Kubernetes, `resourceUid` is `metadata.uid`
-of the venue’s StatefulSet, the controller that keeps its server running. Replacing
-a Pod leaves that UID intact. Before acting, Cloud must match this UID, `installationId`
-and `allocationGeneration` in its future inventory for the named cell. The box signs
-the person’s confirmation that the server stopped and restart was prevented (`restartPrevented`).
+installation and restart prevention (`restartPrevented`). The allocation number
+(`allocationGeneration`) changes when Cloud assigns a replacement. Before acting,
+Cloud must match the resource ID, `installationId` and allocation number in its
+future inventory for the named cell. The box’s signature covers the person’s declaration.
+For Kubernetes, `resourceUid` is the `metadata.uid` of the venue’s StatefulSet, the
+controller that keeps its server running. Replacing a Pod leaves that UID intact.
 [Waitron’s existing signature inputs](https://github.com/clintongormley/waitron/blob/b178cec033914426ffc119e71ea84de1ca6fdb7b/packages/handover/src/envelope.ts#L36-L64)
 
 **Signed example.** This synthetic move is separate from the earlier Harbour Kitchen
@@ -2878,9 +2879,9 @@ Cloud runtime receipt or agreement to the whole emergency-read proposal.
    was stopped in the provider console and restart prevented. Keep the actor
    and any separately authorised executor distinct. This is human evidence,
    not automatic provider stop proof. Use the [StatefulSet mapping above](#move-a-hosted-venue-to-an-on-site-box-d634-and-a1505)
-   for Kubernetes. Three details remain open: how the box gets a trusted current reference,
-   when controller or assignment changes advance the allocation number, and how the person
-   confirms the venue stays stopped if Kubernetes can recreate its controller.
+   for Kubernetes. How the box gets a trusted current reference, when controller changes
+   advance the allocation number, and how the person confirms the server stays stopped
+   when Cloud could scale the controller back up or recreate it remain open.
    The closed hosted schema still needs a joint pin. Keep this object out of local v1.
 3. **An unknown hosted M2's membership key.** A Cloud installation credential,
    TLS certificate or account binding is not a Waitron membership trust anchor.

@@ -18,8 +18,8 @@ future inventory in the named cell. Keep `restartPrevented` and the actor in
 the signed declaration as the person’s confirmation.
 
 Leave open how the box gets a trusted current reference, how the allocation
-number advances when a controller or assignment changes, and how the person
-can confirm the venue will stay stopped if its controller could be recreated.
+number advances when a controller changes, and how the person can confirm the
+venue will stay stopped if Cloud can scale the controller back up or recreate it.
 The D634 build questions still cover who can stop the resource and who can
 declare the emergency. Keep the existing separate executor, local v1 with
 `provider: null`, signed v2 and its generic example, retry and release gates,
@@ -30,4 +30,4 @@ Update the existing P6 entry in `docs/backlog.md` with the recorded mapping.
 Expect about 10–15 changed Markdown lines, zero implementation and test lines.
 Run `git diff --check` and check both Markdown files for UTF-8, no NUL and a
 final newline. Compare the signed example and the 18 November section with
-main byte for byte. Give Lane J the published revision and mapping once it lands.
+main byte for byte. Lane J reads the published revision when it resumes.
