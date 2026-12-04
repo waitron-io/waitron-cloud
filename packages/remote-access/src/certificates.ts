@@ -6,7 +6,9 @@ export function validateCsr(pem:string,hostname:string):void {
  try{
   if(!isHostname(hostname)||pem.length>4096||(pem.match(/-----BEGIN CERTIFICATE REQUEST-----/g)??[]).length!==1||(pem.match(/-----END CERTIFICATE REQUEST-----/g)??[]).length!==1)throw Error();
   const csr=forge.pki.certificationRequestFromPem(pem);if(!csr.verify())throw Error();
-  const domains=acmeCrypto.readCsrDomains(pem);if(domains.commonName!==hostname||domains.altNames.length!==1||domains.altNames[0]!==hostname)throw Error();
+  const commonNames=csr.subject.attributes.filter(field=>field.name==='commonName');
+  if(commonNames.length>1||commonNames.some(field=>field.value!==hostname))throw Error();
+  const {altNames}=acmeCrypto.readCsrDomains(pem);if(altNames.length!==1||altNames[0]!==hostname)throw Error();
   const key=csr.publicKey as forge.pki.rsa.PublicKey;if(!key.n||key.n.bitLength()<2048)throw Error();
   const attribute=csr.getAttribute({name:'extensionRequest'});const extensions=attribute?.extensions as {name:string;altNames?:{type:number;value?:string}[]}[]|undefined;
   const sans=extensions?.find(e=>e.name==='subjectAltName')?.altNames;if(!sans||sans.length!==1||sans[0]!.type!==2||sans[0]!.value!==hostname)throw Error();

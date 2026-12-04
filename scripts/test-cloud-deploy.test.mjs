@@ -258,7 +258,7 @@ function amazonDeployment(){
    {type:'volume',source:'test-cloud-tls-challenges',target:'/run/remote-tls-challenges',read_only:true},
    {type:'volume',source:'test-cloud-gateway-status',target:'/run/remote-gateway-status'}
   ]},
-  'gateway-manifest':{...base,volumes:[
+  'gateway-manifest':{...base,mem_limit:256*1024*1024,volumes:[
    {type:'volume',source:'test-cloud-http-challenges',target:'/run/remote-challenges'},
    {type:'volume',source:'test-cloud-tls-challenges',target:'/run/remote-tls-challenges'},
    {type:'volume',source:'test-cloud-gateway-status',target:'/run/remote-gateway-status',read_only:true}
@@ -294,7 +294,7 @@ test('Amazon admission reserves the TLS challenge and gateway status volumes for
 test('Amazon rendered admission keeps private services and the certificate source private',async()=>{
  const {validateDeployment}=await api(),options={image,target:'amazon',origin:'https://cloud.example.test',certificateSource:'/private/certificates'};
  assert.equal(validateDeployment(amazonDeployment(),options).ready,true);
- const budget=amazonDeployment(),others=Object.entries(budget.services).filter(([name])=>name!=='account').reduce((sum,[,v])=>sum+v.mem_limit,0);budget.services.account={...budget.services.account,mem_limit:2144*1024*1024-others};assert.equal(validateDeployment(budget,options).ready,true);budget.services.account.mem_limit++;assert.throws(()=>validateDeployment(budget,options),/test_cloud.rendered/);
+ const budget=amazonDeployment(),others=Object.entries(budget.services).filter(([name])=>name!=='account').reduce((sum,[,v])=>sum+v.mem_limit,0);budget.services.account={...budget.services.account,mem_limit:2304*1024*1024-others};assert.equal(validateDeployment(budget,options).ready,true);budget.services.account.mem_limit++;assert.throws(()=>validateDeployment(budget,options),/test_cloud.rendered/);
  for(const change of [v=>v.services['http-challenges'].restart='no',v=>v.services['http-challenges'].volumes[0].read_only=false,v=>v.services['http-challenges'].volumes.push({type:'volume',source:'local-stack-config',target:'/leaked'}),v=>v.services['http-challenges'].depends_on={account:{condition:'service_healthy'}},v=>v.services.gateway.ports[0].protocol='tcp',v=>v.services.account={...v.services.account,volumes:[{type:'volume',source:'test-cloud-http-challenges',target:'/leaked'}]},v=>v.services.postgres.ports=[{host_ip:'127.0.0.1',published:'55432',target:5432}],v=>v.services.proxy.ports[0].host_ip='192.168.10.10',v=>v.services.bootstrap.volumes[0].read_only=false,v=>v.services.proxy.volumes[0].read_only=false,v=>v.services.account={...v.services.account,environment:{...v.services.account.environment,TEST_CLOUD_ORIGIN:'https://other.example.test'}},v=>v.services.bootstrap.volumes[1].source='local-stack-config',v=>v.services.storage={...v.services.account,ports:[{host_ip:'127.0.0.1',published:'8333',target:8333}]},v=>v.services.gateway={...v.services.account,ports:[{host_ip:'127.0.0.1',published:'8443',target:443}]},v=>v.services.account={...v.services.account,volumes:[{type:'volume',source:'test-cloud-public-certificate',target:'/leaked'}]},v=>v.services.account={...v.services.account,environment:{...v.services.account.environment,CLOUD_VENUE_SERVICE_LEVELS:'0'}}]){
   const value=amazonDeployment();change(value);assert.throws(()=>validateDeployment(value,options),/test_cloud.rendered/);
  }

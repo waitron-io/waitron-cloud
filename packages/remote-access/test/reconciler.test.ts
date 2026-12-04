@@ -53,7 +53,7 @@ async function csrAndCertificate(hostname:string,days=90){
 }
 function certificateFor(key:string,csr:string,hostname:string,days:number){
  const request=forge.pki.certificationRequestFromPem(csr);
- const certificate=forge.pki.createCertificate();certificate.publicKey=request.publicKey!;certificate.serialNumber=randomBytes(8).toString('hex');certificate.setSubject([{name:'commonName',value:hostname}]);certificate.setIssuer(certificate.subject.attributes);
+ const certificate=forge.pki.createCertificate();certificate.publicKey=request.publicKey!;certificate.serialNumber=randomBytes(8).toString('hex');certificate.setSubject(request.subject.attributes);certificate.setIssuer([{name:'commonName',value:'Synthetic certificate authority'}]);
  certificate.validity.notBefore=new Date(Date.now()-90*86400000);certificate.validity.notAfter=new Date(Date.now()+days*86400000);certificate.setExtensions([{name:'subjectAltName',altNames:[{type:2,value:hostname}]}]);certificate.sign(forge.pki.privateKeyFromPem(key));
  return forge.pki.certificateToPem(certificate);
 }
@@ -153,6 +153,29 @@ test('a revision-only change during issuance fences the late chain',async()=>{
  const running=worker.runOnce();await started;await db.pool.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[current.installationId]);release();await running;
  assert.deepEqual(await memory.publications(),[]);assert.equal(await memory.readCertificate(current.installationId,'staff'),material.certificate);
 });
+
+for(const length of [64,65]){
+ test(`public certificate request uses the expected names for a ${length}-character hostname`,async()=>{
+  const current=await onePlacement(length),memory=memoryArtifacts(current);
+  const hostname='a'.repeat(length-13)+'.example.test';
+  assert.equal(hostname.length,length);
+  const revision=await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[current.installationId]);
+  await placements.setHostname(current.installationId,'public',hostname,Number(revision.rows[0].configuration_revision),async()=>[current.placement.publicHostname]);
+  const signer=await acmeCrypto.createPrivateRsaKey();
+  const worker=new RemoteConfigurationReconciler(db.pool,{artifacts:memory.adapter,issueCertificate:async target=>{
+   return certificateFor(signer.toString(),target.csr,target.hostname,90);
+  }});
+  await worker.schedule();
+  await db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind<>'certificate_public' OR target_id<>$1",[current.installationId]);
+  assert.equal(await worker.runOnce(),true);
+  const csr=memory.csrs.get(`${current.installationId}:public`);
+  assert.ok(csr,'the certificate was issued and published');
+  assert.deepEqual(acmeCrypto.readCsrDomains(csr),{commonName:length===64?hostname:null,altNames:[hostname]});
+  const certificate=await memory.readCertificate(current.installationId,'public');
+  assert.ok(certificate);
+  assert.equal(forge.pki.certificateFromPem(certificate).subject.getField('CN')?.value,length===64?hostname:undefined);
+ });
+}
 
 test('certificate checks skip usable material, renew expiring material and retain it on issuer failure',async()=>{
  const current=await onePlacement(46),memory=memoryArtifacts(current),usable=await csrAndCertificate(current.placement.staffHostname,90),expiring=await csrAndCertificate(current.placement.publicHostname,1);

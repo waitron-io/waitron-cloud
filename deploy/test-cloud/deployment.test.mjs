@@ -85,7 +85,13 @@ test('Amazon override configures HTTPS without publishing database, mail or inte
  const envFile='deploy/test-cloud/test.env';
  const render=(file=envFile)=>JSON.parse(execFileSync('docker',['compose','--profile','*','--env-file',file,'-f','compose.yaml','-f','deploy/test-cloud/compose.yaml','-f','deploy/test-cloud/compose.amazon.yaml','config','--format','json'],{cwd:root,encoding:'utf8',env}));
  const value=render();
- const{validateDeployment}=await import('../../scripts/test-cloud-deploy.mjs');assert.equal(validateDeployment(value,{image:value.services.account.image,target:'amazon',origin:'https://cloud.example.test',certificateSource:'/tmp/synthetic-certificates'}).ready,true);
+ const{validateDeployment}=await import('../../scripts/test-cloud-deploy.mjs');
+ const deploymentOptions={image:value.services.account.image,target:'amazon',origin:'https://cloud.example.test',certificateSource:'/tmp/synthetic-certificates'};
+ assert.equal(validateDeployment(value,deploymentOptions).ready,true);
+ const misallocated=structuredClone(value);
+ misallocated.services['gateway-manifest'].mem_limit=96*1024*1024;
+ misallocated.services.account.mem_limit=Number(value.services.account.mem_limit)+160*1024*1024;
+ assert.throws(()=>validateDeployment(misallocated,deploymentOptions),/test_cloud.rendered/);
  assert.equal(value.services.account.environment.CLOUD_VENUE_SERVICE_LEVELS,'test');
  assert.equal(value.services.account.environment.CLOUD_BILLING_ACCOUNT_TEST_IDS,accountId);
  for(const [name,service] of Object.entries(value.services))if(name!=='account')assert.equal(service.environment?.CLOUD_BILLING_ACCOUNT_TEST_IDS,undefined,name);
@@ -112,6 +118,7 @@ test('Amazon override configures HTTPS without publishing database, mail or inte
  assert.deepEqual(value.services.gateway.ports.map(p=>[p.host_ip,p.published,p.target,p.protocol]),[['0.0.0.0','51820',51820,'udp']]);
  const challenge=value.services['http-challenges'];assert.ok(challenge,'independent challenge listener missing');assert.equal(challenge.restart,'unless-stopped');assert.deepEqual(challenge.ports.map(p=>[p.host_ip,p.published,p.target,p.protocol]),[['0.0.0.0','80',8080,'tcp']]);assert.equal(challenge.depends_on,undefined);assert.equal(Number(challenge.mem_limit),64*1024*1024);assert.ok(challenge.volumes.every(v=>v.read_only));assert.deepEqual(challenge.volumes.map(v=>v.target).sort(),['/run/account-webroot','/run/remote-challenges']);
  assert.equal(value.services['gateway-manifest'].environment.TEST_CLOUD_PUBLIC_REMOTE,'1');assert.equal(value.services.gateway.environment.TEST_CLOUD_PUBLIC_REMOTE,'1');
+ assert.equal(Number(value.services['gateway-manifest'].mem_limit),256*1024*1024);
  assert.ok(value.services['gateway-manifest'].volumes.some(v=>v.source==='test-cloud-http-challenges'&&!v.read_only));
  for(const [service,variable,path] of [
   ['gateway-manifest','TEST_CLOUD_TLS_CHALLENGE_DIR','/run/remote-tls-challenges'],
@@ -119,7 +126,7 @@ test('Amazon override configures HTTPS without publishing database, mail or inte
   ['gateway','GATEWAY_CHALLENGES','/run/remote-tls-challenges'],
   ['gateway','GATEWAY_STATUS_DIR','/run/remote-gateway-status']
  ])assert.equal(value.services[service].environment[variable],path);
- assert.ok(Object.values(value.services).reduce((sum,v)=>sum+Number(v.mem_limit),0)<=2144*1024*1024);
+ assert.ok(Object.values(value.services).reduce((sum,v)=>sum+Number(v.mem_limit),0)<=2304*1024*1024);
  for(const name of ['bootstrap','account','email-worker'])assert.equal(value.services[name].environment.TEST_CLOUD_ORIGIN,'https://cloud.example.test');
  assert.equal(value.services.bootstrap.environment.TEST_CLOUD_CERTIFICATE_SOURCE,'/run/public-certificate');
  assert.ok(value.services.bootstrap.volumes.some(v=>v.type==='bind'&&v.source==='/tmp/synthetic-certificates'&&v.target==='/run/public-certificate'&&v.read_only));

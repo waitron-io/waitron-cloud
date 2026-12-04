@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {test} from 'node:test';
 import {crypto} from 'acme-client';
+import forge from 'node-forge';
 import * as certificates from '../src/certificates.ts';
 const {validateCsr,dnsInstructions,verifyDelegation}=certificates;
 import {FileReconcilerArtifacts} from '../src/reconciler-files.ts';
@@ -17,6 +18,27 @@ test('certificate signing accepts only a valid signature for the exact authorise
  assert.throws(()=>validateCsr(csr.toString()+csr.toString(),'staff.sol.example.test'),/invalid_csr/);
  assert.throws(()=>validateCsr(csr.toString(),'*.example.test'),/invalid_csr/);
  const lines=csr.toString().split('\n');lines[3]=lines[3]!.replace(/^./,lines[3]![0]==='A'?'B':'A');assert.throws(()=>validateCsr(lines.join('\n'),'staff.sol.example.test'),/invalid_csr/);
+});
+test('a 65-character hostname can use a certificate request with only its DNS name',async()=>{
+ const hostname='a'.repeat(52)+'.example.test';
+ assert.equal(hostname.length,65);
+ const [key,csr]=await crypto.createCsr({altNames:[hostname]});
+ assert.doesNotThrow(()=>validateCsr(csr.toString(),hostname));
+ assert.throws(()=>validateCsr(csr.toString(),'other.example.test'),/invalid_csr/);
+ const [,extra]=await crypto.createCsr({altNames:[hostname,'other.example.test']},key);
+ assert.throws(()=>validateCsr(extra.toString(),hostname),/invalid_csr/);
+});
+test('a matching DNS name does not authorize a different or repeated Common Name',async()=>{
+ const hostname='staff.sol.example.test';
+ const key=forge.pki.privateKeyFromPem((await crypto.createPrivateRsaKey()).toString());
+ for(const names of [['other.example.test'],[hostname,hostname]]){
+  const csr=forge.pki.createCertificationRequest();
+  csr.publicKey=forge.pki.setRsaPublicKey(key.n,key.e);
+  csr.setSubject(names.map(value=>({name:'commonName',value})));
+  csr.setAttributes([{name:'extensionRequest',extensions:[{name:'subjectAltName',altNames:[{type:2,value:hostname}]}]}]);
+  csr.sign(key,forge.md.sha256.create());
+  assert.throws(()=>validateCsr(forge.pki.certificationRequestToPem(csr),hostname),/invalid_csr/,names.join(', '));
+ }
 });
 test('a custom hostname needs only a CNAME to its assigned name',async()=>{
  const name='staff.cafe.example',assigned='staff.sol.example.test';
