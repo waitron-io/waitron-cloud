@@ -12,7 +12,7 @@ const worker = `${cluster}-worker`;
 const cell = 'waitron-cloud-es';
 const venue = 'hosted-venue-local';
 const ns = 'd115-backup-verify';
-const volume = `${cluster}-copy`;
+const volume = `${cluster}-copy-${randomUUID()}`;
 const state = '/var/lib/waitron/state';
 const revision = 'cd3ae745c950964e2c6cf6fb8c4ef36ea619da59';
 const legalName = 'Sandbox D115 local SL';
@@ -102,11 +102,22 @@ console.error('Both cross-prefix requests returned 403 AccessDenied, with succes
 process.stdout.write(await a.read.read(aKey));
 `;
 const probe = `const s=require('node:net').connect(8333,process.argv[1]);
-  s.setTimeout(3000);s.on('connect',()=>{s.end()});
+  s.setTimeout(3000);s.on('connect',()=>{s.destroy()});
   s.on('timeout',()=>{process.exitCode=2;s.destroy()});s.on('error',()=>{process.exitCode=3});`;
 
 let namespaceCreated = false;
 let volumeCreated = false;
+let passed = false;
+function cleanup() {
+  try {
+    if (volumeCreated) docker(['volume', 'rm', volume]);
+  } finally {
+    if (namespaceCreated) k(['delete', 'namespace', ns, '--timeout=90s']);
+  }
+}
+for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143]]) {
+  process.once(signal, () => { try { cleanup(); } finally { process.exit(exitCode); } });
+}
 try {
   const context = k(['config', 'current-context']).toString().trim();
   assert.equal(context, `kind-${cluster}`);
@@ -117,10 +128,14 @@ try {
   }
   const target = json(docker(['run', '--rm', '--network=none', '--entrypoint=cat', verifierImage, '/verifier/target.json']));
   assert.equal(target.runtime.revision, revision);
+  const captureTarget = docker(['run', '--rm', '--network=none', '--entrypoint=node', captureImage, '--input-type=module', '-e',
+    'import { currentBackupVerificationTarget } from "/waitron/apps/server/dist/backup-verification.js"; console.log(JSON.stringify(currentBackupVerificationTarget()));']);
+  assert.deepEqual(json(captureTarget), target);
   const loadedImage = verifierImage.includes('/') ? verifierImage : `docker.io/library/${verifierImage}`;
   const imageId = json(docker(['exec', worker, 'crictl', 'inspecti', loadedImage])).status.id;
   assert.match(imageId, /^sha256:[a-f0-9]{64}$/);
-  const identity = k(['-n', venue, 'exec', 'venue-0', '--', 'node', '-e', `const fs=require('node:fs');
+  assert.equal(json(k(['-n', venue, 'get', 'pod', 'venue-0', '-o', 'json'])).spec.containers[0].image, `waitron-local:${revision}`);
+  const identity = k(['-n', venue, 'exec', 'venue-0', '--', 'node', '-e', String.raw`const fs=require('node:fs');
     const db=new (require('node:sqlite').DatabaseSync)('${state}/venue/venue.db',{readOnly:true});
     console.log(JSON.stringify({legalName:db.prepare('select legal_name from taxpayer').get().legal_name,
       nodeId:fs.readFileSync('${state}/trading.env','utf8').match(/^WAITRON_NODE_ID=(\S+)/m)?.[1]}));`]);
@@ -134,6 +149,7 @@ try {
   console.log('Hosted demo stopped with its original claim');
   docker(['volume', 'create', volume]);
   volumeCreated = true;
+  console.log(`Private copy volume ${volume}`);
   const copy = ['--rm', '-i', '--network=none', '--mount', `type=volume,src=${volume},dst=/copy`];
   docker(['run', ...copy, '--entrypoint=tar', captureImage, '-xpf', '-', '--numeric-owner', '-C', '/copy'],
     docker(['exec', worker, 'tar', '-cpf', '-', '-C', disk.hostPath?.path ?? disk.local.path, '.']));
@@ -175,7 +191,7 @@ try {
     const request = { protocol: 'backup-data-restore/v1', captureId: id, pointId: id, venueId,
       sourceInstallationId: installationId, sourceNodeId: metadata.sourceNodeId, capturedAt: metadata.capturedAt,
       archive: { sha256: metadata.digest, bytes: metadata.size, manifestVersion: 1, environment: 'preproduction', modules: metadata.modules },
-      backupKey, target, verifierImage: `${verifierImage.replace(/:[^/:]+$/, '')}@${imageId}`,
+      backupKey, target, verifierImage: `${verifierImage.split('@')[0].replace(/:[^/:]+$/, '')}@${imageId}`,
       attempt: { jobId: randomUUID(), number: 1, claimId: randomUUID(), controllerScope: cluster,
         childToken: randomUUID(), deadline: new Date(deadline).toISOString() } };
     if (name === 'corrupt') archive[archive.length - 1] ^= 1;
@@ -189,7 +205,12 @@ try {
     k(['-n', ns, 'delete', 'pod', name, '--timeout=60s']);
   }
   k(['-n', cell, 'exec', 'venue-client', '--', 'node', '-e', probe, endpoint]);
+  passed = true;
 } finally {
-  if (volumeCreated) docker(['volume', 'rm', volume]);
-  if (namespaceCreated) k(['delete', 'namespace', ns, '--timeout=90s']);
+  try {
+    cleanup();
+  } catch (error) {
+    if (passed) throw error;
+    console.error(`Cleanup failed: ${error.message}`);
+  }
 }

@@ -286,9 +286,9 @@ The [local placement rehearsal](local-deployment.md#rehearse-hosted-venue-placem
 uses sample busy hours and spare capacity to place new demos on two workers. Production
 load measurement, the threshold for measured busy hours, and moves between workers remain open.
 The [local backup rehearsal](local-deployment.md#verify-a-hosted-demo-backup-in-a-fresh-pod)
-checks a stopped demo's backup under its own storage prefix and restores it into a
-fresh verification pod. Live capture, activation of a restored venue and the
-production storage and recovery checks remain open.
+checks a stopped demo's backup under a synthetic venue grant's storage prefix and
+restores it into a fresh verification pod. Live capture, production venue-to-prefix
+assignment, activation and production recovery checks remain open.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.

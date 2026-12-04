@@ -678,31 +678,52 @@ venue-to-worker traffic, with the EKS networking design.
 ## Verify a hosted demo backup in a fresh pod
 
 Use a fresh Linux kind cluster named `d115-backup-<letters-or-digits>` and its own
-kubeconfig. Follow the [local isolation setup](#put-both-venues-on-one-worker)
-through the Calico and `runsc` setup, the cell workloads and the `venue-client`.
-Set `CLOUD_TEST_SERVICE_PLANS=0` on both `storage` and `account` when you render
-the cell workloads. This keeps the test storage keys active for the two synthetic
-venue IDs. Provision only the `local` demo, with the legal name `Sandbox D115 local SL`.
+kubeconfig. Set `cluster`, `kubeconfig` and `waitron_checkout` to that name, the
+kubeconfig's absolute path and your Waitron checkout's absolute path. Build the two
+images before you start the cell's temporary client. Give BuildKit the GitHub
+Packages token through `NODE_AUTH_TOKEN`. [GitHub package access](shared-ui-release.md#install-locally)
 
-Build the verifier in a disposable build context from the same Waitron commit as
-the hosted demo, `cd3ae745c950964e2c6cf6fb8c4ef36ea619da59`. Follow the context
-layout in the [verifier build script](../scripts/build-backup-verifier.mjs).
-Build the Waitron half of the [Dockerfile](../deploy/backup-verifier/Dockerfile)
-through the server build. Use a private BuildKit secret named `npm_token` for the
-GitHub Packages token. From the build context, tag that image as `$capture_image`
-and generate the verifier descriptor.
+Run this from the Cloud checkout. The Waitron source and the verifier descriptor
+must match the hosted demo.
 
 ```sh
+cloud_checkout=$PWD
+revision=cd3ae745c950964e2c6cf6fb8c4ef36ea619da59
+context=$(mktemp -d)
+mkdir -p "$context/waitron/build" "$context/verifier"
+git -C "$waitron_checkout" archive "$revision" | tar -xf - -C "$context/waitron"
+seconds=$(git -C "$waitron_checkout" show -s --format=%ct "$revision")
+(cd "$context/waitron" && node scripts/generate-hour-release.mjs --source "$revision" \
+  --source-metadata "$revision:$seconds" > build/hour-release.json)
+for file in container-entry.mjs waitron-verifier.ts waitron-verify-child.mjs verify-process.ts \
+  verification-protocol.ts verification-transport.ts waitron-data-verify-child.mjs object-transfer.ts; do
+  cp "packages/backups/src/$file" "$context/verifier/"
+done
+cp deploy/backup-verifier/Dockerfile "$context/"
+cd "$context"
+capture_image="$cluster:capture"
+verifier_image="$cluster:verifier"
 awk '/^WORKDIR \/verifier$/{exit} {print}' Dockerfile > Dockerfile.capture
 docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -f Dockerfile.capture -t "$capture_image" .
 docker run --rm --network=none --entrypoint node "$capture_image" --input-type=module -e '
   import { currentBackupVerificationTarget } from "/waitron/apps/server/dist/backup-verification.js";
   console.log(JSON.stringify(currentBackupVerificationTarget()));' > verifier/target.json
 docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t "$verifier_image" .
+cd "$cloud_checkout"
 ```
 
-Load the verifier image into kind. From the Cloud checkout, pass the build-stage
-image and the complete verifier image to the rehearsal.
+Follow the [local isolation setup](#put-both-venues-on-one-worker) through Calico,
+`runsc`, the cell workloads and `venue-client`. In the command that renders the
+cell workloads, add these lines just after it defines `account`.
+
+```js
+account.env.find(e => e.name === 'CLOUD_TEST_SERVICE_PLANS').value = '0';
+cloud.spec.containers.find(c => c.name === 'storage').env.find(e => e.name === 'CLOUD_TEST_SERVICE_PLANS').value = '0';
+```
+
+This keeps the synthetic test grants active. Provision only `local`, with the
+legal name `Sandbox D115 local SL`. Load the verifier image and run the rehearsal
+from the Cloud checkout.
 
 ```sh
 kind load docker-image --name "$cluster" "$verifier_image"
@@ -711,15 +732,18 @@ node scripts/rehearse-hosted-venue-backup.mjs \
 ```
 
 The command stops the demo and archives a private copy of its disk. It re-seals
-the copy with a test key, so the sealed state is synthetic. The command uploads
-and retrieves the archive under the demo's synthetic storage prefix. Expect two
+the copy with a test key, so the sealed state is synthetic. A test grant gives
+this capture a synthetic venue ID and a storage prefix in the disposable bucket.
+The command uploads and retrieves the archive under that prefix. Expect two
 cross-prefix refusals with successful controls, a matching SHA-256 digest on the
 download, `restore: passed/none`, and `corrupt: invalid/archive_digest_mismatch`.
 Both fresh verification pods report `activation not_attempted`.
 The [pass rule](superpowers/plans/2026-12-04-d115-local-venue-backup.md#pass-rule-before-the-first-run)
 lists the evidence to keep. Delete the disposable cluster after the run to
-remove the test bucket, credentials and venue disk. Starting a restored venue
-server needs the handover contract.
+remove the test bucket, credentials and venue disk. If the driver was forcibly
+stopped, remove the private copy volume by the exact name the driver printed if
+it still exists. Remove the disposable build context and its two image tags.
+Starting a restored venue server needs the handover contract.
 
 ## Know what stays on your machine
 
