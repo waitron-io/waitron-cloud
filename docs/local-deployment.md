@@ -680,16 +680,20 @@ venue-to-worker traffic, with the EKS networking design.
 Use a fresh Linux kind cluster named `d115-backup-<letters-or-digits>` and its own
 kubeconfig. Set `cluster`, `kubeconfig` and `waitron_checkout` to that name, the
 kubeconfig's absolute path and your Waitron checkout's absolute path. Build the two
-images before you start the cell's temporary client. Give BuildKit the GitHub
-Packages token through `NODE_AUTH_TOKEN`. [GitHub package access](shared-ui-release.md#install-locally)
+images before you start the cell's client, which runs for 20 minutes. Export
+`NODE_AUTH_TOKEN` from `gh auth token --hostname github.com` with package read
+access. BuildKit takes the token as a secret.
 
 Run this from the Cloud checkout. The Waitron source and the verifier descriptor
 must match the hosted demo.
 
 ```sh
-cloud_checkout=$PWD
-revision=cd3ae745c950964e2c6cf6fb8c4ef36ea619da59
+capture_image="$cluster:capture"
+verifier_image="$cluster:verifier"
 context=$(mktemp -d)
+(
+umask 022
+revision=cd3ae745c950964e2c6cf6fb8c4ef36ea619da59
 mkdir -p "$context/waitron/build" "$context/verifier"
 git -C "$waitron_checkout" archive "$revision" | tar -xf - -C "$context/waitron"
 seconds=$(git -C "$waitron_checkout" show -s --format=%ct "$revision")
@@ -701,15 +705,13 @@ for file in container-entry.mjs waitron-verifier.ts waitron-verify-child.mjs ver
 done
 cp deploy/backup-verifier/Dockerfile "$context/"
 cd "$context"
-capture_image="$cluster:capture"
-verifier_image="$cluster:verifier"
 awk '/^WORKDIR \/verifier$/{exit} {print}' Dockerfile > Dockerfile.capture
 docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -f Dockerfile.capture -t "$capture_image" .
 docker run --rm --network=none --entrypoint node "$capture_image" --input-type=module -e '
   import { currentBackupVerificationTarget } from "/waitron/apps/server/dist/backup-verification.js";
   console.log(JSON.stringify(currentBackupVerificationTarget()));' > verifier/target.json
 docker build --secret id=npm_token,env=NODE_AUTH_TOKEN -t "$verifier_image" .
-cd "$cloud_checkout"
+)
 ```
 
 Follow the [local isolation setup](#put-both-venues-on-one-worker) through Calico,
@@ -726,9 +728,12 @@ legal name `Sandbox D115 local SL`. Load the verifier image and run the rehearsa
 from the Cloud checkout.
 
 ```sh
-kind load docker-image --name "$cluster" "$verifier_image"
-node scripts/rehearse-hosted-venue-backup.mjs \
-  "$kubeconfig" "$cluster" "$capture_image" "$verifier_image"
+(
+  trap 'KUBECONFIG="$kubeconfig" kind delete cluster --name "$cluster"' EXIT
+  kind load docker-image --name "$cluster" "$verifier_image" &&
+    node scripts/rehearse-hosted-venue-backup.mjs \
+      "$kubeconfig" "$cluster" "$capture_image" "$verifier_image"
+)
 ```
 
 The command stops the demo and archives a private copy of its disk. It re-seals
@@ -739,8 +744,8 @@ cross-prefix refusals with successful controls, a matching SHA-256 digest on the
 download, `restore: passed/none`, and `corrupt: invalid/archive_digest_mismatch`.
 Both fresh verification pods report `activation not_attempted`.
 The [pass rule](superpowers/plans/2026-12-04-d115-local-venue-backup.md#pass-rule-before-the-first-run)
-lists the evidence to keep. Delete the disposable cluster after the run to
-remove the test bucket, credentials and venue disk. If the driver was forcibly
+lists the evidence to keep. The exit trap deletes the disposable cluster and
+removes the test bucket, credentials and venue disk. If the driver was forcibly
 stopped, remove the private copy volume by the exact name the driver printed if
 it still exists. Remove the disposable build context and its two image tags.
 Starting a restored venue server needs the handover contract.

@@ -43,8 +43,7 @@ pod's private disk. Starting a replacement as a trading server still needs hando
    that deadline in epoch milliseconds minus 30,000. Accept only the validated `passed`
    result with `activation: not_attempted` and matching length and digest. In a second fresh
    pod a same-length corruption of the downloaded bytes must return `invalid/archive_digest_mismatch`.
-   Remove the verifier pods and copy when the driver exits. Delete the disposable cluster
-   after the run to remove its bucket state, credentials and venue disk.
+   Delete the disposable cluster, bucket state, credentials and private scratch on exit.
 
 Keep the proof in `scripts/rehearse-hosted-venue-backup.mjs` (120–200 lines) and its instructions
 and cold-copy and test-key limits in `docs/local-deployment.md` and `docs/backlog.md` (40–70 lines). Expect zero product or

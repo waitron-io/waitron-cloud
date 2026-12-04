@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomUUID } from 'node:crypto';
 import { Readable } from 'node:stream';
+import { scheduler } from 'node:timers/promises';
 import { verificationInput } from '../packages/backups/src/verification-transport.ts';
 import { readBackupVerificationResult } from '../packages/backups/src/verification-protocol.ts';
 
@@ -33,7 +34,7 @@ import { randomBytes } from 'node:crypto';
 import { readFile, writeFile } from 'node:fs/promises';
 import { openVenueDatabase } from '@waitron/db';
 import { ALL_MODULES } from '@waitron/composition';
-import { establishNodeSigningKey, loadKeyRing, sealingPublicKey } from '@waitron/credentials';
+import { establishNodeSigningKey, loadKeyRing, makeMasterKey, sealingPublicKey } from '@waitron/credentials';
 import { parseEnvFile } from './src/env-file.ts';
 import { mintMasterKey } from './src/testing/master-key.ts';
 import { createSealedStateRefresher } from './src/sealed-state.ts';
@@ -46,7 +47,7 @@ try {
   const trading = parseEnvFile(await readFile(stateDir + '/trading.env', 'utf8'));
   assert(trading.WAITRON_NODE_ID === sourceNodeId);
   assert(db.get('select legal_name from taxpayer').legal_name === legalName);
-  const masterKey = randomBytes(32);
+  const masterKey = makeMasterKey();
   await mintMasterKey(db, { bytes: masterKey });
   const ring = loadKeyRing(parseEnvFile(await readFile(stateDir + '/secrets.env', 'utf8')));
   await establishNodeSigningKey(db, node, ring, sourceNodeId);
@@ -110,9 +111,15 @@ let volumeCreated = false;
 let passed = false;
 function cleanup() {
   try {
-    if (volumeCreated) docker(['volume', 'rm', volume]);
+    if (volumeCreated) {
+      docker(['volume', 'rm', volume]);
+      volumeCreated = false;
+    }
   } finally {
-    if (namespaceCreated) k(['delete', 'namespace', ns, '--timeout=90s']);
+    if (namespaceCreated) {
+      k(['delete', 'namespace', ns, '--timeout=90s']);
+      namespaceCreated = false;
+    }
   }
 }
 for (const [signal, exitCode] of [['SIGINT', 130], ['SIGTERM', 143]]) {
@@ -144,15 +151,17 @@ try {
   const pv = json(k(['-n', venue, 'get', 'pvc', 'state-venue-0', '-o', 'json'])).spec.volumeName;
   const disk = json(k(['get', 'pv', pv, '-o', 'json'])).spec;
   assert.equal(disk.claimRef.namespace, venue);
+  await scheduler.yield();
   k(['-n', venue, 'scale', 'statefulset/venue', '--replicas=0']);
   k(['-n', venue, 'wait', '--for=delete', 'pod/venue-0', '--timeout=90s']);
   console.log('Hosted demo stopped with its original claim');
+  console.log(`Private copy volume ${volume}`);
   docker(['volume', 'create', volume]);
   volumeCreated = true;
-  console.log(`Private copy volume ${volume}`);
   const copy = ['--rm', '-i', '--network=none', '--mount', `type=volume,src=${volume},dst=/copy`];
   docker(['run', ...copy, '--entrypoint=tar', captureImage, '-xpf', '-', '--numeric-owner', '-C', '/copy'],
     docker(['exec', worker, 'tar', '-cpf', '-', '-C', disk.hostPath?.path ?? disk.local.path, '.']));
+  await scheduler.yield();
   const captured = json(docker(['run', ...copy, '--user=10001:10001', '-w', '/waitron/apps/server', '--entrypoint=node',
     captureImage, '--import', 'tsx', '--input-type=module', '-', hosted.nodeId, legalName], capture));
   docker(['volume', 'rm', volume]);
@@ -162,10 +171,12 @@ try {
   delete captured.encrypted;
   assert(original.length > 0 && original.length === metadata.size && hash(original) === metadata.digest);
   console.log(`Captured ${metadata.size} encrypted bytes as UID 10001 from ${hosted.legalName}`);
+  await scheduler.yield();
   const archive = k(['-n', cell, 'exec', '-i', 'cloud', '-c', 'storage', '--', 'node', '--input-type=module', '-e', storage, venueId, id], original);
   original.fill(0);
   assert(archive.length === metadata.size && hash(archive) === metadata.digest, 'Stored archive differs from capture');
   console.log(`Retrieved ${archive.length} bytes from storage with matching SHA-256 ${metadata.digest}`);
+  await scheduler.yield();
 
   const endpoint = json(k(['-n', cell, 'get', 'pod', 'cloud', '-o', 'json'])).status.podIP;
   k(['-n', cell, 'exec', 'venue-client', '--', 'node', '-e', probe, endpoint]);
