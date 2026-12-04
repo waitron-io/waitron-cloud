@@ -107,7 +107,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[installation]}});
    if(path.endsWith('/recovery/inspect')){
     const body=route.request().postDataJSON();
-    return route.fulfill({json:{...pending,acceptedSource:'snapshot',...(body.venueId?{snapshotCheck:{venueId:venue,status}}:{})}});
+    const sources=route.request().headers()['x-waitron-recovery-sources']==='1';
+    return route.fulfill({json:{...pending,...(sources?{acceptedSource:'snapshot',...(body.venueId?{snapshotCheck:{venueId:venue,status}}:{})}:{})}});
    }
    if(path.endsWith('/backups/list'))return route.fulfill({json:{venueId:venue,points:[point],nextCursor:null,defaultPointId:point.id,continuousRecovery:continuous}});
    if(path.endsWith('/recovery/approve')){approvals.push(route.request().postDataJSON());return route.fulfill({json:{...pending,state:'approved',operationId:request,operation:{id:request,venueId:venue,pointId:null,source:{kind:'snapshot',pointId:null},mode:'failure',status:'pending',expiresAt:expiry}}});}

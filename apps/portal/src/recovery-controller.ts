@@ -32,7 +32,22 @@ export class RecoveryController {
   this.snapshotCheck=pending;this.#changed();
   const result=await this.#request<RecoveryView>('/recovery/inspect',{requestId,code:this.code,venueId});
   if(this.snapshotCheck!==pending)return;
-  if(!result.ok)this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
+  if(!result.ok){
+   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
+   if(result.status===409){
+    this.snapshotCheck=undefined;
+    await this.inspect();
+    return;
+   }
+   const venueRefusal=result.code==='local_integration_only'?'recoveryTestOnly':result.code==='permission_denied'?'recoverySnapshotVenueDenied':'forbidden';
+   const refusals:Record<number,keyof Copy>={401:'pairSession',403:venueRefusal,410:'recoveryExpired'};
+   const refusal=refusals[result.status];
+   if(refusal){
+    this.#clear();
+    this.error=refusal;this.#changed();
+    return;
+   }
+  }
   const check=result.ok&&result.value.requestId===requestId?result.value.snapshotCheck:undefined;
   this.snapshotCheck=check?.venueId===venueId?check:{venueId,status:'unavailable'};
   this.#changed();
