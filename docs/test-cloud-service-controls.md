@@ -290,8 +290,9 @@ takes over. [Emergency request and retry contract](waitron-integration-contract.
 ## Check the public menu as a guest
 
 Start with the venue’s public menu address. Use trusted HTTPS and a browser
-session with no sign-in. The Spain deployment operator runs this check on the
-production menu for D112-S.
+session with no sign-in. For D112-S in Spain, use the
+[named preproduction box](superpowers/plans/2026-12-04-d112-s-named-test-box.md)
+and revoke its installation when the check ends.
 
 In a paired Test Cloud rehearsal, use the existing
 [menu switch instructions](test-cloud.md#rehearse-the-synthetic-venues-live-menu).
