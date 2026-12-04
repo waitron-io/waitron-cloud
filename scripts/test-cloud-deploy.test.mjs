@@ -494,12 +494,12 @@ test('the Test Cloud deployment admits only the pinned isolated hosted till',asy
  const services=value.services;
  services.gateway={...services.gateway,environment:{...services.gateway.environment,GATEWAY_TEST_CLOUD_HOSTED_TILL:'1'},networks:{default:null,'d115-till':null}};
  services['gateway-manifest']={...services['gateway-manifest'],environment:{...services['gateway-manifest'].environment,TEST_CLOUD_HOSTED_TILL_ROUTE:hostedTill.route}};
- services['hosted-till']={image:hostedTill.image,user:'10001:10001',restart:'unless-stopped',cap_drop:['ALL'],security_opt:['no-new-privileges:true'],cpus:0.5,mem_limit:768*1024*1024,networks:{'d115-till':{ipv4_address:'10.80.115.2'}},
+ services['hosted-till']={image:hostedTill.image,user:'10001:10001',restart:'unless-stopped',cap_drop:['ALL'],cap_add:['NET_BIND_SERVICE'],security_opt:['no-new-privileges:true'],cpus:0.5,mem_limit:768*1024*1024,networks:{'d115-till':{ipv4_address:'10.80.115.2'}},
   volumes:[{type:'volume',source:'d115-till-state',target:'/var/lib/waitron/state'}],environment:{WAITRON_ENV:'preproduction',WAITRON_HTTP_PORT:'8443',WAITRON_HTTP_LANDING_PORT:'0',
    WAITRON_MANAGEMENT_ORIGIN:'https://'+hostname,WAITRON_MANAGEMENT_RP_ID:hostname,WAITRON_VENUE_DOMAIN:hostname,
    WAITRON_TLS_CERT_FILE:'/var/lib/waitron/state/tls/fullchain.pem',WAITRON_TLS_KEY_FILE:'/var/lib/waitron/state/tls/privkey.pem'}};
  assert.equal(validateDeployment(value,options).ready,true);
- for(const change of [{ports:[{host_ip:'127.0.0.1',published:'8443',target:8443}]},{image},{user:'0:0'},{cap_drop:[]},{security_opt:[]},{networks:{...services['hosted-till'].networks,default:null}}]){
+ for(const change of [{ports:[{host_ip:'127.0.0.1',published:'8443',target:8443}]},{image},{user:'0:0'},{cap_drop:[]},{cap_add:[]},{cap_add:['NET_BIND_SERVICE','NET_ADMIN']},{security_opt:[]},{networks:{...services['hosted-till'].networks,default:null}}]){
   const altered={...value,services:{...services,'hosted-till':{...services['hosted-till'],...change}}};
   assert.throws(()=>validateDeployment(altered,options),/test_cloud.rendered/);
  }

@@ -43,7 +43,7 @@ function validateHostedTill(value,till){
  const [mount]=venue?.volumes??[],env=venue?.environment,subnet=network?.ipam?.config?.[0];
  if(network?.internal!==true||network.ipam?.config?.length!==1||subnet?.subnet!=='10.80.115.0/28'||subnet.ip_range!=='10.80.115.8/29'||
   !venue||keys(venue)!==hostedTillNetwork||venue.networks[hostedTillNetwork]?.ipv4_address!=='10.80.115.2'||keys(services.gateway)!=='d115-till,default'||
-  venue.ports?.length||venue.network_mode||venue.privileged||venue.cap_add?.length||Number(venue.mem_limit)!==hostedTillMemoryMiB*1024*1024||
+  venue.ports?.length||venue.network_mode||venue.privileged||venue.cap_add?.join(',')!=='NET_BIND_SERVICE'||Number(venue.mem_limit)!==hostedTillMemoryMiB*1024*1024||
   venue.user!=='10001:10001'||venue.restart!=='unless-stopped'||Number(venue.cpus)!==0.5||venue.cap_drop?.join(',')!=='ALL'||!venue.security_opt?.includes('no-new-privileges:true')||
   venue.volumes?.length!==1||mount?.type!=='volume'||mount.source!=='d115-till-state'||mount.target!==hostedTillState||mount.read_only===true||
   env?.WAITRON_ENV!=='preproduction'||env.WAITRON_HTTP_PORT!=='8443'||env.WAITRON_HTTP_LANDING_PORT!=='0'||env.WAITRON_MANAGEMENT_ORIGIN!=='https://'+till.hostname||
