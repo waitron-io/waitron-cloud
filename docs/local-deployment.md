@@ -195,6 +195,82 @@ Stop mail delivery, the private venue peer and storage separately to see each
 check fail. For each stop, record the first cell's outcome and confirm the
 second cell is still on its baseline before teardown.
 
+## Rehearse a hosted venue restart
+
+Run one demo venue beside the local Spain cell. Replacing the venue’s pod
+should keep the venue on its original disk. Use a disposable Linux kind
+cluster with one node, its own kubeconfig, a storage class with dynamic
+provisioning and a network plugin that enforces Kubernetes NetworkPolicy.
+The local run uses kind 0.31.0 with Kubernetes 1.34.3 and its default kindnet.
+Install and verify gVisor `release-20261130.0` inside the kind node. Register
+`io.containerd.runsc.v1` as `runsc` in containerd. Create a temporary pod that
+uses the `runsc` RuntimeClass, run `kubectl exec` with `dmesg` and look for
+`Starting gVisor`. [gVisor containerd setup](https://gvisor.dev/docs/user_guide/containerd/quick_start/)
+
+From a clean Waitron checkout at `cd3ae745c950964e2c6cf6fb8c4ef36ea619da59`,
+build the unstamped demo image in a separate test-box session. Record the
+image configuration digest printed by the build. The manifest keeps only
+`NET_BIND_SERVICE`, the permission to bind a low port that Waitron’s image
+attaches to its Node executable. gVisor needs that permission to start the
+executable as shipped, even though the rehearsal listens on 8443.
+
+```sh
+docker build --target runtime -f deploy/Dockerfile \
+  -t waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59 .
+```
+
+In the cluster session, load the venue image and the Cloud image built with
+`docker compose build account`. Create the `waitron-cloud-es` namespace. From
+`deploy/kubernetes/local-checks.yaml`, apply the `postgres` Service and the
+`cloud` pod with its bootstrap, PostgreSQL, migration, storage and Mailpit
+containers. Omit the proxy volume. Run its account container in its own
+one-replica Deployment with the same configuration mount. Replace `CLOUD_IMAGE`
+with the loaded Cloud image in both workloads. Wait for both pods to be Ready.
+
+```sh
+kind load docker-image --name "$cluster" \
+  waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59
+kubectl --kubeconfig "$kubeconfig" apply -f deploy/kubernetes/hosted-venue-local.yaml
+kubectl --kubeconfig "$kubeconfig" -n hosted-venue-local wait pod/venue-0 \
+  --for=jsonpath='{.status.phase}'=Running --timeout=120s
+```
+
+Waitron answers setup requests while `/health` still returns 503. From a
+disposable curl client in `waitron-cloud-es`, trust the venue’s
+`/var/lib/waitron/state/tls/ca.crt` and use `--resolve waitron.local:8443:<pod-ip>`.
+POST JSON to `https://waitron.local:8443/setup-api/provision` with `mode` set to
+`demo` and this `venue`. Keep the tax certificate, Cloud origin and mail settings unset.
+
+```json
+{
+  "country": "ES", "taxId": "60000009R", "legalName": "Sandbox D115 SL", "taxpayerDomicile": "Calle Fiscal 8, 28013 Madrid",
+  "name": "Main room", "fiscalTerritory": "ES-common", "invoiceLocales": ["es-ES"], "addressLine1": "Calle Mayor 1",
+  "addressLine2": null, "postalCode": "28013", "city": "Madrid", "province": "Madrid", "timeZone": "Europe/Madrid",
+  "dayCutover": "05:00", "seriesCode": "A", "fullSeriesCode": "FF", "correctiveSeriesCode": "R",
+  "admin": {"displayName": "Administrator", "pin": "1234", "password": "dashPass123", "email": "admin@example.test"}
+}
+```
+
+Wait for the setup restart. Record HTTPS `/health` returning 200 and read
+`taxpayer.legal_name` from `venue/venue.db` on the claim in read-only mode.
+Match the running sandbox ID to `containerd-shim-runsc-v1` and the running
+image to the saved configuration digest. Verify that a TCP connection to an
+owned address outside the cluster succeeds from the client and times out
+from Waitron.
+
+Run the first command in one terminal and the second in another. Look for
+`server.shutdown_complete` in the logs.
+
+```sh
+kubectl --kubeconfig "$kubeconfig" -n hosted-venue-local logs -f venue-0 --tail=0
+kubectl --kubeconfig "$kubeconfig" -n hosted-venue-local delete pod venue-0
+```
+
+After replacement, check for a new pod and sandbox ID, the original claim ID,
+volume and legal name, and HTTPS 200 on the same image. Check that the cell pods
+stayed Ready throughout. Run `kind delete cluster --name "$cluster"`, then use
+`docker image rm` on the two image tags you built for this rehearsal.
+
 ## Know what stays on your machine
 
 ### Inspect the test organisation plan

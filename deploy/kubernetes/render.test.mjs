@@ -1,8 +1,43 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { renderDeployment } from './render.mjs';
 
 import { infrastructure, readManifest, release, runtime, verifier, workloadRoles } from './render-fixture.mjs';
+
+test('the local hosted venue keeps one isolated server on its own disk', () => {
+  const manifest = new URL('./hosted-venue-local.yaml', import.meta.url);
+  assert.ok(existsSync(manifest), 'the local hosted venue manifest is missing');
+  const { items } = JSON.parse(readFileSync(manifest, 'utf8'));
+  const workload = items.find(item => item.kind === 'StatefulSet');
+  const runtimeClass = items.find(item => item.kind === 'RuntimeClass');
+  const pod = workload.spec.template.spec;
+  const service = items.find(item => item.kind === 'Service');
+  const policy = items.find(item => item.kind === 'NetworkPolicy');
+
+  assert.equal(workload.spec.replicas, 1);
+  assert.equal(pod.runtimeClassName, runtimeClass.metadata.name);
+  assert.equal(runtimeClass.handler, 'runsc');
+  assert.ok(!pod.hostNetwork && !pod.hostPID && !pod.hostIPC);
+  assert.ok(pod.containers.every(container => container.ports?.every(port => !port.hostPort)));
+  assert.equal(pod.containers.length, 1);
+  const { securityContext } = pod.containers[0];
+  assert.equal(securityContext.allowPrivilegeEscalation, false);
+  assert.deepEqual(securityContext.capabilities, { drop: ['ALL'], add: ['NET_BIND_SERVICE'] });
+  const [claim] = workload.spec.volumeClaimTemplates;
+  assert.equal(workload.spec.volumeClaimTemplates.length, 1);
+  assert.deepEqual(claim.spec.accessModes, ['ReadWriteOnce']);
+  assert.ok(pod.containers[0].volumeMounts.some(mount =>
+    mount.name === claim.metadata.name && mount.mountPath === '/var/lib/waitron/state'));
+  assert.equal(workload.spec.serviceName, service.metadata.name);
+  assert.equal(service.spec.type, 'ClusterIP');
+  assert.equal(service.spec.clusterIP, 'None');
+  assert.ok(!service.spec.externalIPs?.length);
+  assert.equal(policy.metadata.namespace, workload.metadata.namespace);
+  assert.deepEqual(policy.spec.podSelector, {});
+  assert.ok(policy.spec.policyTypes.includes('Egress'));
+  assert.deepEqual(policy.spec.egress, []);
+});
 
 test('the Spain handoff yields a stable file with all pinned release images', () => {
   const result = renderDeployment(infrastructure, release);
