@@ -1,0 +1,19 @@
+# D115 · Open a hosted till through the Test Cloud gateway
+
+A tester can open one synthetic preproduction till from the Mac, sign in and save a demo cash sale. The Test Cloud cell gateway passes the encrypted connection to Waitron, which holds the key for the exact hostname. The watcher set the pass rule on 4 December 2026 at 17:52 CET. The owner’s phone check follows that result. Production rollout and hosted handover wait for their own slices. [Hosted venue design](../specs/2026-10-21-cloud-hosted-venue-design.md#reach-cloud-and-the-devices-in-your-venue)
+
+## What exists
+
+Test Cloud’s Compose entry sends venue connections to its gateway. From the Mac, wildcard DNS resolved and account readiness returned HTTP 200 with TLS verification 0. The local hosted template already gives the demo a pinned Waitron image, private HTTPS service and durable disk. The previous cell-client route proved a demo sale and verified backup using a local certificate authority. Waitron’s remote Staff listener serves the dashboard and refuses till and order routes. Serve the ordinary till listener here. [Test Cloud HTTPS](../../test-cloud.md#configure-a-separate-https-test-name)
+
+## Connect one venue
+
+1. Confirm room for the synthetic venue on the existing Test Cloud host before changing shared state. Add `deploy/test-cloud/compose.amazon-d115.yaml` for the pinned preproduction venue, its durable state and a private network between the venue and gateway. Reuse the hosted template’s constraints and the local demo’s normal setup. Publish zero venue ports. In `deploy/test-cloud/runtime.mjs`, `packages/remote-access/src/{gateway-cli,config}.ts` and `scripts/test-cloud-deploy.mjs`, admit one opt-in Test Cloud route for `d115-till.<Test Cloud account domain>` to the venue’s normal port 8443. Keep the route disabled by default and refuse a conflicting hostname. Leave existing ownership and upgrade checks in force.
+2. Use the existing Test Cloud certificate process for the exact hostname. Confirm the authorised validation method before issuance. Mount the venue key and full chain only at Waitron through `WAITRON_TLS_KEY_FILE` and `WAITRON_TLS_CERT_FILE`. Configure the venue’s HTTPS origin and management sign-in for that name. Document rollout, route withdrawal and demo cleanup in `docs/test-cloud.md`. Record the result in `docs/backlog.md`.
+3. Waitron serves `/pos` and `/health` on its ordinary listener. Cloud’s `/api/health/ready` is a different endpoint and the gateway cannot rewrite an encrypted request. Recommend checking Waitron’s `/health` on the same address. Until the watcher accepts that substitution, the literal `/api/health/ready` gate requires a Waitron-owned readiness alias using the existing handler in `apps/server/src/health.ts` and a focused assertion in `health.test.ts`.
+
+**Backup verifier.** The rendered production country has no backup worker. The generic worker defaults to 256 MiB of memory-backed scratch, which leaves no space above Waitron’s unpacking reserve. Use the existing disk-backed Amazon Test Cloud override for this venue’s backups. Require a bounded disk volume when the production worker is wired.
+
+## Prove the route
+
+Put the failing route and opt-in cases in `packages/remote-access/test/haproxy.test.ts`. Use `deploy/test-cloud/{deployment,proxy-proof}.test.mjs` and `scripts/test-cloud-deploy.test.mjs` to check private exposure, unchanged adjacent routes and that the client sees the venue’s own certificate. From the Mac, require HTTP 200 and `ssl_verify_result=0` for `/pos` and the agreed readiness path using normal trust. Confirm `/pos` shows the till sign-in screen. Sign in, save one demo cash sale and find it after reloading. Estimated Cloud changes are 110–155 lines of code and configuration and 75–110 lines of tests. A Waitron readiness alias would add about 10 lines of code and 15 lines of tests in its own lane.
