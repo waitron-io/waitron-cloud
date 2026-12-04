@@ -92,3 +92,46 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.deepEqual(approvals,[{requestId:request,code:'00123456',source:'snapshot',venueId:venue,oldServerUnavailable:'true',acceptDataLoss:'true'}]);
  }finally{await browser.close();}
 });
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])test(`${locale} ${theme} ${width}: a snapshot request shows the result for this box`,async()=>{
+ const browser=await chromium.launch({headless:true});
+ try{
+  const page=await browser.newPage({locale,colorScheme:theme,timezoneId:'UTC',viewport:{width,height:900}});page.setDefaultTimeout(3000);
+  await page.clock.install({time:new Date('2026-11-11T12:00:00Z')});
+  const approvals:unknown[]=[];
+  let status='none';
+  await page.route('https://portal.test/**',route=>{
+   const path=new URL(route.request().url()).pathname;
+   const proof=mockActionProof(route,true);if(proof)return proof;
+   if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:expiry}});
+   if(path.endsWith('/installations'))return route.fulfill({json:{installations:[installation]}});
+   if(path.endsWith('/recovery/inspect')){
+    const body=route.request().postDataJSON();
+    return route.fulfill({json:{...pending,acceptedSource:'snapshot',...(body.venueId?{snapshotCheck:{venueId:venue,status}}:{})}});
+   }
+   if(path.endsWith('/backups/list'))return route.fulfill({json:{venueId:venue,points:[point],nextCursor:null,defaultPointId:point.id,continuousRecovery:continuous}});
+   if(path.endsWith('/recovery/approve')){approvals.push(route.request().postDataJSON());return route.fulfill({json:{...pending,state:'approved',operationId:request,operation:{id:request,venueId:venue,pointId:null,source:{kind:'snapshot',pointId:null},mode:'failure',status:'pending',expiresAt:expiry}}});}
+   if(path.startsWith('/api/'))return route.fulfill({status:503,json:{error:'unavailable'}});
+   return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
+  });
+  await page.goto(`https://portal.test/recover#request=${request}&lang=${locale}`);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+  const c=translations[locale];
+  await page.waitForFunction(()=>(window as any).app.installations.loaded);
+  await page.locator('wt-input[name="recoveryCode"] input').fill('00123456');
+  await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
+  await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venue);
+  await page.getByText(locale==='en'?/no snapshot.*checked for this box/i:/ninguna instantánea.*comprobada.*servidor/i).waitFor();
+  assert.equal(await page.getByRole('radio',{name:c.recoveryContinuous,exact:true}).count(),0);
+  assert.equal(await page.getByText(c.recoveryExpired,{exact:true}).count(),0);
+  status='checked';
+  await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+  await page.getByText(locale==='en'?/^A snapshot.*checked for this box/i:/^Hay una instantánea.*comprobada.*servidor/i).waitFor();
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+  if(process.env.RECOVERY_APPROVAL_RECEIPT_DIR){await mkdir(process.env.RECOVERY_APPROVAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_APPROVAL_RECEIPT_DIR}/compatibility-${locale}-${theme}-${width}.png`,fullPage:true});}
+  await page.getByRole('checkbox',{name:c.recoveryStopped,exact:true}).check();
+  await page.getByRole('checkbox',{name:locale==='en'?/losing.*changes.*snapshot/i:/perder.*cambios.*instantánea/i}).check();
+  await page.getByRole('button',{name:c.recoveryApprove,exact:true}).click();
+  await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();
+  assert.deepEqual(approvals,[{requestId:request,code:'00123456',source:'snapshot',venueId:venue,oldServerUnavailable:'true',acceptDataLoss:'true'}]);
+ }finally{await browser.close();}
+});

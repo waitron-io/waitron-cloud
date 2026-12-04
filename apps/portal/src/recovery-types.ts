@@ -6,10 +6,13 @@ export interface ReplacementView {
 }
 export type RecoverySource={kind:'snapshot';pointId:string}|{kind:'continuous';recoverableAt:string;sourceNodeId:string};
 type RecoveryOperationSource=RecoverySource|{kind:'snapshot';pointId:null};
+export interface SnapshotCheck {venueId:string;status:'checked'|'none'|'unavailable'}
 export interface RecoveryView {
  requestId:string;state:'awaiting_owner'|'approved';expiresAt:string;operationId:string|null;
  operation:null|{id:string;venueId:string;pointId:string|null;source:RecoveryOperationSource;mode:'failure';status:'pending'|'restored'|'closed';expiresAt:string};
  replacement?:ReplacementView|null;
+ acceptedSource?:RecoverySource['kind'];
+ snapshotCheck?:SnapshotCheck;
 }
 const uuid=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v);
 export const validRecoveryDate=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
@@ -43,7 +46,14 @@ function validReplacement(value:unknown,requestId:string,op:NonNullable<Recovery
 }
 export function validRecoveryView(value:unknown):value is RecoveryView {
  if(!value||typeof value!=='object'||Array.isArray(value))return false;const v=value as Record<string,unknown>;
- if(!exact(v,['requestId','state','expiresAt','operationId','operation',...(v.replacement===undefined?[]:['replacement'])]))return false;
+ const optional=['replacement','acceptedSource','snapshotCheck'].filter(key=>Object.hasOwn(v,key));
+ if(!exact(v,['requestId','state','expiresAt','operationId','operation',...optional]))return false;
+ if(v.acceptedSource!==undefined&&(v.state!=='awaiting_owner'||(v.acceptedSource!=='snapshot'&&v.acceptedSource!=='continuous')))return false;
+ if(v.snapshotCheck!==undefined){
+  if(v.acceptedSource!=='snapshot'||!v.snapshotCheck||typeof v.snapshotCheck!=='object')return false;
+  const check=v.snapshotCheck as Record<string,unknown>;
+  if(!exact(check,['venueId','status'])||!uuid(check.venueId)||(check.status!=='checked'&&check.status!=='none'&&check.status!=='unavailable'))return false;
+ }
  if(!uuid(v.requestId)||!validRecoveryDate(v.expiresAt))return false;
  if(v.state==='awaiting_owner')return v.operationId===null&&v.operation===null&&(v.replacement===undefined||v.replacement===null);
  if(v.state!=='approved'||v.operationId!==v.requestId||!v.operation||typeof v.operation!=='object')return false;
