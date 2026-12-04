@@ -1726,12 +1726,12 @@ The owner [approved the revised design on 24 October at 04:07](https://github.co
 The exact formats, compatible A947 changes, separate build authority and runtime
 checks remain open. This supersedes
 #312’s emergency M1 filing assignment and #300’s rejected external stop proof
-(`6700d6f2319ff0b62b0ccc27e833487935ad2174`). The shared proposal is
+(`6700d6f2319ff0b62b0ccc27e833487935ad2174`). The 23 October direction pinned
 Waitron's [simple handover design at
 `d9252ac34f2b7e946e1154dd5af1a443c2c39ad4`](https://github.com/clintongormley/waitron/blob/d9252ac34f2b7e946e1154dd5af1a443c2c39ad4/docs/superpowers/specs/2026-10-23-a1018-simple-handover-design.md),
 SHA-256 `5fabaad0ff946f410c68fd71f46cffa497c3f562ae7f8776c71f61de96265aa3`.
-Cloud accepts its direction and the boundaries below. Waitron records the owner’s
-answer, policy defaults and both worked examples. Pin the shared contract’s
+That pin identifies the proposal Cloud accepted that day. Waitron records the later
+approval, policy defaults and both worked examples. Pin the shared contract’s
 publication revision in Waitron
 before building. No wire format or runtime behaviour is qualified by this agreement.
 The broader [hosted lifecycle](#hosted-lifecycle-and-promotion-proposed) remains
@@ -1849,7 +1849,7 @@ acceptance, no authorised relinquishment and no possible activation. Persist the
 replacement, continued M1 restriction and sole M2 AEAT assignment before activation.
 Accepted or unknown history keeps the original controlled
 operation until its copy and filing assignment are recovered. A lost relinquishment
-reply reads M1’s durable record so only one machine can file.
+reply reads M1’s durable record and keeps the existing filing assignment in place.
 
 ### Return fiscal facts, preserve the business gap
 
@@ -1931,28 +1931,34 @@ person and the assignment to M2. M2 records that assignment before it activates.
 [Waitron’s acceptance and assignment](https://github.com/clintongormley/waitron/blob/b178cec033914426ffc119e71ea84de1ca6fdb7b/apps/server/src/handover-source-api.ts#L223-L284)
 
 **Emergency move.** Before an outage, the box needs a trusted copy and an
-authenticated reference to the exact hosted server. A person with authority to
-stop that resource does so and prevents it restarting. The person declaring the
-emergency signs in to the venue with `node.manage`, confirms that stop against
-the saved reference, confirms nobody is recovering in parallel and accepts that
-changes after the last copy may be missing. The two people can be the same.
-If the box lacks a trusted copy, a trusted signer or the exact resource reference,
-it must wait. A failed connection alone cannot establish that the server stopped.
+authenticated reference to the exact hosted server, refreshed when it is replaced.
+A person with authority to stop the current resource does so and prevents restart.
+The box checks the declarer’s fresh venue sign-in and `node.manage` permission.
+That person confirms the stop of the current resource against the saved reference,
+confirms nobody is recovering in parallel and accepts that changes after the last
+copy may be missing. The person who stopped the server can also declare the move.
+The box waits if the current assignment cannot be established independently of its
+saved reference, the references differ, or the copy or signing key lacks trust.
 
-The draft uses `waitron.handover.declaration.v2` for a hosted source. Local
-`waitron.handover.declaration.v1` keeps `provider: null`. The box signs with its
+The draft requires `waitron.handover.declaration.v2` for a hosted source. The local
+v1 body allows only `provider: null`. The box signs with its
 enrolled Ed25519 key. As in v1, the signed bytes are UTF-8 JSON with object keys
 sorted recursively, covering `purpose`, `signerNodeId` and the complete `body`.
-The body names the operation, venue, source, destination, membership revision and
-digest, person, copy, declarations, reason and time. The hosted `provider` field
-also names the provider, account scope, cell, immutable resource ID, allocation
-number, Cloud installation and restart prevention. The allocation number changes
-when Cloud assigns a replacement so a declaration about the old assignment cannot
-carry over. The signature records the person’s declaration through the box.
+The body binds the operation and scenario, venue, both machines and the version
+and digest of the signed record of trusted machines. It also covers the person,
+copy, declaration wording version and language, statements, reason and time.
+`replaces` names an earlier operation only if the emergency replacement rules above
+allow it. It is `null` for a first declaration. The `provider` field adds the provider,
+account scope, hosting cell, immutable resource ID, allocation number, Cloud
+installation and restart prevention. The allocation number (`allocationGeneration`)
+changes when Cloud assigns a replacement. Cloud compares that number and resource
+against its own inventory before acting on the declaration. The box’s signature
+attests to the person’s declaration, including their confirmation of the stop.
 [Waitron’s existing signature inputs](https://github.com/clintongormley/waitron/blob/b178cec033914426ffc119e71ea84de1ca6fdb7b/packages/handover/src/envelope.ts#L36-L64)
 
-**Signed example.** Harbour Kitchen’s synthetic box uses the test public key
-`MCowBQYDK2VwAyEAn//YrdFohgy5dkQklqyC2PJfzlpR3YSRwfEIO3jrcew=` (base64 SPKI).
+**Signed example.** This is a separate synthetic move. To verify the example, use
+the following public key (base64-encoded SubjectPublicKeyInfo).
+`MCowBQYDK2VwAyEAn//YrdFohgy5dkQklqyC2PJfzlpR3YSRwfEIO3jrcew=`
 
 ```json
 {
@@ -1979,16 +1985,20 @@ carry over. The signature records the person’s declaration through the box.
 ```
 
 **Retry example.** The reply for `34567812-3456-4234-8234-345678129abc` was lost.
-After the current access check, submitting the same signed declaration returns the
-stored outcome for the same box. If the box submits a newly signed declaration
-for that operation with allocation `5` in place of `4`, Cloud refuses it as a
-conflict. A retry never starts another move or uses a new declaration time.
+The box resends the exact JSON example above, including the same signature and
+`declaredAtMs`. Cloud authenticates the box for this venue and operation and
+compares the complete declaration in sorted-key JSON. It returns the stored
+outcome for the box. A newly signed declaration for that operation with a changed
+allocation or declaration time conflicts. Resolve an uncertain move before starting
+another operation.
 
-**After the box takes over.** Once Cloud verifies that M2 recorded its activation,
-Cloud shuts down the old hosted server or keeps it stopped if it was already off,
-and ends the hosting charge for that server. Cloud deletes the hosted server’s
-data after the [return and retention checks above](#return-fiscal-facts-preserve-the-business-gap)
-pass, so outstanding original records and required archives survive the move.
+**After the box takes over.** Cloud shuts down the old hosted server for venue work.
+The hosting charge [ends on the day the box takes over](superpowers/specs/2026-10-29-cloud-billing-design.md#2-the-three-levels-owner).
+The old server stays restricted during any required [return of records](#return-fiscal-facts-preserve-the-business-gap).
+Cloud deletes the old server’s working data after the return and archive checks
+pass and the [separate deletion authority](data-lifecycle-journal.md) allows it.
+Keep backups under their own policy. If the venue also ends Cloud service, follow
+the [cancellation and deletion rules](superpowers/specs/2026-10-29-cloud-billing-design.md#8-cancelling-lapsing-and-closing-an-account).
 
 ### A951 routing revision 2 response, 2026-10-23 (D136)
 
