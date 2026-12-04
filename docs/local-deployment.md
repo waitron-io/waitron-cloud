@@ -232,11 +232,12 @@ k wait pod/check-gvisor --for=condition=Ready --timeout=90s
 k exec check-gvisor -- dmesg | grep 'Starting gVisor'
 k delete pod check-gvisor
 k create namespace "$cell"
-CLOUD_IMAGE="$cloud_image" node --input-type=module <<'JS' | k -n "$cell" apply -f -
+CLOUD_SOURCE="$cloud_source" CLOUD_IMAGE="$cloud_image" node --input-type=module <<'JS' | k -n "$cell" apply -f -
 import { readFileSync } from 'node:fs';
-const { items } = JSON.parse(readFileSync('deploy/kubernetes/local-checks.yaml', 'utf8')
+const { items } = JSON.parse(readFileSync(`${process.env.CLOUD_SOURCE}/deploy/kubernetes/local-checks.yaml`, 'utf8')
   .replaceAll('CLOUD_IMAGE', process.env.CLOUD_IMAGE));
-const [postgres, cloud] = items;
+const postgres = items.find(item => item.kind === 'Service' && item.metadata.name === 'postgres');
+const cloud = items.find(item => item.kind === 'Pod' && item.metadata.name === 'cloud');
 const account = cloud.spec.containers.find(container => container.name === 'account');
 cloud.spec.containers = cloud.spec.containers.filter(container => ['storage', 'mailpit'].includes(container.name));
 cloud.spec.volumes = cloud.spec.volumes.filter(volume => volume.name !== 'proxy');
@@ -249,7 +250,18 @@ console.log(JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [postgres, c
 JS
 k -n "$cell" wait pod/cloud --for=condition=Ready --timeout=180s
 k -n "$cell" rollout status deployment/account --timeout=180s
-k -n "$cell" get pods -l 'app in (cloud,account)' -o json > cell-before.json
+cell_ready() {
+  k -n "$cell" get pods -l 'app in (cloud,account)' -o json | node -e '
+    const pods = JSON.parse(require("fs").readFileSync(0)).items
+      .sort((a, b) => a.metadata.name.localeCompare(b.metadata.name));
+    if (pods.length !== 2) process.exit(1);
+    for (const pod of pods) {
+      const ready = pod.status.conditions.find(condition => condition.type === "Ready");
+      if (ready?.status !== "True") process.exit(1);
+      console.log(pod.metadata.uid, ready.lastTransitionTime);
+    }'
+}
+cell_ready > cell-before.txt
 k -n "$cell" run venue-client --image="$cloud_image" --image-pull-policy=Never --restart=Never --command -- sleep 1200
 k -n "$cell" wait pod/venue-client --for=condition=Ready --timeout=90s
 k apply -f "$manifest"
@@ -258,7 +270,7 @@ k -n "$venue" wait pod/venue-0 --for=jsonpath='{.status.phase}'=Running --timeou
 ```
 
 Save this as `demo.json`. Setup works at the pod IP while `/health` is 503.
-Wait for the CA file before provisioning.
+Run the CA file check until it succeeds before copying the certificate.
 
 ```json
 {"mode":"demo","venue":{
@@ -271,6 +283,7 @@ Wait for the CA file before provisioning.
 ```
 
 ```sh
+k -n "$venue" exec venue-0 -- test -s /var/lib/waitron/state/tls/ca.crt
 k -n "$venue" exec venue-0 -- cat /var/lib/waitron/state/tls/ca.crt |
   k -n "$cell" exec -i venue-client -- sh -c 'cat > /tmp/venue-ca.crt'
 https() {
@@ -299,7 +312,8 @@ docker exec "$node" crictl inspecti "$image_ref" |
   node -p 'JSON.parse(require("fs").readFileSync(0)).status.id'
 sandbox=$(docker exec "$node" crictl pods --namespace "$venue" --name venue-0 --state Ready -q)
 docker exec "$node" ps -eo args= | grep containerd-shim-runsc-v1 | grep -F "$sandbox"
-k -n "$cell" get pods -l 'app in (cloud,account)' -o json
+cell_ready > cell-after.txt
+diff -u cell-before.txt cell-after.txt
 ```
 
 Set `node_network` to your kind node’s Docker network. Start a listener on
@@ -322,8 +336,8 @@ Follow `k -n "$venue" logs -f venue-0 --tail=0` while you delete `pod/venue-0`
 from another terminal and look for `server.shutdown_complete`. After replacement,
 wait for `pod/venue-0` to exist before rerunning the Ready check. Expect HTTPS
 200 on the same image, new pod and sandbox IDs and the same disk and legal name.
-Compare the cell pods’ Ready conditions with `cell-before.json`. Their status and
-transition times should match. Run `docker stop "$listener"`,
+The cell pods’ Ready status and transition times should match the saved values.
+Run `docker stop "$listener"`,
 `kind delete cluster --name "$cluster"` and `docker image rm "$waitron_image" "$cloud_image"`.
 
 ## Know what stays on your machine

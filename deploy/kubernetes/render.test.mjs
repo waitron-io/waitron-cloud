@@ -14,7 +14,7 @@ test('the local hosted venue keeps one isolated server on its own disk', () => {
   const pod = workload.spec.template.spec;
   const service = items.find(item => item.kind === 'Service');
   const policy = items.find(item => item.kind === 'NetworkPolicy');
-  assert.equal(items.filter(item => item.kind === 'NetworkPolicy').length, 1);
+  assert.deepEqual(items.map(item => item.kind).sort(), ['Namespace', 'NetworkPolicy', 'RuntimeClass', 'Service', 'StatefulSet']);
   assert.ok([workload, service, policy].every(item => item.metadata.namespace === 'hosted-venue-local'));
 
   assert.equal(workload.spec.replicas, 1);
@@ -23,21 +23,23 @@ test('the local hosted venue keeps one isolated server on its own disk', () => {
   assert.ok(!pod.hostNetwork && !pod.hostPID && !pod.hostIPC);
   assert.equal(pod.automountServiceAccountToken, false);
   assert.deepEqual(pod.securityContext, { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 });
-  assert.ok(pod.containers.every(container => container.ports?.every(port => !port.hostPort)));
+  assert.ok(!pod.volumes?.length && !pod.initContainers?.length);
   assert.equal(pod.containers.length, 1);
   const [container] = pod.containers;
-  const { securityContext } = container;
-  assert.ok(!securityContext.privileged);
-  assert.equal(securityContext.allowPrivilegeEscalation, false);
-  assert.deepEqual(securityContext.capabilities, { drop: ['ALL'], add: ['NET_BIND_SERVICE'] });
-  assert.match(container.image, /^waitron-local:[a-f0-9]{40}$/);
+  assert.deepEqual(container.securityContext, {
+    allowPrivilegeEscalation: false,
+    capabilities: { drop: ['ALL'], add: ['NET_BIND_SERVICE'] },
+  });
+  assert.equal(container.image, 'waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59');
   assert.equal(container.imagePullPolicy, 'Never');
+  assert.ok(!container.envFrom?.length);
   assert.deepEqual(container.env, [
     { name: 'WAITRON_ENV', value: 'preproduction' },
     { name: 'WAITRON_HTTP_PORT', value: '8443' },
     { name: 'WAITRON_HTTP_LANDING_PORT', value: '0' },
   ]);
-  assert.deepEqual(container.readinessProbe.httpGet, { scheme: 'HTTPS', port: 'https', path: '/health' });
+  assert.deepEqual(container.ports, [{ name: 'https', containerPort: 8443 }]);
+  assert.deepEqual(container.readinessProbe?.httpGet, { scheme: 'HTTPS', port: 'https', path: '/health' });
   const [claim] = workload.spec.volumeClaimTemplates;
   assert.equal(workload.spec.volumeClaimTemplates.length, 1);
   assert.deepEqual(claim.spec.accessModes, ['ReadWriteOnce']);
@@ -46,6 +48,7 @@ test('the local hosted venue keeps one isolated server on its own disk', () => {
   assert.equal(workload.spec.serviceName, service.metadata.name);
   assert.equal(service.spec.type, 'ClusterIP');
   assert.equal(service.spec.clusterIP, 'None');
+  assert.deepEqual(service.spec.ports, [{ port: 8443, targetPort: 'https' }]);
   assert.ok(!service.spec.externalIPs?.length);
   assert.deepEqual(policy.spec.podSelector, {});
   assert.deepEqual([...policy.spec.policyTypes].sort(), ['Egress', 'Ingress']);
