@@ -437,8 +437,8 @@ configure `CLOUD_FACTOR_POLICY` using the [local authentication example](authent
 before starting the account service; keys alone do not enable sign-in. Keep that
 policy, account keys, remote keys and ACME identity with your private database
 backup. Do not overwrite them with the repository's default environment file.
-The deployment driver refuses an image change on an existing journal: keep its
-coordinated backup/upgrade requirement rather than using `up` to bypass it.
+The deployment driver refuses an image change on an existing journal. Follow the
+[coordinated upgrade](#upgrade-the-shared-test-cloud-image) for a new image.
 
 Landing these files does not qualify a public deployment. Rehearse account
 renewal, staff/public issuance and renewal, and the existing remote off/on command
@@ -511,6 +511,38 @@ and backup verification and the later workflows remain unqualified.
 The [owner’s Amazon access steps](test-cloud-amazon-access.md) are still required.
 There is no dedicated launch profile yet. Do not substitute the staging or D618
 profile, create the paid DNS zone or request production sending access.
+
+## Upgrade the shared Test Cloud image
+
+Book a shared Test Cloud window. Hold the deployment driver's [project lock](../scripts/test-cloud-project-lock.mjs)
+during the upgrade. Record the current image ID, Compose files and overlays,
+private environment file checksum, and database migration names and digests.
+Check that `.local-stack/test-cloud-state.json` lists exactly the containers
+labelled `waitron-cloud-test`. Confirm trusted account HTTPS, 2,048 MiB of
+available memory and 8 GiB of free disk before the outage.
+
+1. Build the image from the reviewed Cloud revision. Load it with `docker image
+   load` and verify the full image ID and `linux/amd64` platform on the host. Render
+   Compose with the active overlays and private settings. Compare the effective
+   settings against the installed deployment and account for each expected change.
+2. Stop the project's application services and wait for them to exit. Keep PostgreSQL
+   running. Save a private custom-format `pg_dump` on the host. Restore the full
+   archive into a temporary database with `pg_restore --exit-on-error
+   --single-transaction` and compare every migration name and digest with the
+   original. Remove the temporary database after verification and keep the dump.
+3. Keep private settings and local overlays in place. Save the previous Compose
+   files and deployment record alongside the dump, install the reviewed Compose
+   files, and set `TEST_CLOUD_IMAGE` to the new image ID. Use the project's
+   existing Compose options with `up --no-build --pull never --detach --wait
+   --wait-timeout 120`. This runs the normal migration job before the consumers start.
+4. Verify that every original migration digest matches and that the new migration
+   names are present. Check the image on the running account and worker. Once the
+   account answers over trusted HTTPS, atomically replace the recorded image and
+   container IDs with the new image and current project IDs. Verify the record
+   against Docker, then release the window.
+
+Use the pre-upgrade dump and matching private settings to recover the older
+image into a separate database. [Database recovery](database-recovery.md)
 
 ## Check a hosted till through the Test Cloud gateway
 
