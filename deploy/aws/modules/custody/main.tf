@@ -11,7 +11,7 @@ locals {
   operational_log_arns   = [for name in sort(concat(["/aws/rds/instance/waitron-${var.scope}/postgresql", "/waitron/${var.scope}/vpc-flow"], [for cell in var.observability_cells : "/aws/eks/${cell}/cluster"], [for cell in var.observability_cells : "/aws/containerinsights/${cell}/performance"])) : "arn:aws:logs:${var.region_pair.primary}:${data.aws_caller_identity.primary.account_id}:log-group:${name}"]
   operational_alarm_arns = [for name in sort(concat(["database-connections", "database-storage"], [for cell in var.observability_cells : "nodes-${cell}"], var.scope == "es" ? ["replication-snapshot", "replication-stream"] : [])) : "arn:aws:cloudwatch:${var.region_pair.primary}:${data.aws_caller_identity.primary.account_id}:alarm:waitron-${var.scope}-${name}"]
   purposes               = toset(["storage", "database", "secrets", "logs"])
-  secret_names           = var.scope == "global" ? toset(["email-key-ring", "sign-in-signing"]) : toset(["backup-master-key", "email-key-ring", "gateway-signing", "wireguard", "installation-signing"])
+  secret_names           = var.scope == "global" ? toset([]) : toset(["backup-master-key", "email-key-ring", "gateway-signing", "wireguard", "installation-signing"])
 }
 resource "aws_kms_key" "primary" {
   provider                 = aws.keys

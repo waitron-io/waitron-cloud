@@ -576,8 +576,10 @@ composed database/storage fixture together:
 node deploy/aws/check.mjs --suite custody
 ```
 
-Global declares email-key-ring and sign-in-signing secret shells in Frankfurt,
-with Ireland replicas. Spain declares backup-master-key, email-key-ring,
+The global plan keeps its regional encryption keys and has no application
+secret shells or replicas. If you find protected global secrets in a separately
+authorised state, stop at OpenTofu's destruction guard and check ownership.
+Spain declares backup-master-key, email-key-ring,
 installation-signing, gateway-signing and wireguard shells in Spain, with Paris
 replicas. Each replica names the destination region's secrets key.
 [Secrets Manager keeps the same secret name and suffix across regions](https://docs.aws.amazon.com/secretsmanager/latest/userguide/replicate-secrets.html),
@@ -642,14 +644,15 @@ recovery and replication; it consumes the completed key, store and database
 references and creates no cell identity. The two-cell fixture checks seven
 runtime policies and eight roles in each country cell, plus two shared policies.
 The same exact action, resource and encryption-context checks cover both policy
-sets. Global keeps only its shared recovery policy.
+sets. The global module checks the recovery role's account and the provider's
+region and outputs an empty policy attachment map.
 
 The country root derives planned bucket names from its authenticated account and
 passes them to the shared policies. The replication-role reference waits for
 its attached source policy before storage can configure replication; independent
 bucket reads keep their normal planning behavior. The storage output must match
 those planned names and keys, so naming drift cannot silently leave replication bound to another
-store. The global root has only the shared recovery policy and no venue store.
+store. The global root has no venue store.
 This describes installation order; mocked plans cannot qualify AWS policy
 enforcement or service readiness. Before any later authorised deployment,
 qualify source/destination permissions, then restore both retained objects and
@@ -984,8 +987,9 @@ validation. The command only reads your file;
 it does not initialise a backend, contact AWS or apply infrastructure.
 
 The export converts subnet, target-group and cold-bucket maps to the arrays the
-schema requires. Global has null venue buckets, no bucket copies and no storage
-key references. Spain includes both cold bucket names and their regional keys.
+schema requires. Global has empty `secrets` and `recovery.secret_refs` maps,
+null venue buckets, no bucket copies and no storage key references. Spain
+includes both cold bucket names and their regional keys.
 Log keys `rds`, `vpc`, `eks` and `metrics` carry the shared database/network logs
 and the selected cell's exact cluster/performance logs. Infrastructure signals
 and the budget remain shared by the scope. Recovery contains only cold-region

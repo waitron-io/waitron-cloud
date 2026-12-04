@@ -109,8 +109,8 @@ run "independent_global_custody" {
     authorities = { deployment = "arn:aws:iam::222222222222:role/waitron-global-deployment", key_administration = "arn:aws:iam::222222222222:role/waitron-global-key-administration", recovery = "arn:aws:iam::222222222222:role/waitron-global-recovery" }
   }
   assert {
-    condition     = toset(keys(output.secrets)) == toset(["email-key-ring", "sign-in-signing"]) && length(output.kms) == 4 && length(output.backup_kms) == 4 && output.replication_role_arn == null
-    error_message = "GLOBAL_CUSTODY: independent global custody must omit country secrets and venue replication"
+    condition     = length(aws_secretsmanager_secret.application) == 0 && length(output.secrets) == 0 && length(output.backup_secret_refs) == 0 && length(output.kms) == 4 && length(output.backup_kms) == 4 && output.replication_role_arn == null
+    error_message = "GLOBAL_CUSTODY: global custody must keep regional encryption keys without application secrets or venue replication"
   }
 }
 run "rejects_wrong_primary_provider" {

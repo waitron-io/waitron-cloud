@@ -19,8 +19,9 @@ resource "aws_iam_role_policy" "replication" {
   ] })
 }
 resource "aws_iam_role_policy" "recovery" {
-  name = "waitron-${var.scope}-cold-recovery"
-  role = reverse(split("/", var.recovery_role_arn))[0]
+  count = var.scope == "es" ? 1 : 0
+  name  = "waitron-${var.scope}-cold-recovery"
+  role  = reverse(split("/", var.recovery_role_arn))[0]
   policy = jsonencode({ Version = "2012-10-17", Statement = concat([
     { Sid = "ReadRetainedSecrets", Effect = "Allow", Action = ["secretsmanager:GetSecretValue"], Resource = values(var.custody_refs.backup_secret_refs) },
     { Sid = "DecryptRetainedSecrets", Effect = "Allow", Action = ["kms:Decrypt"], Resource = var.custody_refs.backup_kms.secrets, Condition = { StringEquals = { "kms:ViaService" = "secretsmanager.${local.backup_region}.amazonaws.com", "kms:EncryptionContext:SecretARN" = values(var.custody_refs.backup_secret_refs) } } }

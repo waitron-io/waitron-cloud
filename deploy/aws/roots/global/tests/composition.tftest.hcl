@@ -86,7 +86,7 @@ run "data_topology_binds_database_and_cold_keys" {
   }
 }
 
-run "data_topology_retains_every_secret_copy" {
+run "data_topology_omits_application_secret_refs" {
   command = plan
   override_module {
     target  = module.observability
@@ -114,12 +114,12 @@ run "data_topology_retains_every_secret_copy" {
     values = { arn = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-2222-2222-222222222222" }
   }
   assert {
-    condition     = toset(keys(output.data_topology.secret_refs)) == toset(["email-key-ring", "sign-in-signing"]) && toset(keys(output.data_topology.backup_secret_refs)) == toset(keys(output.data_topology.secret_refs)) && alltrue([for purpose, ref in output.data_topology.secret_refs : startswith(ref, "arn:aws:secretsmanager:eu-central-1:222222222222:") && output.data_topology.backup_secret_refs[purpose] == replace(ref, ":eu-central-1:", ":eu-west-1:")])
-    error_message = "COMPOSED_RETAINED_SECRETS: every scope secret shell must retain a reference in its own cold region"
+    condition     = length(output.data_topology.secret_refs) == 0 && length(output.data_topology.backup_secret_refs) == 0
+    error_message = "COMPOSED_GLOBAL_SECRETS: global must expose no primary or backup application secret references"
   }
 }
 
-run "storage_and_scope_permissions_bind_cold_copies" {
+run "one_cell_omits_scope_policies_and_venue_storage" {
   command = plan
   override_module {
     target  = module.observability
@@ -147,12 +147,12 @@ run "storage_and_scope_permissions_bind_cold_copies" {
     values = { arn = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-2222-2222-222222222222" }
   }
   assert {
-    condition     = output.storage_topology.admitted && (output.storage_topology.storage == null && toset(keys(output.storage_topology.attachments)) == toset(["recovery"]))
-    error_message = "COMPOSED_SCOPE_STORAGE: actual stores and shared policy ownership must stay bound to the same scope regardless of cell count"
+    condition     = output.storage_topology.admitted && output.storage_topology.storage == null && length(output.storage_topology.attachments) == 0
+    error_message = "COMPOSED_SCOPE_STORAGE: global must admit the scope without venue stores or policy attachments regardless of cell count"
   }
 }
 
-run "two_cells_share_scope_permissions" {
+run "two_cells_omit_scope_policies_and_venue_storage" {
   command = plan
   override_module {
     target  = module.observability
@@ -183,8 +183,8 @@ run "two_cells_share_scope_permissions" {
     values = { arn = "arn:aws:kms:eu-west-1:222222222222:key/22222222-2222-2222-2222-222222222222" }
   }
   assert {
-    condition     = output.storage_topology.admitted && (output.storage_topology.storage == null && toset(keys(output.storage_topology.attachments)) == toset(["recovery"]))
-    error_message = "COMPOSED_SCOPE_STORAGE: actual stores and shared policy ownership must stay bound to the same scope regardless of cell count"
+    condition     = output.storage_topology.admitted && output.storage_topology.storage == null && length(output.storage_topology.attachments) == 0
+    error_message = "COMPOSED_SCOPE_STORAGE: global must admit the scope without venue stores or policy attachments regardless of cell count"
   }
 }
 

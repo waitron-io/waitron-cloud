@@ -122,7 +122,7 @@ for (const [scope, label, region] of [['global', 'global', 'eu-central-1'], ['co
     }
   });
   // Sharing these policies across cells must not duplicate their AWS owner.
-  test(`${scope} attaches recovery permissions once outside the cell iterator`, () => {
+  test(`${scope} composes scope permissions outside the cell iterator`, () => {
     const permissions = module(scope, 'scope_permissions');
     assert.equal(permissions?.source, '"../../modules/scope-permissions"');
     assert.deepEqual(permissions.providers, { aws: `\${aws.${scope}}` });
