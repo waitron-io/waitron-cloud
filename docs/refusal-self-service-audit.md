@@ -43,7 +43,6 @@ implement or clarify. R1, R4, R8 and R10 are implemented. R11's guidance and own
 documentation are implemented; its repair controls remain open. R2's shared-400,
 browser-duplicate, generic-failure and 408/413/415 passkey guidance are implemented.
 Billing request-body feedback is implemented, including malformed JSON on Billing routes.
-Malformed JSON feedback elsewhere and the remaining rows stay open.
 
 | ID and screen | Response and current wording, English / Spanish | Cause and evidence | Way forward and next change |
 | --- | --- | --- | --- |
