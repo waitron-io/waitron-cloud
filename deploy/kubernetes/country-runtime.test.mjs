@@ -35,6 +35,10 @@ test('database consumers pass through the existing schema gate before their comm
   assert.equal(schema.spec.template.spec.containers[0].command[1], 'packages/registration/src/migrate-cli.ts');
 });
 
+test('the country remote worker has room for certificate issuance', () => {
+  assert.equal(pod('remote-worker').containers[0].resources?.limits?.memory, '256Mi');
+});
+
 test('account keys are referenced by name and both remote processes select the same cell', () => {
   const account = env(pod('account').containers[0]);
   assert.deepEqual(account.CLOUD_PORTAL_ORIGIN, config('portal-origin'));

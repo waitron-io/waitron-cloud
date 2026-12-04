@@ -511,8 +511,9 @@ for the [approved design](superpowers/specs/2026-11-17-custom-domain-one-record-
 are built; the [local two-cell proof](local-remote-access.md#run-the-proof) covers them.
 **Open:** the [Amazon test Cloud](test-cloud.md#configure-a-separate-https-test-name)'s
 real-domain trial still needs a certificate readback and a page load on mobile data;
-automatic staff certificate installation on the appliance needs qualification; Waitron’s
-part, taking its staff name from Cloud, is a separate plan in Waitron. Live Let’s Encrypt,
+automatic staff certificate installation on the appliance needs qualification. Waitron owns
+taking its staff name from Cloud and omitting the Common Name from certificate requests
+for staff addresses longer than 64 characters (A1863). Live Let’s Encrypt,
 Route53, production keys and multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain

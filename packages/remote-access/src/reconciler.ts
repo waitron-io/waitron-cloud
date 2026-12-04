@@ -332,7 +332,8 @@ export class RemoteConfigurationReconciler {
    const renewal=certificateNeedsRenewal(copy.pem,copy.csr,authority.hostname,this.#now());await publish(copy,authority,renewal);if(!renewal)return;
   }
   if(!usable)await this.#complete(job,async client=>{await client.query('UPDATE remote_configuration_jobs SET applied_digest=NULL WHERE kind=$1 AND target_id=$2',[job.kind,job.targetId]);},true);
-  const [key,csrBytes]=await acmeCrypto.createCsr({commonName:target.hostname,altNames:[target.hostname]}),csr=csrBytes.toString(),authority=await this.#store.authorizeCertificate(job.targetId,'public',csr);
+  // The Common Name field holds at most 64 characters. The DNS name field carries the full hostname.
+  const [key,csrBytes]=await acmeCrypto.createCsr({commonName:target.hostname.length<=64?target.hostname:undefined,altNames:[target.hostname]}),csr=csrBytes.toString(),authority=await this.#store.authorizeCertificate(job.targetId,'public',csr);
   if(certificateDigest(job.targetId,'public',authority,cells)!==job.desiredDigest)throw new Error('stale_configuration');
   const {certificate,checkDeadline}=await this.#order(job,{...authority,installationId:job.targetId,kind:'public',csr},signal,cells);
   if(certificateNeedsRenewal(certificate,csr,authority.hostname,this.#now()))throw new Error('invalid_certificate');

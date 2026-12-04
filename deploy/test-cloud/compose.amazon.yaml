@@ -56,6 +56,7 @@ services:
   remote-probe:
     environment: *amazon-environment
   gateway-manifest:
+    mem_limit: 256m
     environment:
       <<: *amazon-environment
       TEST_CLOUD_PUBLIC_REMOTE: "1"

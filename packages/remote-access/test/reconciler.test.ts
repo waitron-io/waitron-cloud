@@ -154,6 +154,26 @@ test('a revision-only change during issuance fences the late chain',async()=>{
  assert.deepEqual(await memory.publications(),[]);assert.equal(await memory.readCertificate(current.installationId,'staff'),material.certificate);
 });
 
+for(const length of [64,65]){
+ test(`public certificate request uses the expected names for a ${length}-character hostname`,async()=>{
+  const current=await onePlacement(length),memory=memoryArtifacts(current);
+  const hostname='a'.repeat(length-13)+'.example.test';
+  assert.equal(hostname.length,length);
+  const revision=await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[current.installationId]);
+  await placements.setHostname(current.installationId,'public',hostname,Number(revision.rows[0].configuration_revision),async()=>[current.placement.publicHostname]);
+  const signer=await acmeCrypto.createPrivateRsaKey();
+  const worker=new RemoteConfigurationReconciler(db.pool,{artifacts:memory.adapter,issueCertificate:async target=>{
+   return certificateFor(signer.toString(),target.csr,target.hostname,90);
+  }});
+  await worker.schedule();
+  await db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind<>'certificate_public' OR target_id<>$1",[current.installationId]);
+  assert.equal(await worker.runOnce(),true);
+  const csr=memory.csrs.get(`${current.installationId}:public`);
+  assert.ok(csr,'the certificate was issued and published');
+  assert.deepEqual(acmeCrypto.readCsrDomains(csr),{commonName:length===64?hostname:null,altNames:[hostname]});
+ });
+}
+
 test('certificate checks skip usable material, renew expiring material and retain it on issuer failure',async()=>{
  const current=await onePlacement(46),memory=memoryArtifacts(current),usable=await csrAndCertificate(current.placement.staffHostname,90),expiring=await csrAndCertificate(current.placement.publicHostname,1);
  await memory.setCsr(current.installationId,'staff',usable.csr);await memory.setCertificate(current.installationId,'staff',usable.certificate);

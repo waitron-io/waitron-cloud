@@ -494,10 +494,10 @@ the machine size.
 the checked-in override and explicit settings; ambient Compose files, profiles,
 build tokens and bind overrides remain excluded. Its initial-account admission
 requires 2,048 MiB available RAM and 8 GiB free disk, and unused TCP ports 80/443
-and UDP port 51820. The Amazon container budget is 2,144 MiB, including 64 MiB
-for the independent challenge service and 96 MiB for the email worker. The
-worker needs room to encode an invoice with a 1 MiB PDF attachment. LAN retains
-its 2,048 MiB ceiling and 64 MiB email worker.
+and UDP port 51820. The Amazon container budget is 2,304 MiB, including 256 MiB
+for the manifest worker to issue certificates, 64 MiB for the independent
+challenge service and 96 MiB for the email worker to encode an invoice with a
+1 MiB PDF attachment. LAN retains its 2,048 MiB ceiling and 64 MiB email worker.
 Monitoring aborts after three consecutive readings below 512 MiB or 4 GiB.
 Owned out-of-memory events and protected Waitron regressions retain their original
 refusal. The LAN command and its stricter original thresholds are unchanged.
@@ -528,7 +528,7 @@ chown 10001:10001 /state /state/tls /state/tls/*.pem
 chmod 0700 /state /state/tls
 ```
 
-The Test Cloud hostname is 66 characters. The request names it in the DNS subject alternative name field because the Common Name field takes up to 64 characters. Use the approved one-shot ACME client with the existing Test Cloud account and the `/run/remote-challenges` HTTP challenge directory. Limit it to the exact DNS name in the request and use `https://acme-v02.api.letsencrypt.org/directory`. The ordinary remote staff issuer requires a Common Name. [Let's Encrypt certificate profiles](https://cps.letsencrypt.org/ca/docs/profiles/)
+The Test Cloud hostname is 66 characters. The request names it in the DNS subject alternative name field because the Common Name field takes up to 64 characters. Use the approved one-shot ACME client with the existing Test Cloud account and the `/run/remote-challenges` HTTP challenge directory. Limit it to the exact DNS name in the request and use `https://acme-v02.api.letsencrypt.org/directory`. [Let's Encrypt certificate profiles](https://cps.letsencrypt.org/ca/docs/profiles/)
 
 Send only the request to the issuer. Save the returned chain as `/state/tls/fullchain.pem`, owned by UID and GID 10001. The till needs the chain and matching private key to start. Record the certificate's expiry and public certificate log entry in the pilot receipt.
 
