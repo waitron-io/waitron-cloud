@@ -499,10 +499,13 @@ check, the current installation and the owner block using sample data.
 The owner approved a [billing waiver for the first venue](superpowers/plans/2026-12-03-d676-production-menu-switch.md).
 Replace the waiver as part of enabling production billing. The production box connection and
 certificate exchange have local coverage with a signed sample box and an HTTPS menu stand-in.
-Production switch-on still needs Waitron's automatic certificate collection, the paired box check,
-Spain worker wiring, gateway certificate trust and public DNS. D112-S runs the
-[guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
-on the Spain deployment.
+A synthetic Waitron box also collected and renewed its assigned certificate in the local paired
+rehearsal. For D112-S, the [temporary named test box](superpowers/plans/2026-12-04-d112-s-named-test-box.md)
+requires its exact installation, venue and Spanish test cell. The account and gateway tests
+cover the permission and withdrawal checks. The Spain deployment still needs its worker and gateway
+wiring, certificate trust and public DNS before the
+[guest menu check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest).
+Remove the temporary setting after that check.
 
 ## Custom domains with one record, and names that follow the venue
 
