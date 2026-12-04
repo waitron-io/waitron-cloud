@@ -15,11 +15,12 @@ pod's private disk. Starting a replacement as a trading server still needs hando
    that copy. Follow the key and sealed-state setup in `backup-verification.demo.test.ts`
    only in the copy, preserving its original venue and node. The same test couples real Cloud
    capture with verification at this revision. The local-folder v2 backup goes through a
-   different decryptor. The synthetic grant supplies the venue and installation IDs and key
-   reference. Require captured source ID to equal the running demo's. Use the capture's digest,
+   different decryptor. Use the synthetic grant for venue and installation IDs and derive the key
+   reference from its venue ID and key version. Require captured source ID to equal the demo's.
+   Use the capture's digest,
    byte count, time and module map. Keep plaintext in the private copy and delete it after capture.
-2. Run the disposable cell's storage worker in `existing` mode (`CLOUD_TEST_SERVICE_PLANS=0`)
-   so its reconciler does not revoke the two synthetic credentials. Use the cell image's
+2. Run the disposable cell's account and storage workers in `existing` mode
+   (`CLOUD_TEST_SERVICE_PLANS=0`) so neither revokes the synthetic writers. Use the cell image's
    `testStorageOptions`, `openStorageAuthority` with `policyMode: "existing"` and `BackupObjects`.
    Send a small driver through `kubectl exec` to the `cloud` pod's `storage` container, where
    the CA, endpoint and reload socket are available. Create one disposable bucket and assign
@@ -28,24 +29,24 @@ pod's private disk. Starting a replacement as a trading server still needs hando
    Check nonzero length and SHA-256 against capture. A's reader and writer must get HTTP 403
    `AccessDenied` on B's known object and an unused B key respectively. B's own credentials
    must succeed on those same requests. Treat missing controls, TLS errors and timeouts as failure.
-3. Build the verifier from that exact Waitron commit using Cloud's existing verifier Dockerfile
-   and image build steps in a disposable copy. Generate the descriptor with the built bundle's
-   `currentBackupVerificationTarget`, and assert the resulting image matches it. Keep the
-   tracked verifier pins and deployment unchanged. Load the image into kind and check the
-   running pod's configuration digest against the recorded build. Create a fresh `runsc` pod
-   as UID 1000 with a read-only root, no service or token, and a 256 MiB disk-backed `emptyDir`
-   at `/scratch`. Use a Calico default-deny policy and confirm a live cell endpoint answers
-   the control client and fails from the verifier pod. Use non-TTY `kubectl exec -i` to run
-   `node /verifier/container-entry.mjs --bound`. Use the complete `backup-data-restore/v1`
-   request and `verificationInput` in `packages/backups/src/verification-transport.ts`.
-   Bind the synthetic grant IDs and key reference, source node, manifest v1 metadata, built
-   target, image digest and fresh attempt IDs and deadline. Accept only the validated `passed`
+3. With the GitHub Packages token passed privately, build Waitron at that commit first. Generate
+   its descriptor with `currentBackupVerificationTarget`, then use Cloud's existing verifier
+   Dockerfile and image build steps in a disposable copy to assert the image matches it. Keep
+   tracked pins unchanged. Load into kind and match the pod's image configuration digest.
+   Start a fresh `runsc` pod with an idle command, UID 1000, read-only root, no service or token,
+   `enableServiceLinks: false`, 1 CPU, 1024 MiB memory and a 256 MiB disk-backed `emptyDir` at
+   `/scratch`. Use Calico default-deny and a live cell endpoint with a successful control.
+   With non-TTY `kubectl exec -i`, run `node /verifier/container-entry.mjs --bound`. Use
+   `verificationInput` with the complete `backup-data-restore/v1` request and equal `captureId`
+   and `pointId`. Bind grant IDs and key, source node, manifest v1, target, `name@sha256:<digest>`
+   and fresh attempt IDs. Use a five-minute deadline and `CLOUD_VERIFIER_WORK_CUTOFF` set to
+   that deadline in epoch milliseconds minus 30,000. Accept only the validated `passed`
    result with `activation: not_attempted` and matching length and digest. In a second fresh
    pod a same-length corruption of the downloaded bytes must return `invalid/archive_digest_mismatch`.
    Delete the disposable cluster, bucket state, credentials and private scratch on exit.
 
 Keep the proof in `scripts/rehearse-hosted-venue-backup.mjs` (120–200 lines) and its instructions
-and limit in `docs/local-deployment.md` and `docs/backlog.md` (40–70 lines). Expect zero product or
+and cold-copy and test-key limits in `docs/local-deployment.md` and `docs/backlog.md` (40–70 lines). Expect zero product or
 separate test lines. Run the proof against real Waitron, real SeaweedFS and real kind on the Linux
 test box. Keep keys off arguments and logs. Record the first named failure or the complete pass.
 Automatic backup scheduling, catalogue changes, activation and production remain outside this slice.
