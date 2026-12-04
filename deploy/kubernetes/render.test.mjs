@@ -9,8 +9,9 @@ import { renderDeployment } from './render.mjs';
 import { infrastructure, readManifest, release, runtime, verifier, workloadRoles } from './render-fixture.mjs';
 
 test('the local hosted venue keeps one isolated server on its own disk', () => {
+  const template = JSON.parse(readFileSync(new URL('./hosted-venue-local.yaml', import.meta.url), 'utf8'));
   const local = renderHostedVenue('local');
-  assert.deepEqual(local, JSON.parse(readFileSync(new URL('./hosted-venue-local.yaml', import.meta.url), 'utf8')));
+  assert.deepEqual(local, template);
   const { items } = local;
   const workload = items.find(item => item.kind === 'StatefulSet');
   const runtimeClass = items.find(item => item.kind === 'RuntimeClass');
@@ -69,11 +70,12 @@ test('the local hosted venue keeps one isolated server on its own disk', () => {
   assert.equal(workload.metadata.name, 'venue');
   assert.equal(claim.metadata.name, 'state');
   assert.deepEqual(renderHostedVenue('annex'), annex);
-  assert.deepEqual(renderHostedVenue('local'), local);
+  assert.deepEqual(local, template);
+  assert.deepEqual(renderHostedVenue('local'), template);
 });
 
 test('the local hosted venue renderer refuses invalid venue keys without a manifest', () => {
-  for (const key of [undefined, 'a/b', 'a'.repeat(51)]) {
+  for (const key of [undefined, '', '-a', 'a-', 'A', 'a/b', 'a'.repeat(51)]) {
     assert.throws(() => renderHostedVenue(key), /venue key/i);
   }
   const renderer = fileURLToPath(new URL('./render-hosted-venue.mjs', import.meta.url));
