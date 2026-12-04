@@ -186,14 +186,19 @@ test('snapshot inspection refreshes the request after approval elsewhere',async(
  assert.equal(c.snapshotCheck,undefined);
 });
 
-for(const [status,code,error] of [[401,'unauthenticated','pairSession'],[403,'permission_denied','recoverySnapshotVenueDenied'],[410,'unexpected_response','recoveryExpired']] as const)
- test(`snapshot inspection ${status} clears the approval view and shows the reason`,async()=>{
+for(const [status,code,error] of [[401,'unauthenticated','pairSession'],[403,'permission_denied','permissionBusiness'],[403,'local_integration_only','recoveryTestOnly'],[403,'forbidden','forbidden'],[410,'unexpected_response','recoveryExpired']] as const)
+ test(`snapshot inspection ${status}/${code} clears approval and retains the code`,async()=>{
   const c=new RecoveryController(()=>{},async<T>(_path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>
    body?.venueId?{ok:false,status,code,retryAfterMs:0}:{ok:true,value:{...pending,acceptedSource:'snapshot'} as T});
   c.open(id);c.account('owner');c.code='12345678';await c.inspect();
+  c.choose(venueId);c.stopped=true;c.acceptLoss=true;
   await c.checkSnapshots(venueId);
   assert.equal(c.view,undefined);
   assert.equal(c.error,error);
+  assert.equal(c.code,'12345678');
+  assert.equal(c.venueId,undefined);
+  assert.equal(c.stopped,false);
+  assert.equal(c.acceptLoss,false);
  });
 
 test('snapshot inspection discards replies from a previous or different venue',async()=>{

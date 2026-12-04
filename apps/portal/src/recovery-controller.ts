@@ -1,7 +1,8 @@
 import {bodyRefusal} from './body-refusal.ts';
-import {accountRequest} from './api.ts';
+import {accountRequest,type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
 import type {RecoveryView,SnapshotCheck} from './recovery-types.ts';
+type RecoveryExchange='inspect'|'approve'|'close'|'replace';
 export class RecoveryController {
  requestId:string|undefined;code='';view:RecoveryView|undefined;venueId:string|undefined;source:'continuous'|'snapshot'|undefined;
  stopped=false;acceptLoss=false;uncertain=false;pending=false;error:keyof Copy|undefined;
@@ -33,18 +34,14 @@ export class RecoveryController {
   const result=await this.#request<RecoveryView>('/recovery/inspect',{requestId,code:this.code,venueId});
   if(this.snapshotCheck!==pending)return;
   if(!result.ok){
-   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-   if(result.status===409){
-    this.snapshotCheck=undefined;
-    await this.inspect();
+   if([401,403,410].includes(result.status)){
+    this.#refuse('snapshot',result);this.#changed();
     return;
    }
-   const venueRefusal=result.code==='local_integration_only'?'recoveryTestOnly':result.code==='permission_denied'?'recoverySnapshotVenueDenied':'forbidden';
-   const refusals:Record<number,keyof Copy>={401:'pairSession',403:venueRefusal,410:'recoveryExpired'};
-   const refusal=refusals[result.status];
-   if(refusal){
-    this.#clear();
-    this.error=refusal;this.#changed();
+   this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
+   if(result.status===409&&!this.pending&&!this.waiting){
+    this.snapshotCheck=undefined;
+    await this.inspect();
     return;
    }
   }
@@ -58,7 +55,7 @@ export class RecoveryController {
  set confirmReplacement(value:boolean){this.#confirmedReplacement=value?this.#proposal():undefined;}
  #proposal(){const r=this.view?.replacement;return r?.state==='awaiting_owner'?JSON.stringify(r):undefined;}
  replace(){return this.#exchange('replace');}
- async #exchange(action:'inspect'|'approve'|'close'|'replace'){
+ async #exchange(action:RecoveryExchange){
   if(!this.#account||!this.requestId||this.pending||this.waiting)return;
   this.code=this.code.trim();
   if(!/^\d{8}$/.test(this.code)){this.error='pairCodeError';this.#changed();return;}
@@ -77,20 +74,24 @@ export class RecoveryController {
   const returned=result.ok?result.value.operation:null;
   if(result.ok&&result.value.requestId===this.requestId&&(action!=='approve'||(!!returned&&returned.venueId===venue&&returned.source.kind===source&&(returned.pointId===point||source==='snapshot'&&point===null)))&&(action!=='replace'||(result.value.replacement?.state==='complete'&&replacement&&result.value.replacement.oldInstallationId===replacement.oldInstallationId&&result.value.replacement.publicKey===replacement.publicKey&&result.value.replacement.peerPublicKey===replacement.peerPublicKey&&result.value.replacement.nodeId===replacement.nodeId))){if(action==='approve'||returned?.id!==operation?.id){this.stopped=false;this.acceptLoss=false;}this.view=result.value;if(this.view.acceptedSource!=='snapshot')this.snapshotCheck=undefined;if(this.#proposal()!==proposal)this.#confirmedReplacement=undefined;this.uncertain=false;}
   else{
-   if(!result.ok){
-    const refusals:Record<number,Record<string,keyof Copy>>={
-     400:{confirmation_required:action==='replace'?'recoveryReplacementConfirmation':'recoveryConfirmation',unverified:'recoveryUnverified',invalid_input:'recoveryInput'},
-     409:{approval_required:'recoveryApprovalRequired',conflict:action==='replace'?'recoveryReplacementConflict':'recoveryConflict',target_not_fresh:'recoveryFreshTarget',recovery_active:'recoveryActive'},
-    };
-    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
-    const cause=bodyRefusal(result);
-    const proofRefusal=result.status===403&&(result.code==='proof_required'||result.code==='enrollment_required');
-    this.error=proofRefusal?(result.code==='enrollment_required'?'pairEnrollment':'recoveryProofRequired'):cause?`${this.view?'recovery':'recoveryInspect'}Request${cause}`:result.status===429?'limited':result.status===401?'pairSession':result.status===403?(result.code==='local_integration_only'?'recoveryTestOnly':'forbidden'):result.status===410?'recoveryExpired':refusals[result.status]?.[result.code]??'unavailable';
-    if(result.status===401||result.status===403&&!proofRefusal){this.view=undefined;this.snapshotCheck=undefined;this.#confirmedReplacement=undefined;this.choose(undefined);}
-   }
+   if(!result.ok)this.#refuse(action,result);
    else this.error='unavailable';
    if(action!=='inspect'&&(result.ok||result.status===0||result.status>=500||result.code==='unexpected_response')){if(action==='approve'){this.stopped=false;this.acceptLoss=false;}this.#confirmedReplacement=undefined;this.uncertain=true;this.error='recoveryUncertain';this.#changed();await this.inspect();}
   }
   this.#changed();
+ }
+ #refuse(action:RecoveryExchange|'snapshot',result:Extract<ApiResult<unknown>,{ok:false}>){
+  const refusals:Record<number,Record<string,keyof Copy>>={
+   400:{confirmation_required:action==='replace'?'recoveryReplacementConfirmation':'recoveryConfirmation',unverified:'recoveryUnverified',invalid_input:'recoveryInput'},
+   409:{approval_required:'recoveryApprovalRequired',conflict:action==='replace'?'recoveryReplacementConflict':'recoveryConflict',target_not_fresh:'recoveryFreshTarget',recovery_active:'recoveryActive'},
+  };
+  this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
+  const cause=bodyRefusal(result);
+  const proofRefusal=result.status===403&&(result.code==='proof_required'||result.code==='enrollment_required');
+  const permission=result.code==='local_integration_only'?'recoveryTestOnly':action==='snapshot'&&result.code==='permission_denied'?'permissionBusiness':'forbidden';
+  this.error=proofRefusal?(result.code==='enrollment_required'?'pairEnrollment':'recoveryProofRequired'):cause?`${this.view?'recovery':'recoveryInspect'}Request${cause}`:result.status===429?'limited':result.status===401?'pairSession':result.status===403?permission:result.status===410?'recoveryExpired':refusals[result.status]?.[result.code]??'unavailable';
+  if(result.status===401||(result.status===403&&!proofRefusal)||(action==='snapshot'&&result.status===410)){
+   this.view=undefined;this.snapshotCheck=undefined;this.#confirmedReplacement=undefined;this.choose(undefined);
+  }
  }
 }
