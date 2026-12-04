@@ -197,6 +197,9 @@ second cell is still on its baseline before teardown.
 
 ## Rehearse a hosted venue restart
 
+Run two synthetic venues in one local Spain cell. Each venue has its own
+namespace and storage claim. You reach them from a client pod inside the cell.
+
 Use a disposable Linux kind 0.31.0 cluster with one Kubernetes 1.34.3 node and
 its default storage and networking. Install gVisor `release-20261130.0` in the
 node and register `io.containerd.runsc.v1` as `runsc`. [gVisor setup](https://gvisor.dev/docs/user_guide/containerd/quick_start/)
@@ -217,15 +220,14 @@ Use the same GitHub package access as the local stack.
 ```sh
 k() { kubectl --kubeconfig "$kubeconfig" "$@"; }
 cell=waitron-cloud-es
-venue=hosted-venue-local
 node="$cluster-control-plane"
 cloud_image="waitron-cloud-local-stack:$cluster"
 waitron_image=waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59
-manifest=deploy/kubernetes/hosted-venue-local.yaml
+render() { node deploy/kubernetes/render-hosted-venue.mjs "$1"; }
 LOCAL_STACK_IMAGE_TAG="$cluster" docker compose --project-directory "$cloud_source" build account
 kind load docker-image --name "$cluster" "$cloud_image" "$waitron_image"
-node -p 'JSON.stringify(JSON.parse(require("fs").readFileSync(0)).items.find(x => x.kind === "RuntimeClass"))' \
-  < "$manifest" | k apply -f -
+render local | node -p 'JSON.stringify(JSON.parse(require("fs").readFileSync(0)).items.find(x => x.kind === "RuntimeClass"))' |
+  k apply -f -
 k run check-gvisor --image=busybox:1.37.0 --restart=Never \
   --overrides='{"spec":{"runtimeClassName":"runsc"}}' --command -- sleep 180
 k wait pod/check-gvisor --for=condition=Ready --timeout=90s
@@ -264,17 +266,16 @@ cell_ready() {
 cell_ready > cell-before.txt
 k -n "$cell" run venue-client --image="$cloud_image" --image-pull-policy=Never --restart=Never --command -- sleep 1200
 k -n "$cell" wait pod/venue-client --for=condition=Ready --timeout=90s
-k apply -f "$manifest"
-k -n "$venue" wait pod/venue-0 --for=create --timeout=45s
-k -n "$venue" wait pod/venue-0 --for=jsonpath='{.status.phase}'=Running --timeout=120s
+for key in local annex; do render "$key" | k apply -f -; done
 ```
 
-Save this as `demo.json`. Setup works at the pod IP while `/health` is 503.
-Run the CA file check until it succeeds before copying the certificate.
+Save this as `demo.json`. Run the setup commands once with `key=local` and
+once with `key=annex`. Setup works at the pod IP while `/health` is 503.
+Wait for the CA file check to succeed before copying each venue's certificate.
 
 ```json
 {"mode":"demo","venue":{
-  "country":"ES","taxId":"60000009R","legalName":"Sandbox D115 SL","taxpayerDomicile":"Calle Fiscal 8, 28013 Madrid",
+  "country":"ES","taxId":"60000009R","legalName":"Sandbox D115 local SL","taxpayerDomicile":"Calle Fiscal 8, 28013 Madrid",
   "name":"Main room","fiscalTerritory":"ES-common","invoiceLocales":["es-ES"],"addressLine1":"Calle Mayor 1",
   "addressLine2":null,"postalCode":"28013","city":"Madrid","province":"Madrid","timeZone":"Europe/Madrid",
   "dayCutover":"05:00","seriesCode":"A","fullSeriesCode":"FF","correctiveSeriesCode":"R",
@@ -283,26 +284,39 @@ Run the CA file check until it succeeds before copying the certificate.
 ```
 
 ```sh
+venue="hosted-venue-$key"
+k -n "$venue" wait pod/venue-0 --for=create --timeout=45s
+k -n "$venue" wait pod/venue-0 --for=jsonpath='{.status.phase}'=Running --timeout=120s
 k -n "$venue" exec venue-0 -- test -s /var/lib/waitron/state/tls/ca.crt
 k -n "$venue" exec venue-0 -- cat /var/lib/waitron/state/tls/ca.crt |
-  k -n "$cell" exec -i venue-client -- sh -c 'cat > /tmp/venue-ca.crt'
+  k -n "$cell" exec -i venue-client -- sh -c 'cat > "/tmp/$1-ca.crt"' sh "$key"
 https() {
+  local pod_ip
   pod_ip=$(k -n "$venue" get pod venue-0 -o jsonpath='{.status.podIP}')
   k -n "$cell" exec -i venue-client -- curl --fail --silent --show-error \
-    --cacert /tmp/venue-ca.crt --resolve "waitron.local:8443:$pod_ip" "$@"
+    --cacert "/tmp/$key-ca.crt" --resolve "waitron.local:8443:$pod_ip" "$@"
 }
-https -H 'content-type: application/json' --data-binary @- https://waitron.local:8443/setup-api/provision < demo.json |
+node -e 'const demo = JSON.parse(require("fs").readFileSync("demo.json"));
+  demo.venue.legalName = "Sandbox D115 " + process.argv[1] + " SL";
+  console.log(JSON.stringify(demo))' "$key" |
+  https -H 'content-type: application/json' --data-binary @- https://waitron.local:8443/setup-api/provision |
   node -p 'const {provisioned, restarting} = JSON.parse(require("fs").readFileSync(0)); ({provisioned, restarting})'
 ```
 
-Both flags should be `true`. Wait for the container restart, then run these
-checks before and after deleting the pod normally.
+Both flags should be `true`. Wait for both containers to restart. For each
+venue, set `key` and `venue` as above and save these results. Expect HTTPS
+200, the image configuration digest you built, and the legal name you set.
 
 ```sh
 k -n "$venue" wait pod/venue-0 --for=condition=Ready --timeout=120s
 https -o /dev/null -w '%{http_code}\n' https://waitron.local:8443/health
 k -n "$venue" get pod venue-0 -o jsonpath='{.metadata.uid} {.status.containerStatuses[0].imageID}{"\n"}'
 k -n "$venue" get pvc state-venue-0 -o jsonpath='{.metadata.uid} {.spec.volumeName}{"\n"}'
+pv=$(k -n "$venue" get pvc state-venue-0 -o jsonpath='{.spec.volumeName}')
+k get pv "$pv" -o jsonpath='{.spec.claimRef.namespace} {.spec.capacity.storage}{"\n"}'
+disk=$(k get pv "$pv" -o jsonpath='{.spec.hostPath.path}{.spec.local.path}')
+printf '%s\n' "$disk"
+docker exec "$node" test -s "$disk/venue/venue.db"
 k -n "$venue" exec venue-0 -- node -e '
   const {DatabaseSync} = require("node:sqlite");
   const db = new DatabaseSync("/var/lib/waitron/state/venue/venue.db", {readOnly: true});
@@ -316,29 +330,58 @@ cell_ready > cell-after.txt
 diff -u cell-before.txt cell-after.txt
 ```
 
+The claims have the same name, `state-venue-0`, in different namespaces.
+Check that their IDs, bound volumes and backing paths differ and that each
+path contains its own database. The default local storage provisioner backs
+each volume with a directory on the kind node. One directory accepted a
+1,073,741,825-byte allocation with a 1 GiB claim. Qualify production storage
+limits separately.
+
 Set `node_network` to your kind node’s Docker network. Start a listener on
-that network, outside Kubernetes. The cell client should connect and Waitron
-should time out. Repeat the two connections after replacement.
+that network, outside Kubernetes. The cell client should connect. Both venues
+should time out, and `annex` should also time out when it tries the HTTPS
+port on `local`. Wait for the listener to print `listening` before probing it.
 
 ```sh
 listener="$cluster-egress-check"
 docker run --rm -d --name "$listener" --network "$node_network" --entrypoint node "$waitron_image" \
-  -e 'require("node:net").createServer(s=>s.end()).listen(8443,"0.0.0.0")'
+  -e 'require("node:net").createServer(s=>s.end()).listen(8443,"0.0.0.0",()=>console.log("listening"))'
+docker logs "$listener"
 outside_ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$listener")
 probe='const s=require("node:net").connect(8443,process.argv[1]);
   s.on("connect",()=>{console.log("connected");s.destroy()});
   s.setTimeout(3000,()=>{console.log("timed out");s.destroy();process.exitCode=2})'
-k -n "$cell" exec venue-client -- node -e "$probe" "$outside_ip"
-k -n "$venue" exec venue-0 -- node -e "$probe" "$outside_ip"
 ```
 
-Follow `k -n "$venue" logs -f venue-0 --tail=0` while you delete `pod/venue-0`
-from another terminal and look for `server.shutdown_complete`. After replacement,
-wait for `pod/venue-0` to exist before rerunning the Ready check. Expect HTTPS
-200 on the same image, new pod and sandbox IDs and the same disk and legal name.
-The cell pods’ Ready status and transition times should match the saved values.
-Run `docker stop "$listener"`,
-`kind delete cluster --name "$cluster"` and `docker image rm "$waitron_image" "$cloud_image"`.
+Keep that listener running for each round of network checks.
+
+```sh
+k -n "$cell" exec venue-client -- node -e "$probe" "$outside_ip"
+k -n hosted-venue-local exec venue-0 -- node -e "$probe" "$outside_ip"
+k -n hosted-venue-annex exec venue-0 -- node -e "$probe" "$outside_ip"
+local_ip=$(k -n hosted-venue-local get pod venue-0 -o jsonpath='{.status.podIP}')
+k -n hosted-venue-annex exec venue-0 -- node -e "$probe" "$local_ip"
+```
+
+Reapply both renders and repeat the health, storage, data and network checks.
+
+```sh
+for key in local annex; do render "$key" | k apply -f -; done
+```
+
+All recorded IDs, volumes and names should match. Follow
+`k -n hosted-venue-local logs -f venue-0 --tail=0` while you run
+`k -n hosted-venue-local delete pod venue-0` from another terminal. Look for
+`server.shutdown_complete`, wait for the replacement pod to exist and repeat
+the checks for both venues. Only `local` gets new pod and sandbox IDs. The
+cell pods’ Ready status and transition times should still match the saved values.
+
+To remove one demo early, delete its namespace. Both renders include the
+shared `runsc` runtime, which the other demo needs when its pod starts.
+Stop the listener with `docker stop "$listener"` and remove the whole
+disposable cluster with `kind delete cluster --name "$cluster"` to remove the
+shared `runsc` runtime and both volumes. Remove the image tags you built
+with `docker image rm "$waitron_image" "$cloud_image"`.
 
 ## Know what stays on your machine
 

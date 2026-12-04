@@ -269,9 +269,10 @@ with no country customer data or operator authority. A future owner transfer mus
 country-scoped verified transfer or recovery, without a second owner or automatic support
 takeover. P6/D115 owns delivery with P1/P4/P7, D608's owner checks, A951 and D101.
 The [local hosted venue rehearsal](local-deployment.md#rehearse-a-hosted-venue-restart)
-proved that one demo Waitron can serve from gVisor beside the local Spain cell and keep
-its data when its pod is replaced. Replace the hand-written manifest when the P6 renderer
-produces venue workloads. Qualify runtime and network isolation on the production layout.
+renders two gVisor demos from one template. Each keeps its data through reapply and
+replacement of one pod, with its own storage claim backed by a directory on the same
+kind node. Qualify runtime and network isolation, storage limits and resource limits
+on the production layout.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.
