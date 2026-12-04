@@ -1,14 +1,17 @@
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+import { renderHostedVenue } from './render-hosted-venue.mjs';
 import { renderDeployment } from './render.mjs';
 
 import { infrastructure, readManifest, release, runtime, verifier, workloadRoles } from './render-fixture.mjs';
 
 test('the local hosted venue keeps one isolated server on its own disk', () => {
-  const manifest = new URL('./hosted-venue-local.yaml', import.meta.url);
-  assert.ok(existsSync(manifest), 'the local hosted venue manifest is missing');
-  const { items } = JSON.parse(readFileSync(manifest, 'utf8'));
+  const local = renderHostedVenue('local');
+  assert.deepEqual(local, JSON.parse(readFileSync(new URL('./hosted-venue-local.yaml', import.meta.url), 'utf8')));
+  const { items } = local;
   const workload = items.find(item => item.kind === 'StatefulSet');
   const runtimeClass = items.find(item => item.kind === 'RuntimeClass');
   const pod = workload.spec.template.spec;
@@ -57,6 +60,27 @@ test('the local hosted venue keeps one isolated server on its own disk', () => {
     ports: [{ port: 8443, protocol: 'TCP' }],
   }]);
   assert.deepEqual(policy.spec.egress, []);
+
+  const annex = structuredClone(local);
+  for (const item of annex.items) {
+    if (item.kind === 'Namespace') item.metadata.name = 'hosted-venue-annex';
+    if (item.metadata.namespace) item.metadata.namespace = 'hosted-venue-annex';
+  }
+  assert.equal(workload.metadata.name, 'venue');
+  assert.equal(claim.metadata.name, 'state');
+  assert.deepEqual(renderHostedVenue('annex'), annex);
+  assert.deepEqual(renderHostedVenue('local'), local);
+});
+
+test('the local hosted venue renderer refuses invalid venue keys without a manifest', () => {
+  for (const key of [undefined, 'a/b', 'a'.repeat(51)]) {
+    assert.throws(() => renderHostedVenue(key), /venue key/i);
+  }
+  const renderer = fileURLToPath(new URL('./render-hosted-venue.mjs', import.meta.url));
+  const result = spawnSync(process.execPath, [renderer, 'a/b'], { encoding: 'utf8' });
+  assert.equal(result.status, 1, result.stderr);
+  assert.equal(result.stdout, '');
+  assert.match(result.stderr, /venue key/i);
 });
 
 test('the Spain handoff yields a stable file with all pinned release images', () => {
