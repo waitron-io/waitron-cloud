@@ -274,6 +274,9 @@ replacement of one pod, with its own storage claim backed by a directory on the 
 kind node. Replace the local template with workloads from the production release
 when the deployment renderer supports them. Qualify runtime and network isolation,
 storage limits and resource limits on the production layout.
+The [local placement rehearsal](local-deployment.md#rehearse-hosted-venue-placement-by-busy-hours)
+uses sample busy hours and spare capacity to place new demos on two workers. Production
+load measurement, the threshold for measured busy hours, and moves between workers remain open.
 The [first hosted venue plan](superpowers/plans/2026-11-30-d115-first-hosted-venue.md)
 still calls for two checks. Measure recovery time and missing sales after host loss.
 Cut power with a sale in flight and check that every acknowledged sale returns once.

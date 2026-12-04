@@ -385,6 +385,98 @@ disposable cluster with `kind delete cluster --name "$cluster"` to remove the
 shared `runsc` runtime and both volumes. Remove the image tags you built
 with `docker image rm "$waitron_image" "$cloud_image"`.
 
+## Rehearse hosted venue placement by busy hours
+
+Use the [same pinned Linux kind and Waitron versions](#rehearse-a-hosted-venue-restart)
+in a fresh cluster. This example stops at running pods and bound disks, before
+venue setup. Save this kind configuration as `placement-kind.yaml` and create
+the cluster with `--config placement-kind.yaml` and a dedicated `--kubeconfig`.
+Install the same gVisor release on both workers and load the pinned Waitron image
+with `kind load docker-image` as in the restart rehearsal.
+
+```yaml
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+- role: control-plane
+- role: worker
+- role: worker
+containerdConfigPatches:
+- |-
+  [plugins."io.containerd.cri.v1.runtime".containerd.runtimes.runsc]
+    runtime_type = "io.containerd.runsc.v1"
+```
+
+Set `kubeconfig` to the new cluster's file. Use Bash with `set -euo pipefail`.
+Read worker hostnames at the start and save each assignment from Kubernetes after
+its pod starts. Use those assignments when you render the next venue.
+The example repeats the same hourly loads on each of seven days. Positive sample
+loads mark busy hours. Each worker has capacity 10 and keeps 2 spare every hour.
+
+```bash
+k() { kubectl --kubeconfig "$kubeconfig" "$@"; }
+workers=$(k get nodes -l '!node-role.kubernetes.io/control-plane' -o json)
+placement() {
+  WORKERS="$workers" node --input-type=module - "$@" <<'JS'
+const [venueKey, ...assignments] = process.argv.slice(2);
+const workers = JSON.parse(process.env.WORKERS).items.map(node => node.metadata.labels['kubernetes.io/hostname']);
+const samples = { cafe: [8, 6], local: [18, 1], annex: [18, 2], fourth: [18, 8] };
+const profile = key => Array.from({ length: 168 }, (_, hour) => hour % 24 === samples[key][0] ? samples[key][1] : 0);
+const existing = assignments.map(assignment => {
+  const [venueKey, worker] = assignment.split('=');
+  return { venueKey, worker, profile: profile(venueKey) };
+});
+console.log(JSON.stringify({ workers, existing, profile: profile(venueKey), capacity: 10, spareRoom: 2 }));
+JS
+}
+snapshot() {
+  local ns="hosted-venue-$1"
+  k -n "$ns" get pod venue-0 -o jsonpath='{.metadata.namespace} {.metadata.uid} {.spec.nodeName}{"\n"}' &&
+    k -n "$ns" get pvc state-venue-0 -o jsonpath='{.metadata.uid} {.status.phase} {.spec.volumeName}{"\n"}'
+}
+assignments=()
+for key in cafe local annex; do
+  placement "$key" "${assignments[@]}" > "$key-placement.json"
+  node deploy/kubernetes/render-hosted-venue.mjs "$key" "$key-placement.json" > "$key.json"
+  k apply -f "$key.json"
+  venue="hosted-venue-$key"
+  k -n "$venue" wait pod/venue-0 --for=create --timeout=45s
+  k -n "$venue" wait pod/venue-0 --for=jsonpath='{.status.phase}'=Running --timeout=120s
+  pod_node=$(k -n "$venue" get pod venue-0 -o jsonpath='{.spec.nodeName}')
+  worker=$(k get node "$pod_node" -o jsonpath='{.metadata.labels.kubernetes\.io/hostname}')
+  selected_worker=$(k -n "$venue" get pod venue-0 -o jsonpath='{.spec.nodeSelector.kubernetes\.io/hostname}')
+  test -n "$selected_worker"
+  test "$worker" = "$selected_worker"
+  test "$(k -n "$venue" get pod venue-0 -o jsonpath='{.spec.runtimeClassName}')" = runsc
+  test "$(k -n "$venue" get pvc state-venue-0 -o jsonpath='{.status.phase}')" = Bound
+  volume=$(k -n "$venue" get pvc state-venue-0 -o jsonpath='{.spec.volumeName}')
+  disk_worker=$(k get pv "$volume" -o jsonpath='{.spec.nodeAffinity.required.nodeSelectorTerms[0].matchExpressions[0].values[0]}')
+  test "$disk_worker" = "$worker"
+  printf '%s runs on %s with disk %s\n' "$key" "$worker" "$volume"
+  for assignment in "${assignments[@]}"; do
+    earlier=${assignment%%=*}
+    snapshot "$earlier" | diff -u "$earlier-state.txt" -
+  done
+  snapshot "$key" > "$key-state.txt"
+  assignments+=("$key=$worker")
+done
+placement fourth "${assignments[@]}" > fourth-placement.json
+if node deploy/kubernetes/render-hosted-venue.mjs fourth fourth-placement.json > fourth.json; then
+  exit 1
+fi
+test ! -s fourth.json
+refused_namespace=$(k get namespace hosted-venue-fourth --ignore-not-found -o name)
+test -z "$refused_namespace"
+```
+
+Expect `cafe` on the first worker by hostname and `local` on the other worker.
+Expect `annex` to join `cafe`. Joining `local` would have a lower peak, but both
+venues are busy at 18:00. The commands check that each pod and its disk use the
+selected worker and that the pod uses `runsc`. They compare the earlier pod IDs
+and workers, disk claim IDs, bound status and volume names with the saved values.
+The fourth venue would exceed the hourly limit on both workers. Keep
+each saved manifest for reapply and delete the disposable cluster when you finish.
+
 ## Know what stays on your machine
 
 ### Inspect the test organisation plan
