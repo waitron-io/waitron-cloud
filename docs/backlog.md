@@ -280,7 +280,8 @@ with workloads from the production release when the deployment renderer supports
 them. Qualify runtime, storage and resource limits, and all network boundaries on
 the production layout. The EKS template leaves Amazon VPC CNI policy enforcement
 off. Start with that networking design and check venue-to-worker traffic as part
-of production qualification. [EKS network policy defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
+of production qualification. Review any plugin replacement as a separate design
+choice. [EKS network policy defaults](https://docs.aws.amazon.com/eks/latest/best-practices/network-security.html)
 The [local placement rehearsal](local-deployment.md#rehearse-hosted-venue-placement-by-busy-hours)
 uses sample busy hours and spare capacity to place new demos on two workers. Production
 load measurement, the threshold for measured busy hours, and moves between workers remain open.

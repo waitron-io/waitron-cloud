@@ -526,8 +526,14 @@ k -n kube-system rollout status deployment/calico-kube-controllers --timeout=120
 k wait node --all --for=condition=Ready --timeout=90s
 ```
 
-Set `node` to the worker, install gVisor there and start the system and cell
-workloads from the restart guide. Wait for them to be Ready.
+Set `node` to the worker and install gVisor there. After loading the images,
+wait for the system pods and volume provisioner. Then start the cell workloads
+as in the restart guide and wait for them to be Ready.
+
+```bash
+k -n kube-system wait pod --all --for=condition=Ready --timeout=120s
+k -n local-path-storage rollout status deployment/local-path-provisioner --timeout=120s
+```
 
 Use the placement example with `local` and `annex` only. Render each onto the
 one worker, then use the restart guide to provision both demos and copy their
@@ -607,7 +613,7 @@ Keep the metadata fixture inside the owned cluster network. Before testing
 it, confirm an exact worker route to the mock through the control plane and a
 fallback blackhole route for that address. Read the mock's fixed reply from
 the worker as the live control. Skip dialing the metadata address if either
-route or the control is missing.
+route or the control is missing. This checks connectivity to a mock inside kind.
 
 Each venue attempt must report a 3-second connection timeout within an
 8-second command deadline. A successful connection fails the isolation check.
@@ -637,13 +643,12 @@ k -n "$cell" exec venue-client -- curl --fail --silent --show-error \
   --write-out '%{http_code} %{time_total}\n' https://waitron.local:8443/health
 ```
 
-Use a four-core Linux worker as in the rehearsal. Start a 35-second CPU load in
-the local venue with one busy thread per CPU. From another terminal, take 20
+On the four-core Linux worker used for the rehearsal, run a 35-second CPU load
+in the local venue with four busy threads. From another terminal, take 20
 health samples starting five seconds after `load started`. Read `cpu.stat`
 from the local pod's resource group just before and after the loaded samples.
 
 ```bash
-cpus=$(docker exec "$node" nproc)
 k -n hosted-venue-local exec venue-0 -- node -e '
   const {Worker} = require("node:worker_threads");
   for (let i = 0; i < Number(process.argv[1]); i++) {
@@ -651,7 +656,7 @@ k -n hosted-venue-local exec venue-0 -- node -e '
   }
   setTimeout(() => process.exit(), 35_000);
   console.log("load started");
-' "$cpus"
+' 4
 ```
 
 Sort each set of 20 responses by duration and compare the 19th-fastest response.
