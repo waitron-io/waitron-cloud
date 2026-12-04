@@ -105,7 +105,7 @@ for (const [criterion, existing, worker] of [
   ['hours shared with two residents count once', [
     resident('worker-a', 0, 1),
     { ...resident('worker-a', 0, 1), venueKey: 'second-a' },
-    resident('worker-b', 0, 3),
+    resident('worker-b', 0, 1, 0, 5),
   ], 'worker-a'],
 ]) {
   test(`hosted venue placement uses ${criterion}`, () => {
@@ -120,6 +120,8 @@ test('hosted venue placement refuses invalid input and a repeat venue key', () =
     { profile: [2] }, { profile: hourly(-1) }, { spareRoom: 11 },
     { workers: ['worker-a', 'worker-a'] }, { existing: [resident('unknown', 0, 1)] },
     { existing: [{ ...resident('worker-a', 0, 1), venueKey: 'new' }] },
+    { existing: [resident('worker-a', 0, 1), resident('worker-a', 1)] },
+    { existing: [{ ...resident('worker-a', 0, 1), venueKey: 'a/b' }] },
   ]) {
     assert.throws(() => renderHostedVenue('new', { ...placement, ...change }), /placement|already placed/i);
   }
