@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
-import {BillingStore,createLeaseIssuer,encodeMachine,InstallationStore,OrganisationPlanStore,type PlanMode} from '@waitron-cloud/registration';
+import {BillingStore,createLeaseIssuer,encodeMachine,insertVenueInstallation,InstallationStore,OrganisationPlanStore,transaction,type PlanMode} from '@waitron-cloud/registration';
 import {event} from '../../registration/test/fixtures/venue-service.ts';
 import {startGuestMenuTrial} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {createPublicGate,type PublicGateRoute} from '../../remote-access/src/public-gate.ts';
@@ -59,6 +59,73 @@ function plannedHandover(f:Fixture){
   challenge:()=>post('/challenge',['planned-handover-challenge',successorKey]),
   submit:(nonce:string,target=app)=>post('',['planned-handover-submit',confirm(nonce)],target)};
 }
+function emergencyHandover(f:Fixture){
+ const options={...f.options,emergencyHandover:true,config:{...f.options.config,production:false}};
+ const app=createAccountApp(options),local=generateKeyPairSync('ed25519'),cloud=generateKeyPairSync('ed25519');
+ const spare={sourceNodeId:randomUUID(),nodeId:randomUUID(),
+  localPublicKey:local.publicKey.export({type:'spki',format:'der'}).toString('base64'),
+  cloudPublicKey:cloud.publicKey.export({type:'spki',format:'der'}).toString('base64url'),tunnelPublicKey:peer()};
+ const post=(action:string,proof:unknown,target=app)=>target.request(origin+'/api/installations/'+action,{method:'POST',
+  headers:{'content-type':'application/json'},body:JSON.stringify(proof)},
+  {incoming:{socket:{remoteAddress:'203.0.113.1'}}} as HttpBindings);
+ const chartBody={nodes:[
+  {contactUrl:'https://old.example.test',nodeId:spare.sourceNodeId,standing:'sell-only'},
+  {contactUrl:'https://spare.example.test',nodeId:spare.nodeId,standing:'serving-primary'},
+ ],term:2};
+ const signed=JSON.stringify({body:chartBody,signerNodeId:spare.nodeId,
+  signature:sign(null,Buffer.from(JSON.stringify(chartBody)),local.privateKey).toString('base64'),endorsements:[]});
+ const chart=Buffer.from(signed.padEnd(32_768,' ')).toString('base64url');
+ const operationId=randomUUID();
+ const submit=(target=app,record=chart,key=cloud.privateKey)=>{
+  const payload=encodeMachine({origin,action:'emergency-handover',installationId:f.v.installationId,
+   operationId,issuedAt:Date.now(),lease:'',
+   body:JSON.stringify(['waitron-cloud-emergency-handover-v1',origin,f.v.venueId,f.v.installationId,operationId,record])});
+  return post('emergency-handover',{payload:payload.toString('base64url'),signature:sign(null,payload,key).toString('base64url')},target);
+ };
+ return {options,post,spare,chart,submit,nominate:()=>post('renew',f.v.proof('renew',{emergencySpare:spare}))};
+}
+
+test('the nominated spare moves the same address once and an exact retry reads it back',async t=>{
+ const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,f.v);
+ const original=await f.store.provision(f.v.installationId,f.cellId,f.key);
+ const h=emergencyHandover(f),nominated=await h.nominate();
+ assert.equal(nominated.status,200,await nominated.text());
+ const plannedOnly=createAccountApp({...h.options,emergencyHandover:false,plannedHandover:true});
+ assert.equal((await h.submit(plannedOnly)).status,404);
+ const first=await h.submit();
+ assert.equal(first.status,200,await first.clone().text());
+ const moved=await first.json();
+ assert.notEqual(moved.installationId,f.v.installationId);
+ assert.equal(moved.placement.publicHostname,original.publicHostname);
+ assert.equal(moved.placement.staffHostname,original.staffHostname);
+ assert.equal(moved.placement.peerPublicKey,h.spare.tunnelPublicKey);
+ const restarted=createAccountApp({...h.options,pool:f.db.secondPool});
+ assert.deepEqual(await (await h.submit(restarted)).json(),moved);
+ const changed=Buffer.from(JSON.stringify(JSON.parse(Buffer.from(h.chart,'base64url').toString()),null,1)).toString('base64url');
+ assert.equal((await h.submit(restarted,changed)).status,409);
+ assert.equal((await h.submit(restarted,h.chart,generateKeyPairSync('ed25519').privateKey)).status,401);
+ const thirdKey=generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url');
+ const third=await transaction(f.db.pool,client=>insertVenueInstallation(client,f.v.venueId,thirdKey,moved.installationId));
+ await f.store.provision(third.id,f.cellId,peer());
+ assert.equal((await h.submit(restarted)).status,409);
+});
+
+test('an expired or withdrawn spare cannot move the address',async t=>{
+ const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,f.v);
+ await f.store.provision(f.v.installationId,f.cellId,f.key);
+ const h=emergencyHandover(f);
+ let now=Date.now();t.mock.method(Date,'now',()=>now);
+ assert.equal((await h.nominate()).status,200);
+ now+=86_400_000;
+ assert.equal((await h.submit()).status,403);
+ assert.equal((await h.nominate()).status,200);
+ assert.equal((await h.post('renew',f.v.proof('renew'))).status,200);
+ assert.equal((await h.submit()).status,403);
+ assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes.map(r=>r.installationId),[f.v.installationId]);
+});
+
 test('a signed planned move restores the same guest menu URL after the old box stops serving',async t=>{
  const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
  await startGuestMenuTrial(f.db.pool,f.v);

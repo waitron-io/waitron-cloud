@@ -11,6 +11,7 @@ import {createLeaseTrust,InstallationError,readMachineClaims,verifyMachine,verif
 import {recordSecurityAuditEvent,securityAuditSourceId,type SecurityAuditActorKind} from './security-audit.ts';
 import {readPaidRelayFailures,readRelayConfiguration,type RelayConfiguration} from './relay-grants.ts';
 import {lockPaidMailPause,readPaidMailPause,resumePaidMail} from './paid-mail-pause.ts';
+import {readEmergencySpareRenewal,type EmergencySpare} from '@waitron-io/contract';
 const names=['continuous_backup','remote_access','retained_snapshots'] as const;
 type Service=typeof names[number];
 type State='unconfigured'|'provisioning'|'ready'|'failed';
@@ -25,7 +26,16 @@ export interface InstallationView {
   paidMailConsent?:true;
   emailRelay?:RelayConfiguration;staffEmailApproval?:true;
 }
-interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production'}
+export interface EmergencyHandoverState {
+  spare:EmergencySpare;
+  expiresAt:number;
+  completed?:{operationId:string;digest:string;chart:string};
+}
+export class EmergencyInstallationRevoked extends InstallationError {
+  readonly chart:string;
+  constructor(chart:string){super('revoked');this.chart=chart;}
+}
+interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production';emergency_handover:EmergencyHandoverState|null}
 interface Report {revision:number;observedAt:number;services:{service:Service;health:Health;failure:Failure|null}[]}
 function fail(code:InstallationError['code']):never {throw new InstallationError(code);}
 function object(value:unknown,keys:string[]):value is Record<string,unknown> {
@@ -93,9 +103,10 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 /** Machine proofs are checked against the stored key while holding the same lock as revocation. */
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
-  readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;readonly #typedRetry:boolean;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false,typedRetry=false){
+  readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;readonly #typedRetry:boolean;readonly #emergencyHandover:boolean;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false,typedRetry=false,emergencyHandover=false){
     this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;this.#paidRelay=paidRelay;this.#typedRetry=typedRetry;
+    this.#emergencyHandover=emergencyHandover&&planMode==='test-venue-levels';
   }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
   async authenticate(action:MachineAction,envelope:unknown) {
@@ -113,8 +124,13 @@ export class InstallationStore {
       const row=await lock(client,routing.installationId),now=Date.now();
       if(row.venue_id!==initial.venue_id)fail('invalid_proof');
       const c=verifyMachine(envelope,row.public_key,this.#origin,action,now);
+      // The retired box needs the chart even when its old lease or saved request can no longer be used.
+      const completed=row.emergency_handover?.completed;
+      if(row.environment==='test'&&row.revoked_at&&completed)throw new EmergencyInstallationRevoked(completed.chart);
       const paidRelay=this.#paidRelay&&this.#planMode==='test-venue-levels';
-      const body=readBody(action,c.body,now,row.environment,paidRelay),report=body&&'revision' in body?body:undefined;
+      const spare=action==='renew'&&row.environment==='test'&&this.#emergencyHandover?readEmergencySpareRenewal(c):undefined;
+      if(spare?.cloudPublicKey===row.public_key)fail('invalid_proof');
+      const body=spare?undefined:readBody(action,c.body,now,row.environment,paidRelay),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{
         if(!body||!('servicesVersion' in body))return result;
         if(resume&&body.resumePaidMail)await lockPaidMailPause(client,row.venue_id);
@@ -158,7 +174,8 @@ export class InstallationStore {
       let lease:SignedEnvelope|undefined;
       if(action==='renew'){
         lease=this.#issuer.issue({origin:this.#origin,leaseId:randomUUID(),installationId:row.id,venueId:row.venue_id,environment:row.environment,publicKey:row.public_key,issuedAt:now,expiresAt:now+3600000});
-        await client.query('UPDATE installations SET lease_expires_at=$2 WHERE id=$1',[row.id,new Date(now+3600000)]);
+        const nomination=spare?{spare,expiresAt:now+86_400_000}:null;
+        await client.query('UPDATE installations SET lease_expires_at=$2,emergency_handover=$3 WHERE id=$1',[row.id,new Date(now+3600000),nomination]);
       }
       if(report){
         if(report.revision!==row.configuration_revision)fail('conflict');

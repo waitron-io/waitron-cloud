@@ -31,6 +31,30 @@ beforeEach(async()=>{
  await r.start(binding);await r.approveCloud(binding,owner.accountId);await r.approveLocal(binding,randomUUID());id=(await r.complete(binding)).installationId;
  const login=await completeEmailProof(db,await request('/api/account/login',{email:'owner@example.test',password},{origin}),body=>request('/api/account/login/email',body,{origin}));assert.equal(login.status,200);cookie=login.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');csrf=/__Host-cloud_csrf=([^;]+)/.exec(cookie)![1]!;
 });
+test('only the authenticated retired box gets the exact saved emergency chart',async t=>{
+ const prior=proof('renew');
+ const renewed=await request('/api/installations/renew',prior);
+ assert.equal(renewed.status,200);
+ const {lease}=await renewed.json();
+ const chart=Buffer.from('signed membership bytes').toString('base64url');
+ await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp(),emergency_handover=$2 WHERE id=$1',
+  [id,{completed:{chart}}]);
+ app=createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,outbox:db.outbox,
+  config:{...config(),production:false},planMode:'test-venue-levels',leaseIssuer:issuer});
+ const denied=async(action:string,body:unknown)=>{
+  const response=await request('/api/installations/'+action,body);
+  assert.equal(response.status,403);
+  assert.deepEqual(await response.json(),{error:'revoked',emergencyChart:chart});
+ };
+ await denied('renew',prior);
+ const later=Date.now()+3_600_001;t.mock.method(Date,'now',()=>later);
+ await denied('renew',proof('renew'));
+ await denied('configuration',proof('configuration',lease));
+ const forged=await request('/api/installations/renew',{...proof('renew'),signature:prior.signature});
+ assert.equal(forged.status,401);
+ assert.deepEqual(await forged.json(),{error:'invalid_proof'});
+});
+
 test('machine configuration exposes translation only through the exact signed version-2 opt-in',async()=>{
  const renewed=await request('/api/installations/renew',proof('renew'));assert.equal(renewed.status,200);
  const initial=await renewed.json() as {lease:SignedEnvelope;services:{service:string}[]};assert.equal(initial.services.length,3);

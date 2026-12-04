@@ -114,7 +114,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       const {local_venue_id,...retained}=value;return {value:{...retained,display_name:null,setup_address:null,waitron_mail_reply_to:null,waitron_mail_from:null,waitron_mail_dns_token:null,waitron_mail_paid:false}};
     });
     const expectedInstallations=(before.installations as {value:Record<string,unknown>}[]).map(({value})=>({
-      value:{...value,portal_removed_at:null,setup_pairing_account_id:null},
+      value:{...value,portal_removed_at:null,setup_pairing_account_id:null,emergency_handover:null},
     }));
     const expectedRelayMessages = (before.relay_messages as { value: Record<string, unknown> }[])
       .map(({ value }) => ({ value: { ...value, use_waitron_sender: false } }));

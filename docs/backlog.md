@@ -462,16 +462,12 @@ Qualify [automatic route handover for planned moves](superpowers/plans/2026-12-0
 with the Waitron box hold and sender and the paired wipe-and-rejoin rehearsal
 before turning on the Test Cloud switch.
 
-The [D685 emergency design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)
-proposes moving the same guest and staff addresses automatically on Test Cloud
-when the nominated spare takes over within 24 hours of the latest signed renewal
-that names it. The reconnect the owner approves remains the fallback on Test Cloud.
-The [manual Docker check](test-cloud.md#local-remote-authority) exercises the signed
-planned move that emergency handover will reuse. It checks that both links refuse
-requests and an open staff connection closes after a failed apply, and that only
-the spare answers after retry and restart. Cloud pins Lane I’s published
-Contract 0.2.96. The Cloud emergency reader, paired rehearsal and production
-recovery remain open.
+Qualify the [paired emergency takeover](test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover)
+once Waitron can send the move and the original box can apply the signed chart.
+Show that the original guest and staff links follow the nominated spare even while
+the old box can still contact Cloud, and that the old box steps down when it
+receives the chart. The Cloud reader is gated by a separate Test Cloud switch
+that defaults to off. Production recovery at the same address remains open.
 
 On Amazon Test Cloud with CPU headroom, four fresh mobile browser sessions on one
 IPv4 connection opened a synthetic menu and dish. All 132 requests completed
