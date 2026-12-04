@@ -528,7 +528,7 @@ chown 10001:10001 /state /state/tls /state/tls/*.pem
 chmod 0700 /state /state/tls
 ```
 
-The till needs its own certificate before it can serve TLS through the gateway. The Test Cloud hostname is 66 characters. The request names it in the DNS subject alternative name field because the Common Name field takes up to 64 characters. Use the approved one-shot ACME client with the existing Test Cloud account and the `/run/remote-challenges` HTTP challenge directory. Limit it to the exact DNS name in the request and use `https://acme-v02.api.letsencrypt.org/directory`. [Let's Encrypt certificate profiles](https://cps.letsencrypt.org/ca/docs/profiles/)
+Issue the certificate before the till starts and before you pair the demo device. The gateway passes the TLS connection through to the till, which presents its own certificate. The Test Cloud hostname is 66 characters. The request names it in the DNS subject alternative name field because the Common Name field takes up to 64 characters. Use the approved one-shot ACME client with the existing Test Cloud account and the `/run/remote-challenges` HTTP challenge directory. Limit it to the exact DNS name in the request and use `https://acme-v02.api.letsencrypt.org/directory`. [Let's Encrypt certificate profiles](https://cps.letsencrypt.org/ca/docs/profiles/)
 
 Send only the request to the issuer. Save the returned chain as `/state/tls/fullchain.pem`, owned by UID and GID 10001. The till needs the chain and matching private key to start. Record the certificate's expiry and public certificate log entry in the pilot receipt.
 

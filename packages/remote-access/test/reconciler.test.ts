@@ -171,6 +171,9 @@ for(const length of [64,65]){
   const csr=memory.csrs.get(`${current.installationId}:public`);
   assert.ok(csr,'the certificate was issued and published');
   assert.deepEqual(acmeCrypto.readCsrDomains(csr),{commonName:length===64?hostname:null,altNames:[hostname]});
+  const certificate=await memory.readCertificate(current.installationId,'public');
+  assert.ok(certificate);
+  assert.equal(forge.pki.certificateFromPem(certificate).subject.getField('CN')?.value,length===64?hostname:undefined);
  });
 }
 
