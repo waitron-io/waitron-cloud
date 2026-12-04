@@ -1,8 +1,63 @@
 import assert from 'node:assert/strict';
+import { existsSync, readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { renderDeployment } from './render.mjs';
 
 import { infrastructure, readManifest, release, runtime, verifier, workloadRoles } from './render-fixture.mjs';
+
+test('the local hosted venue keeps one isolated server on its own disk', () => {
+  const manifest = new URL('./hosted-venue-local.yaml', import.meta.url);
+  assert.ok(existsSync(manifest), 'the local hosted venue manifest is missing');
+  const { items } = JSON.parse(readFileSync(manifest, 'utf8'));
+  const workload = items.find(item => item.kind === 'StatefulSet');
+  const runtimeClass = items.find(item => item.kind === 'RuntimeClass');
+  const pod = workload.spec.template.spec;
+  const service = items.find(item => item.kind === 'Service');
+  const policy = items.find(item => item.kind === 'NetworkPolicy');
+  assert.deepEqual(items.map(item => item.kind).sort(), ['Namespace', 'NetworkPolicy', 'RuntimeClass', 'Service', 'StatefulSet']);
+  assert.ok([workload, service, policy].every(item => item.metadata.namespace === 'hosted-venue-local'));
+
+  assert.equal(workload.spec.replicas, 1);
+  assert.equal(pod.runtimeClassName, runtimeClass.metadata.name);
+  assert.equal(runtimeClass.handler, 'runsc');
+  assert.ok(!pod.hostNetwork && !pod.hostPID && !pod.hostIPC);
+  assert.equal(pod.automountServiceAccountToken, false);
+  assert.deepEqual(pod.securityContext, { runAsNonRoot: true, runAsUser: 10001, runAsGroup: 10001, fsGroup: 10001 });
+  assert.ok(!pod.volumes?.length && !pod.initContainers?.length);
+  assert.equal(pod.containers.length, 1);
+  const [container] = pod.containers;
+  assert.deepEqual(container.securityContext, {
+    allowPrivilegeEscalation: false,
+    capabilities: { drop: ['ALL'], add: ['NET_BIND_SERVICE'] },
+  });
+  assert.equal(container.image, 'waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59');
+  assert.equal(container.imagePullPolicy, 'Never');
+  assert.ok(!container.envFrom?.length);
+  assert.deepEqual(container.env, [
+    { name: 'WAITRON_ENV', value: 'preproduction' },
+    { name: 'WAITRON_HTTP_PORT', value: '8443' },
+    { name: 'WAITRON_HTTP_LANDING_PORT', value: '0' },
+  ]);
+  assert.deepEqual(container.ports, [{ name: 'https', containerPort: 8443 }]);
+  assert.deepEqual(container.readinessProbe?.httpGet, { scheme: 'HTTPS', port: 'https', path: '/health' });
+  const [claim] = workload.spec.volumeClaimTemplates;
+  assert.equal(workload.spec.volumeClaimTemplates.length, 1);
+  assert.deepEqual(claim.spec.accessModes, ['ReadWriteOnce']);
+  assert.ok(container.volumeMounts.some(mount =>
+    mount.name === claim.metadata.name && mount.mountPath === '/var/lib/waitron/state'));
+  assert.equal(workload.spec.serviceName, service.metadata.name);
+  assert.equal(service.spec.type, 'ClusterIP');
+  assert.equal(service.spec.clusterIP, 'None');
+  assert.deepEqual(service.spec.ports, [{ port: 8443, targetPort: 'https' }]);
+  assert.ok(!service.spec.externalIPs?.length);
+  assert.deepEqual(policy.spec.podSelector, {});
+  assert.deepEqual([...policy.spec.policyTypes].sort(), ['Egress', 'Ingress']);
+  assert.deepEqual(policy.spec.ingress, [{
+    from: [{ namespaceSelector: { matchLabels: { 'kubernetes.io/metadata.name': 'waitron-cloud-es' } } }],
+    ports: [{ port: 8443, protocol: 'TCP' }],
+  }]);
+  assert.deepEqual(policy.spec.egress, []);
+});
 
 test('the Spain handoff yields a stable file with all pinned release images', () => {
   const result = renderDeployment(infrastructure, release);

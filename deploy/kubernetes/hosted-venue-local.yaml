@@ -1,0 +1,82 @@
+{
+  "apiVersion": "v1",
+  "kind": "List",
+  "items": [
+    {
+      "apiVersion": "v1",
+      "kind": "Namespace",
+      "metadata": {"name": "hosted-venue-local"}
+    },
+    {
+      "apiVersion": "node.k8s.io/v1",
+      "kind": "RuntimeClass",
+      "metadata": {"name": "runsc"},
+      "handler": "runsc"
+    },
+    {
+      "apiVersion": "networking.k8s.io/v1",
+      "kind": "NetworkPolicy",
+      "metadata": {"name": "venue-network", "namespace": "hosted-venue-local"},
+      "spec": {
+        "podSelector": {},
+        "policyTypes": ["Ingress", "Egress"],
+        "ingress": [{
+          "from": [{"namespaceSelector": {"matchLabels": {"kubernetes.io/metadata.name": "waitron-cloud-es"}}}],
+          "ports": [{"port": 8443, "protocol": "TCP"}]
+        }],
+        "egress": []
+      }
+    },
+    {
+      "apiVersion": "v1",
+      "kind": "Service",
+      "metadata": {"name": "venue", "namespace": "hosted-venue-local"},
+      "spec": {
+        "type": "ClusterIP",
+        "clusterIP": "None",
+        "selector": {"app": "venue"},
+        "ports": [{"port": 8443, "targetPort": "https"}]
+      }
+    },
+    {
+      "apiVersion": "apps/v1",
+      "kind": "StatefulSet",
+      "metadata": {"name": "venue", "namespace": "hosted-venue-local"},
+      "spec": {
+        "replicas": 1,
+        "serviceName": "venue",
+        "selector": {"matchLabels": {"app": "venue"}},
+        "template": {
+          "metadata": {"labels": {"app": "venue"}},
+          "spec": {
+            "runtimeClassName": "runsc",
+            "automountServiceAccountToken": false,
+            "terminationGracePeriodSeconds": 30,
+            "securityContext": {"runAsNonRoot": true, "runAsUser": 10001, "runAsGroup": 10001, "fsGroup": 10001},
+            "containers": [{
+              "name": "waitron",
+              "image": "waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59",
+              "imagePullPolicy": "Never",
+              "securityContext": {
+                "allowPrivilegeEscalation": false,
+                "capabilities": {"drop": ["ALL"], "add": ["NET_BIND_SERVICE"]}
+              },
+              "env": [
+                {"name": "WAITRON_ENV", "value": "preproduction"},
+                {"name": "WAITRON_HTTP_PORT", "value": "8443"},
+                {"name": "WAITRON_HTTP_LANDING_PORT", "value": "0"}
+              ],
+              "ports": [{"name": "https", "containerPort": 8443}],
+              "readinessProbe": {"httpGet": {"scheme": "HTTPS", "port": "https", "path": "/health"}},
+              "volumeMounts": [{"name": "state", "mountPath": "/var/lib/waitron/state"}]
+            }]
+          }
+        },
+        "volumeClaimTemplates": [{
+          "metadata": {"name": "state"},
+          "spec": {"accessModes": ["ReadWriteOnce"], "resources": {"requests": {"storage": "1Gi"}}}
+        }]
+      }
+    }
+  ]
+}

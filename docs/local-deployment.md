@@ -195,6 +195,151 @@ Stop mail delivery, the private venue peer and storage separately to see each
 check fail. For each stop, record the first cell's outcome and confirm the
 second cell is still on its baseline before teardown.
 
+## Rehearse a hosted venue restart
+
+Use a disposable Linux kind 0.31.0 cluster with one Kubernetes 1.34.3 node and
+its default storage and networking. Install gVisor `release-20261130.0` in the
+node and register `io.containerd.runsc.v1` as `runsc`. [gVisor setup](https://gvisor.dev/docs/user_guide/containerd/quick_start/)
+
+Build from Waitron `cd3ae745c950964e2c6cf6fb8c4ef36ea619da59` in a separate
+test-box session and save the image configuration digest. gVisor needs the
+image’s `NET_BIND_SERVICE` to start Node, even on port 8443.
+
+```sh
+docker build --target runtime -f deploy/Dockerfile \
+  -t waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59 .
+```
+
+From the Cloud branch, set `cluster` to a fresh cluster name, `kubeconfig`
+to its file and `cloud_source` to a checkout at `6e9157531924bb4a0df4d930f9818cad4a0d121e`.
+Use the same GitHub package access as the local stack.
+
+```sh
+k() { kubectl --kubeconfig "$kubeconfig" "$@"; }
+cell=waitron-cloud-es
+venue=hosted-venue-local
+node="$cluster-control-plane"
+cloud_image="waitron-cloud-local-stack:$cluster"
+waitron_image=waitron-local:cd3ae745c950964e2c6cf6fb8c4ef36ea619da59
+manifest=deploy/kubernetes/hosted-venue-local.yaml
+LOCAL_STACK_IMAGE_TAG="$cluster" docker compose --project-directory "$cloud_source" build account
+kind load docker-image --name "$cluster" "$cloud_image" "$waitron_image"
+node -p 'JSON.stringify(JSON.parse(require("fs").readFileSync(0)).items.find(x => x.kind === "RuntimeClass"))' \
+  < "$manifest" | k apply -f -
+k run check-gvisor --image=busybox:1.37.0 --restart=Never \
+  --overrides='{"spec":{"runtimeClassName":"runsc"}}' --command -- sleep 180
+k wait pod/check-gvisor --for=condition=Ready --timeout=90s
+k exec check-gvisor -- dmesg | grep 'Starting gVisor'
+k delete pod check-gvisor
+k create namespace "$cell"
+CLOUD_SOURCE="$cloud_source" CLOUD_IMAGE="$cloud_image" node --input-type=module <<'JS' | k -n "$cell" apply -f -
+import { readFileSync } from 'node:fs';
+const { items } = JSON.parse(readFileSync(`${process.env.CLOUD_SOURCE}/deploy/kubernetes/local-checks.yaml`, 'utf8')
+  .replaceAll('CLOUD_IMAGE', process.env.CLOUD_IMAGE));
+const postgres = items.find(item => item.kind === 'Service' && item.metadata.name === 'postgres');
+const cloud = items.find(item => item.kind === 'Pod' && item.metadata.name === 'cloud');
+const account = cloud.spec.containers.find(container => container.name === 'account');
+cloud.spec.containers = cloud.spec.containers.filter(container => ['storage', 'mailpit'].includes(container.name));
+cloud.spec.volumes = cloud.spec.volumes.filter(volume => volume.name !== 'proxy');
+const deployment = { apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name: 'account' }, spec: {
+  replicas: 1, selector: { matchLabels: { app: 'account' } }, template: {
+    metadata: { labels: { app: 'account' } }, spec: { volumes: cloud.spec.volumes.filter(volume => volume.name === 'config'), containers: [account] },
+  },
+} };
+console.log(JSON.stringify({ apiVersion: 'v1', kind: 'List', items: [postgres, cloud, deployment] }));
+JS
+k -n "$cell" wait pod/cloud --for=condition=Ready --timeout=180s
+k -n "$cell" rollout status deployment/account --timeout=180s
+cell_ready() {
+  k -n "$cell" get pods -l 'app in (cloud,account)' -o json | node -e '
+    const pods = JSON.parse(require("fs").readFileSync(0)).items
+      .sort((a, b) => a.metadata.name.localeCompare(b.metadata.name));
+    if (pods.length !== 2) process.exit(1);
+    for (const pod of pods) {
+      const ready = pod.status.conditions.find(condition => condition.type === "Ready");
+      if (ready?.status !== "True") process.exit(1);
+      console.log(pod.metadata.uid, ready.lastTransitionTime);
+    }'
+}
+cell_ready > cell-before.txt
+k -n "$cell" run venue-client --image="$cloud_image" --image-pull-policy=Never --restart=Never --command -- sleep 1200
+k -n "$cell" wait pod/venue-client --for=condition=Ready --timeout=90s
+k apply -f "$manifest"
+k -n "$venue" wait pod/venue-0 --for=create --timeout=45s
+k -n "$venue" wait pod/venue-0 --for=jsonpath='{.status.phase}'=Running --timeout=120s
+```
+
+Save this as `demo.json`. Setup works at the pod IP while `/health` is 503.
+Run the CA file check until it succeeds before copying the certificate.
+
+```json
+{"mode":"demo","venue":{
+  "country":"ES","taxId":"60000009R","legalName":"Sandbox D115 SL","taxpayerDomicile":"Calle Fiscal 8, 28013 Madrid",
+  "name":"Main room","fiscalTerritory":"ES-common","invoiceLocales":["es-ES"],"addressLine1":"Calle Mayor 1",
+  "addressLine2":null,"postalCode":"28013","city":"Madrid","province":"Madrid","timeZone":"Europe/Madrid",
+  "dayCutover":"05:00","seriesCode":"A","fullSeriesCode":"FF","correctiveSeriesCode":"R",
+  "admin":{"displayName":"Administrator","pin":"1234","password":"dashPass123","email":"admin@example.test"}
+}}
+```
+
+```sh
+k -n "$venue" exec venue-0 -- test -s /var/lib/waitron/state/tls/ca.crt
+k -n "$venue" exec venue-0 -- cat /var/lib/waitron/state/tls/ca.crt |
+  k -n "$cell" exec -i venue-client -- sh -c 'cat > /tmp/venue-ca.crt'
+https() {
+  pod_ip=$(k -n "$venue" get pod venue-0 -o jsonpath='{.status.podIP}')
+  k -n "$cell" exec -i venue-client -- curl --fail --silent --show-error \
+    --cacert /tmp/venue-ca.crt --resolve "waitron.local:8443:$pod_ip" "$@"
+}
+https -H 'content-type: application/json' --data-binary @- https://waitron.local:8443/setup-api/provision < demo.json |
+  node -p 'const {provisioned, restarting} = JSON.parse(require("fs").readFileSync(0)); ({provisioned, restarting})'
+```
+
+Both flags should be `true`. Wait for the container restart, then run these
+checks before and after deleting the pod normally.
+
+```sh
+k -n "$venue" wait pod/venue-0 --for=condition=Ready --timeout=120s
+https -o /dev/null -w '%{http_code}\n' https://waitron.local:8443/health
+k -n "$venue" get pod venue-0 -o jsonpath='{.metadata.uid} {.status.containerStatuses[0].imageID}{"\n"}'
+k -n "$venue" get pvc state-venue-0 -o jsonpath='{.metadata.uid} {.spec.volumeName}{"\n"}'
+k -n "$venue" exec venue-0 -- node -e '
+  const {DatabaseSync} = require("node:sqlite");
+  const db = new DatabaseSync("/var/lib/waitron/state/venue/venue.db", {readOnly: true});
+  console.log(db.prepare("select legal_name from taxpayer").get().legal_name)'
+image_ref=$(k -n "$venue" get pod venue-0 -o jsonpath='{.status.containerStatuses[0].imageID}')
+docker exec "$node" crictl inspecti "$image_ref" |
+  node -p 'JSON.parse(require("fs").readFileSync(0)).status.id'
+sandbox=$(docker exec "$node" crictl pods --namespace "$venue" --name venue-0 --state Ready -q)
+docker exec "$node" ps -eo args= | grep containerd-shim-runsc-v1 | grep -F "$sandbox"
+cell_ready > cell-after.txt
+diff -u cell-before.txt cell-after.txt
+```
+
+Set `node_network` to your kind node’s Docker network. Start a listener on
+that network, outside Kubernetes. The cell client should connect and Waitron
+should time out. Repeat the two connections after replacement.
+
+```sh
+listener="$cluster-egress-check"
+docker run --rm -d --name "$listener" --network "$node_network" --entrypoint node "$waitron_image" \
+  -e 'require("node:net").createServer(s=>s.end()).listen(8443,"0.0.0.0")'
+outside_ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$listener")
+probe='const s=require("node:net").connect(8443,process.argv[1]);
+  s.on("connect",()=>{console.log("connected");s.destroy()});
+  s.setTimeout(3000,()=>{console.log("timed out");s.destroy();process.exitCode=2})'
+k -n "$cell" exec venue-client -- node -e "$probe" "$outside_ip"
+k -n "$venue" exec venue-0 -- node -e "$probe" "$outside_ip"
+```
+
+Follow `k -n "$venue" logs -f venue-0 --tail=0` while you delete `pod/venue-0`
+from another terminal and look for `server.shutdown_complete`. After replacement,
+wait for `pod/venue-0` to exist before rerunning the Ready check. Expect HTTPS
+200 on the same image, new pod and sandbox IDs and the same disk and legal name.
+The cell pods’ Ready status and transition times should match the saved values.
+Run `docker stop "$listener"`,
+`kind delete cluster --name "$cluster"` and `docker image rm "$waitron_image" "$cloud_image"`.
+
 ## Know what stays on your machine
 
 ### Inspect the test organisation plan
