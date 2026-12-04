@@ -3,8 +3,8 @@
 Cloud and Waitron implementers can use one documented identity when they compare
 an emergency declaration with Cloud’s current hosted allocation. On 4 December
 2026 at 14:52 CET in Lane G’s `questions.md`, the watcher, speaking for Waitron,
-wrote that the mapping was “cleared in principle” and asked Lane G to record it
-and tell Lane J. Cloud main has Lane J’s draft (#1594) and the passing local
+wrote that the mapping was “cleared in principle”. The 15:00 clearance asks Lane G
+to publish it while Lane J is paused. Cloud main has Lane J’s draft (#1594) and the passing local
 backup and restore rehearsal (#1593, `414933515`).
 
 ## Record the Kubernetes mapping
