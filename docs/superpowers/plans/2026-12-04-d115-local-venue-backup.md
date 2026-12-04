@@ -1,54 +1,51 @@
 # D115 local hosted venue backup and recovery
 
-This rehearsal builds on #1591 (`fd8eb7e9e`). The watcher wrote in
-`~/waitron-campaign-g/questions.md` on 4 December 2026 at 11:41 CET, “After it: backups and recovery for a hosted venue on the local cell (its own bucket prefix, restore into a fresh pod), unless the plan review finds that needs the handover contract first.”
-The 12:35 CET note puts this slice next. Prior Claude review found that isolated verification can
-precede handover. Use synthetic data on the locked Linux test box and the existing disposable
-[kind/Calico/gVisor rehearsal](../../local-deployment.md#rehearse-isolation-between-hosted-venues).
+The watcher asked on 4 December 2026 at 11:41 CET in Lane G's `questions.md`, “After it:
+backups and recovery for a hosted venue on the local cell (its own bucket prefix, restore
+into a fresh pod), unless the plan review finds that needs the handover contract first.”
+Use the [local isolation cell](../../local-deployment.md#rehearse-isolation-between-hosted-venues)
+from #1591. An operator can verify that the hosted demo's stored backup restores to a fresh
+pod's private disk. Starting a replacement as a trading server still needs handover.
 
-**Decision for plan review.** Waitron `cd3ae745c950964e2c6cf6fb8c4ef36ea619da59` writes numbered-key
-v2 local archives (`apps/server/src/backup-sweep.ts:374`). The streamed verifier pin,
-`71daa2410af1c50c3a23429596ae0fb0ef62f552`, accepts v1 passphrase frames
-(`apps/server/src/artifact-cipher-file.ts:77`, `packages/provisioning/src/artifact-cipher.ts:7`).
-Use the streamed revision for a fresh synthetic source by overriding the image in the disposable
-render, subject to watcher clearance. If the newer source pin is required, the local-folder route
-needs a compatible Waitron verifier. Both runtime Dockerfiles start `/app/node-entry.js` and package
-`/app/backup-verification.js` as an importable module. Use the running server's capture routes and
-Cloud's separate verifier image. Matching the revisions still leaves the real demo restore to prove.
+## Pass rule before the first run
 
-## Pass rule to encode before the first run
+1. Provision the rendered demo at Waitron `cd3ae745c950964e2c6cf6fb8c4ef36ea619da59`.
+   Read its synthetic legal name and node ID, stop it cleanly and take a private copy of its
+   claim. Use `runCloudArchive` in Waitron's `apps/server/src/testing/cloud-archive.ts` against
+   that copy. Follow the key and sealed-state setup in `backup-verification.demo.test.ts`
+   only in the copy, preserving its original venue and node. The same test couples real Cloud
+   capture with verification at this revision. The local-folder v2 backup goes through a
+   different decryptor. The synthetic grant supplies the venue and installation IDs and key
+   reference. Require captured source ID to equal the running demo's. Use the capture's digest,
+   byte count, time and module map. Keep plaintext in the private copy and delete it after capture.
+2. Run the disposable cell's storage worker in `existing` mode (`CLOUD_TEST_SERVICE_PLANS=0`)
+   so its reconciler does not revoke the two synthetic credentials. Use the cell image's
+   `testStorageOptions`, `openStorageAuthority` with `policyMode: "existing"` and `BackupObjects`.
+   Send a small driver through `kubectl exec` to the `cloud` pod's `storage` container, where
+   the CA, endpoint and reload socket are available. Create one disposable bucket and assign
+   its two `streams/<venue-id>/` prefixes to scoped writers and readers. A's writer uploads
+   the encrypted backup. Discard the original file, then send only A's GET body to the verifier.
+   Check nonzero length and SHA-256 against capture. A's reader and writer must get HTTP 403
+   `AccessDenied` on B's known object and an unused B key respectively. B's own credentials
+   must succeed on those same requests. Treat missing controls, TLS errors and timeouts as failure.
+3. Build the verifier from that exact Waitron commit using Cloud's existing verifier Dockerfile
+   and image build steps in a disposable copy. Generate the descriptor with the built bundle's
+   `currentBackupVerificationTarget`, and assert the resulting image matches it. Keep the
+   tracked verifier pins and deployment unchanged. Load the image into kind and check the
+   running pod's configuration digest against the recorded build. Create a fresh `runsc` pod
+   as UID 1000 with a read-only root, no service or token, and a 256 MiB disk-backed `emptyDir`
+   at `/scratch`. Use a Calico default-deny policy and confirm a live cell endpoint answers
+   the control client and fails from the verifier pod. Use non-TTY `kubectl exec -i` to run
+   `node /verifier/container-entry.mjs --bound`. Use the complete `backup-data-restore/v1`
+   request and `verificationInput` in `packages/backups/src/verification-transport.ts`.
+   Bind the synthetic grant IDs and key reference, source node, manifest v1 metadata, built
+   target, image digest and fresh attempt IDs and deadline. Accept only the validated `passed`
+   result with `activation: not_attempted` and matching length and digest. In a second fresh
+   pod a same-length corruption of the downloaded bytes must return `invalid/archive_digest_mismatch`.
+   Delete the disposable cluster, bucket state, credentials and private scratch on exit.
 
-Make `node scripts/rehearse-hosted-venue-backup.mjs` exit nonzero unless every check below passes.
-
-1. Provision demo A with a unique legal name and record its source node ID. From the cell client
-   over verified HTTPS with fresh management sign-in, `POST /api/backup/apply` with a private
-   local folder, generated recovery key and Cloud backup off, then `POST /api/backup/run-now`.
-   Require a newly completed encrypted archive. Pipe it out via non-TTY `kubectl exec` with venue
-   egress still closed. Use Waitron's pinned archive readers to extract the manifest and check the
-   stored copy's `db.dump` for the exact legal name, then discard the plaintext.
-2. Use the cell's existing SeaweedFS and its `openStorageAuthority` adapter in
-   `deploy/test-cloud/storage-authority.mjs` with `testStorageOptions` for the local configuration.
-   Assign two synthetic venue IDs and scope their credentials to separate `streams/<venue-id>/`
-   prefixes in one disposable bucket. These prefixes exercise the local provider policy. Use
-   `BackupObjects` in `packages/backups/src/storage.ts` with the cell CA. A's writer uploads and A's
-   separate reader downloads. Capture and download must match in nonzero length and SHA-256. A's reader
-   must get HTTP 403 `AccessDenied` on B's known object and A's writer the same on an unused B
-   key. B's equivalent credentials must succeed on those same requests. Missing controls,
-   TLS errors and timeouts fail the run.
-3. Use `scripts/build-backup-verifier.mjs --streamed` and set `imagePullPolicy: Never`. Resolve the
-   pod's image with `crictl inspecti` and match its configuration digest to the recorded build.
-   Match its built target to `deploy/backup-verifier/streamed-target.json`.
-   Invoke `node /verifier/container-entry.mjs --bound` in a fresh non-root, network-denied pod
-   with a read-only root, no service or token, and only an empty disk-backed `emptyDir` at
-   `/scratch`. Use `verificationInput` to pipe manifest metadata, source node ID, recovery key
-   and unchanged download bytes through stdin. Require exit zero and `readBackupVerificationResult`
-   to accept a bound `passed` result with `activation: not_attempted` and the matching digest and
-   length. A same-length byte flip in a second fresh pod must return `invalid/archive_digest_mismatch`.
-   Require the Waitron verdict even if SQLite integrity passes. Keep secrets in private files
-   or pipes, off argv, traces and logs. Delete owned fixtures and scratch on exit.
-
-**Expected changes.** Zero product lines, 100–150 lines of rehearsal code in the script above,
-zero separate test lines and 40–60 guide and backlog lines in `docs/local-deployment.md` and `docs/backlog.md`. Record pins and
-redacted results. Cloud owns storage and the rehearsal. Waitron owns capture and restore checks.
-Out of scope are catalogue, retention, controllers, tooling tests, activation, handover, fiscal
-authority and production.
+Keep the proof in `scripts/rehearse-hosted-venue-backup.mjs` (120–200 lines) and its instructions
+and limit in `docs/local-deployment.md` and `docs/backlog.md` (40–70 lines). Expect zero product or
+separate test lines. Run the proof against real Waitron, real SeaweedFS and real kind on the Linux
+test box. Keep keys off arguments and logs. Record the first named failure or the complete pass.
+Automatic backup scheduling, catalogue changes, activation and production remain outside this slice.
