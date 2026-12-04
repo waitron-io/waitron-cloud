@@ -271,9 +271,14 @@ takeover. P6/D115 owns delivery with P1/P4/P7, D608's owner checks, A951 and D10
 The [local hosted venue rehearsal](local-deployment.md#rehearse-a-hosted-venue-restart)
 renders two gVisor demos from one template. Each keeps its data through reapply and
 replacement of one pod, with its own storage claim backed by a directory on the same
-kind node. Replace the local template with workloads from the production release
-when the deployment renderer supports them. Qualify runtime and network isolation,
-storage limits and resource limits on the production layout.
+kind node. The [local isolation rehearsal](local-deployment.md#rehearse-isolation-between-hosted-venues)
+checks that the two demos on one worker keep separate disks, accept connections
+from the cell client and cannot reach the other test targets. Calico blocks connections
+to the shared worker in that cluster. Both demos have CPU and memory limits, and
+one stays responsive while the other reaches its CPU limit. Replace the local template
+with workloads from the production release when the deployment renderer supports
+them. Qualify runtime, network isolation, storage limits and resource limits on
+the production layout, which currently plans for EKS's default networking.
 The [local placement rehearsal](local-deployment.md#rehearse-hosted-venue-placement-by-busy-hours)
 uses sample busy hours and spare capacity to place new demos on two workers. Production
 load measurement, the threshold for measured busy hours, and moves between workers remain open.

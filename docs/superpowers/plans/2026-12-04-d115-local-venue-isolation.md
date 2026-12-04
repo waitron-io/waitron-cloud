@@ -1,13 +1,11 @@
 # D115 local hosted venue isolation
 
-**PLAN FOR APPROVAL**
-
 Run two synthetic venues on one worker. From the cell client, reach both and measure how quickly one
 answers while the other hits its CPU limit. Check that each venue can read only its own disk and that
 its outgoing connections to the named targets are blocked. The Lane G watcher set the scope on
-4 December 2026 at 11:41 CET in `~/waitron-campaign-g/questions.md`. Build after Claude’s review and
-watcher clearance. Use disposable local kind and synthetic data. Production sizing, fiscal changes and
-provider work are outside this slice.
+4 December 2026 at 11:41 CET in `~/waitron-campaign-g/questions.md` and cleared the plan at 12:00 CET
+after Claude’s review. Use disposable local kind and synthetic data. Production sizing, fiscal
+changes and provider work are outside this slice.
 
 ## Build
 

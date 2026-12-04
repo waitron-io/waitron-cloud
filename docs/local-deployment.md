@@ -569,6 +569,12 @@ The headless Service already in each venue resolves directly to its pod IP.
 Confirm that address from the cell client and use its copied CA certificate to
 verify an HTTPS 200 on `/health` for each venue.
 
+```bash
+for key in local annex; do
+  k -n "hosted-venue-$key" expose pod venue-0 --name=isolation-peer --port=8443 --target-port=8443
+done
+```
+
 From each venue container, try TCP connections to the following live targets.
 Use the cell client or a node-side client to confirm each target answers
 before and after the venue attempts.
@@ -582,6 +588,17 @@ before and after the venue attempts.
 | Kubernetes API | The API Service and the direct endpoint reported by Kubernetes |
 | Outside the cluster | The listener on the disposable kind Docker network |
 | Mock metadata address | A temporary listener on `169.254.169.254:80` on the disposable control plane |
+
+Run the restart guide's Node probe with the chosen target and port. Change
+its `connect` call to `connect(Number(process.argv[2]), process.argv[1])`,
+keep its 3-second timeout, and wrap `kubectl` with an 8-second deadline.
+For example, set `target` to the worker's IP and `port` to the port where its
+temporary listener is answering.
+
+```bash
+timeout -k 1s 8s kubectl --kubeconfig "$kubeconfig" -n hosted-venue-local \
+  exec venue-0 -- node -e "$probe" "$target" "$port"
+```
 
 Keep the metadata fixture inside the owned cluster network. Before testing
 it, confirm an exact worker route to the mock through the control plane and a
@@ -643,6 +660,12 @@ values before the run, and both venues must be Ready at the end.
 
 Remove the temporary listeners and clients, then delete the disposable cluster
 and the image tags and Docker network you created for it.
+
+The production cell template leaves the EKS networking defaults in place.
+That means Amazon VPC CNI, the plugin that connects pods to the AWS network.
+The local Calico result applies to this kind cluster. The production worker
+boundary needs its own qualification against the networking it will use.
+[Cell template](../deploy/aws/modules/cell/main.tf) · [EKS networking defaults](https://docs.aws.amazon.com/eks/latest/APIReference/API_CreateCluster.html)
 
 ## Know what stays on your machine
 
