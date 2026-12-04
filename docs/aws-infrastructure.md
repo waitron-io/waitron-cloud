@@ -644,8 +644,7 @@ recovery and replication; it consumes the completed key, store and database
 references and creates no cell identity. The two-cell fixture checks seven
 runtime policies and eight roles in each country cell, plus two shared policies.
 The same exact action, resource and encryption-context checks cover both policy
-sets. The global module checks the recovery role's account and the provider's
-region and outputs an empty policy attachment map.
+sets. Global outputs an empty policy attachment map.
 
 The country root derives planned bucket names from its authenticated account and
 passes them to the shared policies. The replication-role reference waits for
