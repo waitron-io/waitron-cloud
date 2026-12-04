@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { renderHostedVenue } from './render-hosted-venue.mjs';
@@ -89,6 +91,58 @@ test('the local hosted venue renderer refuses invalid venue keys without a manif
   assert.equal(result.status, 1, result.stderr);
   assert.equal(result.stdout, '');
   assert.match(result.stderr, /venue key/i);
+});
+
+const hourly = (...loads) => Array.from({ length: 168 }, (_, hour) => loads[hour] ?? 0);
+const resident = (worker, ...loads) => ({ venueKey: `venue-${worker}`, worker, profile: hourly(...loads) });
+const placement = { workers: ['worker-b', 'worker-a'], existing: [], profile: hourly(0, 2), capacity: 10, spareRoom: 2 };
+
+for (const [criterion, existing, worker] of [
+  ['overlap ahead of peak', [resident('worker-a', 0, 1), resident('worker-b', 6)], 'worker-b'],
+  ['peak after overlap', [resident('worker-a', 6), resident('worker-b', 4)], 'worker-b'],
+  ['hostname after peak', [], 'worker-a'],
+  ['exact hourly fit', [resident('worker-a', 0, 7), resident('worker-b', 0, 6)], 'worker-b'],
+  ['hours shared with two residents count once', [
+    resident('worker-a', 0, 1),
+    { ...resident('worker-a', 0, 1), venueKey: 'second-a' },
+    resident('worker-b', 0, 3),
+  ], 'worker-a'],
+]) {
+  test(`hosted venue placement uses ${criterion}`, () => {
+    const expected = renderHostedVenue('new');
+    expected.items.find(item => item.kind === 'StatefulSet').spec.template.spec.nodeSelector = { 'kubernetes.io/hostname': worker };
+    assert.deepEqual(renderHostedVenue('new', { ...placement, existing }), expected);
+  });
+}
+
+test('hosted venue placement refuses invalid input and a repeat venue key', () => {
+  for (const change of [
+    { profile: [2] }, { profile: hourly(-1) }, { spareRoom: 11 },
+    { workers: ['worker-a', 'worker-a'] }, { existing: [resident('unknown', 0, 1)] },
+    { existing: [{ ...resident('worker-a', 0, 1), venueKey: 'new' }] },
+  ]) {
+    assert.throws(() => renderHostedVenue('new', { ...placement, ...change }), /placement|already placed/i);
+  }
+});
+
+test('hosted venue placement CLI emits a manifest only when a worker has room', t => {
+  const dir = mkdtempSync(join(tmpdir(), 'venue-placement-'));
+  t.after(() => rmSync(dir, { recursive: true }));
+  const file = join(dir, 'placement.json');
+  const renderer = fileURLToPath(new URL('./render-hosted-venue.mjs', import.meta.url));
+  const render = input => {
+    writeFileSync(file, JSON.stringify(input));
+    return spawnSync(process.execPath, [renderer, 'new', file], { encoding: 'utf8' });
+  };
+  const fits = render(placement);
+  assert.equal(fits.status, 0, fits.stderr);
+  const workload = JSON.parse(fits.stdout).items.find(item => item.kind === 'StatefulSet');
+  assert.deepEqual(workload.spec.template.spec.nodeSelector, { 'kubernetes.io/hostname': 'worker-a' });
+
+  const full = render({ ...placement, existing: [resident('worker-a', 0, 7), resident('worker-b', 0, 7)] });
+  assert.equal(full.status, 1, full.stderr);
+  assert.equal(full.stdout, '');
+  assert.match(full.stderr, /no worker has room/i);
 });
 
 test('the Spain handoff yields a stable file with all pinned release images', () => {
