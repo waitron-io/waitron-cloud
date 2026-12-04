@@ -91,6 +91,7 @@ test('the nominated spare moves the same address once and an exact retry reads i
  const original=await f.store.provision(f.v.installationId,f.cellId,f.key);
  const h=emergencyHandover(f),nominated=await h.nominate();
  assert.equal(nominated.status,200,await nominated.text());
+ assert.throws(()=>createAccountApp({...h.options,config:{...h.options.config,production:true}}),/emergency_handover.test_mode_required/);
  const plannedOnly=createAccountApp({...h.options,emergencyHandover:false,plannedHandover:true});
  assert.equal((await h.submit(plannedOnly)).status,404);
  const first=await h.submit();
@@ -100,6 +101,9 @@ test('the nominated spare moves the same address once and an exact retry reads i
  assert.equal(moved.placement.publicHostname,original.publicHostname);
  assert.equal(moved.placement.staffHostname,original.staffHostname);
  assert.equal(moved.placement.peerPublicKey,h.spare.tunnelPublicKey);
+ const retired=await h.post('renew',f.v.proof('renew'));
+ assert.equal(retired.status,403);
+ assert.deepEqual(await retired.json(),{error:'revoked',emergencyChart:h.chart});
  const restarted=createAccountApp({...h.options,pool:f.db.secondPool});
  assert.deepEqual(await (await h.submit(restarted)).json(),moved);
  const changed=Buffer.from(JSON.stringify(JSON.parse(Buffer.from(h.chart,'base64url').toString()),null,1)).toString('base64url');
@@ -111,7 +115,37 @@ test('the nominated spare moves the same address once and an exact retry reads i
  assert.equal((await h.submit(restarted)).status,409);
 });
 
-test('an expired or withdrawn spare cannot move the address',async t=>{
+test('the spare can recover its committed installation ID after the venue trial expires',async t=>{
+ const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,f.v);
+ await f.store.provision(f.v.installationId,f.cellId,f.key);
+ const h=emergencyHandover(f);
+ assert.equal((await h.nominate()).status,200);
+ const first=await h.submit();
+ assert.equal(first.status,200,await first.clone().text());
+ const moved=await first.json();
+ await f.db.pool.query(`UPDATE billing_trials SET started_on=(clock_timestamp() AT TIME ZONE 'UTC')::date-14,
+  ends_on=(clock_timestamp() AT TIME ZONE 'UTC')::date WHERE venue_id=$1`,[f.v.venueId]);
+ const restarted=createAccountApp({...h.options,pool:f.db.secondPool});
+ const retry=await h.submit(restarted);
+ assert.equal(retry.status,200,await retry.clone().text());
+ assert.deepEqual(await retry.json(),moved);
+ assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes,[]);
+});
+
+test('the spare can move the route while the old box’s renewal allowance is full',async t=>{
+ const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
+ await startGuestMenuTrial(f.db.pool,f.v);
+ await f.store.provision(f.v.installationId,f.cellId,f.key);
+ const h=emergencyHandover(f);
+ assert.equal((await h.nominate()).status,200);
+ const limiter=new AccountRateLimiter(f.db.pool,f.db.rateKey);
+ for(let n=0;n<29;n++)await limiter.consume([{scope:'installation-key',subject:f.v.installationId,limit:30,windowSeconds:60}]);
+ const moved=await h.submit();
+ assert.equal(moved.status,200,await moved.text());
+});
+
+test('an expired or withdrawn spare or a revoked source cannot move the address',async t=>{
  const f=await fixture('test-venue-levels');t.after(()=>f.db.close());
  await startGuestMenuTrial(f.db.pool,f.v);
  await f.store.provision(f.v.installationId,f.cellId,f.key);
@@ -124,6 +158,9 @@ test('an expired or withdrawn spare cannot move the address',async t=>{
  assert.equal((await h.post('renew',f.v.proof('renew'))).status,200);
  assert.equal((await h.submit()).status,403);
  assert.deepEqual((await f.store.manifest(f.cellId,Date.now())).routes.map(r=>r.installationId),[f.v.installationId]);
+ assert.equal((await h.nominate()).status,200);
+ assert.equal((await h.post('revoke',f.v.proof('revoke'))).status,200);
+ assert.equal((await h.submit()).status,403);
 });
 
 test('a signed planned move restores the same guest menu URL after the old box stops serving',async t=>{

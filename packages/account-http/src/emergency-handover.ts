@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
-import {EMERGENCY_HANDOVER_REQUEST_MAX_BYTES,InstallationError,readMachineClaims,requireVenueService,verifyEmergencyHandover} from '@waitron-cloud/registration';
+import {EMERGENCY_HANDOVER_REQUEST_MAX_BYTES,InstallationError,levelAllows,readMachineClaims,readVenuePermissions,verifyEmergencyHandover} from '@waitron-cloud/registration';
 import {readRemotePlacement,RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {AccountHttpError} from './errors.ts';
 import {currentTestSource,handoverTransaction,moveHandoverPlacement,readHandoverSource} from './planned-handover.ts';
@@ -23,11 +23,11 @@ export async function emergencyHandoverResponse(c:Context,{pool,origin,ip,consum
  const old=await readHandoverSource(pool,claims.installationId);
  if(old?.environment!=='test'||!old.emergency_handover)throw denied();
  verifyEmergencyHandover(envelope,{origin,sourceInstallationId:old.id,venueId:old.venue_id,spare:old.emergency_handover.spare},Date.now());
- await consume([{scope:'installation-key',subject:old.id,limit:30,windowSeconds:60}]);
+ await consume([{scope:'installation-key',subject:old.emergency_handover.spare.cloudPublicKey,limit:30,windowSeconds:60}]);
 
  try{
   return c.json(await handoverTransaction(pool,async client=>{
-   await requireVenueService(client,old.venue_id,'remote_access','test-venue-levels');
+   const permission=await readVenuePermissions(client,old.venue_id,'test-venue-levels');
    const locked=await readHandoverSource(client,old.id,true);
    if(locked?.environment!=='test'||locked.venue_id!==old.venue_id||!locked.emergency_handover)throw denied();
    const state=locked.emergency_handover,{spare,completed}=state;
@@ -43,7 +43,7 @@ export async function emergencyHandoverResponse(c:Context,{pool,origin,ip,consum
     if(placement?.peerPublicKey!==spare.tunnelPublicKey||placement.venueId!==locked.venue_id)throw notMoved();
     return {installationId:placement.installationId,venueId:placement.venueId,placement};
    }
-   if(!currentTestSource(locked)||state.expiresAt<=Date.now())throw denied();
+   if(!levelAllows(permission.level,'remote_access')||!currentTestSource(locked)||state.expiresAt<=Date.now())throw denied();
    const result=await moveHandoverPlacement(client,new RemoteAccessStore(pool,'test-venue-levels'),locked,spare);
    if(state.expiresAt<=Date.now())throw denied();
    await client.query('UPDATE installations SET emergency_handover=$2 WHERE id=$1',

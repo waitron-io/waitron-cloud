@@ -350,7 +350,7 @@ export {authorizeFlow,FlowAuthorityError} from './flow-authority.ts';
 export type {BoundFlow,FlowPermit} from './flow-authority.ts';
 
 export {readBillingVenue,readVenueHistory} from './billing-venues.ts';
-export {effectiveVenueLevel} from './venue-service-rules.ts';
+export {effectiveVenueLevel,levelAllows} from './venue-service-rules.ts';
 
 export {SignInCheckError, type SignInCheckMailer} from './sign-in-check.ts';
 

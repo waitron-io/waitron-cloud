@@ -3020,6 +3020,8 @@ local signing, Cloud signing and tunnel public keys. Each fresh naming renewal
 gives the spare 24 hours to take over and gives the current box its usual
 one-hour lease. Replaying a renewal leaves the deadline unchanged. A fresh
 renewal that omits the spare withdraws permission. So does Cloud revocation.
+Send the existing `{}` renewal body when the switch is off or in production.
+A renewal naming a spare in either setting receives `401 invalid_proof`.
 
 After local emergency activation commits, POST to
 `/api/installations/emergency-handover` with the spare’s Cloud signature,
@@ -3033,8 +3035,10 @@ move. Renew and obtain a fresh staff certificate with the new installation ID.
 After a missing reply, retry with the same operation ID and chart and a fresh
 signature timestamp. Cloud returns the committed result while that replacement
 still owns the nominated tunnel route. A different operation or chart gets
-`409 handover_not_moved` once the permission has been used. On `429`, wait for
-`Retry-After`. The emergency request limit is 65,536 bytes, including JSON.
+`409 handover_not_moved` once the permission has been used. The spare can
+recover its installation ID after the venue’s trial expires. Access still
+follows the venue’s current service level. On `429`, wait for `Retry-After`.
+The emergency request limit is 65,536 bytes, including JSON.
 
 The old box receives `403 {"error":"revoked","emergencyChart":"…"}` on its next
 authenticated lifecycle call, including a fresh renewal after its lease expires.
