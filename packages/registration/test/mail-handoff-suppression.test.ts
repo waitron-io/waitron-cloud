@@ -374,15 +374,59 @@ for(const purpose of ['account','relay','relay installation'])test(`${purpose} a
  }finally{await held.query('ROLLBACK');await run?.catch(()=>{});held.release();await f.close();}
 });
 
-test('missing retained relay keys leave the queue retryable without fabricating a recipient block',async t=>{
- const f=await relayFixture();try{
-  await originalAttempt(f,'seed@example.test');const v=await f.venue(),body=await v.submit(),s=await smtp(t);
-  const worker=new RelayWorker(f.pool,{...f.config,smtpPort:s.port,ses:{...ses,recipientKeys:{activeKeyId:'v2',keys:{v2:rotated.keys.v2}}}});
-  await assert.rejects(worker.runOnce(),{message:'mail_keys_unavailable'});
-  const row=await f.row(body.messageId);assert.equal(row.state,'queued');assert.equal(row.reason,null);assert.equal(row.attempts,0);assert.ok(row.payload);
-  assert.equal(s.captured.length,0);assert.equal((await f.pool.query('SELECT count(*) FROM mail_attempts WHERE queue_id=$1',[body.messageId])).rows[0].count,'0');
-  assert.equal((await f.pool.query('SELECT count(*) FROM mail_suppressions')).rows[0].count,'0');
- }finally{await f.close();}
+async function relayWithMissingRetainedKey(t:TestContext){
+ const f=await relayFixture();t.after(()=>f.close());
+ await originalAttempt(f,'seed@example.test');
+ const venue=await f.venue(),body=await venue.submit(),s=await smtp(t);
+ const worker=new RelayWorker(f.pool,{...f.config,smtpPort:s.port,ses:{...ses,recipientKeys:{activeKeyId:'v2',keys:{v2:rotated.keys.v2}}}});
+ return {f,venue,body,s,worker};
+}
+
+test('missing retained relay keys release capacity while leaving the message retryable without a recipient block',async t=>{
+ const {f,venue,body,s,worker}=await relayWithMissingRetainedKey(t);
+ const before=await f.row(body.messageId);
+ const clock=async()=>(await f.pool.query<{now:Date}>('SELECT clock_timestamp() AS now')).rows[0]!.now.getTime();
+ const started=await clock();
+ await assert.rejects(worker.runOnce(),{message:'mail_keys_unavailable'});
+ const finished=await clock();
+ const row=await f.row(body.messageId);
+ assert.equal(row.state,'queued');assert.equal(row.reason,null);assert.equal(row.attempts,0);assert.ok(row.payload);
+ assert.deepEqual(row.payload,before.payload);assert.deepEqual(row.expires_at,before.expires_at);
+ assert.equal(s.captured.length,0);assert.equal((await f.pool.query('SELECT count(*) FROM mail_attempts WHERE queue_id=$1',[body.messageId])).rows[0].count,'0');
+ assert.equal((await f.pool.query('SELECT count(*) FROM mail_suppressions')).rows[0].count,'0');
+
+ const held=[];
+ for(let i=0;i<3;i++)held.push((await venue.submit()).messageId);
+ await f.pool.query("UPDATE relay_messages SET claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '1 minute' WHERE message_id=ANY($1::uuid[])",[held]);
+ const healthy=await venue.submit();
+ const otherWorker=new RelayWorker(f.pool,{...f.config,smtpPort:s.port});
+ assert.equal(await otherWorker.runOnce(),true,'the healthy message can use the fourth slot');
+ assert.equal((await f.row(healthy.messageId)).state,'accepted');assert.equal(s.captured.length,1);
+ assert.equal((await f.row(body.messageId)).state,'queued');
+ assert.equal(row.claim_id,null);assert.equal(row.lease_until,null);
+ assert.ok(row.available_at.getTime()>=started+60_000&&row.available_at.getTime()<=finished+60_000,
+  'retry eligibility stays within the original claim window');
+});
+
+test('a message with a missing retained relay key expires before its retry date',async t=>{
+ const {f,body,s,worker}=await relayWithMissingRetainedKey(t);
+ await assert.rejects(worker.runOnce(),{message:'mail_keys_unavailable'});
+ await f.pool.query("UPDATE relay_messages SET expires_at=clock_timestamp()-interval '1 second' WHERE message_id=$1",[body.messageId]);
+ assert.equal(await worker.runOnce(),true,'expiry is handled while the retry is deferred');
+ const row=await f.row(body.messageId);
+ assert.equal(row.state,'expired');assert.equal(row.payload,null);assert.equal(s.captured.length,0);
+});
+
+test('venue setup stays unchanged when the relay refuses a retained relay key',async t=>{
+ const {f,venue,s}=await relayWithMissingRetainedKey(t);
+ const venueId=venue.grant.venueId;
+ await f.pool.query(`INSERT INTO billing_service_authority(organisation_id,legal_business_id,venue_id,revision,setup_grant_active,setup_grant_until)
+  SELECT organisation_id,legal_business_id,id,1,true,(clock_timestamp() AT TIME ZONE 'UTC')::date-1 FROM venues WHERE id=$1`,[venueId]);
+ const authority=async()=>(await f.pool.query('SELECT revision,setup_grant_active,setup_grant_until FROM billing_service_authority WHERE venue_id=$1',[venueId])).rows[0];
+ const before=await authority();
+ const worker=new RelayWorker(f.pool,{...f.config,smtpPort:s.port,ses:{...ses,recipientKeys:{activeKeyId:'v2',keys:{v2:rotated.keys.v2}}}},'test-venue-levels');
+ await assert.rejects(worker.runOnce(),{message:'mail_keys_unavailable'});
+ assert.deepEqual(await authority(),before,'refusing mail must not commit an unrelated setup change');
 });
 
 test('trusted manual suppression waits for the shared scope before committing either block',async()=>{
