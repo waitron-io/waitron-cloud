@@ -42,6 +42,8 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
    assert.equal(await item.locator('p').textContent(), suggestion.description);
    assert.equal(await item.locator('em').count(), 0);
    if (screenshots) {
+    await item.getByRole('button', {name: locale === 'en' ? /^Comments/ : /^Comentarios/}).press('Enter');
+    await item.getByRole('textbox', {name: locale === 'en' ? 'Comment' : 'Comentario', exact: true}).waitFor();
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await page.locator('article.installation').screenshot({path: `${screenshots}/${locale}-${colorScheme}-${width}.png`});
    }
@@ -52,6 +54,42 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
   await page.getByRole('button', {name: /^Vote/}).click();
   await page.getByText('1 vote', {exact: true}).waitFor();
   await page.getByText('Voted', {exact: true}).waitFor();
+
+  const comment = 'Keep <em>all</em> the shortcuts.';
+  await page.getByRole('button', {name: /^Comments/}).click();
+  const field = page.getByRole('textbox', {name: 'Comment', exact: true});
+  const post = page.getByRole('button', {name: 'Post comment', exact: true});
+  await field.fill('   ');
+  await post.click();
+  await page.getByText('Enter a comment of up to 2,000 characters.', {exact: true}).waitFor();
+  await field.fill(comment);
+  const commentPath = '**/api/account/country-feature-requests/comments/post';
+  await page.route(commentPath, route => route.fulfill({status: 503, json: {error: 'unavailable'}}), {times: 1});
+  await post.click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(await field.inputValue(), comment);
+  assert.equal(await field.evaluate(element => element.matches(':focus')), true, 'failed post leaves focus on the comment');
+  await post.click();
+  const commentText = page.getByText(comment, {exact: true});
+  await commentText.waitFor();
+  assert.equal(await field.inputValue(), '');
+  assert.equal(await field.evaluate(element => element.matches(':focus')), true, 'successful post leaves focus on the comment');
+  assert.equal(await field.getAttribute('dir'), 'auto');
+  assert.equal(await commentText.locator('em').count(), 0);
+
+  const peer = await connectedVenue(f.db, f.issuer, f.origin);
+  const peerEmail = (await f.db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1', [peer.accountId])).rows[0].email;
+  const peerContext = await f.browser.newContext();
+  assert.equal((await contextSignIn(f, peerContext, peerEmail, 'A long enough test password')).status(), 200);
+  const peerPage = await peerContext.newPage();
+  peerPage.setDefaultTimeout(7000);
+  const readComments = async () => {
+   await peerPage.goto(f.origin + '/account/venues#lang=en');
+   await peerPage.getByRole('button', {name: 'Feature requests', exact: true}).click();
+   await peerPage.getByRole('button', {name: /^Comments/}).click();
+  };
+  await readComments();
+  await peerPage.getByText(comment, {exact: true}).waitFor();
 
   await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [operator]);
   await f.db.pool.query(`INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at)
@@ -70,9 +108,11 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
    await staffPage.getByRole('button', {name: title, exact: true}).click();
    await staffPage.getByRole('heading', {name: suggestion.title, exact: true}).waitFor();
    if (screenshots) {
+    await staffPage.getByRole('button', {name: locale === 'en' ? /^Comments/ : /^Comentarios/}).press('Enter');
+    await staffPage.getByText(comment, {exact: true}).waitFor();
     assert.ok(await staffPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await staffPage.locator('main').screenshot({path: `${screenshots}/operator-${locale}-${colorScheme}-${width}.png`});
-    await staffPage.getByRole('button', {name: locale === 'en' ? /^Hide suggestion/ : /^Ocultar sugerencia/}).press('Enter');
+    await staffPage.getByRole('button', {name: locale === 'en' ? /^Hide comment/ : /^Ocultar comentario/}).press('Enter');
     assert.ok(await staffPage.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
     await staffPage.locator('main').screenshot({path: `${screenshots}/confirm-${locale}-${colorScheme}-${width}.png`});
    }
@@ -97,6 +137,16 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
   await input.fill(code);
   await staffPage.locator('#action-proof-verify').click();
   await proof.waitFor({state: 'detached'});
+  await staffPage.getByRole('button', {name: 'Cancel', exact: true}).click();
+  await staffPage.getByRole('button', {name: /^Comments/}).click();
+  await staffPage.getByText(comment, {exact: true}).waitFor();
+  await staffPage.getByRole('button', {name: /^Hide comment/}).click();
+  await confirm.click();
+  await staffPage.getByText('No comments yet.', {exact: true}).waitFor();
+  await readComments();
+  await peerPage.getByText('No comments yet.', {exact: true}).waitFor();
+  await peerPage.getByText('1 vote', {exact: true}).waitFor();
+  await staffPage.getByRole('button', {name: /^Hide suggestion/}).click();
   await confirm.click();
   await staffPage.getByRole('heading', {name: suggestion.title, exact: true}).waitFor({state: 'detached'});
   await page.reload();

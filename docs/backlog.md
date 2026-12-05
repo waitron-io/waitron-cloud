@@ -593,15 +593,17 @@ order. Remote access matters most because Waitron's customer-facing features wai
    Cloud accepts a report dated before the current owner took over and omits it from both accounts' Sent reports.
    The report example at switch-on stays with Waitron.
    Cloud's [browser rehearsal](../apps/portal/test/country-feature-requests-browser.test.ts)
-   covers sending, voting and hiding shared text. The [account check](../packages/account-http/test/country-feature-requests.test.ts)
+   covers sending, voting, anonymous comments and hiding shared text. The [account check](../packages/account-http/test/country-feature-requests.test.ts)
    checks that two venues or successive owners in the same organisation share a vote. The Waitron
    feature form remains open.
    Cloud still needs production automatic report receipts, private bug status and
-   authenticated country issue linking, country feature comments, the rest of the operator console and common country routes, grant integration and
+   authenticated country issue linking, the rest of the operator console and common country routes, grant integration and
    customer-visible staff history. Joining country lists waits for a second country and an
    owner decision. Privacy, retention and qualified country support authority remain open.
    Decide how to handle repeated personal-data text and how to erase votes when you erase
-   the associated suggestions or organisations.
+   the associated suggestions or organisations. Before enabling comments beyond the disposable
+   demo, settle comment retention, including comments under a hidden suggestion, erasure with
+   a venue or suggestion, and audit retention.
    Pending-action operator notices still need a production mail route.
 
 Production email (D102: bounces and complaints) is already tracked and is not repeated here.

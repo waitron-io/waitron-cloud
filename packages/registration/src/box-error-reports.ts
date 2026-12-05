@@ -62,13 +62,17 @@ function attachmentValue(fingerprint: AttachmentDescriptor, text: string|undefin
   || createHash('sha256').update(text).digest('hex') !== fingerprint.bodySha256) throw new InstallationError('invalid_proof');
  try { return parseJsonWithUniqueFields(text); } catch { return invalid(); }
 }
+function visibleFeatureText(text: string) {
+ return !/\p{Bidi_Control}/u.test(text) && !!text.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim();
+}
+export function isFeatureRequestDescription(value: unknown): value is string {
+ return description(value) && visibleFeatureText(value);
+}
 function featureText(value: unknown) {
  if (!object(value, ['title', 'description']) || typeof value.title !== 'string' || !isWellFormed(value.title)
   || [...value.title].length > 120 || /[\u0000-\u001f\u007f-\u009f]/u.test(value.title)
-  || !description(value.description)) return invalid();
- const title = value.title.trim(), detail = value.description.trim();
- if ([title, detail].some(text => /\p{Bidi_Control}/u.test(text) || !text.replace(/\p{Default_Ignorable_Code_Point}/gu, '').trim())) return invalid();
- return {title, description: detail};
+  || !visibleFeatureText(value.title) || !isFeatureRequestDescription(value.description)) return invalid();
+ return {title: value.title.trim(), description: value.description.trim()};
 }
 function staffBody(action:'staff-report'|'staff-description', value: unknown, text: string, now:number):StaffAttachment{
  if(action==='staff-description'){

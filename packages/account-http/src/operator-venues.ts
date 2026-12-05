@@ -3,7 +3,7 @@ import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
 import {lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,transaction,type SecurityAuditEventType} from '@waitron-cloud/registration';
-import {featureRequestCountry,listCountryFeatureRequests} from './country-feature-requests.ts';
+import {featureRequestCountry,listCountryFeatureRequests,listFeatureRequestComments,lockVisibleFeatureRequest} from './country-feature-requests.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
@@ -34,7 +34,8 @@ type Boundary={pool:Pool;operator:string|undefined;country:string;featureRequest
 export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  const path=c.req.path,resume=path===base+'/paid-mail-resume';
  const listFeatures=path===base+'/feature-requests/list',hideFeature=path===base+'/feature-requests/hide';
- if(!o||((listFeatures||hideFeature)?!o.featureRequests:!resume&&path!==base+'/read'&&path!==base+'/address-lookup'))throw missing();
+ const listComments=path===base+'/feature-requests/comments/list',hideComment=path===base+'/feature-requests/comments/hide';
+ if(!o||((listFeatures||hideFeature||listComments||hideComment)?!o.featureRequests:!resume&&path!==base+'/read'&&path!==base+'/address-lookup'))throw missing();
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==o.origin)throw new AccountHttpError(403,'forbidden');
  const token=readSessionCookie(c,o.secure)??'',csrfToken=c.req.header('x-csrf-token')??'';
@@ -54,6 +55,37 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
    const {rows}=await listCountryFeatureRequests(client,o.country);
    await authorize(client);
    return {requests:rows};
+  }));
+ }
+ if(listComments||hideComment){
+  const {requestId,commentId}=body;
+  if(typeof requestId!=='string'||!uuid.test(requestId)||Object.keys(body).length!==(hideComment?2:1)
+    ||hideComment&&(typeof commentId!=='string'||!uuid.test(commentId)))throw invalid();
+  if(listComments)return c.json(await transaction(o.pool,async client=>{
+   await authorize(client);
+   const comments=await listFeatureRequestComments(client,o.country,requestId);
+   await authorize(client);
+   return {comments};
+  }));
+  return c.json(await transaction(o.pool,async client=>{
+   await requireAccountActionProof(client,token,csrfToken);
+   const parentId=await lockVisibleFeatureRequest(client,o.country,requestId);
+   await requireAccountActionProof(client,token,csrfToken);
+   if(!parentId)throw missing();
+   const {rows:[comment]}=await client.query<{venue_id:string;organisation_id:string;hidden_at:Date|null}>(`
+    SELECT c.venue_id,v.organisation_id,c.hidden_at FROM country_feature_request_comments c JOIN venues v ON v.id=c.venue_id
+    WHERE c.request_id=$1 AND c.public_id=$2 FOR NO KEY UPDATE OF c`,[parentId,commentId]);
+   await requireAccountActionProof(client,token,csrfToken);
+   if(!comment)throw missing();
+   if(!comment.hidden_at){
+    await client.query("UPDATE country_feature_request_comments SET text='',hidden_at=clock_timestamp() WHERE public_id=$1",[commentId]);
+    const type='feature_request_comment.hidden';
+    await recordSecurityAuditEvent(client,{organisationId:comment.organisation_id,venueId:comment.venue_id,type,
+     actorKind:'platform_account',actorId:actor,subjectKind:'feature_request_comment',subjectId:commentId as string,
+     sourceId:securityAuditSourceId(type,commentId as string)});
+    await requireAccountActionProof(client,token,csrfToken);
+   }
+   return {hidden:true};
   }));
  }
  if(hideFeature){

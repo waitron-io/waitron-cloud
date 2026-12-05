@@ -79,6 +79,10 @@ summary { cursor: pointer; }
 .country-feature-requests h5 { font-size: 1em; font-weight: 600; margin-block: .75rem .25rem; }
 .country-feature-requests li p { margin-block-start: 0; white-space: pre-wrap; }
 
+.country-feature-requests .text-button + .feature-comments-toggle { margin-inline-start: var(--wt-space-3); }
+.feature-comment-form { display: grid; gap: .25rem; }
+.feature-comment-form button { justify-self: start; }
+
 .alert-choice { display: flex; align-items: flex-start; gap: .75rem; margin-block: 1rem; }
 .alert-choice input { flex: none; width: auto; margin-top: .25rem; }
 

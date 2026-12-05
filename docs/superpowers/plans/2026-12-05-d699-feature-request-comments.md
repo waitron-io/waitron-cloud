@@ -1,0 +1,20 @@
+# D699 Comments on country feature requests
+
+A test venue owner can post a comment and another eligible venue in that country can read it. Staff can hide it while the suggestion and its votes stay visible. The owner and staff lists show no author name, venue, account or diagnostics. D689 (#1583) supplies the list, vote and moderation screens. Lane J’s watcher queued this on 5 December at 04:54. Lane G’s watcher recorded the owner’s “approved” for the D609 design on 8 November at 14:28 (`archive/questions-to-2026-11-08.md:205–207`). [D609 design](../specs/2026-11-07-cloud-operator-console-support-design.md)
+
+## Disposable demo decisions
+
+The watcher cleared this plan on 5 December at 06:01 CET in Lane J’s questions. Owners who can vote can post without voting. Hiding clears the text. A private source venue link identifies the organisation for the hide audit and lets future venue erasure find the comment. The portal’s current removal only marks the installation. [Portal removal](../../../packages/registration/src/installations.ts#L274)
+
+Before shared or production rollout, settle retention, deletion of comments under erased suggestions, audit retention and staff authority. The demo has no purge operation. [Lifecycle journal](../../data-lifecycle-journal.md#venue-lifecycle-journal) · [Audit retention](../../security-audit.md#retention-boundary)
+
+## Build after watcher clearance
+
+1. Append `109_country_feature_request_comments.sql` and register it in `migrate.ts`. Store the parent, public comment UUID, source venue, bounded text and creation and hide times. Add `feature_request_comment.hidden` and subject `feature_request_comment` to the migration audit checks and `security-audit.ts`. Update current schema pins and the empty table list in `fiscal-registry-schema.test.ts`.
+2. In account-http `app.ts` and `country-feature-requests.ts`, add `/comments/list` and `/comments/post` under `/api/account/country-feature-requests`, with `{venueId,requestId}` and `{venueId,requestId,text}`. Reuse D689’s gate, session, origin, CSRF, venue, country and account limit. Trim text and reject lengths outside 1–2,000 characters or above 8,192 bytes. Return `{id,text}` for a post and `{comments}` with up to 50 newest visible items of that shape for a list. Lock the visible parent `FOR SHARE` for posts and recheck session before commit.
+3. In `operator-venues.ts`, add `/feature-requests/comments/list` and `/feature-requests/comments/hide` under `/api/account/operator/venues` with `{requestId}` and `{requestId,commentId}`. Use the same anonymous projection. Lock the visible parent `FOR SHARE` then the comment `FOR NO KEY UPDATE`. Recheck fresh action proof after waits and before commit. Record the first hide and audit event together using the comment UUID, without text. The source organisation can see the event in its audit export. Unknown, foreign and hidden parents return the same 404 for every comment action.
+4. Extend the country feature request and operator venue screens and controllers, `api.ts`, `app.ts` and `locale.ts`. Load one request’s comments on demand. Share literal text rendering next to `featureRequestItems`. Reuse confirmation and sign-in proof, and ignore replies after leaving the request.
+
+## Checks
+
+Start red. D689 tests the shared eligibility and proof checks. In PostgreSQL, use `country-feature-requests.test.ts` for one sample refusal, text bounds, anonymous replies and the same missing response for unknown, foreign and hidden requests. Use `operator-venues.test.ts` for anonymous replies, proof expiry while waiting and one audit event for repeat hides. Keep the migration history pins. Use `country-feature-requests-boundary.test.ts` for strict shapes and `country-feature-requests-browser.test.ts` for post, cross-venue read, hide and refresh. Build the portal and inspect both screens in English and Spanish, light and dark, at 390 and 1280 pixels. Run `pnpm typecheck` and update `docs/{backlog,box-error-reports,security-audit}.md`. Estimate 400–500 product lines and 280–380 test lines, plus guides. Budget three hours to open the product PR.

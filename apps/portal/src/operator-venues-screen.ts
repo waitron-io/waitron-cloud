@@ -1,7 +1,29 @@
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
-import {featureRequestItems} from './country-feature-requests-screen.ts';
+import type {FeatureRequestText} from './api.ts';
+import {featureCommentList,featureCommentsButton,featureRequestItems} from './country-feature-requests-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
+
+function hideFeatureText(app:PortalApp,entry:FeatureRequestText,disabled:boolean,commentId?:string){
+ const c=app.copy,controller=app.operatorVenues;
+ const key=commentId?`comment-${commentId}`:`feature-${entry.id}`;
+ const hideId=`hide-${key}`,cancelId=`cancel-${key}`,confirmId=`confirm-${key}`,helpId=`hide-help-${key}`;
+ const name=commentId?c.featureCommentHide:c.featureHide;
+ const confirming=commentId?controller.confirmCommentId===commentId:controller.confirmFeatureId===entry.id;
+ const select=(id?:string)=>commentId?controller.confirmComment(id):controller.confirmFeature(id);
+ const focus=(id:string)=>app.root.querySelector<HTMLElement>('#'+id)?.focus();
+ if(confirming)return html`<div role="group" aria-label=${name} aria-describedby=${helpId}>
+  <p id=${helpId}>${commentId?c.featureCommentHideHelp:c.featureHideHelp}</p>
+  <wt-form-actions>
+   <button class="text-button" type="button" id=${cancelId} ?disabled=${disabled}
+    @click=${()=>{select();focus(hideId);}}>${c.featureHideCancel}</button>
+   <button class="text-button" type="button" id=${confirmId} ?disabled=${disabled}
+    @click=${()=>{void app.hideOperatorFeature(entry.id,commentId);}}>${c.featureHideConfirm}</button>
+  </wt-form-actions>
+ </div>`;
+ return html`<button class="text-button" id=${hideId} type="button" ?disabled=${disabled}
+  aria-label=${`${name} · ${entry.title}`} aria-describedby=${commentId?`feature-comment-${commentId}`:nothing} @click=${()=>{select(commentId??entry.id);focus(cancelId);}}>${name}</button>`;
+}
 
 export function operatorVenuesScreen(app:PortalApp){
  const c=app.copy,controller=app.operatorVenues,{venue,results,error}=controller;
@@ -60,24 +82,15 @@ export function operatorVenuesScreen(app:PortalApp){
   }}>${c.countryFeatureRequests}</wt-button>`:html`<section class="country-feature-requests" aria-labelledby="operator-feature-requests">
   <h2 id="operator-feature-requests" tabindex="-1">${c.countryFeatureRequests}</h2>
   ${controller.featureRequests.length?featureRequestItems(controller.featureRequests,true,entry=>{
-    const hideId=`hide-feature-${entry.id}`,confirmId=`confirm-feature-${entry.id}`;
-    if(controller.confirmFeatureId===entry.id)return html`<div role="group" aria-label=${c.featureHide}
-     aria-describedby=${`hide-feature-help-${entry.id}`}>
-     <p id=${`hide-feature-help-${entry.id}`}>${c.featureHideHelp}</p>
-     <wt-form-actions>
-      <button class="text-button" type="button" id=${`cancel-feature-${entry.id}`} ?disabled=${disabled||app.actionProof.pending}
-       @click=${()=>{controller.confirmFeature();app.root.querySelector<HTMLElement>('#'+hideId)?.focus();}}>${c.featureHideCancel}</button>
-      <button class="text-button" type="button" id=${confirmId} ?disabled=${disabled||app.actionProof.pending}
-       @click=${()=>{void app.hideOperatorFeature(entry.id);}}>${c.featureHideConfirm}</button>
-     </wt-form-actions>
+   const panel=controller.comments?.requestId===entry.id?controller.comments:undefined;
+   const busy=disabled||app.actionProof.pending;
+   return html`${hideFeatureText(app,entry,busy)}
+    ${featureCommentsButton(app,entry,!!panel,busy,()=>{void controller.openComments(entry.id);})}
+    <div id=${`comments-${entry.id}`} ?hidden=${!panel}>
+     ${panel?featureCommentList(app,panel.items,controller.pending,comment=>hideFeatureText(app,entry,busy,comment.id)):nothing}
     </div>`;
-    return html`<button class="text-button" id=${hideId} type="button" ?disabled=${disabled||app.actionProof.pending}
-     aria-label=${`${c.featureHide} · ${entry.title}`} @click=${()=>{
-      controller.confirmFeature(entry.id);
-      app.root.querySelector<HTMLElement>(`#cancel-feature-${entry.id}`)?.focus();
-     }}>${c.featureHide}</button>`;
-   }):html`<p role="status">${c.noCountryFeatureRequests}</p>`}
-  ${controller.confirmFeatureId&&app.actionProof.loaded&&!app.actionProof.status?.freshUntil?accountActionProofScreen(app,2):nothing}
+  }):html`<p role="status">${c.noCountryFeatureRequests}</p>`}
+  ${(controller.confirmFeatureId||controller.confirmCommentId)&&app.actionProof.loaded&&!app.actionProof.status?.freshUntil?accountActionProofScreen(app,2):nothing}
  </section>`):nothing}
  ${back}`;
 }
