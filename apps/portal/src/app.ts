@@ -437,8 +437,9 @@ export class PortalApp {
     const session = this.session;
     const route = this.#route;
     // Keep the actions disabled through the session check that can start the page's guarded reads.
-    this.#routeEntrySession = (accountPage && accountPage !== 'staffEmailTitle') || path === '/connect' || path === '/recover'
-      ? session : undefined;
+    const waitForSession = accountPage === 'venues' ? !this.installations.loaded
+      : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || path === '/connect' || path === '/recover';
+    this.#routeEntrySession = waitForSession ? session : undefined;
     this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];
     // Only failed preferences need a new navigation attempt; pending work keeps its attempt.
     if(!this.alerts.pending&&!this.alerts.loaded)this.alerts.loadAttempted=false;
