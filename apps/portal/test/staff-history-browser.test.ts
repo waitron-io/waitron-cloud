@@ -14,11 +14,11 @@ const examples = [
  ['replacement.approved', 'account', 'replacement', 'Replacement approved'],
  ['support.granted', 'account', 'support_grant', 'Support access approved'],
  ['support.revoked', 'account', 'support_grant', 'Support access revoked'],
- ['support.accessed', 'platform_account', 'support_grant', 'Support used its access'],
+ ['support.accessed', 'platform_account', 'support_grant', 'Waitron support used its access'],
  ['venue.viewed', 'platform_account', 'venue', 'Venue viewed'],
  ['venue.address_lookup_stopped', 'platform_account', 'venue', 'Address suggestions stopped'],
  ['venue.address_lookup_allowed', 'platform_account', 'venue', 'Address suggestions allowed'],
- ['venue.paid_mail_resumed', 'installation', 'venue', 'Paid email resumed'],
+ ['venue.paid_mail_resumed', 'installation', 'venue', 'Paid email service resumed'],
  ['feature_request.hidden', 'platform_account', 'feature_request', 'Feature request hidden'],
  ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'Feature request comment hidden'],
 ] as const satisfies readonly [SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string][];
@@ -41,7 +41,7 @@ test('an owner reads staff history without a connected box', async () => {
     const row = await recordSecurityAuditEvent(client, {
      organisationId: owner.organisationId, venueId: type === 'pairing.cloud_approved' ? null : venueId,
      type, actorKind, actorId: actorKind === 'local_authority' ? receipt : randomUUID(),
-     subjectKind, subjectId: randomUUID(), sourceId: randomUUID(),
+     subjectKind, subjectId: subjectKind === 'venue' ? venueId : randomUUID(), sourceId: randomUUID(),
     });
     rows.push({...row, label});
    }
@@ -57,7 +57,7 @@ test('an owner reads staff history without a connected box', async () => {
   page.setDefaultTimeout(4500);
   const path = '/account/staff-history';
   async function open(locale: 'en' | 'es') {
-   const label = locale === 'en' ? 'Staff history' : 'Historial de actividad';
+   const label = locale === 'en' ? 'Activity history' : 'Historial de actividad';
    const [document, response] = await Promise.all([
     page.goto(f.origin + path + '#lang=' + locale),
     page.waitForResponse('**/api/account/security-audit/read'),
@@ -73,10 +73,10 @@ test('an owner reads staff history without a connected box', async () => {
   assert.deepEqual(await rows.locator('strong').allTextContents(), recorded.map(row => row.label));
   assert.deepEqual(await rows.locator('time').evaluateAll(times => times.map(time => time.getAttribute('datetime'))),
    recorded.map(row => row.occurredAt));
-  assert.match(await rows.filter({hasText: 'Cloud pairing approved'}).innerText(), new RegExp(owner.organisationId));
-  assert.match(await rows.filter({hasText: 'Venue viewed'}).innerText(), new RegExp(venueId));
-  assert.match(await rows.filter({hasText: 'Local pairing approved'}).innerText(), new RegExp(receipt));
-  assert.match(await rows.filter({hasText: 'Support used its access'}).innerText(), /Waitron staff account/);
+  assert.match(await rows.filter({hasText: 'Cloud pairing approved'}).innerText(), /Organisation Café Group/);
+  assert.match(await rows.filter({hasText: 'Venue viewed'}).innerText(), new RegExp('Unknown venue · ' + venueId.slice(0, 8)));
+  assert.match(await rows.filter({hasText: 'Local pairing approved'}).innerText(), new RegExp(receipt.slice(0, 8)));
+  assert.match(await rows.filter({hasText: 'Waitron support used its access'}).innerText(), /Waitron staff account/);
 
   const screenshots = process.env.STAFF_HISTORY_SCREENSHOTS;
   if (screenshots) for (const locale of ['en', 'es'] as const) {

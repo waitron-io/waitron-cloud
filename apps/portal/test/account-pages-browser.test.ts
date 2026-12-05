@@ -241,8 +241,8 @@ test('staff history appends older activity and drops an outdated reply on Back',
   await page.route('**/api/account/security-audit/read', async route => {
     const {cursor} = route.request().postDataJSON();
     if (cursor === 'older_page') {
-      olderReads++;
       assert.deepEqual(route.request().postDataJSON(), {organisationId, limit: 50, cursor: 'older_page'});
+      if (++olderReads === 1) return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       return route.fulfill({json: {version: 1, events: [{...event, id: event.actorId, type: 'pairing.cloud_approved'}], nextCursor: null}});
     }
     const current = ++firstReads;
@@ -259,14 +259,17 @@ test('staff history appends older activity and drops an outdated reply on Back',
   const unknown = activity.filter({hasText: 'Other recorded activity'});
   await unknown.waitFor();
   const unknownText = await unknown.innerText();
-  assert.match(unknownText, new RegExp(organisationId));
+  assert.match(unknownText, /Unnamed organisation/);
   assert.ok(!unknownText.includes(event.type) && !unknownText.includes(event.actorId) && !unknownText.includes(event.subjectId));
 
   const older = page.getByRole('button', {name: 'Older events', exact: true});
   await older.press('Enter');
+  await page.getByRole('alert').getByText('Request unsuccessful, please try again.').waitFor();
+  assert.equal(await unknown.isVisible(), true);
+  await older.press('Enter');
   await activity.nth(1).waitFor();
   assert.deepEqual(await activity.locator('strong').allTextContents(), ['Other recorded activity', 'Cloud pairing approved']);
-  assert.equal(olderReads, 1);
+  assert.equal(olderReads, 2);
   assert.equal(await older.count(), 0);
 
   const refresh = page.waitForRequest(request => request.url().endsWith('/security-audit/read'));
@@ -293,12 +296,12 @@ test('staff history makes no audit request without an owned organisation', async
     organisations: [], businesses: [], canStartOrganisation: true,
   }}));
   await page.goto(origin + '/account');
-  await page.getByRole('link', {name: 'Staff history', exact: true}).click();
+  await page.getByRole('link', {name: 'Activity history', exact: true}).click();
   await page.getByText('You own no organisations.', {exact: true}).waitFor();
   assert.ok(!calls.includes('/security-audit/read'));
 });
 
-test('staff history clears as soon as sign-out begins', async t => {
+async function singleHistory(t: TestContext) {
   const {page} = await account(t);
   const organisationId = '12345678-0000-4000-8000-000000000001';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
@@ -312,6 +315,14 @@ test('staff history clears as soon as sign-out begins', async t => {
       subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
     }],
   }}));
+  await page.goto(origin + '/account/staff-history');
+  const row = page.getByText('Cloud pairing approved', {exact: true});
+  await row.waitFor();
+  return {page, row};
+}
+
+test('staff history clears as soon as sign-out begins', async t => {
+  const {page, row} = await singleHistory(t);
   let release!: () => void;
   const delayed = new Promise<void>(resolve => { release = resolve; });
   t.after(release);
@@ -319,9 +330,6 @@ test('staff history clears as soon as sign-out begins', async t => {
     await delayed;
     await route.fulfill({status: 204});
   });
-  await page.goto(origin + '/account/staff-history');
-  const row = page.getByText('Cloud pairing approved', {exact: true});
-  await row.waitFor();
   const logout = page.waitForRequest(request => request.url().endsWith('/api/account/logout'));
   await page.getByRole('button', {name: 'Sign out', exact: true}).click();
   await logout;
@@ -329,4 +337,89 @@ test('staff history clears as soon as sign-out begins', async t => {
   release();
   await page.waitForURL(origin + '/login');
   assert.equal(historyVisible, false);
+});
+
+test('staff history clears each time a cached page is hidden', async t => {
+  const {page, row} = await singleHistory(t);
+  const hide = () => page.evaluate(() => dispatchEvent(new PageTransitionEvent('pagehide', {persisted: true})));
+  await hide();
+  assert.equal(await row.isVisible(), false);
+  await page.evaluate(() => dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})));
+  await row.waitFor();
+
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  t.after(release);
+  await page.route('**/api/account/session', async route => {
+    await delayed;
+    await route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
+  });
+  const sessionRead = page.waitForRequest('**/api/account/session');
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await sessionRead;
+  await hide();
+  assert.equal(await row.isVisible(), false);
+  const oldReply = page.waitForResponse('**/api/account/session');
+  release();
+  await (await oldReply).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await row.isVisible(), false);
+});
+
+test('staff history explains the audit wait when the owner changes organisation', async t => {
+  const {page} = await account(t);
+  const first = '12345678-0000-4000-8000-000000000001', second = '12345678-0000-4000-8000-000000000002';
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations: [{id: first, name: 'Group A', canRegister: false}, {id: second, name: 'Group B', canRegister: false}],
+    businesses: [], canStartOrganisation: false,
+  }}));
+  const reads: string[] = [];
+  await page.route('**/api/account/security-audit/read', route => {
+    reads.push(route.request().postDataJSON().organisationId);
+    return reads.length === 1
+      ? route.fulfill({status: 429, headers: {'Retry-After': '1'}, json: {error: 'rate_limited'}})
+      : route.fulfill({json: {version: 1, events: [], nextCursor: null}});
+  });
+  await page.goto(origin + '/account/staff-history');
+  const error = page.getByRole('alert').getByText('Too many requests.', {exact: true});
+  await error.waitFor();
+  await page.getByRole('combobox', {name: 'Organisation', exact: true}).selectOption(second);
+  assert.equal(await error.isVisible(), true);
+  assert.deepEqual(reads, [first]);
+
+  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await page.getByText('No recorded activity for this organisation.', {exact: true}).waitFor();
+  assert.deepEqual(reads, [first, second]);
+});
+
+test('activity history shows short venue references without depending on billing or a box', async t => {
+  const {page, calls} = await account(t, false);
+  const organisationId = '12345678-0000-4000-8000-000000000001';
+  const venueId = '23456789-0000-4000-8000-000000000002';
+  const installationId = '98765432-0000-4000-8000-000000000001';
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations: [{id: organisationId, name: 'Café Group', canRegister: false}],
+    businesses: [], canStartOrganisation: false,
+  }}));
+  await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
+    version: 1, nextCursor: null,
+    events: [{
+      organisationId, id: venueId, venueId, occurredAt: '2026-09-26T04:00:00.000Z',
+      type: 'installation.credentials_renewed', actorKind: 'installation', actorId: installationId,
+      subjectKind: 'installation', subjectId: installationId,
+    }, {
+      organisationId, id: installationId, venueId: null, occurredAt: '2026-09-25T04:00:00.000Z',
+      type: 'pairing.cloud_approved', actorKind: 'account', actorId: installationId,
+      subjectKind: 'pairing_request', subjectId: installationId,
+    }],
+  }}));
+  await page.goto(origin + '/account/staff-history');
+  const activity = page.getByRole('listitem').filter({has: page.locator('time')});
+  await activity.first().getByText('Box credentials renewed', {exact: true}).waitFor();
+  const [venue, organisation] = await activity.allTextContents();
+  assert.match(venue!, /Unknown venue · 23456789/);
+  assert.match(venue!, /Box 98765432/);
+  assert.match(organisation!, /Organisation Café Group/);
+  for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id));
+  assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));
 });

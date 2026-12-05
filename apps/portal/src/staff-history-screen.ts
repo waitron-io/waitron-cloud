@@ -3,6 +3,7 @@ import type {SecurityAuditActorKind, SecurityAuditEventType, SecurityAuditSubjec
 import type {PortalApp} from './app.ts';
 import {formatDateTime} from './dates.ts';
 import {permissionActions} from './permission-actions.ts';
+import {venueChoiceLabels} from './venue-choice-labels.ts';
 import type {Copy} from './locale.ts';
 import type {StaffHistoryEvent} from './staff-history-types.ts';
 
@@ -31,24 +32,26 @@ const actors = {
 } satisfies Record<SecurityAuditActorKind, Label>;
 const subjects = {
  pairing_request: 'historyPairing', installation: 'historyBox', recovery: 'historyRecovery',
- replacement: 'historyReplacement', support_grant: 'historySupportGrant', venue: 'historyVenue',
+ replacement: 'historyReplacement', support_grant: 'historySupportGrant',
  feature_request: 'historyFeatureRequest', feature_request_comment: 'historyFeatureComment',
-} satisfies Record<SecurityAuditSubjectKind, Label>;
+} satisfies Record<Exclude<SecurityAuditSubjectKind, 'venue'>, Label>;
 
 function label(labels: Record<string, Label>, key: string, c: Copy) {
  return Object.hasOwn(labels, key) ? c[labels[key]!] : undefined;
 }
 
-function historyRow(app: PortalApp, event: StaffHistoryEvent) {
+function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: string) {
  const c = app.copy, action = label(activity, event.type, c);
  const actor = label(actors, event.actorKind, c), subject = label(subjects, event.subjectKind, c);
- const reference = (title: string, id: string) => html`<span><span class="security-label">${title}</span> <code class="venue-id">${id}</code></span>`;
+ const reference = (title: string, id: string) => html`<span><span class="security-label">${title}</span> <code class="venue-id">${id.slice(0, 8)}</code></span>`;
  return html`<li><div class="security-details">
   <strong>${action ?? c.historyOther}</strong>
   <time datetime=${event.occurredAt}>${formatDateTime(event.occurredAt, app.locale)}</time>
-  ${reference(event.venueId ? c.historyVenue : c.chooseOrganisation, event.venueId ?? event.organisationId)}
+  ${event.venueId
+   ? html`<span>${venueChoiceLabels([{venueId: event.venueId}], c.historyUnknownVenue)[0]}</span>`
+   : html`<span><span class="security-label">${c.chooseOrganisation}</span> ${organisationName}</span>`}
   ${action && actor ? reference(actor, event.actorId) : nothing}
-  ${action && subject && !(event.subjectKind === 'venue' && event.subjectId === event.venueId)
+  ${action && subject && (subject !== actor || event.subjectId !== event.actorId)
    ? reference(subject, event.subjectId) : nothing}
  </div></li>`;
 }
@@ -57,6 +60,7 @@ export function staffHistoryScreen(app: PortalApp) {
  const c = app.copy, {businesses, staffHistory: history} = app;
  const organisations = businesses.data?.organisations;
  const names = organisations?.map(org => org.name ?? c.unnamedOrganisation) ?? [];
+ const organisationName = organisations?.find(org => org.id === history.organisationId)?.name ?? c.unnamedOrganisation;
  const selectionPending = businesses.pending || app.routeEntrySessionPending;
  const busy = history.pending || !!history.waiting || app.pending;
  const denied = history.error === 'permissionBusiness';
@@ -85,7 +89,7 @@ export function staffHistoryScreen(app: PortalApp) {
    <wt-button .disabled=${busy} @click=${() => {void history.load();}}>${c.refreshSentReports}</wt-button>
   </wt-form-actions>` : nothing}
   ${history.page && !events.length && !history.page.nextCursor ? html`<p>${c.historyEmpty}</p>` : nothing}
-  ${events.length ? html`<ol role="list" class="staff-history-list">${events.map(event => historyRow(app, event))}</ol>` : nothing}
+  ${events.length ? html`<ol role="list" class="staff-history-list">${events.map(event => historyRow(app, event, organisationName))}</ol>` : nothing}
   ${history.page?.nextCursor ? html`<wt-form-actions><wt-button .disabled=${busy} @click=${async () => {
    const scope = history.organisationId;
    await history.load(true);

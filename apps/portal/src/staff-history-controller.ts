@@ -10,7 +10,7 @@ export class StaffHistoryController {
  pending = false;
  #accountId: string | undefined;
  #generation = 0;
- #retryUntil = 0;
+ #retry: {until: number; error: 'staffHistoryLimited' | 'staffHistoryFailed'} | undefined;
 
  readonly #changed: () => void;
  readonly #checkSession: () => void;
@@ -21,7 +21,7 @@ export class StaffHistoryController {
  }
 
  get waiting() {
-  return Math.max(0, Math.ceil((this.#retryUntil - performance.now()) / 1000));
+  return Math.max(0, Math.ceil(((this.#retry?.until ?? 0) - performance.now()) / 1000));
  }
 
  account(id: string | undefined) {
@@ -48,7 +48,12 @@ export class StaffHistoryController {
 
  async load(older = false) {
   const organisationId = this.organisationId, cursor = older ? this.page?.nextCursor : null;
-  if (!this.#accountId || !organisationId || this.pending || this.waiting || (older && !cursor)) return;
+  if (!this.#accountId || !organisationId || this.pending || (older && !cursor)) return;
+  if (this.#retry && this.waiting) {
+   this.error = this.#retry.error;
+   this.#changed();
+   return;
+  }
   const generation = this.#generation;
   this.pending = true;
   this.error = undefined;
@@ -64,7 +69,12 @@ export class StaffHistoryController {
     ? {...reply.value, events: [...this.page.events, ...reply.value.events]}
     : reply.value;
   } else {
-   this.#retryUntil = performance.now() + reply.retryAfterMs;
+   if (reply.retryAfterMs > 0) {
+    this.#retry = {
+     until: performance.now() + reply.retryAfterMs,
+     error: reply.status === 429 ? 'staffHistoryLimited' : 'staffHistoryFailed',
+    };
+   }
    if (reply.status === 401 || reply.status === 403) this.page = undefined;
    this.error = reply.status === 403 ? reply.code === 'permission_denied' ? 'permissionBusiness' : 'staffHistoryUnverified'
     : reply.status === 429 ? 'staffHistoryLimited' : 'staffHistoryFailed';

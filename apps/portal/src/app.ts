@@ -191,6 +191,7 @@ export class PortalApp {
     });
     window.addEventListener('pagehide', () => {
       if (this.accountPage !== 'staffHistory') return;
+      this.session.dispose();
       this.staffHistory.account(undefined);
       this.businesses.account(undefined);
       this.draw();

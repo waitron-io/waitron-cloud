@@ -107,7 +107,7 @@ summary { cursor: pointer; }
 .session-list, .passkey-list, .staff-history-list { list-style: none; margin: 1rem 0; padding: 0; }
 .session-list li, .passkey-list li, .staff-history-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: .75rem 0; }
 .staff-history { --wt-form-actions-in-place: true; }
-.staff-history wt-form-actions { position: static; }
+.staff-history wt-form-actions { margin-block-start: var(--wt-space-2); position: static; }
 .staff-history-list li + li { border-block-start: 1px solid var(--wt-color-border); padding-block-start: .75rem; }
 .security-details { display: grid; gap: .2rem; min-width: 0; }
 .security-label { color: var(--wt-color-text-muted); font-size: .85rem; }
