@@ -12,13 +12,13 @@ While the session check is held, assert `isDisabled() === true` for the case’s
 
 ## Smallest change
 
-- `apps/portal/src/app.ts` sets a guard before drawing Account, Billing, Remote access, `/connect`, `/recover` or Venues when its list needs loading, during the existing `navigate()` check. In `.finally()` on `check()`, clear the guard and redraw only if the route and session still match. Share it between `logoutDisabled` and the revoke admission used by `revokeSession(id)`.
+- `apps/portal/src/app.ts` sets a guard before drawing Account, Billing, Remote access, `/connect`, `/recover` or Venues when its list or usage needs loading, during the existing `navigate()` check. In `.finally()` on `check()`, clear the guard and redraw only if the route and session still match. Share it between `logoutDisabled` and the revoke admission used by `revokeSession(id)`.
 - `apps/portal/src/account-security-screen.ts` adds the route check to the existing session-row `wt-button` `.disabled` expression. Use the same disabled button behavior as changed-email confirmation. Both controls share the route guard because a list may finish while the route check is still pending. The footer already uses `logoutDisabled`. Keep the existing startup and list guards.
 - Update the open line in `docs/backlog.md` and `docs/backlog/portal-panel-waits.md` with what the test proves. Leave historical CI timeouts unattributed. Outside scope are `PortalSession` request ordering, background checks, backend, authentication, permissions, refresh behavior, copy and CSS.
 
 ## Verify
 
-Also cover Sign out on the first visit to Venues by holding the session check and the installations read. Expect three failures at the first disabled assertion before the change, then three passes. These cases bundle the source.
+Also cover Sign out on the first visit to Venues by holding the session check and the installations read, or the usage read if the list was already loaded on Remote access. Expect each case to fail at the first disabled assertion before its fix. These cases bundle the source.
 
 ```sh
 pnpm --dir apps/portal exec node --test --test-name-pattern='route-entry readiness' \

@@ -270,7 +270,7 @@ export class PortalApp {
     this.countryFeatureRequests.account(ordinary && page === 'venues' ? state.accountId : undefined);
     this.installations.account(ordinary ? state.accountId : undefined);
     if ((page === 'venues' || page === 'remoteAccess' || this.path === '/recover') && ordinary && !this.installations.loaded) void this.installations.load();
-    if (page === 'venues' && ordinary && this.usage.organisationId && !this.usage.loaded && !this.usage.error) void this.usage.load();
+    if (page === 'venues' && ordinary && this.#venueUsageNeedsLoad) void this.usage.load();
     if (state.kind === 'unavailable') this.pairing.suspend();
     else this.pairing.account(state.kind === 'authenticated' ? state.accountId : undefined, !restricted);
     if (this.path === '/connect' && ordinary && !this.pairing.loaded) void this.pairing.load();
@@ -300,6 +300,9 @@ export class PortalApp {
   get accountPage() {
     const path = this.path === '/' ? '/account' : this.path;
     return Object.hasOwn(accountPages, path) ? accountPages[path as keyof typeof accountPages] : undefined;
+  }
+  get #venueUsageNeedsLoad() {
+    return !!this.usage.organisationId && !this.usage.loaded && !this.usage.error;
   }
   get sessionPage() {
     return !!this.accountPage || ['/connect', '/recover', '/operator/actions',operatorVenuesPath].includes(this.path);
@@ -437,7 +440,7 @@ export class PortalApp {
     const session = this.session;
     const route = this.#route;
     // Keep the actions disabled through the session check that can start the page's guarded reads.
-    const waitForSession = accountPage === 'venues' ? !this.installations.loaded
+    const waitForSession = accountPage === 'venues' ? !this.installations.loaded || this.#venueUsageNeedsLoad
       : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || path === '/connect' || path === '/recover';
     this.#routeEntrySession = waitForSession ? session : undefined;
     this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];
