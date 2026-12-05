@@ -35,5 +35,14 @@ both cases record recovery completion responses.
 Two CI jobs ([first](https://github.com/waitron-io/waitron-cloud/actions/runs/44204279476/job/134466278462),
 [second](https://github.com/waitron-io/waitron-cloud/actions/runs/44897437907/job/136826078589)) timed out
 after the confirmation click; a reproduced disabled-button window is fixed. If it returns, use the
-trace to see whether confirmation reached the server. Sign-out and session-revoke still have the
-window before the session check.
+trace to see whether confirmation reached the server.
+
+## Sign-out and session revocation
+
+Returning to Account or first opening Venues could leave a button enabled until the session check
+started loading the page's data. The button then disabled mid-click. Browser tests hold both replies
+and check that Sign out and Revoke session on Account and Sign out on Venues stay disabled through
+both waits, then send one request on the next click. On Venues this covers loading the venue list or
+loading usage after the list was already loaded on Remote access. Sign out uses the same guard on
+Billing, Remote access, `/connect` and `/recover`, outside these browser cases. The cause of the
+historical sign-out CI timeout remains open.
