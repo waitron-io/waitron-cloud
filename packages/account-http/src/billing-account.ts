@@ -3,7 +3,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {BillingStore,BillingError,LifecycleStore,LifecycleError,lifecycleDownloadDeadline,requireConnectionProof,transaction,readBillingVenue,readBillingPrice,chargeTotals,readVenueHistory,effectiveVenueLevel,mayStartTrial,type TrialView,type BillingLevel} from '@waitron-cloud/registration';
+import {BillingStore,BillingError,LifecycleStore,LifecycleError,lifecycleDownloadDeadline,requireConnectionProof,transaction,readBillingVenue,readBillingPrice,chargeTotals,readVenueHistory,effectiveVenueLevel,mayStartTrial,validateSpanishNif,type TrialView,type BillingLevel} from '@waitron-cloud/registration';
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -159,11 +159,13 @@ export async function billingAccountResponse(c:Context,options:{pool:Pool;origin
    if(!venue||venue.environment!=='test')denied();
    await membership(client,session.accountId,venue.organisation_id);
    await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[venue.organisation_id]);
-   if(!(await client.query('SELECT id FROM legal_businesses WHERE id=$1 AND organisation_id=$2 FOR UPDATE',[venue.legal_business_id,venue.organisation_id])).rowCount)denied();
+   const business=(await client.query<{country_code:string|null}>('SELECT country_code FROM legal_businesses WHERE id=$1 AND organisation_id=$2 FOR UPDATE',[venue.legal_business_id,venue.organisation_id])).rows[0];
+   if(!business)denied();
    // The business lock prevents a new venue's foreign-key check from passing during the save.
    const current=await client.query(`SELECT id FROM venues WHERE id=$1 AND organisation_id=$2 AND legal_business_id=$3 AND environment='test'
     AND NOT EXISTS(SELECT 1 FROM venues WHERE organisation_id=$2 AND legal_business_id=$3 AND environment<>'test')`,[venue.id,venue.organisation_id,venue.legal_business_id]);
    if(!current.rowCount)denied();
+   if(business.country_code==='ES'&&!validateSpanishNif(body.taxNumber!).valid)throw new AccountHttpError(400,'invalid_input');
    await client.query('UPDATE legal_businesses SET name=$1,billing_address=$2,tax_number=$3 WHERE id=$4 AND organisation_id=$5',
     [body.legalName,body.address,body.taxNumber,venue.legal_business_id,venue.organisation_id]);
    const view=await readView(client,session.accountId,options.methodsEnabled,options.backupEndEnabled);
