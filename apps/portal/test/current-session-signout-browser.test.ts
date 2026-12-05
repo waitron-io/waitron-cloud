@@ -114,11 +114,18 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         if (!onVenues) await page.locator('.sessions summary').click();
         const button = readiness === 'session revoke'
           ? page.getByRole('button', {name: c.sessionRevoke, exact: true}) : signOut;
-        await button.scrollIntoViewIfNeeded();
+        await button.evaluate(element => element.scrollIntoView({block: 'center'}));
         assert.equal(await button.isDisabled(), true, 'disabled while the route session check is held');
-        const box = await button.boundingBox();
-        assert.ok(box);
-        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        const point = await button.evaluate(element => {
+          const box = element.getBoundingClientRect();
+          const x = box.x + box.width / 2;
+          const y = box.y + box.height / 2;
+          const root = element.getRootNode();
+          const host = root instanceof ShadowRoot ? root.host : element;
+          return {x, y, reachesButton: host.contains(document.elementFromPoint(x, y))};
+        });
+        assert.ok(point.reachesButton, 'the pointer reaches the intended control');
+        await page.mouse.move(point.x, point.y);
         await page.mouse.down();
         const list = page.waitForRequest(onVenues ? '**/api/account/installations' : '**/api/account/sessions');
         releaseEntryCheck();
