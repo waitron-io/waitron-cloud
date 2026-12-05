@@ -354,6 +354,11 @@ test('staff history clears each time a cached page is hidden', async t => {
     await delayed;
     await route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
   });
+  const historyRequests: string[] = [];
+  page.on('request', request => {
+    const endpoint = new URL(request.url()).pathname;
+    if (endpoint.endsWith('/businesses') || endpoint.endsWith('/security-audit/read')) historyRequests.push(endpoint);
+  });
   const sessionRead = page.waitForRequest('**/api/account/session');
   await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
   await sessionRead;
@@ -363,11 +368,13 @@ test('staff history clears each time a cached page is hidden', async t => {
   release();
   await (await oldReply).finished();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.deepEqual(historyRequests, []);
   assert.equal(await row.isVisible(), false);
 });
 
-test('staff history explains the audit wait when the owner changes organisation', async t => {
+test('staff history explains the audit wait on Back and when the owner changes organisation', async t => {
   const {page} = await account(t);
+  await page.clock.install();
   const first = '12345678-0000-4000-8000-000000000001', second = '12345678-0000-4000-8000-000000000002';
   await page.route('**/api/account/businesses', route => route.fulfill({json: {
     organisations: [{id: first, name: 'Group A', canRegister: false}, {id: second, name: 'Group B', canRegister: false}],
@@ -377,16 +384,22 @@ test('staff history explains the audit wait when the owner changes organisation'
   await page.route('**/api/account/security-audit/read', route => {
     reads.push(route.request().postDataJSON().organisationId);
     return reads.length === 1
-      ? route.fulfill({status: 429, headers: {'Retry-After': '1'}, json: {error: 'rate_limited'}})
+      ? route.fulfill({status: 429, headers: {'Retry-After': '30'}, json: {error: 'rate_limited'}})
       : route.fulfill({json: {version: 1, events: [], nextCursor: null}});
   });
   await page.goto(origin + '/account/staff-history');
   const error = page.getByRole('alert').getByText('Too many requests.', {exact: true});
   await error.waitFor();
+  await page.getByRole('navigation', {name: 'Cloud account'}).getByRole('link', {name: 'Account', exact: true}).click();
+  await page.goBack();
+  await error.waitFor();
+  assert.deepEqual(reads, [first]);
+
   await page.getByRole('combobox', {name: 'Organisation', exact: true}).selectOption(second);
   assert.equal(await error.isVisible(), true);
   assert.deepEqual(reads, [first]);
 
+  await page.clock.fastForward(30_001);
   await page.getByRole('button', {name: 'Refresh', exact: true}).click();
   await page.getByText('No recorded activity for this organisation.', {exact: true}).waitFor();
   assert.deepEqual(reads, [first, second]);
