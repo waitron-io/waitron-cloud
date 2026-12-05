@@ -42,5 +42,6 @@ trace to see whether confirmation reached the server.
 Returning to Account or first opening Venues could leave a button enabled until the session check
 started loading the page's data. The button then disabled mid-click. Browser tests hold both replies
 and check that Sign out and Revoke session on Account and Sign out on Venues stay disabled through
-both waits, then send one request on the next click. Sign out uses the same session check on Billing,
-Remote access, `/connect` and `/recover`. The cause of the historical sign-out CI timeout remains open.
+both waits, then send one request on the next click. Sign out uses the same guard on Billing, Remote
+access, `/connect` and `/recover`, outside these browser cases. The cause of the historical sign-out
+CI timeout remains open.
