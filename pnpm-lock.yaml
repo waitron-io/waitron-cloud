@@ -24,8 +24,8 @@ importers:
         specifier: 14.0.0
         version: 14.0.0
       '@waitron-io/ui-core':
-        specifier: 0.2.80
-        version: 0.2.80(lit@3.3.3)
+        specifier: 0.2.86
+        version: 0.2.86(lit@3.3.3)
       lit:
         specifier: 3.3.3
         version: 3.3.3
@@ -230,8 +230,8 @@ importers:
   packages/ui-smoke:
     dependencies:
       '@waitron-io/ui-core':
-        specifier: 0.2.80
-        version: 0.2.80(lit@3.3.3)
+        specifier: 0.2.86
+        version: 0.2.86(lit@3.3.3)
       lit:
         specifier: 3.3.3
         version: 3.3.3
@@ -863,8 +863,8 @@ packages:
   '@waitron-io/contract@0.2.104':
     resolution: {integrity: sha512-S+wY7GAyYYfzCncVxZzYV+rwO/bRpFYT2F12SOafw/XNjjBY5wxeS5J9OeIP1xIiLP+Da4a/Bl/M5eYCv9nYmA==, tarball: https://npm.pkg.github.com/download/@waitron-io/contract/0.2.104/6f920d4b53c0c7341e189e1cbd9f364148b600e6}
 
-  '@waitron-io/ui-core@0.2.80':
-    resolution: {integrity: sha512-b9UNEcje+j0ICW3Npumm6Aau4vmgghU7TIVg0ukJZtrhttd4nwuX/PeiBqOSYVMD0R8xFxVzPwcV0vWPSMPMwg==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.80/8510261f15481e4c2aeba66906df775304a934b8}
+  '@waitron-io/ui-core@0.2.86':
+    resolution: {integrity: sha512-shaktEC9PmhKvA+Uz53BqXcSjvCrEw5o6X9PZfqdpwJPSgto0Mdlb1PIlza7gqVrbkeSv+l6y155mI3dLnLwwA==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.86/3cfb41fd4c019e623a92dd09669228f2505228ca}
     peerDependencies:
       lit: ^3.2.0
 
@@ -2042,7 +2042,7 @@ snapshots:
 
   '@waitron-io/contract@0.2.104': {}
 
-  '@waitron-io/ui-core@0.2.80(lit@3.3.3)':
+  '@waitron-io/ui-core@0.2.86(lit@3.3.3)':
     dependencies:
       lit: 3.3.3
 
