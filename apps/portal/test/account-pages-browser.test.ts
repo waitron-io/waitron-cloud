@@ -219,3 +219,114 @@ test('Billing offers a retry after the read wait when a different account signs 
   await page.getByRole('heading', {name: 'Connected trial', exact: true}).waitFor();
   assert.equal(reads, 2);
 });
+
+test('staff history appends older activity and drops an outdated reply on Back', async t => {
+  const {page} = await account(t);
+  const organisationId = '12345678-0000-4000-8000-000000000001';
+  const event = {
+    organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
+    occurredAt: '2026-09-26T04:00:00.000Z', type: 'future.private_event',
+    actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+    subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
+  };
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false,
+  }}));
+  let firstReads = 0, olderReads = 0;
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  t.after(release);
+  let settledLate!: () => void;
+  const lateSent = new Promise<void>(resolve => { settledLate = resolve; });
+  await page.route('**/api/account/security-audit/read', async route => {
+    const {cursor} = route.request().postDataJSON();
+    if (cursor === 'older_page') {
+      olderReads++;
+      assert.deepEqual(route.request().postDataJSON(), {organisationId, limit: 50, cursor: 'older_page'});
+      return route.fulfill({json: {version: 1, events: [{...event, id: event.actorId, type: 'pairing.cloud_approved'}], nextCursor: null}});
+    }
+    const current = ++firstReads;
+    if (current === 2) await delayed;
+    await route.fulfill({json: {
+      version: 1,
+      events: current === 1 ? [event] : current === 2 ? [{...event, type: 'support.granted'}] : [],
+      nextCursor: current === 1 ? 'older_page' : null,
+    }});
+    if (current === 2) settledLate();
+  });
+  assert.equal((await page.goto(origin + '/account/staff-history'))?.status(), 200);
+  const activity = page.getByRole('listitem').filter({has: page.locator('time')});
+  const unknown = activity.filter({hasText: 'Other recorded activity'});
+  await unknown.waitFor();
+  const unknownText = await unknown.innerText();
+  assert.match(unknownText, new RegExp(organisationId));
+  assert.ok(!unknownText.includes(event.type) && !unknownText.includes(event.actorId) && !unknownText.includes(event.subjectId));
+
+  const older = page.getByRole('button', {name: 'Older events', exact: true});
+  await older.press('Enter');
+  await activity.nth(1).waitFor();
+  assert.deepEqual(await activity.locator('strong').allTextContents(), ['Other recorded activity', 'Cloud pairing approved']);
+  assert.equal(olderReads, 1);
+  assert.equal(await older.count(), 0);
+
+  const refresh = page.waitForRequest(request => request.url().endsWith('/security-audit/read'));
+  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
+  assert.deepEqual((await refresh).postDataJSON(), {organisationId, limit: 50});
+  const nav = page.getByRole('navigation', {name: 'Cloud account'});
+  await nav.getByRole('link', {name: 'Account', exact: true}).click();
+  await page.goBack();
+  const empty = page.getByText('No recorded activity for this organisation.', {exact: true});
+  await empty.waitFor();
+  assert.equal(firstReads, 3);
+  const oldReply = page.waitForResponse(response => response.url().endsWith('/security-audit/read'));
+  release();
+  await lateSent;
+  await (await oldReply).finished();
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await empty.isVisible(), true);
+  assert.equal(await activity.count(), 0);
+});
+
+test('staff history makes no audit request without an owned organisation', async t => {
+  const {page, calls} = await account(t);
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations: [], businesses: [], canStartOrganisation: true,
+  }}));
+  await page.goto(origin + '/account');
+  await page.getByRole('link', {name: 'Staff history', exact: true}).click();
+  await page.getByText('You own no organisations.', {exact: true}).waitFor();
+  assert.ok(!calls.includes('/security-audit/read'));
+});
+
+test('staff history clears as soon as sign-out begins', async t => {
+  const {page} = await account(t);
+  const organisationId = '12345678-0000-4000-8000-000000000001';
+  await page.route('**/api/account/businesses', route => route.fulfill({json: {
+    organisations: [{id: organisationId, name: null, canRegister: false}], businesses: [], canStartOrganisation: false,
+  }}));
+  await page.route('**/api/account/security-audit/read', route => route.fulfill({json: {
+    version: 1, nextCursor: null, events: [{
+      organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
+      occurredAt: '2026-09-26T04:00:00.000Z', type: 'pairing.cloud_approved',
+      actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+      subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
+    }],
+  }}));
+  let release!: () => void;
+  const delayed = new Promise<void>(resolve => { release = resolve; });
+  t.after(release);
+  await page.route('**/api/account/logout', async route => {
+    await delayed;
+    await route.fulfill({status: 204});
+  });
+  await page.goto(origin + '/account/staff-history');
+  const row = page.getByText('Cloud pairing approved', {exact: true});
+  await row.waitFor();
+  const logout = page.waitForRequest(request => request.url().endsWith('/api/account/logout'));
+  await page.getByRole('button', {name: 'Sign out', exact: true}).click();
+  await logout;
+  const historyVisible = await row.isVisible();
+  release();
+  await page.waitForURL(origin + '/login');
+  assert.equal(historyVisible, false);
+});

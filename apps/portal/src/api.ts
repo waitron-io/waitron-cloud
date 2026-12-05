@@ -7,6 +7,7 @@ import {validRecoveryDate,validRecoveryView} from './recovery-types.ts';
 import {validRemoteView,validRemoteDns,validGuestMenuView,validVenueEmail} from './remote-types.ts';
 import {validBackupPage,validBackupRangeStage} from './backup-types.ts';
 import {validSentReportDetail, validSentReportsPage} from './sent-reports-types.ts';
+import {validStaffHistoryPage} from './staff-history-types.ts';
 import {validInstallation} from './installation-types.ts';
 import { validBusinesses, validPairingView } from './pairing-types.ts';
 import {validAuthenticationOptions, validPasskeyList, validPasskeySummary, validRegistrationOptions} from './passkey-types.ts';
@@ -52,7 +53,7 @@ function validCountryFeatureRequests(data: Record<string, unknown>, votes: boole
       && typeof request.title === 'string' && typeof request.description === 'string'
       && (!votes || validFeatureVote(request, false)));
 }
-function validResult(path: string, value: unknown, status: number): boolean {
+function validResult(path: string, value: unknown, status: number, body?: Record<string, unknown>): boolean {
   if(path==='/staff-email/preview'){
     const preview=value as Partial<StaffEmailPreview>|null;
     return status===200&&!!preview&&(preview.venueName===null||typeof preview.venueName==='string')
@@ -122,6 +123,7 @@ function validResult(path: string, value: unknown, status: number): boolean {
   if(path==='/operator/venues/feature-requests/hide'||path==='/operator/venues/feature-requests/comments/hide')
     return status===200&&Object.keys(data).length===1&&data.hidden===true;
   if(path==='/sent-reports/list')return status===200&&validSentReportsPage(value);
+  if(path==='/security-audit/read')return status===200&&validStaffHistoryPage(value,body?.organisationId);
   if(path==='/sent-reports/read')return status===200&&validSentReportDetail(value);
   if (path === '/pairing/businesses') return validBusinesses(data.businesses);
   if (path === '/pairing/authorize' || path === '/pairing/cancel') return status === 200 && typeof data.returnUrl === 'string';
@@ -148,13 +150,14 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
   const download = wholeDownload || rangeRead || rangeRelease || path === '/backups/download-range/start';
   const installationWrite = path === '/installations/remove';
   const reportProof = path === '/sent-reports/list' || path === '/sent-reports/read' || path.startsWith('/country-feature-requests/');
+  const auditRead = path === '/security-audit/read';
   const businessPath = path === '/businesses' || path === '/organisations/rename';
   const operatorVenue = path.startsWith('/operator/venues/');
   const venueEmail = path.startsWith('/venue-email/'), staffEmail = path.startsWith('/staff-email/');
   const headers: Record<string, string> = {};
   if (body) headers['Content-Type'] = 'application/json';
   if (path === '/recovery/inspect' && options?.recoverySources) headers['X-Waitron-Recovery-Sources'] = '1';
-  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || staffEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/usage/read' || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportProof || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
+  if ((businessPath && body) || path.startsWith('/owner-transfers/') || path.startsWith('/operator/actions/') || operatorVenue || venueEmail || staffEmail || path.startsWith('/security/') || path.startsWith('/action-proof/') || path.startsWith('/billing/') || path.startsWith('/recovery/') || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path === '/usage/read' || path === '/diagnostics/read' || (path === '/alerts' && body) || (path === '/translation-consent' && body) || path === '/backups/list' || download || reportProof || auditRead || path === '/session/activity' || path === '/logout' || path === '/sessions/revoke' || installationWrite || (path.startsWith('/pairing/') && body) || path.startsWith('/passkeys/registration/') || path === '/passkeys/remove' || (path.startsWith('/authenticator/') && body)) {
     headers['X-CSRF-Token'] = csrfOverride ?? browserCsrfToken();
   }
   try {
@@ -178,13 +181,13 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
       }
       return {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0};
     }
-    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/usage/read' || path === '/alerts' || path === '/backups/list' || download || reportProof || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
+    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/usage/read' || path === '/alerts' || path === '/backups/list' || download || reportProof || auditRead || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
     const retry = response.headers.get('retry-after') ?? '';
     const serverDate = elapsedRetry ? Date.parse(response.headers.get('date') ?? '') : NaN;
     const retryAfterMs = Math.max(0, /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - (Number.isFinite(serverDate) ? serverDate : Date.now())) || 0;
     if (response.ok && (path==='/security/password'||path==='/security/email/verify'||path==='/action-proof/email/verify'||path==='/action-proof/factor'||path==='/action-proof/passkey/verify'||path === '/logout' || path === '/sessions/revoke' || path === '/passkeys/remove' || path === '/authenticator/cancel') && response.status === 204) return {ok: true, value: undefined as T};
     const value: unknown = await response.json().catch(() => null);
-    if (response.ok && validResult(path, value, response.status)) return {ok: true, value: value as T};
+    if (response.ok && validResult(path, value, response.status, body)) return {ok: true, value: value as T};
     const codes = ['proof_required','enrollment_required','dns_not_verified','hostname_conflict','revision_conflict','remote_not_placed','invalid_hostname','pairing_unavailable', 'permission_denied', 'binding_conflict', 'invalid_input', 'credentials_invalid', 'unauthenticated', 'session_expired', 'forbidden', 'link_unavailable', 'password_compromised', 'rate_limited', 'temporarily_unavailable'];
     if ([400, 503].includes(response.status) && ['/signup/request', '/password-reset/request'].includes(path)) codes.push('browser_check_failed');
     if (response.status === 429 && ['/signup/request', '/signup/complete'].includes(path)) codes.push('signup_rate_limited');
