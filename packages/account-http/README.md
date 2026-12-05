@@ -919,10 +919,10 @@ The response and `/billing/read` include optional `taxProfile` with `legalName`,
 `address` and `taxNumber` as strings or null. The business country is unchanged.
 Details apply to the business and every venue sharing it. The form keeps your
 edits per venue during reads and uncertain saves, and clears them when account
-authority ends or the page is hidden. A lost
-reply causes a read before you can retry. Spanish tax-number validation applies
-only to this save. Older numbers can still come from account business creation or
-box pairing.
+authority ends or the page is hidden. If a save reply is lost, the form reads
+back the saved details. You submit any further save yourself. Spanish tax-number
+validation applies only to this save. Older numbers can still come from account
+business creation or box pairing.
 
 ## Test payment-method routes
 
