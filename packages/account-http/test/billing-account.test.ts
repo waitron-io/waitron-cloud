@@ -344,7 +344,7 @@ test('session and activity discover the trial chooser only for configured synthe
  }
 });
 
-const taxPath='/api/account/billing/tax/save',taxProfile={legalName:'Synthetic business',address:'Synthetic street 1',taxNumber:'TEST-123'};
+const taxPath='/api/account/billing/tax/save',taxProfile={legalName:'Synthetic business',address:'Synthetic street 1',taxNumber:'b-1234567 4'};
 async function taxRow(id:string){
  return (await db.pool.query('SELECT name,billing_address,tax_number,country_code FROM legal_businesses WHERE id=$1',[id])).rows[0];
 }
@@ -356,13 +356,33 @@ test('tax details can be saved reloaded and corrected without payment methods or
  const empty=await (await request(target,f.session)).json();
  assert.deepEqual(empty.venues[0].taxProfile,{legalName:null,address:null,taxNumber:null});
  assert.equal(empty.venues[0].paymentMethods,undefined);
- const response=await request(target,f.session,taxPath,{venueId:f.venueId,legalName:'  Synthetic business  ',address:' Synthetic street 1 ',taxNumber:' TEST-123 '});
+ const response=await request(target,f.session,taxPath,{venueId:f.venueId,legalName:'  Synthetic business  ',address:' Synthetic street 1 ',taxNumber:' b-1234567 4 '});
  assert.equal(response.status,200);const saved=await response.json();assert.deepEqual(saved.venues.find((venue:any)=>venue.venueId===f.venueId).taxProfile,taxProfile);assert.deepEqual(saved.venues.find((venue:any)=>venue.venueId===sibling).taxProfile,taxProfile);
  assert.deepEqual((await (await request(target,f.session)).json()).venues[0].taxProfile,taxProfile);
- const corrected={legalName:'Corrected synthetic business',address:'Synthetic street 2',taxNumber:'TEST-456'};
+ const corrected={legalName:'Corrected synthetic business',address:'Synthetic street 2',taxNumber:'12345678Z'};
  assert.equal((await request(target,f.session,taxPath,{venueId:f.venueId,...corrected})).status,200);
  assert.deepEqual(await taxRow(f.legalBusinessId),{name:corrected.legalName,billing_address:corrected.address,tax_number:corrected.taxNumber,country_code:'ES'});
  assert.deepEqual(await billingRows(f.organisationId),billing);
+});
+
+test('a wrong Spanish tax check digit leaves the saved business unchanged',async()=>{
+ const f=await owner(),target=app([f.accountId]);
+ await db.pool.query("UPDATE legal_businesses SET country_code='ES',name=$1,billing_address=$2,tax_number=$3 WHERE id=$4",
+  [taxProfile.legalName,taxProfile.address,taxProfile.taxNumber,f.legalBusinessId]);
+ const before=(await db.pool.query('SELECT * FROM legal_businesses WHERE id=$1',[f.legalBusinessId])).rows;
+ const response=await request(target,f.session,taxPath,{venueId:f.venueId,legalName:'Different business',address:'Different street',taxNumber:'B12345675'});
+ assert.equal(response.status,400);
+ assert.deepEqual(await response.json(),{error:'invalid_input'});
+ assert.deepEqual((await db.pool.query('SELECT * FROM legal_businesses WHERE id=$1',[f.legalBusinessId])).rows,before);
+});
+
+for(const countryCode of ['FR',null])test(`tax numbers keep their existing save rules for ${countryCode??'an unset country'}`,async()=>{
+ const f=await owner(),target=app([f.accountId]),profile={...taxProfile,taxNumber:'B12345675'};
+ await db.pool.query('UPDATE legal_businesses SET country_code=$1 WHERE id=$2',[countryCode,f.legalBusinessId]);
+ const response=await request(target,f.session,taxPath,{venueId:f.venueId,...profile});
+ assert.equal(response.status,200);
+ assert.deepEqual((await response.json()).venues[0].taxProfile,profile);
+ assert.deepEqual(await taxRow(f.legalBusinessId),{name:profile.legalName,billing_address:profile.address,tax_number:profile.taxNumber,country_code:countryCode});
 });
 
 test('billing distinguishes unreadable JSON from a readable body with the wrong shape',async()=>{

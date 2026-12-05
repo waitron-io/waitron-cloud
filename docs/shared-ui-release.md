@@ -98,9 +98,14 @@ existing package access and authenticated install and image build paths.
 ## Prepare private signing packages for disposable tests
 
 The signing package is published from Waitron as `@waitron-io/contract`. Cloud's
-registration package pins `0.2.96` and re-exports its signing functions. The
+registration package pins `0.2.104` and re-exports its signing functions and
+Spanish tax-number validator. The
 disposable-test adapter recognizes the reviewed archive alongside the UI package.
 Historical captures continue to select their own approved releases.
+
+Version `0.2.104` exports the Spanish tax-number validator used by the test tax-details save.
+It records Waitron source `a3bfa5b3935a53eea89c3e8cea436fd62cda7193`, matching
+[publication run 47476333512](https://github.com/clintongormley/waitron/actions/runs/47476333512).
 
 Version `0.2.96` adds the emergency handover and spare renewal signing formats.
 It records Waitron source `687c6a6ce29d0bdacbba842ca8a0155aa92351cd`, matching

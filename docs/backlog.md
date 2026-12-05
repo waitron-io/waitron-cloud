@@ -561,7 +561,6 @@ order. Remote access matters most because Waitron's customer-facing features wai
      production billing calendar keep the owner questions raised by lane B.
    - Live-account enablement, production settlement timing and the live saved-card rate. The
      reported SumUp sandbox fee was €0.25 on €10.
-   - Validate the Spanish tax number when the owner saves tax details (D697).
    - Provider accounts, clock-drift and calendar qualification, live recovery, trial extension
      and conversion, lapse and resubscription, and production collection, invoices and deployment.
      An unconfirmed spent call keeps later
@@ -814,8 +813,8 @@ implementation or production evidence.
   configured synthetic accounts ([sandbox receipt](billing-provider-test.md#local-sumup-save-card-switch-20-november-2026)).
   The [supplier inventory](cloud-data-processing-register.md#trace-the-current-payment-test-paths)
   records SumUp card and Stripe SEPA test paths; both suppliers and their live country
-  flows remain unqualified. Paid-plan tax collection and Spanish tax-number
-  validation, paid-plan choices, cancellation, account closure, hosting enrolment,
+  flows remain unqualified. The test tax-details save checks Spanish tax numbers.
+  Paid-plan tax collection, paid-plan choices, cancellation, account closure, hosting enrolment,
   supplier qualification and production billing remain open. When Billing can cancel, the
   **Remove venue** confirmation gains the instruction to cancel in Billing before
   removing the venue to stop charges.

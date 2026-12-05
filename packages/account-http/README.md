@@ -909,6 +909,10 @@ fields `venueId`, `legalName`, `address` and `taxNumber`, using your existing
 session, origin and CSRF proof. Use synthetic values only. The server trims each
 field, rejects control characters and Unicode line/paragraph separators, and bounds
 name, address and tax number to 200, 600 and 32 characters using JavaScript string length.
+For a business whose saved country is Spain, the server checks the tax number's
+format and check digit. Use the number without an `ES` prefix. A failed check
+returns `400 invalid_input` and leaves the saved details intact. A successful save
+keeps the trimmed number as entered.
 
 A business sharing any non-test venue has no tax profile and cannot be changed.
 The response and `/billing/read` include optional `taxProfile` with `legalName`,
@@ -916,8 +920,9 @@ The response and `/billing/read` include optional `taxProfile` with `legalName`,
 Details apply to the business and every venue sharing it. The form keeps your
 edits per venue during reads and uncertain saves, and clears them when account
 authority ends or the page is hidden. A lost
-reply causes a read, never an automatic replay. This does not verify tax numbers,
-collect paid-plan details or make invoices; Spanish validation remains open.
+reply causes a read before you can retry. Spanish tax-number validation applies
+only to this save. Older numbers can still come from account business creation or
+box pairing.
 
 ## Test payment-method routes
 

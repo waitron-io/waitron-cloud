@@ -41,7 +41,7 @@ for(const item of cases)test(item.locale+' '+item.theme+' '+item.width+': tax fo
   }),true);
   assert.equal((await fixture.db.pool.query('SELECT name FROM legal_businesses WHERE id=$1',[businessId])).rows[0].name,null);
   if(process.env.BILLING_TAX_RECEIPT_DIR){await mkdir(process.env.BILLING_TAX_RECEIPT_DIR,{recursive:true});await form.screenshot({path:process.env.BILLING_TAX_RECEIPT_DIR+'/refused-'+locale+'-'+theme+'-'+width+'.png'});}
-  await name.fill('Synthetic café');await address.fill('Synthetic street 1');await number.fill('TEST-123');
+  await name.fill('Synthetic café');await address.fill('Synthetic street 1');await number.fill('B12345674');
   const savePath=fixture.origin+'/api/account/billing/tax/save';
   await page.route(savePath,route=>route.continue({postData:'{"venueId":'}),{times:1});
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).click();
@@ -49,14 +49,14 @@ for(const item of cases)test(item.locale+' '+item.theme+' '+item.width+': tax fo
   assert.equal(await form.locator('[aria-invalid="true"]').count(),0);
   assert.equal(await name.inputValue(),'Synthetic café');
   assert.equal(await address.inputValue(),'Synthetic street 1');
-  assert.equal(await number.inputValue(),'TEST-123');
+  assert.equal(await number.inputValue(),'B12345674');
   await form.getByRole('button',{name:c.billingTaxSave,exact:true}).focus();await page.keyboard.press('Enter');
   await form.getByRole('status').filter({hasText:c.billingTaxSaved}).waitFor();
-  assert.deepEqual((await fixture.db.pool.query('SELECT name,billing_address,tax_number,country_code FROM legal_businesses WHERE id=$1',[businessId])).rows,[{name:'Synthetic café',billing_address:'Synthetic street 1',tax_number:'TEST-123',country_code:'ES'}]);
-  await page.reload();await form.waitFor();assert.equal(await name.inputValue(),'Synthetic café');assert.equal(await address.inputValue(),'Synthetic street 1');assert.equal(await number.inputValue(),'TEST-123');
-  await number.fill('TEST-456');await number.press('Enter');
+  assert.deepEqual((await fixture.db.pool.query('SELECT name,billing_address,tax_number,country_code FROM legal_businesses WHERE id=$1',[businessId])).rows,[{name:'Synthetic café',billing_address:'Synthetic street 1',tax_number:'B12345674',country_code:'ES'}]);
+  await page.reload();await form.waitFor();assert.equal(await name.inputValue(),'Synthetic café');assert.equal(await address.inputValue(),'Synthetic street 1');assert.equal(await number.inputValue(),'B12345674');
+  await number.fill('12345678Z');await number.press('Enter');
   await form.getByRole('status').filter({hasText:c.billingTaxSaved}).waitFor();
-  assert.equal((await fixture.db.pool.query('SELECT tax_number FROM legal_businesses WHERE id=$1',[businessId])).rows[0].tax_number,'TEST-456');
+  assert.equal((await fixture.db.pool.query('SELECT tax_number FROM legal_businesses WHERE id=$1',[businessId])).rows[0].tax_number,'12345678Z');
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>(await (window as any).axe.run(document)).violations)).map((value:any)=>({id:value.id,nodes:value.nodes.map((node:any)=>node.target)})),[]);
   await form.evaluate(element=>element.scrollIntoView({block:'center'}));
