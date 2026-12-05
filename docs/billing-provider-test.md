@@ -180,3 +180,31 @@ The sanitized logs in that directory record these results.
 The widget reports the same invalid-data event for blank card fields and missing
 consent. Its inline error identifies the switch. Cloud relies on the server's
 existing verification before selecting a card.
+
+## First Cloud payment with a saved sandbox card
+
+Use the SumUp sandbox and a saved synthetic card from the Cloud test setup. The
+qualification creates a separate test business and freezes one Connected month in disposable
+PostgreSQL. It verifies the active card with SumUp and processes the frozen amount. A separate
+SumUp checkout read must confirm payment before Cloud records the paid period.
+
+Supply `SUMUP_SANDBOX_API_KEY`, `SUMUP_SANDBOX_MERCHANT_CODE`, `SUMUP_SANDBOX_CUSTOMER_ID` and
+`SUMUP_SANDBOX_SETUP_CHECKOUT_ID` through the private session environment. Run from the checkout
+with access to the disposable test stack.
+
+```sh
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node test/qualify-sumup-payment.ts
+```
+
+On 5 December 2026, the SumUp widget saved a test card on a €1 setup checkout. A
+local PostgreSQL 18.6 instance provided the throwaway loopback database for
+`node test/qualify-sumup-payment.ts` from `packages/account-http`. The run printed:
+
+```json
+{"stage":"readback","checkoutState":"PAID","amount":12.1,"currency":"EUR","attempts":1,"paidPeriods":1,"level":"connected","from":"2026-11-01","until":"2026-12-01"}
+```
+
+The fixture removed its schema and the local runner removed the database. If you
+lose a reply after reserving an attempt, a replay reads SumUp for the same attempt.
+An unresolved checkout or a checkout left unprocessed after a card change stays
+pending. Cloud blocks another payment for that charge while the outcome is unresolved.

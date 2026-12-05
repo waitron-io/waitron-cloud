@@ -157,3 +157,97 @@ test('each provider request checks current authority before dispatching the next
  await assert.rejects(()=>f.make().start(stripe,async()=>{if(++authorizations===4)throw new Error('permission_denied');}),/permission_denied/);
  assert.deepEqual(f.requests.map(r=>r.method+' '+r.path),['GET /v1/account','GET /v1/balance','POST /v1/customers']);
 });
+
+const savedPayment={
+ method:{kind:'card',provider:'sumup',providerAccountId:sumup.providerAccountId,customerId:'cloud-test-customer',methodId:'token_saved'} as const,
+ attemptId:intent.id,grossCents:1210,currency:'EUR' as const,
+};
+const paymentPath='/v0.1/checkouts/checkout_payment';
+const pendingCheckout={id:'checkout_payment',checkout_reference:intent.id,amount:12.10,currency:'EUR',
+ merchant_code:'MSYNTHETIC',customer_id:'cloud-test-customer',status:'PENDING'};
+
+function paymentClient(f:Awaited<ReturnType<typeof fixture>>){
+ assert.equal(typeof clients.createSumupSandboxPaymentClient,'function','missing saved-card payment client');
+ return clients.createSumupSandboxPaymentClient({sumupKey:'synthetic-sandbox-key',fetcher:f.fetcher});
+}
+
+test('SumUp payment creates a frozen EUR checkout, processes the saved token and reads the result',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v0.1/checkouts'?pendingCheckout:path===paymentPath?{...pendingCheckout,status:'PAID'}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ const id=await checkout.create();
+ assert.equal(id,'checkout_payment');
+ assert.equal(await checkout.process(id),false);
+ assert.equal(await checkout.read(id),'succeeded');
+ assert.deepEqual(f.requests.map(({method,path})=>method+' '+path),['GET /v0.1/me','POST /v0.1/checkouts','PUT '+paymentPath,'GET '+paymentPath]);
+ assert.deepEqual(f.requests[1]!.body,{checkout_reference:intent.id,amount:12.10,currency:'EUR',merchant_code:'MSYNTHETIC',
+  description:'Synthetic Cloud billing',customer_id:'cloud-test-customer'});
+ assert.deepEqual(f.requests[2]!.body,{payment_type:'card',token:'token_saved',customer_id:'cloud-test-customer'});
+});
+
+test('a SumUp credential for a live merchant cannot create or process a payment',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v0.1/me'?{merchant_profile:{merchant_code:'MSYNTHETIC',extdev:false}}:value);
+ await assert.rejects(async()=>paymentClient(f).open(savedPayment),/billing_methods.provider_mismatch/);
+ assert.deepEqual(f.requests.map(({method,path})=>method+' '+path),['GET /v0.1/me']);
+});
+
+for(const fields of [{id:'other'},{checkout_reference:'other'},{merchant_code:'MOTHER'},{amount:12.11},{currency:'USD'},{customer_id:'other'}])
+ test('a paid checkout cannot confirm a mismatched '+Object.keys(fields)[0],async t=>{
+  const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,status:'PAID',...fields}:value);
+  const checkout=await paymentClient(f).open(savedPayment);
+  await assert.rejects(()=>checkout.read('checkout_payment'),/billing_methods.provider_mismatch/);
+ });
+
+test('recovery requires a unique exact reference and a separate read by ID',async t=>{
+ const f=await fixture(t,(path,value)=>path.includes('?checkout_reference=')?
+  [{...pendingCheckout,checkout_reference:'other'},{...pendingCheckout,status:'PAID'}]:path===paymentPath?{...pendingCheckout,status:'PENDING'}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ assert.equal(await checkout.find(),'checkout_payment');
+ assert.equal(await checkout.read('checkout_payment'),'pending');
+ assert.ok(f.requests.every(({method})=>method==='GET'));
+});
+
+test('payer action cannot be treated as a finished SumUp payment',async t=>{
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,next_step:{mechanism:'iframe',url:'https://example.invalid'}}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ assert.equal(await checkout.process('checkout_payment'),true);
+ assert.equal(await checkout.read('checkout_payment'),'pending');
+});
+
+test('SumUp refuses to bind a checkout created for a different amount',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v0.1/checkouts'?{...pendingCheckout,amount:12.11}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ await assert.rejects(()=>checkout.create(),/billing_methods.provider_mismatch/);
+});
+
+test('two SumUp checkouts with the same reference leave the attempt unresolved',async t=>{
+ const f=await fixture(t,(path,value)=>path.includes('?checkout_reference=')?
+  [pendingCheckout,{...pendingCheckout,id:'another_checkout'}]:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ assert.equal(await checkout.find(),null);
+ assert.ok(f.requests.every(({method})=>method==='GET'));
+});
+
+for(const status of ['FAILED','EXPIRED'])test('a matching '+status+' checkout reports failure',async t=>{
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,status}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ assert.equal(await checkout.read('checkout_payment'),'failed');
+});
+
+test('a newly created SumUp checkout must still be pending before it can be bound',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v0.1/checkouts'?{...pendingCheckout,status:'PAID'}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ await assert.rejects(()=>checkout.create(),/billing_methods.provider_mismatch/);
+});
+
+test('a non-SumUp saved method cannot start a sandbox checkout',async t=>{
+ const f=await fixture(t);
+ const method={...savedPayment.method,provider:'stripe' as const};
+ await assert.rejects(()=>paymentClient(f).open({...savedPayment,method}),/billing_methods.provider_mismatch/);
+ assert.equal(f.requests.length,0);
+});
+
+test('an unknown SumUp checkout status cannot be accepted',async t=>{
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,status:'UNKNOWN'}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ await assert.rejects(()=>checkout.read('checkout_payment'),/billing_methods.provider_mismatch/);
+});
