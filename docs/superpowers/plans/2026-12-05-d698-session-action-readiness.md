@@ -1,6 +1,6 @@
 # D698 · Session action readiness
 
-**PLAN FOR APPROVAL** · Claude reviews the signed plan commit, then the watcher clears the build. Budget one hour to an open PR, about 100–300 changed lines.
+**Cleared by the watcher, 5 December at 05:07 CET**, after Claude's plan read. Budget one hour to an open PR, about 100–300 changed lines.
 
 Keep Sign out and Revoke session visibly disabled while the check for the Account page you just opened is running and during their existing startup waits. Once ready, one click sends one write. Follow the [changed-email fix](../../backlog/portal-panel-waits.md#changed-email-sign-in-wait) (`7e8f91eeb`) for the lost-click window reproduced against `3b468e10e`.
 
@@ -12,19 +12,19 @@ While the session check is held, assert `isDisabled() === true` for the case’s
 
 ## Smallest change
 
-- `apps/portal/src/app.ts` sets a guard before drawing the destination only for the existing `navigate()` check into the Account screen. The guard applies only to its route and session instance. In `.finally()` on `check()`, clear the guard and redraw only if both still match. Share it between `logoutDisabled` and the revoke admission used by `revokeSession(id)`.
+- `apps/portal/src/app.ts` sets a guard before drawing Account, Venues, Billing, Remote access, `/connect` or `/recover` during the existing `navigate()` check. In `.finally()` on `check()`, clear the guard and redraw only if the route and session still match. Share it between `logoutDisabled` and the revoke admission used by `revokeSession(id)`.
 - `apps/portal/src/account-security-screen.ts` adds the route check to the existing session-row `wt-button` `.disabled` expression. Use the same disabled button behavior as changed-email confirmation. Both controls share the route guard because a list may finish while the route check is still pending. The footer already uses `logoutDisabled`. Keep the existing startup and list guards.
 - Update the open line in `docs/backlog.md` and `docs/backlog/portal-panel-waits.md` with what the test proves. Leave historical CI timeouts unattributed. Outside scope are `PortalSession` request ordering, background checks, backend, authentication, permissions, refresh behavior, copy and CSS.
 
 ## Verify
 
-Expect two failures at the first disabled assertion before the change, then two passes. These cases bundle the source.
+Also cover Sign out on the first visit to Venues by holding the session check and the installations read. Expect three failures at the first disabled assertion before the change, then three passes. These cases bundle the source.
 
 ```sh
 pnpm --dir apps/portal exec node --test --test-name-pattern='route-entry readiness' \
   test/current-session-signout-browser.test.ts
 ```
 
-Run the existing `current-session-signout-browser.test.ts`, `pending-session-signout-browser.test.ts` and `signout-passkey-startup-browser.test.ts` cases unchanged. Build the portal once before the database-backed passkey and changed-email cases in `account-security-browser.test.ts`. Check both controls held and ready in English and Spanish, light and dark, at 390 and 1280 pixels in a one-off visual pass. Run `pnpm typecheck` from the worktree root.
+Run the existing `current-session-signout-browser.test.ts`, `pending-session-signout-browser.test.ts` and `signout-passkey-startup-browser.test.ts` cases. Add the route check to the passkey startup test's list of sign-out blockers. Build the portal once before the database-backed passkey and changed-email cases in `account-security-browser.test.ts`. Check both controls held and ready in English and Spanish, light and dark, at 390 and 1280 pixels in a one-off visual pass. Run `pnpm typecheck` from the worktree root.
 
 Expected code **+18–30 / −2–5** lines and tests **+75–115 / −3–8** lines, plus the two backlog edits.

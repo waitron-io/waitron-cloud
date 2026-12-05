@@ -1091,8 +1091,9 @@ attributing the initial signed-in timeout. See the [investigation and diagnostic
 
 **Open; the historical causes are unknown.** Tests cover delayed proof-status and passkey-list
 replies, an Add a passkey press lost when the list started, the changed-email click lost when
-the session list started, and an authenticator code rollover. Sign-out and revoke still have the
-changed-email window. Capture the activation response if the owner-handover wait returns. Read the
+the session list started, and an authenticator code rollover. Browser tests cover the fix for
+clicks lost on Account's Sign out and Revoke session controls and the first visit to Venues.
+Capture the activation response if the owner-handover wait returns. Read the
 [evidence and next reproduction](backlog/portal-panel-waits.md) before attributing either
 timeout or repeating the passing baseline.
 

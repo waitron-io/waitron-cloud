@@ -16,14 +16,27 @@ const current = {id: '12345678-1234-4234-8234-123456789abc', createdAt: '2026-09
   lastUsedAt: '2026-09-26T00:20:00Z', expiresAt: '2099-01-01T00:00:00Z', current: true};
 const other = {...current, id: '22345678-1234-4234-8234-123456789abc', current: false};
 type Scenario = 'body-refusal' | 'current' | 'lost-reply' | 'other' | 'stale-revoke' | 'passive' | 'expired' | 'logout' | 'recheck-expired' | 'navigate-away' | 'single-navigation' | 'navigate-signup' | 'rejected-revoke' | 'passive-list' | 'recheck-unavailable' | 'new-session' | 'navigate-protected';
+type Readiness = 'account sign-out' | 'session revoke' | 'venues sign-out';
 
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
   const scenarios: Scenario[] = theme === 'light' && width === 390
     ? ['body-refusal', 'current', 'lost-reply', 'other', 'stale-revoke', 'passive', 'expired', 'logout', 'recheck-expired', 'navigate-away', 'single-navigation', 'navigate-signup', 'rejected-revoke', 'passive-list', 'recheck-unavailable', 'new-session', 'navigate-protected'] : ['current', 'body-refusal'];
-  for (const scenario of scenarios) test(`${locale} ${theme} ${width}: ${scenario} session sign-out feedback`, async () => {
+  for (const scenario of scenarios) sessionSignoutCase(locale, theme, width, scenario);
+}
+for (const readiness of ['account sign-out', 'session revoke', 'venues sign-out'] as const) {
+  sessionSignoutCase('en', 'light', 390, readiness === 'session revoke' ? 'other' : 'logout', readiness);
+}
+
+function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width: number, scenario: Scenario, readiness?: Readiness) {
+  test(readiness ? `${readiness} route-entry readiness` : `${locale} ${theme} ${width}: ${scenario} session sign-out feedback`, async () => {
     const browser = await chromium.launch({headless: true});
     let releaseCheck!: () => void;
     const checkReply = new Promise<void>(resolve => {releaseCheck = resolve;});
+    let releaseEntryCheck!: () => void;
+    let releaseEntryList!: () => void;
+    const entryCheck = new Promise<void>(resolve => {releaseEntryCheck = resolve;});
+    const entryList = new Promise<void>(resolve => {releaseEntryList = resolve;});
+    let holdEntry = false;
     try {
       const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 900}});
       page.setDefaultTimeout(4000);
@@ -45,6 +58,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const anonymous = () => route.fulfill({status: 401, json: {error: scenario === 'expired' || scenario === 'recheck-expired' ? 'session_expired' : 'unauthenticated'}});
         if (route.request().method() === 'POST' && path !== '/session/activity') writes.push({path, body: route.request().postDataJSON()});
         if (path === '/session' || path === '/session/activity') {
+          if (holdEntry && path === '/session') await entryCheck;
           if (ended && ['navigate-away', 'single-navigation', 'navigate-signup', 'navigate-protected'].includes(scenario)) await checkReply;
           if (ended && path === '/session' && rechecks++ === 0) {
             if (scenario === 'recheck-unavailable') return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
@@ -62,9 +76,15 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           return route.fulfill({status: 204});
         }
         if (path === '/logout') { ended = true; return route.fulfill({status: 204}); }
-        if (path === '/sessions') return ended ? anonymous() : route.fulfill({json: {sessions: revoked ? [current] : [current, other]}});
+        if (path === '/sessions') {
+          if (holdEntry && readiness !== 'venues sign-out') await entryList;
+          return ended ? anonymous() : route.fulfill({json: {sessions: revoked ? [current] : [current, other]}});
+        }
         if (path === '/passkeys') return route.fulfill({json: {passkeys: []}});
-        if (path === '/installations') return route.fulfill({json: {installations: []}});
+        if (path === '/installations') {
+          if (holdEntry && readiness === 'venues sign-out') await entryList;
+          return route.fulfill({json: {installations: []}});
+        }
         if (path === '/authenticator') return route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: false}});
         if (path === '/alerts') return route.fulfill({json: {enabled: false, locale}});
         if (path === '/translation-consent') return route.fulfill({json: {consents: []}});
@@ -73,9 +93,43 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+      const activity = readiness && page.waitForResponse('**/api/account/session/activity');
       await page.locator('.sessions summary').click();
       await page.locator('.sessions').getByRole('button', {name: c.sessionSignOut, exact: true}).waitFor();
-      if (scenario === 'passive' || scenario === 'expired' || scenario === 'passive-list') {
+      if (readiness) {
+        await activity;
+        const venues = page.getByRole('link', {name: c.venues, exact: true});
+        const signOut = page.getByRole('button', {name: c.signout, exact: true});
+        const onVenues = readiness === 'venues sign-out';
+        if (!onVenues) {
+          const installations = page.waitForResponse('**/api/account/installations');
+          await venues.click();
+          await installations;
+          await signOut.click({trial: true});
+        }
+        holdEntry = true;
+        const check = page.waitForRequest('**/api/account/session');
+        await (onVenues ? venues : page.getByRole('link', {name: c.accountLink, exact: true})).click();
+        await check;
+        if (!onVenues) await page.locator('.sessions summary').click();
+        const button = readiness === 'session revoke'
+          ? page.getByRole('button', {name: c.sessionRevoke, exact: true}) : signOut;
+        await button.scrollIntoViewIfNeeded();
+        assert.equal(await button.isDisabled(), true, 'disabled while the route session check is held');
+        const box = await button.boundingBox();
+        assert.ok(box);
+        await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        await page.mouse.down();
+        const list = page.waitForRequest(onVenues ? '**/api/account/installations' : '**/api/account/sessions');
+        releaseEntryCheck();
+        await list;
+        assert.equal(await button.isDisabled(), true, 'disabled while the follow-up read is held');
+        await page.mouse.up();
+        releaseEntryList();
+        await button.click({trial: true});
+        assert.deepEqual(writes, [], 'pressing while the control was disabled sent no write');
+        await button.click();
+      } else if (scenario === 'passive' || scenario === 'expired' || scenario === 'passive-list') {
         ended = true;
         await page.evaluate(async scenario => {
           const app = (window as unknown as {signoutApp: {session: {check(): Promise<void>}; security: {load(): Promise<void>}}}).signoutApp;
@@ -145,6 +199,6 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.deepEqual(writes, scenario === 'passive' || scenario === 'expired' || scenario === 'passive-list' ? []
         : [{path: scenario === 'logout' ? '/logout' : '/sessions/revoke',
           body: scenario === 'logout' ? {} : {id: scenario === 'other' ? other.id : current.id}}]);
-    } finally { releaseCheck(); await browser.close(); }
+    } finally { releaseCheck(); releaseEntryCheck(); releaseEntryList(); await browser.close(); }
   });
 }

@@ -89,6 +89,7 @@ export class PortalApp {
   #setupResumeAttempted = false;
   #enrollmentRestricted = false;
   #signOutCheck: PortalSession | undefined;
+  #routeEntrySession: PortalSession | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
   constructor(root: HTMLElement) {
     this.root = root;
@@ -431,7 +432,14 @@ export class PortalApp {
     this.billing.fence();
     if (path === '/login') this.passkeyFirst = this.passkeys.preferred;
     this.#passkeyAddRequest = undefined;
-    this.actionProof.fence();this.#route++; this.path = path; this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];
+    this.actionProof.fence();this.#route++; this.path = path;
+    const accountPage = this.accountPage;
+    const session = this.session;
+    const route = this.#route;
+    // Keep the actions disabled through the session check that can start the page's guarded reads.
+    this.#routeEntrySession = (accountPage && accountPage !== 'staffEmailTitle') || path === '/connect' || path === '/recover'
+      ? session : undefined;
+    this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];
     // Only failed preferences need a new navigation attempt; pending work keeps its attempt.
     if(!this.alerts.pending&&!this.alerts.loaded)this.alerts.loadAttempted=false;
     if(!this.translationConsent.pending&&!this.translationConsent.loaded)this.translationConsent.loadAttempted=false;
@@ -447,7 +455,13 @@ export class PortalApp {
     // Keep the cooldown across in-page navigation. Full reloads rely on the server limit.
     this.installations.showRecovery(path==='/recover');
     this.draw(); this.focusHeading();
-    if (this.sessionPage) void this.session.check();
+    if (this.routeEntrySessionPending) {
+      void session.check().finally(() => {
+        if (route !== this.#route || session !== this.session) return;
+        this.#routeEntrySession = undefined;
+        this.draw();
+      });
+    } else if (this.sessionPage) void this.session.check();
     this.#offerPasskeys();
   }
   follow(event: MouseEvent, path: string, skipCurrent = false) {
@@ -859,14 +873,18 @@ export class PortalApp {
       await this.session.check({fresh:true});
     }
   }
-  async revokeSession(id: string) { await this.security.revoke(id); }
+  get routeEntrySessionPending() { return this.#routeEntrySession === this.session; }
+  async revokeSession(id: string) {
+    if (this.routeEntrySessionPending) return;
+    await this.security.revoke(id);
+  }
   async changeCredentials(kind:'password'|'email'|'verify'){
     this.readFields();if(kind!=='verify'&&!await this.#requireActionProof())return;
     await this.security.change(kind,this.locale,this.link.emailChangeToken);
   }
   get logoutWaiting() { return this.session.waiting; }
   // Share admission with the buttons so startup reads cannot leave an enabled, ignored sign-out.
-  get logoutDisabled() { return this.transfers.pending || (this.accountPage === 'account' && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.usage.pending || this.billing.pending || this.authenticator.pending; }
+  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || (this.accountPage === 'account' && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.usage.pending || this.billing.pending || this.authenticator.pending; }
   async logout() {
     if (this.logoutDisabled) return;
     this.sentReports.close();
