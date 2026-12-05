@@ -211,7 +211,8 @@ same origin and CSRF token. Each entry has `id`, `title`, `description`,
 `/api/account/country-feature-requests/vote`. Use the same body at
 `/api/account/country-feature-requests/comments/list` and add `text` at
 `/api/account/country-feature-requests/comments/post`. Cloud trims the text
-and accepts up to 2,000 characters. The post returns `{id,text}`.
+and accepts up to 2,000 characters. Use LF for line breaks in API requests.
+The post returns `{id,text}`.
 The list returns those entries under `comments`. The four routes share 30
 requests per account per minute. Voting and comment actions return 404 for a
 missing, foreign or hidden request.

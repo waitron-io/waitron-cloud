@@ -57,10 +57,24 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
 
   const comment = 'Keep <em>all</em> the shortcuts.';
   await page.getByRole('button', {name: /^Comments/}).click();
-  await page.getByRole('textbox', {name: 'Comment', exact: true}).fill(comment);
-  await page.getByRole('button', {name: 'Post comment', exact: true}).click();
+  const field = page.getByRole('textbox', {name: 'Comment', exact: true});
+  const post = page.getByRole('button', {name: 'Post comment', exact: true});
+  await field.fill('   ');
+  await post.click();
+  await page.getByText('Enter a comment of up to 2,000 characters.', {exact: true}).waitFor();
+  await field.fill(comment);
+  const commentPath = '**/api/account/country-feature-requests/comments/post';
+  await page.route(commentPath, route => route.fulfill({status: 503, json: {error: 'unavailable'}}), {times: 1});
+  await post.click();
+  await page.getByRole('alert').waitFor();
+  assert.equal(await field.inputValue(), comment);
+  assert.equal(await field.evaluate(element => element.matches(':focus')), true, 'failed post leaves focus on the comment');
+  await post.click();
   const commentText = page.getByText(comment, {exact: true});
   await commentText.waitFor();
+  assert.equal(await field.inputValue(), '');
+  assert.equal(await field.evaluate(element => element.matches(':focus')), true, 'successful post leaves focus on the comment');
+  assert.equal(await field.getAttribute('dir'), 'auto');
   assert.equal(await commentText.locator('em').count(), 0);
 
   const peer = await connectedVenue(f.db, f.issuer, f.origin);

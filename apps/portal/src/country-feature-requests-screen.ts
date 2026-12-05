@@ -1,5 +1,6 @@
 import '@waitron-io/ui-core/components/wt-textarea';
 import {html, nothing, type LitElement, type TemplateResult} from 'lit';
+import {ref} from 'lit/directives/ref.js';
 import {repeat} from 'lit/directives/repeat.js';
 import type {FeatureComment, FeatureRequestText} from './api.ts';
 import type {PortalApp} from './app.ts';
@@ -26,6 +27,11 @@ export function featureCommentList(app: PortalApp, comments: FeatureComment[] | 
   : html`<p role="status">${app.copy.featureNoComments}</p>`;
 }
 
+function setCommentDirection(element: Element | undefined) {
+ const field = element as HTMLElementTagNameMap['wt-textarea'] | undefined;
+ void field?.updateComplete.then(() => field.shadowRoot?.querySelector('textarea')?.setAttribute('dir', 'auto'));
+}
+
 function ownerComments(app: PortalApp, entry: FeatureRequestText, disabled: boolean) {
  const c = app.copy, list = app.countryFeatureRequests;
  const panel = list.comments?.requestId === entry.id ? list.comments : undefined;
@@ -33,23 +39,22 @@ function ownerComments(app: PortalApp, entry: FeatureRequestText, disabled: bool
   event.preventDefault();
   const field = (event.currentTarget as HTMLFormElement).querySelector('wt-textarea');
   if (!field) return;
-  const text = field.value.trim();
+  const submitted = field.value, text = submitted.trim();
   if (!text || [...text].length > 2000) {
    field.error = c.featureCommentInvalid;
+   await field.updateComplete;
    field.focus();
    return;
   }
-  if (await list.postComment(entry.id, text)) {
-   field.value = '';
-   field.focus();
-  }
+  field.focus();
+  if (await list.postComment(entry.id, text) && field.value === submitted) field.value = '';
  };
  return html`${featureCommentsButton(app, entry, !!panel, disabled, () => { void list.openComments(entry.id); })}
   <div id=${`comments-${entry.id}`} ?hidden=${!panel}>
    ${panel ? featureCommentList(app, panel.items, list.pending) : nothing}
    ${panel?.items ? html`<form class="feature-comment-form" method="post" action="/api/account/country-feature-requests/comments/post" @submit=${submit}>
-    <wt-textarea name="text" .label=${c.featureComment} .hint=${c.featureCommentHelp} .required=${true}
-     .maxlength=${4000} .rows=${3} .disabled=${list.pending}
+    <wt-textarea ${ref(setCommentDirection)} name="text" .label=${c.featureComment} .hint=${c.featureCommentHelp} .required=${true}
+     .maxlength=${4000} .rows=${3}
      @wt-change=${(event: Event) => { (event.currentTarget as HTMLElementTagNameMap['wt-textarea']).error = ''; }}></wt-textarea>
     <button class="text-button" type="submit" ?disabled=${disabled}>${c.featureCommentPost}</button>
    </form>` : nothing}
