@@ -18,7 +18,7 @@ function fixture(taxNumber?:string|null){
 }
 
 type Fixture=Awaited<ReturnType<typeof fixture>>;
-function provider(f:Fixture,options:{lost?:'POST'|'PUT';status?:'PENDING'|'FAILED';deselect?:boolean;preflightFailsOnce?:boolean}={}){
+function provider(f:Fixture,options:{lost?:'POST'|'PUT';status?:'PENDING'|'FAILED';deselect?:boolean;preflightFailsOnce?:boolean;replaceDuringPreflight?:boolean}={}){
  const writes:string[]=[],checkoutId=randomUUID();
  let checkout:Record<string,unknown>|undefined,preflightFails=options.preflightFailsOnce;
  const fetcher:typeof fetch=async(input,init)=>{
@@ -26,6 +26,7 @@ function provider(f:Fixture,options:{lost?:'POST'|'PUT';status?:'PENDING'|'FAILE
   assert.equal(url.origin,'https://api.sumup.com');
   if(url.pathname==='/v0.1/me'){
    if(preflightFails){preflightFails=false;return new Response(null,{status:503});}
+   if(options.replaceDuringPreflight)await f.store.execute(f.scope,event(),{type:'set_method',method:{...f.method,id:randomUUID(),methodId:randomUUID()}});
    return Response.json({merchant_profile:{merchant_code:merchant,extdev:true}});
   }
   if(verb==='POST'){
@@ -118,9 +119,18 @@ test('SumUp preflight failure leaves the request key available for the next call
 test('a confirmed failed checkout creates no paid history and permits a new request key',async()=>{
  const f=await fixture(),declined=provider(f,{status:'FAILED'});
  assert.equal((await charge(f,declined.client))?.state,'failed');
+ assert.deepEqual(declined.writes,['POST','PUT']);
  assert.deepEqual(await f.paid(),[]);
  const retry=provider(f);
  assert.equal((await charge(f,retry.client,randomUUID()))?.state,'succeeded');
  assert.deepEqual((await f.attempts()).map(a=>a.state).sort(),['failed','succeeded']);
  assert.equal((await f.paid()).length,1);
+});
+
+
+test('changing the card during preflight refuses a reservation for the newer card',async()=>{
+ const f=await fixture(),p=provider(f,{replaceDuringPreflight:true});
+ await assert.rejects(()=>charge(f,p.client),/billing_sandbox.saved_card_required/);
+ assert.deepEqual(await f.attempts(),[]);
+ assert.deepEqual(p.writes,[]);
 });

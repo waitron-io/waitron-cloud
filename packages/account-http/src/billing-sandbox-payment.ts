@@ -28,7 +28,8 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
  let reservationError:unknown;
  try{
   reserved=await transaction(pool,async db=>{
-   // Lock the organisation first, then the business. The exclusive business lock also prevents a venue joining during the test-only check.
+   // Lock the organisation first, as the billing store does. The business lock serializes reservations
+   // across request keys and prevents a new venue joining during the test-only check.
    await db.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[scope.organisationId]);
    const business=(await db.query<{name:string|null;billing_address:string|null;tax_number:string|null}>(
     'SELECT name,billing_address,tax_number FROM legal_businesses WHERE organisation_id=$1 AND id=$2 FOR UPDATE',args)).rows[0];
