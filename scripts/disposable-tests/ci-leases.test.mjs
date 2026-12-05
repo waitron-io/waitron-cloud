@@ -225,7 +225,7 @@ test('multi-slot CI reservation refuses a caller without a selected slot',async 
 // A mismatched bounded key or API name would prevent the intended guest from receiving its job.
 test('the approved till and unsharded UI keys retain exact routing labels and API names',async()=>{
  const {ciIdentity,routingLabel,jobName}=await import('./ci-identity.mjs');
- for(const [key,name] of [['test-till-1','test-till (1)'],['test-till-7','test-till (7)'],['test-ui-1','test-ui']]){
+ for(const [key,name] of [['test-till-1','test-till (1)'],['test-till-7','test-till (7)'],['test-till-8','test-till (8)'],['test-till-9','test-till (9)'],['test-ui-1','test-ui']]){
   const identity=ciIdentity({...ci,workflowPath:'.github/workflows/ci.yml',jobKey:key});
   assert.equal(jobName(identity),name);assert.equal(routingLabel(identity),'dt-123-789-1-'+key);
  }
@@ -234,7 +234,7 @@ test('the approved till and unsharded UI keys retain exact routing labels and AP
 // Permitting an extra shard or a trailing line break would no longer name a reviewed routing label.
 test('till and UI admission refuse unselected families, extra shards and noncanonical keys',async()=>{
  const {ciIdentity}=await import('./ci-identity.mjs');
- for(const jobKey of ['test-till-0','test-till-8','test-till-01','test-ui-0','test-ui-2','test-ui','test-setup-2','test-dashboard-1\n','test-server-1\r','test-till-1\n'])
+ for(const jobKey of ['test-till-0','test-till-10','test-till-01','test-ui-0','test-ui-2','test-ui','test-setup-2','test-dashboard-1\n','test-server-1\r','test-till-1\n'])
   assert.throws(()=>ciIdentity({...ci,workflowPath:'.github/workflows/ci.yml',jobKey}),/Invalid CI workflow identity/);
 });
 
