@@ -64,6 +64,11 @@ may use the same operation UUID safely.
 
 ## Read or export a page
 
+Open **Staff history** in your Cloud account and select an organisation you own.
+The history shows the recorded actions, newest first. Actor and venue references
+appear where recorded. It does not yet include report and diagnostic reads,
+email displays or refused actions.
+
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 
 ```json

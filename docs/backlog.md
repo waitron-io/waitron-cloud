@@ -595,8 +595,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    checks that two venues or successive owners in the same organisation share a vote. The Waitron
    feature form remains open.
    Cloud still needs production automatic report receipts, private bug status and
-   authenticated country issue linking, the rest of the operator console and common country routes, grant integration and
-   customer-visible staff history. Joining country lists waits for a second country and an
+   authenticated country issue linking, the rest of the operator console and common country routes, and grant integration.
+   Staff history still needs report and diagnostic reads, email displays and customer-linked refusals.
+   Joining country lists waits for a second country and an
    owner decision. Privacy, retention and qualified country support authority remain open.
    Decide how to handle repeated personal-data text and how to erase votes when you erase
    the associated suggestions or organisations. Before enabling comments beyond the disposable
