@@ -760,15 +760,21 @@ export class PortalApp {
     this.operatorVenues.select(venue);
     this.focusHeading();
   }
-  async hideOperatorFeature(requestId:string){
-    if(!this.cloudActions.view?.operatorFeatureRequests||this.operatorVenues.confirmFeatureId!==requestId)return;
-    this.#operatorProofTarget=`#confirm-feature-${requestId}`;
+  async hideOperatorFeature(requestId:string,commentId?:string){
+    const controller=this.operatorVenues;
+    if(!this.cloudActions.view?.operatorFeatureRequests||(commentId?
+      controller.confirmCommentId!==commentId||controller.comments?.requestId!==requestId:controller.confirmFeatureId!==requestId))return;
+    this.#operatorProofTarget=commentId?`#confirm-comment-${commentId}`:`#confirm-feature-${requestId}`;
     if(!await this.#requireActionProof()||this.link.operatorVenueId)return;
     const route=this.#route;
-    await this.operatorVenues.hideFeature(requestId);
+    if(commentId)await controller.hideComment(requestId,commentId);
+    else await controller.hideFeature(requestId);
     if(route!==this.#route)return;
-    if(this.operatorVenues.error==='cloudActionsProofRequired')await this.#requireActionProof();
-    else if(!this.operatorVenues.confirmFeatureId)this.root.querySelector<HTMLElement>('#operator-feature-requests')?.focus();
+    if(controller.error==='cloudActionsProofRequired')await this.#requireActionProof();
+    else if(!controller.confirmFeatureId&&!controller.confirmCommentId){
+      const target=commentId?this.root.querySelector<HTMLElement>(`#show-comments-${requestId}`):null;
+      (target??this.root.querySelector<HTMLElement>('#operator-feature-requests'))?.focus();
+    }
   }
   #operatorProofTarget='#operator-venue-switch';
   async resumeOperatorPaidMail(venue:OperatorVenue){

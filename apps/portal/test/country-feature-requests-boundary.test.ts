@@ -66,6 +66,19 @@ test('country feature requests send browser proof and accept only public list fi
  reply = {hidden: true, title: text.title};
  assert.equal((await hide()).ok, false);
 
+ const comment = {id: requestId, text: 'Keep shortcuts visible.'};
+ for (const [path, body, valid, leaking] of [
+  ['/country-feature-requests/comments/list', {venueId, requestId}, {comments: [comment]}, {comments: [{...comment, venueId}]}],
+  ['/operator/venues/feature-requests/comments/list', {requestId}, {comments: [comment]}, {comments: [{...comment, accountId: venueId}]}],
+  ['/country-feature-requests/comments/post', {venueId, requestId, text: comment.text}, comment, {...comment, venueId}],
+  ['/operator/venues/feature-requests/comments/hide', {requestId, commentId: comment.id}, {hidden: true}, {hidden: true, text: comment.text}],
+ ] as const) {
+  reply = valid;
+  assert.deepEqual(await accountRequest(path, body), {ok: true, value: valid});
+  reply = leaking;
+  assert.equal((await accountRequest(path, body)).ok, false, path);
+ }
+
  await t.test('a stale action drops the suggestion and explains why', async () => {
   let show = () => {};
   const loaded = new Promise<void>(resolve => { show = resolve; });

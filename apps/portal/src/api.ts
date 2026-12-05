@@ -33,6 +33,12 @@ function validOperatorVenue(value:unknown):value is OperatorVenue{
 export type FeatureRequestText = {id: string; title: string; description: string};
 export type FeatureRequest = FeatureRequestText & {voteCount: number; voted: boolean};
 export type FeatureVote = {id: string; voteCount: number; voted: true};
+export type FeatureComment = {id: string; text: string};
+function validFeatureComment(value: unknown): value is FeatureComment {
+  if (!value || typeof value !== 'object' || Object.keys(value).sort().join(',') !== 'id,text') return false;
+  const {id, text} = value as FeatureComment;
+  return typeof id === 'string' && operatorId.test(id) && typeof text === 'string' && !!text.trim() && [...text].length <= 2000;
+}
 function validFeatureVote(data: Record<string, unknown>, cast: boolean) {
   return typeof data.id === 'string' && operatorId.test(data.id) && typeof data.voted === 'boolean'
     && (!cast || data.voted) && typeof data.voteCount === 'number' && Number.isSafeInteger(data.voteCount)
@@ -110,7 +116,11 @@ function validResult(path: string, value: unknown, status: number): boolean {
   if(path==='/country-feature-requests/list')return status===200&&validCountryFeatureRequests(data,true);
   if(path==='/country-feature-requests/vote')return status===200&&Object.keys(data).sort().join(',')==='id,voteCount,voted'&&validFeatureVote(data,true);
   if(path==='/operator/venues/feature-requests/list')return status===200&&validCountryFeatureRequests(data,false);
-  if(path==='/operator/venues/feature-requests/hide')return status===200&&Object.keys(data).length===1&&data.hidden===true;
+  if(path==='/country-feature-requests/comments/list'||path==='/operator/venues/feature-requests/comments/list')
+    return status===200&&Object.keys(data).length===1&&Array.isArray(data.comments)&&data.comments.length<=50&&data.comments.every(validFeatureComment);
+  if(path==='/country-feature-requests/comments/post')return status===200&&validFeatureComment(data);
+  if(path==='/operator/venues/feature-requests/hide'||path==='/operator/venues/feature-requests/comments/hide')
+    return status===200&&Object.keys(data).length===1&&data.hidden===true;
   if(path==='/sent-reports/list')return status===200&&validSentReportsPage(value);
   if(path==='/sent-reports/read')return status===200&&validSentReportDetail(value);
   if (path === '/pairing/businesses') return validBusinesses(data.businesses);

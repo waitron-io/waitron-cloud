@@ -5,9 +5,9 @@ import {resolveSession} from '@waitron-cloud/identity';
 import {transaction} from './transaction.ts';
 
 export type SecurityAuditEventType='pairing.cloud_approved'|'pairing.local_approved'|'installation.credentials_renewed'|'installation.revoked'|'recovery.approved'|'replacement.approved'|'support.granted'|'support.revoked'|'support.accessed'
- |'venue.viewed'|'venue.address_lookup_stopped'|'venue.address_lookup_allowed'|'venue.paid_mail_resumed'|'feature_request.hidden';
+ |'venue.viewed'|'venue.address_lookup_stopped'|'venue.address_lookup_allowed'|'venue.paid_mail_resumed'|'feature_request.hidden'|'feature_request_comment.hidden';
 export type SecurityAuditActorKind='account'|'installation'|'local_authority'|'platform_account';
-export type SecurityAuditSubjectKind='pairing_request'|'installation'|'recovery'|'replacement'|'support_grant'|'venue'|'feature_request';
+export type SecurityAuditSubjectKind='pairing_request'|'installation'|'recovery'|'replacement'|'support_grant'|'venue'|'feature_request'|'feature_request_comment';
 export interface SecurityAuditInput {
  organisationId:string;venueId:string|null;type:SecurityAuditEventType;actorKind:SecurityAuditActorKind;actorId:string;
  subjectKind:SecurityAuditSubjectKind;subjectId:string;sourceId:string;
@@ -34,6 +34,7 @@ const shapes:Record<SecurityAuditEventType,{actors:SecurityAuditActorKind[];subj
  'venue.address_lookup_allowed':{actors:['platform_account'],subject:'venue',venue:'required'},
  'venue.paid_mail_resumed':{actors:['installation','platform_account'],subject:'venue',venue:'required'},
  'feature_request.hidden':{actors:['platform_account'],subject:'feature_request',venue:'required'},
+ 'feature_request_comment.hidden':{actors:['platform_account'],subject:'feature_request_comment',venue:'required'},
 };
 function invalid():never{throw new SecurityAuditError('invalid_input');}
 export function securityAuditSourceId(type:SecurityAuditEventType,...ids:string[]):string{

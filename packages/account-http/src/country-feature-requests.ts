@@ -20,13 +20,33 @@ export function listCountryFeatureRequests(client: PoolClient, country: string, 
  [country, ...(organisationId ? [organisationId] : [])]);
 }
 
-export async function countryFeatureRequestsResponse(c: Context, {pool, origin, country, vote, consume}: {
- pool: Pool; origin: string; country: string; vote: boolean; consume: (rules: RateRule[]) => Promise<void>;
+export const countryFeatureRequestActions = ['list', 'vote', 'comments/list', 'comments/post'] as const;
+
+export async function lockVisibleFeatureRequest(client: PoolClient, country: string, requestId: string) {
+ // Moderation takes the write lock on the request before it can hide it.
+ const {rows: [request]} = await client.query<{id: string}>(`SELECT f.id FROM country_feature_requests f
+  WHERE ${visibleRequests} AND f.public_id=$2 FOR SHARE OF f`, [country, requestId]);
+ return request?.id;
+}
+
+export async function listFeatureRequestComments(client: PoolClient, requestId: string) {
+ const {rows} = await client.query<{id: string; text: string}>(`SELECT public_id AS id,text
+  FROM country_feature_request_comments c WHERE c.request_id=$1 AND c.hidden_at IS NULL ORDER BY c.id DESC LIMIT 50`, [requestId]);
+ return rows;
+}
+
+export async function countryFeatureRequestsResponse(c: Context, {pool, origin, country, action, consume}: {
+ pool: Pool; origin: string; country: string; action: typeof countryFeatureRequestActions[number]; consume: (rules: RateRule[]) => Promise<void>;
 }): Promise<Response> {
  if (c.req.method !== 'POST') throw new AccountHttpError(405, 'method_not_allowed');
  if (c.req.header('origin') !== origin) throw new AccountHttpError(403, 'forbidden');
- const {venueId, requestId} = await readAccountBody(c.req.raw, vote ? ['venueId', 'requestId'] : ['venueId']);
- if (!venueId || !uuid.test(venueId) || (vote && (!requestId || !uuid.test(requestId)))) throw new AccountHttpError(400, 'invalid_input');
+ const fields = action === 'list' ? ['venueId'] : ['venueId', 'requestId'];
+ if (action === 'comments/post') fields.push('text');
+ const {venueId, requestId, text: input} = await readAccountBody(c.req.raw, fields);
+ if (!venueId || !uuid.test(venueId) || (action !== 'list' && (!requestId || !uuid.test(requestId)))) throw new AccountHttpError(400, 'invalid_input');
+ const text = input?.trim();
+ if (action === 'comments/post' && (!text || /[\u0000\uD800-\uDFFF]/u.test(text)
+   || [...text].length > 2000 || Buffer.byteLength(text) > 8192)) throw new AccountHttpError(400, 'invalid_input');
  const token = readSessionCookie(c, new URL(origin).protocol === 'https:') ?? '';
  const proof = {csrfToken: c.req.header('x-csrf-token') ?? '', touch: false as const};
  const {accountId} = await transaction(pool, client => resolveSession(client, token, proof));
@@ -45,15 +65,24 @@ export async function countryFeatureRequestsResponse(c: Context, {pool, origin, 
    WHERE b.id=$2 AND b.country_code=$3 AND i.revoked_at IS NULL AND i.portal_removed_at IS NULL
    FOR SHARE OF i`, [venueId, venue.legal_business_id, country]);
   if (!eligible.rowCount) throw new AccountHttpError(403, 'permission_denied');
-  if (vote) {
-   // A hide takes the write lock on this row before it can commit.
-   const {rows: [request]} = await client.query<{id: string}>(`SELECT f.id FROM country_feature_requests f
-    WHERE ${visibleRequests} AND f.public_id=$2 FOR SHARE OF f`, [country, requestId]);
-   if (!request) throw new AccountHttpError(404, 'not_found');
+  if (requestId) {
+   const parentId = await lockVisibleFeatureRequest(client, country, requestId);
+   if (!parentId) throw new AccountHttpError(404, 'not_found');
+   if (action === 'comments/list') {
+    const comments = await listFeatureRequestComments(client, parentId);
+    await resolveSession(client, token, proof);
+    return {comments};
+   }
+   if (action === 'comments/post') {
+    const {rows: [comment]} = await client.query<{id: string; text: string}>(`INSERT INTO country_feature_request_comments(request_id,venue_id,text)
+     VALUES($1,$2,$3) RETURNING public_id AS id,text`, [parentId, venueId, text]);
+    await resolveSession(client, token, proof);
+    return comment!;
+   }
    await client.query(`INSERT INTO country_feature_request_votes(request_id,organisation_id)
-    VALUES($1,$2) ON CONFLICT DO NOTHING`, [request.id, venue.organisation_id]);
+    VALUES($1,$2) ON CONFLICT DO NOTHING`, [parentId, venue.organisation_id]);
    const {rows: [count]} = await client.query<{count: number}>(
-    'SELECT count(*)::int FROM country_feature_request_votes WHERE request_id=$1', [request.id]);
+    'SELECT count(*)::int FROM country_feature_request_votes WHERE request_id=$1', [parentId]);
    await resolveSession(client, token, proof);
    return {id: requestId, voteCount: count!.count, voted: true};
   }

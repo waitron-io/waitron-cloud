@@ -2,11 +2,9 @@
 
 A test venue owner can post a comment and another eligible venue in that country can read it. Staff can hide it while the suggestion and its votes stay visible. The owner and staff lists show no author name, venue, account or diagnostics. D689 (#1583) supplies the list, vote and moderation screens. Lane J’s watcher queued this on 5 December at 04:54. Lane G’s watcher recorded the owner’s “approved” for the D609 design on 8 November at 14:28 (`archive/questions-to-2026-11-08.md:205–207`). [D609 design](../specs/2026-11-07-cloud-operator-console-support-design.md)
 
-## Decisions for the disposable demo
+## Disposable demo decisions
 
-- Can current owners of eligible paired test venues post without first voting? Recommend the same eligibility as voting.
-- Should hiding keep the text until teardown or clear it immediately? Recommend clearing it and keeping only the moderation record until teardown.
-- Should authorised venue erasure remove comments it posted? Recommend yes. Approve a private source venue link now so a future purge can find those comments and the demo can record the hide in the source organisation’s audit. Without the link, the moderation history needs a different design. Portal removal only marks the installation. [Portal removal](../../../packages/registration/src/installations.ts#L274)
+The watcher cleared this plan on 5 December at 06:01 CET in Lane J’s questions. Owners who can vote can post without voting. Hiding clears the text. A private source venue link identifies the organisation for the hide audit and lets future venue erasure find the comment. The portal’s current removal only marks the installation. [Portal removal](../../../packages/registration/src/installations.ts#L274)
 
 Before shared or production rollout, settle retention, deletion of comments under erased suggestions, audit retention and staff authority. The demo has no purge operation. [Lifecycle journal](../../data-lifecycle-journal.md#venue-lifecycle-journal) · [Audit retention](../../security-audit.md#retention-boundary)
 
@@ -19,4 +17,4 @@ Before shared or production rollout, settle retention, deletion of comments unde
 
 ## Checks
 
-Start red. In real PostgreSQL, use account-http `country-feature-requests.test.ts` for posting authority, bounds, projection, refusal after a parent hide and upgrade of a saved suggestion. Use `operator-venues.test.ts` for proof expiry while waiting, repeat hides and audit rollback. Keep the migration history pins. Use `country-feature-requests-boundary.test.ts` for strict shapes and `country-feature-requests-browser.test.ts` for post, cross-venue read, hide and refresh. Build the portal and inspect both screens in English and Spanish, light and dark, at 390 and 1280 pixels. Run `pnpm typecheck` and update `docs/{backlog,box-error-reports,security-audit}.md`. Estimate 400–500 product lines and 280–380 test lines, plus guides. Budget three hours to open the product PR.
+Start red. D689 tests the shared eligibility and proof checks. In PostgreSQL, use `country-feature-requests.test.ts` for one sample refusal, text bounds, anonymous replies and the same missing response for unknown, foreign and hidden requests. Use `operator-venues.test.ts` for anonymous replies, proof expiry while waiting and one audit event for repeat hides. Keep the migration history pins. Use `country-feature-requests-boundary.test.ts` for strict shapes and `country-feature-requests-browser.test.ts` for post, cross-venue read, hide and refresh. Build the portal and inspect both screens in English and Spanish, light and dark, at 390 and 1280 pixels. Run `pnpm typecheck` and update `docs/{backlog,box-error-reports,security-audit}.md`. Estimate 400–500 product lines and 280–380 test lines, plus guides. Budget three hours to open the product PR.

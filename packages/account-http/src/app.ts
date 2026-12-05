@@ -50,7 +50,7 @@ import {alertPreferencesResponse} from './alerts.ts';
 import {translationConsentResponse} from './translation-consent.ts';
 import {backupResponse,exitDownloadSession} from './backups.ts';
 import {sentReportsResponse} from './sent-reports.ts';
-import {countryFeatureRequestsResponse} from './country-feature-requests.ts';
+import {countryFeatureRequestActions, countryFeatureRequestsResponse} from './country-feature-requests.ts';
 import {installationResponse} from './installations.ts';
 import {InstallationError,SecurityAuditError,UsageError,migrationNames,type LeaseIssuer} from '@waitron-cloud/registration';
 import {pairingResponse} from './pairing.ts';
@@ -247,8 +247,9 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(billingAccountPaths.includes(c.req.path))return billingAccountResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methodsEnabled:!!billingMethods,backupEndEnabled:options.planMode==='test-venue-levels'&&!!exitDownloads});
     if(c.req.path==='/api/account/alerts')return alertPreferencesResponse(c,{pool,origin:config.portalOrigin,consume});
     if(c.req.path.startsWith('/api/account/backups/'))return backupResponse(c,{pool,origin:config.portalOrigin,consume,exitDownloads});
-    if(featureCountry&&['/api/account/country-feature-requests/list','/api/account/country-feature-requests/vote'].includes(c.req.path))
-      return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,vote:c.req.path.endsWith('/vote'),consume});
+    const featureAction = featureCountry && countryFeatureRequestActions.find(action => c.req.path === '/api/account/country-feature-requests/' + action);
+    if(featureCountry&&featureAction)
+      return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,action:featureAction,consume});
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
     if(c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
     if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});

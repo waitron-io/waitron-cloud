@@ -28,7 +28,7 @@ function app(enabled=true,production=false,countryCode='ES',operatorAccountId=op
 }
 const session=(accountId=operator)=>transaction(db.pool,c=>createSession(c,accountId));
 const send=(app:ReturnType<typeof createAccountApp>,actor?:Awaited<ReturnType<typeof session>>,ip='192.0.2.25')=>
- async (path:'read'|'address-lookup'|'paid-mail-resume'|'feature-requests/list'|'feature-requests/hide',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
+ async (path:'read'|'address-lookup'|'paid-mail-resume'|'feature-requests/list'|'feature-requests/hide'|'feature-requests/comments/list'|'feature-requests/comments/hide',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
   method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':actor?.csrfToken??'',
    cookie:actor?'__Host-cloud_session='+actor.token:''},body:JSON.stringify(body),
  },{incoming:{socket:{remoteAddress:ip}}} as HttpBindings);
@@ -337,4 +337,56 @@ test('hiding refuses proof that expires while waiting for the request lock',asyn
  assert.deepEqual(await reply.json(),{error:'proof_required'});
  assert.equal((await db.pool.query('SELECT hidden_at FROM country_feature_requests WHERE public_id=$1',[requestId])).rows[0].hidden_at,null);
  assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+});
+
+test('staff see anonymous comments and record only the first hide', async () => {
+ const venueId = await venue('Anonymous comments'), installationId = randomUUID();
+ await db.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)', [installationId, venueId, randomUUID()]);
+ const {rows: [parent]} = await db.pool.query(`INSERT INTO country_feature_requests
+  (country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
+  VALUES('ES','test',$1,$2,gen_random_uuid(),repeat('a',64),'Comments','Test') RETURNING id,public_id`, [venueId, installationId]);
+ const requestId = parent.public_id;
+ const moderator = randomUUID();
+ await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [moderator]);
+ const actor = await session(moderator);
+ const request = send(app(true,false,'ES',moderator,true), actor, '192.0.2.47');
+ const list = () => request('feature-requests/comments/list', {requestId});
+ const empty = await list();
+ assert.equal(empty.status, 200);
+ assert.deepEqual(await empty.json(), {comments: []});
+ const sourceVenue = await venue('Comment author');
+ const text = 'Synthetic comment';
+ const {rows: [{public_id: commentId}]} = await db.pool.query(`INSERT INTO country_feature_request_comments
+  (request_id,venue_id,text) VALUES($1,$2,$3) RETURNING public_id`, [parent.id, sourceVenue, text]);
+ assert.deepEqual(await (await list()).json(), {comments: [{id: commentId, text}]});
+ const hide = () => request('feature-requests/comments/hide', {requestId, commentId});
+ assert.equal((await hide()).status, 403);
+ await openProofWindow(db.pool, actor.token);
+ const tokenHash = createHash('sha256').update(actor.token).digest('hex');
+ let pending: Promise<Response>|undefined;
+ await transaction(db.secondPool, async blocker => {
+  await blocker.query('SELECT id FROM country_feature_request_comments WHERE public_id=$1 FOR NO KEY UPDATE', [commentId]);
+  const {rows: [{pid}]} = await blocker.query('SELECT pg_backend_pid() AS pid');
+  const {rows: [{deadline}]} = await db.pool.query(`UPDATE cloud_sessions SET action_proved_at=clock_timestamp()-interval '596 seconds'
+   WHERE token_hash=$1 RETURNING action_proved_at+interval '10 minutes' AS deadline`, [tokenHash]);
+  pending = hide();
+  await waitLock(db.pool, db.schema, 'FROM country_feature_request_comments c', pid);
+  await blocker.query("SELECT pg_sleep(GREATEST(0,EXTRACT(epoch FROM ($1::timestamptz-clock_timestamp())))+0.05)", [deadline]);
+ }).catch(async error => { await pending; throw error; });
+ const expired = await pending!;
+ assert.equal(expired.status, 403);
+ assert.deepEqual(await expired.json(), {error: 'proof_required'});
+ assert.deepEqual(await (await list()).json(), {comments: [{id: commentId, text}]});
+ assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE subject_id=$1', [commentId])).rowCount, 0);
+ await openProofWindow(db.pool, actor.token);
+ for (const reply of await Promise.all([hide(), hide()])) {
+  assert.equal(reply.status, 200);
+  assert.deepEqual(await reply.json(), {hidden: true});
+ }
+ assert.deepEqual(await (await list()).json(), {comments: []});
+ assert.deepEqual((await db.pool.query('SELECT text,hidden_at IS NOT NULL AS hidden FROM country_feature_request_comments WHERE public_id=$1', [commentId])).rows,
+  [{text: '', hidden: true}]);
+ assert.deepEqual((await db.pool.query(`SELECT venue_id,organisation_id,event_type,actor_id,subject_kind,subject_id
+  FROM security_audit_events WHERE subject_id=$1`, [commentId])).rows, [{venue_id: sourceVenue, organisation_id: organisation,
+  event_type: 'feature_request_comment.hidden', actor_id: moderator, subject_kind: 'feature_request_comment', subject_id: commentId}]);
 });

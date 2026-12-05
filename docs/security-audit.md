@@ -46,6 +46,12 @@ list. The actor is the `platform_account` operator and the `feature_request`
 subject UUID is the public request ID. The event belongs to the source venue's
 organisation and carries no suggestion text.
 
+`feature_request_comment.hidden` records the first hide of a test comment.
+The actor is the `platform_account` operator and the `feature_request_comment`
+subject UUID is the public comment ID. The event appears in the source venue’s
+organisation export and carries no comment text. Cloud clears the shared text
+in the same database transaction.
+
 The schema has no arbitrary details or payload field. Matching codes, session
 tokens, public keys, leases, storage credentials, recovery keys and raw errors
 therefore have nowhere to be copied. PostgreSQL rejects row updates and row

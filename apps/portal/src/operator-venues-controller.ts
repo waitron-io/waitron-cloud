@@ -1,4 +1,4 @@
-import {accountRequest,type ApiResult,type FeatureRequestText,type OperatorVenue,type OperatorVenueSearch} from './api.ts';
+import {accountRequest,type ApiResult,type FeatureComment,type FeatureRequestText,type OperatorVenue,type OperatorVenueSearch} from './api.ts';
 import type {Copy} from './locale.ts';
 
 export class OperatorVenuesController {
@@ -6,6 +6,8 @@ export class OperatorVenuesController {
  results:OperatorVenueSearch|undefined;
  featureRequests:FeatureRequestText[]|undefined;
  confirmFeatureId:string|undefined;
+ comments:{requestId:string;items?:FeatureComment[]}|undefined;
+ confirmCommentId:string|undefined;
  error:keyof Copy|undefined;
  resumedPaidMail=false;
  pending=false;
@@ -18,10 +20,10 @@ export class OperatorVenuesController {
  account(id:string|undefined){
   if(id===this.#account)return;
   this.#account=id;this.#generation++;this.venue=undefined;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.pending=false;
-  this.featureRequests=undefined;this.confirmFeatureId=undefined;
+  this.featureRequests=undefined;this.confirmFeatureId=undefined;this.#clearComments();
  }
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
- select(venue:OperatorVenue){this.venue=venue;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.confirmFeatureId=undefined;this.#changed();}
+ select(venue:OperatorVenue){this.venue=venue;this.results=undefined;this.error=undefined;this.resumedPaidMail=false;this.confirmFeatureId=undefined;this.#clearComments();this.#changed();}
 
  async #run(work:(current:()=>boolean)=>Promise<void>){
   if(!this.#account||this.pending||this.waiting)return;
@@ -35,7 +37,7 @@ export class OperatorVenuesController {
   this.error=reply.code==='proof_required'?'cloudActionsProofRequired':reply.status===403?'cloudActionsDenied':
    reply.status===401?'pairSession':reply.status===404?'linkUnavailable':reply.status===429?'limited':
    reply.status===400?'operatorVenueSearchHint':'unavailable';
-  if(reply.status===401||reply.status===403&&reply.code!=='proof_required'){this.venue=undefined;this.results=undefined;this.featureRequests=undefined;this.confirmFeatureId=undefined;}
+  if(reply.status===401||reply.status===403&&reply.code!=='proof_required'){this.venue=undefined;this.results=undefined;this.featureRequests=undefined;this.confirmFeatureId=undefined;this.#clearComments();}
  }
  async loadFeatures(){
   await this.#run(async current=>{
@@ -47,6 +49,7 @@ export class OperatorVenuesController {
  confirmFeature(requestId?:string){
   if(this.pending||requestId&&!this.featureRequests?.some(entry=>entry.id===requestId))return;
   this.confirmFeatureId=requestId;
+  this.confirmCommentId=undefined;
   this.#changed();
  }
  async hideFeature(requestId:string){
@@ -56,9 +59,45 @@ export class OperatorVenuesController {
    if(!current())return;
    if(!reply.ok&&reply.status!==404){this.#failure(reply);return;}
    this.featureRequests=this.featureRequests?.filter(entry=>entry.id!==requestId);
+   if(this.comments?.requestId===requestId)this.#clearComments();
    this.confirmFeatureId=undefined;
    if(!reply.ok)this.error='featureRequestUnavailable';
   });
+ }
+ #clearComments(){this.comments=undefined;this.confirmCommentId=undefined;}
+ async openComments(requestId:string){
+  if(this.pending||this.waiting||!this.featureRequests?.some(entry=>entry.id===requestId))return;
+  this.confirmFeatureId=undefined;
+  if(this.comments?.requestId===requestId){this.#clearComments();this.#changed();return;}
+  await this.#run(async current=>{
+   const panel={requestId};
+   this.comments=panel;this.confirmCommentId=undefined;this.#changed();
+   const reply=await accountRequest<{comments:FeatureComment[]}>('/operator/venues/feature-requests/comments/list',{requestId});
+   if(!current()||this.comments!==panel)return;
+   if(reply.ok)this.comments={...panel,items:reply.value.comments};
+   else this.#commentFailure(reply,requestId);
+  });
+ }
+ confirmComment(commentId?:string){
+  if(this.pending||commentId&&!this.comments?.items?.some(comment=>comment.id===commentId))return;
+  this.confirmFeatureId=undefined;this.confirmCommentId=commentId;this.#changed();
+ }
+ async hideComment(requestId:string,commentId:string){
+  const panel=this.comments;
+  if(panel?.requestId!==requestId||this.confirmCommentId!==commentId)return;
+  await this.#run(async current=>{
+   const reply=await accountRequest('/operator/venues/feature-requests/comments/hide',{requestId,commentId});
+   if(!current()||this.comments!==panel)return;
+   if(!reply.ok){this.#commentFailure(reply,requestId);return;}
+   this.comments={...panel,items:panel.items?.filter(comment=>comment.id!==commentId)};
+   this.confirmCommentId=undefined;
+  });
+ }
+ #commentFailure(reply:Extract<ApiResult<unknown>,{ok:false}>,requestId:string){
+  if(reply.status===404){
+   this.featureRequests=this.featureRequests?.filter(entry=>entry.id!==requestId);
+   this.#clearComments();this.error='featureRequestUnavailable';
+  }else this.#failure(reply);
  }
  async search(query:string){
   await this.#run(async current=>{

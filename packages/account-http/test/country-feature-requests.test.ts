@@ -390,3 +390,37 @@ test('feature send and list can finish while setup edits the business name', asy
   });
  }
 });
+
+test('current test venue owners can post and read anonymous country comments', async () => {
+ await expectReply(await send(), 200, {received: true});
+ const {requests: [entry]} = await (await read()).json();
+ const other = await connectedVenue(db, issuer, origin);
+ const otherOwner = await transaction(db.pool, client => createSession(client, other.accountId));
+ const params = {venueId: box.venueId, requestId: entry.id};
+ const comment = (action: 'list' | 'post', body: unknown, session = owner) =>
+  post(`account/country-feature-requests/comments/${action}`, body, {
+   origin, cookie: `__Host-cloud_session=${session.token}`, 'x-csrf-token': session.csrfToken,
+  });
+ await expectReply(await comment('list', params), 200, {comments: []});
+ await expectReply(await comment('post', {...params, text: 'Not my venue'}, otherOwner), 403, {error: 'permission_denied'});
+ for (const text of [' \n ', 'x'.repeat(2001), '\u0000']) {
+  await expectReply(await comment('post', {...params, text}), 400, {error: 'invalid_input'});
+ }
+ const text = '<b>Keyboard shortcuts</b>\nFor the whole team.';
+ const created = await comment('post', {...params, text: `  ${text}  `});
+ const reply = await created.json();
+ assert.equal(created.status, 200, JSON.stringify(reply));
+ assert.match(reply.id, /^[a-f0-9-]{36}$/);
+ assert.deepEqual(reply, {id: reply.id, text});
+ await expectReply(await comment('list', {...params, venueId: other.venueId}, otherOwner), 200, {comments: [reply]});
+
+ await db.pool.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE public_id=$1', [entry.id]);
+ const {rows: [{public_id: foreign}]} = await db.pool.query(`INSERT INTO country_feature_requests
+  (country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
+  VALUES ('FR','test',$1,$2,gen_random_uuid(),repeat('a',64),'Foreign','Text') RETURNING public_id`,
+ [box.venueId, box.installationId]);
+ for (const requestId of [entry.id, foreign, randomUUID()]) {
+  await expectReply(await comment('list', {...params, requestId}), 404, {error: 'not_found'});
+  await expectReply(await comment('post', {...params, requestId, text}), 404, {error: 'not_found'});
+ }
+});

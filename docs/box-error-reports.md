@@ -201,20 +201,29 @@ returns HTTP 403 `{"error":"feature_requests_unavailable"}`.
 In test venue levels, choose **Feature requests** on your venue card. You can
 vote once per organisation. Your other venues and a successor owner see the
 same vote. The list shows the newest 50 visible requests in your country.
+Choose **Comments** to read or post. The shared list shows the newest 50
+visible comments without names or venue details. You can post without voting.
 
 For a synthetic check, POST `{"venueId":"…"}` to
 `/api/account/country-feature-requests/list` with your owner session cookie,
 same origin and CSRF token. Each entry has `id`, `title`, `description`,
 `voteCount` and `voted`. To vote, POST `{"venueId":"…","requestId":"…"}` to
-`/api/account/country-feature-requests/vote`. Both routes share an allowance
-of 30 requests per account per minute. A missing, foreign or hidden request
-returns 404 when you try to vote.
+`/api/account/country-feature-requests/vote`. Use the same body at
+`/api/account/country-feature-requests/comments/list` and add `text` at
+`/api/account/country-feature-requests/comments/post`. Cloud trims the text
+and accepts up to 2,000 characters and 8,192 bytes. The post returns `{id,text}`.
+The list returns those entries under `comments`. The four routes share 30
+requests per account per minute. Voting and comment actions return 404 for a
+missing, foreign or hidden request.
 
 With the test operator console and country list enabled, choose **Feature
 requests** on **Find a venue**. Choose **Hide suggestion**, then confirm and
 verify your sign-in if prompted. The shared list removes that submission, and
 the original sender keeps the exact private receipt under **Sent reports**. A
 new submission with the same text can still appear in the shared list.
+To moderate a comment, open **Comments**, choose **Hide comment**, and confirm.
+The hide clears the text and removes it from both shared lists. The request and
+its votes stay visible. A private source venue link supports the hide audit.
 
 ```sh
 node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/country-feature-requests.test.ts
