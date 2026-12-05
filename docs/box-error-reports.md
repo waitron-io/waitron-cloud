@@ -211,7 +211,7 @@ same origin and CSRF token. Each entry has `id`, `title`, `description`,
 `/api/account/country-feature-requests/vote`. Use the same body at
 `/api/account/country-feature-requests/comments/list` and add `text` at
 `/api/account/country-feature-requests/comments/post`. Cloud trims the text
-and accepts up to 2,000 characters and 8,192 bytes. The post returns `{id,text}`.
+and accepts up to 2,000 characters. The post returns `{id,text}`.
 The list returns those entries under `comments`. The four routes share 30
 requests per account per minute. Voting and comment actions return 404 for a
 missing, foreign or hidden request.
@@ -224,6 +224,8 @@ new submission with the same text can still appear in the shared list.
 To moderate a comment, open **Comments**, choose **Hide comment**, and confirm.
 The hide clears the text and removes it from both shared lists. The request and
 its votes stay visible. A private source venue link supports the hide audit.
+If you hide the whole suggestion, its comments disappear from the shared lists.
+Their text stays in the disposable demo database until teardown.
 
 ```sh
 node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/country-feature-requests.test.ts

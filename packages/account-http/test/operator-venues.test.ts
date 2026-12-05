@@ -348,6 +348,8 @@ test('staff see anonymous comments and record only the first hide', async () => 
  const requestId = parent.public_id;
  const moderator = randomUUID();
  await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [moderator]);
+ await db.pool.query(`INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at)
+  VALUES($1,$2,'synthetic-hash',clock_timestamp())`, [moderator, `comment-moderator-${moderator}@example.test`]);
  const actor = await session(moderator);
  const request = send(app(true,false,'ES',moderator,true), actor, '192.0.2.47');
  const list = () => request('feature-requests/comments/list', {requestId});
@@ -389,4 +391,9 @@ test('staff see anonymous comments and record only the first hide', async () => 
  assert.deepEqual((await db.pool.query(`SELECT venue_id,organisation_id,event_type,actor_id,subject_kind,subject_id
   FROM security_audit_events WHERE subject_id=$1`, [commentId])).rows, [{venue_id: sourceVenue, organisation_id: organisation,
   event_type: 'feature_request_comment.hidden', actor_id: moderator, subject_kind: 'feature_request_comment', subject_id: commentId}]);
+ await db.pool.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE id=$1', [parent.id]);
+ for (const reply of [await list(), await hide()]) {
+  assert.equal(reply.status, 404);
+  assert.deepEqual(await reply.json(), {error: 'not_found'});
+ }
 });

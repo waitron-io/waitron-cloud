@@ -602,7 +602,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    owner decision. Privacy, retention and qualified country support authority remain open.
    Decide how to handle repeated personal-data text and how to erase votes when you erase
    the associated suggestions or organisations. Before enabling comments beyond the disposable
-   demo, settle comment retention, erasure with a venue or suggestion, and audit retention.
+   demo, settle comment retention, including comments under a hidden suggestion, erasure with
+   a venue or suggestion, and audit retention.
    Pending-action operator notices still need a production mail route.
 
 Production email (D102: bounces and complaints) is already tracked and is not repeated here.

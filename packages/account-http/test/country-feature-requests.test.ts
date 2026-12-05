@@ -403,7 +403,7 @@ test('current test venue owners can post and read anonymous country comments', a
   });
  await expectReply(await comment('list', params), 200, {comments: []});
  await expectReply(await comment('post', {...params, text: 'Not my venue'}, otherOwner), 403, {error: 'permission_denied'});
- for (const text of [' \n ', 'x'.repeat(2001), '\u0000']) {
+ for (const text of [' \n ', 'x'.repeat(2001), '\u0000', '\u200b', 'bell\u0007', 'direction\u202e']) {
   await expectReply(await comment('post', {...params, text}), 400, {error: 'invalid_input'});
  }
  const text = '<b>Keyboard shortcuts</b>\nFor the whole team.';

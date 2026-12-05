@@ -61,17 +61,17 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   const {requestId,commentId}=body;
   if(typeof requestId!=='string'||!uuid.test(requestId)||Object.keys(body).length!==(hideComment?2:1)
     ||hideComment&&(typeof commentId!=='string'||!uuid.test(commentId)))throw invalid();
+  if(listComments)return c.json(await transaction(o.pool,async client=>{
+   await authorize(client);
+   const comments=await listFeatureRequestComments(client,o.country,requestId);
+   await authorize(client);
+   return {comments};
+  }));
   return c.json(await transaction(o.pool,async client=>{
-   if(hideComment)await requireAccountActionProof(client,token,csrfToken);
-   else await authorize(client);
+   await requireAccountActionProof(client,token,csrfToken);
    const parentId=await lockVisibleFeatureRequest(client,o.country,requestId);
-   if(hideComment)await requireAccountActionProof(client,token,csrfToken);
+   await requireAccountActionProof(client,token,csrfToken);
    if(!parentId)throw missing();
-   if(listComments){
-    const comments=await listFeatureRequestComments(client,parentId);
-    await authorize(client);
-    return {comments};
-   }
    const {rows:[comment]}=await client.query<{venue_id:string;organisation_id:string;hidden_at:Date|null}>(`
     SELECT c.venue_id,v.organisation_id,c.hidden_at FROM country_feature_request_comments c JOIN venues v ON v.id=c.venue_id
     WHERE c.request_id=$1 AND c.public_id=$2 FOR NO KEY UPDATE OF c`,[parentId,commentId]);

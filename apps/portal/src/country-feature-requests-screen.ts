@@ -1,3 +1,4 @@
+import '@waitron-io/ui-core/components/wt-textarea';
 import {html, nothing, type LitElement, type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import type {FeatureComment, FeatureRequestText} from './api.ts';
@@ -30,28 +31,26 @@ function ownerComments(app: PortalApp, entry: FeatureRequestText, disabled: bool
  const panel = list.comments?.requestId === entry.id ? list.comments : undefined;
  const submit = async (event: SubmitEvent) => {
   event.preventDefault();
-  const form = event.currentTarget as HTMLFormElement;
-  const input = form.elements.namedItem('text') as HTMLTextAreaElement;
-  const text = input.value.trim();
+  const field = (event.currentTarget as HTMLFormElement).querySelector('wt-textarea');
+  if (!field) return;
+  const text = field.value.trim();
   if (!text || [...text].length > 2000) {
-   input.setCustomValidity(c.featureCommentInvalid);
-   input.reportValidity();
+   field.error = c.featureCommentInvalid;
+   field.focus();
    return;
   }
   if (await list.postComment(entry.id, text)) {
-   form.reset();
-   input.focus();
+   field.value = '';
+   field.focus();
   }
  };
  return html`${featureCommentsButton(app, entry, !!panel, disabled, () => { void list.openComments(entry.id); })}
   <div id=${`comments-${entry.id}`} ?hidden=${!panel}>
    ${panel ? featureCommentList(app, panel.items, list.pending) : nothing}
    ${panel?.items ? html`<form class="feature-comment-form" method="post" action="/api/account/country-feature-requests/comments/post" @submit=${submit}>
-    <label for=${`comment-text-${entry.id}`}>${c.featureComment}</label>
-    <textarea id=${`comment-text-${entry.id}`} name="text" dir="auto" required maxlength="4000" rows="3"
-     aria-describedby=${`comment-help-${entry.id}`} ?readonly=${list.pending}
-     @input=${(event: Event) => (event.currentTarget as HTMLTextAreaElement).setCustomValidity('')}></textarea>
-    <p class="help" id=${`comment-help-${entry.id}`}>${c.featureCommentHelp}</p>
+    <wt-textarea name="text" .label=${c.featureComment} .hint=${c.featureCommentHelp} .required=${true}
+     .maxlength=${4000} .rows=${3} .disabled=${list.pending}
+     @wt-change=${(event: Event) => { (event.currentTarget as HTMLElementTagNameMap['wt-textarea']).error = ''; }}></wt-textarea>
     <button class="text-button" type="submit" ?disabled=${disabled}>${c.featureCommentPost}</button>
    </form>` : nothing}
   </div>`;

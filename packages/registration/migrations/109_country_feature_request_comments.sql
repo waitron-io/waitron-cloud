@@ -6,8 +6,7 @@ CREATE TABLE country_feature_request_comments (
   text text NOT NULL,
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   hidden_at timestamptz,
-  CHECK (CASE WHEN hidden_at IS NULL THEN char_length(text) BETWEEN 1 AND 2000
-    AND octet_length(text) <= 8192 ELSE text = '' END)
+  CHECK (CASE WHEN hidden_at IS NULL THEN char_length(text) BETWEEN 1 AND 2000 ELSE text = '' END)
 );
 CREATE INDEX country_feature_request_comments_visible_latest
   ON country_feature_request_comments (request_id, id DESC) WHERE hidden_at IS NULL;
