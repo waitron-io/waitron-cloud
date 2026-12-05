@@ -121,12 +121,20 @@ export class RelayWorker {
    throw error;
   });
   if(claimed===undefined)return false;if(claimed===null||shutdown?.stop.aborted)return true;
-  const handoff=await this.#handoff(claimed,shutdown).catch(error=>{
+  const handoff=await this.#handoff(claimed,shutdown).catch(async error=>{
    if(error instanceof TransactionDrainExpired)return undefined;
+   if(error instanceof Error&&error.message==='mail_keys_unavailable'){
+    // Roll back venue authority changes before freeing capacity for the original claim.
+    await transaction(this.#pool,async c=>{
+     await c.query(`UPDATE relay_messages SET available_at=GREATEST(available_at,lease_until),claim_id=NULL,lease_until=NULL
+      WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(claimed),claimed.claim_id]);
+    },{drain:shutdown?.drain}).catch(releaseError=>{
+     if(!(releaseError instanceof TransactionDrainExpired))throw releaseError;
+    });
+   }
    throw error;
   });
   if(!handoff)return true;
-  if('error' in handoff)throw handoff.error;
   const {content,admission,sender}=handoff;
   const controller=new AbortController();
   const signal=shutdown?AbortSignal.any([controller.signal,shutdown.drain]):controller.signal;
@@ -145,7 +153,7 @@ export class RelayWorker {
   await c.query(`UPDATE relay_messages SET state=$3,reason=$4,payload=NULL,claim_id=NULL,lease_until=NULL,status_revision=status_revision+1
    WHERE installation_id=$1 AND message_id=$2`,[...key(row),state,reason]);
  }
- async #handoff(claim:Row,shutdown?:MailWorkerShutdown):Promise<{content:RelayContent;admission?:HandoffAdmission;sender?:RelaySender}|{error:Error}|undefined>{
+ async #handoff(claim:Row,shutdown?:MailWorkerShutdown):Promise<{content:RelayContent;admission?:HandoffAdmission;sender?:RelaySender}|undefined>{
   return transaction(this.#pool,async c=>{
    const control=await new RelayControl(this.#pool).lock(c);
    await lockMessage(c,claim);
@@ -230,15 +238,7 @@ export class RelayWorker {
      senderIdentityArn,senderFrom:sender?.from,paidVenueId:paid?grant.venue_id:undefined,
      claim:{purpose:'venue-email',installationId:row.installation_id,messageId:row.message_id,claimId:claim.claim_id,attempt:row.attempts+1}});}
     catch(error){
-     if(!(error instanceof Error))throw error;
-     if(error.message==='mail_keys_unavailable'){
-      await c.query('ROLLBACK TO SAVEPOINT relay_mail_admission');
-      // Free capacity while keeping the original retry deadline and message expiry.
-      await c.query(`UPDATE relay_messages SET available_at=GREATEST(available_at,lease_until),claim_id=NULL,lease_until=NULL
-       WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(row),claim.claim_id]);
-      return {error};
-     }
-     if(error.message!=='mail_recipient_suppressed')throw error;
+     if(!(error instanceof Error)||error.message!=='mail_recipient_suppressed')throw error;
      await c.query('ROLLBACK TO SAVEPOINT relay_mail_admission');await this.#terminal(c,row,'failed','refused');return;
     }
     // Retained-key reads can wait after the earlier deadline check; no attempt survives lost authority.

@@ -417,6 +417,18 @@ test('a message with a missing retained relay key expires before its retry date'
  assert.equal(row.state,'expired');assert.equal(row.payload,null);assert.equal(s.captured.length,0);
 });
 
+test('venue setup stays unchanged when the relay refuses a retained relay key',async t=>{
+ const {f,venue,s}=await relayWithMissingRetainedKey(t);
+ const venueId=venue.grant.venueId;
+ await f.pool.query(`INSERT INTO billing_service_authority(organisation_id,legal_business_id,venue_id,revision,setup_grant_active,setup_grant_until)
+  SELECT organisation_id,legal_business_id,id,1,true,(clock_timestamp() AT TIME ZONE 'UTC')::date-1 FROM venues WHERE id=$1`,[venueId]);
+ const authority=async()=>(await f.pool.query('SELECT revision,setup_grant_active,setup_grant_until FROM billing_service_authority WHERE venue_id=$1',[venueId])).rows[0];
+ const before=await authority();
+ const worker=new RelayWorker(f.pool,{...f.config,smtpPort:s.port,ses:{...ses,recipientKeys:{activeKeyId:'v2',keys:{v2:rotated.keys.v2}}}},'test-venue-levels');
+ await assert.rejects(worker.runOnce(),{message:'mail_keys_unavailable'});
+ assert.deepEqual(await authority(),before,'refusing mail must not commit an unrelated setup change');
+});
+
 test('trusted manual suppression waits for the shared scope before committing either block',async()=>{
  const f=await relayFixture(),held=await f.pool.connect();let run:Promise<unknown>|undefined;
  try{
