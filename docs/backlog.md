@@ -436,8 +436,6 @@ supported recovery path yet. Open:
 
 - A separately approved key-retirement and recovery design, including whether an unrelated
   revoked key should exceed the design's required-key refusal. Production is blocked on it.
-- Before production wiring, qualify retained-key failures that leave relay work queued until
-  its original expiry and occupy capacity until the claim lease ends.
 - Collecting authenticated provider samples, queue encryption, IAM and real dead-letter
   transfer, operator permission provisioning, provider-only removal, production provider
   acquisition and enablement. `Rendering Failure` and other extra event types still refuse.
