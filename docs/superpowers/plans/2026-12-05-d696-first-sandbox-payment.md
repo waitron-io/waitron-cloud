@@ -1,5 +1,7 @@
 # D696 · First saved-card payment in the SumUp sandbox
 
+> **Reviewed and parked.** Claude’s read on 5 December found that the proposed endpoint and table duplicate Cloud’s existing payment records. The preferred next plan would exercise the existing billing store with the saved-card client in an isolated test database. An accepted payment already writes paid history, and first payment still needs Waitron’s tax check. The watcher must settle that scope before a build plan can proceed.
+
 An allowlisted synthetic owner can use the private local Billing API to take one test payment with a saved card and read whether SumUp confirmed it. Cloud main `17177660f` already has D686’s reminders (#1576), sandbox card setup (#1097, #1318), tax drafts (#1277) and a displayed Connected test price (#1306). Slice A proved the provider can charge a saved sandbox card. The watcher’s 5 December 01:59 CET note clears this plan direction under D696. Renewal, trial conversion, invoices and production billing stay open. The unused-trial extension still needs signed usage through expiry and a decision on the scheduled backup cutoff and the design’s “a month” wording. [Billing build order](2026-10-29-cloud-billing.md#the-slices-in-order) · [Sandbox receipt](../../billing-provider-test.md#run-1-sumup-saved-card-and-unattended-charge)
 
 ## Tax check needed before build
