@@ -18,28 +18,31 @@ function fixture(taxNumber?:string|null){
 }
 
 type Fixture=Awaited<ReturnType<typeof fixture>>;
-function provider(f:Fixture,options:{lost?:'POST'|'PUT';paid?:boolean;deselect?:boolean}={}){
+function provider(f:Fixture,options:{lost?:'POST'|'PUT';status?:'PENDING'|'FAILED';deselect?:boolean;preflightFailsOnce?:boolean}={}){
  const writes:string[]=[],checkoutId=randomUUID();
- let checkout:Record<string,unknown>|undefined;
+ let checkout:Record<string,unknown>|undefined,preflightFails=options.preflightFailsOnce;
  const fetcher:typeof fetch=async(input,init)=>{
   const url=new URL(String(input)),verb=init?.method;
   assert.equal(url.origin,'https://api.sumup.com');
-  if(url.pathname==='/v0.1/me')return Response.json({merchant_profile:{merchant_code:merchant,extdev:true}});
+  if(url.pathname==='/v0.1/me'){
+   if(preflightFails){preflightFails=false;return new Response(null,{status:503});}
+   return Response.json({merchant_profile:{merchant_code:merchant,extdev:true}});
+  }
   if(verb==='POST'){
    assert.equal(url.pathname,'/v0.1/checkouts');
    writes.push(verb);
    const body=JSON.parse(String(init?.body));
-   const [attempt]=await f.attempts();
+   const attempt=(await f.attempts()).find(item=>item.state==='pending');
    assert.equal(body.checkout_reference,attempt?.attemptId);
    checkout={...body,id:checkoutId,status:'PENDING'};
    if(options.deselect)await f.store.execute(f.scope,event(),{type:'set_method',method:null});
   }else if(verb==='PUT'){
    assert.equal(url.pathname,'/v0.1/checkouts/'+checkoutId);
    writes.push(verb);
-   assert.equal((await f.attempts())[0]?.providerPaymentId,checkoutId);
+   assert.ok((await f.attempts()).some(item=>item.state==='pending'&&item.providerPaymentId===checkoutId));
    assert.equal(JSON.parse(String(init?.body)).token,f.method.methodId);
    assert.ok(checkout);
-   checkout.status=options.paid===false?'PENDING':'PAID';
+   checkout.status=options.status??'PAID';
   }else if(url.pathname==='/v0.1/checkouts'){
    assert.equal(url.searchParams.get('checkout_reference'),(await f.attempts())[0]?.attemptId);
    return Response.json(checkout?[checkout]:[]);
@@ -82,7 +85,7 @@ test('a lost processing reply can be confirmed by reading the bound checkout',as
 });
 
 test('a paid processing response cannot create history while the checkout read is pending',async()=>{
- const f=await fixture(),p=provider(f,{paid:false});
+ const f=await fixture(),p=provider(f,{status:'PENDING'});
  assert.equal((await charge(f,p.client))?.state,'pending');
  assert.deepEqual(p.writes,['POST','PUT']);
  assert.deepEqual(await f.paid(),[]);
@@ -100,4 +103,24 @@ test('missing saved tax details prevent attempt reservation and provider writes'
  await assert.rejects(()=>charge(f,p.client),/billing_sandbox.tax_details_required/);
  assert.deepEqual(await f.attempts(),[]);
  assert.deepEqual(p.writes,[]);
+});
+
+
+test('SumUp preflight failure leaves the request key available for the next call',async()=>{
+ const f=await fixture(),p=provider(f,{preflightFailsOnce:true});
+ await assert.rejects(()=>charge(f,p.client),/billing_methods.provider_unavailable/);
+ assert.deepEqual(await f.attempts(),[]);
+ assert.deepEqual(p.writes,[]);
+ assert.equal((await charge(f,p.client))?.state,'succeeded');
+ assert.deepEqual(p.writes,['POST','PUT']);
+});
+
+test('a confirmed failed checkout creates no paid history and permits a new request key',async()=>{
+ const f=await fixture(),declined=provider(f,{status:'FAILED'});
+ assert.equal((await charge(f,declined.client))?.state,'failed');
+ assert.deepEqual(await f.paid(),[]);
+ const retry=provider(f);
+ assert.equal((await charge(f,retry.client,randomUUID()))?.state,'succeeded');
+ assert.deepEqual((await f.attempts()).map(a=>a.state).sort(),['failed','succeeded']);
+ assert.equal((await f.paid()).length,1);
 });

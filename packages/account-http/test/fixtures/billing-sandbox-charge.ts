@@ -7,7 +7,7 @@ export async function seedSandboxCharge(pool:Pool,method:ProviderMethod,taxNumbe
  const store=new BillingStore(pool),scope={organisationId:randomUUID(),legalBusinessId:randomUUID()};
  const venueId=randomUUID(),chargeId=randomUUID(),requestKey=randomUUID();
  await pool.query('INSERT INTO organisations(id) VALUES($1)',[scope.organisationId]);
- await pool.query("INSERT INTO legal_businesses(id,organisation_id,name,billing_address,tax_number) VALUES($1,$2,'Synthetic business','Synthetic address',$3)",[scope.legalBusinessId,scope.organisationId,taxNumber]);
+ await pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code,billing_address,tax_number) VALUES($1,$2,'Synthetic business','ES','Synthetic address',$3)",[scope.legalBusinessId,scope.organisationId,taxNumber]);
  await pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venueId,scope.organisationId,scope.legalBusinessId]);
  await store.execute(scope,event(),{type:'ensure_business'});
  await store.execute(scope,event(),{type:'set_method',method});

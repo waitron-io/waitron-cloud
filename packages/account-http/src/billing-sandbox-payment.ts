@@ -1,6 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool} from 'pg';
-import {BillingError,BillingStore,transaction,type BillingEvent,type BillingScope,type PaymentView} from '@waitron-cloud/registration';
+import {BillingError,BillingStore,transaction,type BillingEvent,type BillingScope,type PaymentView,type ProviderMethod} from '@waitron-cloud/registration';
 import type {createSumupSandboxPaymentClient} from './billing-method-providers.ts';
 
 const event=():BillingEvent=>({key:randomUUID(),occurredAt:new Date().toISOString(),source:{kind:'internal'}});
@@ -19,11 +19,16 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
  const charge=await store.charge(scope,chargeId);
  const args=[scope.organisationId,scope.legalBusinessId];
  const existing=async()=>(await store.payments(scope,chargeId)).find(payment=>payment.requestKey===requestKey);
+ const open=(method:ProviderMethod,attemptId:string)=>client.open({method,attemptId,grossCents:charge.totals.grossCents,currency:charge.price.currency});
+ const selected=await existing()?null:(await store.business(scope)).paymentMethod;
+ const attemptId=randomUUID();
+ // A failed merchant read must leave the request key available before any provider write is possible.
+ const prepared=selected?.provider==='sumup'&&selected.kind==='card'?await open(selected,attemptId):null;
  let reserved:PaymentView|null=null;
  let reservationError:unknown;
  try{
   reserved=await transaction(pool,async db=>{
-   // Match the billing store's lock order. The business lock serializes reservations across request keys.
+   // Lock the organisation first, then the business. The exclusive business lock also prevents a venue joining during the test-only check.
    await db.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[scope.organisationId]);
    const business=(await db.query<{name:string|null;billing_address:string|null;tax_number:string|null}>(
     'SELECT name,billing_address,tax_number FROM legal_businesses WHERE organisation_id=$1 AND id=$2 FOR UPDATE',args)).rows[0];
@@ -38,8 +43,8 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
    const method=(await db.query<{id:string}>(`SELECT m.id FROM billing_businesses b JOIN billing_payment_methods m
     ON (m.organisation_id,m.legal_business_id,m.id)=(b.organisation_id,b.legal_business_id,b.current_method_id)
     WHERE b.organisation_id=$1 AND b.legal_business_id=$2 AND m.provider='sumup' AND m.kind='card'`,args)).rows[0];
-   if(!method)throw new Error('billing_sandbox.saved_card_required');
-   const receipt=await store.executeOn(db,scope,event(),{type:'begin_attempt',chargeId,requestKey,methodId:method.id,attemptId:randomUUID()});
+   if(!prepared||!method||method.id!==selected?.id)throw new Error('billing_sandbox.saved_card_required');
+   const receipt=await store.executeOn(db,scope,event(),{type:'begin_attempt',chargeId,requestKey,methodId:method.id,attemptId});
    return receipt.value as PaymentView;
   });
  }catch(error){
@@ -49,7 +54,7 @@ export async function chargeSumupSandbox({pool,client,scope,chargeId,requestKey}
  let attempt=reserved??await existing();
  if(!attempt)throw reservationError??new BillingError('billing_state_conflict');
  if(attempt.state!=='pending')return attempt;
- const checkout=await client.open({method:attempt.method,attemptId:attempt.attemptId,grossCents:charge.totals.grossCents,currency:charge.price.currency});
+ const checkout=reserved&&prepared?prepared:await open(attempt.method,attempt.attemptId);
  const observe=async(payment:PaymentView,id:string,state:'pending'|'succeeded'|'failed')=>{
   const receipt=await store.execute(scope,event(),{type:'observe_payment',attemptId:payment.attemptId,providerPaymentId:id,state,expectedRevision:payment.revision});
   return receipt.value as PaymentView;

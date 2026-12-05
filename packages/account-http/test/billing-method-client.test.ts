@@ -226,3 +226,28 @@ test('two SumUp checkouts with the same reference leave the attempt unresolved',
  assert.equal(await checkout.find(),null);
  assert.ok(f.requests.every(({method})=>method==='GET'));
 });
+
+for(const status of ['FAILED','EXPIRED'])test('a matching '+status+' checkout reports failure',async t=>{
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,status}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ assert.equal(await checkout.read('checkout_payment'),'failed');
+});
+
+test('a newly created SumUp checkout must still be pending before it can be bound',async t=>{
+ const f=await fixture(t,(path,value)=>path==='/v0.1/checkouts'?{...pendingCheckout,status:'PAID'}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ await assert.rejects(()=>checkout.create(),/billing_methods.provider_mismatch/);
+});
+
+test('a non-SumUp saved method cannot start a sandbox checkout',async t=>{
+ const f=await fixture(t);
+ const method={...savedPayment.method,provider:'stripe' as const};
+ await assert.rejects(()=>paymentClient(f).open({...savedPayment,method}),/billing_methods.provider_mismatch/);
+ assert.equal(f.requests.length,0);
+});
+
+test('an unknown SumUp checkout status cannot be accepted',async t=>{
+ const f=await fixture(t,(path,value)=>path===paymentPath?{...pendingCheckout,status:'UNKNOWN'}:value);
+ const checkout=await paymentClient(f).open(savedPayment);
+ await assert.rejects(()=>checkout.read('checkout_payment'),/billing_methods.provider_mismatch/);
+});
