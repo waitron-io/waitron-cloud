@@ -180,3 +180,22 @@ The sanitized logs in that directory record these results.
 The widget reports the same invalid-data event for blank card fields and missing
 consent. Its inline error identifies the switch. Cloud relies on the server's
 existing verification before selecting a card.
+
+## First Cloud payment with a saved sandbox card
+
+Use a booked sandbox session and a saved synthetic card from the Cloud test setup. The
+qualification creates a separate test business and freezes one Connected month in disposable
+PostgreSQL. It verifies the active card with SumUp and processes the frozen amount. A separate
+SumUp checkout read must confirm payment before Cloud records the paid period.
+
+Supply `SUMUP_API_KEY`, `SUMUP_SANDBOX_MERCHANT_CODE`, `SUMUP_SANDBOX_CUSTOMER_ID` and
+`SUMUP_SANDBOX_SETUP_CHECKOUT_ID` through the private session environment. Run from the checkout
+with access to the disposable test stack.
+
+```sh
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node test/qualify-sumup-payment.ts
+```
+
+A pass prints `checkoutState: PAID`, one attempt and one Connected paid period from
+1 November to 1 December 2026. Save that output without provider identifiers. The first
+check with the existing SumUp sandbox still needs its booking.

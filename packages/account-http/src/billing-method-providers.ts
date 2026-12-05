@@ -1,3 +1,4 @@
+import type {ProviderMethod} from '@waitron-cloud/registration';
 import {parseTestBillingProviderAccount} from './config.ts';
 import type {MethodSetup} from './billing-method-binding.ts';
 
@@ -56,6 +57,35 @@ export function qualifySumupMethod(binding:Binding,value:unknown):MethodVerifica
  return {state:'verified',methodId:token,mandateId:null};
 }
 
+async function providerRequest(fetcher:typeof fetch,provider:'stripe'|'sumup',key:string,path:string,
+body?:Record<string,unknown>,authorize?:()=>Promise<void>,method=body?'POST':'GET'):Promise<unknown>{
+ await authorize?.();
+ let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
+ try{
+  const response=await fetcher((provider==='stripe'?'https://api.stripe.com/v1':'https://api.sumup.com/v0.1')+path,{
+   method,redirect:'error',signal:AbortSignal.timeout(10000),
+   headers:{Authorization:'Bearer '+key,
+    'Content-Type':provider==='stripe'?'application/x-www-form-urlencoded':'application/json'},
+   body:body?(provider==='stripe'?new URLSearchParams(body as Record<string,string>).toString():JSON.stringify(body)):undefined,
+  });
+  if(!response.ok){void response.body?.cancel().catch(()=>{});throw new Error();}
+  reader=response.body?.getReader();if(!reader)throw new Error();
+  const chunks:Uint8Array[]=[];let size=0;
+  for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)throw new Error();chunks.push(value);}
+  return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
+ }catch{throw new Error('billing_methods.provider_unavailable');}
+ finally{void reader?.cancel().catch(()=>{});}
+}
+
+function sumupKeyValid(key:unknown):key is string{
+ return typeof key==='string'&&!!key.trim()&&!/[^\x20-\x7e]/.test(key);
+}
+function sandboxMerchant(value:unknown,merchantCode:string){
+ const account=object(value),merchant=object(account.merchant_profile);
+ check(merchant.extdev===true&&merchant.merchant_code===merchantCode);
+ return account;
+}
+
 export type MethodPresentation={checkoutId:string}|{url:string};
 export type StartedMethod={customerId:string;providerReference:string;presentation:MethodPresentation};
 export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey:string;portalOrigin:string;fetcher?:typeof fetch}){
@@ -66,28 +96,12 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
   if(origin.origin!==options.portalOrigin||!['http:','https:'].includes(origin.protocol)
    ||origin.protocol==='http:'&&!['localhost','127.0.0.1','[::1]'].includes(origin.hostname)
    ||! /^(sk|rk)_test_[A-Za-z0-9_]+$/.test(options.stripeKey)
-   ||typeof options.sumupKey!=='string'||!options.sumupKey.trim()||/[^\x20-\x7e]/.test(options.sumupKey))throw new Error();
+   ||!sumupKeyValid(options.sumupKey))throw new Error();
   returnUrl=origin.origin+'/account/billing';
  }catch{throw new Error('billing_methods.invalid_config');}
  const fetcher=options.fetcher??fetch;
- async function request(provider:'stripe'|'sumup',path:string,body?:Record<string,unknown>,authorize?:()=>Promise<void>):Promise<unknown>{
-  await authorize?.();
-  let reader:ReadableStreamDefaultReader<Uint8Array>|undefined;
-  try{
-   const response=await fetcher((provider==='stripe'?'https://api.stripe.com/v1':'https://api.sumup.com/v0.1')+path,{
-    method:body?'POST':'GET',redirect:'error',signal:AbortSignal.timeout(10000),
-    headers:{Authorization:'Bearer '+(provider==='stripe'?options.stripeKey:options.sumupKey),
-     'Content-Type':provider==='stripe'?'application/x-www-form-urlencoded':'application/json'},
-    body:body?(provider==='stripe'?new URLSearchParams(body as Record<string,string>).toString():JSON.stringify(body)):undefined,
-   });
-   if(!response.ok){void response.body?.cancel().catch(()=>{});throw new Error();}
-   reader=response.body?.getReader();if(!reader)throw new Error();
-   const chunks:Uint8Array[]=[];let size=0;
-   for(;;){const {done,value}=await reader.read();if(done)break;size+=value.byteLength;if(size>65536)throw new Error();chunks.push(value);}
-   return JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(chunks)));
-  }catch{throw new Error('billing_methods.provider_unavailable');}
-  finally{void reader?.cancel().catch(()=>{});}
- }
+ const request=(provider:'stripe'|'sumup',path:string,body?:Record<string,unknown>,authorize?:()=>Promise<void>)=>
+  providerRequest(fetcher,provider,provider==='stripe'?options.stripeKey:options.sumupKey,path,body,authorize);
  async function preflight(setup:MethodSetup,authorize?:()=>Promise<void>){
   const expected=parseTestBillingProviderAccount(setup.providerAccountId);
   check(setup.kind===(expected.provider==='stripe'?'direct_debit':'card'));
@@ -95,8 +109,7 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
    const account=object(await request('stripe','/account',undefined,authorize));check(account.id===expected.accountId);
    check(object(await request('stripe','/balance',undefined,authorize)).livemode===false);return account;
   }
-  const account=object(await request('sumup','/me',undefined,authorize)),merchant=object(account.merchant_profile);
-  check(merchant.extdev===true&&merchant.merchant_code===expected.accountId);return account;
+  return sandboxMerchant(await request('sumup','/me',undefined,authorize),expected.accountId);
  }
  function stripeUrl(value:unknown):string{
   check(typeof value==='string');
@@ -145,6 +158,66 @@ export function createTestBillingMethodClient(options:{stripeKey:string;sumupKey
    if(checkout.status!=='PAID')return qualifySumupMethod(setup,{account,checkout});
    const instruments=await request('sumup','/customers/'+encodeURIComponent(customerId)+'/payment-instruments',undefined,authorize);
    return qualifySumupMethod(setup,{account,checkout,instruments});
+  },
+ };
+}
+
+type SandboxPayment={
+ method:Pick<ProviderMethod,'kind'|'provider'|'providerAccountId'|'customerId'|'methodId'>;
+ attemptId:string;
+ grossCents:number;
+ currency:'EUR';
+};
+
+export function createSumupSandboxPaymentClient({sumupKey,fetcher=fetch}:{sumupKey:string;fetcher?:typeof fetch}){
+ if(!sumupKeyValid(sumupKey))throw new Error('billing_methods.invalid_config');
+ const request=(path:string,body?:Record<string,unknown>,method?:'PUT')=>
+  providerRequest(fetcher,'sumup',sumupKey,path,body,undefined,method);
+ return {
+  async open({method,attemptId,grossCents,currency}:SandboxPayment){
+   const expected=parseTestBillingProviderAccount(method.providerAccountId);
+   check(expected.provider==='sumup'&&method.provider==='sumup'&&method.kind==='card');
+   const merchantCode=expected.accountId,customerId=reference(method.customerId),token=reference(method.methodId);
+   check(/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(attemptId));
+   check(currency==='EUR'&&Number.isSafeInteger(grossCents)&&grossCents>0);
+   const amount=grossCents/100;
+   sandboxMerchant(await request('/me'),merchantCode);
+   function checkoutId(value:unknown){
+    const id=reference(value);
+    check(/^[A-Za-z0-9_-]+$/.test(id));
+    return id;
+   }
+   function match(value:unknown,id?:string){
+    const checkout=object(value);
+    check((id===undefined||checkout.id===id)&&checkout.checkout_reference===attemptId&&checkout.merchant_code===merchantCode
+     &&checkout.amount===amount&&checkout.currency===currency&&(checkout.customer_id===undefined||checkout.customer_id===customerId));
+    return checkout;
+   }
+   return {
+    async create(){
+     const checkout=match(await request('/checkouts',{checkout_reference:attemptId,amount,currency,merchant_code:merchantCode,
+      description:'Synthetic Cloud billing',customer_id:customerId}));
+     check(checkout.status==='PENDING');
+     return checkoutId(checkout.id);
+    },
+    async process(id:string){
+     const result=object(await request('/checkouts/'+checkoutId(id),{payment_type:'card',token,customer_id:customerId},'PUT'));
+     return result.next_step!=null;
+    },
+    async find(){
+     const list=await request('/checkouts?'+new URLSearchParams({checkout_reference:attemptId}));
+     check(Array.isArray(list));
+     const matches=list.map(object).filter(checkout=>checkout.checkout_reference===attemptId);
+     return matches.length===1?checkoutId(match(matches[0]).id):null;
+    },
+    async read(id:string):Promise<'pending'|'succeeded'|'failed'>{
+     const checkout=match(await request('/checkouts/'+checkoutId(id)),id);
+     if(checkout.next_step!=null||checkout.status==='PENDING')return 'pending';
+     if(checkout.status==='PAID')return 'succeeded';
+     check(checkout.status==='FAILED'||checkout.status==='EXPIRED');
+     return 'failed';
+    },
+   };
   },
  };
 }

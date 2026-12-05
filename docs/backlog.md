@@ -561,6 +561,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
      production billing calendar keep the owner questions raised by lane B.
    - Live-account enablement, production settlement timing and the live saved-card rate. The
      reported SumUp sandbox fee was €0.25 on €10.
+   - [First saved-card payment](billing-provider-test.md#first-cloud-payment-with-a-saved-sandbox-card) needs a booked SumUp sandbox check against disposable PostgreSQL.
    - Provider accounts, clock-drift and calendar qualification, live recovery, trial extension
      and conversion, lapse and resubscription, and production collection, invoices and deployment.
      An unconfirmed spent call keeps later
