@@ -30,6 +30,7 @@ import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
+import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
 export type Fields = {email: string; password: string};
 type PasskeyAddRequest = {accountId: string};
@@ -61,6 +62,7 @@ export class PortalApp {
   installations: InstallationController;
   backups: BackupController;
   sentReports: SentReportsController;
+  staffHistory: StaffHistoryController;
   countryFeatureRequests: CountryFeatureRequestsController;
   recovery: RecoveryController;
   remote: RemoteController;
@@ -135,7 +137,14 @@ export class PortalApp {
       if(this.session.state.kind==='authenticated'&&this.session.state.accountId===accountId){this.navigate('/account');return true;}return false;
     });
     this.#openOwnerRecovery();
-    this.businesses = new AccountBusinessesController(() => this.draw());
+    this.staffHistory = new StaffHistoryController(() => this.draw(), () => {void this.session.check({fresh: true});});
+    this.businesses = new AccountBusinessesController(() => {
+      const firstOrganisation = this.businesses.data?.organisations[0]?.id;
+      if (this.accountPage === 'staffHistory' && !this.staffHistory.organisationId && firstOrganisation) {
+        this.staffHistory.select(firstOrganisation);
+      }
+      this.draw();
+    });
     this.transfers=new OwnerTransferController(()=>this.draw());
     this.alerts = new AlertController(() => this.draw());
     this.translationConsent = new TranslationConsentController(() => this.draw());
@@ -178,6 +187,13 @@ export class PortalApp {
     if (this.turnstileSiteKey) window.addEventListener('pagehide', () => {
       this.#pageHidden = true;
       this.turnstileToken = '';
+      this.draw();
+    });
+    window.addEventListener('pagehide', () => {
+      if (this.accountPage !== 'staffHistory') return;
+      this.session.dispose();
+      this.staffHistory.account(undefined);
+      this.businesses.account(undefined);
       this.draw();
     });
     window.addEventListener('pagehide', () => { this.staffEmail.open(); this.#staffEmailSignin=false; this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.usage.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
@@ -252,7 +268,8 @@ export class PortalApp {
     const billingAccount=ordinary && state.billingTrialAvailable === true ? state.accountId : undefined;
     this.billing.account(billingAccount);
     if ((page === 'billing' || page === 'remoteAccess') && billingAccount && !this.billing.loadAttempted) void this.billing.load();
-    this.businesses.account(ordinary && (page === 'account' || this.path === '/connect') ? state.accountId : undefined);
+    this.staffHistory.account(ordinary && page === 'staffHistory' ? state.accountId : undefined);
+    this.businesses.account(ordinary && (page === 'account' || page === 'staffHistory' || this.path === '/connect') ? state.accountId : undefined);
     this.transfers.account(ordinary?state.accountId:undefined);
     if(page === 'account' && ordinary&&!this.transfers.loadAttempted)void this.transfers.load();
     this.security.account(ordinary ? state.accountId : undefined);
@@ -289,7 +306,7 @@ export class PortalApp {
   }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
-    if (this.accountPage === 'account' || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
+    if (this.accountPage === 'account' || this.accountPage === 'staffHistory' || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
       void this.businesses.request('/businesses');
   }
   #offerPasskeys() {
@@ -368,6 +385,7 @@ export class PortalApp {
       case 'venues': return Math.max(this.session.waiting, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.alerts.waiting, this.translationConsent.waiting, this.usage.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
       case 'billing': return Math.max(this.session.waiting, this.billing.waiting, this.actionProof.waiting);
+      case 'staffHistory': return Math.max(this.session.waiting, this.businesses.waiting, this.staffHistory.waiting);
       case 'staffEmailTitle': return this.session.waiting;
     }
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
@@ -425,6 +443,7 @@ export class PortalApp {
     this.turnstileToken = '';
     this.turnstileUnavailable = false;
     this.sentReports.close();
+    this.staffHistory.account(undefined);
     this.countryFeatureRequests.close();
     this.backups.cancelDownload();
     this.#signOutCheck = undefined;
@@ -441,7 +460,7 @@ export class PortalApp {
     const route = this.#route;
     // Keep the actions disabled through the session check that can start the page's guarded reads.
     const waitForSession = accountPage === 'venues' ? !this.installations.loaded || this.#venueUsageNeedsLoad
-      : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || path === '/connect' || path === '/recover';
+      : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
     this.#routeEntrySession = waitForSession ? session : undefined;
     this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];
     // Only failed preferences need a new navigation attempt; pending work keeps its attempt.
@@ -894,10 +913,11 @@ export class PortalApp {
   }
   get logoutWaiting() { return this.session.waiting; }
   // Share admission with the buttons so startup reads cannot leave an enabled, ignored sign-out.
-  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || (this.accountPage === 'account' && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.usage.pending || this.billing.pending || this.authenticator.pending; }
+  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.usage.pending || this.billing.pending || this.authenticator.pending; }
   async logout() {
     if (this.logoutDisabled) return;
     this.sentReports.close();
+    this.staffHistory.clear();
     this.countryFeatureRequests.close();
     this.#passkeyAddRequest = undefined;
     this.pending = true; this.error = undefined; this.draw();

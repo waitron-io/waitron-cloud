@@ -1,0 +1,112 @@
+import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
+import {test} from 'node:test';
+import {recordSecurityAuditEvent, SignupStore, transaction, type SecurityAuditInput} from '@waitron-cloud/registration';
+import {signupVerification} from '../../../packages/account-http/test/fixtures.ts';
+import {contextSignIn, startPortalFixture} from './fixtures.ts';
+
+const examples = [
+ ['pairing.cloud_approved', 'account', 'pairing_request', 'Cloud pairing approved'],
+ ['pairing.local_approved', 'local_authority', 'pairing_request', 'Local pairing approved'],
+ ['installation.credentials_renewed', 'installation', 'installation', 'Box credentials renewed'],
+ ['installation.revoked', 'account', 'installation', 'Box access revoked'],
+ ['recovery.approved', 'account', 'recovery', 'Recovery approved'],
+ ['replacement.approved', 'account', 'replacement', 'Replacement approved'],
+ ['support.granted', 'account', 'support_grant', 'Support access approved'],
+ ['support.revoked', 'account', 'support_grant', 'Support access revoked'],
+ ['support.accessed', 'platform_account', 'support_grant', 'Waitron support used its access'],
+ ['venue.viewed', 'platform_account', 'venue', 'Venue viewed'],
+ ['venue.address_lookup_stopped', 'platform_account', 'venue', 'Address suggestions stopped'],
+ ['venue.address_lookup_allowed', 'platform_account', 'venue', 'Address suggestions allowed'],
+ ['venue.paid_mail_resumed', 'installation', 'venue', 'Paid email service resumed'],
+ ['feature_request.hidden', 'platform_account', 'feature_request', 'Feature request hidden'],
+ ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'Feature request comment hidden'],
+] as const satisfies readonly [SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string][];
+
+test('an owner reads staff history without a connected box', async () => {
+ const f = await startPortalFixture();
+ const email = 'history-owner@example.test', password = 'A long enough staff history password';
+ try {
+  const signup = new SignupStore(f.db.pool, f.db.outbox);
+  await signup.request(email);
+  const {token} = await signupVerification(f.db, email);
+  const owner = await signup.complete(token, {password, organisationName: 'Café Group', legalBusinessName: 'First SL', countryCode: 'ES'});
+  const venueId = randomUUID(), emptyOrg = randomUUID(), receipt = randomUUID();
+  await f.db.pool.query("INSERT INTO venues (id,organisation_id,legal_business_id,environment) SELECT $1,organisation_id,id,'test' FROM legal_businesses WHERE organisation_id=$2", [venueId, owner.organisationId]);
+  await f.db.pool.query("INSERT INTO organisations (id,name) VALUES ($1,'Empty Group')", [emptyOrg]);
+  await f.db.pool.query('INSERT INTO organisation_memberships (account_id,organisation_id,is_owner,can_register_venues) VALUES ($1,$2,true,false)', [owner.accountId, emptyOrg]);
+  const recorded = await transaction(f.db.pool, async client => {
+   const rows = [];
+   for (const [type, actorKind, subjectKind, label] of examples) {
+    const row = await recordSecurityAuditEvent(client, {
+     organisationId: owner.organisationId, venueId: type === 'pairing.cloud_approved' ? null : venueId,
+     type, actorKind, actorId: actorKind === 'local_authority' ? receipt : randomUUID(),
+     subjectKind, subjectId: subjectKind === 'venue' ? venueId : randomUUID(), sourceId: randomUUID(),
+    });
+    rows.push({...row, label});
+   }
+   const ordered = await client.query<{id: string}>(
+    'SELECT id FROM security_audit_events WHERE organisation_id=$1 ORDER BY occurred_at DESC, id DESC', [owner.organisationId]);
+   const byId = new Map(rows.map(row => [row.id, row]));
+   return ordered.rows.map(row => byId.get(row.id)!);
+  });
+
+  const context = await f.browser.newContext({locale: 'en', viewport: {width: 390, height: 900}});
+  assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
+  const page = await context.newPage();
+  page.setDefaultTimeout(4500);
+  const path = '/account/staff-history';
+  async function open(locale: 'en' | 'es') {
+   const label = locale === 'en' ? 'Activity history' : 'Historial de actividad';
+   const [document, response] = await Promise.all([
+    page.goto(f.origin + path + '#lang=' + locale),
+    page.waitForResponse('**/api/account/security-audit/read'),
+   ]);
+   assert.equal(document?.status(), 200);
+   assert.equal(response.status(), 200, await response.text());
+   assert.deepEqual(response.request().postDataJSON(), {organisationId: owner.organisationId, limit: 50});
+   await page.getByRole('heading', {name: label, level: 1}).waitFor();
+   await page.getByRole('listitem').filter({has: page.locator('time')}).last().waitFor();
+  }
+  await open('en');
+  const rows = page.getByRole('listitem').filter({has: page.locator('time')});
+  assert.deepEqual(await rows.locator('strong').allTextContents(), recorded.map(row => row.label));
+  assert.deepEqual(await rows.locator('time').evaluateAll(times => times.map(time => time.getAttribute('datetime'))),
+   recorded.map(row => row.occurredAt));
+  assert.match(await rows.filter({hasText: 'Cloud pairing approved'}).innerText(), /Organisation Café Group/);
+  assert.match(await rows.filter({hasText: 'Venue viewed'}).innerText(), new RegExp('Unknown venue · ' + venueId.slice(0, 8)));
+  assert.match(await rows.filter({hasText: 'Local pairing approved'}).innerText(), new RegExp(receipt.slice(0, 8)));
+  assert.match(await rows.filter({hasText: 'Waitron support used its access'}).innerText(), /Waitron staff account/);
+
+  const screenshots = process.env.STAFF_HISTORY_SCREENSHOTS;
+  if (screenshots) for (const locale of ['en', 'es'] as const) {
+   await page.goto(f.origin + '/account');
+   await open(locale);
+   for (const colorScheme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
+    await page.emulateMedia({colorScheme});
+    await page.setViewportSize({width, height: 900});
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+    await page.screenshot({path: `${screenshots}/${locale}-${colorScheme}-${width}.png`});
+   }
+  }
+
+  await page.goto(f.origin + '/account');
+  await open('en');
+  const choice = page.getByLabel('Organisation', {exact: true});
+  await choice.selectOption(emptyOrg);
+  await page.getByText('No recorded activity for this organisation.', {exact: true}).waitFor();
+  assert.equal(await rows.count(), 0);
+  await choice.selectOption(owner.organisationId);
+  await rows.first().waitFor();
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1 AND organisation_id=$2', [owner.accountId, owner.organisationId]);
+  await page.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await page.getByRole('alert').getByText('Only the organisation owner can view this history.').waitFor();
+  assert.equal(await rows.count(), 0);
+  const actions = page.locator('.permission-actions');
+  await actions.getByRole('link', {name: 'Account', exact: true}).waitFor();
+  await actions.getByRole('button', {name: 'Sign out', exact: true}).click();
+  await page.waitForURL(f.origin + '/login');
+ } finally {
+  await f.close();
+ }
+});

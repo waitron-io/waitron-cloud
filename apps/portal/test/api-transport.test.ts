@@ -34,6 +34,7 @@ const writes = [
   {path: '/remote-access/status', body: {venueId: 'venue'}},
   {path: '/remote-access/dns', body: {venueId: 'venue', hostname: 'cafe.example.test'}},
   {path: '/usage/read', body: {organisationId: 'organisation'}},
+  {path: '/security-audit/read', body: {organisationId: 'organisation', limit: 50, cursor: 'exact_cursor'}},
   {path: '/diagnostics/read', body: {installationId: 'installation'}},
   {path: '/backups/list', body: {venueId: 'venue', cursor: null}},
   {path: '/alerts', body: {enabled: true, locale: 'es'}},
@@ -164,3 +165,37 @@ for (const boundary of ['headers', 'body'] as const) {
     assert.equal(signal?.aborted, true, 'the request deadline must also cover reading its body');
   });
 }
+
+test('audit read validates its page and retry delay', async t => {
+  const organisationId = '12345678-0000-4000-8000-000000000001';
+  const event = {
+    organisationId, id: '12345678-0000-4000-8000-000000000002', venueId: null,
+    occurredAt: '2026-09-26T04:00:00.000Z', type: 'pairing.cloud_approved',
+    actorKind: 'account', actorId: '12345678-0000-4000-8000-000000000003',
+    subjectKind: 'pairing_request', subjectId: '12345678-0000-4000-8000-000000000004',
+  };
+  const page = {version: 1, events: [event], nextCursor: 'exact_cursor'};
+  browser(t, 'https:', '__Host-cloud_csrf=secure-proof');
+  let reply = Response.json(page);
+  t.mock.method(globalThis, 'fetch', async () => reply);
+  const read = () => accountRequest('/security-audit/read', {organisationId, limit: 50});
+  assert.deepEqual(await read(), {ok: true, value: page});
+
+  for (const invalid of [
+    {...page, version: 2}, {...page, nextCursor: 'bad cursor'},
+    {...page, events: Array.from({length: 51}, () => event)},
+    {...page, events: [{...event, occurredAt: 'not a date'}]},
+    {...page, events: [{...event, actorId: 'internal email'}]},
+    {...page, events: [{...event, details: 'private text'}]},
+    {...page, events: [{...event, organisationId: event.id}]},
+  ]) {
+    reply = Response.json(invalid);
+    assert.deepEqual(await read(), {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0});
+  }
+
+  reply = Response.json({error: 'rate_limited'}, {status: 429, headers: {
+    date: 'Fri, 25 Sep 2026 09:00:00 GMT', 'retry-after': 'Fri, 25 Sep 2026 09:00:05 GMT',
+  }});
+  const result = await read();
+  assert.ok(!result.ok && result.status === 429 && result.retryAfterMs > 4_900 && result.retryAfterMs <= 5_000);
+});

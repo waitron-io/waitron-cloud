@@ -64,6 +64,11 @@ may use the same operation UUID safely.
 
 ## Read or export a page
 
+Open **Activity history** in your Cloud account and select an organisation you own.
+The history shows recorded actions, newest first. Rows identify your organisation
+by name and show short references for venues and actors. Report and diagnostic
+reads, email address views and refused actions are still outside this history.
+
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 
 ```json
