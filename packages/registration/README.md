@@ -519,8 +519,8 @@ local row as unknown-origin because old mappings cannot prove its initial scope.
 Those rows keep the global gate closed; this interface cannot clear them.
 
 Missing retained relay keys leave queued ciphertext and its original expiry intact,
-with no SMTP handoff or attempt. The worker releases the slot when it records the
-refusal. The message can retry when its 60-second lease would have ended, or expire
+with no SMTP handoff or attempt. The worker releases the slot when it refuses
+the handoff. The message can retry when its 60-second lease would have ended, or expire
 sooner. Account configuration failures use the existing bounded retry policy, which
 still needs qualification before production wiring. A revoked retained key also
 rolls back a trusted manual block and its mappings together. Production wiring still
