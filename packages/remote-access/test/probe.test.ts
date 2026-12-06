@@ -9,7 +9,7 @@ import {join} from 'node:path';
 import type {Duplex} from 'node:stream';
 import {createServer as tlsServer} from 'node:tls';
 import {after,test} from 'node:test';
-import {isPublicProbeAddress,probeTarget} from '../src/probe.ts';
+import {isPublicProbeAddress,probeGuestMenu,probeTarget} from '../src/probe.ts';
 import type {RemoteProbeTarget} from '../src/probe-targets.ts';
 import {createPublicGate} from '../src/public-gate.ts';
 
@@ -32,6 +32,52 @@ async function listenHttps(material:Awaited<ReturnType<typeof certificate>>,hand
  const sockets=new Set<Duplex>(),server=httpsServer(material,handler);server.on('connection',socket=>{sockets.add(socket);socket.once('close',()=>sockets.delete(socket));});await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const bound=server.address();assert(bound&&typeof bound!=='string');
  return {server,port:bound.port,close:async()=>{for(const socket of sockets)socket.destroy();await new Promise<void>(resolve=>server.close(()=>resolve()));}};
 }
+
+test('guest menu readiness checks uncached HTML with HEAD and follows one menu redirect',async t=>{
+ const box=target(),material=await certificate(box.publicHostname);
+ const requests:string[]=[];
+ let root=200;
+ const server=await listenHttps(material,(req,res)=>{
+  requests.push(`${req.method} ${req.url} ${req.headers.accept}`);
+  const status=req.url==='/'?root:200;
+  res.writeHead(status,status===302?{location:'/lunch/en'}:{'content-type':'text/html; charset=utf-8'}).end();
+ });
+ t.after(()=>server.close());
+ const check=()=>probeGuestMenu(box,{ca:material.cert,connect:connect(server.port)});
+ assert.equal((await check())?.status,'healthy');
+ assert.deepEqual(requests.splice(0),['HEAD / text/html']);
+ root=302;
+ assert.equal((await check())?.status,'healthy');
+ assert.deepEqual(requests,['HEAD / text/html','HEAD /lunch/en text/html']);
+});
+
+test('guest menu readiness skips busy replies and refuses unavailable menus, unsafe redirects and untrusted TLS',async t=>{
+ const box=target(),material=await certificate(box.publicHostname);
+ let status=429,location='/lunch/en',type='text/html',hits=0;
+ const server=await listenHttps(material,(_req,res)=>{
+  hits++;
+  res.writeHead(status,{location,'content-type':type}).end();
+ });
+ t.after(()=>server.close());
+ const options={ca:material.cert,connect:connect(server.port)};
+ const check=()=>probeGuestMenu(box,options);
+ assert.equal(await check(),null);
+ status=404;
+ assert.equal((await check())?.status,'failed');
+ status=200;
+ type='application/json';
+ assert.equal((await check())?.status,'failed');
+ status=302;
+ location='//other.example.test/lunch/en';
+ assert.equal((await check())?.status,'failed');
+ assert.equal(hits,4);
+ location='/lunch/en';
+ assert.equal((await check())?.status,'failed');
+ assert.equal(hits,6);
+ const untrusted=await probeGuestMenu(box,{connect:connect(server.port)});
+ assert.equal(untrusted?.status,'failed');
+ if(untrusted?.status==='failed')assert.equal(untrusted.failure,'tls');
+});
 
 test('address policy refuses loopback unless an exact configured fixture mapping supplies it',async()=>{
  const server=await listenTls('staff.probe.example.test');try{

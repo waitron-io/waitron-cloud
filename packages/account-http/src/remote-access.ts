@@ -72,9 +72,10 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
   const publicForward=includeForward?await new ForwardObservationStore(pool,options.planMode).readCurrent(client,id):undefined;
   await authorize(client);
   const deadline=Math.min(service?.observed_at?.getTime()+300000,service?.received_at?.getTime()+300000,installation.lease_expires_at?.getTime());
-  const current=paid&&!installation.revoked_at&&service?.revision===installation.configuration_revision&&deadline>Date.now();
-  const liveMenu=options.liveGuestMenu?binding.environment==='test':
-   binding.environment==='production'&&binding.venue_id===options.productionGuestMenuVenueId;
+  const productionMenu=binding.environment==='production'&&binding.venue_id===options.productionGuestMenuVenueId;
+  // A verified guest menu says nothing about reachability of the staff endpoint.
+  const current=paid&&!productionMenu&&!installation.revoked_at&&service?.revision===installation.configuration_revision&&deadline>Date.now();
+  const liveMenu=options.liveGuestMenu?binding.environment==='test':productionMenu;
   return {...(venueEmail?{venueEmail}:{}),...(liveMenu?{guestMenu:{venueId:binding.venue_id,...await guestMenuStatus(client,binding.venue_id),live:true}}:{}),...(includeForward?{publicForward}:{}),...(permission?.level==='registered'?{connectedRequired:true}:{}),installationId:id,revision:installation.configuration_revision,revoked:!!installation.revoked_at,names:staff&&publicName?{staff,public:publicName}:null,service:{state:paid?(service?.state??'unconfigured'):'unconfigured',health:current?service.health:'unknown',observedAt:service?.observed_at?.toISOString()??null,validUntil:current?new Date(deadline).toISOString():null}};
  });
  try{

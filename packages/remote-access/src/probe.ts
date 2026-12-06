@@ -92,12 +92,12 @@ async function probeStaff(target:RemoteProbeTarget,options:ScopedProbeOptions):P
  }catch(error){return failed(started,classify(error,options));}
 }
 interface HttpsResult {status:number;headers:import('node:http').IncomingHttpHeaders;body:Buffer;certificate:ProbeCertificate}
-async function https(target:string,connection:ProbeConnection,path:string,method:'GET'|'POST',options:ScopedProbeOptions,body?:string,cookie?:string):Promise<HttpsResult> {
+async function https(target:string,connection:ProbeConnection,path:string,method:'GET'|'POST'|'HEAD',options:ScopedProbeOptions,body?:string,cookie?:string):Promise<HttpsResult> {
  if(options.signal?.aborted)throw new ProbeError(abortFailure(options));
  return new Promise((resolve,reject)=>{
   let settled=false,req:ReturnType<typeof request>;
   const done=(error?:unknown,value?:HttpsResult)=>{if(settled)return;settled=true;clearTimeout(timer);options.signal?.removeEventListener('abort',abort);if(error)reject(error);else resolve(value!);};
-  req=request({host:connection.address,port:connection.port,family:connection.family,servername:target,ca:options.ca,rejectUnauthorized:true,method,path,agent:false,headers:{host:target,accept:'application/json',...(body?{'content-type':'application/json','content-length':Buffer.byteLength(body)}:{}),...(cookie?{cookie}:{})}},response=>{
+  req=request({host:connection.address,port:connection.port,family:connection.family,servername:target,ca:options.ca,rejectUnauthorized:true,method,path,agent:false,headers:{host:target,accept:method==='HEAD'?'text/html':'application/json',...(body?{'content-type':'application/json','content-length':Buffer.byteLength(body)}:{}),...(cookie?{cookie}:{})}},response=>{
    let size=0;const chunks:Buffer[]=[];let evidence:ProbeCertificate;
    try{const peer=(response.socket as TLSSocket).getPeerCertificate(true);if(!peer.raw)throw new ProbeError('tls');evidence=certificate(peer.raw);}catch(error){response.destroy();done(error);return;}
    response.on('data',(chunk:Buffer)=>{size+=chunk.length;if(size>65536){response.destroy(new ProbeError('response_limit'));return;}chunks.push(chunk);});
@@ -187,16 +187,50 @@ async function publicOnce(target:RemoteProbeTarget,connection:ProbeConnection,op
  const available=await https(target.publicHostname,connection,'/public/availability','GET',options,undefined,cookie);if(available.status!==200||!contentType(available,'application/json'))throw new ProbeError('http');
  try{JSON.parse(available.body.toString('utf8'));}catch{throw new ProbeError('http');}return available.certificate;
 }
-async function probePublic(target:RemoteProbeTarget,options:ScopedProbeOptions):Promise<ProbeServiceResult> {
- const started=performance.now();try{
-  const candidates=await connections(target.publicHostname,options);let last:unknown;
-  for(const connection of candidates){try{const evidence=await publicOnce(target,connection,options);return {status:'healthy',checkedAt:new Date().toISOString(),elapsedMs:elapsed(started),certificate:evidence};}catch(error){last=error;const failure=classify(error,options);if(!['tls','timeout'].includes(failure)||options.signal?.aborted)break;}}
+async function probePublic<Empty extends null>(
+ hostname:string,options:ScopedProbeOptions,
+ check:(hostname:string,connection:ProbeConnection,options:ScopedProbeOptions)=>Promise<ProbeCertificate|Empty>
+):Promise<ProbeServiceResult|Empty> {
+ const started=performance.now();
+ try{
+  const candidates=await connections(hostname,options);let last:unknown;
+  for(const connection of candidates){
+   try{
+    const evidence=await check(hostname,connection,options);
+    return evidence===null?evidence:{status:'healthy',checkedAt:new Date().toISOString(),elapsedMs:elapsed(started),certificate:evidence};
+   }catch(error){
+    last=error;
+    const failure=classify(error,options);
+    if((failure!=='tls'&&failure!=='timeout')||options.signal?.aborted)break;
+   }
+  }
   return failed(started,classify(last,options));
  }catch(error){return failed(started,classify(error,options));}
 }
 
+function scopedOptions(options:ProbeOptions):ScopedProbeOptions{
+ const deadline=AbortSignal.timeout(15000);
+ return {...options,signal:options.signal?AbortSignal.any([options.signal,deadline]):deadline,externalSignal:options.signal,deadlineSignal:deadline};
+}
+
+export async function probeGuestMenu(target:Pick<RemoteProbeTarget,'publicHostname'>,options:ProbeOptions={}):Promise<ProbeServiceResult|null>{
+ return probePublic(target.publicHostname,scopedOptions(options),async(hostname,connection,scoped)=>{
+  // HEAD bypasses the gateway cache so readiness follows the current box and sharing policy.
+  let response=await https(hostname,connection,'/','HEAD',scoped);
+  const location=response.headers.location;
+  if(response.status===302&&location&&/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i.test(location))
+   response=await https(hostname,connection,location,'HEAD',scoped);
+  if(response.status===429)return null;
+  if(response.status!==200||!contentType(response,'text/html'))throw new ProbeError('http');
+  return response.certificate;
+ });
+}
+
 export async function probeTarget(target:RemoteProbeTarget,options:ProbeOptions={}):Promise<RemoteProbeResult> {
- const deadline=AbortSignal.timeout(15000),signal=options.signal?AbortSignal.any([options.signal,deadline]):deadline,scoped:ScopedProbeOptions={...options,signal,externalSignal:options.signal,deadlineSignal:deadline};
- const [publicResult,staff]=await Promise.all([probePublic(target,scoped),probeStaff(target,scoped)]);
+ const scoped=scopedOptions(options);
+ const [publicResult,staff]=await Promise.all([
+  probePublic<never>(target.publicHostname,scoped,(_hostname,connection,options)=>publicOnce(target,connection,options)),
+  probeStaff(target,scoped)
+ ]);
  return {version:1,...target,checkedAt:new Date().toISOString(),public:publicResult,staff};
 }

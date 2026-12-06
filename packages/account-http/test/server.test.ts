@@ -541,6 +541,42 @@ test('production account starts and closes the private guest menu listener',asyn
  await assert.rejects(fetch(url));
 });
 
+test('the production tunnel checks guest readiness at startup and joins the check on shutdown',{timeout:6000},async()=>{
+ const venueId=randomUUID(),cellId=randomUUID();
+ const issuer=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ const scope={mode:'production' as const,venueId,cellId};
+ const options={pool:db.pool,outbox:db.outbox,config:{...config(),portalOrigin:'https://example.invalid',production:true},
+  port:0,guestMenuAuthorityBind:{host:'127.0.0.1',port:0},productionGuestMenuVenueId:venueId,
+  leaseIssuer:createLeaseIssuer(issuer)};
+ let releaseCheck!:()=>void,noticeAbort!:()=>void;
+ const finish=new Promise<void>(resolve=>{releaseCheck=resolve;});
+ const draining=new Promise<void>(resolve=>{noticeAbort=resolve;});
+ let calls=0;
+ const dependencies={
+  checkGuestReadiness:async (_pool:typeof db.pool,actual:{venueId:string;cellId:string},signal:AbortSignal)=>{
+   assert.deepEqual({venueId:actual.venueId,cellId:actual.cellId},{venueId,cellId});
+   if(++calls===1)return;
+   signal.addEventListener('abort',noticeAbort,{once:true});
+   await finish;
+  },
+  wait:async (ms:number)=>assert.equal(ms,60000),
+ };
+ const off=await startAccountServer(options,dependencies);
+ await off.close();
+ assert.equal(calls,0);
+ const running=await startAccountServer({...options,tunnelProvision:scope},dependencies);
+ try{
+  await until(async()=>calls===2,2500);
+  let closed=false;
+  const closing=running.close().then(()=>{closed=true;});
+  await draining;
+  assert.equal(closed,false);
+  releaseCheck();
+  await closing;
+  assert.equal(calls,2);
+ }finally{releaseCheck();await running.close();}
+});
+
 async function placeNamedTestMenu(subnet:number){
  const box=await guestMenuFixture(db);
  const key=()=>randomBytes(32).toString('base64');
