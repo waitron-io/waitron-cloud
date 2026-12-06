@@ -65,6 +65,10 @@ PACKAGES = [{
     'url': 'https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.90/76182b120ae4105e52c1724a7b9ba2805378c7fb',
     'integrity': 'sha512-th3YK/ZUpXDhqoSfXQKmSBmOIyIb7WD8LT+IUIDxj0mUYKN4D1Ei4LUJ7gLjoZhVVB2opoJtQSfeOcaHrMwkOw=='
 }, {
+    'file': 'ui-core-0.2.110.tgz',
+    'url': 'https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.110/73892fd60a2654cab136ca447cedba09b6cb4cdc',
+    'integrity': 'sha512-PipDRYiLUpV3f3nTZqQspt4UG2YRIHPQUYnjm8uKXda/dLl+7edhWPP/dLbXvfYMk4hANtBgR0eIyoMpPUQvcQ=='
+}, {
     'file': 'contract-0.2.9.tgz',
     'url': 'https://npm.pkg.github.com/download/@waitron-io/contract/0.2.9/9a5a01d89bf30a5df255f2c22ca0116d99da5508',
     'integrity': 'sha512-L69COV7C5WiqiuyVGfICKwnK0irYLClis8AKCtDnIJtTiOByROrnu8rnbc2YFCFwQ98MdGr5BPeyW9Wk2VRY3g=='
