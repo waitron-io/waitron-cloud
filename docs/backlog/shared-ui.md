@@ -7,8 +7,8 @@ venue controls and brand delivery remain in Waitron. The runtime package depends
 Lit rather than `@waitron/shared`. A built tarball installs outside the workspace and
 passes declaration, Chromium form, theme and accessibility checks. Both UI packages
 retain coverage and weekly mutation gates.
-The [Waitron publisher](../shared-ui-release.md) published private `@waitron-io/ui-core@0.2.80`
-from Waitron `dec2bb5ced78a2c62237a562f74aba61fd2c6245`. Cloud pins it in both consumer
+The [Waitron publisher](../shared-ui-release.md) published private `@waitron-io/ui-core@0.2.90`
+from Waitron `007385459c85022ccc371b09b1de8ead877a089e`. Cloud pins it in both consumer
 manifests and the workspace lockfile. A Chromium fixture checks the installed controls and themes,
 and declaration checking uses `skipLibCheck: false`. Local installs use GitHub CLI
 authentication; CI uses its package-read token. The portal now uses these controls for signup, login and recovery. Read the first weekly mutation scores
