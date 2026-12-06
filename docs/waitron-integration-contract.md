@@ -913,7 +913,8 @@ The Spanish production pilot checks the public menu at account startup and once
 a minute. The account process must reach the guest gateway over trusted HTTPS.
 It checks the current menu with HEAD and follows one menu redirect on the same
 host. A published menu that returns HTML qualifies the service as `ready` for
-dish sharing. A failed check or a sharing block returns it to `provisioning`.
+dish sharing. A failed check returns it to `provisioning`. A sharing block
+returns it to `provisioning` on the next check.
 A busy reply (HTTP 429) leaves the last state in place. The account still shows
 staff access as pending. The box picks up guest readiness on its usual
 configuration refresh at the same revision.

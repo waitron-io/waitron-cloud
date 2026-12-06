@@ -215,7 +215,7 @@ function scopedOptions(options:ProbeOptions):ScopedProbeOptions{
 
 export async function probeGuestMenu(target:Pick<RemoteProbeTarget,'publicHostname'>,options:ProbeOptions={}):Promise<ProbeServiceResult|null>{
  return probePublic(target.publicHostname,scopedOptions(options),async(hostname,connection,scoped)=>{
-  // HEAD bypasses the gateway cache so readiness follows the current box and sharing policy.
+  // HEAD bypasses the gateway cache so readiness follows the current box.
   let response=await https(hostname,connection,'/','HEAD',scoped);
   const location=response.headers.location;
   if(response.status===302&&location&&/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i.test(location))

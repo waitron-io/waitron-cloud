@@ -554,22 +554,26 @@ test('the production tunnel checks guest readiness at startup and joins the chec
  let calls=0;
  const dependencies={
   checkGuestReadiness:async (_pool:typeof db.pool,actual:{venueId:string;cellId:string},signal:AbortSignal)=>{
+   calls++;
    assert.deepEqual({venueId:actual.venueId,cellId:actual.cellId},{venueId,cellId});
-   if(++calls===1)return;
+   if(calls===1)return;
    signal.addEventListener('abort',noticeAbort,{once:true});
    await finish;
   },
   wait:async (ms:number)=>assert.equal(ms,60000),
  };
- const off=await startAccountServer(options,dependencies);
+ const off=await startAccountServer({...options,tunnelProvision:{installationId:randomUUID(),cellId}},dependencies);
  await off.close();
  assert.equal(calls,0);
  const running=await startAccountServer({...options,tunnelProvision:scope},dependencies);
  try{
   await until(async()=>calls===2,2500);
   let closed=false;
+  const httpClosed=once(running.server,'close');
   const closing=running.close().then(()=>{closed=true;});
   await draining;
+  await httpClosed;
+  await delay(0);
   assert.equal(closed,false);
   releaseCheck();
   await closing;

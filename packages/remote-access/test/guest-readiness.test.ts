@@ -51,4 +51,17 @@ test('guest readiness updates only the current Spain pilot without changing its 
  await transaction(pool,client=>setGuestMenuBlocked(client,f.venueId,true));
  await check(async()=>assert.fail('blocked menus do not contact the gateway'));
  assert.equal((await view()).state,'provisioning');
+
+ await transaction(pool,client=>setGuestMenuBlocked(client,f.venueId,false));
+ const custom='guest.custom.example.test';
+ const dns=await remote.hostnameInstructions(f.installationId,'public',custom);
+ await remote.setHostname(f.installationId,'public',custom,(await view()).revision,
+  async name=>[dns.find(record=>record.name===name)!.value]);
+ await check(async target=>{
+  assert.equal(target.publicHostname,custom);
+  await pool.query("UPDATE remote_hostnames SET record_moved_at=now() WHERE venue_id=$1 AND kind='public'",[f.venueId]);
+  return healthy;
+ });
+ assert.equal((await view()).state,'provisioning');
+ await check(async()=>assert.fail('moved names do not contact the gateway'));
 });
