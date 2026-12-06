@@ -455,10 +455,10 @@ until release qualification. Recheck active migration reservations before new da
 
 ## Public customer menus (D643)
 
-Qualify the paired planned handover and emergency takeover in Test Cloud. The
-Spain guest check needs worker and gateway wiring, trusted certificates and
-public DNS. Remove the named test box setting after that check. Production
-recovery at the original address remains open. [Menu backlog](backlog/guest-menu.md).
+Qualify the paired planned handover and emergency takeover in Test Cloud.
+Before switching on Spain's production menus, qualify guest-only readiness for
+shared dish links. Production recovery at the original address remains open.
+[Menu backlog](backlog/guest-menu.md)
 
 ## Custom domains with one record, and names that follow the venue
 
@@ -876,7 +876,7 @@ implementation or production evidence.
   The [one-host account setup](../deploy/one-host/README.md) covers local
   HTTPS and signed pairing. The Spain pilot still needs owner onboarding and
   email delivery, the guest-only tunnel and menu switch qualified on the Spain deployment,
-  a public guest check, encrypted off-host backups, outside paging and sizing of the complete workload.
+  a public guest check on the production setup, encrypted off-host backups, outside paging and sizing of the complete workload.
   The worldwide deployment request has local coverage. When booking the live
   rehearsal, ask the owner to approve a dedicated GitHub App installed only on
   waitron-cloud, its repository Actions write grant, protection for the reviewed
