@@ -17,12 +17,10 @@ the old box can reach Cloud. Confirm the old box steps down when it receives
 the signed chart. The separate emergency switch defaults to off. Recovery
 at the same address in production still needs qualification.
 
-The production pilot switches default to off. The Madrid Staging rehearsal
-served the menu and photo over trusted HTTPS and refused staff access. Before
-switching on Spain's production menus, qualify the production box, worker and
-gateway together. Under D704, qualify readiness using the guest checks so the
-box can include a dish's share URL and preview photo while staff access stays
-closed. [Pilot switches](../waitron-integration-contract.md#live-guest-menu-controls) ·
+The production pilot switches default to off. Before switching on Spain's
+production menus, qualify the production box, worker and gateway together. Use
+the guest checks to qualify readiness so the box can include a dish's share
+URL and preview photo while staff access stays closed. [Pilot switches](../waitron-integration-contract.md#live-guest-menu-controls) ·
 [Live guest check](../test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
 
 ## Live ordering

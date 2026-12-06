@@ -564,7 +564,7 @@ test('production account refuses a test menu even when the tunnel is pinned',asy
  assert.equal(response.status,404);
 });
 
-test('production tunnel CLI refuses the former named test box menu',async t=>{
+test('production tunnel CLI refuses a test menu with the retired setting still present',async t=>{
  const {box,cellId,issuerKey}=await placeNamedTestMenu(25);
  const directory=await mkdtemp(join(tmpdir(),'cloud-named-box-cli-'));t.after(()=>rm(directory,{recursive:true}));
  const corpus=join(directory,'passwords.sha256'),portFile=join(directory,'reader-port');
