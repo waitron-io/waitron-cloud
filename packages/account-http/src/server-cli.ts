@@ -34,18 +34,12 @@ try {
   const productionGuestMenuVenueId=process.env.CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID;
   validateProductionGuestMenu(productionGuestMenuVenueId,process.env.NODE_ENV==='production',planMode);
   const productionCellId=process.env.CLOUD_PRODUCTION_TUNNEL_CELL_ID;
-  const namedTestBoxInstallationId=process.env.CLOUD_NAMED_TEST_BOX_INSTALLATION_ID;
-  if(namedTestBoxInstallationId!==undefined&&
-    (!isUuid(namedTestBoxInstallationId)||productionGuestMenuVenueId===undefined||!isUuid(productionCellId)))
-    throw new Error('named_test_box_invalid');
   let tunnelProvision:TunnelProvisionOptions|undefined;
   if(productionCellId!==undefined){
     if(!isUuid(productionCellId)||productionGuestMenuVenueId===undefined)
       throw new Error('production_tunnel_invalid');
     if(!process.env.CLOUD_INSTALLATION_ISSUER_KEY)throw new Error('production_tunnel_issuer_required');
-    tunnelProvision=namedTestBoxInstallationId===undefined
-      ?{mode:'production',venueId:productionGuestMenuVenueId,cellId:productionCellId}
-      :{mode:'pinned',installationId:namedTestBoxInstallationId,cellId:productionCellId};
+    tunnelProvision={mode:'production',venueId:productionGuestMenuVenueId,cellId:productionCellId};
   }
   const allowances=allowanceOptionsFromEnv(process.env,planMode);
   const billingAccount=billingAccountOptionsFromEnv(process.env,planMode);
@@ -113,8 +107,6 @@ try {
     ?'Account server requires a lowercase UUID in CLOUD_OPERATOR_ACCOUNT_ID'
     :reason==='production_guest_menu_invalid'
     ?'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans'
-    :reason==='named_test_box_invalid'
-    ?'CLOUD_NAMED_TEST_BOX_INSTALLATION_ID requires lowercase UUIDs for itself, CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID and CLOUD_PRODUCTION_TUNNEL_CELL_ID'
     :reason==='production_tunnel_invalid'
     ?'CLOUD_PRODUCTION_TUNNEL_CELL_ID requires a lowercase UUID and CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID in production with existing plans'
     :reason==='production_tunnel_issuer_required'

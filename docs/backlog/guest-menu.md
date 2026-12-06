@@ -17,12 +17,13 @@ the old box can reach Cloud. Confirm the old box steps down when it receives
 the signed chart. The separate emergency switch defaults to off. Recovery
 at the same address in production still needs qualification.
 
-The [production pilot switches](../waitron-integration-contract.md#live-guest-menu-controls)
-default to off. Spain still needs the worker and gateway wiring, trusted
-certificates and public DNS for the [live guest check](../test-cloud-service-controls.md#check-the-public-menu-as-a-guest).
-The [temporary named test box setting](../superpowers/plans/2026-12-04-d112-s-named-test-box.md)
-requires the exact installation, venue and Spanish test cell. Remove the setting
-after the guest check.
+The production pilot switches default to off. The Madrid Staging rehearsal
+served the menu and photo over trusted HTTPS and refused staff access. Before
+switching on Spain's production menus, qualify the production box, worker and
+gateway together. Under D704, qualify readiness using the guest checks so the
+box can include a dish's share URL and preview photo while staff access stays
+closed. [Pilot switches](../waitron-integration-contract.md#live-guest-menu-controls) ·
+[Live guest check](../test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
 
 ## Live ordering
 

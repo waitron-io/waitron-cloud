@@ -1,5 +1,8 @@
 # D112-S · One named test box for Spain’s guest menu
 
+This plan records the retired exception for the December Madrid Staging rehearsal.
+Use the production settings for the next Spain pilot. [Production settings](../../waitron-integration-contract.md#live-guest-menu-controls)
+
 The owner chose “Let one named test box on for the guest-menu check, and take the exception out afterwards” (picker relayed in Lane G `questions.md`, 4 December at 20:13). D115’s phone check takes priority. Madrid setup precedes public use.
 
 ## Code and local checks
