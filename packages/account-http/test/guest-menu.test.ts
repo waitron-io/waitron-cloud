@@ -96,6 +96,16 @@ test('only the pilot production venue owner can see and change its guest menu bl
  assert.equal((await (await send(status,{installationId:other.installationId})).json()).guestMenu,undefined);
  assert.equal((await send(status,installation,strangerSession)).status,403);
  assert.equal((await send(takedown,venue,strangerSession)).status,403);
+ await f.db.pool.query("UPDATE installations SET lease_expires_at=now()+interval '10 minutes' WHERE id=$1",[f.installationId]);
+ await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[f.installationId]);
+ await f.db.pool.query(`INSERT INTO installation_observations(installation_id,service,revision,health,observed_at)
+  SELECT id,'remote_access',configuration_revision,'healthy',now() FROM installations WHERE id=$1`,[f.installationId]);
+ const oldView=await (await send(status,installation,ownerSession,off)).json();
+ assert.equal(oldView.service.health,'healthy');
+ const pilotView=await (await send(status,installation)).json();
+ assert.equal(pilotView.service.state,'ready');
+ assert.equal(pilotView.service.health,'unknown');
+ assert.equal(pilotView.service.validUntil,null);
  const stopped=await send(takedown,venue);
  assert.equal(stopped.status,200);
  assert.deepEqual((await (await send(status,installation)).json()).guestMenu,

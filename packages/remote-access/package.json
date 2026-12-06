@@ -27,6 +27,7 @@
     "./dns-lookup": "./src/dns-lookup.ts",
     "./venue-mail-records": "./src/venue-mail-records.ts",
     "./guest-menu": "./src/guest-menu.ts",
+    "./guest-readiness": "./src/guest-readiness.ts",
     "./staff-exchange": "./src/staff-exchange.ts",
     "./placement": "./src/placement.ts",
     "./manifest": "./src/manifest.ts",

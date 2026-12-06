@@ -456,8 +456,9 @@ until release qualification. Recheck active migration reservations before new da
 ## Public customer menus (D643)
 
 Qualify the paired planned handover and emergency takeover in Test Cloud.
-Before switching on Spain's production menus, qualify guest-only readiness for
-shared dish links. Production recovery at the original address remains open.
+Before switching on Spain's production menus, verify the deployed account can
+reach the guest gateway over trusted HTTPS and the live dish link and photo load.
+Production recovery at the original address remains open.
 [Menu backlog](backlog/guest-menu.md)
 
 ## Custom domains with one record, and names that follow the venue

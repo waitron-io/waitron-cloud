@@ -19,8 +19,8 @@ at the same address in production still needs qualification.
 
 The production pilot switches default to off. Before switching on Spain's
 production menus, qualify the production box, worker and gateway together.
-Qualify readiness for shared dish links and preview photos using guest checks
-while staff access stays closed. [Pilot switches](../waitron-integration-contract.md#live-guest-menu-controls) ·
+Check that the deployed account can reach the guest gateway over trusted HTTPS
+and that the live dish link and preview photo load while staff access stays closed. [Pilot switches](../waitron-integration-contract.md#live-guest-menu-controls) ·
 [Live guest check](../test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
 
 ## Live ordering
