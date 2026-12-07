@@ -14,8 +14,8 @@ install -m 600 -- "$2" "$local_stage/smtp.json"
 remote=$(cat <<'REMOTE'
 set -euo pipefail
 . /etc/os-release
-if [[ "$ID:$VERSION_ID" != debian:13 || $EUID != 0 ]]; then
-  echo 'The outside monitor requires root on Debian 13' >&2
+if [[ "$ID:$VERSION_ID" != debian:13 || $EUID != 0 || ! -x /usr/bin/python3 ]]; then
+  echo 'The outside monitor requires root and Python 3 on Debian 13' >&2
   exit 2
 fi
 umask 077
@@ -36,6 +36,6 @@ systemctl list-timers --all "$unit.timer"
 REMOTE
 )
 
-tar -cf - -C "$source_dir" check.py waitron-outside-monitor.service waitron-outside-monitor.timer \
+COPYFILE_DISABLE=1 tar -cf - -C "$source_dir" check.py waitron-outside-monitor.service waitron-outside-monitor.timer \
   -C "$local_stage" smtp.json |
   bash "$source_dir/../disposable-tests/ssh.sh" "$host" "bash -c $(printf '%q' "$remote")"

@@ -5,8 +5,10 @@ import subprocess
 import tempfile
 import threading
 import unittest
+from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
+from unittest.mock import patch
 
 
 class MonitorTest(unittest.TestCase):
@@ -50,6 +52,26 @@ class MonitorTest(unittest.TestCase):
                 server.shutdown()
                 worker.join()
 
+    def test_slow_complete_response_still_misses_the_probe_deadline(self):
+        class Handler(BaseHTTPRequestHandler):
+            def do_GET(handler):
+                handler.send_response(200)
+                handler.end_headers()
+                threading.Event().wait(2)
+                handler.wfile.write(b'{"status":"ready"}')
+
+            def log_message(self, *_):
+                pass
+
+        with HTTPServer(('127.0.0.1', 0), Handler) as server:
+            worker = threading.Thread(target=server.handle_request)
+            worker.start()
+            try:
+                with patch.object(self.monitor, 'PROBE_DEADLINE', 1, create=True):
+                    self.assertFalse(self.monitor.ready(f'http://127.0.0.1:{server.server_port}/ready'))
+            finally:
+                worker.join()
+
     def test_fresh_failures_send_one_alert_after_three_minutes(self):
         for second in (0, 60, 120, 179):
             self.observe(False, second)
@@ -67,9 +89,13 @@ class MonitorTest(unittest.TestCase):
     def test_only_two_good_checks_a_minute_apart_close_an_outage(self):
         for second in (0, 60, 120, 180):
             self.observe(False, second)
-        for ready, second in ((True, 240), (True, 299), (False, 300),
-                              (True, 360), (True, 420)):
-            self.observe(ready, second)
+        self.observe(True, 240)
+        self.observe(True, 299)
+        self.assertTrue(self.state.exists(), 'A second check after 59 seconds cannot close the outage')
+        self.observe(False, 300)
+        self.observe(True, 360)
+        self.assertTrue(self.state.exists(), 'A failed check restarts the recovery streak')
+        self.observe(True, 420)
         self.assertFalse(self.state.exists())
         for second in (480, 540, 600, 660):
             self.observe(False, second)
@@ -86,7 +112,17 @@ class MonitorTest(unittest.TestCase):
         self.observe(False, 300)
         self.assertEqual(self.sent, [240])
 
-    def test_untrusted_mail_certificate_is_refused(self):
+    def test_a_damaged_record_does_not_silence_later_outages(self):
+        for damaged in ('', 'null', '{"last_at":"damaged"}'):
+            with self.subTest(damaged=damaged):
+                self.state.write_text(damaged)
+                self.sent.clear()
+                for second in (0, 60, 120, 180):
+                    self.observe(False, second)
+                self.assertEqual(self.sent, [180])
+
+    @contextmanager
+    def untrusted_endpoint(self, response):
         key, cert = self.state.with_name('key.pem'), self.state.with_name('cert.pem')
         subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
                         '-subj', '/CN=localhost', '-keyout', str(key), '-out', str(cert)],
@@ -101,19 +137,30 @@ class MonitorTest(unittest.TestCase):
                 with connection:
                     try:
                         with context.wrap_socket(connection, server_side=True) as tls:
-                            tls.sendall(b'421 Test server closing\r\n')
+                            if response.startswith(b'HTTP'):
+                                tls.recv(4096)
+                            tls.sendall(response)
                     except ssl.SSLError:
                         pass
 
             worker = threading.Thread(target=serve)
             worker.start()
             try:
-                with self.assertRaises(ssl.SSLCertVerificationError):
-                    self.monitor.send_alert(dict(host='127.0.0.1', port=server.getsockname()[1],
-                                                 sender='alerts@example.test', recipient='owner@example.test',
-                                                 username='synthetic', password='synthetic'))
+                yield server.getsockname()[1]
             finally:
                 worker.join()
+
+    def test_untrusted_portal_certificate_is_refused(self):
+        response = b'HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\n{"status":"ready"}'
+        with self.untrusted_endpoint(response) as port:
+            self.assertFalse(self.monitor.ready(f'https://127.0.0.1:{port}/ready'))
+
+    def test_untrusted_mail_certificate_is_refused(self):
+        with self.untrusted_endpoint(b'421 Test server closing\r\n') as port:
+            with self.assertRaises(ssl.SSLCertVerificationError):
+                self.monitor.send_alert(dict(host='127.0.0.1', port=port,
+                                             sender='alerts@example.test', recipient='owner@example.test',
+                                             username='synthetic', password='synthetic'))
 
 
 if __name__ == '__main__':

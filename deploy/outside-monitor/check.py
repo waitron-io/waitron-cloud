@@ -4,22 +4,38 @@ import os
 import signal
 import smtplib
 import ssl
+import sys
 import time
-from contextlib import closing
+from contextlib import closing, contextmanager
 from email.message import EmailMessage
 from pathlib import Path
 from urllib.parse import urlsplit
 
 
 READINESS_URL = 'https://es.waitron.io/api/health/ready'
+PROBE_DEADLINE = 20
 MAX_OBSERVATION_GAP = 90
+
+
+@contextmanager
+def deadline(seconds):
+    def expired(*_):
+        raise TimeoutError('Network deadline expired')
+
+    previous_handler = signal.signal(signal.SIGALRM, expired)
+    try:
+        signal.alarm(seconds)
+        yield
+    finally:
+        signal.alarm(0)
+        signal.signal(signal.SIGALRM, previous_handler)
 
 
 def ready(url):
     target = urlsplit(url)
     connect = http.client.HTTPSConnection if target.scheme == 'https' else http.client.HTTPConnection
     try:
-        with closing(connect(target.hostname, target.port, timeout=8)) as connection:
+        with deadline(PROBE_DEADLINE), closing(connect(target.hostname, target.port, timeout=8)) as connection:
             connection.request('GET', target.path)
             with connection.getresponse() as response:
                 if response.status != 200:
@@ -31,33 +47,30 @@ def ready(url):
         return False
 
 
-def smtp_timeout(*_):
-    raise TimeoutError('Mail deadline expired')
-
-
 def send_alert(settings):
     message = EmailMessage()
     message['From'] = settings['sender']
     message['To'] = settings['recipient']
     message['Subject'] = 'Spain account portal unavailable'
     message.set_content('The outside monitor confirmed that es.waitron.io is unavailable.')
-    previous_handler = signal.signal(signal.SIGALRM, smtp_timeout)
-    try:
-        signal.alarm(15)
+    with deadline(15):
         # A reply to QUIT cannot undo acceptance of the message by the relay.
         with closing(smtplib.SMTP_SSL(settings['host'], settings['port'], timeout=15,
                                       context=ssl.create_default_context())) as smtp:
             smtp.login(settings['username'], settings['password'])
             smtp.send_message(message)
-    finally:
-        signal.alarm(0)
-        signal.signal(signal.SIGALRM, previous_handler)
 
 
 def observe(state_path, is_ready, now, send):
     try:
         state = json.loads(state_path.read_text())
+        if not isinstance(state, dict) or any(not isinstance(state.get(key, 0), (int, float))
+                                              for key in ('last_at', 'failed_since', 'ready_since')):
+            raise ValueError('Invalid outage observation times')
     except FileNotFoundError:
+        state = {}
+    except ValueError:
+        print('Damaged outage state, starting fresh', file=sys.stderr)
         state = {}
 
     if not 0 <= now - state.get('last_at', now) <= MAX_OBSERVATION_GAP:
@@ -98,8 +111,8 @@ def main():
     def send():
         send_alert(json.loads(credential.read_text()))
 
-    is_ready = ready(READINESS_URL)
-    print(observe(state, is_ready, time.time(), send))
+    started_at = time.time()
+    print(observe(state, ready(READINESS_URL), started_at, send))
 
 
 if __name__ == '__main__':
