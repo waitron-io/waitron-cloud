@@ -36,6 +36,6 @@ systemctl list-timers --all "$unit.timer"
 REMOTE
 )
 
-COPYFILE_DISABLE=1 tar -cf - -C "$source_dir" check.py waitron-outside-monitor.service waitron-outside-monitor.timer \
+COPYFILE_DISABLE=1 tar --no-xattrs -cf - -C "$source_dir" check.py waitron-outside-monitor.service waitron-outside-monitor.timer \
   -C "$local_stage" smtp.json |
   bash "$source_dir/../disposable-tests/ssh.sh" "$host" "bash -c $(printf '%q' "$remote")"

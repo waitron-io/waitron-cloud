@@ -1,5 +1,6 @@
 import http.client
 import json
+import math
 import os
 import signal
 import smtplib
@@ -8,6 +9,7 @@ import sys
 import time
 from contextlib import closing, contextmanager
 from email.message import EmailMessage
+from email.utils import formatdate, make_msgid
 from pathlib import Path
 from urllib.parse import urlsplit
 
@@ -52,6 +54,8 @@ def send_alert(settings):
     message['From'] = settings['sender']
     message['To'] = settings['recipient']
     message['Subject'] = 'Spain account portal unavailable'
+    message['Date'] = formatdate(usegmt=True)
+    message['Message-ID'] = make_msgid(domain='es.waitron.io')
     message.set_content('The outside monitor confirmed that es.waitron.io is unavailable.')
     with deadline(15):
         # A reply to QUIT cannot undo acceptance of the message by the relay.
@@ -64,12 +68,15 @@ def send_alert(settings):
 def observe(state_path, is_ready, now, send):
     try:
         state = json.loads(state_path.read_text())
-        if not isinstance(state, dict) or any(not isinstance(state.get(key, 0), (int, float))
-                                              for key in ('last_at', 'failed_since', 'ready_since')):
-            raise ValueError('Invalid outage observation times')
+        if not isinstance(state, dict):
+            raise ValueError('Invalid outage state')
+        for key in ('last_at', 'failed_since', 'ready_since'):
+            value = state.get(key, 0)
+            if type(value) not in (int, float) or not math.isfinite(value):
+                raise ValueError('Invalid outage observation time')
     except FileNotFoundError:
         state = {}
-    except ValueError:
+    except (ValueError, OverflowError):
         print('Damaged outage state, starting fresh', file=sys.stderr)
         state = {}
 

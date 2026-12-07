@@ -1,4 +1,6 @@
 import importlib
+import json
+import os
 import socket
 import ssl
 import subprocess
@@ -72,6 +74,20 @@ class MonitorTest(unittest.TestCase):
             finally:
                 worker.join()
 
+    def test_main_records_when_the_probe_started(self):
+        now = 60
+
+        def slow_failure(_):
+            nonlocal now
+            now = 78
+            return False
+
+        directories = dict(STATE_DIRECTORY=str(self.state.parent), CREDENTIALS_DIRECTORY=str(self.state.parent))
+        with patch.dict(os.environ, directories), patch.object(self.monitor.time, 'time', lambda: now), \
+                patch.object(self.monitor, 'ready', slow_failure):
+            self.monitor.main()
+        self.assertEqual(json.loads(self.state.read_text())['last_at'], 60)
+
     def test_fresh_failures_send_one_alert_after_three_minutes(self):
         for second in (0, 60, 120, 179):
             self.observe(False, second)
@@ -113,7 +129,7 @@ class MonitorTest(unittest.TestCase):
         self.assertEqual(self.sent, [240])
 
     def test_a_damaged_record_does_not_silence_later_outages(self):
-        for damaged in ('', 'null', '{"last_at":"damaged"}'):
+        for damaged in ('', 'null', '{"last_at":"damaged"}', '{"failed_since":NaN}'):
             with self.subTest(damaged=damaged):
                 self.state.write_text(damaged)
                 self.sent.clear()

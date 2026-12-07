@@ -4,7 +4,8 @@ Use the designated Hetzner Debian 13 CI host with Python 3 and systemd.
 Choose the host without the CI controller.
 The timer checks `https://es.waitron.io/api/health/ready` every minute through
 public DNS and verifies the HTTPS certificate. Only HTTP 200 with JSON status
-`ready` counts. The probe has a 20-second deadline. A gap over 90 seconds breaks the current
+`ready` counts. The probe has up to 20 seconds to finish after name lookup, and
+systemd stops any run after 45 seconds. A gap over 90 seconds breaks the current
 observation streak. A confirmed outage stays open across missed checks.
 After three minutes of fresh failures, the checker sends one email to the
 operator. It retries a refused send on the next failed check. Two good checks at
@@ -35,5 +36,7 @@ Use `journalctl -u waitron-outside-monitor.service` on the host for check result
 
 A normal reboot brings the timer back with its saved outage state. On a fresh
 OS install, enrol the host again after independently verifying its new SSH key.
-The checker starts with fresh state. Host downtime, a full disk or a relay
-failure can delay or prevent a page. An independent check of the checker remains open.
+The checker starts with fresh state. Host downtime or a relay failure can delay
+or prevent a page. If the checker cannot save its state, for example on a full
+disk, it can miss an alert or repeat one the relay already accepted. An
+independent check of the checker remains open.
