@@ -13,13 +13,15 @@ async function runInventory(api,path,signal){
  }
 }
 
-// A reader carrying jobLists reuses a complete list for up to a minute; a reader that decides a cancellation must not carry one.
+// A list reused from jobLists can be a minute old; a cancellation re-reads its own run's jobs through a reader without jobLists.
 async function jobInventory(api,path,signal,limit=100,message='Incomplete job inventory'){
  const cached=api.jobLists?.get(path);
  if(cached && Date.now()-cached.observedAt<60000)return cached;
- const jobs=[],observedAt=Date.now();let total;
+ const jobs=[];let total,observedAt=Infinity;
  for(let page=1;page<=Math.ceil(limit/30);page++){
-  const data=await api.get(path+`?per_page=30&page=${page}`,{signal});
+  const pagePath=path+`?per_page=30&page=${page}`,requested=Date.now(),reply=api.get(pagePath,{signal});
+  observedAt=Math.min(observedAt,api.readAt?.(pagePath)??requested);
+  const data=await reply;
   total??=data.total_count;
   assert.ok(Array.isArray(data.jobs) && Number.isSafeInteger(total) && total>=0 && total<=limit && data.total_count===total,message);
   jobs.push(...data.jobs);
@@ -105,10 +107,11 @@ async function addRecentRuns({api,policy,signal,runs}){
  }
 }
 export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
- const base=`/repos/${policy.repository}`,observedAt=Date.now(),runs=new Map(),reads=new Map();
+ const base=`/repos/${policy.repository}`,observedAt=Date.now(),runs=new Map(),reads=new Map(),readTimes=new Map();
  let complete=true;
  const ignored=leases?.inspect().ignoredEmptyRuns??[];
- const shared={get:(path,options)=>{if(!reads.has(path))reads.set(path,api.get(path,options));return reads.get(path);},jobLists};
+ const shared={get:(path,options)=>{if(!reads.has(path)){readTimes.set(path,Date.now());reads.set(path,api.get(path,options));}return reads.get(path);},
+  readAt:path=>readTimes.get(path),jobLists};
  const tooWide=()=>{throw Object.assign(new Error('Repository run inventory exceeds its 100-run limit'),{code:'CI_REPOSITORY_RUN_LIMIT'});};
  for(const status of ['queued','in_progress']){
   let total;const listed=[];
@@ -151,7 +154,7 @@ export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
    runs.delete(id);
   }
  }
- for(const path of jobLists?.keys()??[])if(!runs.has(Number(/\/runs\/([0-9]+)\//.exec(path)?.[1])))jobLists.delete(path);
+ for(const path of jobLists?.keys()??[])if(!runs.has(Number(/\/actions\/runs\/([0-9]+)\//.exec(path)?.[1])))jobLists.delete(path);
  for(const status of ['queued','in_progress'])if([...runs.values()].filter(run=>run.status===status).length>100)tooWide();
  const pulls=[...runs.values()].some(run=>run.event==='pull_request')?await api.get(`${base}/pulls?state=open&per_page=100`,{signal}):[];
  assert.ok(Array.isArray(pulls) && pulls.length<100,'Incomplete open PR inventory');
@@ -498,8 +501,9 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   const key=ordinaryKey(job.name,job.labels);
   return ciJobKeyPattern.test(key) && job.labels.includes(`dt-${policy.repositoryId}-${run.id}-${run.run_attempt}-${key}`);
  };
- const upstream=api,reads=new Map();
- api={get:async(path,options)=>{if(!reads.has(path))reads.set(path,upstream.get(path,options));return reads.get(path);},jobLists:upstream.jobLists};
+ const upstream=api,reads=new Map(),readTimes=new Map();
+ api={get:async(path,options)=>{if(!reads.has(path)){readTimes.set(path,Date.now());reads.set(path,upstream.get(path,options));}return reads.get(path);},
+  readAt:path=>upstream.readAt?.(path)??readTimes.get(path),jobLists:upstream.jobLists};
  const inventories=observed?[]:await Promise.all(['queued','in_progress'].map(status=>runInventory(upstream,`${base}/actions/workflows/${policy.workflowId}/runs?status=${status}&per_page=100`,signal)));
  const runs=new Map(observed);
  for(const inventory of inventories){

@@ -2021,6 +2021,41 @@ test('passes within a minute reuse each open run job list and read it again afte
  f.api.get=async(path,options)=>path.includes('/runs?')?{total_count:0,workflow_runs:[]}:get(path,options);
  await controller.readAutomaticPass({api:f.api,policy,jobLists});assert.equal(jobLists.size,0,'a run no longer open leaves the cache');
 });
+test('a repository named like a run path keeps its open run job list between passes',async()=>{
+ const f=fixture(),get=f.api.get,named={...policy,repository:'runs/123'};let reads=0;
+ f.api.get=async(path,options)=>{if(path.includes('/runs/789/attempts/1/jobs?'))reads++;return get(path,options);};
+ const jobLists=new Map();
+ for(let pass=0;pass<2;pass++){
+  const observed=await controller.readAutomaticPass({api:f.api,policy:named,jobLists});
+  assert.equal((await controller.overflowInventory({api:observed.api,policy:named,runs:observed.runs,includeHosted:false})).size,1);
+ }
+ assert.equal(reads,1);
+});
+test('a job list rebuilt late in a pass from pages that pass read earlier keeps the earlier read time',async t=>{
+ const f=fixture(),get=f.api.get,originalNow=Date.now,started=originalNow();let reads=0,elapsed=0;
+ Date.now=()=>started+elapsed;t.after(()=>{Date.now=originalNow;});
+ f.api.get=async(path,options)=>{if(path.includes('/runs/789/attempts/1/jobs?'))reads++;return get(path,options);};
+ const jobLists=new Map(),first=await controller.readAutomaticPass({api:f.api,policy,jobLists});
+ assert.equal((await controller.findAutomatic({api:first.api,policy,runs:first.runs,limit:6})).length,5);
+ assert.equal(reads,1);
+ elapsed=61000;
+ const snapshot=await controller.overflowInventory({api:first.api,policy,runs:first.runs,includeHosted:false});
+ assert.equal(reads,1,'the pass reuses its own page reads');
+ assert.ok(snapshot.get(789).observedAt<=started,'the snapshot carries the time its pages were read');
+ elapsed=90000;
+ const second=await controller.readAutomaticPass({api:f.api,policy,jobLists});
+ await controller.overflowInventory({api:second.api,policy,runs:second.runs,includeHosted:false});
+ assert.equal(reads,2,'a list whose pages are 90 seconds old is read again');
+});
+test('a pickup list built from a page the pass read earlier keeps that earlier read time',async t=>{
+ const f=fixture(),originalNow=Date.now,started=originalNow();let elapsed=0;
+ Date.now=()=>started+elapsed;t.after(()=>{Date.now=originalNow;});
+ const jobLists=new Map(),first=await controller.readAutomaticPass({api:f.api,policy,jobLists}),path=`/repos/${policy.repository}/actions/runs/789/attempts/1/jobs`;
+ await first.api.get(path+'?per_page=30&page=1');
+ elapsed=30000;
+ assert.equal((await controller.findAutomatic({api:first.api,policy,runs:first.runs,limit:6})).length,5);
+ assert.ok(jobLists.get(path).observedAt<=started,'the list carries the pass read time, not the pickup time');
+});
 test('a dead-run cancellation reads assignment fresh while a younger cached job list shows none',async()=>{
  const f=fixture(),get=f.api.get,posts=[];let closed=false;
  f.api.get=async(path,options)=>path.endsWith('/pulls/12')&&closed?{number:12,state:'closed',head:{sha:head,repo:{id:123}},base:{repo:{id:123}}}:

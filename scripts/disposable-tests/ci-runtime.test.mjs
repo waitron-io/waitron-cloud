@@ -626,9 +626,9 @@ test('an unassigned queued job still reaches its queue deadline at the minute ca
  assert.equal(result.code,125);assert.match(result.error,/CI queue deadline exceeded/);assert.equal(result.aborted,true);
  assert.equal(result.rounds,61,'the first job read at or after 15 minutes refuses');
 });
-test('registration is refused when the job read just before it shows another runner',async t=>{
+for(const [label,change] of [['still queued but assigned to another runner',{runner_id:77}],['started with no runner shown',{status:'in_progress'}]])test(`registration is refused when the job read just before it is ${label}`,async t=>{
  const {runCI}=await import('./ci-canary.mjs');const f=fixture(t),get=f.api.get,post=f.api.post;let registrations=0;
- f.api.get=async(path,options)=>{const value=await get(path,options);return path.includes('/jobs/')?{...value,status:'in_progress',runner_id:77}:value;};
+ f.api.get=async(path,options)=>{const value=await get(path,options);return path.includes('/jobs/')?{...value,...change}:value;};
  f.api.post=async(path,...args)=>{if(path.endsWith('/generate-jitconfig'))registrations++;return post(path,...args);};
  const result=await runCI({...f,lane:'I',ci,repository:'fixture/cloud'});
  assert.equal(result.code,125);assert.match(result.error,/CI identity changed before registration/);
