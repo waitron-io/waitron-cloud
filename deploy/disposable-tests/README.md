@@ -18,6 +18,10 @@ bash deploy/disposable-tests/bootstrap-host.sh --plan deploy/disposable-tests/ho
 bash deploy/disposable-tests/bootstrap-host.sh --install deploy/disposable-tests/host-packages.txt
 ```
 
+After a fresh OS install on the designated non-controller host, also run the
+[Spain outside monitor installer](../outside-monitor/README.md#enrol-the-designated-host)
+after verifying the new SSH host key. A normal reboot starts the enabled timer.
+
 The installer requires the four named versions and verifies them after installation. It preserves an existing service-start policy, or suppresses package service starts temporarily and removes only the policy file it created. It does not configure VM networking or start a guest. The package file pins the direct host prerequisites. `guest-tools.sh` pins Node, pnpm, Docker, its command-line client, Compose and Git inside each fresh guest, plus the Chromium libraries and fonts listed by [Playwright 1.64.1 for Debian 13](https://github.com/microsoft/playwright/blob/v1.64.1/packages/playwright-core/src/server/registry/nativeDeps.ts#L821-L857). DejaVu supplies the generic system font alongside those regional browser fonts. It records every installed Debian package. The job installs its own browser binary. Transitive package resolution still uses Debian’s signed current indexes; a completely frozen guest package inventory remains open.
 
 Node, pnpm and Actions runner downloads allow up to three attempts, sharing their

@@ -1,0 +1,17 @@
+[Unit]
+Description=Check the Spain account portal from outside Cloud
+
+[Service]
+Type=oneshot
+User=waitron-outside-monitor
+DynamicUser=yes
+StateDirectory=waitron-outside-monitor
+StateDirectoryMode=0700
+LoadCredential=smtp.json:/etc/waitron-outside-monitor/smtp.json
+ExecStart=/usr/bin/python3 -I /opt/waitron-outside-monitor/check.py
+TimeoutStartSec=45s
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
