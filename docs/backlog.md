@@ -17,7 +17,11 @@ stays separate.
 - For a replacement release, qualify a full busy hour below about 4,000 used requests in
   each returned quota series, and confirm automatic zero-capacity publication if it crosses
   that threshold. The App quota ran out again on 12 November; the later lower counts come
-  from different workloads and prove no saving.
+  from different workloads and prove no saving. On 7 December the App passed 4,000 at 10:38Z
+  (4,725 by 10:50Z), and Waitron's Server health read fresh zero-slot capacity at 10:40Z and
+  10:41Z with zero running, though the controller was still admitting jobs; until a release
+  carries A1910's change, held publications report zero running and no `serverSlots`, so
+  Waitron's Server health treats them as unknown capacity.
 - Qualify the hosted-routing publication window on the next matched release, including
   draining existing server-labelled work, native qualification and restoring the saved mode.
 - Qualify dashboard shards 5–6 (Waitron A1398-2), changed guest dependencies with the

@@ -81,7 +81,7 @@ for(const healthy of [true,false])test(`capacity publication counts usable occup
   {state:'quarantined',lease:{ci:{jobId:902}}},{state:'free',ciInvocation:{jobId:903}},{state:'free',orphanRunners:[{}]}]};
  assert.equal(typeof controller.publishCapacity,'function');
  await controller.publishCapacity({api:f.api,policy,state,snapshot,healthy,now:123000,serverOccupancyObservedAt:124000});
- assert.deepEqual(JSON.parse(published),{observedAt:123000,slots:healthy?4:0,serverRunning:healthy?3:0,serverWaiting:2,hostedRunning:2,hostedWaiting:4,
+ assert.deepEqual(JSON.parse(published),{observedAt:123000,slots:healthy?4:0,serverSlots:healthy?4:0,serverRunning:healthy?3:0,serverWaiting:2,hostedRunning:2,hostedWaiting:4,
   serverOccupied:healthy?3:0,serverPromised:0,serverOccupancyObservedAt:124000});
 });
 
@@ -123,6 +123,24 @@ test('publishes the last fitting slot as busy only while its admission is promis
  const busySlots=state.slots.filter(slot=>slot.state==='running').map(slot=>slot.id);
  assert.deepEqual(await publish([{...promise,slot:undefined}],busySlots,{slots:state.slots}),
   {slots:13,serverRunning:13,serverWaiting:1});
+});
+test('a held publication offers no slots and reports the usable pool and its promise',async()=>{
+ const state={memory:memoryBudget,slots:Array.from({length:16},(_,id)=>{
+  const occupied=id<7 || id>=8 && id<14;
+  return {id,state:occupied?'running':'free',lease:occupied?{guestMemoryMiB:13312}:null};
+ })};
+ const f=fixture(),[promised,queued]=f.jobs,snapshot=new Map([[f.run.id,{jobs:[promised,queued]}]]);
+ let value='';
+ const api={get:async()=>({value}),patch:async(_path,body)=>{value=body.value;}};
+ const publish=async held=>{
+  await controller.publishCapacity({api,policy,state,snapshot,healthy:true,held,now:123000,serverOccupancyObservedAt:124000,
+   pending:[{slot:14,jobId:promised.id,guestMemoryMiB:14336}]});
+  return JSON.parse(value);
+ };
+ const open=await publish(false),held=await publish(true);
+ assert.deepEqual(held,{observedAt:123000,slots:0,serverSlots:14,serverRunning:14,serverWaiting:1,hostedRunning:0,hostedWaiting:0,
+  serverOccupied:13,serverPromised:1,serverOccupancyObservedAt:124000});
+ assert.deepEqual({...held,slots:open.slots},open);
 });
 for(const action of ['overflow','recover'])for(const [name,status,runner,blocked,conclusion,recovery] of [
  ['bundle-smoke','in_progress',7,true,undefined,'cancel'],['bundle-smoke','queued',7,true,undefined,'cancel'],
@@ -426,7 +444,7 @@ test('automatic pickup fills free slots while an independent manual test keeps i
  const published=await routingVariables(f.api).get('/repos/fixture/waitron/actions/variables/DISPOSABLE_TESTS_CAPACITY');
  assert.ok(published.value,'The controller must publish its capacity');
  const {observedAt,serverOccupancyObservedAt,serverOccupied,serverPromised,...counts}=JSON.parse(published.value);
- assert.deepEqual(counts,{slots:6,serverRunning:1,serverWaiting:5,hostedRunning:0,hostedWaiting:0});
+ assert.deepEqual(counts,{slots:6,serverSlots:6,serverRunning:1,serverWaiting:5,hostedRunning:0,hostedWaiting:0});
  assert.equal(serverOccupied,1);assert.equal(serverPromised,0);
  assert.ok(Number.isSafeInteger(serverOccupancyObservedAt) && serverOccupancyObservedAt>=observedAt && serverOccupancyObservedAt<=Date.now());
  assert.equal(manual.inspect().slots[0].lease.resourceId,lease.resourceId);
@@ -2174,6 +2192,8 @@ test('a quota hold first observed during inventory prevents forward movement',as
  f.api.patch=async(path,body)=>{writes.push(path);if(path.endsWith('DISPOSABLE_TESTS_CAPACITY'))capacity=body.value;};f.api.post=async path=>writes.push(path);
  await automaticTick({configuration:'/fixture/config',config,api:f.api});
  assert.equal(JSON.parse(capacity).slots,0);
+ const {slots,serverSlots,serverRunning,serverOccupied,serverPromised}=JSON.parse(capacity);
+ assert.deepEqual({slots,serverSlots,serverRunning,serverOccupied,serverPromised},{slots:0,serverSlots:6,serverRunning:6,serverOccupied:6,serverPromised:0});
  assert.deepEqual(writes,['/repos/fixture/waitron/actions/variables/DISPOSABLE_TESTS_CAPACITY']);
 });
 
