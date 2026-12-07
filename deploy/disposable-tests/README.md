@@ -599,7 +599,10 @@ after a host refusal, slot selection can try the other host. Authentication and 
 For alert diagnosis, `serverOccupied` counts occupied usable slots and `serverPromised`
 counts usable slots promised to jobs before the ledger records their admission. Their
 sum is `serverRunning`. `serverOccupancyObservedAt` is the ledger read time in Unix
-milliseconds. Older controllers omit these three fields.
+milliseconds. Older controllers omit these three fields. `serverSlots` is the usable slot count
+for work already routed to the server; outside a quota hold it equals `slots`. During a hold
+`slots` is zero, while `serverSlots`, `serverRunning`, `serverOccupied` and `serverPromised` are
+computed as without a hold. Older controllers omit `serverSlots`.
 
 Multi-slot controller and worker responses reporting core use of at least 4,000 retain the returned reset
 in the existing durable ledger. New placements use GitHub when the next due capacity pass

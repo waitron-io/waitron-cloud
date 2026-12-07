@@ -75,7 +75,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
    const serverOccupancyObservedAt=Date.now();
    held=(state.quotaHoldUntil??0)>serverOccupancyObservedAt;
    // A retry pause keeps the worker active after its slot promise has ended.
-   await publishCapacity({api,policy,state,snapshot,healthy:held?false:healthy??true,
+   await publishCapacity({api,policy,state,snapshot,healthy:healthy??true,held,
     pending:pendingMemory(state,true),signal,now:pass.observedAt,serverOccupancyObservedAt});
    lastCapacity=Date.now();
   }catch(error){signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-capacity-pending',error:error.message}));
