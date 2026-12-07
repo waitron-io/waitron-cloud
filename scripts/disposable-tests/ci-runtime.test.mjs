@@ -462,9 +462,10 @@ async function monitorReadFailure(t, {failure, guestRunning=true, jobCancelled=f
  const f=fixture(t,{identity,apiJobName:'test-workforce'}),get=f.api.get,inspect=f.transport.inspect;
  if(turnMs){const reserve=f.leases.reserveLocal.bind(f.leases);f.leases.reserveLocal=(request,options)=>reserve(request,{...options,durationMs:turnMs});}
  f.leases.setInvocation({nonce:'c'.repeat(32),sourceSha:identity.sourceSha,workflowSha:identity.workflowSha,route:'server',createdAt:Date.now(),runId:789,attempt:1,jobId:901,ordinaryStage:'admitted'});
- const originalNow=Date.now;let elapsed=0,executing=false,aborted=false,finish,liveInspections=0,rounds=0,jobReads=0;const runReads=[],jobReadRounds=[];
+ const originalNow=Date.now;let elapsed=0,executing=false,aborted=false,finish,liveInspections=0,rounds=0,jobReads=0;const runReads=[],jobReadRounds=[],runnerReadRounds=[];
  Date.now=()=>originalNow()+elapsed;t.after(()=>{Date.now=originalNow;});
  f.api.get=async(path,options)=>{
+  if(executing && path.endsWith('/runners/1001'))runnerReadRounds.push(rounds);
   if(executing && busyFirst && path.endsWith('/runners/1001'))return {id:1001,name:'dt-123-789-1-901',busy:busyAt===undefined || rounds>=busyAt};
   if(executing && busyFirst && path.includes('/jobs/') && rounds>1){const error=typeof failure==='function'?failure(rounds):failure;if(error)throw error;}
   if(executing && path.endsWith('/runs/789')){runReads.push(rounds);const error=busyFirst && rounds===1?undefined:typeof failure==='function'?failure(rounds):failure;if(error)throw error;}
@@ -484,7 +485,7 @@ async function monitorReadFailure(t, {failure, guestRunning=true, jobCancelled=f
   return inspect(lease,options);
  };
  const result=await runCI({...f,lane:'I',ci:identity,repository:'fixture/cloud',signal:AbortSignal.timeout(callerMs),wait:async(ms)=>{if(ms===15000){elapsed+=stepMs;rounds++;}await new Promise(resolve=>setTimeout(resolve,1));}});
- return {...result,aborted,liveInspections,rounds,jobReads,jobReadRounds,runReads,events:f.events};
+ return {...result,aborted,liveInspections,rounds,jobReads,jobReadRounds,runnerReadRounds,runReads,events:f.events};
 }
 
 for(const [label,failure] of [
@@ -608,12 +609,31 @@ for(const failed of [false,true])test(`normal job polling is once a minute${fail
  assert.equal(result.liveInspections,failed?6:9,'the owned guest is checked every 15 seconds');
 });
 
-test('an unresolved runner assignment detects a later busy runner at the next tick',async t=>{
+test('an unresolved runner assignment detects a later busy runner at the next minute read',async t=>{
  const result=await monitorReadFailure(t,{busyFirst:true,busyAt:2,stepMs:15000,healthyRounds:10});
- assert.equal(result.code,125);assert.match(result.error,/busy elsewhere/);assert.equal(result.rounds,6);
+ assert.equal(result.code,125);assert.match(result.error,/busy elsewhere/);assert.equal(result.rounds,9);
+ assert.deepEqual(result.runnerReadRounds,[1,5,6,7,8,9],'once busy is seen, a pending refusal reads every tick');
  assert.equal(result.cleanup,'absent');
 });
 
+test('before assignment a worker reads its job and runner once a minute while guest checks stay at 15 seconds',async t=>{
+ const result=await monitorReadFailure(t,{busyFirst:true,busyAt:Infinity,stepMs:15000,healthyRounds:9});
+ assert.equal(result.code,0,result.error);assert.equal(result.liveInspections,9);
+ assert.deepEqual(result.jobReadRounds,[1,5,9]);assert.deepEqual(result.runnerReadRounds,[1,5,9]);
+});
+test('an unassigned queued job still reaches its queue deadline at the minute cadence',async t=>{
+ const result=await monitorReadFailure(t,{busyFirst:true,busyAt:Infinity,stepMs:15000,healthyRounds:200,callerMs:10000});
+ assert.equal(result.code,125);assert.match(result.error,/CI queue deadline exceeded/);assert.equal(result.aborted,true);
+ assert.equal(result.rounds,61,'the first job read at or after 15 minutes refuses');
+});
+test('registration is refused when the job read just before it shows another runner',async t=>{
+ const {runCI}=await import('./ci-canary.mjs');const f=fixture(t),get=f.api.get,post=f.api.post;let registrations=0;
+ f.api.get=async(path,options)=>{const value=await get(path,options);return path.includes('/jobs/')?{...value,status:'in_progress',runner_id:77}:value;};
+ f.api.post=async(path,...args)=>{if(path.endsWith('/generate-jitconfig'))registrations++;return post(path,...args);};
+ const result=await runCI({...f,lane:'I',ci,repository:'fixture/cloud'});
+ assert.equal(result.code,125);assert.match(result.error,/CI identity changed before registration/);
+ assert.equal(registrations,0);assert.equal(f.events.includes('register'),false);
+});
 test('a permanent run-read refusal keeps job confirmations on each tick after earlier job failures',async t=>{
  const result=await monitorReadFailure(t,{stepMs:15000,healthyRounds:7,
   failure:round=>round>=5?Object.assign(new Error('refused'),{status:401}):undefined,
