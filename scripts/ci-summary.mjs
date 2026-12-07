@@ -161,7 +161,7 @@ export function hasFinishedSteps(job, identity) {
   if (!identity || !Number.isSafeInteger(identity.runId) || identity.runId <= 0 ||
       !Number.isSafeInteger(identity.runAttempt) || identity.runAttempt <= 0 ||
       !/^[a-f0-9]{40}$/.test(identity.headSha)) return false;
-  if (job.status !== 'in_progress' || job.conclusion !== null ||
+  if (job.status !== 'in_progress' || (job.conclusion !== null && job.conclusion !== 'success') ||
       job.run_id !== identity.runId || job.run_attempt !== identity.runAttempt ||
       job.head_sha !== identity.headSha) return false;
   const steps = job.steps;
@@ -182,7 +182,7 @@ function unmetStepEvidence(job, identity) {
       !/^[a-f0-9]{40}$/.test(identity.headSha)) return ['current run identity'];
   const reasons = [];
   if (job.status !== 'in_progress') reasons.push('job status');
-  if (job.conclusion !== null) reasons.push('job result');
+  if (job.conclusion !== null && job.conclusion !== 'success') reasons.push('job result');
   if (job.run_id !== identity.runId) reasons.push('run identity');
   if (job.run_attempt !== identity.runAttempt) reasons.push('run attempt');
   if (job.head_sha !== identity.headSha) reasons.push('source commit');

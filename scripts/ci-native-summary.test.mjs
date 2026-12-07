@@ -4,7 +4,26 @@ import {spawnSync} from 'node:child_process';
 import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {conformanceMatrix} from './cloud-cost/conformance.mjs';
 import {reuseProof} from './fixtures/ci-evidence.mjs';
+
+test('nightly cost summary accepts discovery success while its status is still running', async () => {
+  const {waitForNativeSummary} = await import('./ci-native-summary.mjs');
+  const identity = {runId: 42, runAttempt: 1, headSha: 'a'.repeat(40)};
+  const matrix = conformanceMatrix();
+  const names = ['discover', ...matrix.map(({file, group}) => `cost (${file}, ${group})`), 'summary'];
+  const records = names.map((name, i) => ({id: i + 1, name: `cost / ${name}`, run_id: 42, run_attempt: 1,
+    head_sha: identity.headSha, status: 'completed', conclusion: 'success'}));
+  records[0] = {...records[0], status: 'in_progress', steps: [
+    {name: 'Set up job', number: 1, status: 'completed', conclusion: 'success'},
+    {name: 'Plan cost jobs', number: 2, status: 'completed', conclusion: 'success'},
+    {name: 'Complete job', number: 3, status: 'completed', conclusion: 'success'},
+  ]};
+  let time = 0;
+  await waitForNativeSummary('.github/workflows/cloud-cost.yml', {full: true, required: true, head: identity.headSha, matrix},
+    {discover: {result: 'success'}, conformance: {result: 'success'}},
+    {identity, prefix: 'cost / ', readJobs: () => records, now: () => time, sleep: async ms => {time += ms;}});
+});
 
 const cases = [
   ['aws-infrastructure', 'changes', 'verify', ['verify (guards-1)', 'verify (guards-2)', 'verify (guards-3)', 'verify (guards-4)', 'verify (guards-5)', 'verify (guards-6)', 'verify (guards-7)', 'verify (guards-8)']],

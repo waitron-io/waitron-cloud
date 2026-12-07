@@ -3,10 +3,11 @@
 GitHub can report a successful package group
 before its jobs list shows every partition as completed. The summary requires
 every planned job exactly once and every required dependency group successful.
-An `in_progress` record with no result can also prove its partition through
-completed steps: successful setup and final `Complete job`, ordered unique
-step numbers, and only successful or skipped intervening steps. This evidence
-must name the current run, attempt and source commit. Earlier attempts can
+An `in_progress` record with no result or a published `success` can also prove
+its job through completed steps. It needs successful setup and final
+`Complete job` steps, ordered unique step numbers, and only successful or skipped
+intervening steps. This evidence must name the current run, attempt and source
+commit. Earlier attempts can
 supply completed successful records, but cannot supply unfinished step evidence.
 Final failed, cancelled, timed-out, skipped or unknown jobs still fail.
 

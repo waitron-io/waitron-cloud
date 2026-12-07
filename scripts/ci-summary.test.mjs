@@ -501,10 +501,12 @@ test('deadline explains the unmet step evidence without disclosing arbitrary rec
     [{run_attempt: 1}, 'run attempt'],
     [{head_sha: 'private-commit-data'}, 'source commit'],
     [{status: 'queued'}, 'job status'],
+    [{conclusion: 'failure'}, 'job result'],
     [{conclusion: 'private-result'}, 'job result'],
     [{steps: null}, 'step list'],
     [{steps: finishedSteps().map((step, i) => i === 0 ? {...step, name: 'private-setup'} : step)}, 'successful setup'],
     [{steps: finishedSteps().slice(0, -1)}, 'successful final step'],
+    [{conclusion: 'success', steps: finishedSteps().map(step => step.name === 'Complete job' ? {...step, status: 'in_progress'} : step)}, 'completed steps'],
     [{steps: finishedSteps().map((step, i) => i === 2 ? {...step, name: ''} : step)}, 'step names'],
     [{steps: finishedSteps().map((step, i) => i === 2 ? {...step, status: 'private-status'} : step)}, 'completed steps'],
     [{steps: finishedSteps().map((step, i) => i === 2 ? {...step, conclusion: 'private-result'} : step)}, 'step results'],
@@ -596,6 +598,14 @@ test('final successful needs plus same-attempt finished steps resolve a permanen
   assert.equal(clock.elapsed(), 0);
   // The synchronous final-record check remains the stricter landing contract.
   assert.throws(() => assertSummary(plan, results, withShard(finishedShard())), /unfinished/);
+});
+
+test('finished steps resolve a running shard with published success', async () => {
+  const records = withShard({...finishedShard(), conclusion: 'success'});
+  const clock = publication([records]);
+  await summary.waitForSummary(plan, results, {...clock, identity});
+  assert.equal(clock.reads(), 1);
+  assert.throws(() => assertSummary(plan, results, records), /unfinished/);
 });
 
 test('step evidence cannot override cancelled, timed out, skipped or failed final results', async () => {
