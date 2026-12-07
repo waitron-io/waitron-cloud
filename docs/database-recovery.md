@@ -4,9 +4,9 @@
 
 Use the [one-host deployment](../deploy/one-host/README.md) to prepare a source
 and a fresh replacement. Keep the Cloud image version, backup and application
-keys available separately. Use the same image on the replacement and set a new
-database password in its settings file. Keep its endpoint on loopback while you
-verify the recovery.
+keys available separately. Have the TLS certificate and private key and the
+password-hash file ready for the replacement's settings. Use the same image and
+set a new database password. Keep the endpoint on loopback during verification.
 
 Run from the Cloud checkout. Set `SOURCE_ENV` and `TARGET_ENV` to the absolute
 paths of the two settings files, and `BACKUP_DIR` to a private directory outside
@@ -32,7 +32,8 @@ checksum beside it.
 Keep the retained email, rate, factor, pairing and issuer keys in `TARGET_ENV`.
 PostgreSQL does not recreate those keys from the dump. If both projects use the
 same host and one-host network, take the source project down before starting the
-replacement. Keep the source volume for investigation.
+replacement. Run `source_cloud down` to release the port and network and keep
+the source volume for investigation.
 
 ```bash
 (cd "$(dirname "$dump")" && sha256sum --check "$(basename "$dump").sha256") &&
@@ -50,14 +51,15 @@ procedure.
 
 ### Rehearse with synthetic pairings and a local observer
 
-On the authorised test box, hold its shared lock for the run, check that loopback
-port 8443 and `10.79.0.0/24` are free, and install packages with
+On the authorised test box, take the shared lock as described in the private
+campaign file `test-box.md`. Check that loopback port 8443 and `10.79.0.0/24`
+are free and install packages with
 `pnpm install --frozen-lockfile` in your own checkout. Build the image before
 starting either project. Set both projects to `CLOUD_HTTPS_HOST=localhost:8443`
-and `CLOUD_HTTPS_BIND=127.0.0.1:8443`. Use a certificate for `localhost` and set
-`SSL_CERT_FILE` to the absolute path of its local CA. The CA must allow certificate
-signing, and the host certificate must identify its issuer's key. If you generate
-the certificates yourself, check them before starting the projects.
+and `CLOUD_HTTPS_BIND=127.0.0.1:8443`. Use a certificate for `localhost` and export
+`SSL_CERT_FILE` with the absolute path of its local CA in both terminals. The CA
+must allow certificate signing, and the host certificate must identify its
+issuer's key. If you generate the certificates, check them before starting.
 
 ```bash
 openssl verify -x509_strict -verify_hostname localhost -CAfile "$SSL_CERT_FILE" localhost.crt
@@ -68,7 +70,8 @@ directory as `BACKUP_DIR`.
 
 Save this as `observe-recovery.py` in the scratch directory. Run it from the
 checkout with `python3 -u "$BACKUP_DIR/observe-recovery.py" "$BACKUP_DIR"` in a
-separate terminal. Leave it active until it prints `Outage closed`.
+separate terminal. Leave it active until it prints `Outage closed` or a pass
+rule fails.
 
 ```python
 import sys
@@ -146,9 +149,9 @@ if (stage === 'missing') {
 console.log(new Date().toISOString(), stage, status, body.state ?? body.error);
 ```
 
-1. Start the source. Wait for `Portal ready` from the observer, then run `before`,
-   take the named backup using the operator steps and run `after` before stopping
-   the source. Both requests must be `awaiting_cloud`.
+1. Start the source with `source_cloud up -d --wait --wait-timeout 90`, then start
+   the observer. Wait for `Portal ready`, run `before`, take the named backup,
+   run `after` and run `source_cloud down`. Both requests must be `awaiting_cloud`.
 2. Start only the replacement database and restore the dump. Wait for the
    observer's synthetic alert before starting the remaining services. Allow
    five minutes from source shutdown for the alert.
@@ -159,8 +162,23 @@ console.log(new Date().toISOString(), stage, status, body.state ?? body.error);
 4. Require a failed probe, exactly one synthetic alert and `Outage closed`.
    Record the image, dump checksum and observed times. Bring down both disposable
    projects with `down --volumes`, discard their scratch secrets and release the
-   box lock. The observer shares the test host. The second-provider monitor,
-   Paris rebuild and amended D101 data rule remain open.
+   box lock. The observer shares the test host, so this result covers local
+   observation. The second-provider monitor, Paris rebuild and amended D101
+   data rule remain open.
+
+### Latest local one-host run
+
+On 7 December 2026, the test box restored `spain-account-20261207T185539Z.dump`
+with `pg_restore --exit-on-error --single-transaction`. Its SHA-256 was
+`1b8787b139d86e48f570e7dc5c803344de9616a60dd1421fa6c9e4223e50d7cc`.
+The image ID was `sha256:e034e83791e58e7b9a5f398b8e0bb0fa17fb43d3107d2bba51dd3831637d3f92`.
+The `before` and `after` pairing steps both returned `200 awaiting_cloud`.
+After restore, `retry` returned `200 awaiting_cloud` with the original ID and
+expiry, and `missing` returned `400 pairing_unavailable`. The pairing checks
+finished in 243 seconds from the first request. After `source_cloud down` began,
+the observer recorded a failed probe at 57 seconds, one synthetic alert at 237
+seconds and `Outage closed` at 357 seconds. Cleanup found zero containers,
+volumes and networks for the two projects and released the test box lock.
 
 ## Exercise a physical standby
 
