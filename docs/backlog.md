@@ -1002,9 +1002,11 @@ are unqualified.
 
 ## Storage test socket attribution and live progress (D575)
 
-Reservation-control binds now report their phase, port and owner before cleanup.
-Historical owners and a shared cause with default admin listeners remain unknown; hard-kill
-survival of the live log is unqualified.
+Reservation-control binds report their phase, port and owner before cleanup.
+The loopback check passed with its chosen HTTP port held by a named local
+listener after switching to saved options. The holders of CI ports 16352
+and 15465 remain unknown. Default admin listener failures, control timeouts
+and hard-kill survival of the live log remain open.
 See [the checks and investigation limits](backlog/storage-cache-fixture.md#storage-test-socket-attribution-and-live-progress-d575).
 
 ## Storage archive download failure reporting (D441)
@@ -1024,10 +1026,11 @@ and [the complete inventory and proposal](backlog/storage-cache-fixture.md#every
 
 ## Parallel storage-cache fixture failure on main
 
-The original read-only-cache rejection is unexplained; the readiness
-and port repairs do not establish its cause. Reproduce an admin-listener bind
-failure and reserve those ports if needed, without retrying unknown ports or other
-child exits. See [the investigation and remaining work](backlog/storage-cache-fixture.md)
+The original read-only-cache rejection is unexplained. Capture its error
+detail on recurrence. The loopback check now uses SeaweedFS's saved HTTP
+setting so it can start when its chosen port is occupied. Reproduce fallback
+exhaustion or a collision after the availability check before changing
+reservations or retries. See [the storage-cache investigation](backlog/storage-cache-fixture.md)
 and [the D499 boundaries](backlog/storage-cache-fixture.md#current-browser-and-identity-port-qualification-d499).
 Repeated stops share the successful native-store cleanup.
 

@@ -6,8 +6,11 @@ reproductions. On recurrence, retain the rejection detail. Keep the read-only
 archive, two-success checks, single restart and deadlines.
 [Original main job](https://github.com/waitron-io/waitron-cloud/actions/runs/39943355021)
 
-Reproduce HTTP admin fallback exhaustion or a collision after the availability
-check before changing reservations or retries. Use
+The loopback check failed locally when a named listener held its chosen
+HTTP port. With that port in SeaweedFS's saved options, the check passed
+while the listener stayed up. The processes that held CI ports 16352 and
+15465 remain unknown. Reproduce HTTP admin fallback exhaustion or a collision
+after the availability check before changing reservations or retries. Use
 `node --test deploy/test-cloud/storage-admin-ports.test.mjs`. Real token
 issuance and expiry, concurrent valid-cache publication, general readiness and
 filesystem refusal cleanup retain their own qualification.
@@ -69,8 +72,9 @@ release assets. [Costed proposal and alternatives](https://github.com/waitron-io
 ## Storage test socket attribution and live progress (D575)
 
 On recurrence read the reservation phase, port and holder, and the last
-`storage_admin_progress` stage. The port 43549 refusal, held-bucket timeouts
-and admin control timeouts remain open. The record survived SIGTERM and was
+`storage_admin_progress` stage. The loopback check's chosen HTTP port now
+allows fallback on startup. The default-listener refusal, port 43549
+refusal, held-bucket timeouts and admin control timeouts remain open. The record survived SIGTERM and was
 lost on SIGKILL. GitHub job-timeout and PostgreSQL-wrapper signals and a closed
 stderr remain unqualified. Keep the allocation and retry rules, 101 listeners,
 one restart where enabled, ownership and cleanup checks, and 90-second control
