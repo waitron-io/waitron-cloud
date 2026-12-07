@@ -120,12 +120,14 @@ test('native admin gRPC accepts only loopback connections', {timeout:60000}, asy
   const outside = Object.values(networkInterfaces()).flat().find(entry => entry?.family === 'IPv4' && !entry.internal);
   if (!outside) return t.skip('requires a non-loopback IPv4 address');
   let pid;
-  // Keep the gRPC port implicit and use a private HTTP port while other fixtures start.
+  // A saved HTTP port lets SeaweedFS choose a free port and derive the implicit gRPC port.
   const adminHttp = randomInt(14000, 19000);
   const spawn = childProcess.spawn;
   t.mock.method(childProcess, 'spawn', (binary, args, options) => {
-    const child = spawn(binary, args[0] === 'mini' ? ['-v=1', ...args, '-admin.port=' + adminHttp] : args, options);
-    if (args[0] === 'mini') pid = child.pid;
+    if (args[0] !== 'mini') return spawn(binary, args, options);
+    writeFileSync(join(options.env.HOME, 'data', 'mini.options'), 'admin.port=' + adminHttp + '\n');
+    const child = spawn(binary, ['-v=1', ...args], options);
+    pid = child.pid;
     return child;
   });
   syncBuiltinESMExports();
