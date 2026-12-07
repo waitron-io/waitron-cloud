@@ -14,7 +14,7 @@ outcomes and times. The email identifies the public portal.
 
 ## Enrol the designated host
 
-Record the host’s German location and effective journal retention. Verify its
+Record the host’s EU location and effective journal retention. Verify its
 SSH fingerprint and the approved sender, one verified recipient and scoped
 Paris SMTP credential. Check the selected relay port with certificate-verified
 TLS from the host. Record the owner’s approval for the controlled email before
