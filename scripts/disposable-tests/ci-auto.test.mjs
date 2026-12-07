@@ -297,14 +297,16 @@ test('an incomplete run inventory does not hold free capacity behind a still-run
  const {automaticTick}=await import('./control.mjs');
  const directory=mkdtempSync(tmpdir()+'/auto-inventory-'),root=directory+'/state';t.after(()=>rmSync(directory,{recursive:true,force:true}));
  await withKernelLock(root,async()=>{new LocalLeases(root+'/ledger',{hostGeneration:'test',slots:2,bootstrap:true});},{bootstrap:true});
- const f=fixture(),get=f.api.get,first=f.jobs[0],second=f.jobs[1],third=f.jobs[2];let scans=0,release,inventoryFailures=0;
+ const f=fixture(),get=f.api.get,first=f.jobs[0],second=f.jobs[1],third=f.jobs[2],originalNow=Date.now;let scans=0,release,inventoryFailures=0,elapsed=0;
+ Date.now=()=>originalNow()+elapsed;t.after(()=>{Date.now=originalNow;});
  const held=new Promise(resolve=>release=resolve),ids=[],waits=[];
  const timeout=setTimeout(release,500);t.after(()=>clearTimeout(timeout));
  f.api.get=async path=>{
   if(path.endsWith('DISPOSABLE_TESTS_MODE'))return {value:'server'};
   if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
   if(path.includes('/actions/runs?') && path.includes('status=queued')){
-   scans++;if(ids.includes(902) && inventoryFailures++<3)return {total_count:1,workflow_runs:[]};
+   // The third job is listed only once the cached job list is over a minute old.
+   scans++;if(ids.includes(902) && inventoryFailures++<3){elapsed=61000;return {total_count:1,workflow_runs:[]};}
   }
   if(path.includes('/jobs?'))return {total_count:inventoryFailures<3?2:3,jobs:inventoryFailures<3?[first,second]:[first,second,third]};
   return get(path);
@@ -1121,15 +1123,17 @@ for(const fault of ['inventory','run-http','marker-http','head-http','network','
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));t.after(()=>new Promise(resolve=>server.close(resolve)));
   interrupted=new GithubApp({apiBase:`http://127.0.0.1:${server.address().port}`});interrupted.token=async()=>'synthetic';
  }
- const f=fixture(),get=f.api.get,first=f.jobs[0],second=f.jobs[1],third=f.jobs[2];let scans=0,release,heldActive=true,thirdWhileHeld=false,injected=false;
+ const f=fixture(),get=f.api.get,first=f.jobs[0],second=f.jobs[1],third=f.jobs[2],originalNow=Date.now;let scans=0,release,heldActive=true,thirdWhileHeld=false,injected=false,elapsed=0;
+ Date.now=()=>originalNow()+elapsed;t.after(()=>{Date.now=originalNow;});
  const held=new Promise(resolve=>release=()=>{heldActive=false;resolve();}),ids=[];
  const timeout=setTimeout(release,2000);t.after(()=>clearTimeout(timeout));let inventoryFailures=0;const waits=[];
  f.api.get=async path=>{
   if(fault==='inventory' && ids.includes(902) && inventoryFailures<3 && path.includes('/actions/runs?') && path.includes('status=queued')){
-   injected=true;inventoryFailures++;return {total_count:1,workflow_runs:[]};
+   // The third job is listed only once the cached job list is over a minute old.
+   injected=true;elapsed=61000;inventoryFailures++;return {total_count:1,workflow_runs:[]};
   }
   if(fault!=='inventory' && !injected && ids.includes(902) && ((fault==='marker-http' && path.endsWith('DISPOSABLE_TESTS_HOSTED_ATTEMPTS')) || (fault==='head-http' && path.endsWith('DISPOSABLE_TESTS_HEAD')) || (!fault.startsWith('marker') && !fault.startsWith('head') && (fault==='rate-pr'?path.endsWith('/pulls/12'):path.includes('/runs?'))))){
-   injected=true;
+   injected=true;elapsed=61000;
    if(interrupted)return interrupted.get(path);
    if(fault.endsWith('http'))throw Object.assign(new Error('Unavailable'),{status:503});
    if(fault==='network')throw new TypeError('fetch failed');
@@ -2000,6 +2004,94 @@ test('one automatic pass shares run, PR and job observations across its readers'
  assert.equal(reads.filter(path=>path.includes('/pulls?state=open')).length,1);
  assert.equal(reads.filter(path=>path.includes('/jobs?')).length,1);
  assert.equal(reads.filter(path=>path.endsWith('/runs/789')||path.endsWith('/pulls/12')).length,0);
+});
+
+test('passes within a minute reuse each open run job list and read it again after a minute',async t=>{
+ const f=fixture(),get=f.api.get,originalNow=Date.now;let reads=0,elapsed=0;
+ Date.now=()=>originalNow()+elapsed;t.after(()=>{Date.now=originalNow;});
+ f.api.get=async(path,options)=>{if(path.includes('/runs/789/attempts/1/jobs?'))reads++;return get(path,options);};
+ const jobLists=new Map(),pass=async()=>{
+  const observed=await controller.readAutomaticPass({api:f.api,policy,jobLists});
+  assert.equal((await controller.findAutomatic({api:observed.api,policy,runs:observed.runs,limit:6})).length,5);
+  assert.equal((await controller.overflowInventory({api:observed.api,policy,runs:observed.runs,includeHosted:false})).size,1);
+ };
+ await pass();assert.equal(reads,1);
+ elapsed=30000;await pass();assert.equal(reads,1,'a pass 30 seconds later reuses the job list');
+ elapsed=61000;await pass();assert.equal(reads,2,'a job list older than a minute is read again');
+ f.api.get=async(path,options)=>path.includes('/runs?')?{total_count:0,workflow_runs:[]}:get(path,options);
+ await controller.readAutomaticPass({api:f.api,policy,jobLists});assert.equal(jobLists.size,0,'a run no longer open leaves the cache');
+});
+test('a repository named like a run path keeps its open run job list between passes',async()=>{
+ const f=fixture(),get=f.api.get,named={...policy,repository:'runs/123'};let reads=0;
+ f.api.get=async(path,options)=>{if(path.includes('/runs/789/attempts/1/jobs?'))reads++;return get(path,options);};
+ const jobLists=new Map();
+ for(let pass=0;pass<2;pass++){
+  const observed=await controller.readAutomaticPass({api:f.api,policy:named,jobLists});
+  assert.equal((await controller.overflowInventory({api:observed.api,policy:named,runs:observed.runs,includeHosted:false})).size,1);
+ }
+ assert.equal(reads,1);
+});
+test('a job list rebuilt late in a pass from pages that pass read earlier keeps the earlier read time',async t=>{
+ const f=fixture(),get=f.api.get,originalNow=Date.now,started=originalNow();let reads=0,elapsed=0;
+ Date.now=()=>started+elapsed;t.after(()=>{Date.now=originalNow;});
+ f.api.get=async(path,options)=>{if(path.includes('/runs/789/attempts/1/jobs?'))reads++;return get(path,options);};
+ const jobLists=new Map(),first=await controller.readAutomaticPass({api:f.api,policy,jobLists});
+ assert.equal((await controller.findAutomatic({api:first.api,policy,runs:first.runs,limit:6})).length,5);
+ assert.equal(reads,1);
+ elapsed=61000;
+ const snapshot=await controller.overflowInventory({api:first.api,policy,runs:first.runs,includeHosted:false});
+ assert.equal(reads,1,'the pass reuses its own page reads');
+ assert.ok(snapshot.get(789).observedAt<=started,'the snapshot carries the time its pages were read');
+ elapsed=90000;
+ const second=await controller.readAutomaticPass({api:f.api,policy,jobLists});
+ await controller.overflowInventory({api:second.api,policy,runs:second.runs,includeHosted:false});
+ assert.equal(reads,2,'a list whose pages are 90 seconds old is read again');
+});
+test('a pickup list built from a page the pass read earlier keeps that earlier read time',async t=>{
+ const f=fixture(),originalNow=Date.now,started=originalNow();let elapsed=0;
+ Date.now=()=>started+elapsed;t.after(()=>{Date.now=originalNow;});
+ const jobLists=new Map(),first=await controller.readAutomaticPass({api:f.api,policy,jobLists}),path=`/repos/${policy.repository}/actions/runs/789/attempts/1/jobs`;
+ await first.api.get(path+'?per_page=30&page=1');
+ elapsed=30000;
+ assert.equal((await controller.findAutomatic({api:first.api,policy,runs:first.runs,limit:6})).length,5);
+ assert.ok(jobLists.get(path).observedAt<=started,'the list carries the pass read time, not the pickup time');
+});
+test('a dead-run cancellation reads assignment fresh while a younger cached job list shows none',async()=>{
+ const f=fixture(),get=f.api.get,posts=[];let closed=false;
+ f.api.get=async(path,options)=>path.endsWith('/pulls/12')&&closed?{number:12,state:'closed',head:{sha:head,repo:{id:123}},base:{repo:{id:123}}}:
+  path.includes('/pulls?state=open')&&closed?[]:path.includes('/jobs?')?structuredClone(await get(path,options)):get(path,options);
+ f.api.post=async path=>posts.push(path);
+ const jobLists=new Map(),first=await controller.readAutomaticPass({api:f.api,policy,jobLists});
+ await controller.overflowInventory({api:first.api,policy,runs:first.runs,includeHosted:false});
+ closed=true;f.jobs[0].runner_id=42;f.jobs[0].status='in_progress';
+ const pass=await controller.readAutomaticPass({api:f.api,policy,jobLists});
+ assert.equal([...jobLists.values()][0]?.jobs[0].runner_id,null,'the younger cached list still shows no runner');
+ await controller.reconcileDeadRuns({api:f.api,policy,pass,hosted:{}});
+ assert.deepEqual(posts,['/repos/fixture/waitron/actions/runs/789/cancel']);
+});
+test('one controller tick lists a run jobs once across passes within a minute and publishes that list time',async t=>{
+ const {automaticTick}=await import('./control.mjs'),{LocalLeases,withAvailableSlot}=await import('./leases.mjs'),{ciRequest}=await import('./ci-identity.mjs');
+ const config=await refusalPool(t),f=fixture(),get=f.api.get,originalNow=Date.now,started=Date.now();let reads=0,elapsed=0,passes=0;
+ Date.now=()=>originalNow()+elapsed;t.after(()=>{Date.now=originalNow;});
+ f.jobs.splice(3);
+ for(let slot=0;slot<4;slot++)new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6,slot}).reserveLocal({lane:'I',turn:'manual-'+slot,snapshot:'a'.repeat(64),argv:['true']});
+ let finishSlow;const slow=new Promise(resolve=>{finishSlow=resolve;});
+ f.api.get=async path=>{if(path.includes('/runs/789/attempts/1/jobs?'))reads++;
+  // The second pass starts 40 seconds after the first.
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD') && ++passes===2)elapsed=40000;
+  return path.endsWith('DISPOSABLE_TESTS_MODE')?{value:'server'}:path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:get(path);};
+ const api=routingVariables(f.api),capacity='/repos/fixture/waitron/actions/variables/DISPOSABLE_TESTS_CAPACITY';
+ await api.patch(capacity,{value:JSON.stringify({observedAt:started-30000})});
+ const result=await automaticTick({configuration:'/fixture/config.json',config,api,transport:{healthy:async()=>true},runWorker:ci=>withAvailableSlot(config,async({leases})=>{
+  const lease=leases.reserveLocal(ciRequest('I',ci)).lease;
+  if(ci.jobId===901)await slow;
+  if(ci.jobId===903)finishSlow();
+  leases.release(lease,{resourceId:lease.resourceId,absent:true});return {code:0};
+ })});
+ assert.equal(result.served,3,'two free slots serve the third job in a later pass of the same tick');
+ assert.equal(reads,1);
+ const published=JSON.parse((await api.get(capacity)).value).observedAt;
+ assert.ok(published>=started && published<started+40000,'capacity published 40 seconds later carries the job list time');
 });
 
 test('a large unrelated workflow queue does not stop ordinary pickup',async t=>{

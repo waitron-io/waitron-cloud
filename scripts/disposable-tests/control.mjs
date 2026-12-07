@@ -33,7 +33,7 @@ export async function withOrdinaryController({state,hostGeneration,api,policy,ap
 // Each child owns one slot lock and its temporary directory through guest cleanup.
 export async function automaticTick({configuration,config,api,signal,runWorker,transport,recover,wait=delay}){
  const policy=config.ci,slots=configuredSlots(config);
- const active=new Map(),seen=new Set();
+ const active=new Map(),seen=new Set(),jobLists=new Map();
  const waitForWorker=async()=>{
   const wake=new AbortController();
   try{await Promise.race([...active.keys(),delay(30000,undefined,{signal:signal?AbortSignal.any([signal,wake.signal]):wake.signal})]);}
@@ -76,7 +76,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
    held=(state.quotaHoldUntil??0)>serverOccupancyObservedAt;
    // A retry pause keeps the worker active after its slot promise has ended.
    await publishCapacity({api,policy,state,snapshot,healthy:healthy??true,held,
-    pending:pendingMemory(state,true),signal,now:pass.observedAt,serverOccupancyObservedAt});
+    pending:pendingMemory(state,true),signal,now:Math.min(pass.observedAt,...[...snapshot.values()].map(entry=>entry.observedAt)),serverOccupancyObservedAt});
    lastCapacity=Date.now();
   }catch(error){signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-capacity-pending',error:error.message}));
    if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
@@ -112,7 +112,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
  const starting=[...active.values()].filter(ci=>!recorded.has(ci.jobId)).length;
  let free=Math.max(0,state.slots.filter(slot=>slot.state==='free' && !slot.ciInvocation).length-starting);
  let pass;
- try{pass=await read(()=>readAutomaticPass({api,policy,signal,leases:new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots})}));}
+ try{pass=await read(()=>readAutomaticPass({api,policy,signal,jobLists,leases:new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots})}));}
  catch(error){
   if(error.code!=='CI_REPOSITORY_RUN_LIMIT')throw error;
   readFailed=false;console.error(JSON.stringify({event:'automatic-ci-wide-inventory-pending',error:error.message}));

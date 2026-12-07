@@ -13,15 +13,20 @@ async function runInventory(api,path,signal){
  }
 }
 
+// A list reused from jobLists can be a minute old; a cancellation re-reads its own run's jobs through a reader without jobLists.
 async function jobInventory(api,path,signal,limit=100,message='Incomplete job inventory'){
- const jobs=[];let total;
+ const cached=api.jobLists?.get(path);
+ if(cached && Date.now()-cached.observedAt<60000)return cached;
+ const jobs=[];let total,observedAt=Infinity;
  for(let page=1;page<=Math.ceil(limit/30);page++){
-  const data=await api.get(path+`?per_page=30&page=${page}`,{signal});
+  const pagePath=path+`?per_page=30&page=${page}`,requested=Date.now(),reply=api.get(pagePath,{signal});
+  observedAt=Math.min(observedAt,api.readAt?.(pagePath)??requested);
+  const data=await reply;
   total??=data.total_count;
   assert.ok(Array.isArray(data.jobs) && Number.isSafeInteger(total) && total>=0 && total<=limit && data.total_count===total,message);
   jobs.push(...data.jobs);
   assert.ok(jobs.length<=total && new Set(jobs.map(job=>job.id)).size===jobs.length,message);
-  if(jobs.length===total)return {total_count:total,jobs};
+  if(jobs.length===total){const list={total_count:total,jobs,observedAt};api.jobLists?.set(path,list);return list;}
   assert.ok(data.jobs.length>0,message);
  }
  assert.fail(message);
@@ -101,11 +106,12 @@ async function addRecentRuns({api,policy,signal,runs}){
   console.error(JSON.stringify({event:'automatic-ci-recent-runs-pending',error:error.message}));
  }
 }
-export async function readAutomaticPass({api,policy,signal,leases}){
- const base=`/repos/${policy.repository}`,observedAt=Date.now(),runs=new Map(),reads=new Map();
+export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
+ const base=`/repos/${policy.repository}`,observedAt=Date.now(),runs=new Map(),reads=new Map(),readTimes=new Map();
  let complete=true;
  const ignored=leases?.inspect().ignoredEmptyRuns??[];
- const shared={get:(path,options)=>{if(!reads.has(path))reads.set(path,api.get(path,options));return reads.get(path);}};
+ const shared={get:(path,options)=>{if(!reads.has(path)){readTimes.set(path,Date.now());reads.set(path,api.get(path,options));}return reads.get(path);},
+  readAt:path=>readTimes.get(path),jobLists};
  const tooWide=()=>{throw Object.assign(new Error('Repository run inventory exceeds its 100-run limit'),{code:'CI_REPOSITORY_RUN_LIMIT'});};
  for(const status of ['queued','in_progress']){
   let total;const listed=[];
@@ -137,7 +143,7 @@ export async function readAutomaticPass({api,policy,signal,leases}){
     !Number.isSafeInteger(id) || id<=0 || !Number.isSafeInteger(run.run_attempt) || run.run_attempt<=0 ||
     run.status!=='queued' || !(age>3600000))continue;
    if(ignored.includes(key)){runs.delete(id);continue;}
-   const {jobs}=await jobInventory(shared,`${base}/actions/runs/${id}/attempts/${run.run_attempt}/jobs`,signal);
+   const {jobs}=await jobInventory({get:shared.get},`${base}/actions/runs/${id}/attempts/${run.run_attempt}/jobs`,signal);
    if(jobs.length)continue;
    if(leases.ignoreEmptyRun(key)){
    const refusals=[];
@@ -148,6 +154,7 @@ export async function readAutomaticPass({api,policy,signal,leases}){
    runs.delete(id);
   }
  }
+ for(const path of jobLists?.keys()??[])if(!runs.has(Number(/\/actions\/runs\/([0-9]+)\//.exec(path)?.[1])))jobLists.delete(path);
  for(const status of ['queued','in_progress'])if([...runs.values()].filter(run=>run.status===status).length>100)tooWide();
  const pulls=[...runs.values()].some(run=>run.event==='pull_request')?await api.get(`${base}/pulls?state=open&per_page=100`,{signal}):[];
  assert.ok(Array.isArray(pulls) && pulls.length<100,'Incomplete open PR inventory');
@@ -166,14 +173,15 @@ export async function overflowInventory({api,policy,signal,includeHosted=true,ru
  for(const id of Object.keys(marked))if(!runs.has(Number(id)))runs.set(Number(id),await api.get(`/repos/${policy.repository}/actions/runs/${id}`,{signal}));
  for(const [id,run] of runs){
   assert.ok(run.id===id && run.repository?.id===policy.repositoryId && Number.isSafeInteger(run.run_attempt) && run.run_attempt>0,'Foreign hosted run inventory');
+  let observedAt=Infinity;
   const read=async attempt=>{
-   const {jobs}=await jobInventory(api,`/repos/${policy.repository}/actions/runs/${id}/attempts/${attempt}/jobs`,signal);
+   const {jobs,observedAt:listed}=await jobInventory(api,`/repos/${policy.repository}/actions/runs/${id}/attempts/${attempt}/jobs`,signal);
    assert.ok(jobs.every(job=>job.run_id===id && job.run_attempt===attempt && job.head_sha===run.head_sha && Array.isArray(job.labels)),'Foreign hosted job inventory');
-   return jobs;
+   observedAt=Math.min(observedAt,listed);return jobs;
   };
   const jobs=await read(run.run_attempt);
   const previous=marked[id]===run.run_attempt && run.run_attempt>1 && run.status!=='completed'?await read(run.run_attempt-1):[];
-  snapshot.set(id,{run,jobs,previous});
+  snapshot.set(id,{run,jobs,previous,observedAt});
  }
  return snapshot;
 }
@@ -493,8 +501,9 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   const key=ordinaryKey(job.name,job.labels);
   return ciJobKeyPattern.test(key) && job.labels.includes(`dt-${policy.repositoryId}-${run.id}-${run.run_attempt}-${key}`);
  };
- const upstream=api,reads=new Map();
- api={get:async(path,options)=>{if(!reads.has(path))reads.set(path,upstream.get(path,options));return reads.get(path);}};
+ const upstream=api,reads=new Map(),readTimes=new Map();
+ api={get:async(path,options)=>{if(!reads.has(path)){readTimes.set(path,Date.now());reads.set(path,upstream.get(path,options));}return reads.get(path);},
+  readAt:path=>upstream.readAt?.(path)??readTimes.get(path),jobLists:upstream.jobLists};
  const inventories=observed?[]:await Promise.all(['queued','in_progress'].map(status=>runInventory(upstream,`${base}/actions/workflows/${policy.workflowId}/runs?status=${status}&per_page=100`,signal)));
  const runs=new Map(observed);
  for(const inventory of inventories){
@@ -733,7 +742,7 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
    const execution=new AbortController(),monitor=new AbortController();let ended=false,monitorFailure;
    const work=AbortSignal.any([options.signal,execution.signal]);
    const watching=(async()=>{
-    let healthyAt=Date.now(),lastRunRead=-Infinity,lastJobRead=-Infinity,assigned=false,refusal,retryAt=0,reported=false,reportedLimit=false;
+    let healthyAt=Date.now(),lastRunRead=-Infinity,lastJobRead=-Infinity,refusal,retryAt=0,reported=false,reportedLimit=false;
     while(!ended){
      try{await wait(15000,undefined,{signal:monitor.signal});}catch{if(ended)return;throw new Error('CI monitor stopped');}
      if(ended)return;
@@ -758,10 +767,9 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
        const current=await read(`${base}/runs/${ci.runId}`,'run');
        if(current!==undefined){lastRunRead=Date.now();assert.equal(current.run_attempt,ci.attempt,'CI attempt changed during execution');}
       }
-      const job=!assigned || Date.now()-lastJobRead>=60000 || refusal?await read(`${base}/jobs/${ci.jobId}`,'job'):undefined;
+      const job=Date.now()-lastJobRead>=60000 || refusal?await read(`${base}/jobs/${ci.jobId}`,'job'):undefined;
       if(job!==undefined){
        assert.ok(!job.runner_id || job.runner_id===registration.runner.id,'CI runner assignment differs');
-       assigned=job.runner_id===registration.runner.id;
        assert.ok(job.status!=='completed' || job.conclusion==='success','CI job assignment completed without success');
        if(!job.runner_id){
         const runner=await read(`${base}/runners/${registration.runner.id}`,'runner');
