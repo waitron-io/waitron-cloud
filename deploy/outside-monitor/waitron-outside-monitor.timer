@@ -1,0 +1,9 @@
+[Unit]
+Description=Check the Spain account portal every minute
+
+[Timer]
+OnCalendar=minutely
+AccuracySec=1s
+
+[Install]
+WantedBy=timers.target

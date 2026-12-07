@@ -509,8 +509,11 @@ order. Remote access matters most because Waitron's customer-facing features wai
    The owner approved gVisor for P6 and running Spain from Paris for P7 on
    2026-10-23. P6 still waits for P1/P4, the accepted Waitron handover contract
    (A1018) and D608's owner checks. P7 recovers a self-contained
-   country without P3 permits; P2 and legal/provider gates remain. Neither answer
-   grants live/provider authority.
+   country without P3 permits; P2 and legal/provider gates remain. The
+   [Spain outside checker](../deploy/outside-monitor/README.md) covers portal readiness
+   and one operator email per outage. It still needs host enrolment, a controlled
+   delivery check and an independent check of the checker. Neither answer grants
+   live/provider authority.
    Cloud agrees the [revised A1018 direction](waitron-integration-contract.md#handover-between-local-and-hosted-machines-a1018)
    at Waitron `d9252ac34f2b7e946e1154dd5af1a443c2c39ad4`, including the owner’s
    15:37 correction: after controlled or emergency takeover M2 alone handles AEAT.
@@ -882,13 +885,15 @@ implementation or production evidence.
   The [one-host account setup](../deploy/one-host/README.md) covers local
   HTTPS and signed pairing. The Spain pilot still needs owner onboarding and
   email delivery, the guest-only tunnel and menu switch qualified on the Spain deployment,
-  a public guest check on the production setup, encrypted off-host backups, outside paging and sizing of the complete workload.
+  a public guest check on the production setup, encrypted off-host backup recovery,
+  live qualification of the [outside email alert](../deploy/outside-monitor/README.md)
+  and sizing of the complete workload.
   The worldwide deployment request has local coverage. When booking the live
   rehearsal, ask the owner to approve a dedicated GitHub App installed only on
   waitron-cloud, its repository Actions write grant, protection for the reviewed
   and request branches, and one live synthetic dispatch.
   No country customer/venue copies or country operator authority belong worldwide.
-  D608 owns the one-owner rule and swap-owner function; P7 owns the outside checker.
+  D608 owns the one-owner rule and swap-owner function. P7 owns wider outside monitoring.
   Provider operations, deployment, spending and live email retain separate authority gates.
 - **Repair actions and Cloud controller (P4).** The [country-local plan](superpowers/plans/2026-10-22-cloud-action-controller.md)
   leaves C39's future fact feed, real executors, the Spain layout rehearsal, hosted
