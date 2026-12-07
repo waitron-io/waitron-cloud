@@ -891,6 +891,10 @@ implementation or production evidence.
   a public guest check on the production setup, encrypted off-host backup recovery,
   live qualification of the [outside email alert](../deploy/outside-monitor/README.md)
   and sizing of the complete workload.
+  The [D116 local rehearsal](database-recovery.md#latest-local-one-host-run)
+  restored a pending pairing in a fresh database and observed the outage on the test host.
+  Rebuilding Spain in Paris, monitoring from a second EU provider and amending
+  the D101 data rule remain open.
   The worldwide deployment request has local coverage. When booking the live
   rehearsal, ask the owner to approve a dedicated GitHub App installed only on
   waitron-cloud, its repository Actions write grant, protection for the reviewed
