@@ -1,5 +1,169 @@
 # Exercise the management database recovery path
 
+## Rebuild the one-host account service from a backup
+
+Use the [one-host deployment](../deploy/one-host/README.md) to prepare a source
+and a fresh replacement. Keep the Cloud image version, backup and application
+keys available separately. Use the same image on the replacement and set a new
+database password in its settings file. Keep its endpoint on loopback while you
+verify the recovery.
+
+Run from the Cloud checkout. Set `SOURCE_ENV` and `TARGET_ENV` to the absolute
+paths of the two settings files, and `BACKUP_DIR` to a private directory outside
+the checkout. Choose unused project names for the replacement and any rehearsal
+source. Use the existing source project name when backing up a running service.
+
+```bash
+source_cloud() { docker compose -p "$SOURCE_PROJECT" --env-file "$SOURCE_ENV" -f deploy/one-host/compose.yaml "$@"; }
+target_cloud() { docker compose -p "$TARGET_PROJECT" --env-file "$TARGET_ENV" -f deploy/one-host/compose.yaml "$@"; }
+umask 077
+dump="$BACKUP_DIR/spain-account-$(date -u +%Y%m%dT%H%M%SZ).dump"
+source_cloud exec -T postgres pg_dump -U cloud -d cloud -Fc \
+  --exclude-table-data='*.remote_forward_observations' > "$dump" &&
+  (cd "$BACKUP_DIR" && sha256sum "$(basename "$dump")" > "$dump.sha256")
+```
+
+The [logical backup policy](../scripts/database-backup-policy.mjs) leaves out the
+latest private gateway observations. The dump records one point in time. Keep
+the dump and its checksum together and stop if either backup command fails.
+
+On the recovery host, set `dump` to the absolute path of the backup and put its
+checksum beside it.
+Keep the retained email, rate, factor, pairing and issuer keys in `TARGET_ENV`.
+PostgreSQL does not recreate those keys from the dump. If both projects use the
+same host and one-host network, take the source project down before starting the
+replacement. Keep the source volume for investigation.
+
+```bash
+(cd "$(dirname "$dump")" && sha256sum --check "$(basename "$dump").sha256") &&
+  ! docker volume inspect "${TARGET_PROJECT}_postgres-data" >/dev/null 2>&1 &&
+  target_cloud up -d --wait --wait-timeout 90 postgres &&
+  target_cloud exec -T postgres pg_restore -U cloud -d cloud \
+    --exit-on-error --single-transaction < "$dump" &&
+  target_cloud up -d --wait --wait-timeout 90
+```
+
+Stop if any step fails. A volume already using the replacement name requires a
+fresh project name. Use the one-host guide's trusted HTTPS readiness check for
+the replacement. Keep any decision to route live traffic separate from this
+procedure.
+
+### Rehearse with synthetic pairings and a local observer
+
+On the authorised test box, hold its shared lock for the run, check that loopback
+port 8443 and `10.79.0.0/24` are free, and install packages with
+`pnpm install --frozen-lockfile` in your own checkout. Build the image before
+starting either project. Set both projects to `CLOUD_HTTPS_HOST=localhost:8443`
+and `CLOUD_HTTPS_BIND=127.0.0.1:8443`. Use a certificate for `localhost` and set
+`SSL_CERT_FILE` to the absolute path of its local CA. The CA must allow certificate
+signing, and the host certificate must identify its issuer's key. If you generate
+the certificates yourself, check them before starting the projects.
+
+```bash
+openssl verify -x509_strict -verify_hostname localhost -CAfile "$SSL_CERT_FILE" localhost.crt
+```
+
+Use synthetic settings, two disposable project names and a private scratch
+directory as `BACKUP_DIR`.
+
+Save this as `observe-recovery.py` in the scratch directory. Run it from the
+checkout with `python3 -u "$BACKUP_DIR/observe-recovery.py" "$BACKUP_DIR"` in a
+separate terminal. Leave it active until it prints `Outage closed`.
+
+```python
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path('deploy/outside-monitor').resolve()))
+from check import observe, ready
+
+state = Path(sys.argv[1]) / 'outage.json'
+url = 'https://localhost:8443/api/health/ready'
+
+while True:
+    now = time.time()
+    outcome = observe(state, ready(url), now,
+                      lambda: print(int(now), 'Synthetic alert accepted'))
+    print(int(now), outcome)
+    if outcome == 'Outage closed':
+        break
+    time.sleep(max(0, 60 - (time.time() - now)))
+```
+
+Save this as `pairing-proof.mjs` in the same private directory. Run it from the
+checkout with `node "$BACKUP_DIR/pairing-proof.mjs" <stage>`. It writes the
+synthetic pairing fixtures alongside the script for the restore check.
+
+```js
+import assert from 'node:assert/strict';
+import {generateKeyPairSync, randomInt, randomUUID, sign} from 'node:crypto';
+import {readFileSync, writeFileSync} from 'node:fs';
+import {request} from 'node:https';
+import {resolve} from 'node:path';
+import {pathToFileURL} from 'node:url';
+
+const {pairingPayload} = await import(pathToFileURL(resolve('packages/registration/src/pairing-proof.ts')));
+const origin = 'https://localhost:8443';
+const stage = process.argv[2];
+assert.ok(['before', 'after', 'retry', 'missing'].includes(stage));
+const start = stage === 'before' || stage === 'after';
+const fixture = new URL(stage === 'before' || stage === 'retry' ? 'before.json' : 'after.json', import.meta.url);
+const keys = start ? generateKeyPairSync('ed25519') : null;
+const saved = start ? {
+  requestId: randomUUID(), code: String(randomInt(100_000_000)).padStart(8, '0'),
+  publicKey: keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url'),
+  privateKey: keys.privateKey.export({type: 'pkcs8', format: 'pem'}),
+} : JSON.parse(readFileSync(fixture, 'utf8'));
+const action = stage === 'missing' ? 'status' : 'start';
+const payload = pairingPayload({origin, action, requestId: saved.requestId,
+  publicKey: saved.publicKey, environment: 'test', issuedAt: Date.now(),
+  code: action === 'start' ? saved.code : '', venueId: '', venueName: '',
+  organisationId: '', legalBusinessId: ''});
+const signature = sign(null, payload, saved.privateKey).toString('base64url');
+const {status, body} = await new Promise((ok, fail) => {
+  const req = request(`${origin}/api/pairing/${action}`, {method: 'POST',
+    ca: readFileSync(process.env.SSL_CERT_FILE), headers: {'content-type': 'application/json'}}, async response => {
+    try {
+      const text = (await Array.fromAsync(response.setEncoding('utf8'))).join('');
+      ok({status: response.statusCode, body: JSON.parse(text)});
+    } catch (error) { fail(error); }
+  });
+  req.on('error', fail).setTimeout(15_000, () => req.destroy(new Error('Pairing timed out')));
+  req.end(JSON.stringify({payload: payload.toString('base64url'), signature}));
+});
+if (stage === 'missing') {
+  assert.equal(status, 400);
+  assert.deepEqual(body, {error: 'pairing_unavailable'});
+} else {
+  assert.equal(status, 200, JSON.stringify(body));
+  assert.equal(body.requestId, saved.requestId);
+  assert.equal(body.state, 'awaiting_cloud');
+  assert.ok(Date.parse(body.expiresAt) > Date.now());
+  if (start) writeFileSync(fixture, JSON.stringify({...saved, expiresAt: body.expiresAt}), {mode: 0o600, flag: 'wx'});
+  else assert.equal(body.expiresAt, saved.expiresAt);
+}
+console.log(new Date().toISOString(), stage, status, body.state ?? body.error);
+```
+
+1. Start the source. Wait for `Portal ready` from the observer, then run `before`,
+   take the named backup using the operator steps and run `after` before stopping
+   the source. Both requests must be `awaiting_cloud`.
+2. Start only the replacement database and restore the dump. Wait for the
+   observer's synthetic alert before starting the remaining services. Allow
+   five minutes from source shutdown for the alert.
+3. Check trusted HTTPS readiness. Run `retry` and `missing` within eight minutes
+   of `before`. The first request must keep its ID, state and expiry. The later
+   request must receive `400 pairing_unavailable`. The retry uses the retained
+   pairing key to verify the original code against the restored row.
+4. Require a failed probe, exactly one synthetic alert and `Outage closed`.
+   Record the image, dump checksum and observed times. Bring down both disposable
+   projects with `down --volumes`, discard their scratch secrets and release the
+   box lock. The observer shares the test host. The second-provider monitor,
+   Paris rebuild and amended D101 data rule remain open.
+
+## Exercise a physical standby
+
 A PostgreSQL container restart proves that its data volume remains attached. It does not prove that you can recover the Cloud management database after the primary process and every client connection disappear. Use this drill when you need to test that boundary locally.
 
 The drill takes a physical base backup, starts it as a streaming standby, writes more application state, then stops the primary and promotes the standby. The account server and email worker use the same code as the packaged local stack. Every container, volume, network and credential is disposable.
