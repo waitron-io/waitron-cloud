@@ -21,7 +21,9 @@ stays separate.
   (4,725 by 10:50Z), and Waitron's Server health read fresh zero-slot capacity at 10:40Z and
   10:41Z with zero running, though the controller was still admitting jobs; until a release
   carries A1910's change, held publications report zero running and no `serverSlots`, so
-  Waitron's Server health treats them as unknown capacity.
+  Waitron's Server health treats them as unknown capacity. A1923 reuses each open run's job
+  list for up to a minute and makes workers read their job and runner once a minute; measure
+  the hour on a release that carries it.
 - Qualify the hosted-routing publication window on the next matched release, including
   draining existing server-labelled work, native qualification and restoring the saved mode.
 - Qualify dashboard shards 5–6 (Waitron A1398-2), changed guest dependencies with the
