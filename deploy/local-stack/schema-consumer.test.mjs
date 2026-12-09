@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
+import {copyFile,mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {createHash} from 'node:crypto';
@@ -29,3 +29,40 @@ test('missing database configuration is not reported as schema incompatibility',
  assert.match(result.stderr,/Consumer failed: check configuration and database/);
  assert.doesNotMatch(result.stderr,/schema_incompatible/);
 });
+
+for (const signal of ['SIGTERM', 'SIGINT']) {
+ test(`${signal} during the database check prevents the consumer from starting`, async () => {
+  const root = await mkdtemp(join(tmpdir(), 'schema-consumer-stop-'));
+  try {
+   const wrapper = join(root, 'schema-consumer.mjs');
+   await copyFile(new URL('./schema-consumer.mjs', import.meta.url), wrapper);
+   await writeFile(join(root, 'runtime.mjs'), `
+    export async function checkConsumerDatabase() {
+     await new Promise((resolve, reject) => {
+      const deadline = setTimeout(() => reject(new Error('signal not received')), 2000);
+      process.once(${JSON.stringify(signal)}, () => {
+       clearTimeout(deadline);
+       resolve();
+      });
+      process.kill(process.pid, ${JSON.stringify(signal)});
+     });
+     console.log('database check finished');
+    }
+   `);
+
+   const result = spawnSync(process.execPath, [wrapper, '-e', 'console.log("consumer started")'], {
+    env: {DATABASE_URL: 'postgres://unused.invalid/test'},
+    encoding: 'utf8',
+    timeout: 5000,
+    killSignal: 'SIGKILL',
+   });
+
+   assert.ifError(result.error);
+   assert.equal(result.status, 0, result.stderr);
+   assert.match(result.stdout, /database check finished/);
+   assert.doesNotMatch(result.stdout, /consumer started/);
+  } finally {
+   await rm(root, {recursive: true, force: true});
+  }
+ });
+}
