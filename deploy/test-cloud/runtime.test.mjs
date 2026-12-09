@@ -263,8 +263,12 @@ for(const [role,command,args,replace,hasDatabase,mode,refused,demoArgument]of [
  }
 });
 
-for (const signal of ['SIGTERM', 'SIGINT']) {
- test(`${signal} during the database check prevents the Test Cloud monitor from starting`, async t => {
+for (const [role, signal, exitCode] of [
+ ['monitor', 'SIGTERM', 0],
+ ['monitor', 'SIGINT', 0],
+ ['action-demo', 'SIGTERM', 143],
+]) {
+ test(`${signal} stops Test Cloud ${role} while its database check is held`, async t => {
   const {spawnSync} = await import('node:child_process');
   const directory = await mkdtemp(join(tmpdir(), 'cloud-monitor-startup-'));
   t.after(() => rm(directory, {recursive: true, force: true}));
@@ -273,9 +277,11 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
   const launcherUrl = new URL('./runtime.mjs', import.meta.url).href;
   const fixture = `
    import {once} from 'node:events';
+   import {writeSync} from 'node:fs';
    import {mock} from 'node:test';
    const base = await import(${JSON.stringify(baseUrl)});
    mock.module(${JSON.stringify(baseUrl)}, {exports: {...base, async checkConsumerDatabase() {
+    writeSync(1, 'database check waiting\\n');
     const deadline = setTimeout(() => { throw new Error('stop signal not received'); }, 2000);
     try {
      const received = once(process, ${JSON.stringify(signal)});
@@ -287,14 +293,15 @@ for (const signal of ['SIGTERM', 'SIGINT']) {
    process.chdir = () => {};
    process.execve = () => console.log('monitor started');
    const {launchTestRuntime} = await import(${JSON.stringify(launcherUrl)});
-   process.exitCode = await launchTestRuntime('monitor', ${JSON.stringify(directory)});
+   process.exitCode = await launchTestRuntime(${JSON.stringify(role)}, ${JSON.stringify(directory)});
   `;
   const result = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--input-type=module', '-e', fixture], {
-   env: {PATH: process.env.PATH}, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL',
+   env: {PATH: process.env.PATH, CLOUD_ACTION_DEMO: '1'}, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL',
   });
   assert.ifError(result.error);
-  assert.equal(result.status, 0, result.stderr);
-  assert.match(result.stdout, /database check finished/);
+  assert.equal(result.status, exitCode, result.stderr);
+  assert.match(result.stdout, /database check waiting/);
+  assert.doesNotMatch(result.stdout, /database check finished/);
   assert.doesNotMatch(result.stdout, /monitor started/);
  });
 }
