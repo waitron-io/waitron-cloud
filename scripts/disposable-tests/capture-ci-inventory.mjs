@@ -30,6 +30,13 @@ function list(data) {
   const invalid = !Number.isSafeInteger(total) || total < 0 || rows?.length !== runs.length;
   return {total, count: rows?.length, runs: runs.map(runRow), ...(invalid ? {error: 'invalid-response'} : {})};
 }
+const appErrorReasons = new Map([
+  ['GitHub response byte limit exceeded', 'too-large'],
+  ['App credential must be a private owned regular file', 'credential-permissions'],
+  ['Invalid App configuration', 'invalid-app-configuration'],
+  ['Missing App identity', 'missing-app-identity'],
+  ['Invalid App token response', 'invalid-token-response'],
+]);
 function failure(error, stage) {
   if (Number.isInteger(error.status)) {
     return {error: stage, status: error.status, retryAt: error.retryAt};
@@ -37,8 +44,8 @@ function failure(error, stage) {
   if (signal.aborted || error.name === 'TimeoutError') return {error: stage + ' timed out'};
 
   // JSON parsing errors can quote the response body.
-  const reason = error instanceof SyntaxError ? 'invalid-response' :
-    error.message === 'GitHub response byte limit exceeded' ? 'too-large' : undefined;
+  const syntaxReason = stage === 'setup' ? 'invalid-json' : 'invalid-response';
+  const reason = error instanceof SyntaxError ? syntaxReason : appErrorReasons.get(error.message);
   return {error: stage + ' failed', reason, code: error.code ?? error.cause?.code};
 }
 
