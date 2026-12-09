@@ -10,7 +10,8 @@ process.once('SIGTERM', shutdown);
 try {
   const connectionString = process.env.DATABASE_URL;
   if (!connectionString || process.argv.length !== 2) throw new Error();
-  const connection = new Pool({connectionString, max: 1, connectionTimeoutMillis: 5000, statement_timeout: 5000});
+  const connection = new Pool({connectionString, max: 1, connectionTimeoutMillis: 5000,
+    statement_timeout: 5000, query_timeout: 6000});
   pool = connection;
   pool.on('error', reportFailure);
   await runPaidMailCleanup(stop.signal, signal => cleanPaidMailHistory(connection, signal, () => {
