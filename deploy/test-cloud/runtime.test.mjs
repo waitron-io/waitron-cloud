@@ -263,6 +263,42 @@ for(const [role,command,args,replace,hasDatabase,mode,refused,demoArgument]of [
  }
 });
 
+for (const signal of ['SIGTERM', 'SIGINT']) {
+ test(`${signal} during the database check prevents the Test Cloud monitor from starting`, async t => {
+  const {spawnSync} = await import('node:child_process');
+  const directory = await mkdtemp(join(tmpdir(), 'cloud-monitor-startup-'));
+  t.after(() => rm(directory, {recursive: true, force: true}));
+  await bootstrap(directory);
+  const baseUrl = new URL('../local-stack/runtime.mjs', import.meta.url).href;
+  const launcherUrl = new URL('./runtime.mjs', import.meta.url).href;
+  const fixture = `
+   import {once} from 'node:events';
+   import {mock} from 'node:test';
+   const base = await import(${JSON.stringify(baseUrl)});
+   mock.module(${JSON.stringify(baseUrl)}, {exports: {...base, async checkConsumerDatabase() {
+    const deadline = setTimeout(() => { throw new Error('stop signal not received'); }, 2000);
+    try {
+     const received = once(process, ${JSON.stringify(signal)});
+     process.kill(process.pid, ${JSON.stringify(signal)});
+     await received;
+    } finally { clearTimeout(deadline); }
+    console.log('database check finished');
+   }}});
+   process.chdir = () => {};
+   process.execve = () => console.log('monitor started');
+   const {launchTestRuntime} = await import(${JSON.stringify(launcherUrl)});
+   process.exitCode = await launchTestRuntime('monitor', ${JSON.stringify(directory)});
+  `;
+  const result = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--input-type=module', '-e', fixture], {
+   env: {PATH: process.env.PATH}, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL',
+  });
+  assert.ifError(result.error);
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /database check finished/);
+  assert.doesNotMatch(result.stdout, /monitor started/);
+ });
+}
+
 test('configured HTTPS account and captured-mail origins preserve private service trust',async t=>{
  const {testRuntimeEnvironment}=await import('./runtime.mjs');
  const dir=await mkdtemp(join(tmpdir(),'cloud-public-origin-'));t.after(()=>rm(dir,{recursive:true,force:true}));const config=await bootstrap(dir);

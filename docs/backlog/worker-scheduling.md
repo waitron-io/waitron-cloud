@@ -34,8 +34,8 @@ Run the account checks against disposable PostgreSQL with
 `deploy/test-cloud/relay-runtime.test.mjs` exercises the venue relay in the email command.
 
 **Open.** Measure shutdown in each deployment, including early signals before
-the [local](../../deploy/local-stack/runtime.mjs) and
-[Test Cloud](../../deploy/test-cloud/runtime.mjs) launchers start their workers
+the [local launcher](../../deploy/local-stack/runtime.mjs) starts its workers,
+in the remaining [Test Cloud startup paths](../../deploy/test-cloud/runtime.mjs)
 and while relay keys load.
 Bound the Test Cloud signing queue. Check explicit pool cleanup, other
 SMTP stages, a real relay, blocked delivery settlement and a database-wide
