@@ -1,0 +1,16 @@
+# Capture GitHub’s run lists when private CI stalls
+
+The next SERVER STUCK alarm should give Lane I a timestamped record of what the controller’s GitHub App could see beside the waiting job. The 9 December 21:28 and 22:21 watcher notes govern the change. The cause of the 07:47 miss is still open. Keep ordinary Waitron CI hosted and leave pickup and release activation alone.
+
+## Cloud pull request
+
+- [ ] Add `scripts/disposable-tests/capture-ci-inventory.mjs`. It takes the installed controller’s `config.json`, the run ID and the job ID. Use the `GithubApp` client from that release and its configured repository. Follow the three first-page GETs in `ci-canary.mjs` for queued, in-progress and recent runs. Also read the exact run and job. Accept only numeric IDs and use bounded requests. Reading the lists directly keeps this command independent of pickup, which can cancel work when it has access to the controller’s state.
+- [ ] Print one JSON observation with a time, request labels and separate results for all five reads. Keep list counts and the run ID, status, event, workflow, attempt, repository IDs, head SHA and PR numbers. Keep the exact job’s ID, run, attempt, status, labels, runner ID and timestamps. A failed read reports its error separately from a successful empty list and preserves any reads that succeeded. Keep tokens, configuration and unrelated response fields out of the observation.
+- [ ] Before writing the command, run the intended invocation against the existing controller and observe the missing entry point. After writing it, stream it to Node on that host using the installed config and the closed probe from 9 December. The three list results must include their totals, even when the probe is absent. The exact read must identify the probe’s run and assigned `changes` job. Read an absent job ID once to check that its refusal leaves the other results intact. Use these direct checks and the existing controller checks. Add no test suite for the diagnostic. Document the command in `deploy/disposable-tests/README.md` and the remaining failed-sample check under D592 in `docs/backlog.md`.
+
+## Local hookup after merge
+
+- [ ] In `~/waitron-campaign-shared/watch-stalls.sh`, keep the run and job IDs of the oldest queued private job already counted by the alarm. On the first alert in its existing window, stream the merged command over the same controller SSH connection used by the earlier probe. It loads the installed client from the config’s directory, so the hook can use the current release. Save the observation privately under `STALL_STATE` and put its path or the capture failure in Lane I’s existing alarm entry. Bound the remote call so the alarm and lane kick still happen when the host is unavailable.
+- [ ] Run the existing `watch-tests/*.test.sh` with scratch `STALL_STATE` and `HOME`. Use the existing stuck fixture for one direct check that the hook passes the selected run and job IDs and mentions the saved observation, then confirm ordinary routing still reads `hosted`. Report the hookup in Lane I’s questions file. The first real incident capture remains open until an alarm supplies one.
+
+Estimate 65 lines of Cloud code, 15 lines of Cloud docs and 20 lines in the local hook. No committed test lines.
