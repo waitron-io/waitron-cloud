@@ -1,5 +1,6 @@
 import {keyed} from 'lit/directives/keyed.js';
 import './turnstile-widget.ts';
+import {cloudLogo} from './cloud-logo.ts';
 import {accountBusinessesScreen} from './account-businesses-screen.ts';
 import {ownerRecoveryScreen} from './owner-recovery-screen.ts';
 import {ownerTransferScreen} from './owner-transfer-screen.ts';
@@ -136,7 +137,7 @@ export function screen(app: PortalApp) {
   const waiting = app.waiting;
   const minutes = app.waitingForSignupEmail && waiting >= 60 ? Math.ceil(waiting / 60) : 0;
   const errors = [...Object.values(app.errors).map(key => c[key!]), ...(app.error && !signupRefusal && !browserCheckFailed ? [c[app.error]] : []), ...(app.path==='/login' && app.authenticator.error ? [c[app.authenticator.error]] : []), ...(app.path === '/login' && app.passkeys.error ? [c[app.passkeys.error]] : []), ...(app.path === '/connect' && app.pairing.error ? [c[app.pairing.error]] : [])];
-  return html`<header><a class="brand" href="/" @click=${(event: MouseEvent) => app.follow(event, '/')}>Waitron <strong>Cloud</strong></a>
+  return html`<header><a class="brand" href="/" @click=${(event: MouseEvent) => app.follow(event, '/')}>${cloudLogo}</a>
     <label class="language">${c.language}<select aria-label=${c.language} .value=${app.locale}
       @change=${(event: Event) => app.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label></header>
     ${accountNav}<main><wt-card><h1 class=${app.path==='/operator/venues'?'venue-id':nothing} tabindex="-1">${app.title()}</h1>

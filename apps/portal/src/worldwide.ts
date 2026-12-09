@@ -3,6 +3,7 @@ import {applyTokens} from '@waitron-io/ui-core/tokens';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-input';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
+import {cloudLogo} from './cloud-logo.ts';
 const copy = {
   en:{language:'Language',signin:'Admin sign-in',passkey:'Sign in with passkey',secret:'Enrolment secret',create:'Create passkey',
     help:'For first access or a lost passkey, ask your console administrator for an enrolment secret. It expires after 10 minutes.',
@@ -80,7 +81,7 @@ function draw() {
   const countryNames = new Intl.DisplayNames([locale], {type:'region'});
   const alert = error ? html`<p role="alert">${c[error]}</p>` : '';
   const deployAlert = signedIn && (error === 'deployError' || error === 'deployRefused');
-  render(html`<header><a class="brand" href="/">Waitron Cloud</a><label class="language">${c.language}<select aria-label=${c.language} .value=${locale} @change=${(event:Event)=>{locale=(event.target as HTMLSelectElement).value as 'en'|'es';draw();}}><option value="en">English</option><option value="es">Español</option></select></label></header>
+  render(html`<header><a class="brand" href="/">${cloudLogo}</a><label class="language">${c.language}<select aria-label=${c.language} .value=${locale} @change=${(event:Event)=>{locale=(event.target as HTMLSelectElement).value as 'en'|'es';draw();}}><option value="en">English</option><option value="es">Español</option></select></label></header>
     <main aria-busy=${String(busy)}><h1 tabindex="-1">${signedIn?c.health:c.signin}</h1>
     ${deployAlert ? '' : alert}
     ${signedIn ? html`<p class="help">${c.detail}</p><ul class="console-countries">${countries.map(country=>html`<li><strong>${countryNames.of(country.countryCode)}</strong><p>${country.status==='ready'?c.ready:c.unavailable}</p><a href=${country.origin}>${country.origin}</a></li>`)}</ul>
