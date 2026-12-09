@@ -78,8 +78,8 @@ for authenticated CI, archive review and test-host publication.
 
 ## Shared storage-test seed downloads (D585)
 
-Native startup, test seed hooks, conformance and the image build share bounded
-acquisition. **Open:** qualify full application image preparation.
+On a new archive download failure in healthy CI, check whether longer pauses
+between attempts would help.
 See [the acquisition and cancellation record](backlog/storage-cache-fixture.md#every-seaweedfs-archive-fetch-and-a-controlled-copy-proposal-d530-4).
 
 ## Admin listener shutdown and paced replay (D581)
@@ -1038,8 +1038,8 @@ See [the evidence and remaining work](backlog/storage-cache-fixture.md#storage-a
 
 Bounded acquisition is shared by the suites, conformance and the image build. The historical
 timeout has no recorded HTTP stage: capture a labelled failure before attributing it to the
-registry. Full application image preparation remains open. The owner has deferred
-the costed controlled-copy proposal; no mirror is built. See [the seed controls and limits](backlog/storage-cache-fixture.md#extraction-refusal-seed-acquisition-d530-4)
+registry. The owner has deferred the costed controlled-copy proposal. See
+[the seed controls and limits](backlog/storage-cache-fixture.md#extraction-refusal-seed-acquisition-d530-4)
 and [the complete inventory and proposal](backlog/storage-cache-fixture.md#every-seaweedfs-archive-fetch-and-a-controlled-copy-proposal-d530-4).
 
 ## Parallel storage-cache fixture failure on main
