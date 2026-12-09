@@ -55,9 +55,13 @@ inactivity, exact digests and private cleanup.
 The shared helper serves native startup, test seeds, conformance and local-stack
 image preparation. Keep the caller's attempt and deadline policy, digest checks
 and private cleanup. Conformance keeps three attempts, 120 seconds total and
-30 seconds of inactivity. Full application image preparation and arbitrary hook
-pre-emption remain open.
+30 seconds of inactivity. Arbitrary hook pre-emption remains open.
 [Acquisition inventory and limits](https://github.com/waitron-io/waitron-cloud/pull/1025)
+
+On 9 December 2026, `docker compose build --builder <fresh-builder> --no-cache account`
+completed on Linux x86-64 at `89282f8fd727`. The fresh fetch passed the digest
+check, and the image reported SeaweedFS 4.47 and contained the portal's
+`dist/index.html` and `dist/app.js`.
 
 ### Controlled-copy proposal, deferred by the owner
 
