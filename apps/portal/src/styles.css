@@ -1,7 +1,9 @@
 body { margin: 0; background: var(--wt-color-bg); color: var(--wt-color-text); font-family: system-ui, sans-serif; line-height: 1.5; }
 #portal { max-width: 30rem; margin: 3rem auto; padding: 1rem; }
 header { display: flex; justify-content: space-between; align-items: center; gap: 1rem; margin-bottom: 1.5rem; }
-.brand { text-decoration: none; color: var(--wt-color-text); font-size: 1.25rem; white-space: nowrap; }
+.brand { flex: 0 1 18rem; min-width: 0; }
+.brand svg { display: block; width: 100%; height: auto; }
+.brand .ink { fill: var(--wt-color-text); }
 .language { font-size: .8rem; display: grid; gap: .25rem; }
 select { font: inherit; color: var(--wt-color-text); background: var(--wt-color-bg); border: 1px solid var(--wt-color-text-muted); border-radius: .35rem; padding: .35rem; }
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1.5rem; }
