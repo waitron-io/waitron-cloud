@@ -30,7 +30,7 @@ test('paid mail cleanup runs at startup and again after 24 hours', async t => {
   }
 });
 
-test('the country cleanup command stops when an established database connection goes silent', async t => {
+test('the country cleanup command stops on SIGTERM even when the database stops replying', async t => {
   const server = createServer(socket => {
     socket.once('data', () => {
       socket.once('data', () => execution.child.kill('SIGTERM'));
