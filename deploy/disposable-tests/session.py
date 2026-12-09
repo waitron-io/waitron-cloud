@@ -48,6 +48,7 @@ PACKAGE_SHA512 = {name: {base64.b64decode(value) for value in values} for name, 
     'contract-0.2.91.tgz': ['33+N2iacSlhLuWZmjjk5cGxyBbPf2gOCislxxVfBDx3V7bDMej8y5+YwekK74Fr37c+jw9YA6UoECag7u7TiJg=='],
     'contract-0.2.96.tgz': ['NhGGJ4ac6rUYbX1OL26PJpMG8O01aT0IuHLIJvZqrfSr0QI/awj+m/777/g1898dBDl4RPaf0wMIi2IitxtXYg=='],
     'contract-0.2.104.tgz': ['S+wY7GAyYYfzCncVxZzYV+rwO/bRpFYT2F12SOafw/XNjjBY5wxeS5J9OeIP1xIiLP+Da4a/Bl/M5eYCv9nYmA=='],
+    'contract-0.2.110.tgz': ['SmdgMOj4dH7kpjk9jNK4UH9lK6xWa9cY6evA+tJKnCR6iDj4ebCZvbvDq+Ax7Yg64FZu9/Ezauu4Q7td+nMA+g=='],
 }.items()}
 CONTROL = host.ROOT/'control'
 OPERATIONS = host.ROOT/'operations'
