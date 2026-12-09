@@ -5,7 +5,7 @@ import type {Pool,PoolClient} from 'pg';
 import {normaliseEmail} from './account-input.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
 import {RelayKeys,messageError,paidRelayMessage,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
-import {localRelaySmtp,relayTemplate,type RelayContent,type RelayDelivery,type RelaySender} from './relay-smtp.ts';
+import {localRelaySmtp,recipientRefused,relayTemplate,type RelayContent,type RelayDelivery,type RelaySender} from './relay-smtp.ts';
 import {transaction,TransactionDrainExpired} from './transaction.ts';
 import type {MailWorkerShutdown} from './mail-worker-loop.ts';
 import {RelayControl} from './relay-control.ts';
@@ -271,7 +271,7 @@ export class RelayWorker {
    const now=(await c.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
    if(row.lease_until.getTime()<=now||result==='uncertain'){await this.#terminal(c,row,'uncertain','uncertain');return;}
    if(result==='accepted'){await this.#terminal(c,row,'accepted',null);return;}
-   if(result==='refused'&&!fallback){await this.#terminal(c,row,'failed','refused');return;}
+   if(result===recipientRefused||(result==='refused'&&!fallback)){await this.#terminal(c,row,'failed',result);return;}
    const seconds=Math.min(900,30*2**(row.attempts-1));
    if(row.expires_at.getTime()<=now+seconds*1000){await this.#terminal(c,row,'expired','expired');return;}
    if(row.attempts>=8){await this.#terminal(c,row,'failed','refused');return;}

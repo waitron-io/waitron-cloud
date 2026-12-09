@@ -2,7 +2,7 @@ import type {HandoffAdmission} from './mail-attempts.ts';
 import type {SesFeedbackConfig} from './ses-feedback-config.ts';
 import type {SesProviderReceipt} from './ses-smtp-metadata.ts';
 import {createSmtpDelivery,type SmtpAccountMailConfig} from './smtp-mailer.ts';
-import {relayTemplate,type RelayContent,type RelayDelivery,type RelaySender} from './relay-smtp.ts';
+import {classifyRelaySmtpFailure,relayTemplate,type RelayContent,type RelayDelivery,type RelaySender} from './relay-smtp.ts';
 import type {Pool} from 'pg';
 import {bindSesProviderReceipt} from './ses-smtp-receipt.ts';
 
@@ -16,12 +16,9 @@ class RelaySmtpFailure extends Error{
  constructor(outcome:RelayDelivery){super('relay_smtp_failed');this.outcome=outcome;}
 }
 function failure(error:unknown):Error{
- const e=error&&typeof error==='object'?error as {responseCode?:number;command?:string;code?:string}:{};
+ const e=error&&typeof error==='object'?error as {code?:string}:{};
  if(e.code==='EAUTH'||(e.code&&/CERT|TLS|SSL|SELF_SIGNED|UNABLE_TO_VERIFY_LEAF_SIGNATURE/.test(e.code)))return new RelaySmtpFailure('temporary');
- if(e.responseCode&&e.responseCode>=500&&e.responseCode<600)return new RelaySmtpFailure('refused');
- if(e.responseCode&&e.responseCode>=400&&e.responseCode<500)return new RelaySmtpFailure('temporary');
- if(e.code==='ECONNREFUSED'||['EHLO','HELO','MAIL FROM','RCPT TO'].includes(e.command??''))return new RelaySmtpFailure('temporary');
- return new RelaySmtpFailure('uncertain');
+ return new RelaySmtpFailure(classifyRelaySmtpFailure(error));
 }
 
 /** Internal adapter only. Production relay grant and startup composition remain separately gated. */
