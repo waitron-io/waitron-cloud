@@ -34,8 +34,10 @@ Run the account checks against disposable PostgreSQL with
 `deploy/test-cloud/relay-runtime.test.mjs` exercises the venue relay in the email command.
 
 **Open.** Measure shutdown in each deployment, including early signals before
-`deploy/local-stack/schema-consumer.mjs` starts its child and while relay keys
-load. Bound the Test Cloud signing queue. Check explicit pool cleanup, other
+the [local](../../deploy/local-stack/runtime.mjs) and
+[Test Cloud](../../deploy/test-cloud/runtime.mjs) launchers start their workers
+and while relay keys load.
+Bound the Test Cloud signing queue. Check explicit pool cleanup, other
 SMTP stages, a real relay, blocked delivery settlement and a database-wide
 interruption. A blocked write recording a timeout can add the 10-second
 statement limit after the five-second drain. PostgreSQL can still commit a

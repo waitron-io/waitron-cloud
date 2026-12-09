@@ -3,12 +3,18 @@
 import {spawn} from 'node:child_process';
 import {checkConsumerDatabase} from './runtime.mjs';
 let child;
-const forward=signal=>child?.kill(signal);
-process.once('SIGTERM',forward);process.once('SIGINT',forward);
+let stopping=false;
+const shutdown=signal=>{
+ stopping=true;
+ child?.kill(signal);
+};
+process.once('SIGTERM',shutdown);process.once('SIGINT',shutdown);
 try{
  if(!process.env.DATABASE_URL||process.argv.length<3)throw Error();
  await checkConsumerDatabase(process.env.DATABASE_URL,process.cwd());
- child=spawn(process.execPath,process.argv.slice(2),{env:process.env,stdio:'inherit'});
- process.exitCode=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>resolve(code??1));});
+ if(!stopping){
+  child=spawn(process.execPath,process.argv.slice(2),{env:process.env,stdio:'inherit'});
+  process.exitCode=await new Promise((resolve,reject)=>{child.once('error',reject);child.once('exit',code=>resolve(code??1));});
+ }
 }catch(error){console.error(error?.message==='schema_incompatible'?'Consumer refused: schema_incompatible':'Consumer failed: check configuration and database');process.exitCode=1;}
-finally{process.removeListener('SIGTERM',forward);process.removeListener('SIGINT',forward);}
+finally{process.removeListener('SIGTERM',shutdown);process.removeListener('SIGINT',shutdown);}
