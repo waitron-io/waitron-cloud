@@ -1,0 +1,17 @@
+# D709 daily paid email cleanup
+
+When the paid relay rollout enables paid email in Spain, operators can render a country deployment that prunes paid email history at startup and 24 hours after each pass. The country render defaults to off. Live enablement belongs to the paid relay rollout.
+
+## Build and check
+
+1. Start with two failing checks. In `deploy/kubernetes/render.test.mjs`, expect the same `paid-mail-cleanup` deployment at zero replicas by default and with `false`, and at one replica with `true`. Check the `Recreate` strategy, pinned registration image, service account and command. In `deploy/kubernetes/country-runtime.test.mjs`, check the existing schema gate and verified database connection with only database inputs. Keep the existing workload checks.
+2. In `packages/registration/test/history-cleanup.test.ts`, seed old and recent paid attempts with the existing paid history fixture. Start `node deploy/local-stack/schema-consumer.mjs packages/registration/src/paid-mail-cleanup-cli.ts` from the repository root with the fixture's database URL. Wait with a deadline for the old attempt to disappear. Verify the recent attempt remains, then send `SIGTERM` and require a clean exit. Reap the child on failure. Observe the missing deployment and missing command before implementing.
+3. Move the startup and daily loop and the paid history pass from `deploy/test-cloud/email-worker.mjs` into `packages/registration/src/paid-mail-cleanup.ts`. Keep the PostgreSQL clock, `HistoryCleanup` batches of 100, abort checks and retry on the next pass after an error or a batch that makes no progress. Test Cloud keeps its continuous venue-level gate, separate pool and diagnostics. Add `packages/registration/src/paid-mail-cleanup-cli.ts` to run the shared loop with one bounded database connection and stop on `SIGINT` or `SIGTERM`.
+4. In `deploy/kubernetes/country.yaml` and `deploy/kubernetes/render.mjs`, wire `renderDeployment(infrastructure, release, {paidMailCleanup: true})` to the new deployment. Zero replicas let operators stop it by reapplying the off render. The existing country binder adds the database login, the certificate check and the schema gate. Use the existing `registration-worker` image and leave service account token mounting disabled. One deployment runs the pass once per country, independent of the two account email replicas.
+5. Document the option and its rollout timing in `docs/history-cleanup.md`. Remove the scheduling work from `docs/backlog/venue-email.md` and `docs/backlog.md`. Keep the other paid delivery checks open.
+
+## Verification
+
+- Run `node --test --test-timeout=30000 deploy/kubernetes/render.test.mjs deploy/kubernetes/country-runtime.test.mjs deploy/test-cloud/email-worker.test.mjs`. The existing worker cases check startup, the 24-hour repeat and Test Cloud's mode gate.
+- On the test box, run `node scripts/test-postgres.mjs exec pnpm --dir packages/registration exec node --test --test-timeout=30000 --test-name-pattern='country paid mail cleanup' test/history-cleanup.test.ts`, selecting the new case. Run `node scripts/test-postgres.mjs exec node --test --test-timeout=30000 --test-name-pattern='continuous email command removes old paid history' deploy/test-cloud/relay-runtime.test.mjs` for the existing locked-batch check. Both use disposable databases and synthetic data.
+- Run `pnpm typecheck`. Estimate 65–85 code and configuration lines, including moved code, and 40–60 test lines.
