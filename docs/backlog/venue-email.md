@@ -173,9 +173,8 @@ pause stops every venue's mail, so one venue must not be able to cause it.
   inbox's 2 MB limit. [Report and invoice checks](../transactional-email-relay-contract.md#full-reports-and-invoices).
 - Qualify live shared sending and signing-key rotation, feedback that pauses a
   venue, and retry after lifting a hard bounce. Waitron still needs its pause
-  controls. Configure owner and operator notice delivery and production cleanup
-  scheduling. The test worker runs cleanup at startup and daily in venue-level
-  mode. [Pause policy](../transactional-email-relay-contract.md#handle-a-paid-venue-pause) ·
+  controls. Configure owner and operator notice delivery and turn on the paid mail
+  cleanup option in the country render. [Pause policy](../transactional-email-relay-contract.md#handle-a-paid-venue-pause) ·
   [Retry check](../transactional-email-relay-contract.md#retry-a-typed-address-in-the-offline-paid-test) ·
   [Cleanup](../history-cleanup.md#paid-venue-mail).
 - Complete the processor terms. [Cloud build plan](../superpowers/plans/2026-11-25-paid-venue-email-cloud.md).

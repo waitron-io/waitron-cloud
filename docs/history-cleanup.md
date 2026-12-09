@@ -87,7 +87,28 @@ In Test Cloud’s venue-level mode, the continuous email worker prunes paid rela
 history at startup and again 24 hours after each pass. It uses PostgreSQL time
 and removes up to 100 records per transaction so delivery can continue between
 batches. If a batch cannot make progress or a pass fails, the worker logs it
-and tries in the next daily pass. Production scheduling is still open.
+and tries in the next daily pass.
+
+When you enable the paid relay in Spain, render the country deployment with
+`paidMailCleanup: true`. The pinned `registration-worker` image must include
+`packages/registration/src/paid-mail-cleanup-cli.ts`. One worker runs the same
+startup and daily cleanup against the country database. The country render
+scales the worker to zero when you omit the option or set it to `false`.
+
+From the repository root, render with your saved Spain infrastructure handoff
+and release image pins.
+
+```sh
+node --input-type=module -e '
+  import { readFileSync } from "node:fs";
+  import { renderDeployment } from "./deploy/kubernetes/render.mjs";
+  const [infrastructure, release] = process.argv.slice(1).map(file => JSON.parse(readFileSync(file, "utf8")));
+  console.log(JSON.stringify(renderDeployment(infrastructure, release, { paidMailCleanup: true }), null, 2));
+' es-01-handoff.json release-v1.json
+```
+
+In the output, `country.yaml` contains the `paid-mail-cleanup` deployment with
+`replicas: 1`. The tree digest covers the new deployment at either scale.
 
 For a manual run, set `cutoffs.paidRelayDeliveries` to the time you want to clean up through, with
 an explicit time zone. Use the current UTC time for a daily run. Enable this

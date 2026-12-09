@@ -1,12 +1,14 @@
 import {resetSchema} from './fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile, spawn} from 'node:child_process';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {mkdtemp, rm, writeFile} from 'node:fs/promises';
 import {after, before, beforeEach, test} from 'node:test';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
+import {once} from 'node:events';
+import {setTimeout as delay} from 'node:timers/promises';
 import {Pool} from 'pg';
 import {HistoryCleanup, parseHistoryCleanupPolicy} from '../src/history-cleanup.ts';
 import {UsageReconciler} from '../src/usage-metering.ts';
@@ -847,6 +849,43 @@ test('paid cleanup uses each feedback record’s own arrival and retains its liv
   assert.equal(await count('billing_allowance_reservations'), 1);
 });
 
+
+test('country paid mail cleanup prunes old history on startup and stops cleanly', async () => {
+  const seed = await seedRelayProviderHistory();
+  const now = (await pool.query<{now: Date}>('SELECT clock_timestamp() AS now')).rows[0]!.now;
+  const expired = await seed(true, old);
+  const recent = await seed(true, now.toISOString(), randomBytes(32).toString('base64url'));
+  const child = spawn(process.execPath, ['deploy/local-stack/schema-consumer.mjs',
+    'packages/registration/src/paid-mail-cleanup-cli.ts'], {
+    cwd: new URL('../../../', import.meta.url), env: {...process.env, DATABASE_URL: cliDatabaseUrl()},
+    stdio: ['ignore', 'ignore', 'pipe'], detached: true,
+  });
+  let stderr = '';
+  child.stderr.on('data', chunk => { stderr += chunk; });
+  const closed = once(child, 'close');
+  const watchdog = setTimeout(() => { if (child.pid) process.kill(-child.pid, 'SIGKILL'); }, 15_000).unref();
+  try {
+    const deadline = performance.now() + 8_000;
+    while (true) {
+      const {rows} = await pool.query('SELECT attempt_tag FROM mail_attempts ORDER BY attempt_tag');
+      if (!rows.some(row => row.attempt_tag === expired.tag)) {
+        assert.deepEqual(rows, [{attempt_tag: recent.tag}]);
+        break;
+      }
+      if (child.exitCode !== null || child.signalCode !== null) {
+        await closed;
+        assert.fail(`Paid cleanup exited before pruning history: ${stderr.trim()}`);
+      }
+      assert.ok(performance.now() < deadline, 'paid cleanup did not prune old history on startup');
+      await delay(25);
+    }
+    child.kill('SIGTERM');
+    assert.deepEqual(await closed, [0, null], stderr);
+  } finally {
+    if (child.exitCode === null && child.signalCode === null) child.kill('SIGTERM');
+    try { await closed; } finally { clearTimeout(watchdog); }
+  }
+});
 
 test('paid cleanup leaves a recent listed failure and its block intact', async () => {
   const seed = await seedRelayProviderHistory();

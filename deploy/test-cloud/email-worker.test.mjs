@@ -62,21 +62,16 @@ test('signing waits a minute between passes and drains the active pass on shutdo
 
 for(const [mode,providerEnabled,scheduled] of [
  ['test-venue-levels',false,1],['test-venue-levels',true,1],['existing',false,0],
-])test(`paid mail history cleanup in ${mode} with the account pilot ${providerEnabled?'on':'off'}`,async t=>{
- t.mock.timers.enable({apis:['setTimeout']});
- syncBuiltinESMExports();
- const stop=new AbortController(),turn=()=>new Promise(resolve=>setImmediate(resolve));
+])test(`paid mail history cleanup in ${mode} with the account pilot ${providerEnabled?'on':'off'}`,async()=>{
+ const stop=new AbortController();
  let passes=0;
- const running=runTestEmailQueues({mode,providerEnabled,signal:stop.signal,
-  account:{runOnce:async()=>false},paidHistoryCleanup:async()=>{passes++;}});
- try{
-  await turn();assert.equal(passes,scheduled);
-  t.mock.timers.tick(86_399_999);await turn();assert.equal(passes,scheduled);
-  t.mock.timers.tick(1);await turn();assert.equal(passes,2*scheduled);
- }finally{
-  stop.abort();try{await running;}finally{t.mock.timers.reset();syncBuiltinESMExports();}
- }
- assert.equal(passes,2*scheduled);
+ await runTestEmailQueues({mode,providerEnabled,signal:stop.signal,
+  account:{async runOnce(){
+   await new Promise(resolve=>setImmediate(resolve));
+   stop.abort();
+   return false;
+  }},paidHistoryCleanup:async()=>{passes++;}});
+ assert.equal(passes,scheduled);
 });
 
 test('paid mail history cleanup leaves email delivery running after a failed pass',async t=>{

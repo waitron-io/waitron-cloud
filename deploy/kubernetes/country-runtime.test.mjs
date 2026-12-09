@@ -11,7 +11,7 @@ const secret = (name, key) => ({secretKeyRef: {name, key}});
 const config = key => ({configMapKeyRef: {name: 'spain-rehearsal', key}});
 
 test('the migrator and each database consumer connect to the selected writer with hostname and CA verification', () => {
-  const consumers = ['account', 'email', 'usage', 'monitor', 'probe', 'remote-worker'];
+  const consumers = ['account', 'email', 'paid-mail-cleanup', 'usage', 'monitor', 'probe', 'remote-worker'];
   for (const {containers: [container], volumes} of [
     ...consumers.map(pod), schema.spec.template.spec,
   ]) {
@@ -28,11 +28,18 @@ test('the migrator and each database consumer connect to the selected writer wit
 });
 
 test('database consumers pass through the existing schema gate before their commands run', () => {
-  for (const name of ['account', 'email', 'usage', 'monitor', 'probe']) {
+  for (const name of ['account', 'email', 'paid-mail-cleanup', 'usage', 'monitor', 'probe']) {
     assert.equal(pod(name).containers[0].command[1], 'deploy/local-stack/schema-consumer.mjs');
   }
   assert.equal(pod('remote-worker').containers[0].command[1], 'deploy/kubernetes/remote-worker.mjs');
   assert.equal(schema.spec.template.spec.containers[0].command[1], 'packages/registration/src/migrate-cli.ts');
+});
+
+test('the paid mail cleanup pod receives only the database settings and certificate', () => {
+  const {containers: [container], volumes} = pod('paid-mail-cleanup');
+  assert.deepEqual(Object.keys(env(container)), ['RDS_LOGIN', 'DATABASE_URL']);
+  assert.deepEqual(volumes.map(volume => volume.name), ['rds-ca']);
+  assert.deepEqual(container.volumeMounts.map(mount => mount.name), ['rds-ca']);
 });
 
 test('account keys are referenced by name and both remote processes select the same cell', () => {

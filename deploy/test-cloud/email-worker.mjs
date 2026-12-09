@@ -1,7 +1,7 @@
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
 import {EmailOutbox,EmailWorker} from '../../packages/registration/src/email-outbox.ts';
-import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../packages/registration/src/history-cleanup.ts';
+import {cleanPaidMailHistory,runPaidMailCleanup} from '../../packages/registration/src/paid-mail-cleanup.ts';
 import {queueBillingTrialReminders} from '../../packages/registration/src/billing-trial-reminders.ts';
 import {createLeaseIssuer} from '../../packages/registration/src/installation-proof.ts';
 import {runMailWorkerLoop} from '../../packages/registration/src/mail-worker-loop.ts';
@@ -40,34 +40,13 @@ export async function runTestEmailQueues({account,relay,signing,signal,mode,prov
   onError:()=>console.error('Test relay worker failed; check private configuration and schema')}).finally(()=>stop.abort()));
  if(signing)loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:60000,pollIntervalMs:60000,
   runOnce:runSigning}).finally(()=>stop.abort()));
- if(mode==='test-venue-levels'&&paidHistoryCleanup){
-  const dayMs=24*60*60*1000;
-  loops.push(runWorkerLoop({signal:combined,concurrency:1,scheduleIntervalMs:dayMs,pollIntervalMs:dayMs,
-   async runOnce(currentSignal){
-    try{if(!currentSignal.aborted)await paidHistoryCleanup(currentSignal);}
-    catch{reportPaidHistoryFailure();}
-    return false;
-   }}).finally(()=>stop.abort()));
- }
+ if(mode==='test-venue-levels'&&paidHistoryCleanup)
+  loops.push(runPaidMailCleanup(combined,paidHistoryCleanup,reportPaidHistoryFailure).finally(()=>stop.abort()));
  const results=await Promise.allSettled(loops),failure=results.find(result=>result.status==='rejected');if(failure)throw failure.reason;
 }
 export function createTestAccountWorker(pool,outbox,captureMailer,pilot){
  const options=pilot?{ses:pilot.ses,sesRecipient:{email:pilot.email,captureMailer}}:undefined;
  return new EmailWorker(pool,outbox,pilot?.mailer??captureMailer,options);
-}
-async function cleanPaidMailHistory(pool,signal){
- // The cleanup store validates cutoffs against the database clock.
- const {rows:[{now}]}=await pool.query('SELECT clock_timestamp() AS now');
- const policy=parseHistoryCleanupPolicy({cutoffs:{paidRelayDeliveries:now.toISOString()},chunkSize:100});
- const cleanup=new HistoryCleanup(pool);
- while(!signal.aborted){
-  const {categories:{paidRelayDeliveries:result}}=await cleanup.run(policy,{apply:true});
-  if(!result.hasMore)return;
-  if(result.deleted===0){
-   console.error('Test paid mail history cleanup left work for the next pass');
-   return;
-  }
- }
 }
 export async function runTestEmailWorker({directory='/run/local-stack',root='/app',signal,once=false}={}){
  const pilot=loadTestSesRuntime(process.env);
@@ -108,7 +87,8 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
   }
   return await runTestEmailQueues({account:worker,relay,signing,signal:stop.signal,mode,providerEnabled:Boolean(pilot),
    trialReminders:()=>queueBillingTrialReminders(pool,outbox),
-   paidHistoryCleanup:historyPool?signal=>cleanPaidMailHistory(historyPool,signal):undefined,once});
+   paidHistoryCleanup:historyPool?signal=>cleanPaidMailHistory(historyPool,signal,
+    ()=>console.error('Test paid mail history cleanup left work for the next pass')):undefined,once});
  }finally{
   signal?.removeEventListener('abort',abort);ses?.close();dns?.close();
   await Promise.all([pool.end(),historyPool?.end()]);
