@@ -681,7 +681,7 @@ Run its focused checks with `node --test scripts/disposable-tests/ci-status.test
 
 When a job is waiting for a private runner, capture the run lists GitHub returns to the
 controller's App alongside the exact run and job. On the controller host, use the Node
-and configuration paths in the running service's `ExecStart`. Stream the capture script
+and configuration paths in the running service's `ExecStart`. Run as the service user and stream the script
 over the shared SSH connection. The remote command takes the script on standard input.
 
 ```sh
@@ -691,4 +691,5 @@ timeout 30 "$controller_node" --input-type=module - "$controller_config" "$run_i
 The JSON records the first page of queued runs, in-progress runs and recent runs. Each list
 has a reported total and a count of the rows received. You also get the exact run and job
 and a timestamp for each read. A refused or timed-out read keeps its own error alongside
-the reads that finished. Use the controller logs for earlier cached results and pickup decisions.
+the reads that finished. Setup or App sign-in failures print JSON and exit with status 1.
+Use the controller logs for earlier cached results and pickup decisions.
