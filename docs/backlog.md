@@ -45,9 +45,12 @@ stays separate.
   finishes while its run still says queued. Observe that retirement on a controller running the
   stale-marker fix.
 - A run omitted from GitHub's status lists and older than the newest 100 can still be
-  missed, so the campaign's SERVER STUCK alarm stays. The watcher owns connecting A1456's
-  status command to it. After installing D690, use the health alert's occupied and promised
-  slot counts and ledger read time to diagnose a full pool called stuck (Waitron A1834).
+  missed, so the campaign's SERVER STUCK alarm stays. Use the
+  [App inventory capture](../deploy/disposable-tests/README.md#capture-the-controller-apps-ci-inventory)
+  at the next missed private job. Collect a failed sample before changing pickup or
+  returning ordinary Waitron CI to the private pool. An isolated private run can
+  supply it. After installing D690, use the health alert's occupied and promised slot
+  counts and ledger read time to diagnose a full pool called stuck (Waitron A1834).
 - Physical Mac sleep is watcher-deferred to a coordinated window. Guest-tools adoption, the
   coordinated Waitron workflow, first-day queue measurements, the first ordinary Cloud
   typecheck with hosted fallback, frozen transitive guest packages and permanent-host
