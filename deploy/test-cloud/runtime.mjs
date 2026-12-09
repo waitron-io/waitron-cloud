@@ -1,5 +1,6 @@
 import {spawn} from 'node:child_process';
 import {lstat,rm} from 'node:fs/promises';
+import {constants} from 'node:os';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {loadRuntime,runtimeEnvironment,checkConsumerDatabase,canonicalHttpsOrigin} from '../local-stack/runtime.mjs';
@@ -130,7 +131,13 @@ export async function openExitStage(directory,locked,enabled=false){
 
 export async function launchTestRuntime(role,directory=process.env.LOCAL_STACK_CONFIG_DIR??'/run/local-stack',demoCommand='--fail'){
  const config=await loadRuntime(directory),environment=testRuntimeEnvironment(role,config,process.env),command=testRuntimeCommand(role);
- if(role!=='migrate'&&environment.DATABASE_URL)await checkConsumerDatabase(environment.DATABASE_URL,'/app');
+ if(role!=='migrate'&&environment.DATABASE_URL){
+  // The stop allowance applies even while PostgreSQL cannot answer the check.
+  const stop=signal=>process.exit(role==='action-demo'?128+constants.signals[signal]:0);
+  process.once('SIGINT',stop);process.once('SIGTERM',stop);
+  try{await checkConsumerDatabase(environment.DATABASE_URL,'/app');}
+  finally{process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);}
+ }
  const args=role==='action-demo'?[demoCommand]:role==='usage'?['--watch']:role==='reconcile'?['/run/reconciler/config.json']:[];
  const childEnvironment={PATH:process.env.PATH,HOME:'/tmp',LOCAL_STACK_CONFIG_DIR:directory,...environment};
  // Replace the launcher to avoid retaining its heap beside the worker.

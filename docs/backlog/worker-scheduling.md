@@ -33,10 +33,15 @@ Run the account checks against disposable PostgreSQL with
 `deploy/test-cloud/free-services-relay.test.mjs` exercises the Test Cloud account loop.
 `deploy/test-cloud/relay-runtime.test.mjs` exercises the venue relay in the email command.
 
+In a local Kubernetes pod running only the Test Cloud monitor, the pod exited
+within 15 seconds while its startup database query was still held. The monitor
+never started.
+
 **Open.** Measure shutdown in each deployment, including early signals before
-the [local](../../deploy/local-stack/runtime.mjs) and
-[Test Cloud](../../deploy/test-cloud/runtime.mjs) launchers start their workers
-and while relay keys load.
+the [local launcher](../../deploy/local-stack/runtime.mjs) starts its workers,
+before the [Test Cloud launcher](../../deploy/test-cloud/runtime.mjs) checks the
+database and between that check and worker startup. Check stops during the
+email worker's own database check and while relay keys load.
 Bound the Test Cloud signing queue. Check explicit pool cleanup, other
 SMTP stages, a real relay, blocked delivery settlement and a database-wide
 interruption. A blocked write recording a timeout can add the 10-second
