@@ -19,7 +19,7 @@ function hasPinnedImage(image) {
   return match !== null && registryHost.test(match[1]);
 }
 
-function countryWorkloads(images, gateway) {
+function countryWorkloads(images, gateway, paidMailCleanup) {
   const country = JSON.parse(countryTemplate);
   const [gatewayContainer] = gateway.spec.template.spec.containers;
   gatewayContainer.image = 'remote-gateway';
@@ -28,6 +28,7 @@ function countryWorkloads(images, gateway) {
   country.items.push(gateway);
 
   for (const deployment of country.items) {
+    if (deployment.metadata.name === 'paid-mail-cleanup' && paidMailCleanup) deployment.spec.replicas = 1;
     deployment.metadata.namespace = namespace;
     const labels = { app: deployment.metadata.name };
     const selector = { matchLabels: labels };
@@ -145,7 +146,11 @@ function schemaJob(images) {
   };
 }
 
-export function renderDeployment(infrastructure, release) {
+export function renderDeployment(infrastructure, release, options = {}) {
+  if (!options || typeof options !== 'object' || Array.isArray(options)
+      || Object.entries(options).some(([name, value]) => name !== 'paidMailCleanup' || typeof value !== 'boolean')) {
+    throw new Error('Invalid Spain deployment options');
+  }
   const cells = Object.keys(infrastructure?.cells ?? {});
   if (infrastructure?.version !== 1 || infrastructure.scope !== 'country' || infrastructure.country !== 'es'
       || cells.length !== 1 || cells[0] !== 'es-01') {
@@ -167,7 +172,7 @@ export function renderDeployment(infrastructure, release) {
   const images = Object.fromEntries(contract.roles.map(role => [role, source[role]]));
   const remote = JSON.parse(remoteTemplate).items;
   const gateway = remote.find(item => item.kind === 'Deployment');
-  const country = countryWorkloads(images, gateway);
+  const country = countryWorkloads(images, gateway, options.paidMailCleanup === true);
   const schema = schemaJob(images);
   const identity = countryIdentity(infrastructure.workload_roles, country, remote);
   bindCountryRuntime(infrastructure.database, country, schema, `${gatewayHost}:51820`);

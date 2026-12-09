@@ -23,6 +23,13 @@
       }]}}}
     },
     {
+      "apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "paid-mail-cleanup"},
+      "spec": {"replicas": 0, "template": {"spec": {"automountServiceAccountToken": false, "containers": [{
+        "name": "paid-mail-cleanup", "image": "registration-worker", "workingDir": "/app",
+        "command": ["node", "packages/registration/src/paid-mail-cleanup-cli.ts"]
+      }]}}}
+    },
+    {
       "apiVersion": "apps/v1", "kind": "Deployment", "metadata": {"name": "usage"},
       "spec": {"replicas": 2, "template": {"spec": {"automountServiceAccountToken": false, "containers": [{
         "name": "usage", "image": "registration-worker", "workingDir": "/app",

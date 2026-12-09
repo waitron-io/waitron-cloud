@@ -234,6 +234,18 @@ test('the renderer refuses a release without an exact pinned image map', () => {
   assert.throws(() => renderDeployment(infrastructure, { ...release, config: 'unexpected' }), /Invalid release images/);
 });
 
+test('Spain scales paid mail cleanup to one worker only when enabled', () => {
+  for (const [options, replicas] of [[{ paidMailCleanup: false }, 0], [{ paidMailCleanup: true }, 1]]) {
+    const { files } = renderDeployment(infrastructure, release, options);
+    const cleanup = readManifest(files, 'country.yaml').items.find(item => item.metadata.name === 'paid-mail-cleanup');
+    assert.ok(cleanup, 'the country manifest must include paid mail cleanup');
+    assert.equal(cleanup.spec.replicas, replicas);
+  }
+  for (const options of [{ paidMailCleanup: 'false' }, { paidMailCleanUp: true }]) {
+    assert.throws(() => renderDeployment(infrastructure, release, options), /Invalid Spain deployment options/);
+  }
+});
+
 test('the Spain manifests start the existing commands with their release pins and place replicas across zones', () => {
   const distinctRelease = { ...release, images: Object.fromEntries(Object.entries(release.images)
     .map(([role, image]) => [role, role === 'portal' ? runtime : image.replace('/runtime@', `/${role === 'api' ? 'runtime' : role}@`)])) };
@@ -242,12 +254,13 @@ test('the Spain manifests start the existing commands with their release pins an
   assert.ok(country, 'the render must include country workloads');
   const { items } = JSON.parse(country.contents);
   assert.deepEqual(items.map(item => item.metadata.name), [
-    'account', 'email', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway', 'mailpit', 'mailpit', 'remote-gateway', 'country-proxy', 'account',
+    'account', 'email', 'paid-mail-cleanup', 'usage', 'monitor', 'probe', 'remote-worker', 'remote-gateway', 'mailpit', 'mailpit', 'remote-gateway', 'country-proxy', 'account',
   ]);
 
   const expected = [
     [3, 'api', ['node', 'packages/account-http/src/server-cli.ts']],
     [2, 'registration-worker', ['node', 'packages/registration/src/email-worker-cli.ts']],
+    [0, 'registration-worker', ['node', 'packages/registration/src/paid-mail-cleanup-cli.ts']],
     [2, 'registration-worker', ['node', 'packages/registration/src/usage-reconcile-cli.ts', '--watch']],
     [2, 'monitor-worker', ['node', 'packages/registration/src/monitor-cli.ts']],
     [2, 'monitor-worker', ['node', 'packages/remote-access/src/probe-cli.ts']],
@@ -262,7 +275,7 @@ test('the Spain manifests start the existing commands with their release pins an
     assert.equal(deployment.spec.replicas, replicas);
     assert.equal(container.image, distinctRelease.images[role]);
     assert.equal(container.imagePullPolicy, 'IfNotPresent');
-    const wrapped = index < 5 ? ['node', 'deploy/local-stack/schema-consumer.mjs', ...command.slice(1)] : command;
+    const wrapped = index < 6 ? ['node', 'deploy/local-stack/schema-consumer.mjs', ...command.slice(1)] : command;
     assert.deepEqual(container.command, wrapped);
     assert.deepEqual(selector.matchLabels, { app: deployment.metadata.name });
     assert.deepEqual(template.metadata.labels, selector.matchLabels);
@@ -272,8 +285,8 @@ test('the Spain manifests start the existing commands with their release pins an
     }]);
   }
   const account = items[0].spec.template.spec;
-  const remoteWorker = items[5].spec.template.spec;
-  const gateway = items[6].spec.template.spec;
+  const remoteWorker = items[6].spec.template.spec;
+  const gateway = items[7].spec.template.spec;
   assert.equal(account.automountServiceAccountToken, false);
   assert.deepEqual(account.containers[0].readinessProbe.exec.command, [
     'sh', '-ec', 'curl --fail --silent --header "Host: ${CLOUD_PORTAL_ORIGIN#https://}" http://127.0.0.1:3000/api/health/ready',
@@ -298,11 +311,11 @@ test('the Spain render binds the running pods to their selected cell roles', () 
   const pods = [...read('country.yaml').items.filter(item => item.kind === 'Deployment' && item.metadata.name !== 'mailpit'), schema];
   assert.ok(pods.every(item => item.metadata.namespace === 'waitron-cloud-es'));
   assert.deepEqual(pods.map(item => item.spec.template.spec.serviceAccountName), [
-    'api', 'registration-worker', 'registration-worker', 'monitor-worker', 'monitor-worker',
+    'api', 'registration-worker', 'registration-worker', 'registration-worker', 'monitor-worker', 'monitor-worker',
     'remote-reconciler', 'remote-gateway', undefined,
   ]);
   const tokens = pods.map(item => item.spec.template.spec.automountServiceAccountToken === false);
-  assert.deepEqual(tokens, [true, true, true, true, true, false, false, true]);
+  assert.deepEqual(tokens, [true, true, true, true, true, true, false, false, true]);
 });
 
 test('the Spain render refuses missing or misassigned running workload roles', () => {
