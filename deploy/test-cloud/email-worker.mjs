@@ -52,7 +52,8 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
  const pilot=loadTestSesRuntime(process.env);
  const venueSes=loadTestVenueSesRuntime(process.env);
  const config=await loadRuntime(directory),environment=testRuntimeEnvironment('email',config,process.env);
- await checkConsumerDatabase(environment.DATABASE_URL,root);
+ await checkConsumerDatabase(environment.DATABASE_URL,root,signal);
+ if(signal?.aborted)return;
  const pool=new Pool({connectionString:environment.DATABASE_URL,max:5,connectionTimeoutMillis:5000,statement_timeout:10000});
  const stop=new AbortController(),abort=()=>stop.abort();signal?.addEventListener('abort',abort,{once:true});if(signal?.aborted)abort();pool.on('error',abort);
  let ses,dns,historyPool;

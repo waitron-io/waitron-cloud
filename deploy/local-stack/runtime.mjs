@@ -2,6 +2,7 @@ import {createHash} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {spawn} from 'node:child_process';
 import {readFile,stat} from 'node:fs/promises';
+import {Socket} from 'node:net';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isLocalStackConfig} from './bootstrap.mjs';
@@ -17,10 +18,17 @@ export async function checkConsumerSchema(pool,root){
   if(!rows.some(row=>row.name===name&&row.digest===digest))throw new Error('schema_incompatible');
  }
 }
-export async function checkConsumerDatabase(databaseUrl,root){
+export async function checkConsumerDatabase(databaseUrl,root,signal){
+ if(signal?.aborted)return;
  const {Pool}=createRequire(new URL('../../packages/registration/package.json',import.meta.url))('pg');
- const pool=new Pool({connectionString:databaseUrl,connectionTimeoutMillis:5000,statement_timeout:10000});
- try{await checkConsumerSchema(pool,root);}finally{await pool.end();}
+ const pool=new Pool({connectionString:databaseUrl,connectionTimeoutMillis:5000,statement_timeout:10000,
+  stream:signal?()=>new Socket({signal}):undefined});
+ const isStop=error=>signal?.aborted&&error?.code==='ABORT_ERR';
+ // The connection can be idle while the ledger's SQL files are read.
+ if(signal)pool.on('error',error=>{if(!isStop(error))throw error;});
+ try{await checkConsumerSchema(pool,root);}
+ catch(error){if(!isStop(error))throw error;}
+ finally{await pool.end();}
 }
 
 const commands={

@@ -271,7 +271,7 @@ function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false}={}){
  connection.searchParams.set('application_name','test-relay-email-entrant');
  const url=relative=>JSON.stringify(new URL(relative,import.meta.url).href);
  const script=`import{mock}from'node:test';const local=await import(${url('../local-stack/runtime.mjs')});
-  mock.module(${url('../local-stack/runtime.mjs')},{namedExports:{...local,runtimeEnvironment:(...args)=>({...local.runtimeEnvironment(...args),DATABASE_URL:process.env.TEST_RELAY_DATABASE}),checkConsumerDatabase:(url)=>local.checkConsumerDatabase(url,process.cwd())}});
+  mock.module(${url('../local-stack/runtime.mjs')},{namedExports:{...local,runtimeEnvironment:(...args)=>({...local.runtimeEnvironment(...args),DATABASE_URL:process.env.TEST_RELAY_DATABASE}),checkConsumerDatabase:(url,_root,signal)=>local.checkConsumerDatabase(url,process.cwd(),signal)}});
   const capture=await import(${url('./capture-mailer.mjs')});mock.module(${url('./capture-mailer.mjs')},{namedExports:{...capture,createTestCaptureMailer:(options,origin)=>capture.createTestCaptureMailer({...options,port:Number(process.env.TEST_RELAY_SMTP_PORT)},origin)}});
   const relay=await import(${url('./relay-runtime.mjs')});mock.module(${url('./relay-runtime.mjs')},{namedExports:{...relay,openTestRelayRuntime:options=>relay.openTestRelayRuntime({...options,smtpPort:Number(process.env.TEST_RELAY_SMTP_PORT)})}});
   ${sesSmtp?`const ses=await import(${url('./ses-runtime.mjs')});const {config,keys}=await import(${url('../../packages/registration/test/fixtures/mail-attempt.ts')});
@@ -295,6 +295,31 @@ async function waitForRelayStage(read,stage,child){
  }while(performance.now()<until);
  assert.fail('relay did not reach '+stage);
 }
+
+test('the email command stops cleanly during its startup database check', {timeout: 20000}, async t => {
+ const {db,context}=await setup(t),config=await prepareAccount(t,context);
+ const outbox=new EmailOutbox(config.email);
+ const id=await transaction(db.pool,client=>outbox.enqueue(client,'password_changed',{email:'startup-stop@example.test',locale:'en'}));
+ const lock=await db.secondPool.connect();
+ try{
+  await lock.query('BEGIN');
+  await lock.query('LOCK TABLE schema_migrations IN ACCESS EXCLUSIVE MODE');
+  const blocker=(await lock.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+  const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true});
+  await waitForRelayStage(async()=> (await db.pool.query(`SELECT pid FROM pg_stat_activity
+   WHERE application_name='test-relay-email-entrant' AND query='SELECT name,digest FROM schema_migrations ORDER BY name'
+   AND $1=ANY(pg_blocking_pids(pid))`,[blocker])).rowCount,'the blocked schema check',child);
+  const start=performance.now();
+  assert.ok(child.stop());
+  const result=await child.exited,elapsed=Math.round(performance.now()-start);
+  t.diagnostic('Email command exited after '+elapsed+' ms');
+  assert.equal(result.signal,null,result.stderr);
+  assert.equal(result.code,0,result.stderr);
+  assert.ok(elapsed<5000,'email command waited '+elapsed+' ms for the held check');
+  assert.deepEqual((await db.pool.query('SELECT status,attempts FROM email_outbox WHERE id=$1',[id])).rows[0],
+   {status:'pending',attempts:0});
+ }finally{try{await lock.query('ROLLBACK');}finally{lock.release();}}
+});
 
 test('the continuous email command removes old paid history and leaves locked work for the next pass',async t=>{
  const {db,context}=await setup(t),config=await prepareAccount(t,context);

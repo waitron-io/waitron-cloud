@@ -40,8 +40,8 @@ never started.
 **Open.** Measure shutdown in each deployment, including early signals before
 the [local launcher](../../deploy/local-stack/runtime.mjs) starts its workers,
 before the [Test Cloud launcher](../../deploy/test-cloud/runtime.mjs) checks the
-database and between that check and worker startup. Check stops during the
-email worker's own database check and while relay keys load.
+database and between that check and worker startup. Check stops while the
+email worker loads relay keys.
 Bound the Test Cloud signing queue. Check explicit pool cleanup, other
 SMTP stages, a real relay, blocked delivery settlement and a database-wide
 interruption. A blocked write recording a timeout can add the 10-second
