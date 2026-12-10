@@ -266,7 +266,7 @@ async function runEmailEntrypoint(t,db,context,sesSmtp){
  assert.equal(result.code,0,result.stderr);return result.stdout.trim();
 }
 
-function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false}={}){
+function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false,holdSchemaResult=false}={}){
  const connection=new URL(process.env.TEST_DATABASE_URL);connection.searchParams.set('options','-c search_path='+db.schema);
  connection.searchParams.set('application_name','test-relay-email-entrant');
  const url=relative=>JSON.stringify(new URL(relative,import.meta.url).href);
@@ -274,6 +274,16 @@ function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false}={}){
   mock.module(${url('../local-stack/runtime.mjs')},{namedExports:{...local,runtimeEnvironment:(...args)=>({...local.runtimeEnvironment(...args),DATABASE_URL:process.env.TEST_RELAY_DATABASE}),checkConsumerDatabase:(url,_root,signal)=>local.checkConsumerDatabase(url,process.cwd(),signal)}});
   const capture=await import(${url('./capture-mailer.mjs')});mock.module(${url('./capture-mailer.mjs')},{namedExports:{...capture,createTestCaptureMailer:(options,origin)=>capture.createTestCaptureMailer({...options,port:Number(process.env.TEST_RELAY_SMTP_PORT)},origin)}});
   const relay=await import(${url('./relay-runtime.mjs')});mock.module(${url('./relay-runtime.mjs')},{namedExports:{...relay,openTestRelayRuntime:options=>relay.openTestRelayRuntime({...options,smtpPort:Number(process.env.TEST_RELAY_SMTP_PORT)})}});
+  ${holdSchemaResult?`const {Pool}= (await import('node:module')).createRequire(new URL(${url('../../packages/registration/package.json')}))('pg');
+  const {once}=await import('node:events'),query=Pool.prototype.query;
+  Pool.prototype.query=async function(...args){
+   const result=await query.apply(this,args);
+   if(args[0]==='SELECT name,digest FROM schema_migrations ORDER BY name'){
+    const stopped=once(process,'SIGTERM');console.log('schema connection idle');
+    await stopped;await new Promise(setImmediate);
+   }
+   return result;
+  };`:''}
   ${sesSmtp?`const ses=await import(${url('./ses-runtime.mjs')});const {config,keys}=await import(${url('../../packages/registration/test/fixtures/mail-attempt.ts')});
   mock.module(${url('./ses-runtime.mjs')},{namedExports:{...ses,loadTestVenueSesRuntime:()=>({ses:{config:config(),recipientKeys:keys},sesSmtp:${JSON.stringify(sesSmtp)}})}});`:''}
   ${continuous?`process.once('SIGTERM',()=>console.log('stopping'));process.argv[1]=(await import('node:url')).fileURLToPath(${url('./email-worker.mjs')});
@@ -283,7 +293,8 @@ function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false}={}){
  const watchdog=setTimeout(()=>child.kill('SIGKILL'),23000).unref();
  const exited=new Promise((resolve,reject)=>{child.once('error',reject);child.once('close',(code,signal)=>{clearTimeout(watchdog);resolve({code,signal,stdout,stderr});});});
  t.after(async()=>{if(child.exitCode===null&&child.signalCode===null)child.kill('SIGKILL');await exited;});child.stdin.end(script);
- return {exited,stop:()=>child.kill('SIGTERM'),get stopping(){return stdout.includes('stopping');},get stderr(){return stderr;}};
+ return {exited,stop:()=>child.kill('SIGTERM'),get stopping(){return stdout.includes('stopping');},
+  get schemaConnectionIdle(){return stdout.includes('schema connection idle');},get stderr(){return stderr;}};
 }
 
 async function waitForRelayStage(read,stage,child){
@@ -319,6 +330,17 @@ test('the email command stops cleanly during its startup database check', {timeo
   assert.deepEqual((await db.pool.query('SELECT status,attempts FROM email_outbox WHERE id=$1',[id])).rows[0],
    {status:'pending',attempts:0});
  }finally{try{await lock.query('ROLLBACK');}finally{lock.release();}}
+});
+
+test('the email command stops cleanly after the schema query returns', {timeout: 20000}, async t => {
+ const {db,context}=await setup(t);
+ await prepareAccount(t,context);
+ const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true,holdSchemaResult:true});
+ await waitForRelayStage(()=>child.schemaConnectionIdle,'the idle schema connection',child);
+ assert.ok(child.stop());
+ const result=await child.exited;
+ assert.equal(result.signal,null,result.stderr);
+ assert.equal(result.code,0,result.stderr);
 });
 
 test('the continuous email command removes old paid history and leaves locked work for the next pass',async t=>{
