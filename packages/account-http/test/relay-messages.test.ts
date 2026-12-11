@@ -233,21 +233,26 @@ test('forged installation IDs spend ingress but cannot exhaust the victim instal
  assert.equal((await submit(b)).status,202);
 });
 
-test('cancel waiting behind a started handoff cannot overwrite its sending state',async()=>{
+for(const requeued of [false,true])test(`cancel waiting for ${requeued?'a retry to queue':'handoff to start'} uses the committed state`,async()=>{
  const a=await f.venue();assert.equal((await submit(a)).status,202);
- const handoff=await f.db.pool.connect();await handoff.query('BEGIN');
- await handoff.query("UPDATE relay_messages SET state='sending',status_revision=2,claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '60 seconds' WHERE message_id=$1",[a.body.messageId]);
+ const handoff=await f.db.pool.connect();
+ const sending="UPDATE relay_messages SET state='sending',status_revision=2,claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '60 seconds' WHERE message_id=$1";
+ if(requeued)await handoff.query(sending,[a.body.messageId]);
+ await handoff.query('BEGIN');
+ const pid=(await handoff.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+ await handoff.query(requeued?"UPDATE relay_messages SET state='queued',status_revision=3,claim_id=NULL,lease_until=NULL WHERE message_id=$1":sending,[a.body.messageId]);
  const pending=read(a,'cancel');
  try{
-  // Wait for cancellation's row lock to be blocked by the handoff transaction.
   let blocked=false;
   for(let i=0;i<100;i++){
-   const r=await f.db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'SELECT * FROM relay_messages%FOR UPDATE'",[f.db.schema]);
+   const r=await f.db.secondPool.query('SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))',[f.db.schema,pid]);
    if(r.rowCount){blocked=true;break;}await new Promise(r=>setTimeout(r,10));
   }
-  assert.equal(blocked,true,'cancellation must reach the row lock before handoff commits');
-  await handoff.query('COMMIT');const r=await pending;assert.equal(r.status,200,r.text);assert.equal(r.body.state,'sending');assert.equal(r.body.statusRevision,2);
-  assert.ok((await f.db.pool.query('SELECT payload FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0].payload);
+  assert.equal(blocked,true,'cancellation must reach the row lock before the competing change commits');
+  await handoff.query('COMMIT');const r=await pending;assert.equal(r.status,200,r.text);
+  assert.equal(r.body.state,requeued?'cancelled':'sending');assert.equal(r.body.statusRevision,requeued?4:2);
+  const {payload,cancel_requested}=(await f.db.pool.query('SELECT payload,cancel_requested FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0];
+  assert.equal(Boolean(payload),!requeued);assert.equal(cancel_requested,!requeued);
  }finally{await handoff.query('ROLLBACK');handoff.release();await pending;}
 });
 

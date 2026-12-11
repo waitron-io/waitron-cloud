@@ -9,6 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {SMTPServer,type SMTPServerOptions} from 'smtp-server';
 import * as registration from '../src/index.ts';
 import {fixture} from './fixtures/relay-worker.ts';
+import {processWorker,setup as setupProcessWorker} from './fixtures/relay-stop-barrier.ts';
 import {migrationRelease} from './fixtures/migration-release.ts';
 const Worker=(registration as any).RelayWorker;
 async function setup(t:any){assert.equal(typeof Worker,'function','separate local relay worker must exist');const f=await fixture();t.after(()=>f.close());return f;}
@@ -111,26 +112,41 @@ test('expired sending claims recover as uncertain while unstarted expired claims
  const c=await v.submit();await f.pool.query("UPDATE relay_messages SET claim_id=gen_random_uuid(),lease_until=clock_timestamp()-interval '1 second' WHERE message_id=$1",[c.messageId]);await worker.runOnce();assert.equal((await f.row(c.messageId)).state,'accepted');assert.equal(s.captured.length,1);
 });
 test('eight lost claims settle without more SMTP attempts, even across a temporary refusal',async t=>{
- const f=await setup(t),v=await f.venue(),b=await v.submit();
+ const f=await setupProcessWorker(t),v=await f.venue(),b=await v.submit();
  let attempts=0;
  const s=await smtp(t,{onRcptTo(_a,_s,done){attempts++;done(Object.assign(new Error('temporary'),{responseCode:451}));}});
  const worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
- const expireClaim=()=>f.pool.query(`UPDATE relay_messages SET claim_id=gen_random_uuid(),
-  lease_until=clock_timestamp()-interval '1 second',available_at=clock_timestamp() WHERE message_id=$1`,[b.messageId]);
- await expireClaim();await worker.runOnce();
- assert.equal((await f.row(b.messageId)).state,'queued');
- await worker.suppress('other@example.test');
- const stranded=new Worker(f.pool,{...f.config,smtpPort:s.port,suppressionKeys:{activeKeyId:'s2',keys:{s2:randomBytes(32).toString('hex')}}});
- for(let loss=2;loss<8;loss++){
-  await expireClaim();await assert.rejects(stranded.runOnce(),/relay_unavailable/);
-  assert.equal((await f.row(b.messageId)).state,'queued');
+ async function loseClaim(){
+  const child=await processWorker(t,f,s.port);
+  const pending=child.command('run',{pauseClaim:true});void pending.catch(()=>{});
+  await Promise.race([child.claimed,pending.then(()=>assert.fail('worker completed before claiming'))]);
+  await child.kill();await assert.rejects(pending,/worker exited/);
+  await f.pool.query("UPDATE relay_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE message_id=$1",[b.messageId]);
  }
- await expireClaim();assert.equal(await worker.runOnce(),true);
+ await loseClaim();await worker.runOnce();
+ assert.equal((await f.row(b.messageId)).state,'queued');
+ await f.pool.query('UPDATE relay_messages SET available_at=clock_timestamp() WHERE message_id=$1',[b.messageId]);
+ for(let loss=2;loss<=8;loss++)await loseClaim();
+ assert.equal(await worker.runOnce(),true);
  const row=await f.row(b.messageId);
  assert.equal(row.state,'failed');assert.equal(row.reason,'payload_unavailable');assert.equal(row.attempts,1);
  assert.equal(row.payload,null);assert.equal(row.claim_id,null);assert.equal(attempts,1);
  assert.equal((await f.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0].bytes,0);
  assert.equal(await worker.runOnce(),false);
+});
+test('a running worker with the wrong suppression key does not spend the lost-claim budget',async t=>{
+ const f=await setup(t),v=await f.venue(),b=await v.submit(),s=await smtp(t);
+ const worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
+ await worker.suppress('other@example.test');
+ const bad=new Worker(f.pool,{...f.config,smtpPort:s.port,suppressionKeys:{activeKeyId:'s2',keys:{s2:randomBytes(32).toString('hex')}}});
+ for(let attempt=0;attempt<8;attempt++){
+  await assert.rejects(bad.runOnce(),/relay_unavailable/);
+  await f.pool.query(`UPDATE relay_messages SET available_at=clock_timestamp(),
+   lease_until=CASE WHEN claim_id IS NOT NULL THEN clock_timestamp()-interval '1 second' END WHERE message_id=$1`,[b.messageId]);
+ }
+ assert.equal(await worker.runOnce(),true);
+ const row=await f.row(b.messageId);
+ assert.equal(row.state,'accepted');assert.equal(row.expired_claims,0);assert.equal(row.attempts,1);assert.equal(s.captured.length,1);
 });
 test('cancel during a temporary SMTP refusal settles without retry',async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit();

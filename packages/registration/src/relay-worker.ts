@@ -133,15 +133,13 @@ export class RelayWorker {
   if(claimed===undefined)return false;if(claimed===null)return true;
   const handoff=await this.#handoff(claimed,shutdown).catch(async error=>{
    if(error instanceof TransactionDrainExpired)return undefined;
-   if(error instanceof Error&&error.message==='mail_keys_unavailable'){
-    // Roll back venue authority changes before freeing capacity for the original claim.
-    await transaction(this.#pool,async c=>{
-     await c.query(`UPDATE relay_messages SET available_at=GREATEST(available_at,lease_until),claim_id=NULL,lease_until=NULL
-      WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(claimed),claimed.claim_id]);
-    },{drain:shutdown?.drain}).catch(releaseError=>{
-     if(!(releaseError instanceof TransactionDrainExpired))throw releaseError;
-    });
-   }
+   // A worker that caught an error can give up its slot without shortening the retry delay.
+   await transaction(this.#pool,async c=>{
+    await c.query(`UPDATE relay_messages SET available_at=GREATEST(available_at,lease_until),claim_id=NULL,lease_until=NULL
+     WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(claimed),claimed.claim_id]);
+   },{drain:shutdown?.drain}).catch(releaseError=>{
+    if(!(releaseError instanceof TransactionDrainExpired))throw releaseError;
+   });
    throw error;
   });
   if(!handoff)return true;
