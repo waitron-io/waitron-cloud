@@ -488,15 +488,18 @@ key. The destination must be the configured Spanish production cell. The box
 uses its own production setting to select the menu-only listener on port 8443.
 Verify that listener refuses staff paths in the paired Spain check.
 
-For the temporary preproduction gateway check, set `CLOUD_NAMED_TEST_BOX_INSTALLATION_ID`
-as well. Use lowercase UUIDs for the one paired test venue, test installation and
-Spanish test cell. Keep the box’s Cloud connection in `test` and retain the existing
-plan mode and installation issuer. Run that cell’s gateway with `NODE_ENV=production`
-and `GATEWAY_PRODUCTION_GUEST_MENU=1` to serve the menu and refuse staff access.
+For the temporary preproduction gateway check, set `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID`,
+`CLOUD_NAMED_TEST_BOX_INSTALLATION_ID` and `CLOUD_PRODUCTION_TUNNEL_CELL_ID` to the
+lowercase UUIDs of the paired test venue, its installation and its Spanish test cell.
+Keep the box’s Cloud connection in `test` and retain the existing plan mode and
+installation issuer. Run that cell’s gateway with `NODE_ENV=production` and
+`GATEWAY_PRODUCTION_GUEST_MENU=1` to serve the menu and refuse staff access. Unset
+`GATEWAY_LIVE_GUEST_MENU`, `CLOUD_VENUE_SERVICE_LEVELS` and `CLOUD_TEST_SERVICE_PLANS`
+on the gateway during the check.
 The private guest reader requires the exact unblocked placement and rejects revoked
 or replaced installations. This check takes the place of the ordinary production
 pilot while the setting is present. Revoke the test installation, unset the setting
-and restore the pilot values after the check.
+and restore the account and gateway settings after the check.
 
 HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:
@@ -1122,13 +1125,16 @@ with ACME and DNS authorization for that name and qualify the gateway's trust
 of public roots with the paired box check.
 
 The [named preproduction box](#box-tunnel-key-submission) uses this exchange for
-the certificate on its private menu listener. Its gateway refuses public staff
-connections in production mode.
+the certificate on its private menu listener. The exchange uses the existing
+test-installation rules, so confirm that the account has only the one test
+placement and that it uses its assigned hostname before enabling the check.
+Its gateway refuses public staff connections in production mode.
 
 To withdraw the pilot, revoke its installation before removing the pilot settings.
 Revocation ends the installation's Cloud access, including its guest menu.
-Removing the settings closes the signed exchange. The reconciler can still renew
-an already admitted request while its installation and placement remain current.
+Removing the pilot settings closes the signed exchange for production installations.
+The reconciler can still renew an already admitted request while its installation
+and placement remain current.
 Both endpoints use the existing `waitron-cloud-machine-v1` signed envelope and a
 current control lease. POST to `/api/installations/staff-certificate-submit` or
 `/api/installations/staff-certificate-status`; the signed action is the final path
