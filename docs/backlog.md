@@ -1092,16 +1092,11 @@ for the remaining cache questions.
 
 ## CI PostgreSQL image pull
 
-**D716 unblock.** In `scripts/test-postgres.mjs`, recognise the Docker Hub token service's
-HTTP status wording and reuse the current retry limit, backoff and deadline. Check the captured
-500 and 504 responses and a 401 through the existing launcher fixture in a disposable copy,
-then run the existing image-acquisition cases. Keep this to a few launcher and backlog lines.
-
 The launcher acquires both images first, with bounded retries for connection failures and
-registry HTTP 5xx (`node --test scripts/ci-test-postgres.test.mjs`); the Docker Hub outage's
-cause is unknown. **Open:** whether stopping the pull client also stops Docker's own registry
-transfer. Qualify that with a real daemon and a controlled registry; do not infer it from
-client termination.
+registry HTTP 5xx. Those retries include HTTP 500 and 504 from Docker Hub's token service.
+The upstream cause of the token errors is open. Whether stopping the pull client stops
+Docker's own registry transfer still needs a check with a real daemon and a controlled
+registry.
 
 ## Portal reset-mail boundary reporting
 
