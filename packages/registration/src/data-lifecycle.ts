@@ -63,6 +63,47 @@ export class LifecycleStore {
  readonly #pool:Pool;
  constructor(pool:Pool){this.#pool=pool;}
 
+ async purgeExpiredDemos():Promise<number>{
+  return transaction(this.#pool,async client=>{
+   const {rows}=await client.query<{locked:boolean}>(`SELECT
+    pg_try_advisory_xact_lock(hashtext(current_schema()),hashtext('expired-demo-cleanup')) AS locked`);
+   if(!rows[0]?.locked)return 0;
+   // Setup writes the address on completion. Clearing it marks the retained venue as cleaned.
+   const {rows:venues}=await client.query<{id:string;organisation_id:string;legal_business_id:string}>(`SELECT id,organisation_id,legal_business_id
+    FROM venues WHERE venue_kind='demo' AND demo_expires_at<=clock_timestamp() AND setup_address IS NOT NULL
+    ORDER BY demo_expires_at,id LIMIT 25`);
+   if(!venues.length)return 0;
+   const venueIds=venues.map(venue=>venue.id);
+   const organisationIds=venues.map(venue=>venue.organisation_id);
+   const businessIds=venues.map(venue=>venue.legal_business_id);
+
+   // Pairing and recovery lock their requests before the organisation, venue or installation.
+   await client.query(`DELETE FROM setup_pairing_attempts WHERE intent='waitron-cloud-pair-demo-v1'
+    AND result->>'venueId'=ANY($1::text[])`,[venueIds]);
+   await client.query('DELETE FROM connection_requests WHERE legal_business_id=ANY($1::uuid[])',[businessIds]);
+   await client.query(`DELETE FROM password_reset_requests WHERE purpose='owner_recovery'
+    AND recovery_binding->>'venueId'=ANY($1::text[])`,[venueIds]);
+   // Owner transfer locks the organisation before touching offers or memberships.
+   await client.query('UPDATE organisations SET name=NULL WHERE id=ANY($1::uuid[])',[organisationIds]);
+   await client.query('DELETE FROM owner_transfers WHERE organisation_id=ANY($1::uuid[])',[organisationIds]);
+   await client.query('DELETE FROM organisation_memberships WHERE organisation_id=ANY($1::uuid[])',[organisationIds]);
+   await client.query('UPDATE venues SET display_name=NULL,setup_address=NULL WHERE id=ANY($1::uuid[])',[venueIds]);
+   await client.query('DELETE FROM translation_consents WHERE venue_id=ANY($1::uuid[])',[venueIds]);
+   const {rows:installations}=await client.query<{id:string}>(`SELECT id FROM installations
+    WHERE venue_id=ANY($1::uuid[]) ORDER BY id FOR UPDATE`,[venueIds]);
+   const installationIds=installations.map(installation=>installation.id);
+   for(const table of ['installation_observations','installation_operations','installation_revocations',
+    'installation_error_reports','address_lookup_calls','installation_services']){
+    await client.query(`DELETE FROM ${table} WHERE installation_id=ANY($1::uuid[])`,[installationIds]);
+   }
+   await client.query('DELETE FROM address_lookup_stopped_venues WHERE venue_id=ANY($1::uuid[])',[venueIds]);
+   await client.query('DELETE FROM installations WHERE id=ANY($1::uuid[])',[installationIds]);
+   // The audit rows and the one-demo binding keep their original identifiers.
+   await client.query('UPDATE legal_businesses SET name=NULL,country_code=NULL WHERE id=ANY($1::uuid[])',[businessIds]);
+   return venues.length;
+  });
+ }
+
  // Lock the venue even before a lifecycle exists so a first cancellation waits for the download decision.
  static async readExitRecovery(client:PoolClient,venueId:string):Promise<{allowed:boolean;window?:ExitRecoveryWindow}>{
   const venue=await client.query('SELECT id FROM venues WHERE id=$1 FOR KEY SHARE',[venueId]);

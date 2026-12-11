@@ -2,7 +2,7 @@ import {billingMethodsOptionsFromEnv} from './billing-methods.ts';
 import {sweepTranslationJobs} from '@waitron-cloud/translation';
 import {captureRuntime} from '@waitron-cloud/backups/capture-config';
 import { Pool } from 'pg';
-import { EmailOutbox, createLeaseIssuer, createLeaseTrust, migrationNames, parsePlanMode, allowanceOptionsFromEnv, pruneAddressLookupCalls } from '@waitron-cloud/registration';
+import { EmailOutbox, LifecycleStore, createLeaseIssuer, createLeaseTrust, migrationNames, parsePlanMode, allowanceOptionsFromEnv, pruneAddressLookupCalls } from '@waitron-cloud/registration';
 import { billingAccountOptionsFromEnv, accountHttpConfig, passwordScreeningFromEnv, factorConfigFromEnv } from './config.ts';
 import { AccountRateLimiter } from './rate-limit.ts';
 import { loadPortalAssets } from './portal.ts';
@@ -82,7 +82,9 @@ try {
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
-    const limiter = new AccountRateLimiter(pool, config.rateKey); let pruning = false;
+    const limiter = new AccountRateLimiter(pool, config.rateKey);
+    const lifecycle = new LifecycleStore(pool);
+    let pruning = false;
     cleanup = setInterval(async () => {
       if (pruning || stopRequested) return;
       pruning = true;
@@ -90,6 +92,7 @@ try {
         await Promise.all([
           limiter.prune().catch(()=>console.error('Account server rate cleanup failed')),
           pruneAddressLookupCalls(pool!).catch(()=>console.error('Address lookup cleanup failed')),
+          lifecycle.purgeExpiredDemos().catch(()=>console.error('Expired demo cleanup failed')),
         ]);
       }
       finally {pruning = false;}

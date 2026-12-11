@@ -1,11 +1,14 @@
 import {setRecoveryScope} from './fixtures/recovery-scope.ts';
 import {resetSchema} from './fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {generateKeyPairSync,randomUUID,sign} from 'node:crypto';
 import {after, before, beforeEach, test} from 'node:test';
 import {Pool} from 'pg';
 import {createSession} from '@waitron-cloud/identity';
 import {
+  createLeaseIssuer,
+  encodeMachine,
+  InstallationStore,
   recordUsageEvent,
   transaction,
   UsageReconciler,
@@ -170,6 +173,24 @@ async function seedSources(){
  }
  return {activePoint,deletedPoint,recoveryId};
 }
+
+test('reconciliation meters a real box renewal and skips a demo renewal',async()=>{
+ const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ const origin='https://cloud.example.test',store=new InstallationStore(pool,createLeaseIssuer(issuerKey),origin);
+ await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 month'
+  WHERE id=$1`,[venueId,accountId]);
+ await pool.query("UPDATE venues SET environment='production' WHERE id=$1",[secondVenueId]);
+ for(const id of [installationId,secondInstallationId]){
+  const {publicKey,privateKey}=generateKeyPairSync('ed25519');
+  await pool.query('UPDATE installations SET public_key=$2 WHERE id=$1',[id,publicKey.export({type:'spki',format:'der'}).toString('base64url')]);
+  const proof=encodeMachine({origin,action:'renew',installationId:id,operationId:randomUUID(),issuedAt:Date.now(),lease:'',body:'{}'});
+  assert.ok((await store.execute('renew',{payload:proof.toString('base64url'),signature:sign(null,proof,privateKey).toString('base64url')})).lease);
+ }
+ const result=await reconciler.runOnce();
+ assert.deepEqual(result.sources.installation_operations,{recorded:1,caughtUp:true});
+ assert.deepEqual((await pool.query('SELECT venue_id,event_type FROM usage_events')).rows,
+  [{venue_id:secondVenueId,event_type:'operation.installation_completed'}]);
+});
 
 test('bounded reconciliation resumes to exact totals and a lost reply is idempotent',async()=>{
  await seedSources();

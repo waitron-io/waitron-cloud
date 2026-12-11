@@ -3,12 +3,85 @@ import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {LifecycleStore} from '../src/data-lifecycle.ts';
+import {RegistrationStore} from '../src/index.ts';
 import {transaction} from '../src/transaction.ts';
 import {lifecycleFixture} from './fixtures/data-lifecycle.ts';
 
 const f=lifecycleFixture('lifecycle'),store=new LifecycleStore(f.pool);
 const request=(extra:Record<string,unknown>={})=>({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,
  kind:'cancel' as const,fingerprint:'a'.repeat(64),effectiveEndAt:'2027-03-28T00:30:00.000Z',...extra});
+
+test('scheduled demo cleanup removes only expired demo content and preserves its audit and account binding',async()=>{
+ const {pool}=f;
+ const accountId=randomUUID(),organisationId=randomUUID(),legalBusinessId=randomUUID(),operationId=randomUUID();
+ const installationKey='synthetic-demo-installation';
+ const binding={operationId,installationKey,organisationId,legalBusinessId,venueId:'',environment:'test'};
+ const registration=new RegistrationStore(pool);
+ const existingOrganisationId=(await pool.query('SELECT organisation_id FROM venues WHERE id=$1',[f.venueId])).rows[0].organisation_id;
+ await pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[accountId]);
+ await pool.query("INSERT INTO organisations(id,name) VALUES($1,'Waitron Demo S.L.')",[organisationId]);
+ await pool.query(`INSERT INTO legal_businesses(id,organisation_id,name,country_code)
+  VALUES($1,$2,'Waitron Demo S.L.','ES')`,[legalBusinessId,organisationId]);
+ await pool.query(`INSERT INTO organisation_memberships(account_id,organisation_id,can_register_venues,is_owner,owner_since)
+  VALUES($1,$2,true,true,clock_timestamp()),($1,$3,true,true,clock_timestamp())`,[accountId,organisationId,existingOrganisationId]);
+ await registration.start(binding);
+ await registration.approveCloud(binding,accountId);
+ await registration.approveLocal(binding,operationId);
+ const paired=await registration.complete(binding);
+ const {venueId,installationId}=paired;
+ const expiry='2027-02-28T12:00:00.000Z';
+ await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=$3,
+  display_name='Synthetic café',setup_address='["Synthetic address"]' WHERE id=$1`,[venueId,accountId,expiry]);
+ await pool.query(`UPDATE venues SET display_name='Existing venue',setup_address='["Existing address"]' WHERE id=$1`,[f.venueId]);
+ await pool.query(`INSERT INTO setup_pairing_attempts(id,intent,public_key,redirect_uri,state,code_challenge,cloud_account_id,result)
+  VALUES($1,'waitron-cloud-pair-demo-v1',$2,'https://box.example.test/return','state','challenge',$3,$4)`,[operationId,installationKey,accountId,paired]);
+ await pool.query(`INSERT INTO installation_operations(installation_id,operation_id,digest,result) VALUES($1,$2,'digest',$3)`,[installationId,operationId,paired]);
+ await pool.query(`INSERT INTO owner_transfers(id,organisation_id,sender_id,sender_email,recipient_email,recipient_needs_enrolment,locale)
+  VALUES($1,$2,$3,'owner@example.test','recipient@example.test',true,'en')`,[randomUUID(),organisationId,accountId]);
+ await pool.query(`INSERT INTO translation_consents(id,venue_id,organisation_id,account_id,consent_version,providers)
+  VALUES($1,$2,$3,$4,'providers-2026-10-14',ARRAY['openai','anthropic','google'])`,[randomUUID(),venueId,organisationId,accountId]);
+ const recoveryTokenHash='a'.repeat(64);
+ await pool.query(`INSERT INTO password_reset_requests(token_hash,email,account_id,password_fingerprint,created_at,expires_at,
+  purpose,recovery_id,mailbox_proven_at,recovery_binding) VALUES($1,'owner@example.test',$2,$3,clock_timestamp(),
+   clock_timestamp()+interval '10 minutes','owner_recovery',$4,clock_timestamp(),$5)`,
+ [recoveryTokenHash,accountId,'b'.repeat(64),randomUUID(),paired]);
+ await pool.query(`INSERT INTO security_audit_events(organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id)
+  VALUES($1,$2,'pairing.local_approved','local_authority',$3,'pairing_request',$3,$3)`,[organisationId,venueId,operationId]);
+ const audit=(await pool.query('SELECT * FROM security_audit_events')).rows;
+ const setClock=(at:string)=>pool.query(`CREATE OR REPLACE FUNCTION clock_timestamp() RETURNS timestamptz LANGUAGE sql
+  AS $$ SELECT '${at}'::timestamptz $$`);
+ const purge=()=>store.purgeExpiredDemos();
+ await setClock('2027-02-28T11:59:59.999Z');
+ assert.equal(await purge(),0);
+ assert.equal((await pool.query('SELECT 1 FROM installations WHERE id=$1',[installationId])).rowCount,1);
+
+ await setClock(expiry);
+ await pool.query(`CREATE FUNCTION refuse_demo_removal() RETURNS trigger LANGUAGE plpgsql
+  AS $$ BEGIN RAISE EXCEPTION 'synthetic deletion failure'; END $$;
+  CREATE TRIGGER refuse_demo_removal BEFORE DELETE ON installations FOR EACH ROW EXECUTE FUNCTION refuse_demo_removal()`);
+ await assert.rejects(purge(),{message:'synthetic deletion failure'});
+ assert.equal((await pool.query('SELECT display_name FROM venues WHERE id=$1',[venueId])).rows[0].display_name,'Synthetic café');
+ assert.equal((await pool.query('SELECT 1 FROM setup_pairing_attempts WHERE id=$1',[operationId])).rowCount,1);
+ await pool.query('DROP TRIGGER refuse_demo_removal ON installations');
+ assert.deepEqual((await Promise.all([purge(),purge()])).sort(),[0,1]);
+ assert.equal(await purge(),0);
+ for(const [table,column,id] of [
+  ['installations','id',installationId],['installation_services','installation_id',installationId],
+  ['installation_operations','installation_id',installationId],['connection_requests','operation_id',operationId],
+  ['setup_pairing_attempts','id',operationId],['organisation_memberships','organisation_id',organisationId],
+  ['owner_transfers','organisation_id',organisationId],['translation_consents','venue_id',venueId],
+  ['password_reset_requests','token_hash',recoveryTokenHash],
+ ]) assert.equal((await pool.query(`SELECT 1 FROM ${table} WHERE ${column}=$1`,[id])).rowCount,0,table);
+ assert.deepEqual((await pool.query('SELECT display_name,setup_address,venue_kind,demo_account_id FROM venues WHERE id=$1',[venueId])).rows,
+  [{display_name:null,setup_address:null,venue_kind:'demo',demo_account_id:accountId}]);
+ assert.deepEqual((await pool.query('SELECT name,country_code FROM legal_businesses WHERE id=$1',[legalBusinessId])).rows,
+  [{name:null,country_code:null}]);
+ assert.deepEqual((await pool.query('SELECT name FROM organisations WHERE id=$1',[organisationId])).rows,[{name:null}]);
+ assert.deepEqual((await pool.query('SELECT * FROM security_audit_events')).rows,audit);
+ assert.deepEqual((await pool.query('SELECT display_name,setup_address FROM venues WHERE id=$1',[f.venueId])).rows,
+  [{display_name:'Existing venue',setup_address:['Existing address']}]);
+ assert.equal((await pool.query('SELECT 1 FROM organisation_memberships WHERE organisation_id=$1',[existingOrganisationId])).rowCount,1);
+});
 async function waitForLock(prefix:string,pending:Promise<unknown>){
  let settled=false;void pending.then(()=>{settled=true;},()=>{settled=true;});
  for(let attempt=0;attempt<100&&!settled;attempt++){
