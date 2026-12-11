@@ -47,7 +47,7 @@ test('the paid HTTP relay captures a maximum PDF and only the summary of a near-
  });
  report.body.facts.salesUrl = 'https://manage.example.test/sales/daily-report/2026-11-29';
  const reportProof = venue.proof('email-submit', report.body);
- const malformed = dailyReport(venue.body, {
+ const malformed = dailyReport({...venue.body, messageId: randomUUID()}, {
   ...reportDetails, topSellers: [{...reportDetails.topSellers[0], quantity: 1.25}],
  });
  for (const invalid of [

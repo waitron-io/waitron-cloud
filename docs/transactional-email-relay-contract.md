@@ -499,6 +499,8 @@ returns HTTP 409 if that pause has changed. Both box and operator resumes
 record the actor, venue and pause ID in the security audit. The Waitron
 controls, live Amazon qualification and notice delivery remain open.
 
+<a id="full-reports-and-invoices"></a>
+
 ### Daily reports and invoices
 
 Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body
@@ -529,11 +531,20 @@ The daily email shows payments received, deferred payments, tips, bills closed
 separate expiry. The box serves the current report for that date and checks
 sign-in and `report.view` each time someone opens it.
 
-Before upgrading or rolling back, stop the account service and leave the email
-worker running. Use the PostgreSQL connection below to check that
-`SELECT bytes FROM relay_queue_bytes WHERE singleton;` returns zero. Then stop
-the worker and switch both services to the same release before restarting.
-The old worker needs the detached report in queued mail.
+Before upgrading or rolling back on Test Cloud, use the Compose helper in the
+next section, with the Amazon override on Amazon Test Cloud. Stop the account
+service while the email worker drains the relay queue.
+
+```sh
+test_cloud_compose stop account
+test_cloud_compose exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 \
+  -c 'SELECT bytes FROM relay_queue_bytes WHERE singleton;'
+```
+
+Wait for the remaining messages to settle or expire if the query returns a
+nonzero value. Once it returns zero, run `test_cloud_compose stop email-worker`
+and switch both services to the same release before restarting. The old worker
+needs the detached report in queued mail.
 
 Use the disposable PostgreSQL and Mailpit check to exercise both messages
 through HTTP and the worker. It checks the downloaded PDF hash, the captured
