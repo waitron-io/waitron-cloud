@@ -117,7 +117,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const operatorVenues=options.operatorVenues===true;
   if(operatorVenues&&config.production)throw Error('operator_venues.unavailable_in_production');
   if(config.setupPairing&&options.planMode!=='test-venue-levels')throw Error('setup_pairing.test_mode_required');
-  const setupPairing = config.setupPairing ?? (config.demoPairing ? {demo: true as const} : undefined);
+  const setupPairing = config.setupPairing ?? (config.demoPairing || config.preparationPairing
+    ? {demo: config.demoPairing, preparation: config.preparationPairing} : undefined);
   validateProductionGuestMenu(options.productionGuestMenuVenueId,config.production,options.planMode,options.liveGuestMenu);
   if(options.liveGuestMenu&&(config.production||options.planMode!=='test-venue-levels'))throw Error('live_guest_menu.test_mode_required');
   if(options.plannedHandover&&(config.production||options.planMode!=='test-venue-levels'||!options.leaseIssuer))throw Error('planned_handover.test_mode_required');

@@ -29,4 +29,6 @@ Use the certificate authority that signed your local certificate in `--cacert`. 
 
 For a local demo signup rehearsal, set `CLOUD_DEMO_PAIRING=true` in the Compose settings file and keep the HTTPS listener on loopback. This opens the existing signup pages and accepts the signed demo setup request. The browser test in `apps/portal/test/pairing-browser.test.ts` supplies a local Mailpit inbox for signup and sign-in codes. The account service checks for expired demos every minute, including when signup is closed. Keep the setting unset on the real Cloud until the matching Waitron release is ready.
 
+Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign in with a verified account. When you save setup, Cloud creates a preparation venue. The registered box can then renew its lease in the `test` environment. Guest menu addresses, backups and going live reach preparation venues in later slices.
+
 To stop the stack while keeping pairing data, run the same Compose command with `down` instead of `up -d --wait --wait-timeout 90`. Keep the PostgreSQL volume and the same runtime keys when bringing it back up.

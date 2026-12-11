@@ -206,6 +206,16 @@ do not create new usage receipts.
 Backups and venue email are unavailable for demo venues. Public signup stays
 closed pending the matching Waitron release.
 
+### Prepare setup pairing in local rehearsal
+
+With `CLOUD_PREPARATION_PAIRING=true`, Waitron uses the existing signed v5 setup
+requests for Prepare boxes in the `test` environment. Use the same HTTPS callback
+path and the verified account sign-in. Redeem returns `account_bound`. Complete
+creates a venue labelled `preparation` and returns its registration. Retry
+complete with the same signed details, or read signed status to recover the result.
+Cloud binds the pairing attempt to the enabled customer setup path. The installed
+engineer test-box setup uses its own binding.
+
 ### Signed availability for test address lookup
 
 When an address form opens, POST the signed machine-v1 body

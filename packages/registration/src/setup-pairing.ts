@@ -11,9 +11,12 @@ import {RelayError, RelayGrantStore, type RelayConfig} from './relay-grants.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
 import {transaction} from './transaction.ts';
 
+const demoIntent = 'waitron-cloud-pair-demo-v1';
+type Intent = typeof demoIntent | 'preparation' | null;
+
 interface StartRow {
   version: number;
-  intent: string | null;
+  intent: Intent;
   public_key: string;
   redirect_uri: string;
   state: string;
@@ -27,7 +30,7 @@ export type SetupPairingSignIn = (client: PoolClient, session: SessionCredential
 
 interface Attempt {
   version: number;
-  intent: string | null;
+  intent: Intent;
   provisional_registration: Registration | null;
   public_key: string;
   redirect_uri: string;
@@ -48,11 +51,10 @@ interface Attempt {
 }
 
 type SetupClaims<Action extends PairingV4Claims['action']> =
-  Extract<PairingV4Claims, {action: Action}> & {version?: 4 | 5; demo?: boolean};
+  Extract<PairingV4Claims, {action: Action}> & {version?: 4 | 5; intent?: Intent};
 type Business = Pick<Registration, 'organisationId' | 'legalBusinessId'>;
 type Setup = {publicKey: string; redirectUri: string};
-export type SetupPairingAccess = Readonly<Setup> | {readonly demo: true};
-const demoIntent = 'waitron-cloud-pair-demo-v1';
+export type SetupPairingAccess = Readonly<Setup> | Readonly<{demo: boolean; preparation: boolean}>;
 const demoLegalName = 'Waitron Demo S.L.';
 
 interface SignIn {
@@ -75,8 +77,11 @@ const now = async (client: PoolClient): Promise<Date> =>
 async function attempt(client: PoolClient, requestId: string, setup: SetupPairingAccess) {
   if (!isPairingUuid(requestId)) throw unavailable();
   const row = (await client.query<Attempt>('SELECT * FROM setup_pairing_attempts WHERE id=$1 FOR UPDATE', [requestId])).rows[0];
-  if (!row || ('demo' in setup ? row.intent !== demoIntent
-    : row.intent !== null || row.public_key !== setup.publicKey || row.redirect_uri !== setup.redirectUri)) throw unavailable();
+  if (!row) throw unavailable();
+  const admitted = 'publicKey' in setup
+    ? row.intent === null && row.public_key === setup.publicKey && row.redirect_uri === setup.redirectUri
+    : (row.intent === demoIntent && setup.demo) || (row.intent === 'preparation' && setup.preparation);
+  if (!admitted) throw unavailable();
   return row;
 }
 
@@ -108,7 +113,7 @@ async function boundSession(client: PoolClient, row: Attempt, registering: boole
   if (!row.cloud_account_id || !row.cloud_session_id) throw unavailable();
   if (!(await client.query(`SELECT id FROM cloud_accounts WHERE id=$1 AND disabled_at IS NULL FOR ${registering ? 'UPDATE' : 'SHARE'}`,
     [row.cloud_account_id])).rowCount) throw unavailable();
-  if (row.intent === demoIntent) await requireVerifiedAccount(client, row.cloud_account_id);
+  if (row.intent !== null) await requireVerifiedAccount(client, row.cloud_account_id);
   const session = (await client.query<SignIn>(`SELECT s.id,s.absolute_expires_at,s.action_security_revision,c.password_hash
     FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
     WHERE s.id=$1 AND s.account_id=$2 AND s.ended_at IS NULL FOR SHARE OF s`,
@@ -197,7 +202,7 @@ export class SetupPairingStore {
       [codeHash(credentials.token), credentials.accountId])).rows[0];
       if (!session || row.cancelled_at || row.cloud_session_id || session.created_at < row.started_at || row.expires_at <= await now(client))
         throw unavailable();
-      if (row.intent === demoIntent) await requireVerifiedAccount(client, credentials.accountId);
+      if (row.intent !== null) await requireVerifiedAccount(client, credentials.accountId);
 
       // Pairing authority belongs to this request and gives the session no extra account permissions.
       await client.query(`UPDATE setup_pairing_attempts SET cloud_account_id=$2,cloud_session_id=$3,
@@ -264,15 +269,16 @@ export class SetupPairingStore {
     return transaction(this.#pool, async client => {
       const binding = (await client.query<Attempt>('SELECT * FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows[0];
       if (!binding?.cloud_account_id || binding.version !== version || binding.public_key !== claims.publicKey
-        || binding.intent !== (claims.demo ? demoIntent : null)) throw unavailable();
-      const session = await boundSession(client, binding, version === 5);
+        || binding.intent !== (claims.intent ?? null)) throw unavailable();
+      const provision = version === 5 && binding.intent === null;
+      const session = await boundSession(client, binding, provision);
       const row = await attempt(client, requestId, setup);
       const time = await now(client);
       if (session.absolute_expires_at <= time || !sameAuthority(row, session) || row.cancelled_at || row.redeemed_at
         || row.expires_at <= time || !row.code_expires_at || row.code_expires_at <= time
         || row.code_hash !== codeHash(code) || row.code_challenge !== createHash('sha256').update(verifier).digest('base64url'))
         throw unavailable();
-      const provisional = version === 5
+      const provisional = provision
         ? await this.#provision(client, binding.cloud_account_id, requestId, row.public_key, country, time) : undefined;
       if (version === 5 && row.code_expires_at <= await now(client)) throw unavailable();
       await client.query(`UPDATE setup_pairing_attempts SET redeemed_at=$2,expires_at=$3,
@@ -316,13 +322,13 @@ export class SetupPairingStore {
   }
 
   complete(claims: SetupClaims<'complete'>, setup: SetupPairingAccess, country: string) {
-    const {requestId, publicKey, args: [countryCode, venueName, address, taxNumber, legalName]} = claims;
-    if (countryCode !== country || (claims.demo && legalName !== demoLegalName)) throw new PairingError('permission_denied');
+    const {requestId, publicKey, intent = null, args: [countryCode, venueName, address, taxNumber, legalName]} = claims;
+    if (countryCode !== country || (intent === demoIntent && legalName !== demoLegalName)) throw new PairingError('permission_denied');
     const detailsHash = codeHash(JSON.stringify(claims.args));
     return transaction(this.#pool, async client => {
       const binding = (await client.query<Attempt>('SELECT * FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows[0];
       if (!binding?.redeemed_at || !binding.cloud_account_id || binding.public_key !== publicKey
-        || binding.version !== (claims.version ?? 4) || binding.intent !== (claims.demo ? demoIntent : null)) throw unavailable();
+        || binding.version !== (claims.version ?? 4) || binding.intent !== intent) throw unavailable();
       const session = binding.result ? undefined : await boundSession(client, binding, true);
       const row = await attempt(client, requestId, setup);
       if (row.result) {
@@ -346,17 +352,18 @@ export class SetupPairingStore {
         await client.query('UPDATE installations SET setup_pairing_account_id=NULL WHERE id=$1', [provisional.installationId]);
         result = provisional;
       } else {
-        const business = claims.demo ? await businessForDemo(client, binding.cloud_account_id, countryCode)
+        const business = intent === demoIntent ? await businessForDemo(client, binding.cloud_account_id, countryCode)
           : await businessForVenue(client, binding.cloud_account_id, countryCode, taxNumber, legalName);
         result = await register(this.#pool, client, binding.cloud_account_id, requestId, publicKey, business);
       }
-      if (claims.demo) {
+      if (intent === demoIntent) {
         await client.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,
           demo_expires_at=(clock_timestamp() AT TIME ZONE 'UTC' + interval '1 month') AT TIME ZONE 'UTC' WHERE id=$1`,
         [result.venueId, binding.cloud_account_id]);
       } else {
         await client.query('UPDATE organisations SET name=$2 WHERE id=$1 AND name IS NULL', [result.organisationId, legalName]);
       }
+      if (intent === 'preparation') await client.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [result.venueId]);
       await client.query('UPDATE venues SET display_name=$2,setup_address=$3 WHERE id=$1',
         [result.venueId, venueName, JSON.stringify(address)]);
       if (row.expires_at <= await now(client)) throw unavailable();
@@ -367,10 +374,9 @@ export class SetupPairingStore {
   }
 
   start(claims: SetupClaims<'start'>) {
-    const {origin, requestId, publicKey, args: [redirectUri, state, codeChallenge]} = claims;
+    const {origin, requestId, publicKey, intent = null, args: [redirectUri, state, codeChallenge]} = claims;
     return transaction(this.#pool, async client => {
       const version = claims.version ?? 4;
-      const intent = claims.demo ? demoIntent : null;
       await client.query(`INSERT INTO setup_pairing_attempts (id,public_key,redirect_uri,state,code_challenge,version,intent)
         VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING`, [requestId, publicKey, redirectUri, state, codeChallenge, version, intent]);
       const row = (await client.query<StartRow>(`SELECT public_key,redirect_uri,state,code_challenge,version,intent,
@@ -389,7 +395,7 @@ export class SetupPairingStore {
     });
   }
 
-  async status({requestId, publicKey, version = 4, demo}: SetupClaims<'status'>) {
+  async status({requestId, publicKey, version = 4, intent = null}: SetupClaims<'status'>) {
     const row = (await this.#pool.query<Pick<Attempt, 'redeemed_at' | 'expires_at' | 'result' | 'provisional_registration'> & AttemptAuthority & {
       session_id: string | null; action_security_revision: number; password_hash: string | null;
     }>(`SELECT a.redeemed_at,a.expires_at,a.result,a.provisional_registration,a.cloud_session_id,a.cloud_security_revision,a.credential_hash,
@@ -406,7 +412,7 @@ export class SetupPairingStore {
         OR EXISTS (SELECT 1 FROM installations i JOIN venues v ON v.id=i.venue_id
           WHERE i.id=(a.result->>'installationId')::uuid AND i.revoked_at IS NULL
           AND (v.demo_expires_at IS NULL OR v.demo_expires_at>clock_timestamp())))`,
-    [requestId, publicKey, version, demo ? demoIntent : null])).rows[0];
+    [requestId, publicKey, version, intent])).rows[0];
     if (!row) throw unavailable();
     if (row.result) return completedView(requestId, row.expires_at, row.result);
     if (row.redeemed_at && (!row.session_id || !sameAuthority(row, {
