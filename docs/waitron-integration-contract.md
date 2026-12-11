@@ -197,8 +197,11 @@ legalName]`, with the Spanish demo legal name `Waitron Demo S.L.`.
 Complete creates one demo per verified account and gives it its own organisation
 and business. Ordinary venue pairing skips demo organisations.
 Retry the same signed completion or use signed status to recover the registration
-reply. Cloud caps the installation lease at the demo's expiry one calendar month
-after creation. In the [one-host demo setup](../deploy/one-host/README.md), scheduled
+reply. Installation views returned by signed control routes include `demoExpiresAt`
+for demo installations, including when a box provisions its tunnel. It is the stored
+deadline as an ISO 8601 UTC timestamp. Other installations omit the field. Cloud caps
+the installation lease at the demo's expiry one calendar month after creation. In the
+[one-host demo setup](../deploy/one-host/README.md), scheduled
 cleanup removes the expired installation and its Cloud content. It keeps the audit
 history and the account's one-demo binding. If deletion fails, Cloud logs the venue
 ID and database error code and retries on a later pass. Demo installation operations
