@@ -901,7 +901,7 @@ implementation or production evidence.
   The deployed-account check and withdrawal of the exception remain open.
   [D716](superpowers/plans/2026-12-11-d716-one-cloud-venues.md) still needs
   the matching Waitron release before opening demo signup.
-  Preparation venue admission, backups and going live with the same menu address are open.
+  Preparation venue backups and going live with the same menu address are open.
   The [D116 local rehearsal](database-recovery.md#latest-local-one-host-run)
   restored a pending pairing in a fresh database and observed the outage on the test host.
   Rebuilding Spain in Paris, monitoring from a second EU provider and amending

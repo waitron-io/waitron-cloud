@@ -10,6 +10,7 @@ import {SignupStore,createLeaseIssuer,encodeMachine} from '@waitron-cloud/regist
 import {pairingPayload,type PairingClaims} from '../../registration/src/pairing-proof.ts';
 import {startAccountServer} from '../src/server.ts';
 import {createAccountApp} from '../src/app.ts';
+import {accountHttpConfig} from '../src/config.ts';
 import {database,completeEmailProof,emailLoginPolicy} from './fixtures.ts';
 let db:Awaited<ReturnType<typeof database>>;let app:ReturnType<typeof createAccountApp>;
 let owner:{accountId:string;organisationId:string;legalBusinessId:string};let cookie:string;let csrf:string;
@@ -141,6 +142,31 @@ async function bindSetupBox(box: ReturnType<typeof setupBox>, target: typeof app
   assert.equal(redeemed.status, 200);
   return {body, bound: await redeemed.json()};
 }
+
+test('signed Prepare setup registers a preparation venue in normal Cloud mode', async () => {
+  const box = setupBox(5);
+  const target = createAccountApp({
+    pool: db.pool, outbox: db.outbox, leaseIssuer: issuer,
+    factor: {keys: box.keysForAuthenticator, policy: emailLoginPolicy},
+    config: accountHttpConfig({NODE_ENV: 'production', CLOUD_PORTAL_ORIGIN: origin, CLOUD_HTTP_RATE_KEY: db.rateKey,
+      CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: 'true'}),
+  });
+  assert.equal((await request('/api/pairing/start', box.start)).status, 401);
+  const {bound} = await bindSetupBox(box, target);
+  assert.equal(bound.state, 'account_bound');
+  assert.equal(Object.hasOwn(bound, 'provisionalRegistration'), false);
+  assert.equal((await request('/api/pairing/status', box.signed('status', []), {}, box.target)).status, 400);
+  const details = ['ES', 'Café en preparación', demoDetails[2], 'B12345678', 'Café Sol SL'];
+  const complete = () => request('/api/pairing/complete', box.signed('complete', details), {}, target);
+  const response = await complete();
+  assert.equal(response.status, 200);
+  const result = await response.json();
+  assert.equal(result.state, 'complete');
+  assert.deepEqual(await (await complete()).json(), result);
+  assert.deepEqual((await db.pool.query('SELECT id, environment, venue_kind FROM venues')).rows,
+    [{id: result.registration.venueId, environment: 'test', venue_kind: 'preparation'}]);
+  assert.equal((await request('/api/installations/renew', box.renewal(result.registration.installationId), {}, target)).status, 200);
+});
 
 test('one verified account completes at most one demo when two boxes pair together', async () => {
   const first = setupBox('demo'), second = setupBox('demo');

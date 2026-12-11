@@ -69,18 +69,23 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
       }
     }
     if (setup) {
-      const demo = 'demo' in setup;
-      const formats = demo ? [[4, verifyDemo]] as const : [[4, verifyPairingV4Proof], [5, verifyPairingV5Proof]] as const;
-      for (const [version, verify] of formats) {
+      const formats = 'publicKey' in setup
+        ? [[4, verifyPairingV4Proof, null], [5, verifyPairingV5Proof, null]] as const
+        : [
+          ...(setup.demo ? [[4, verifyDemo, 'waitron-cloud-pair-demo-v1']] as const : []),
+          ...(setup.preparation ? [[5, verifyPairingV5Proof, 'preparation']] as const : []),
+        ];
+      for (const [version, verify, intent] of formats) {
         let claims;
-        try { claims = {...verify(body.payload!, body.signature!, origin, action), version, demo}; }
+        try { claims = {...verify(body.payload!, body.signature!, origin, action), version, intent}; }
         catch (error) {
           if (error instanceof PairingError && error.code === 'invalid_proof') continue;
           throw error;
         }
         await consumeKey(claims.publicKey);
-        if (demo ? claims.action === 'start' && !isSetupPairingCallback(claims.args[0])
-          : claims.publicKey !== setup.publicKey || (claims.action === 'start' && claims.args[0] !== setup.redirectUri))
+        if ('publicKey' in setup
+          ? claims.publicKey !== setup.publicKey || (claims.action === 'start' && claims.args[0] !== setup.redirectUri)
+          : claims.action === 'start' && !isSetupPairingCallback(claims.args[0]))
           throw new PairingError('invalid_proof');
         const attempts = new SetupPairingStore(pool);
         if (claims.action === 'start') return c.json(await attempts.start(claims));

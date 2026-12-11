@@ -80,6 +80,31 @@ test('venue billing defaults only for a known owned venue',async()=>{
  }finally{await f.close();}
 });
 
+test('a venue promotion stores one end date for preparation and real venues', async () => {
+ const f = await fixture();
+ try {
+  const preparation = f.venues[0]!, real = f.venues[1]!;
+  assert.equal(typeof f.store.recordPromotion, 'function');
+  await f.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [preparation]);
+  await f.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [real]);
+  for (const venueId of [preparation, real]) {
+   assert.equal(await f.store.recordPromotion(f.scope, venueId, '2027-01-10'), '2027-01-10');
+   assert.equal(await f.store.recordPromotion(f.scope, venueId, '2027-01-10'), '2027-01-10');
+   await assert.rejects(() => f.store.recordPromotion(f.scope, venueId, '2027-01-11'), {code: 'billing_state_conflict'});
+  }
+  await assert.rejects(() => f.store.recordPromotion(f.scope, real, '2027-02-29'), {code: 'invalid_billing_input'});
+  await assert.rejects(() => f.store.recordPromotion(f.other, real, '2027-01-10'), {code: 'billing_scope_not_found'});
+  await assert.rejects(() => f.store.recordPromotion(f.other, f.otherVenue, '2027-01-10'), {code: 'billing_scope_not_found'});
+  const demoAccount = randomUUID();
+  await f.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [demoAccount]);
+  await f.pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 month'
+    WHERE id=$1`, [f.otherVenue, demoAccount]);
+  await assert.rejects(() => f.store.recordPromotion(f.other, f.otherVenue, '2027-01-10'), {code: 'billing_scope_not_found'});
+  assert.deepEqual((await f.pool.query('SELECT promotion_ends_on::text AS ends_on FROM venues WHERE id=ANY($1)',
+   [[preparation, real]])).rows, [{ends_on: '2027-01-10'}, {ends_on: '2027-01-10'}]);
+ } finally { await f.close(); }
+});
+
 test('venue reads and every venue command refuse foreign and unknown identities without effects',async()=>{
  const f=await fixture();try{
   assert.equal(typeof f.store.venue,'function');assert.equal(typeof f.store.history,'function');assert.equal(typeof f.store.renewalViews,'function');

@@ -167,6 +167,21 @@ export class BillingStore{
   const scope=scopeInput(input),venueId=uuid(inputVenueId);
   return transaction(this.pool,async client=>{await lockScope(client,scope);return readBillingVenue({client,scope},venueId);});
  }
+ async recordPromotion(input: BillingScope, inputVenueId: string, inputEnd: string): Promise<string> {
+  const {organisationId, legalBusinessId} = scopeInput(input);
+  const venueId = uuid(inputVenueId), end = billingDate(inputEnd);
+  return transaction(this.pool, async client => {
+   const {rows: [venue]} = await client.query<{end: string | null}>(`SELECT promotion_ends_on::text AS end FROM venues
+     WHERE id=$1 AND organisation_id=$2 AND legal_business_id=$3
+     AND (environment='production' OR venue_kind='preparation') FOR NO KEY UPDATE`,
+   [venueId, organisationId, legalBusinessId]);
+   if (!venue) throw new BillingError('billing_scope_not_found');
+   if (venue.end === end) return end;
+   if (venue.end !== null) throw new BillingError('billing_state_conflict');
+   await client.query('UPDATE venues SET promotion_ends_on=$2 WHERE id=$1', [venueId, end]);
+   return end;
+  });
+ }
  async history(input:BillingScope,inputVenueId:string):Promise<VenueBillingHistory>{
   const scope=scopeInput(input),venueId=uuid(inputVenueId);
   return transaction(this.pool,async client=>{await lockScope(client,scope);return readVenueHistory({client,scope},venueId);});

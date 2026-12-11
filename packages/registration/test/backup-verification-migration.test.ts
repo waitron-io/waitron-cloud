@@ -143,6 +143,7 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
       entry.row.venue_kind=null;
       entry.row.demo_account_id=null;
       entry.row.demo_expires_at=null;
+      entry.row.promotion_ends_on=null;
     }
     for(const entry of allBefore.installations as {row:Record<string,unknown>}[]){
       entry.row.portal_removed_at=null;
