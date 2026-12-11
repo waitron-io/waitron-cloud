@@ -102,10 +102,12 @@ export class LifecycleStore {
    const {rows:installations}=await client.query<{id:string}>(`SELECT id FROM installations
     WHERE venue_id=$1 ORDER BY id FOR UPDATE`,[venueId]);
    const installationIds=installations.map(installation=>installation.id);
+   await client.query('DELETE FROM guest_menus WHERE venue_id=$1',[venueId]);
    await client.query('DELETE FROM remote_hostnames WHERE venue_id=$1',[venueId]);
    await client.query('DELETE FROM remote_placements WHERE venue_id=$1',[venueId]);
    for(const table of ['installation_observations','installation_operations','installation_revocations',
-    'installation_error_reports','address_lookup_calls','installation_services','staff_certificate_exchange']){
+    'installation_error_reports','address_lookup_calls','installation_services','staff_certificate_exchange',
+    'remote_probe_observations','remote_hostname_changes']){
     await client.query(`DELETE FROM ${table} WHERE installation_id=ANY($1::uuid[])`,[installationIds]);
    }
    await client.query('DELETE FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId]);

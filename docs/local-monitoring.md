@@ -14,7 +14,7 @@ applies to future incident changes; enabling it does not resend older alerts.
 
 ## What the monitor checks
 
-The local monitor checks configured services on test installations once a minute:
+The local monitor checks configured services for preparation venues and engineer test installations once a minute. Demo venues receive account mail only.
 
 - **Missing contact:** Cloud has not heard from the installation for 15 minutes. If it
   has never contacted Cloud, the grace starts when monitoring first sees a configured

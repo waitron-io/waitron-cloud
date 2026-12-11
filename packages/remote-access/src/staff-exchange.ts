@@ -5,6 +5,7 @@ import {requireRemotePlan} from './plan-permissions.ts';
 import {isUuid} from './manifest.ts';
 import {validateCsr} from './certificates.ts';
 import {certificateNeedsRenewal} from './renewal.ts';
+import {customerGuestMenuVenueSql,type CustomerMenuCells} from './guest-menu.ts';
 export type StaffCertificateAction='staff-certificate-submit'|'staff-certificate-status';
 export class StaffCertificateError extends Error {readonly code:'invalid_input'|'conflict';constructor(code:StaffCertificateError['code']){super(code);this.code=code;}}
 export interface StaffCertificateRequest {installation_id:string;request_id:string;request_digest:string;revision:number;hostname:string;csr:string;certificate:string|null;certificate_request_id:string|null}
@@ -20,8 +21,8 @@ export async function publishStaffCertificate(client:PoolClient,request:StaffCer
 }
 export class StaffCertificateExchange {
  readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
- readonly #productionScope?:{venueId?:string;cellId:string};
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',productionScope?:{venueId?:string;cellId:string}){
+ readonly #productionScope?:{venueId:string;cellId:string}|CustomerMenuCells;
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',productionScope?:{venueId:string;cellId:string}|CustomerMenuCells){
   this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;
   this.#productionScope=productionScope&&{...productionScope};
  }
@@ -34,7 +35,8 @@ export class StaffCertificateExchange {
    // Read the placement after taking the installation lock so a waiting request sees any committed move.
    const locked=await client.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[routing.installationId]);
    if(!locked.rowCount)throw new InstallationError('invalid_proof');
-   const row=(await client.query(`SELECT i.*,v.environment,h.hostname,h.assigned_hostname,p.cell_id,p.venue_id AS placement_venue_id,s.state
+   const row=(await client.query(`SELECT i.*,v.environment,h.hostname,h.assigned_hostname,p.cell_id,p.venue_id AS placement_venue_id,s.state,
+    ${customerGuestMenuVenueSql} AS customer_menu
     FROM installations i JOIN venues v ON v.id=i.venue_id
     LEFT JOIN remote_placements p ON p.installation_id=i.id LEFT JOIN remote_hostnames h ON h.venue_id=p.venue_id AND h.kind='staff'
     JOIN installation_services s ON s.installation_id=i.id AND s.service='remote_access' WHERE i.id=$1`,[routing.installationId])).rows[0];
@@ -42,9 +44,11 @@ export class StaffCertificateExchange {
    const claims=verifyMachine(envelope,row.public_key,this.#origin,action);
    if(row.revoked_at)throw new InstallationError('revoked');
    const scope=this.#productionScope;
-   const productionAllowed=row.environment==='production'&&scope!==undefined&&row.cell_id===scope.cellId
-    &&row.placement_venue_id===row.venue_id&&(scope.venueId===undefined||row.venue_id===scope.venueId)&&row.hostname===row.assigned_hostname;
-   if((row.environment!=='test'&&!productionAllowed)||!row.hostname||row.state==='unconfigured')throw new InstallationError('permission_denied');
+   const assigned=row.placement_venue_id===row.venue_id&&row.hostname===row.assigned_hostname;
+   const allowed=scope&&'production' in scope
+    ?row.customer_menu&&assigned&&row.cell_id===scope[row.environment==='production'?'production':'preparation']
+    :row.environment==='test'||(scope!==undefined&&assigned&&row.venue_id===scope.venueId&&row.cell_id===scope.cellId&&row.environment==='production');
+   if(!allowed||!row.hostname||row.state==='unconfigured')throw new InstallationError('permission_denied');
    let encodedLease:unknown;try{encodedLease=JSON.parse(claims.lease);}catch{throw new InstallationError('invalid_proof');}
    if(JSON.stringify(encodedLease)!==claims.lease)throw new InstallationError('invalid_proof');
    const lease=verifyLease(encodedLease,this.#trusted,this.#origin);

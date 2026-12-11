@@ -131,6 +131,11 @@ test('unconfigured and production installations are not scheduled; stale checks 
  await db.pool.query("UPDATE venue_monitors SET checked_at=clock_timestamp()-interval '5 minutes 1 second'");assert.equal((await monitor.status()).unknown,1);
 });
 
+test('a configured demo menu does not schedule venue service alerts',async()=>{
+ await db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[venue.venueId,owner.accountId]);
+ assert.equal(await monitor.schedule(),0);
+});
+
 async function remoteServiceAfterCheck() {
  await due();
  assert.equal(await monitor.runOnce(), true);

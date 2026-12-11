@@ -107,7 +107,7 @@ test('points only assigned venue names at a cell with TTL 60 and waits for INSYN
 });
 test('a preparation gateway can publish staff and lasting menu names in their own DNS zones',async t=>{
  const f=await fixture(1,'CNAME',{zoneId:'Z456',suffix:'waitron.io'});t.after(()=>f.close());
- const dns=createRoute53DnsProvider([{zoneId:'Z123',suffix:'test.waitron.io'},{zoneId:'Z456',suffix:'waitron.io'}],f.client);
+ const dns=createRoute53DnsProvider([{zoneId:'Z456',suffix:'waitron.io'},{zoneId:'Z123',suffix:'test.waitron.io'}],f.client);
  const staff='staff-v-11111111-1111-4111-8111-111111111111.test.waitron.io';
  const menu='v-11111111-1111-4111-8111-111111111111.waitron.io';
  await dns.point(staff,'gw.preparation.example.test');

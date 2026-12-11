@@ -151,7 +151,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges):undefined;
   const translation=options.translation&&options.leaseIssuer?(options.translationMachine??new TranslationMachine(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,undefined,options.planMode,allowances)):undefined;
   const staffScope=options.tunnelProvision?.mode==='production'?options.tunnelProvision:
-    options.tunnelProvision?.mode==='customer'?{cellId:options.tunnelProvision.cells.production}:undefined;
+    options.tunnelProvision?.mode==='customer'?options.tunnelProvision.cells:undefined;
   const staffExchange=options.staffCertificates&&options.leaseIssuer
     ?new StaffCertificateExchange(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,options.planMode,staffScope)
     :undefined;

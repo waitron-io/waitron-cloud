@@ -45,6 +45,12 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
  await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=$3,
   display_name='Synthetic café',setup_address='["Synthetic address"]' WHERE id=$1`,[venueId,accountId,expiry]);
  await seedDemoMenu(venueId,installationId);
+ const menuName=`v-${venueId}.menus.example.test`;
+ await pool.query(`INSERT INTO remote_probe_observations(installation_id,venue_id,service,configuration_revision,hostname,status,checked_at,elapsed_ms)
+  VALUES($1,$2,'public',1,$3,'healthy',now(),10)`,[installationId,venueId,menuName]);
+ await pool.query(`INSERT INTO remote_hostname_changes(installation_id,account_id,kind,hostname,configuration_revision)
+  VALUES($1,$2,'public',$3,1)`,[installationId,accountId,menuName]);
+ await pool.query("INSERT INTO guest_menus(venue_id,revision,state) VALUES($1,1,'blocked')",[venueId]);
  await pool.query(`UPDATE venues SET display_name='Existing venue',setup_address='["Existing address"]' WHERE id=$1`,[f.venueId]);
  await pool.query(`INSERT INTO setup_pairing_attempts(id,intent,public_key,redirect_uri,state,code_challenge,cloud_account_id,result)
   VALUES($1,'waitron-cloud-pair-demo-v1',$2,'https://box.example.test/return','state','challenge',$3,$4)`,[operationId,installationKey,accountId,paired]);
@@ -88,6 +94,7 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
   ['owner_transfers','organisation_id',organisationId],['translation_consents','venue_id',venueId],
   ['password_reset_requests','token_hash',recoveryTokenHash],
   ['remote_hostnames','venue_id',venueId],['remote_placements','venue_id',venueId],['staff_certificate_exchange','installation_id',installationId],
+  ['remote_probe_observations','installation_id',installationId],['remote_hostname_changes','installation_id',installationId],['guest_menus','venue_id',venueId],
  ]) assert.equal((await pool.query(`SELECT 1 FROM ${table} WHERE ${column}=$1`,[id])).rowCount,0,table);
  assert.deepEqual((await pool.query('SELECT display_name,setup_address,venue_kind,demo_account_id FROM venues WHERE id=$1',[venueId])).rows,
   [{display_name:null,setup_address:null,venue_kind:'demo',demo_account_id:accountId}]);
