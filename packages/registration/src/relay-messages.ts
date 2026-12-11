@@ -108,12 +108,11 @@ export class RelayMessages {
     if(expiry<=now)messageError('invalid_message');
     const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];
     relayHoursLink(submitted,grant.management_origin);
-    if(submitted.class==='daily_report'&&!submitted.report&&!relayDailyReportLink(submitted,grant.management_origin))
+    if(submitted.class==='daily_report'&&!relayDailyReportLink(submitted,grant.management_origin))
      messageError('invalid_message');
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
-    // A verified upload can enter the queue without its detached report.
     const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin,
-     ...(submitted.class==='daily_report'&&submitted.report?{verifiedReport:true}:detached&&{detached})});
+     ...(detached&&{detached})});
     row=(await client.query<MessageRow>(`INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,payload,expires_at)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[metadata.installation_id,metadata.message_id,grantId,revision,submitted.class,binding,replayKey,metadata.key_id,encrypted,new Date(expiry)])).rows[0]!;
     // The INSERT's byte trigger may wait after every earlier check; acquire no new locks.
@@ -122,6 +121,11 @@ export class RelayMessages {
     if(counterEnd.getTime()<=now)throw new RelayBoundsError('relay_unavailable',{cause:{kind:'relay_counter_expired',counterEndsAt:counterEnd.getTime(),observedAt:now}});
     created=true;
    }else if(!reservation.replay)messageError('relay_unavailable');
+   if(action==='email-cancel'){
+    // Settlement can change sending to queued while authority is checked.
+    row=(await client.query<MessageRow>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE',[claims.installationId,body.messageId])).rows[0]!;
+    if(row.state==='sending')await client.query('UPDATE relay_messages SET cancel_requested=true WHERE installation_id=$1 AND message_id=$2 AND NOT cancel_requested',[claims.installationId,body.messageId]);
+   }
    if(row.state==='queued'&&(row.expires_at.getTime()<=now||action==='email-cancel')){
     const state=row.expires_at.getTime()<=now?'expired':'cancelled';
     // Handoff may acquire the row after our read; only queued content can be cleared.

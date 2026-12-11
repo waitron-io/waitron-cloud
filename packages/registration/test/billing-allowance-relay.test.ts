@@ -9,7 +9,7 @@ import type {AllowanceVersion} from '../src/billing-allowance-rules.ts';
 import {RelayGrantStore} from '../src/relay-grants.ts';
 import {transaction} from '../src/transaction.ts';
 import {fixture} from './fixtures/relay-worker.ts';
-import {dailyReport, invoice} from './fixtures/paid-relay.ts';
+import {dailyReportTotals, invoice} from './fixtures/paid-relay.ts';
 import {captured} from './fixtures/captured-mail.ts';
 import {config as sesConfig,keys as recipientKeys} from './fixtures/mail-attempt.ts';
 import {smtpConfig,tlsSmtp} from './fixtures/ses-smtp.ts';
@@ -474,7 +474,7 @@ test('paid reports and PDFs finish in Mailpit without connecting to SES', async 
   sesSmtp: {smtp: {...smtpConfig, port: provider.port}, trust: {ca: provider.cert},
    scope: {venueId: venue.venueId, installationId: venue.installation, recipient, from: 'orders@cafe.example.test'}}}, mode, options);
 
- for (const {body, detached} of [invoice({...venue.body(), recipient}), dailyReport({...venue.body(), recipient})]) {
+ for (const {body, detached} of [invoice({...venue.body(), recipient}), {body: dailyReportTotals({...venue.body(), recipient}), detached: undefined}]) {
   assert.equal((await f.messages.execute('email-submit', venue.proof('email-submit', body), detached)).created, true);
   assert.equal(await worker.runOnce(), true);
   assert.equal((await f.row(body.messageId)).state, 'accepted');

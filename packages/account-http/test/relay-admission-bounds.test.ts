@@ -107,7 +107,7 @@ test('missing byte tally returns fixed relay unavailable and rolls back the atte
  }finally{await f.close();}
 });
 
-test('the larger chunked submit limit is reserved for authenticated invoice and report envelopes', async t => {
+test('the larger chunked submit limit is reserved for authenticated invoices', async t => {
  const f = await relayFixture();
  t.after(() => f.close());
  const venue = await f.venue();

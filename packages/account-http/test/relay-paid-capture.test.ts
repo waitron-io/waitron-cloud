@@ -19,7 +19,7 @@ type Summary = {ID: string; MessageID: string; Size: number};
 type Mailbox = {Name: string; Address: string};
 type Detail = {From: Mailbox; ReplyTo: Mailbox[]; Text: string; HTML: string; Attachments: {PartID: string; FileName: string; ContentType: string}[]};
 
-test('the paid HTTP relay captures a maximum PDF and only the summary of a near-limit report in Mailpit', async t => {
+test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report upload', async t => {
  const f = await relayFixture();
  t.after(() => f.close());
  const venue = await f.venue();
@@ -45,42 +45,23 @@ test('the paid HTTP relay captures a maximum PDF and only the summary of a near-
  const report = dailyReport({...venue.body, messageId: randomUUID()}, {
   ...reportDetails, openFloats: [...reportDetails.openFloats, ...Array<string>(18400).fill('&'.repeat(80))],
  });
- report.body.facts.salesUrl = 'https://manage.example.test/sales/daily-report/2026-11-29';
- const reportProof = venue.proof('email-submit', report.body);
- const malformed = dailyReport({...venue.body, messageId: randomUUID()}, {
-  ...reportDetails, topSellers: [{...reportDetails.topSellers[0], quantity: 1.25}],
- });
- for (const invalid of [
-  {...reportProof, report: report.detached.report.slice(1)},
-  {...reportProof, report: '[' + report.detached.report.slice(1)},
-  {...venue.proof('email-submit', malformed.body), ...malformed.detached},
- ]) {
-  const refused = await f.request('submit', invalid);
-  assert.equal(refused.status, 400, refused.text);
-  assert.deepEqual(refused.body, {error: 'invalid_message'});
- }
- for (const {body, detached} of [bill, report]) {
-  const envelope = {...venue.proof('email-submit', body), ...detached};
-  if (body.class === 'daily_report') {
-   const bytes = Buffer.byteLength(JSON.stringify(envelope));
-   assert.ok(bytes > 1550000 && bytes <= 1572864, String(bytes));
-  }
-  const queued = await f.request('submit', envelope);
-  assert.equal(queued.status, 202, queued.text);
-  if (body.class === 'invoice') {
-   const {bytes} = (await f.db.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0];
-   assert.ok(bytes > 1000000 && bytes < 2000000, String(bytes));
-  } else {
-   const {bytes} = (await f.db.pool.query('SELECT octet_length(payload) AS bytes FROM relay_messages WHERE message_id=$1', [body.messageId])).rows[0];
-   assert.ok(bytes > 0 && bytes <= 4096 + 28, String(bytes));
-  }
- }
+ const upload = {...venue.proof('email-submit', report.body), ...report.detached};
+ const uploadBytes = Buffer.byteLength(JSON.stringify(upload));
+ assert.ok(uploadBytes > 1550000 && uploadBytes <= 1572864, String(uploadBytes));
+ const refused = await f.request('submit', upload);
+ assert.equal(refused.status, 413, refused.text);
+ assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM relay_messages')).rows[0].n, 1);
+
+ const billQueued = await f.request('submit', {...venue.proof('email-submit', bill.body), ...bill.detached});
+ assert.equal(billQueued.status, 202, billQueued.text);
+ const {bytes: reservedBytes} = (await f.db.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0];
+ assert.ok(reservedBytes > 1000000 && reservedBytes < 2000000, String(reservedBytes));
  const worker = new RelayWorker(f.db.pool, {
   mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT), freeAllowanceRequired: false,
  }, paidPlan.planMode, paidPlan.allowances);
- for (let i = 0; i < 3; i++) assert.equal(await worker.runOnce(), true);
+ for (let i = 0; i < 2; i++) assert.equal(await worker.runOnce(), true);
  assert.equal(await worker.runOnce(), false);
 
  const signing = fakeVenueMailProviders('cloud.example.test', ['cafe.example.test']);
@@ -126,11 +107,6 @@ test('the paid HTTP relay captures a maximum PDF and only the summary of a near-
  assert.equal(bytes.length, pdf.length);
  assert.equal(createHash('sha256').update(bytes).digest('hex'), bill.body.attachment.sha256);
 
- const {size: reportMailBytes, detail: capturedReport} = await capture(report.body.messageId);
- assert.ok(reportMailBytes < 4096, String(reportMailBytes));
- assert.equal(capturedReport.Attachments.length, 0);
- assert.match(capturedReport.HTML, /href="https:\/\/manage\.example\.test\/sales\/daily-report\/2026-11-29"/);
- assert.doesNotMatch(capturedReport.Text + capturedReport.HTML, /Drawer One|Ana Float|Patio/);
  const {detail: capturedReminder} = await capture(reminder.messageId);
  assert.deepEqual(capturedReminder.From, {Address: afterSigning.address, Name: afterSigning.name});
  assert.deepEqual(capturedReminder.ReplyTo.map(({Address}) => Address), [afterSigning.replyTo]);
@@ -190,16 +166,17 @@ test('invalid signed report totals do not queue', async t => {
  const signTotals = (facts: object) => venue.proof('email-submit', {...body, facts});
  const {gross, ...missingGross} = body.facts.totals;
  const cases = [
+  ['complete old upload', {...venue.proof('email-submit', uploaded), ...detached}, 'invalid_input'],
   ['signed proof alone', venue.proof('email-submit', {...body, report: uploaded.report})],
-  ['detached report alone', {...venue.proof('email-submit', body), ...detached}],
+  ['detached report alone', {...venue.proof('email-submit', body), ...detached}, 'invalid_input'],
   ['missing total', signTotals({...body.facts, totals: missingGross})],
   ['wrong origin', signTotals({...body.facts, salesUrl: 'https://wrong.example.test/sales/daily-report/2026-11-29'})],
   ['wrong date', signTotals({...body.facts, salesUrl: 'https://manage.example.test/sales/daily-report/2026-11-28'})],
  ] as const;
- for (const [label, request] of cases) {
+ for (const [label, request, error = 'invalid_message'] of cases) {
   const refused = await f.request('submit', request);
   assert.equal(refused.status, 400, label + ': ' + refused.text);
-  assert.deepEqual(refused.body, {error: 'invalid_message'}, label);
+  assert.deepEqual(refused.body, {error}, label);
  }
  assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_messages')).rows[0].count, '0');
  assert.equal((await f.db.pool.query("SELECT count(*) FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].count, '0');

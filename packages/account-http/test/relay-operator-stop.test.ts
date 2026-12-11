@@ -94,7 +94,10 @@ test('stopped status cancel and exact replay retain queued sending and terminal 
   await command(f,'--stop');const n=(await f.db.pool.query('SELECT count(*) FROM relay_reservations')).rows[0].count;
   const replay=await submit(api,v);assert.equal(replay.status,200);assert.equal(replay.body.state,'queued');assert.deepEqual((await read(api,v)).body,replay.body);
   assert.equal((await submit(api,v,{...v.body,recipient:'different@example.test'})).status,409);
-  const beforeSending=await snapshot(f);assert.equal((await read(api,sending,'cancel')).body.state,'sending');assert.equal((await submit(api,sending)).body.state,'sending');assert.deepEqual(await snapshot(f),beforeSending);
+  const beforeSending=await snapshot(f);assert.equal((await read(api,sending,'cancel')).body.state,'sending');assert.equal((await submit(api,sending)).body.state,'sending');const expected = beforeSending.relay_messages as {row: {message_id: string; cancel_requested: boolean}}[];
+  const inFlight = expected.find(({row})=>row.message_id===sending.body.messageId)!;
+  assert.equal(inFlight.row.cancel_requested,false);inFlight.row.cancel_requested=true;
+  assert.deepEqual(await snapshot(f),beforeSending);
   const bytes=Number((await f.db.pool.query('SELECT bytes FROM relay_queue_bytes')).rows[0].bytes),length=Number((await f.db.pool.query('SELECT octet_length(payload) AS bytes FROM relay_messages WHERE message_id=$1',[expired.body.messageId])).rows[0].bytes);
   const expiry=await read(api,expired);assert.equal(expiry.body.state,'expired');assert.equal(expiry.body.statusRevision,2);
   assert.deepEqual((await submit(api,expired)).body,expiry.body);assert.deepEqual((await read(api,expired,'cancel')).body,expiry.body);

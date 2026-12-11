@@ -165,16 +165,12 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 - Use the pinned test venue, box and sender to check a direct invitation to the
   approved inbox and read the feedback. The first forwarded invitation kept
   the venue signature and reached spam. [Stockholm trial](../superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
-- Cloud accepts signed report totals with the exact dated Sales link. Switch the
-  box to signed totals, then retire full-report uploads. Verify the paid grant
-  and sender on the paired Waitron box and repeat the daily-summary check on Amazon Test Cloud at 96 MiB. Open the captured link
+- Verify the paid grant and sender on the paired Waitron box and repeat the
+  daily-summary check on Amazon Test Cloud at 96 MiB. Open the captured link
   from an A2004 box while signed out, signed in without `report.view`, and
   signed in with it. The paired invoice already passed at 96 MiB in a separate
   run. [Report and invoice checks](../transactional-email-relay-contract.md#daily-reports-and-invoices) ·
   [Invoice result](https://github.com/waitron-io/waitron-cloud/pull/1582).
-- Bound recovery when a relay worker repeatedly loses a queued claim before
-  handing off the email. Settle a cancellation if SMTP temporarily refuses the
-  in-flight attempt. [D715 plan](../superpowers/plans/2026-12-11-d715-report-streaming.md).
 - Qualify live shared sending and signing-key rotation, feedback that pauses a
   venue, and retry after lifting a hard bounce. Waitron still needs its pause
   controls. Configure owner and operator notice delivery and turn on the paid mail
