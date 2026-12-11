@@ -127,6 +127,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const billingMethods=validateBillingMethodsOptions(options.billingMethods,options.planMode??'existing',billingAccount);
   if(options.tunnelProvision?.mode==='production'&&
     (!config.production||options.tunnelProvision.venueId!==options.productionGuestMenuVenueId))throw Error('production_tunnel_invalid');
+  if(options.tunnelProvision?.mode==='customer'&&(!config.production||options.productionGuestMenuVenueId))throw Error('customer_menu_cells_invalid');
   if(options.tunnelProvision&&!options.leaseIssuer)throw Error('tunnel_provision.installation_issuer_required');
   if(options.addressLookup&&!options.leaseIssuer)throw Error('address_lookup.installation_issuer_required');
   if(options.relay&&!options.leaseIssuer)throw Error('relay.installation_issuer_required');
@@ -149,9 +150,10 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const exitDownloads=options.captures&&(options.planMode==='test-free-paid'||options.planMode==='test-venue-levels')
     ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges):undefined;
   const translation=options.translation&&options.leaseIssuer?(options.translationMachine??new TranslationMachine(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,undefined,options.planMode,allowances)):undefined;
-  const staffPilot=options.tunnelProvision?.mode==='production'?options.tunnelProvision:undefined;
+  const staffScope=options.tunnelProvision?.mode==='production'?options.tunnelProvision:
+    options.tunnelProvision?.mode==='customer'?{cellId:options.tunnelProvision.cells.production}:undefined;
   const staffExchange=options.staffCertificates&&options.leaseIssuer
-    ?new StaffCertificateExchange(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,options.planMode,staffPilot)
+    ?new StaffCertificateExchange(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,options.planMode,staffScope)
     :undefined;
   const streams=options.captures?.managedStreams&&options.leaseIssuer?new ManagedStreamMachines(pool,options.leaseIssuer,config.portalOrigin,options.captures.vault,options.captures.managedStreams,options.leaseTrust,options.planMode):undefined;
   const paidRelay=!config.production&&options.planMode==='test-venue-levels'&&!!allowances&&options.relay?.testInbox===true;

@@ -235,6 +235,12 @@ For a Route 53 zone, set `acme.dnsModule` to the absolute path of
 `packages/remote-access/src/route53-dns-env.ts`. Supply `CLOUD_DNS_ZONE_ID` and
 `CLOUD_DNS_SUFFIX` to the worker, along with the AWS SDK's normal credentials.
 The suffix must equal the configured country zone, not a parent of it.
+For ordinary customer menus, give the worker the production zone in these
+settings. Supply `CLOUD_DNS_PREPARATION_ZONE_ID` and
+`CLOUD_DNS_PREPARATION_SUFFIX` for the preparation cell's other names. The
+worker uses the most specific configured suffix, so a preparation box's menu
+DNS record and certificate challenge go to the production zone. Give the worker
+the same narrow record grants in each zone it uses.
 For the test installation, these are zone `Z01032422MAQ3V1X559WP` and suffix
 `test.waitron.io`. Keep credentials in a private environment file on the server.
 Grant only `route53:ChangeResourceRecordSets` for TXT records matching

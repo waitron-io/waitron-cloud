@@ -552,6 +552,7 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...namedBox,...cell,...pilot},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
   [{...production,...namedBox,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
   [{...production,...namedBox,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
+  [{...production,CLOUD_CUSTOMER_MENU_CELLS:'invalid'},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
  ] as const){
   const running=cli(overrides);
   try{
@@ -671,6 +672,24 @@ test('production tunnel CLI serves the named test menu only when the explicit se
    assert.equal(response.status,status);
   }finally{if(running.child.exitCode===null)await running.stop();}
  }
+});
+
+test('ordinary production account starts its private customer menu reader',async t=>{
+ const key=()=>randomBytes(32).toString('base64');
+ const box=await guestMenuFixture(db,'production'),production=randomUUID();
+ const remote=new RemoteAccessStore(db.pool);
+ await remote.createCell({id:production,country:'ES',provider:'aws',environment:'production',suffix:'customer-menu.example.test',
+  subnet:28,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ const placement=await remote.provision(box.installationId,production,key());
+ const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ const configOptions={...config(),portalOrigin:'https://example.invalid',production:true};
+ const options={pool:db.pool,outbox:db.outbox,config:configOptions,leaseIssuer:createLeaseIssuer(issuerKey),
+  tunnelProvision:{mode:'customer' as const,cells:{production,preparation:randomUUID()}},guestMenuAuthorityBind:{host:'127.0.0.1',port:0},port:0};
+ const running=await startAccountServer(options);
+ t.after(()=>running.close());
+ assert.ok(running.guestMenuAuthorityPort);
+ const url=`http://127.0.0.1:${running.guestMenuAuthorityPort}/guest-menu/${box.venueId}/${box.installationId}/${production}/${placement.publicHostname}`;
+ assert.equal((await fetch(url)).status,204);
 });
 
 test('production account startup fails when its private guest menu bind is occupied',async t=>{

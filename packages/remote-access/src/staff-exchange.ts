@@ -20,10 +20,10 @@ export async function publishStaffCertificate(client:PoolClient,request:StaffCer
 }
 export class StaffCertificateExchange {
  readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
- readonly #productionPilot?:{venueId:string;cellId:string};
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',productionPilot?:{venueId:string;cellId:string}){
+ readonly #productionScope?:{venueId?:string;cellId:string};
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',productionScope?:{venueId?:string;cellId:string}){
   this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;
-  this.#productionPilot=productionPilot&&{venueId:productionPilot.venueId,cellId:productionPilot.cellId};
+  this.#productionScope=productionScope&&{...productionScope};
  }
  authenticate(action:StaffCertificateAction,envelope:unknown){return new InstallationStore(this.#pool,this.#issuer,this.#origin,this.#trusted).authenticate(action,envelope);}
  async execute(action:StaffCertificateAction,envelope:unknown){
@@ -41,9 +41,9 @@ export class StaffCertificateExchange {
    if(!row)throw new InstallationError('invalid_proof');
    const claims=verifyMachine(envelope,row.public_key,this.#origin,action);
    if(row.revoked_at)throw new InstallationError('revoked');
-   const pilot=this.#productionPilot;
-   const productionAllowed=row.environment==='production'&&pilot!==undefined&&row.venue_id===pilot.venueId
-    &&row.placement_venue_id===pilot.venueId&&row.cell_id===pilot.cellId&&row.hostname===row.assigned_hostname;
+   const scope=this.#productionScope;
+   const productionAllowed=row.environment==='production'&&scope!==undefined&&row.cell_id===scope.cellId
+    &&row.placement_venue_id===row.venue_id&&(scope.venueId===undefined||row.venue_id===scope.venueId)&&row.hostname===row.assigned_hostname;
    if((row.environment!=='test'&&!productionAllowed)||!row.hostname||row.state==='unconfigured')throw new InstallationError('permission_denied');
    let encodedLease:unknown;try{encodedLease=JSON.parse(claims.lease);}catch{throw new InstallationError('invalid_proof');}
    if(JSON.stringify(encodedLease)!==claims.lease)throw new InstallationError('invalid_proof');

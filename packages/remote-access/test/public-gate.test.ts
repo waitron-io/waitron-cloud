@@ -1110,6 +1110,15 @@ test('production gateway requires its private reader even for a cached menu',asy
   'http://10.79.0.3:3445/guest-menu/30000000-0000-4000-8000-000000000012/40000000-0000-4000-8000-000000000013'));
 });
 
+test('the production gateway sends its cell and the signed route hostname to the menu reader',async t=>{
+ const cellId='10000000-0000-4000-8000-000000000001';
+ const menu=gatewayGuestMenu({...productionMenuEnabled,GATEWAY_CELL_ID:cellId},false)!;
+ const route={venueId:'20000000-0000-4000-8000-000000000002',installationId:'30000000-0000-4000-8000-000000000003',publicHostname:'menu.example.test'};
+ t.mock.method(globalThis,'fetch',async(url:string)=>new Response(null,{status:new URL(url).pathname===
+  `/guest-menu/${route.venueId}/${route.installationId}/${cellId}/menu.example.test`?204:404}));
+ assert.equal(await menu.authorize(route,new AbortController().signal),true);
+});
+
 test('gateway validates the public menu switch before network startup',()=>{
  const metered={GATEWAY_CELL_ID:'00000000-0000-0000-0000-000000000001',GATEWAY_TRAFFIC_MODE:'test',GATEWAY_TRAFFIC_COUNTRY:'ES',
   GATEWAY_TRAFFIC_ENVIRONMENT:'test',GATEWAY_TRAFFIC_SOCKET_DIRECTORY:'/state/traffic',GATEWAY_TRAFFIC_OPERATIONAL_SOURCES:'["127.0.0.2"]'};

@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {after,before,test} from 'node:test';
 import {verifyLease,type SignedEnvelope} from '@waitron-cloud/registration';
 import {staffExchangeFixture} from '../../remote-access/test/staff-exchange-fixture.ts';
+import {createAccountApp} from '../src/app.ts';
 let f:Awaited<ReturnType<typeof staffExchangeFixture>>;
 before(async()=>{f=await staffExchangeFixture();});after(async()=>f?.close());
 const submit='staff-certificate-submit',status='staff-certificate-status';
@@ -127,4 +128,27 @@ test('only the placed production pilot can exchange its assigned certificate',as
  assert.equal((await request(pilot,status,lookup)).status,403);
  assert.deepEqual((await f.db.pool.query('SELECT installation_id,request_id FROM staff_certificate_exchange WHERE installation_id IN ($1,$2)',
   [pilot.installationId,other.installationId])).rows,[{installation_id:pilot.installationId,request_id:id}]);
+});
+
+test('ordinary Cloud issues only the currently placed real box its own assigned certificate',async t=>{
+ const f=await staffExchangeFixture();t.after(()=>f.close());
+ const production=await f.productionCell(),otherCell=randomUUID();
+ const preparation=(await f.db.pool.query("SELECT id FROM remote_cells WHERE environment='test'")).rows[0].id;
+ await f.store.createCell({id:otherCell,country:'ES',provider:'aws',environment:'production',suffix:'other-real.example.test',subnet:54,
+  publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.example.test:51820'});
+ const target=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,leaseIssuer:f.issuer,staffCertificates:true,
+  config:{portalOrigin:f.origin,production:true,rateKey:f.db.rateKey,trustedProxyIps:[]},
+  tunnelProvision:{mode:'customer',cells:{production,preparation}}});
+ const box=await f.productionVenue();
+ const {body}=await f.placePilot(box,target);
+ const request=(body:unknown)=>f.request(submit,box.proof(submit,body),{},target);
+ const accepted=await request(body);
+ assert.equal(accepted.status,200,await accepted.clone().text());
+ assert.equal((await accepted.json()).hostname,body.hostname);
+ assert.equal((await request({...body,hostname:`staff-v-${randomUUID()}.pilot.example.test`})).status,409);
+ await f.db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[otherCell,box.venueId]);
+ assert.equal((await request(body)).status,403);
+ await f.db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[production,box.venueId]);
+ await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[box.installationId]);
+ assert.equal((await request(body)).status,403);
 });

@@ -35,11 +35,18 @@ try {
   validateProductionGuestMenu(productionGuestMenuVenueId,process.env.NODE_ENV==='production',planMode);
   const productionCellId=process.env.CLOUD_PRODUCTION_TUNNEL_CELL_ID;
   const namedTestBoxInstallationId=process.env.CLOUD_NAMED_TEST_BOX_INSTALLATION_ID;
+  const customerMenuCells=process.env.CLOUD_CUSTOMER_MENU_CELLS;
   if(namedTestBoxInstallationId!==undefined&&
     (!isUuid(namedTestBoxInstallationId)||productionGuestMenuVenueId===undefined||!isUuid(productionCellId)))
     throw new Error('named_test_box_invalid');
   let tunnelProvision:TunnelProvisionOptions|undefined;
-  if(productionCellId!==undefined){
+  if(customerMenuCells){
+    const [production,preparation,...extra]=customerMenuCells.split(',');
+    if(process.env.NODE_ENV!=='production'||planMode!=='existing'||productionGuestMenuVenueId!==undefined||productionCellId!==undefined||
+      !isUuid(production)||!isUuid(preparation)||production===preparation||extra.length)throw Error('customer_menu_cells_invalid');
+    if(!process.env.CLOUD_INSTALLATION_ISSUER_KEY)throw Error('production_tunnel_issuer_required');
+    tunnelProvision={mode:'customer',cells:{production,preparation}};
+  }else if(productionCellId!==undefined){
     if(!isUuid(productionCellId)||productionGuestMenuVenueId===undefined)
       throw new Error('production_tunnel_invalid');
     if(!process.env.CLOUD_INSTALLATION_ISSUER_KEY)throw new Error('production_tunnel_issuer_required');
@@ -125,6 +132,8 @@ try {
     ?'CLOUD_NAMED_TEST_BOX_INSTALLATION_ID requires lowercase UUIDs for itself, CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID and CLOUD_PRODUCTION_TUNNEL_CELL_ID'
     :reason==='production_tunnel_invalid'
     ?'CLOUD_PRODUCTION_TUNNEL_CELL_ID requires a lowercase UUID and CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID in production with existing plans'
+    :reason==='customer_menu_cells_invalid'
+    ?'CLOUD_CUSTOMER_MENU_CELLS requires production and preparation UUIDs in that order, in production with existing plans and without a pilot'
     :reason==='production_tunnel_issuer_required'
     ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY for the production tunnel'
     :reason==='production_guest_menu_bind_failed'

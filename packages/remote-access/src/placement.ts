@@ -83,7 +83,8 @@ export class RemoteAccessStore {
    await requireRemotePlan(client,installationId,this.#planMode,false);
    const install=(await client.query('SELECT * FROM installations WHERE id=$1 FOR UPDATE',[installationId])).rows[0];
    if(!install)fail('installation_unavailable');if(install.revoked_at)fail('revoked');
-   const environment=(await client.query('SELECT environment FROM venues WHERE id=$1',[install.venue_id])).rows[0]?.environment;
+   const venue=(await client.query('SELECT environment,venue_kind FROM venues WHERE id=$1',[install.venue_id])).rows[0];
+   const environment=venue?.environment;
    const cell=(await client.query('SELECT * FROM remote_cells WHERE id=$1 FOR UPDATE',[cellId])).rows[0];
    if(!cell||cell.environment!==environment)fail('cell_unavailable');
    const zone=(await client.query('SELECT suffix FROM remote_country_zones WHERE country=$1 AND environment=$2',[cell.country,cell.environment])).rows[0];
@@ -117,10 +118,15 @@ export class RemoteAccessStore {
     await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[install.venue_id,installationId,peerPublicKey]);
    }else{
     if(cell.next_address>=66)fail('cell_full');
+    // The public menu name follows the venue when its preparation box goes live.
+    const publicZone=venue.venue_kind==='preparation'||venue.venue_kind==='demo'
+     ?(await client.query("SELECT suffix FROM remote_country_zones WHERE country=$1 AND environment='production'",[cell.country])).rows[0]
+     :zone;
+    if(!publicZone)fail('zone_unavailable');
     const address=`10.77.${cell.subnet}.${cell.next_address}`;
     await client.query('INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port) VALUES($1,$2,$3,$4,$5,$6)',[install.venue_id,installationId,cellId,address,peerPublicKey,port]);
     const stem=`v-${install.venue_id}`;
-    await client.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[`staff-${stem}.${zone.suffix}`,install.venue_id,`${stem}.${zone.suffix}`]);
+    await client.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[`staff-${stem}.${zone.suffix}`,install.venue_id,`${stem}.${publicZone.suffix}`]);
     await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[cellId]);
    }
    const result=(await placement(client,installationId))!;

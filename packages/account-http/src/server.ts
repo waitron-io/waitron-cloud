@@ -96,8 +96,9 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
   });
   const bind=options.guestMenuAuthorityBind??guestMenuAuthority;
   const namedTestBox=options.tunnelProvision?.mode==='pinned'?options.tunnelProvision:undefined;
-  const menuReader=options.productionGuestMenuVenueId
-    ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,options.productionGuestMenuVenueId,namedTestBox)
+  const menuAuthority=options.tunnelProvision?.mode==='customer'?options.tunnelProvision.cells:options.productionGuestMenuVenueId;
+  const menuReader=menuAuthority
+    ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,menuAuthority,namedTestBox)
       .catch(cause=>{throw new Error('production_guest_menu_bind_failed',{cause});})
     :undefined;
   try{
