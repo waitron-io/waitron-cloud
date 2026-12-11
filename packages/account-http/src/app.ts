@@ -169,6 +169,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const addressLookup=options.addressLookup&&options.leaseIssuer?new AddressLookupMachine(pool,options.leaseIssuer,config.portalOrigin,config.rateKey,options.addressLookup,options.leaseTrust,
    (cap,venueId)=>warnAboutAddressCap(pool,limiter,outbox,operatorAccountId,cap,venueId,operatorVenues)):undefined;
   const tunnelProvision=options.tunnelProvision&&options.leaseIssuer?new TunnelProvisionMachine(pool,options.leaseIssuer,config.portalOrigin,options.tunnelProvision,options.leaseTrust,options.planMode):undefined;
+  const customerGuestMenu=options.tunnelProvision?.mode==='customer';
   const plannedHandover=options.plannedHandover?new PlannedHandover(pool,config.portalOrigin):undefined;
   const signup = new SignupStore(pool, outbox, options.passwordScreening); const recovery = new PasswordRecoveryStore(pool, outbox, options.passwordScreening);
   const passkeys = new PasskeyStore(pool, {rpName: 'Waitron Cloud', rpId: origin.hostname, origin: config.portalOrigin}, options.passkeyAdapter,outbox);
@@ -216,7 +217,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path.startsWith('/api/account/owner-recovery/')||['/api/installations/owner-recovery-read','/api/installations/owner-recovery-approve','/api/installations/owner-recovery-refuse'].includes(c.req.path))return ownerRecoveryResponse(c,{store:ownerRecovery,origin:config.portalOrigin,secure,ip,consume});
     if(relay&&['/v1/installations/email/submit','/v1/installations/email/status','/v1/installations/email/cancel'].includes(c.req.path))return relayMessageResponse(c,{relay,ip,consume});
     if(['/api/account/staff-email/preview','/api/account/staff-email/approve'].includes(c.req.path))return staffEmailResponse(c,{pool,origin:config.portalOrigin,consume,grants:staffEmailGrants});
-    if(c.req.path.startsWith('/api/account/guest-menu/'))return guestMenuResponse(c,{pool,origin:config.portalOrigin,liveGuestMenu:options.liveGuestMenu,productionGuestMenuVenueId:options.productionGuestMenuVenueId});
+    if(c.req.path.startsWith('/api/account/guest-menu/'))return guestMenuResponse(c,{pool,origin:config.portalOrigin,liveGuestMenu:options.liveGuestMenu,productionGuestMenuVenueId:options.productionGuestMenuVenueId,customerGuestMenu});
     if(c.req.path.startsWith('/api/account/operator/venues/'))return operatorVenuesResponse(c,operatorVenues?
       {pool,operator:operatorAccountId,country:config.countryCode,featureRequests:operatorFeatureRequests,secure,origin:config.portalOrigin,ip,consume}:undefined);
     if(c.req.path.startsWith('/api/account/operator/'))return cloudActionsResponse(c,cloudActions,{pool,secure,origin:config.portalOrigin,ip,consume},operatorVenues,operatorFeatureRequests);
@@ -245,7 +246,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(['/api/installations/backup-reserve','/api/installations/backup-publish'].includes(c.req.path))return captureResponse(c,{captures,ip,consume,startedAt});
     if(['/api/installations/backup-stream-configure','/api/installations/backup-stream-observe'].includes(c.req.path))return managedStreamResponse(c,{streams,ip,consume});
     if(options.planMode==='test-venue-levels'&&c.req.path.startsWith('/api/account/venue-email/'))return venueEmailResponse(c,{pool,origin:config.portalOrigin,secure,ip,consume,suffix:venueMailDnsSuffix,testInbox:options.relay?.testInbox,paidRelay,resolve:options.remoteResolve});
-    if(c.req.path.startsWith('/api/account/remote-access/'))return remoteAccessResponse(c,{pool,origin:config.portalOrigin,consume,resolve:options.remoteResolve,planMode:options.planMode,liveGuestMenu:options.liveGuestMenu,productionGuestMenuVenueId:options.productionGuestMenuVenueId,venueMailDnsSuffix,testInbox:options.relay?.testInbox,paidRelay});
+    if(c.req.path.startsWith('/api/account/remote-access/'))return remoteAccessResponse(c,{pool,origin:config.portalOrigin,consume,resolve:options.remoteResolve,planMode:options.planMode,liveGuestMenu:options.liveGuestMenu,productionGuestMenuVenueId:options.productionGuestMenuVenueId,customerGuestMenu,venueMailDnsSuffix,testInbox:options.relay?.testInbox,paidRelay});
     if(c.req.path==='/api/account/translation-consent')return translationConsentResponse(c,{pool,origin:config.portalOrigin,consume});
     if(['/api/account/billing/method/start','/api/account/billing/method/verify'].includes(c.req.path))return billingMethodsResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methods:billingMethods});
     if(billingAccountPaths.includes(c.req.path))return billingAccountResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methodsEnabled:!!billingMethods,backupEndEnabled:options.planMode==='test-venue-levels'&&!!exitDownloads});

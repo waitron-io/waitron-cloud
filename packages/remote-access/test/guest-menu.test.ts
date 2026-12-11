@@ -170,7 +170,7 @@ test('ordinary Cloud serves the saved menu only for its current customer box and
  const check=async(venue:string,installation:string,cell:string,hostname:string)=>
   (await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${venue}/${installation}/${cell}/${hostname}`)).status;
  for(const [venue,cell,expected] of [[f,preparation,204],[demo,preparation,204],[real,production,204],[engineer,preparation,404]] as const){
-  const placement=await remote.provision(venue.installationId,cell.id,key());
+  const placement=await transaction(db.pool,c=>remote.provisionInTransaction(c,venue.installationId,cell.id,key(),443,'restore-any','production'));
   assert.equal(await check(venue.venueId,venue.installationId,cell.id,placement.publicHostname),expected);
  }
  const menuName=`v-${f.venueId}.lasting-menu.example.test`;

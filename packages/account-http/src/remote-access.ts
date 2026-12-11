@@ -1,5 +1,5 @@
 import {organisationScopeSql} from '@waitron-cloud/identity';
-import {guestMenuStatus} from '@waitron-cloud/remote-access/guest-menu';
+import {customerGuestMenuVenueSql,guestMenuStatus} from '@waitron-cloud/remote-access/guest-menu';
 import {boundedResolveCname,type ResolveCname} from '@waitron-cloud/remote-access/dns-lookup';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
@@ -14,7 +14,7 @@ import {AccountHttpError} from './errors.ts';
 import {readVenueEmailSettings} from './venue-email.ts';
 import type {RateRule} from './rate-limit.ts';
 export type RemoteResolver=ResolveCname;
-export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;resolve?:RemoteResolver;planMode?:PlanMode;liveGuestMenu?:boolean;productionGuestMenuVenueId?:string;venueMailDnsSuffix?:string;testInbox?:true;paidRelay?:boolean}):Promise<Response>{
+export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;resolve?:RemoteResolver;planMode?:PlanMode;liveGuestMenu?:boolean;productionGuestMenuVenueId?:string;customerGuestMenu?:boolean;venueMailDnsSuffix?:string;testInbox?:true;paidRelay?:boolean}):Promise<Response>{
  const {pool,origin,consume}=options,action=c.req.path.slice('/api/account/remote-access/'.length);
  if(!['status','dns','apply','recheck'].includes(action))throw new AccountHttpError(404,'not_found');
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
@@ -45,7 +45,8 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
  };
  const status=()=>transaction(pool,async client=>{
   await authorize(client);
-  const binding=(await client.query('SELECT i.venue_id,v.environment FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1',[id])).rows[0];
+  const binding=(await client.query(`SELECT i.venue_id,v.environment,${customerGuestMenuVenueSql} AS customer_menu
+   FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1`,[id])).rows[0];
   // Policy locks precede installation locks, including when existing-plan mode skips policy reads.
   await client.query('SELECT o.id FROM organisations o JOIN venues v ON v.organisation_id=o.id WHERE v.id=$1 ORDER BY o.id FOR SHARE OF o',[binding.venue_id]);
   const permission=options.planMode==='test-venue-levels'?await readVenuePermissions(client,binding.venue_id,options.planMode):undefined;
@@ -72,7 +73,8 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
   const publicForward=includeForward?await new ForwardObservationStore(pool,options.planMode).readCurrent(client,id):undefined;
   await authorize(client);
   const deadline=Math.min(service?.observed_at?.getTime()+300000,service?.received_at?.getTime()+300000,installation.lease_expires_at?.getTime());
-  const productionMenu=binding.environment==='production'&&binding.venue_id===options.productionGuestMenuVenueId;
+  const productionMenu=options.customerGuestMenu?binding.customer_menu:
+   binding.environment==='production'&&binding.venue_id===options.productionGuestMenuVenueId;
   // A verified guest menu says nothing about reachability of the staff endpoint.
   const current=paid&&!productionMenu&&!installation.revoked_at&&service?.revision===installation.configuration_revision&&deadline>Date.now();
   const liveMenu=options.liveGuestMenu?binding.environment==='test':productionMenu;

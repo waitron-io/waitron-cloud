@@ -1,11 +1,13 @@
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {createSession} from '@waitron-cloud/identity';
 import assert from 'node:assert/strict';
-import {randomUUID} from 'node:crypto';
+import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {guestMenuFixture,registerGuestMenuInstallation} from '../../remote-access/test/fixtures/guest-menu.ts';
-import {transaction} from '@waitron-cloud/registration';
+import {createLeaseIssuer,transaction} from '@waitron-cloud/registration';
+import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
+import {startGuestMenuAuthority} from '@waitron-cloud/remote-access/guest-menu';
 import {createAccountApp} from '../src/app.ts';
 import {completeEmailProof,emailLoginPolicy} from './fixtures.ts';
 
@@ -113,6 +115,39 @@ test('only the pilot production venue owner can see and change its guest menu bl
  const enabled=await send('guest-menu/enable',venue);
  assert.equal(enabled.status,200);
  assert.equal((await enabled.json()).state,'off');
+});
+
+test('ordinary Cloud owners can stop and re-enable their menu at the gateway',async t=>{
+ const f=await guestMenuFixture(undefined,'production'),origin='https://cloud.example.test';
+ t.after(()=>f.db.close());
+ const member=await guestMenuFixture(f.db),otherOwner=await guestMenuFixture(f.db);
+ await f.db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id) VALUES($1,$2)',[member.owner.accountId,f.owner.organisationId]);
+ const session=(id:string)=>transaction(f.db.pool,c=>createSession(c,id));
+ const [owner,staff,stranger]=await Promise.all([session(f.owner.accountId),session(member.owner.accountId),session(otherOwner.owner.accountId)]);
+ const cells={production:randomUUID(),preparation:randomUUID()},key=()=>randomBytes(32).toString('base64'),store=new RemoteAccessStore(f.db.pool);
+ await store.createCell({id:cells.production,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',
+  subnet:28,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ const route=await store.provision(f.installationId,cells.production,key());
+ const authority=await startGuestMenuAuthority(f.db.pool.options,'127.0.0.1',0,cells);t.after(()=>authority.close());
+ const issuer=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ const app=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,leaseIssuer:createLeaseIssuer(issuer),
+  config:{portalOrigin:origin,production:true,rateKey:f.db.rateKey,trustedProxyIps:[]},tunnelProvision:{mode:'customer',cells}});
+ const post=(path:string,body:object,session=owner,requestOrigin=origin)=>app.request(origin+'/api/account/'+path,{
+  method:'POST',headers:{origin:requestOrigin,'content-type':'application/json',cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken},
+  body:JSON.stringify(body),
+ },{incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings);
+ const check=()=>fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}/${f.installationId}/${cells.production}/${route.publicHostname}`);
+ const venue={venueId:f.venueId},stop='guest-menu/takedown';
+ assert.equal((await check()).status,204);
+ assert.equal((await post(stop,venue)).status,200);
+ assert.equal((await check()).status,404);
+ const response=await post('remote-access/status',{installationId:f.installationId});
+ assert.equal((await response.json()).guestMenu.state,'blocked');
+ assert.equal((await post('guest-menu/enable',venue)).status,200);
+ assert.equal((await post(stop,venue,staff)).status,403);
+ assert.equal((await post(stop,venue,stranger)).status,403);
+ assert.equal((await post(stop,venue,owner,'https://wrong.example.test')).status,403);
+ assert.equal((await check()).status,204);
 });
 
 test('the production menu setting requires a production account in existing plan mode',()=>{

@@ -357,11 +357,13 @@ test('the configured box allocates once and concurrent fresh-proof retries retur
 });
 test('a preparation box gets its public menu name from the production DNS zone',async t=>{
  const f=await fixture();t.after(()=>f.db.close());
- await f.store.createCell({...f.cell,id:randomUUID(),environment:'production',subnet:18,
+ const production=randomUUID();
+ await f.store.createCell({...f.cell,id:production,environment:'production',subnet:18,
   suffix:'real-cell.example.test',zone:'menus.example.test',publicKey:peer()});
  await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
 
- const response=await f.post();
+ const app=createAccountApp({...f.options,tunnelProvision:{mode:'customer',cells:{production,preparation:f.cellId}}});
+ const response=await f.request(f.proof(),app);
  assert.equal(response.status,200,await response.clone().text());
  const view=await response.json();
  const configuration=view.services.find((service:{service:string})=>service.service==='remote_access').configuration;
@@ -370,6 +372,14 @@ test('a preparation box gets its public menu name from the production DNS zone',
  assert.equal(configuration.cellId,f.cellId);
  assert.deepEqual((await f.db.pool.query("SELECT hostname,assigned_hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='public'",[f.v.venueId])).rows,
   [{hostname:menuName,assigned_hostname:menuName}]);
+});
+
+test('a pinned preparation box still provisions in a test deployment without a production DNS zone',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
+ const response=await f.post();
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).services[1].configuration.publicHostname,`v-${f.v.venueId}.cell.example.test`);
 });
 
 test('ordinary Cloud provisions customer boxes in their own cell and refuses engineer boxes',async t=>{

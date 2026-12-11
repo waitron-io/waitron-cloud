@@ -63,7 +63,8 @@ export class TunnelProvisionMachine{
    const initial=await this.#authorize(client,envelope,id);
    const cellId=this.#options.mode==='customer'
     ?this.#options.cells[initial.environment==='production'?'production':'preparation']:this.#options.cellId;
-   try{await this.#store.provisionInTransaction(client,id,cellId,(body as {peerPublicKey:string}).peerPublicKey,443,automatic?'restore-cleared':'restore-any');}
+   try{await this.#store.provisionInTransaction(client,id,cellId,(body as {peerPublicKey:string}).peerPublicKey,443,
+    automatic?'restore-cleared':'restore-any',this.#options.mode==='customer'?'production':'cell');}
    catch(error){
     if((this.#options.mode==='production'||this.#options.mode==='customer')&&error instanceof Error&&error.message==='local_integration_only'){
      await this.#authorize(client,envelope,id,initial.venue_id);
@@ -85,7 +86,7 @@ export class TunnelProvisionMachine{
    if(error instanceof Error){
     if(error.message==='permission_denied'||error.message==='revoked')throw new AccountHttpError(403,error.message);
     if(error.message==='placement_conflict')throw new AccountHttpError(409,'placement_conflict');
-    if(['cell_full','cell_unavailable','installation_unavailable','zone_unavailable'].includes(error.message))throw new AccountHttpError(503,'temporarily_unavailable',1);
+    if(['cell_full','cell_unavailable','installation_unavailable'].includes(error.message))throw new AccountHttpError(503,'temporarily_unavailable',1);
    }throw error;
   }
  }

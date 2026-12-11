@@ -77,14 +77,13 @@ export class RemoteAccessStore {
  async provision(installationId:string,cellId:string,peerPublicKey:string,port=443):Promise<Placement>{
   return transaction(this.#pool,client=>this.provisionInTransaction(client,installationId,cellId,peerPublicKey,port));
  }
- async provisionInTransaction(client:PoolClient,installationId:string,cellId:string,peerPublicKey:string,port=443,restore:'restore-cleared'|'restore-any'='restore-any'):Promise<Placement>{
+ async provisionInTransaction(client:PoolClient,installationId:string,cellId:string,peerPublicKey:string,port=443,restore:'restore-cleared'|'restore-any'='restore-any',menuZone:'cell'|'production'='cell'):Promise<Placement>{
   if(!isUuid(installationId)||!isUuid(cellId)||!isPeerKey(peerPublicKey)||!Number.isInteger(port)||port<1||port>65535)fail('invalid_placement');
   try{
    await requireRemotePlan(client,installationId,this.#planMode,false);
    const install=(await client.query('SELECT * FROM installations WHERE id=$1 FOR UPDATE',[installationId])).rows[0];
    if(!install)fail('installation_unavailable');if(install.revoked_at)fail('revoked');
-   const venue=(await client.query('SELECT environment,venue_kind FROM venues WHERE id=$1',[install.venue_id])).rows[0];
-   const environment=venue?.environment;
+   const environment=(await client.query('SELECT environment FROM venues WHERE id=$1',[install.venue_id])).rows[0]?.environment;
    const cell=(await client.query('SELECT * FROM remote_cells WHERE id=$1 FOR UPDATE',[cellId])).rows[0];
    if(!cell||cell.environment!==environment)fail('cell_unavailable');
    const zone=(await client.query('SELECT suffix FROM remote_country_zones WHERE country=$1 AND environment=$2',[cell.country,cell.environment])).rows[0];
@@ -119,7 +118,7 @@ export class RemoteAccessStore {
    }else{
     if(cell.next_address>=66)fail('cell_full');
     // The public menu name follows the venue when its preparation box goes live.
-    const publicZone=venue.venue_kind==='preparation'||venue.venue_kind==='demo'
+    const publicZone=menuZone==='production'&&environment==='test'
      ?(await client.query("SELECT suffix FROM remote_country_zones WHERE country=$1 AND environment='production'",[cell.country])).rows[0]
      :zone;
     if(!publicZone)fail('zone_unavailable');

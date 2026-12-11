@@ -532,7 +532,8 @@ its own assigned hostname in its configured production cell.
 
 Run the production menu gateway in each configured cell. Its private permission
 request carries the venue, installation, cell and exact public hostname. The
-account checks those against the current placement on every menu read. Keep
+account checks those against the current placement on every menu read. Venue
+owners can stop and re-enable sharing from the existing account controls. Keep
 the pilot settings for the temporary gateway check below and switch to the
 ordinary settings once the equivalent check has passed.
 

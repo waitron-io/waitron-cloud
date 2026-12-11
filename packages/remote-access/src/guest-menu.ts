@@ -40,6 +40,8 @@ async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Pr
 
 type NamedTestBox={installationId:string;cellId:string};
 export type CustomerMenuCells={production:string;preparation:string};
+export const customerGuestMenuVenueSql=`(v.environment='production' OR v.venue_kind='preparation'
+ OR (v.venue_kind='demo' AND v.demo_expires_at>statement_timestamp()))`;
 
 async function productionMenuAllowed(pool:Pool,venueId:string,installationId:string,environment:string,
  cellId:string|undefined,hostname:string|undefined,customer:boolean):Promise<boolean>{
@@ -52,8 +54,7 @@ async function productionMenuAllowed(pool:Pool,venueId:string,installationId:str
   WHERE v.id=$1 AND v.environment=$3 AND c.country='ES' AND c.environment=$3
    AND ($4::uuid IS NULL OR c.id=$4)
    AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM remote_hostnames h WHERE h.venue_id=v.id AND h.kind='public' AND h.hostname=$5))
-   AND (NOT $6::boolean OR v.environment='production' OR v.venue_kind='preparation'
-    OR (v.venue_kind='demo' AND v.demo_expires_at>statement_timestamp()))
+   AND (NOT $6::boolean OR ${customerGuestMenuVenueSql})
    AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked'`,[venueId,installationId,environment,cellId??null,hostname??null,customer]);
  return rowCount===1;
 }
