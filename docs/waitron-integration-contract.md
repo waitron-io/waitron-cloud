@@ -184,6 +184,22 @@ reports `registration_conflict`, continue manually.
 Ask the pilot operator to configure a replacement public key before trying Cloud
 sign-in with that key.
 
+### Demo setup pairing in local rehearsal
+
+Use the signed `waitron-cloud-pair-demo-v1` marker from `@waitron-io/contract`
+0.2.127 with the `test` environment for start, redeem, status and complete. The
+start request supplies the exact HTTPS `/cloud/pairing/callback` address. Cloud
+binds the signed intent, request ID and box key to the same attempt. The account
+uses the existing signup and fresh sign-in flow. Redeem returns `account_bound`
+without a provisional venue. Complete sends `[countryCode, venueName, address,
+legalName]`, with the Spanish demo legal name `Waitron Demo S.L.`.
+
+Complete creates one demo per verified account and gives it its own business.
+Retry the same signed completion or use signed status to recover the registration
+reply. Cloud caps the installation lease at the demo's expiry one calendar month
+after creation. Backups and venue email are unavailable for demo venues. Public
+signup stays closed pending demo cleanup and the matching Waitron release.
+
 ### Signed availability for test address lookup
 
 When an address form opens, POST the signed machine-v1 body

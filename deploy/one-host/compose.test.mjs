@@ -76,6 +76,17 @@ test('one-host confines credentials and leaves the menu disabled', () => {
   }
 });
 
+test('one-host opens demo signup at the account and proxy only for an explicit rehearsal', () => {
+  for (const [overrides, expected] of [[{}, 'false'], [{CLOUD_DEMO_PAIRING: 'true'}, 'true']]) {
+    const result = render(overrides);
+    assert.ifError(result.error);
+    assert.equal(result.status, 0, result.stderr);
+    const {services} = JSON.parse(result.stdout);
+    assert.equal(services.account.environment.CLOUD_DEMO_PAIRING, expected);
+    assert.equal(services.proxy.environment.CLOUD_DEMO_PAIRING, expected);
+  }
+});
+
 test('one-host refuses to render without its required settings', () => {
   for (const key of Object.keys(inputs)) {
     const result = render({[key]: ''});

@@ -25,7 +25,7 @@ export async function addVirtualAuthenticator(context: BrowserContext, page: Pag
     await session.detach().catch(() => undefined);
   }};
 }
-export async function startPortalFixture(captures?:CaptureOptions,remoteResolve?:(name:string)=>Promise<string[]>,factor?:FactorConfig,translation?:{pageBytes?:number},requireEnrollment=false,liveGuestMenu=false,operator?:string|{id:string;venues:true},billingAccount?:BillingAccountOptions,country?:string|{code:string;planMode:'test-venue-levels'},setupPairing?:AccountHttpConfig['setupPairing'],turnstileFetch?:typeof fetch) {
+export async function startPortalFixture(captures?:CaptureOptions,remoteResolve?:(name:string)=>Promise<string[]>,factor?:FactorConfig,translation?:{pageBytes?:number},requireEnrollment=false,liveGuestMenu=false,operator?:string|{id:string;venues:true},billingAccount?:BillingAccountOptions,country?:string|{code:string;planMode:'test-venue-levels'},pairing?:AccountHttpConfig['setupPairing']|{demo:true},turnstileFetch?:typeof fetch) {
   const db = await database();
   const reserved = createServer();
   await new Promise<void>(resolve => reserved.listen(0, '127.0.0.1', resolve));
@@ -40,9 +40,11 @@ export async function startPortalFixture(captures?:CaptureOptions,remoteResolve?
     const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
     translations=translation?new TranslationFixture(db.pool,issuer,origin,translation.pageBytes):undefined;
     const countryCode = typeof country === 'string' ? country : country?.code;
+    const setupPairing = pairing && 'publicKey' in pairing ? pairing : undefined;
+    const demoPairing = !!pairing && 'demo' in pairing;
     const planMode = billingAccount || setupPairing || liveGuestMenu ? 'test-venue-levels' : typeof country === 'object' ? country.planMode : undefined;
     running = await startAccountServer({operatorAccountId:typeof operator==='string'?operator:operator?.id,operatorVenues:typeof operator==='object'&&operator.venues,billingAccount,planMode,liveGuestMenu,translation:!!translation,translationMachine:translations?.machine,captures,remoteResolve,factor:factor??{keys:null,policy:emailLoginPolicy},leaseIssuer:issuer,pool: db.pool, outbox: db.outbox, port: address.port,
-      turnstileFetch, config: {portalOrigin: origin, production: false, rateKey: db.rateKey, trustedProxyIps: [], requireEnrollment,countryCode,setupPairing,
+      turnstileFetch, config: {portalOrigin: origin, production: false, rateKey: db.rateKey, trustedProxyIps: [], requireEnrollment,countryCode,setupPairing,demoPairing,
         ...(turnstileFetch ? {turnstile: {siteKey: 'test-site', secretKey: 'test-secret'}} : {})},
       portalAssets: await loadPortalAssets(new URL('../dist', import.meta.url).pathname)});
     translations?.attach(running.server);

@@ -8,8 +8,7 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@waitron-cloud/registration';
-import {setupPairingSignIn} from './pairing.ts';
-import type {AccountHttpConfig} from './config.ts';
+import {setupPairingSignIn,type SetupPairingAccess} from './pairing.ts';
 import { AccountHttpError } from './errors.ts';
 import { readSessionCookie, writeSessionCookies } from './cookies.ts';
 import { readBoundedJsonObject } from './request.ts';
@@ -18,7 +17,7 @@ import type { RateRule } from './rate-limit.ts';
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const BASE64URL = /^[A-Za-z0-9_-]+$/;
 type Consume = (rules: RateRule[]) => Promise<void>;
-type Options = {pool: Pool; store: PasskeyStore; origin: string; secure: boolean; ip: string; setupPairing: AccountHttpConfig['setupPairing']; consume: Consume};
+type Options = {pool: Pool; store: PasskeyStore; origin: string; secure: boolean; ip: string; setupPairing: SetupPairingAccess | undefined; consume: Consume};
 
 export async function passkeyResponse(c: Context, options: Options): Promise<Response> {
   const path = c.req.path.slice('/api/account/passkeys'.length);

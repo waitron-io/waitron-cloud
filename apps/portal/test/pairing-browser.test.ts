@@ -1,11 +1,80 @@
 import {prepareConnectionProof} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import assert from 'node:assert/strict';
-import {createHash,generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
+import {createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {test} from 'node:test';
 import axe from 'axe-core';
 import {PairingStore,SetupPairingStore,SignupStore} from '@waitron-cloud/registration';
 import {addVirtualAuthenticator,startPortalFixture,completeBrowserEmail,mailFor,prepareBrowserActionWindow} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
+
+test('a demo box returns to setup after portal signup and a fresh passkey sign-in', async () => {
+  const f = await startPortalFixture(undefined, undefined, undefined, undefined, false, false, undefined,
+    undefined, undefined, {demo: true});
+  try {
+    const keys = generateKeyPairSync('ed25519');
+    const publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
+    const redirect = 'https://box.example.test/cloud/pairing/callback';
+    const requestId = randomUUID(), state = randomBytes(32).toString('base64url');
+    const verifier = randomBytes(32).toString('base64url');
+    const challenge = createHash('sha256').update(verifier).digest('base64url');
+    async function box(action: string, args: unknown[]) {
+      const bytes = Buffer.from(JSON.stringify(['waitron-cloud-pair-demo-v1', f.origin, action, requestId, publicKey, 'test', Date.now(), args]));
+      const response = await fetch(`${f.origin}/api/pairing/${action}`, {method: 'POST', headers: {'content-type': 'application/json'},
+        body: JSON.stringify({payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')})});
+      const body = await response.json();
+      assert.equal(response.status, 200, JSON.stringify(body));
+      return body;
+    }
+    const {authorizationUrl} = await box('start', [redirect, state, challenge]);
+    const context = await f.browser.newContext({locale: 'en'});
+    const page = await context.newPage();
+    page.setDefaultTimeout(5000);
+    const authenticator = await addVirtualAuthenticator(context, page);
+    try {
+      const c = translations.en, email = `demo-${randomUUID()}@example.test`, password = 'A real café account password';
+      const login = await page.goto(authorizationUrl);
+      assert.equal(login?.status(), 200);
+      await page.getByRole('link', {name: c.signup, exact: true}).click();
+      await page.getByLabel(c.email).fill(email);
+      await page.getByRole('button', {name: c.continue, exact: true}).click();
+      await page.getByRole('heading', {name: c.checkEmail}).waitFor();
+      await f.drainMail();
+      const mail = await mailFor(email, 'Verify your Waitron Cloud email', f.mailEvidence);
+      const signupLink = mail.match(/http:\/\/[^\s]+\/signup#token=[^\s]+/)?.[0];
+      assert.ok(signupLink);
+      const verificationTab = await context.newPage();
+      await verificationTab.goto(signupLink);
+      await verificationTab.locator('input[name=password]').fill(password);
+      await verificationTab.getByRole('button', {name: c.create, exact: true}).click();
+      await verificationTab.getByText(c.signupReady).waitFor();
+      await verificationTab.close();
+      await page.getByRole('link', {name: c.login, exact: true}).click();
+      await page.getByLabel(c.email).fill(email);
+      await page.locator('input[name=password]').fill(password);
+      await page.locator('input[name=password]').press('Enter');
+      await completeBrowserEmail(f, page, email);
+      await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
+      await page.getByRole('button', {name: c.actionProofEmail, exact: true}).click();
+      const proofField = page.locator('input[name=actionProofCode]');
+      await proofField.waitFor();
+      await f.drainMail();
+      const proofMail = await mailFor(email, 'Your Waitron Cloud verification code', f.mailEvidence);
+      const proofCode = proofMail.match(/^([0-9]{6})$/m)?.[1];
+      assert.ok(proofCode);
+      await proofField.fill(proofCode);
+      await proofField.press('Enter');
+      await page.route(`${redirect}?**`, route => route.fulfill({contentType: 'text/plain', body: 'Waitron'}));
+      await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
+      await page.waitForURL(`${redirect}?**`);
+      const callback = new URL(page.url());
+      assert.equal(callback.searchParams.get('state'), state);
+      assert.equal(callback.searchParams.get('request_id'), requestId);
+      assert.equal((await box('redeem', [callback.searchParams.get('code'), verifier])).state, 'account_bound');
+      const result = await box('complete', ['ES', 'Demo Café', ['Calle Sol 9', '', '28001', 'Madrid', 'Madrid'], 'Waitron Demo S.L.']);
+      assert.equal(result.state, 'complete');
+    } finally { await authenticator.close(); }
+  } finally { await f.close(); }
+});
 for(const locale of ['en','es'] as const)test(`${locale} connection requires code, Cloud approval and a separate local completion`,async()=>{
   const f=await startPortalFixture();
   try{

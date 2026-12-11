@@ -35,7 +35,7 @@ export class EmergencyInstallationRevoked extends InstallationError {
   readonly chart:string;
   constructor(chart:string){super('revoked');this.chart=chart;}
 }
-interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production';emergency_handover:EmergencyHandoverState|null}
+interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production';demo_expires_at:Date|null;emergency_handover:EmergencyHandoverState|null}
 interface Report {revision:number;observedAt:number;services:{service:Service;health:Health;failure:Failure|null}[]}
 function fail(code:InstallationError['code']):never {throw new InstallationError(code);}
 function object(value:unknown,keys:string[]):value is Record<string,unknown> {
@@ -62,7 +62,7 @@ function readBody(action:MachineAction,text:string,now:number,environment:string
   if(JSON.stringify(report)!==text)fail('invalid_proof');return report;
 }
 async function lock(client:PoolClient,id:string):Promise<Row> {
-  const {rows}=await client.query<Row>(`SELECT i.*,v.environment,v.organisation_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1 FOR UPDATE OF i`,[id]);
+  const {rows}=await client.query<Row>(`SELECT i.*,v.environment,v.organisation_id,v.demo_expires_at FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1 FOR UPDATE OF i`,[id]);
   if(!rows[0])return fail('unavailable');return rows[0];
 }
 async function view(client:PoolClient,id:string,servicesVersion:1|2=1,account=false):Promise<InstallationView> {
@@ -124,6 +124,8 @@ export class InstallationStore {
       const row=await lock(client,routing.installationId),now=Date.now();
       if(row.venue_id!==initial.venue_id)fail('invalid_proof');
       const c=verifyMachine(envelope,row.public_key,this.#origin,action,now);
+      const demoExpiry = row.demo_expires_at?.getTime();
+      if (demoExpiry !== undefined && demoExpiry <= now && action !== 'revoke') fail('permission_denied');
       // The retired box needs the chart even when its old lease or saved request can no longer be used.
       const completed=row.emergency_handover?.completed;
       if(row.environment==='test'&&row.revoked_at&&completed)throw new EmergencyInstallationRevoked(completed.chart);
@@ -173,8 +175,9 @@ export class InstallationStore {
       }
       let lease:SignedEnvelope|undefined;
       if(action==='renew'){
-        lease=this.#issuer.issue({origin:this.#origin,leaseId:randomUUID(),installationId:row.id,venueId:row.venue_id,environment:row.environment,publicKey:row.public_key,issuedAt:now,expiresAt:now+3600000});
-        const leaseExpiresAt=new Date(now+3600000);
+        const expiresAt = Math.min(now + 3600000, demoExpiry ?? Infinity);
+        lease=this.#issuer.issue({origin:this.#origin,leaseId:randomUUID(),installationId:row.id,venueId:row.venue_id,environment:row.environment,publicKey:row.public_key,issuedAt:now,expiresAt});
+        const leaseExpiresAt=new Date(expiresAt);
         if(spare||row.emergency_handover){
           const nomination=spare?{spare,expiresAt:now+86_400_000}:null;
           await client.query('UPDATE installations SET lease_expires_at=$2,emergency_handover=$3 WHERE id=$1',[row.id,leaseExpiresAt,nomination]);

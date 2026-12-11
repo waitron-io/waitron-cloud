@@ -60,15 +60,19 @@ function signupLimits(value: unknown): Readonly<SignupLimits> {
 
 interface TurnstileConfig { siteKey: string; secretKey: string }
 interface SetupPairingConfig { publicKey: string; redirectUri: string }
-export interface AccountHttpConfig { portalOrigin: string; production: boolean; rateKey: string; trustedProxyIps: readonly string[]; requireEnrollment?: boolean; countryCode?: string; setupPairing?: Readonly<SetupPairingConfig>; signupLimits?: Partial<SignupLimits>; turnstile?: Readonly<TurnstileConfig>; }
+export interface AccountHttpConfig { portalOrigin: string; production: boolean; rateKey: string; trustedProxyIps: readonly string[]; requireEnrollment?: boolean; countryCode?: string; setupPairing?: Readonly<SetupPairingConfig>; demoPairing?: boolean; signupLimits?: Partial<SignupLimits>; turnstile?: Readonly<TurnstileConfig>; }
+
+export function isSetupPairingCallback(uri: string) {
+  const callback = URL.parse(uri);
+  return callback?.protocol === 'https:' && uri === `${callback.origin}/cloud/pairing/callback`;
+}
 
 function validateSetupPairing(config: SetupPairingConfig): Readonly<SetupPairingConfig> {
   const {publicKey, redirectUri} = config;
   if (typeof publicKey !== 'string' || publicKey.length > 128 || typeof redirectUri !== 'string') throw new Error();
   const key = createPublicKey({key: Buffer.from(publicKey, 'base64url'), type: 'spki', format: 'der'});
-  const callback = new URL(redirectUri);
   if (key.asymmetricKeyType !== 'ed25519' || key.export({type: 'spki', format: 'der'}).toString('base64url') !== publicKey
-    || callback.protocol !== 'https:' || redirectUri !== `${callback.origin}/cloud/pairing/callback`) throw new Error();
+    || !isSetupPairingCallback(redirectUri)) throw new Error();
   return Object.freeze({publicKey, redirectUri});
 }
 
@@ -79,6 +83,7 @@ export function validateConfig(config: AccountHttpConfig) {
     const countryCode = config.countryCode ?? 'ES';
     if (typeof countryCode !== 'string' || !/^[A-Z]{2}$/.test(countryCode)) throw new Error();
     if (config.requireEnrollment !== undefined && typeof config.requireEnrollment !== 'boolean') throw new Error();
+    if (config.demoPairing !== undefined && typeof config.demoPairing !== 'boolean') throw new Error();
     if (typeof config.production !== 'boolean' || !/^[0-9a-fA-F]{64}$/.test(config.rateKey)
       || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash
       || !['https:', 'http:'].includes(origin.protocol)
@@ -91,11 +96,13 @@ export function validateConfig(config: AccountHttpConfig) {
       || !/^[A-Za-z0-9_-]{1,256}$/.test(turnstile.siteKey) || !turnstile.secretKey.trim()
       || turnstile.secretKey !== turnstile.secretKey.trim())) throw new Error();
     return Object.freeze({countryCode, portalOrigin: origin.origin, production: config.production, rateKey: config.rateKey, trustedProxyIps,
+      demoPairing: config.demoPairing === true,
       ...(config.requireEnrollment ? {requireEnrollment: true} : {}), ...(setupPairing ? {setupPairing} : {}), signupLimits: limits, turnstile: turnstile && Object.freeze({...turnstile})});
   } catch { throw new Error('Invalid account HTTP configuration'); }
 }
 export function accountHttpConfig(env: NodeJS.ProcessEnv) {
   if (env.CLOUD_REQUIRE_ENROLLMENT !== undefined && !['true', 'false'].includes(env.CLOUD_REQUIRE_ENROLLMENT)) throw new Error('Invalid enrollment requirement');
+  if (env.CLOUD_DEMO_PAIRING !== undefined && !['true', 'false'].includes(env.CLOUD_DEMO_PAIRING)) throw new Error('Invalid demo pairing setting');
   const {CLOUD_SETUP_PAIRING_PUBLIC_KEY: publicKey, CLOUD_SETUP_PAIRING_REDIRECT_URI: redirectUri} = env;
   const setupPairing = publicKey === undefined && redirectUri === undefined ? undefined : {publicKey: publicKey ?? '', redirectUri: redirectUri ?? ''};
   const {CLOUD_TURNSTILE_SITE_KEY: siteKey, CLOUD_TURNSTILE_SECRET_KEY: secretKey} = env;
@@ -104,6 +111,7 @@ export function accountHttpConfig(env: NodeJS.ProcessEnv) {
   try { limits = env.CLOUD_SIGNUP_LIMITS ? JSON.parse(env.CLOUD_SIGNUP_LIMITS) : undefined; }
   catch { throw new Error('Invalid sign-up limits'); }
   return validateConfig({signupLimits: signupLimits(limits), countryCode: env.CLOUD_COUNTRY_CODE, portalOrigin: env.CLOUD_PORTAL_ORIGIN ?? '', production: env.NODE_ENV === 'production',
+    demoPairing: env.CLOUD_DEMO_PAIRING === 'true',
     rateKey: env.CLOUD_HTTP_RATE_KEY ?? '', requireEnrollment: env.CLOUD_REQUIRE_ENROLLMENT === 'true',
     trustedProxyIps: env.CLOUD_HTTP_TRUSTED_PROXY_IPS ? env.CLOUD_HTTP_TRUSTED_PROXY_IPS.split(',').map(value => value.trim()) : [], setupPairing, turnstile});
 }
