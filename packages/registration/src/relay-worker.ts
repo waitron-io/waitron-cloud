@@ -131,6 +131,13 @@ export class RelayWorker {
    throw error;
   });
   if(claimed===undefined)return false;if(claimed===null)return true;
+  if(shutdown?.stop.aborted){
+   // Releasing an unstarted claim needs only its row, even if admission is blocked.
+   await transaction(this.#pool,c=>releaseUnstarted(c,claimed),{drain:shutdown.drain}).catch(error=>{
+    if(!(error instanceof TransactionDrainExpired))throw error;
+   });
+   return true;
+  }
   const handoff=await this.#handoff(claimed,shutdown).catch(async error=>{
    if(error instanceof TransactionDrainExpired)return undefined;
    // A worker that caught an error can give up its slot without shortening the retry delay.
