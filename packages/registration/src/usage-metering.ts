@@ -139,7 +139,8 @@ const sources:SourceQuery[]=[
    '1'::text AS quantity,'installation_operation'::text AS source_kind,
    i.id::text||':'||o.operation_id::text AS source_reference,o.created_at AS occurred_at
   FROM installation_operations o JOIN installations i ON i.id=o.installation_id JOIN venues v ON v.id=i.venue_id
-  WHERE NOT EXISTS(SELECT 1 FROM usage_events u WHERE u.event_type='operation.installation_completed'
+  WHERE v.venue_kind IS DISTINCT FROM 'demo'
+   AND NOT EXISTS(SELECT 1 FROM usage_events u WHERE u.event_type='operation.installation_completed'
    AND u.source_kind='installation_operation' AND u.source_reference=i.id::text||':'||o.operation_id::text)
   ORDER BY o.created_at,i.id,o.operation_id LIMIT $1`},
  {name:'service_alerts',sql:`SELECT v.organisation_id,v.id AS venue_id,
