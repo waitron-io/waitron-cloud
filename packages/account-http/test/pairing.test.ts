@@ -249,10 +249,12 @@ test('one verified account completes at most one demo when two boxes pair togeth
   assert.equal(renewed.status, 200);
   const view = await renewed.json();
   assert.equal(view.leaseExpiresAt, expiry.toISOString());
-  const configuration = await request('/api/installations/configuration',
-    winner.control(installationId, 'configuration', JSON.stringify(view.lease), '{"servicesVersion":2}'), {}, target);
-  assert.equal(configuration.status, 200);
-  assert.equal((await configuration.json()).demoExpiresAt, expiry.toISOString());
+  for (const body of ['{}', '{"servicesVersion":2}']) {
+    const configuration = await request('/api/installations/configuration',
+      winner.control(installationId, 'configuration', JSON.stringify(view.lease), body), {}, target);
+    assert.equal(configuration.status, 200, body);
+    assert.equal((await configuration.json()).demoExpiresAt, expiry.toISOString(), body);
+  }
   const expiredAt = (await db.pool.query(`UPDATE venues SET demo_expires_at=clock_timestamp()
     WHERE id=$1 RETURNING demo_expires_at`, [venueId])).rows[0].demo_expires_at;
   for (const proof of [renewal, winner.renewal(installationId)]) {
