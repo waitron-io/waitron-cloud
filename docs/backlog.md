@@ -1093,10 +1093,11 @@ for the remaining cache questions.
 ## CI PostgreSQL image pull
 
 The launcher acquires both images first, with bounded retries for connection failures and
-registry HTTP 5xx (`node --test scripts/ci-test-postgres.test.mjs`); the Docker Hub outage's
-cause is unknown. **Open:** whether stopping the pull client also stops Docker's own registry
-transfer. Qualify that with a real daemon and a controlled registry; do not infer it from
-client termination.
+registry HTTP 5xx (`node --test scripts/ci-test-postgres.test.mjs`). Those retries include
+HTTP 500 and 504 from Docker Hub's token service.
+The upstream cause of the token errors is open. Whether stopping the pull client stops
+Docker's own registry transfer still needs a check with a real daemon and a controlled
+registry.
 
 ## Portal reset-mail boundary reporting
 
