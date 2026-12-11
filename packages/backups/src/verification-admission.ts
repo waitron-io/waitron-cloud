@@ -10,8 +10,9 @@ export interface VerificationAttempt {
  readonly request:BackupVerificationRequest;
  readonly policyRevision:number;
  readonly point:BackupPoint;
+ readonly preparationOnly?:boolean;
 }
-export interface VerificationClaim {id:string;venueId:string;pointId:string;claimId:string;number:number;controllerScope:string;diskBackedVerification?:boolean;}
+export interface VerificationClaim {id:string;venueId:string;pointId:string;claimId:string;number:number;controllerScope:string;diskBackedVerification?:boolean;preparationOnly?:boolean;}
 type Verdict='verified'|'failed'|'unavailable'|'stale';
 function metadata(p:BackupPoint){
  return {objectKey:p.objectKey,retention:p.retention,venueId:p.venueId,installationId:p.installationId,keyVersion:p.keyVersion,digest:p.digest,size:p.size,capturedAt:p.capturedAt,sourceNodeId:p.sourceNodeId,modules:p.modules};
@@ -30,8 +31,8 @@ export async function setVerificationPolicy(client:PoolClient,target:BackupVerif
  return Number(row.revision);
 }
 async function lockedPoint(client:PoolClient,claim:VerificationClaim){
- const venue=(await client.query('SELECT l.venue_id,v.environment FROM backup_locations l JOIN venues v ON v.id=l.venue_id WHERE l.venue_id=$1 FOR UPDATE OF l',[claim.venueId])).rows[0];
- if(!venue||venue.environment!=='test')return;
+ const venue=(await client.query('SELECT v.environment,v.venue_kind FROM backup_locations l JOIN venues v ON v.id=l.venue_id WHERE l.venue_id=$1 FOR UPDATE OF l',[claim.venueId])).rows[0];
+ if(!venue||venue.environment!=='test'||(claim.preparationOnly&&venue.venue_kind!=='preparation'))return;
  await client.query('SELECT id FROM backup_jobs WHERE id=$1 FOR UPDATE',[claim.id]);
  await client.query('SELECT id FROM backup_points WHERE id=$1 FOR UPDATE',[claim.pointId]);
  const job=(await client.query(`SELECT *,lease_until>clock_timestamp() AS live FROM backup_jobs WHERE id=$1`,[claim.id])).rows[0];
@@ -61,7 +62,7 @@ export async function prepareVerification(client:PoolClient,claim:VerificationCl
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(job_id,claim_id) DO NOTHING`,[id,p.id,claim.id,request.protocol,request,backupVerificationRequestDigest(request),metadata(p),request.target.digest,revision,request.verifierImage,claim.claimId,claim.number,claim.controllerScope,request.attempt.childToken,request.attempt.deadline]);
  if(!inserted.rowCount)return;
  const snapshot=structuredClone(p);Object.freeze(snapshot.modules);Object.freeze(snapshot);
- return Object.freeze({id,request,policyRevision:revision,point:snapshot});
+ return Object.freeze({id,request,policyRevision:revision,point:snapshot,preparationOnly:claim.preparationOnly});
 }
 async function fence(client:PoolClient,attempt:VerificationAttempt){
  let request:BackupVerificationRequest;
@@ -69,7 +70,7 @@ async function fence(client:PoolClient,attempt:VerificationAttempt){
  const policy=await lockVerificationPolicy(client);
  if(!policy||Number(policy.revision)!==attempt.policyRevision||policy.verifier_image!==request.verifierImage||!isDeepStrictEqual(policy.target,request.target))return;
  const a=request.attempt;
- const locked=await lockedPoint(client,{id:a.jobId,venueId:request.venueId,pointId:request.pointId,claimId:a.claimId,number:a.number,controllerScope:a.controllerScope});
+ const locked=await lockedPoint(client,{id:a.jobId,venueId:request.venueId,pointId:request.pointId,claimId:a.claimId,number:a.number,controllerScope:a.controllerScope,preparationOnly:attempt.preparationOnly});
  if(!locked||attempt.point.id!==request.pointId||!isDeepStrictEqual(metadata(locked.point),metadata(attempt.point)))return;
  const row=(await client.query('SELECT * FROM backup_verification_attempts WHERE id=$1 FOR UPDATE',[attempt.id])).rows[0];
  if(!row||row.state!=='running'||row.point_id!==request.pointId||row.job_id!==a.jobId||row.claim_id!==a.claimId||Number(row.attempt_number)!==a.number||row.controller_scope!==a.controllerScope||row.child_token!==a.childToken||row.deadline.toISOString()!==a.deadline||row.protocol!==request.protocol||row.request_digest!==backupVerificationRequestDigest(request)||Number(row.policy_revision)!==attempt.policyRevision||row.verifier_image!==request.verifierImage||row.target_digest!==request.target.digest||!isDeepStrictEqual(row.request,request)||!isDeepStrictEqual(row.point_metadata,metadata(locked.point)))return;

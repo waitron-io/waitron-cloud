@@ -57,6 +57,32 @@ async function fixture(){
 
 function worker(f:Awaited<ReturnType<typeof fixture>>,verify:DataRestoreVerifier,other=false){return new BackupWorker(other?db.secondPool:db.pool,f.catalogue(),verify,'pipeline-fixture');}
 
+test('preparation worker leaves unlabelled backups alone even with existing jobs', async () => {
+ const f=await fixture();
+ const worker=new BackupWorker(db.pool,f.catalogue(),async()=>assert.fail('unlabelled backup reached the verifier'),f.claim.controllerScope,{preparationOnly:true});
+ const before=await f.state();
+ assert.equal(await worker.schedule(),0);
+ assert.equal(await worker.runOnce(),false);
+ assert.deepEqual(await f.state(),before);
+});
+
+test('preparation worker verifies the saved source as preproduction', async () => {
+ const f=await fixture();
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.claim.venueId]);
+ await db.pool.query('DELETE FROM backup_jobs WHERE id=$1',[f.claim.id]);
+ const worker=new BackupWorker(db.pool,f.catalogue(),async(_source,_key,request)=>{
+  assert.equal(request.archive.environment,'preproduction');
+  assert.equal(request.venueId,f.claim.venueId);
+  assert.equal(request.pointId,f.claim.pointId);
+  return output(request);
+ },f.claim.controllerScope,{preparationOnly:true});
+ assert.equal(await worker.schedule(),3);
+ while(await worker.runOnce()){
+  if((await f.state()).point.verification==='verified')break;
+ }
+ assert.deepEqual((await f.state()).history,[{outcome:'verified'}]);
+});
+
 test('the disk-backed worker gives verification five minutes inside a six-minute lease', async () => {
  const f = await fixture();
  const observations: {attemptSeconds:number;leaseSeconds:number}[] = [];

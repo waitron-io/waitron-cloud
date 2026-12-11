@@ -9,23 +9,27 @@ interface Job {id:string;kind:'verify'|'retention'|'incoming';venue_id:string;ta
 export class BackupWorker {
  readonly #pool:Pool;readonly #catalogue:BackupCatalogue;readonly #restore:DataRestoreVerifier;readonly #scope:string;
  readonly #diskBackedVerification:boolean;
- constructor(pool:Pool,catalogue:BackupCatalogue,restore:DataRestoreVerifier,controllerScope:string,{diskBackedVerification=false}={}){
+ readonly #preparationOnly:boolean;
+ constructor(pool:Pool,catalogue:BackupCatalogue,restore:DataRestoreVerifier,controllerScope:string,{diskBackedVerification=false,preparationOnly=false}={}){
   if(typeof controllerScope!=='string'||!controllerScope||controllerScope.length>128)throw Error('backup.verifier_configuration');
   this.#pool=pool;this.#catalogue=catalogue;this.#restore=restore;this.#scope=controllerScope;
   this.#diskBackedVerification=diskBackedVerification;
+  this.#preparationOnly=preparationOnly;
  }
  async schedule(){
   let count=0;
   const points=await this.#pool.query(`INSERT INTO backup_jobs(kind,venue_id,target_id)
    SELECT 'verify',p.venue_id,p.id FROM backup_points p JOIN venues v ON v.id=p.venue_id
    WHERE v.environment='test' AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL
+   AND (NOT $1::boolean OR v.venue_kind='preparation')
    AND NOT EXISTS(SELECT 1 FROM backup_jobs j WHERE j.kind='verify' AND j.target_id=p.id)
-   ORDER BY p.captured_at,p.id LIMIT 100 ON CONFLICT(kind,target_id) DO NOTHING`);count+=points.rowCount??0;
+   ORDER BY p.captured_at,p.id LIMIT 100 ON CONFLICT(kind,target_id) DO NOTHING`,[this.#preparationOnly]);count+=points.rowCount??0;
   for(const kind of ['retention','incoming']){
    const result=await this.#pool.query(`INSERT INTO backup_jobs(kind,venue_id,target_id)
     SELECT $1,l.venue_id,l.venue_id FROM backup_locations l JOIN venues v ON v.id=l.venue_id WHERE v.environment='test'
+    AND (NOT $2::boolean OR v.venue_kind='preparation')
     AND NOT EXISTS(SELECT 1 FROM backup_jobs j WHERE j.kind=$1 AND j.target_id=l.venue_id)
-    ORDER BY l.venue_id LIMIT 100 ON CONFLICT(kind,target_id) DO NOTHING`,[kind]);count+=result.rowCount??0;
+    ORDER BY l.venue_id LIMIT 100 ON CONFLICT(kind,target_id) DO NOTHING`,[kind,this.#preparationOnly]);count+=result.rowCount??0;
   }
   return count;
  }
@@ -35,7 +39,8 @@ export class BackupWorker {
    const policy=await lockVerificationPolicy(client);
    const row=(await client.query(`SELECT j.* FROM backup_jobs j JOIN venues v ON v.id=j.venue_id
     WHERE v.environment='test' AND (j.kind<>'verify' OR $1::boolean) AND ((j.status='pending' AND j.available_at<=clock_timestamp()) OR(j.status='running' AND j.lease_until<=clock_timestamp()))
-    ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[!!policy?.target])).rows[0] as Job|undefined;
+    AND (NOT $2::boolean OR v.venue_kind='preparation')
+    ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[!!policy?.target,this.#preparationOnly])).rows[0] as Job|undefined;
    if(!row)return undefined;
    if(row.attempts>=8){await client.query("UPDATE backup_jobs SET status='failed',claim_id=NULL,lease_until=NULL,last_error='attempts_exhausted' WHERE id=$1",[row.id]);return null;}
    const leaseSeconds=row.kind==='verify'&&this.#diskBackedVerification?360:120;
@@ -46,7 +51,7 @@ export class BackupWorker {
    const available=await this.#pool.query("SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2 AND kind='snapshot' AND NOT deleting AND deleted_at IS NULL",[job.target_id,job.venue_id]);
    if(!available.rowCount){try{await this.#finish(job,true);}catch(error){if(!(error instanceof Error&&error.message==='backup.claim_expired'))throw error;}return true;}
    // Admission owns the entire verification transition; stale work has no worker fallback.
-   await this.#catalogue.verifyClaim({id:job.id,venueId:job.venue_id,pointId:job.target_id,claimId:job.claim_id,number:job.attempts,controllerScope:this.#scope,diskBackedVerification:this.#diskBackedVerification},this.#restore,signal);
+   await this.#catalogue.verifyClaim({id:job.id,venueId:job.venue_id,pointId:job.target_id,claimId:job.claim_id,number:job.attempts,controllerScope:this.#scope,diskBackedVerification:this.#diskBackedVerification,preparationOnly:this.#preparationOnly},this.#restore,signal);
    return true;
   }
   try{

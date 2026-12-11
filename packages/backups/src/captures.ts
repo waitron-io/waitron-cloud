@@ -11,6 +11,7 @@ export interface CaptureOptions {
  grant(location:StorageLocation,scope:StorageScope):Promise<{credentials:StorageCredentials;expiresAt:string}>;
  signUpload?(location:StorageLocation,key:string):Promise<{uploadUrl:string;expiresAt:string}>;
  planMode?:PlanMode;
+ preparationOnly?:boolean;
  uploadOrigin?:string;
  managedStreams?:ManagedStreamAuthority;
 }
@@ -33,12 +34,12 @@ export class BackupCaptures {
   let permission:VenuePermission|undefined;
   const fence=async(client:PoolClient)=>{
    // Catalogue callers hold the installation lock before the location lock; rechecking never reverses it.
-   const row=(await client.query(`SELECT i.*,v.environment,s.state FROM installations i JOIN venues v ON v.id=i.venue_id
+   const row=(await client.query(`SELECT i.*,v.environment,v.venue_kind,s.state FROM installations i JOIN venues v ON v.id=i.venue_id
     JOIN installation_services s ON s.installation_id=i.id AND s.service='retained_snapshots' WHERE i.id=$1`,[routing.installationId])).rows[0];
    if(!row)throw new InstallationError('invalid_proof');
    const now=Date.now(),claims=verifyMachine(envelope,row.public_key,this.#origin,action,now);
    if(row.revoked_at)throw new InstallationError('revoked');
-   if(row.environment!=='test'||row.state==='unconfigured')throw new InstallationError('permission_denied');
+   if(row.environment!=='test'||row.state==='unconfigured'||(this.#options.preparationOnly&&row.venue_kind!=='preparation'))throw new InstallationError('permission_denied');
    let lease:unknown;try{lease=JSON.parse(claims.lease);}catch{throw new InstallationError('invalid_proof');}
    if(JSON.stringify(lease)!==claims.lease)throw new InstallationError('invalid_proof');
    const bound=verifyLease(lease,this.#trusted,this.#origin,now);
