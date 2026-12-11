@@ -8,6 +8,7 @@ import {isPairingUuid,PairingError,type PairingClaims} from './pairing-proof.ts'
 import {recordSecurityAuditEvent} from './security-audit.ts';
 import {AccountActionProofError} from './account-action-proof.ts';
 import {requireConnectionProof,requirePendingConnectionProof} from './connection-proof.ts';
+import {ordinaryOrganisationSql} from './account-businesses.ts';
 interface Row {
   cloud_session_id?:string|null;cloud_security_revision?:number|null;
   id:string;public_key:string;requested_venue_id:string|null;venue_name:string|null;environment:string;code_hash:string;expires_at:Date;
@@ -45,7 +46,8 @@ async function permission(client:PoolClient,account:string,org:string,business:s
   if(!isPairingUuid(org)||!isPairingUuid(business))throw new PairingError('permission_denied');
   const result=await client.query(`SELECT m.account_id FROM organisation_memberships m JOIN cloud_accounts a ON a.id=m.account_id
     JOIN legal_businesses b ON b.organisation_id=m.organisation_id
-    WHERE m.account_id=$1 AND m.organisation_id=$2 AND b.id=$3 AND m.can_register_venues AND a.disabled_at IS NULL AND ${organisationScopeSql('a.id','m.organisation_id')} FOR SHARE OF m,a,b`,[account,org,business]);
+    WHERE m.account_id=$1 AND m.organisation_id=$2 AND b.id=$3 AND m.can_register_venues AND a.disabled_at IS NULL
+    AND ${organisationScopeSql('a.id','m.organisation_id')} AND ${ordinaryOrganisationSql('m.organisation_id')} FOR SHARE OF m,a,b`,[account,org,business]);
   if(!result.rowCount)throw new PairingError('permission_denied');
 }
 async function requestedVenue(client:PoolClient,row:Row,org:string,business:string){
@@ -82,7 +84,7 @@ export class PairingStore {
         b.name AS "legalBusinessName",b.country_code AS "countryCode" FROM organisation_memberships m
         JOIN organisations o ON o.id=m.organisation_id JOIN legal_businesses b ON b.organisation_id=o.id
         WHERE m.account_id=$1 AND m.can_register_venues AND ${organisationScopeSql('m.account_id','m.organisation_id')}
-        AND o.name IS NOT NULL AND b.name IS NOT NULL ORDER BY o.name,b.name,b.id`,[session.accountId]);
+        AND ${ordinaryOrganisationSql('o.id')} AND o.name IS NOT NULL AND b.name IS NOT NULL ORDER BY o.name,b.name,b.id`,[session.accountId]);
       // A plain SELECT can wait behind table maintenance past the session deadline.
       await resolveSession(client,token,{touch:false});return result.rows;
     });

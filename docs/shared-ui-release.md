@@ -98,10 +98,14 @@ existing package access and authenticated install and image build paths.
 ## Prepare private signing packages for disposable tests
 
 The signing package is published from Waitron as `@waitron-io/contract`. Cloud's
-registration package pins `0.2.110` and re-exports its signing functions and
+registration package pins `0.2.127` and re-exports its signing functions and
 Spanish tax-number validator. The
 disposable-test adapter recognizes the reviewed archive alongside the UI package.
 Historical captures continue to select their own approved releases.
+
+Version `0.2.127` adds the signed demo setup intent. It records Waitron source
+`f60199a7f4e3fc1f0ca4ea3c831ef2722f202e50`, matching
+[publication run 48811079847](https://github.com/clintongormley/waitron/actions/runs/48811079847).
 
 Version `0.2.110` has the same signing code and type declarations as `0.2.104`.
 It records Waitron source `619e6ddfc935e6916533733e68173be2bba0c883`, matching

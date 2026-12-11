@@ -12,7 +12,7 @@ import {migrationRelease} from './fixtures/migration-release.ts';
 const release = await migrationRelease(36);
 const target = await migrationRelease(37);
 const {migrate,names:migrationNames}=target;
-const fixture=(initialise=migrate)=>currentFixture(initialise);
+const fixture=(initialise=target)=>currentFixture(initialise);
 after(()=>target.close());
 after(() => release.close());
 const {checkConsumerSchema} = await import(new URL('../../../deploy/local-stack/runtime.mjs', import.meta.url).href);
@@ -69,7 +69,7 @@ async function oldState(pool: Pool) {
 }
 
 test('populated36UpgradePreservesLegacyWork', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     const records = await seed(f), before = await oldState(f.pool);
     const ledger = (await f.pool.query('SELECT * FROM schema_migrations ORDER BY name')).rows;
@@ -101,7 +101,7 @@ test('populated36UpgradePreservesLegacyWork', async () => {
 });
 
 test('legacyRecoveredInflightOpeningIsWatched', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     const records = await seed(f); await migrate(f.pool);
     assert.notEqual((await f.pool.query("SELECT to_regclass('venue_alert_episodes') AS relation")).rows[0].relation, null, '037 persists recovery work');
@@ -117,7 +117,7 @@ test('legacyRecoveredInflightOpeningIsWatched', async () => {
 });
 
 test('interrupted037RollsBackAndRetries', async () => {
-  const f = await fixture(release.migrate), held = await f.pool.connect();
+  const f = await fixture(release), held = await f.pool.connect();
   let run: Promise<void> | undefined;
   try {
     await seed(f); const before = await oldState(f.pool);
@@ -144,7 +144,7 @@ test('interrupted037RollsBackAndRetries', async () => {
 });
 
 test('concurrent037BackfillRunsOnce', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     await seed(f); await Promise.all([migrate(f.pool), migrate(f.pool)]);
     assert.notEqual((await f.pool.query("SELECT to_regclass('venue_alert_episodes') AS relation")).rows[0].relation, null, '037 concurrent migration persists state');
@@ -180,7 +180,7 @@ test('current37LedgerIsExact', async () => {
 });
 
 test('episode constraints refuse invalid timings, incomplete recovery and duplicate notification slots', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     const records = await seed(f); await migrate(f.pool);
     const record = records.find(r => r.name === 'open-pending')!;
@@ -215,7 +215,7 @@ test('episode constraints refuse invalid timings, incomplete recovery and duplic
 });
 
 test('legacy backfill snapshots only the latest opening links and leaves older links unmapped', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     const records = await seed(f);
     const record = records.find(r => r.name === 'open-sent')!, empty = records.find(r => r.name === 'open-pending')!;
@@ -239,7 +239,7 @@ test('legacy backfill snapshots only the latest opening links and leaves older l
 
 test('pinned releases 33 through 36 run their unchanged complete manifests', async () => {
   for (const count of [33, 34, 35, 36] as const) {
-    const selected = await migrationRelease(count), f = await fixture(selected.migrate);
+    const selected = await migrationRelease(count), f = await currentFixture(selected.migrate);
     try {
       await Promise.all([selected.migrate(f.pool), selected.migrate(f.pool)]);
       const ledger = (await f.pool.query('SELECT name,digest FROM schema_migrations ORDER BY name')).rows;
@@ -253,7 +253,7 @@ test('pinned releases 33 through 36 run their unchanged complete manifests', asy
 });
 
 test('legacy backfill keeps 103 recipients in statements of at most 100 rows', async () => {
-  const f = await fixture(release.migrate), event = 'fixture_monitor_' + randomUUID().replaceAll('-', '');
+  const f = await fixture(release), event = 'fixture_monitor_' + randomUUID().replaceAll('-', '');
   try {
     const records = await seed(f), record = records.find(r => r.name === 'open-pending')!;
     const old = (await f.pool.query('SELECT * FROM email_outbox WHERE id=$1', [record.opening])).rows[0];
@@ -301,7 +301,7 @@ test('legacy backfill keeps 103 recipients in statements of at most 100 rows', a
   } finally {await f.pool.query(`DROP EVENT TRIGGER IF EXISTS ${event}`); await f.close();}
 });
 test('a recovered historical incident with no opening creates no notification authority',async()=>{
- const f=await fixture(release.migrate);
+ const f=await fixture(release);
  try{
   const v=await f.venue(),venue=(await f.pool.query('SELECT venue_id FROM installations WHERE id=$1',[v.installation])).rows[0].venue_id;
   const incident=randomUUID();await f.pool.query("INSERT INTO venue_incidents(id,venue_id,kind,status,revision) VALUES($1,$2,'disconnected','recovered',2)",[incident,venue]);await migrate(f.pool);

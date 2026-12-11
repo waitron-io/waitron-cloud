@@ -6,7 +6,7 @@ import {migrationRelease} from './fixtures/migration-release.ts';
 const release = await migrationRelease(36);
 const target = await migrationRelease(37);
 const {migrate,names:migrationNames}=target;
-const fixture=(initialise=migrate)=>currentFixture(initialise);
+const fixture=(initialise=target)=>currentFixture(initialise);
 after(()=>target.close());
 after(() => release.close());
 import {fixture as currentFixture} from './fixtures/relay-worker.ts';
@@ -24,7 +24,7 @@ async function removeBounds(f:Awaited<ReturnType<typeof fixture>>){
  await f.pool.query("DELETE FROM schema_migrations WHERE name='034_relay_admission_bounds.sql'");
 }
 test('existing 33-migration ciphertext upgrade is repeatable and concurrent; over-cap draining works',async()=>{
- const f=await fixture(release.migrate);try{
+ const f=await fixture(release);try{
   const v=await f.venue(),a=await v.submit(),b=await v.submit();
   await f.pool.query("UPDATE relay_messages SET state='sending',claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '1 minute' WHERE message_id=$1",[b.messageId]);
   const before=(await f.pool.query('SELECT * FROM relay_messages ORDER BY message_id')).rows;
@@ -45,7 +45,7 @@ test('existing 33-migration ciphertext upgrade is repeatable and concurrent; ove
  }finally{await f.close();}
 });
 test('interrupted bounds DDL rolls back ledger and tables, then retry succeeds',async()=>{
- const f=await fixture(release.migrate),block=await f.pool.connect();let run:Promise<void>|undefined;
+ const f=await fixture(release),block=await f.pool.connect();let run:Promise<void>|undefined;
  try{
   await removeBounds(f);await block.query('BEGIN');await block.query('LOCK TABLE relay_messages IN ACCESS EXCLUSIVE MODE');
   run=migrate(f.pool);void run.catch(()=>{});
@@ -72,7 +72,7 @@ test('current release consumer and recovery gates reject missing, future or chan
 });
 test('pre-upgrade backup restores separately with external keys while upgraded source stays intact',async()=>{
  const {execFile,spawn}=await import('node:child_process');const {promisify}=await import('node:util');const {Pool}=await import('pg');
- const exec=promisify(execFile),f=await fixture(release.migrate);let restored:InstanceType<typeof Pool>|undefined;
+ const exec=promisify(execFile),f=await fixture(release);let restored:InstanceType<typeof Pool>|undefined;
  const restoredSchema=f.schema+'_restore';
  try{
   const v=await f.venue(),body=await v.submit();const original=await f.row(body.messageId);await removeBounds(f);

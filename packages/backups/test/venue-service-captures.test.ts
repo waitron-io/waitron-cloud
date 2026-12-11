@@ -39,6 +39,19 @@ async function state(f:Fixture){
  return result;
 }
 
+test('demo capture refuses even when the box has a lease and storage is ready',async()=>{
+ const f=await fixture(undefined,undefined,'existing');
+ try{
+  await f.legacyCatalogue.provision(f.installation,f.location);
+  const account=randomUUID();
+  await f.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[account]);
+  await f.pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 month'
+   WHERE id=$1`,[f.venues[0],account]);
+  await assert.rejects(f.captures.execute('backup-reserve',f.proof('backup-reserve')),{message:'backup.permission_denied'});
+  assert.equal(f.grants.length,0);
+ }finally{await f.close();}
+});
+
 // Removing preliminary authentication would expose policy errors before the signed machine boundary.
 for(const action of ['backup-reserve','backup-publish'] as const)test(`venue capture ${action} authenticates before unavailable authority`,async()=>{
  const f=await fixture();try{

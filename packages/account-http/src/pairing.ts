@@ -1,13 +1,21 @@
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {PairingError,PairingStore,RelayError,SetupPairingStore,setupEmailConsentBody,type PairingCodeKeys,type RelayAdmissionConfig,type SetupPairingContext,transaction,verifyMachine,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
+import {PairingError,PairingStore,RelayError,SetupPairingStore,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
-import type {AccountHttpConfig} from './config.ts';
+import {isSetupPairingCallback} from './config.ts';
 import type {RateRule} from './rate-limit.ts';
-type Setup = AccountHttpConfig['setupPairing'];
+export type {SetupPairingAccess};
+type Setup = SetupPairingAccess | undefined;
+
+function verifyDemo(payload: string, signature: string, origin: string, action: string): PairingV4Claims {
+  const claims = verifyPairingDemoProof(payload, signature, origin, action);
+  if (claims.action !== 'complete') return claims;
+  const [country, venue, address, legalName] = claims.args;
+  return {...claims, args: [country, venue, address, '', legalName]};
+}
 
 function setupContext(input: unknown): SetupPairingContext {
   if (!input || typeof input !== 'object' || Array.isArray(input)) throw new AccountHttpError(400, 'invalid_input');
@@ -29,7 +37,7 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
   const setup = options.setupPairing;
   const actions = machine ? ['start','status','complete'] : ['businesses','inspect','approve'];
   if (setup) actions.push(...(machine ? ['redeem'] : ['authorize', 'cancel']));
-  if (setup && machine) actions.push('email-grant');
+  if (setup && 'publicKey' in setup && machine) actions.push('email-grant');
   if (!actions.includes(action)) throw new AccountHttpError(404, 'not_found');
   if(c.req.method!==(action==='businesses'?'GET':'POST'))throw new AccountHttpError(405,'method_not_allowed');
   if(machine) {
@@ -37,7 +45,7 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
     await consume([{scope:`pairing-${action}-ip`,subject:ip,limit:action==='start'?10:60,windowSeconds:action==='start'?900:60}]);
     const body=await readAccountBody(c.req.raw,['payload','signature']);
     const consumeKey = (publicKey: string) => consume([{scope:`pairing-${action}-key`,subject:publicKey,limit:action==='start'?10:60,windowSeconds:action==='start'?900:60}]);
-    if (setup && action === 'email-grant') {
+    if (setup && 'publicKey' in setup && action === 'email-grant') {
       const proof = {payload: body.payload!, signature: body.signature!};
       const claims = verifyMachine(proof, setup.publicKey, origin, 'configuration');
       await consumeKey(setup.publicKey);
@@ -61,15 +69,18 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
       }
     }
     if (setup) {
-      for (const [version, verify] of [[4, verifyPairingV4Proof], [5, verifyPairingV5Proof]] as const) {
+      const demo = 'demo' in setup;
+      const formats = demo ? [[4, verifyDemo]] as const : [[4, verifyPairingV4Proof], [5, verifyPairingV5Proof]] as const;
+      for (const [version, verify] of formats) {
         let claims;
-        try { claims = {...verify(body.payload!, body.signature!, origin, action), version}; }
+        try { claims = {...verify(body.payload!, body.signature!, origin, action), version, demo}; }
         catch (error) {
           if (error instanceof PairingError && error.code === 'invalid_proof') continue;
           throw error;
         }
         await consumeKey(claims.publicKey);
-        if (claims.publicKey !== setup.publicKey || (claims.action === 'start' && claims.args[0] !== setup.redirectUri))
+        if (demo ? claims.action === 'start' && !isSetupPairingCallback(claims.args[0])
+          : claims.publicKey !== setup.publicKey || (claims.action === 'start' && claims.args[0] !== setup.redirectUri))
           throw new PairingError('invalid_proof');
         const attempts = new SetupPairingStore(pool);
         if (claims.action === 'start') return c.json(await attempts.start(claims));

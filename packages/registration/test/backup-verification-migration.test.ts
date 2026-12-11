@@ -140,6 +140,9 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
       entry.row.waitron_mail_from=null;
       entry.row.waitron_mail_dns_token=null;
       entry.row.waitron_mail_paid=false;
+      entry.row.venue_kind=null;
+      entry.row.demo_account_id=null;
+      entry.row.demo_expires_at=null;
     }
     for(const entry of allBefore.installations as {row:Record<string,unknown>}[]){
       entry.row.portal_removed_at=null;

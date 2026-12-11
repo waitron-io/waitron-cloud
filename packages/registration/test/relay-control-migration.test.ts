@@ -50,7 +50,7 @@ async function populate(f: Awaited<ReturnType<typeof fixture>>) {
 }
 
 test('036 preserves every populated release-35 row and digest across concurrent repeated upgrade', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     assert.equal(migrationNames.at(-1), '036_relay_operator_stop.sql');
     await populate(f); await removeControl(f.pool);
@@ -77,7 +77,7 @@ test('036 preserves every populated release-35 row and digest across concurrent 
 });
 
 test('cancelled 036 ledger insert rolls back its table and every old row before retry', async () => {
-  const f = await fixture(release.migrate), held = await f.pool.connect();
+  const f = await fixture(release), held = await f.pool.connect();
   let run: Promise<void> | undefined;
   try {
     assert.equal(migrationNames.at(-1), '036_relay_operator_stop.sql');
@@ -111,7 +111,7 @@ test('cancelled 036 ledger insert rolls back its table and every old row before 
 });
 
 test('release-36 consumer and recovery gates refuse historical future missing and changed ledgers', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     const root = release.root;
     assert.equal(hasReleaseMigrationCount('36', release.names), true);
@@ -132,7 +132,7 @@ test('release-36 consumer and recovery gates refuse historical future missing an
 
 
 test('migration setup survives a proved counter rollover without retaining a failed admission', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture();
   const notices: string[] = [], observed = new Set<PoolClient>();
   const onNotice = (notice: {message?: string}) => {
     if (notice.message?.startsWith('relay counter rollover: ')) {

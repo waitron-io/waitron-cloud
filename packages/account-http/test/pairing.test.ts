@@ -6,7 +6,7 @@ import {createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:c
 import {after,before,beforeEach,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {encryptFactorSecret} from '@waitron-cloud/identity';
-import {SignupStore,createLeaseIssuer} from '@waitron-cloud/registration';
+import {SignupStore,createLeaseIssuer,encodeMachine} from '@waitron-cloud/registration';
 import {pairingPayload,type PairingClaims} from '../../registration/src/pairing-proof.ts';
 import {startAccountServer} from '../src/server.ts';
 import {createAccountApp} from '../src/app.ts';
@@ -34,7 +34,7 @@ beforeEach(async()=>{
   cookie=logged.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');csrf=/__Host-cloud_csrf=([^;]+)/.exec(cookie)![1]!;
   await prepareConnectionProof(db.pool,owner.accountId,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!);
 });
-function setupBox(version: 4 | 5 = 4) {
+function setupBox(version: 4 | 5 | 'demo' = 4) {
   const keys = generateKeyPairSync('ed25519');
   const publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
   const redirectUri = 'https://box.example.test/cloud/pairing/callback';
@@ -43,19 +43,24 @@ function setupBox(version: 4 | 5 = 4) {
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const keysForAuthenticator = {activeKeyId: 'fixture', keys: {fixture: '13'.repeat(32)}};
-  function signed(action: string, args: readonly unknown[], privateKey = keys.privateKey, key = publicKey) {
+  function signed(action: string, args: readonly unknown[], privateKey = keys.privateKey, key = publicKey, id = requestId) {
     const bytes = Buffer.from(JSON.stringify([
-      `waitron-cloud-pair-v${version}`, origin, action, requestId, key, 'test', Date.now(), args,
+      version === 'demo' ? 'waitron-cloud-pair-demo-v1' : `waitron-cloud-pair-v${version}`,
+      origin, action, id, key, 'test', Date.now(), args,
     ]));
     return {payload: bytes.toString('base64url'), signature: sign(null, bytes, privateKey).toString('base64url')};
   }
   const target = createAccountApp({
-    pool: db.pool, outbox: db.outbox, planMode: 'test-venue-levels',
+    pool: db.pool, outbox: db.outbox, leaseIssuer: issuer, planMode: version === 'demo' ? 'existing' : 'test-venue-levels',
     factor: {keys: keysForAuthenticator, policy: emailLoginPolicy},
-    config: {...settings(), setupPairing: {publicKey, redirectUri}},
+    config: {...settings(), ...(version === 'demo' ? {demoPairing: true} : {setupPairing: {publicKey, redirectUri}})},
   });
   const start = signed('start', [redirectUri, state, challenge]);
-  return {target, start, signed, requestId, redirectUri, state, challenge, verifier, keysForAuthenticator};
+  const renewal = (installationId: string) => {
+    const bytes = encodeMachine({origin, action: 'renew', installationId, operationId: randomUUID(), issuedAt: Date.now(), lease: '', body: '{}'});
+    return {payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')};
+  };
+  return {target, start, signed, requestId, redirectUri, state, challenge, verifier, keysForAuthenticator, renewal};
 }
 
 test('setup pairing starts a signed attempt for the configured test box', async () => {
@@ -96,21 +101,21 @@ test('signed setup pairing status recovers a lost start reply', async () => {
 });
 
 
-async function setupFactorChallenge(target: typeof app, keysForAuthenticator: ReturnType<typeof setupBox>['keysForAuthenticator']) {
+async function setupFactorChallenge(target: typeof app, keysForAuthenticator: ReturnType<typeof setupBox>['keysForAuthenticator'], offset = 0) {
   const secret = 'GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ';
   const encrypted = encryptFactorSecret(secret, keysForAuthenticator, {accountId: owner.accountId, version: 1, purpose: 'active'});
   await db.pool.query(`INSERT INTO cloud_authenticator_factors (account_id,version,secret_generation,secret_envelope)
-    VALUES ($1,1,$2,$3)`, [owner.accountId, randomUUID(), encrypted]);
+    VALUES ($1,1,$2,$3) ON CONFLICT (account_id) DO NOTHING`, [owner.accountId, randomUUID(), encrypted]);
   const login = await request('/api/account/login', {email: 'owner@example.test', password}, {origin}, target);
   assert.equal(login.status, 202);
   const {challengeToken} = await login.json();
-  return {challengeToken, proof: {kind: 'totp', code: actionTestTotp(secret)}};
+  return {challengeToken, proof: {kind: 'totp', code: actionTestTotp(secret, offset)}};
 }
 
 async function signInForSetup(target: typeof app, keysForAuthenticator: ReturnType<typeof setupBox>['keysForAuthenticator'],
-  pairing: {requestId: string; state: string; codeChallenge: string}) {
+  pairing: {requestId: string; state: string; codeChallenge: string}, offset = 0) {
   const fresh = await request('/api/account/login/factor', {
-    ...await setupFactorChallenge(target, keysForAuthenticator), setupPairing: pairing,
+    ...await setupFactorChallenge(target, keysForAuthenticator, offset), setupPairing: pairing,
   }, {origin}, target);
   assert.equal(fresh.status, 200, JSON.stringify(await fresh.clone().json()));
   const sessionCookies = fresh.headers.getSetCookie().map(item => item.split(';')[0]!).join('; ');
@@ -118,6 +123,134 @@ async function signInForSetup(target: typeof app, keysForAuthenticator: ReturnTy
 
   return {cookie: sessionCookies, 'x-csrf-token': sessionCsrf};
 }
+
+const demoDetails = ['ES', 'Demo Café', ['Calle Sol 9', '', '28001', 'Madrid', 'Madrid'], 'Waitron Demo S.L.'];
+
+async function bindSetupBox(box: ReturnType<typeof setupBox>, target: typeof app, offset = 0) {
+  const opened = await request('/api/pairing/start', box.start, {}, target);
+  assert.equal(opened.status, 200, await opened.clone().text());
+  const pairing = {requestId: box.requestId, state: box.state, codeChallenge: box.challenge};
+  const headers = await signInForSetup(target, box.keysForAuthenticator, pairing, offset);
+  const authorized = await request('/api/account/pairing/authorize', pairing, {origin, ...headers}, target);
+  assert.equal(authorized.status, 200);
+  const callback = new URL((await authorized.json()).returnUrl);
+  assert.equal(callback.origin + callback.pathname, box.redirectUri);
+  assert.equal(callback.searchParams.get('state'), box.state);
+  const body = box.signed('redeem', [callback.searchParams.get('code'), box.verifier]);
+  const redeemed = await request('/api/pairing/redeem', body, {}, target);
+  assert.equal(redeemed.status, 200);
+  return {body, bound: await redeemed.json()};
+}
+
+test('one verified account completes at most one demo when two boxes pair together', async () => {
+  const first = setupBox('demo'), second = setupBox('demo');
+  const target = first.target;
+  for (const [offset, box] of [first, second].entries()) {
+    const {body, bound} = await bindSetupBox(box, target, offset);
+    assert.equal(Object.hasOwn(bound, 'provisionalRegistration'), false);
+    assert.equal((await request('/api/pairing/redeem', body, {}, target)).status, 400);
+  }
+  assert.equal((await db.pool.query('SELECT count(*) FROM venues')).rows[0].count, '0');
+  const wrongName = [...demoDetails.slice(0, -1), 'Café Sol SL'];
+  const refused = await request('/api/pairing/complete', first.signed('complete', wrongName), {}, target);
+  assert.equal(refused.status, 403);
+  assert.equal((await db.pool.query('SELECT count(*) FROM venues')).rows[0].count, '0');
+  const finish = (box: typeof first) => request('/api/pairing/complete', box.signed('complete', demoDetails), {}, target);
+  const monthFromNow = async () => (await db.pool.query(`SELECT
+    ((clock_timestamp() AT TIME ZONE 'UTC') + make_interval(months => 1)) AT TIME ZONE 'UTC' AS expiry`)).rows[0].expiry as Date;
+  const earliestExpiry = await monthFromNow();
+  const results = await Promise.all([finish(first), finish(second)]);
+  const latestExpiry = await monthFromNow();
+  assert.deepEqual(results.map(result => result.status).sort(), [200, 409]);
+  const winner = results[0]!.status === 200 ? first : second;
+  const completed = await results.find(result => result.status === 200)!.json();
+  const {venueId, installationId, legalBusinessId, organisationId} = completed.registration;
+  assert.notEqual(organisationId, owner.organisationId);
+  assert.deepEqual(await (await finish(winner)).json(), completed);
+  assert.deepEqual(await (await request('/api/pairing/status', winner.signed('status', []), {}, target)).json(), completed);
+  const loser = winner === first ? second : first;
+  const readFromOtherBox = await request('/api/pairing/status', loser.signed('status', [], undefined, undefined, winner.requestId), {}, target);
+  assert.equal(readFromOtherBox.status, 400);
+  assert.deepEqual(await readFromOtherBox.json(), {error: 'pairing_unavailable'});
+  assert.notEqual(legalBusinessId, owner.legalBusinessId);
+  const businesses = await db.pool.query('SELECT name, tax_number FROM legal_businesses ORDER BY name');
+  assert.deepEqual(businesses.rows, [{name: 'Café Sol SL', tax_number: null}, {name: 'Waitron Demo S.L.', tax_number: null}]);
+  const headers = {origin, cookie, 'x-csrf-token': csrf};
+  const saved = await request('/api/account/businesses', {legalName: 'Café Sol SL', countryCode: 'ES', taxNumber: 'B12345678'}, headers);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).businesses.map(({id, taxNumber}: {id: string; taxNumber: string}) => ({id, taxNumber})),
+    [{id: owner.legalBusinessId, taxNumber: 'B12345678'}]);
+  const renamed = await request('/api/account/organisations/rename', {organisationId, name: 'Café Sol'}, headers);
+  assert.equal(renamed.status, 403);
+  const venues = (await db.pool.query('SELECT id, venue_kind, demo_expires_at FROM venues')).rows;
+  assert.equal(venues.length, 1);
+  assert.equal(venues[0].id, venueId);
+  assert.equal(venues[0].venue_kind, 'demo');
+  assert.ok(venues[0].demo_expires_at >= earliestExpiry && venues[0].demo_expires_at <= latestExpiry);
+  const expiry = (await db.pool.query(`UPDATE venues SET demo_expires_at=clock_timestamp()+interval '5 minutes'
+    WHERE id=$1 RETURNING demo_expires_at`, [venueId])).rows[0].demo_expires_at;
+  const renewal = winner.renewal(installationId);
+  const renewed = await request('/api/installations/renew', renewal, {}, target);
+  assert.equal(renewed.status, 200);
+  assert.equal((await renewed.json()).leaseExpiresAt, expiry.toISOString());
+  await db.pool.query('UPDATE venues SET demo_expires_at=clock_timestamp() WHERE id=$1', [venueId]);
+  for (const proof of [renewal, winner.renewal(installationId)]) {
+    const expired = await request('/api/installations/renew', proof, {}, target);
+    assert.equal(expired.status, 403);
+    assert.deepEqual(await expired.json(), {error: 'permission_denied'});
+  }
+});
+
+test('ordinary pairing gives a demo-first account a separate organisation', async () => {
+  await db.pool.query('DELETE FROM organisation_memberships WHERE account_id=$1', [owner.accountId]);
+  const demo = setupBox('demo');
+  await bindSetupBox(demo, demo.target);
+  const completeDemo = await request('/api/pairing/complete', demo.signed('complete', demoDetails), {}, demo.target);
+  assert.equal(completeDemo.status, 200, await completeDemo.clone().text());
+  const {registration: demoRegistration} = await completeDemo.json();
+  const ordinary = setupBox();
+  await bindSetupBox(ordinary, ordinary.target, 1);
+  const details = ['ES', 'Café nuevo', demoDetails[2], 'B12345678', 'Café Nuevo S.L.'];
+  const completed = await request('/api/pairing/complete', ordinary.signed('complete', details), {}, ordinary.target);
+  assert.equal(completed.status, 200, await completed.clone().text());
+  const {registration} = await completed.json();
+  assert.notEqual(registration.organisationId, demoRegistration.organisationId);
+  const available = await browser('businesses');
+  assert.equal(available.status, 200);
+  assert.deepEqual((await available.json()).businesses.map((business: {legalBusinessId: string}) => business.legalBusinessId),
+    [registration.legalBusinessId]);
+  const ordinaryBox = machine();
+  assert.equal((await ordinaryBox.call('start')).status, 200);
+  const denied = await browser('approve', {...choice(ordinaryBox), organisationId: demoRegistration.organisationId,
+    legalBusinessId: demoRegistration.legalBusinessId});
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), {error: 'permission_denied'});
+});
+
+test('demo pairing requires a verified account at sign-in and redemption', async () => {
+  const {target, start, requestId, state, challenge, verifier, signed, keysForAuthenticator} = setupBox('demo');
+  const opened = await request('/api/pairing/start', start, {}, target);
+  assert.equal(opened.status, 200, await opened.clone().text());
+  const factor = await setupFactorChallenge(target, keysForAuthenticator);
+  await db.pool.query('UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1', [owner.accountId]);
+  const reply = await request('/api/account/login/factor', {
+    ...factor, setupPairing: {requestId, state, codeChallenge: challenge},
+  }, {origin}, target);
+  assert.equal(reply.status, 400);
+  assert.deepEqual(await reply.json(), {error: 'pairing_unavailable'});
+  assert.equal((await db.pool.query('SELECT cloud_account_id FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows[0].cloud_account_id, null);
+  await db.pool.query('UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1', [owner.accountId]);
+  const pairing = {requestId, state, codeChallenge: challenge};
+  const headers = await signInForSetup(target, keysForAuthenticator, pairing);
+  const authorized = await request('/api/account/pairing/authorize', pairing, {origin, ...headers}, target);
+  assert.equal(authorized.status, 200);
+  const code = new URL((await authorized.json()).returnUrl).searchParams.get('code');
+  await db.pool.query('UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1', [owner.accountId]);
+  const redeemed = await request('/api/pairing/redeem', signed('redeem', [code, verifier]), {}, target);
+  assert.equal(redeemed.status, 400);
+  assert.deepEqual(await redeemed.json(), {error: 'pairing_unavailable'});
+  assert.equal((await db.pool.query('SELECT redeemed_at FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows[0].redeemed_at, null);
+});
 
 test('a refused setup sign-in keeps the spent authenticator attempt', async () => {
   const {target, requestId, state, challenge, keysForAuthenticator} = setupBox();

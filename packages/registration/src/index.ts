@@ -302,7 +302,7 @@ export type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simp
 
 export type { AccountLocale, AccountNotification } from './account-input.ts';
 export {PairingStore,type PairingView} from './pairing.ts';
-export {PairingError,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,pairingPayload,type PairingClaims,type PairingV4Claims} from './pairing-proof.ts';
+export {PairingError,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,verifyPairingDemoProof,pairingPayload,type PairingClaims,type PairingV4Claims} from './pairing-proof.ts';
 
 export {InstallationStore,installationView,EmergencyInstallationRevoked,type EmergencyHandoverState,type InstallationView,type DesiredService} from './installations.ts';
 export {verifyEmergencyHandover,EMERGENCY_HANDOVER_REQUEST_MAX_BYTES,validateSpanishNif} from '@waitron-io/contract';
@@ -362,6 +362,6 @@ export {OwnerTransferStore,OwnerTransferError,type OwnerTransferView} from './ow
 export {organisationScopeSql,requireOrganisationScope} from '@waitron-cloud/identity';
 
 export {OwnerRecoveryStore,OwnerRecoveryError,type OwnerRecoveryBinding} from './owner-recovery.ts';
-export {SetupPairingStore,type SetupPairingContext,type SetupPairingSignIn} from './setup-pairing.ts';
+export {SetupPairingStore,type SetupPairingAccess,type SetupPairingContext,type SetupPairingSignIn} from './setup-pairing.ts';
 export {testInboxFrom,venueMailSigningJoin} from './venue-mail-sender.ts';
 export {lockPaidMailPause,resumePaidMail,type PaidMailPause} from './paid-mail-pause.ts';

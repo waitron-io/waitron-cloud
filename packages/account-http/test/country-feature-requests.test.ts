@@ -166,7 +166,8 @@ test('upgrading and retrying an earlier feature request leaves it without an exa
  try {
   await db.pool.query(`DROP SCHEMA "${db.schema}" CASCADE; CREATE SCHEMA "${db.schema}"`);
   await old.migrate(db.pool);
-  box = await connectedVenue(db, issuer, origin);
+  const {InstallationStore} = await old.registrationModule<typeof import('../../registration/src/installations.ts')>('installations.ts');
+  box = await connectedVenue(db, issuer, origin, new InstallationStore(db.pool, issuer, origin));
   const operation = randomUUID();
   await db.pool.query(`INSERT INTO country_feature_requests(country_code,environment,venue_id,installation_id,operation_id,digest,title,description)
    VALUES('ES','test',$1,$2,$3,$4,'Shortcuts','Use the keyboard.'),

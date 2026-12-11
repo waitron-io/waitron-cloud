@@ -61,6 +61,13 @@ test('explicit owner consent binds a verified account and installation without p
  assert.equal(g.managementOrigin,origin);assert.equal(g.revision,1);assert.equal(g.environment,'test');
  assert.equal((await pool.query('SELECT count(*) FROM installation_services')).rows[0].count,'0');
 });
+test('a demo installation cannot obtain a relay grant',async()=>{
+ await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 month'
+  WHERE id=(SELECT venue_id FROM installations WHERE id=$1)`,[installation,account]);
+ const s=store(configured({verifyOrigin:async()=>assert.fail('demo relay must stop before origin verification')}));
+ await code(approve(s),'grant_unavailable');
+ assert.equal((await pool.query('SELECT count(*) FROM relay_grants')).rows[0].count,'0');
+});
 test('a foreign owner, missing consent, stale consent version and forged attribution are refused',async()=>{
  const s=store();await code(approve(s,approval(),otherSession),'grant_unavailable');
  for(const fields of [{consent:false},{consentVersion:'wrong'},{accountId:otherAccount},{managementOrigin:'https://evil.example/path'}]){

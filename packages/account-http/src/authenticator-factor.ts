@@ -3,15 +3,15 @@ import type {Pool} from 'pg';
 import {createHash} from 'node:crypto';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
 import {AuthenticatorFactorStore,PasswordLoginStore,FactorError,SignInCheckError,FactorManagementError,transaction,type FactorProof} from '@waitron-cloud/registration';
-import {setupPairingSignIn} from './pairing.ts';
+import {setupPairingSignIn,type SetupPairingAccess} from './pairing.ts';
 import {AccountHttpError} from './errors.ts';
 import {readSessionCookie,writeSessionCookies,writeBrowserCookie} from './cookies.ts';
 import {readBoundedJsonObject} from './request.ts';
-import type {AccountHttpConfig,FactorPolicy} from './config.ts';
+import type {FactorPolicy} from './config.ts';
 import type {RateRule} from './rate-limit.ts';
 
 type Options = {pool:Pool;login:PasswordLoginStore;store:AuthenticatorFactorStore;policy:FactorPolicy|null;
-  origin:string;secure:boolean;ip:string;setupPairing:AccountHttpConfig['setupPairing'];consume:(rules:RateRule[])=>Promise<void>};
+  origin:string;secure:boolean;ip:string;setupPairing:SetupPairingAccess | undefined;consume:(rules:RateRule[])=>Promise<void>};
 const TOKEN=/^[A-Za-z0-9_-]{43}$/;
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 function exact(body:Record<string,unknown>,fields:string[],optional:string[]=[]):void {

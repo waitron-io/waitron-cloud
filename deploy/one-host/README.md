@@ -1,6 +1,6 @@
 # Run the Spain account portal on one host
 
-Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup is closed, and owner onboarding, email delivery and the guest menu need further work before launch.
+Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup stays closed by default. Owner onboarding, email delivery and the guest menu need further work before launch.
 
 ## Start a local rehearsal
 
@@ -25,6 +25,8 @@ curl --fail --cacert "$HOME/.config/waitron-one-host/local-ca.pem" \
   https://account.example.test:8443/api/health/ready
 ```
 
-Use the certificate authority that signed your local certificate in `--cacert`. Open the same origin in a browser to reach the portal. The shared login screen still shows a signup link and the proxy refuses that route. The account waits for the migration job to finish and checks the recorded migrations before listening. The HTTPS proxy is the only service with a host port. It replaces incoming forwarding headers with the peer address it sees. When Docker forwards loopback connections from its bridge gateway, those connections share the gateway’s rate limit.
+Use the certificate authority that signed your local certificate in `--cacert`. Open the same origin in a browser to reach the portal. The account waits for the migration job to finish and checks the recorded migrations before listening. The HTTPS proxy is the only service with a host port. It replaces incoming forwarding headers with the peer address it sees. When Docker forwards loopback connections from its bridge gateway, those connections share the gateway’s rate limit.
+
+For a local demo signup rehearsal, set `CLOUD_DEMO_PAIRING=true` in the Compose settings file and keep the HTTPS listener on loopback. This opens the existing signup pages and accepts the signed demo setup request. The browser test in `apps/portal/test/pairing-browser.test.ts` supplies a local Mailpit inbox for signup and sign-in codes. The one-host Compose file runs the account service and proxy. Keep the setting unset on the real Cloud while demo expiry cleanup and the Waitron release are pending.
 
 To stop the stack while keeping pairing data, run the same Compose command with `down` instead of `up -d --wait --wait-timeout 90`. Keep the PostgreSQL volume and the same runtime keys when bringing it back up.
