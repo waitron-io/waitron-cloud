@@ -16,20 +16,23 @@ interface RelayTemplate {
 
 /** Revalidate decrypted content before it can reach any SMTP field. */
 export function relayTemplate(content:RelayContent):RelayTemplate{
- const {managementOrigin,detached,...stored}=content;
+ const {managementOrigin,detached,verifiedReport,...stored}=content;
  const body=relayBody(JSON.stringify(stored),true);
- const parts=relayDetachedContent(body,detached);
+ if(verifiedReport!==undefined&&(verifiedReport!==true||body.class!=='daily_report'||detached!==undefined))throw new Error('relay_unavailable');
+ const parts=verifiedReport?undefined:relayDetachedContent(body,detached);
  const origin=new URL(managementOrigin);
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
  const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
  if(body.class==='invoice'&&parts?.attachment)return {...relayInvoice(body),attachments:[parts.attachment]};
- if(body.class==='daily_report'&&parts?.report){
-  const {subject,text,linkLabel}=relayDailyReport(body,parts.report);
-  const link=new URL('/sales',origin).href;
+ if(body.class==='daily_report'){
+  const {subject,text,linkLabel}=relayDailyReport(body);
+  const html='<p style="white-space:pre-wrap">'+escape(text)+'</p>';
+  const link=new URL('/sales/daily-report/'+body.facts.businessDay,origin).href;
+  if(link!==body.facts.salesUrl)return {subject,text:text+'\n',html};
   return {subject,text:text+'\n\n'+linkLabel+' '+link+'\n',
-   html:'<p style="white-space:pre-wrap">'+escape(text)+'</p><p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
+   html:html+'<p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
  }
- if(body.version===2&&body.class!=='invoice'&&body.class!=='daily_report'){
+ if(body.version===2&&body.class!=='invoice'){
   const {subject,text}=relayStaffNotice(body);
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
   const link=relayHoursLink(body,managementOrigin);

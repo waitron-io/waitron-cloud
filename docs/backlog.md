@@ -488,9 +488,10 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
-Complete the paid box integration and paired delivery checks. Qualify live
-invitation delivery, feedback, retry, shared signing and key rotation. Production
-mail still needs notice delivery, processor terms and the
+Complete the paid box integration, including the protected report download, and
+repeat the paired delivery checks. Qualify live invitation delivery, feedback,
+retry, shared signing and key rotation. Production mail still needs notice
+delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).
 [Venue email backlog](backlog/venue-email.md).
 

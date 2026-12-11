@@ -312,20 +312,50 @@ test('paid notices reject misplaced links and malformed facts', () => {
   }
 });
 
-test('paid report renders typed rows and only the verified Sales link', () => {
+test('paid report renders only the five signed totals and the verified dated download', () => {
  const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''});
- const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
+ const managementOrigin = 'https://manage.example.test';
+ const link = managementOrigin + '/sales/daily-report/2026-11-29';
+ const rendered = relayTemplate({...body, facts: {...body.facts, salesUrl: link}, detached, managementOrigin});
  assert.equal(rendered.subject, 'Sales & takings · 2026-11-29');
- assert.match(rendered.text, /Oat\s+1\.25\s+€3\.00/);
- assert.match(rendered.text, /#42\s+€1\.25/);
- assert.match(rendered.html!, /&lt;Patio &amp; bar&gt;/);
- assert.match(rendered.html!, /href="https:\/\/manage\.example\.test\/sales"/);
- assert.doesNotMatch(rendered.text + rendered.html, /unverified\.example/);
+ assert.equal(rendered.text.trim(), [
+  'Cafe Norte', 'Sales & takings · 2026-11-29', '',
+  'Payments received  €10.00', 'Deferred payments  €1.00', 'Tips  €0.25',
+  'Bills closed  3 · €12.00', 'Total including VAT  €12.10', '',
+  'Download full report ' + link,
+ ].join('\n'));
+ assert.match(rendered.html!, /href="https:\/\/manage\.example\.test\/sales\/daily-report\/2026-11-29"/);
+});
 
- const invalid = dailyReport({...common, locale: 'en-GB', token: ''}, {
+test('Spanish report includes a download only when the signed URL matches the verified origin and business day', () => {
+ const {body, detached} = dailyReport({...common, locale: 'es-ES', token: ''});
+ const managementOrigin = 'https://manage.example.test';
+ const path = '/sales/daily-report/2026-11-29';
+ const render = (salesUrl: string) => relayTemplate({...body, facts: {...body.facts, salesUrl}, detached, managementOrigin});
+ const rendered = render(managementOrigin + path);
+ assert.equal(rendered.subject, 'Ventas y cobros · 2026-11-29');
+ assert.match(rendered.text, /Pagos recibidos  10,00/);
+ assert.match(rendered.text, /Cuentas cerradas  3 · 12,00/);
+ assert.match(rendered.text, /Descargar informe completo https:/);
+ for (const url of [managementOrigin + '/sales', 'https://unverified.example.test' + path,
+  managementOrigin + '/sales/daily-report/2026-11-30', managementOrigin + path + '?extra=1',
+  managementOrigin + path + '#extra']) {
+  const summary = render(url);
+  assert.doesNotMatch(summary.text + summary.html, /https:\/\/|href=/, url);
+ }
+});
+
+test('paid report rejects a signed report with a malformed typed row', () => {
+ const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''}, {
   ...reportDetails, topSellers: [{...reportDetails.topSellers[0], quantity: 1.25}],
  });
- assert.throws(() => relayTemplate({...invalid.body, detached: invalid.detached, managementOrigin: 'https://manage.example.test'}), RelayMessageError);
+ assert.throws(() => relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'}), RelayMessageError);
+});
+
+test('a saved verified summary refuses attached report details', () => {
+ const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''});
+ assert.throws(() => relayTemplate({...body, detached, verifiedReport: true,
+  managementOrigin: 'https://manage.example.test'}), {message: 'relay_unavailable'});
 });
 
 test('invoice renders the Spanish copy, duplicate and privacy notice with the signed PDF', () => {
@@ -340,27 +370,14 @@ test('invoice renders the Spanish copy, duplicate and privacy notice with the si
   content: Buffer.from('%PDF-1.7 synthetic attachment')}]);
 });
 
-test('report labels stay on a single line and preserve ordinary punctuation', () => {
- const label = (name: string) => name + '\r\nannex\u202e & bar';
- const {body, detached} = dailyReport({...common, displayName: 'Cafe\u2028North', locale: 'en-GB', token: ''}, {
-  ...reportDetails,
-  byOrigin: [{...reportDetails.byOrigin[0], deviceName: label('Front')}],
-  drawerCloses: [{...reportDetails.drawerCloses[0], name: label('Close')}],
-  drawerReminders: [{name: label('Reminder'), needsTill: false}],
-  openFloats: [label('Float')],
-  departments: [{...reportDetails.departments[0], departmentName: label('Department')}],
-  topSellers: [{...reportDetails.topSellers[0], name: label('Seller'),
-   variants: [{...reportDetails.topSellers[0]!.variants[0], name: label('Variant')}]}],
- });
+test('the summary keeps the venue label on one line and escapes it in HTML', () => {
+ const {body, detached} = dailyReport({...common, displayName: 'Cafe\u2028North & Bar', locale: 'en-GB', token: ''});
  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
- assert.ok(rendered.text.startsWith('Cafe North\n'));
- for (const name of ['Front', 'Close', 'Reminder', 'Float', 'Department', 'Seller', 'Variant']) {
-  assert.ok(rendered.text.includes(name + ' annex & bar'), name);
-  assert.ok(rendered.html?.includes(name + ' annex &amp; bar'), name);
- }
+ assert.ok(rendered.text.startsWith('Cafe North & Bar\n'));
+ assert.ok(rendered.html?.includes('Cafe North &amp; Bar\n'));
 });
 
-test('report refuses a monetary amount too large to render as a finite value', () => {
+test('report rejects a detached amount outside the finite numeric range', () => {
  const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''}, {
   ...reportDetails, outsidePayments: [{orderNumber: 42, amount: '9'.repeat(310), refunded: '0.00'}],
  });

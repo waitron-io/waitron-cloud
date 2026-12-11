@@ -1,0 +1,19 @@
+# D715 daily takings and a protected report download
+
+> “i suggest sending an email summary of the day's takings, and a download link for the full report always”
+
+The watcher relayed the owner’s decision on 11 December 2026 at 12:24 in Lane G’s questions.md. The watcher assigned the download to Waitron at 13:05 and accepted Lane F’s A2004 contract at 13:16. Lane G confirmed it at 13:17. The watcher cleared the summary and memory fix first at 13:30 after the 13:26 plan review.
+
+## PR 1 · Send the summary and keep the worker within its memory limit
+
+- **Current design.** Use the existing email layout, the owner’s fixed-template rule from 8 November in the [paid mail design](../specs/2026-11-23-venue-email-paid-design.md), and the 11 December format decision. The email has no dedicated Cloud drawing.
+- **Pieces used.** Reuse the venue label, date, bilingual copy and currency formatter in `relay-paid-templates.ts`, and the HTML escaping and verified-origin link handling in `relay-smtp.ts`.
+- At signed admission, `relay-messages.ts` and `relay-payload.ts` check v2 report length, hash and shape as before. Seal the small body with an internal verification mark and discard the detached report. In `relay-worker.ts`, select metadata only for claim, recovery, locked recheck and settlement. Fetch ciphertext once under the message lock, only for a live unexpired claim. Keep the final locked-row and deadline checks and the sender and recipient checks.
+- Email money received, deferred payments, tips, bills closed (count and total) and gross sales. Link from the verified management origin when the signed Sales URL matches that origin and `/sales/daily-report/<businessDay>` without query or fragment. Older boxes get the summary alone. The box serves current figures for the signed day to signed-in staff with `report.view`. The link carries no token or separate expiry.
+- Use `relay-staff-notices.test.ts` for the bilingual template and link cases, `relay-paid-capture.test.ts` for signed input, queue size, delivery and cancelled queue bytes, and `relay-worker.test.ts` for expiry before opening payload. Reuse the D714 stress fixture with a dated Sales path. The isolated 96 MiB worker must peak at most 80 MiB, keep running, capture one summary and release all reserved bytes. Record the idle peak beside the final peak. When A2004 is available, open the captured link signed out and with and without `report.view` on the box.
+- Drain the existing queue before switching the API and worker together. The old worker needs the detached report, so drain again before rollback. Update the [contract](../../transactional-email-relay-contract.md) and [venue email backlog](../../backlog/venue-email.md). Estimate about 120 changed production lines and 120 changed test lines, mostly replacing the full renderer and its assertions.
+
+## PR 2 · Settle abandoned claims and cancellations after temporary SMTP refusal
+
+- Add a zero-default counter in a forward migration and register it in `migrate.ts`. On observing the eighth queued lease loss, settle as `failed/payload_unavailable` and clear content. Preserve the counter across SMTP retries. Keep SMTP attempts tied to committed handoffs. Release this worker’s unstarted claim on orderly shutdown within the existing drain window and on retained-key refusal. Keep the message, authority, suppression and queue lock order. When SMTP has already taken the handoff, preserve accepted or uncertain outcomes. After a temporary refusal, settle a recorded cancellation instead of retrying.
+- Use real PostgreSQL in `relay-worker.test.ts` for release, crash bound and cancellation after temporary refusal. Check zero reserved bytes, no extra handoff and unchanged SMTP attempts. Run the relevant `relay-operator-stop.test.ts` cases and verify the migration against old and new databases. Update the contract and backlog. Estimate about 120 production lines and 110 test lines.
