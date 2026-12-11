@@ -203,6 +203,7 @@ test('invalid signed report totals do not queue', async t => {
  }
  assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_messages')).rows[0].count, '0');
  assert.equal((await f.db.pool.query("SELECT count(*) FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].count, '0');
+ assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_bounds_counters')).rows[0].count, '0');
 });
 
 test('signed typed retry requires the paid capability and replays its cancelled reply without another debit', async t => {

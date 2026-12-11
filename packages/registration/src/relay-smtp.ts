@@ -18,7 +18,7 @@ interface RelayTemplate {
 export function relayTemplate(content:RelayContent):RelayTemplate{
  const {managementOrigin,detached,verifiedReport,...stored}=content;
  const body=relayBody(JSON.stringify(stored),true);
- if(verifiedReport!==undefined&&(verifiedReport!==true||body.class!=='daily_report'||detached!==undefined))throw new Error('relay_unavailable');
+ if(verifiedReport!==undefined&&(verifiedReport!==true||body.class!=='daily_report'||!body.report||detached!==undefined))throw new Error('relay_unavailable');
  const parts=verifiedReport?undefined:relayDetachedContent(body,detached);
  const origin=new URL(managementOrigin);
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');

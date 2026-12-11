@@ -509,7 +509,7 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 | Class | Signed body | Outer field |
 | --- | --- | --- |
 | `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
-| `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin followed by `/sales/daily-report/<businessDay>`. | Send `payload` and `signature`. |
+| `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin followed by `/sales/daily-report/<businessDay>`. | None. |
 
 During the sender switch Cloud still accepts the full-upload form of
 `daily_report`. It has both the signed `report` object with UTF-8 byte `length`
@@ -517,13 +517,14 @@ and lowercase hex `sha256` and the outer `report` JSON string. That string
 includes `counts`, `byOrigin`, `outsidePayments`, `vat`, `drawerCloses`,
 `drawerReminders`, `openFloats`, `departments` and `topSellers` with variants.
 Use decimal strings for money and quantities. A submit with only one of the two
-`report` fields is invalid.
+`report` fields is invalid. Keep the original signed body and shape for any
+message already submitted. Reusing its ID with the other form returns
+`409 message_conflict`.
 
 Keep invoices and full uploads within 1,572,864 bytes, including the envelope.
 Totals-only reports, other submits, status and cancel keep the 16,384-byte limit.
-The request
-reader still has five seconds. A 1 MiB invoice needs roughly 2.3 Mbit/s of
-sustained upload just for the request body. The full request budget needs about
+The request reader still has five seconds. A 1 MiB invoice needs roughly
+2.3 Mbit/s of sustained upload just for the request body. The full request budget needs about
 2.5 Mbit/s. If the deadline expires, the reader returns `408 invalid_input`.
 Cloud checks the detached content against the signed length and hash on submit
 and replay. It validates the report’s shape at admission and keeps only the
@@ -535,10 +536,10 @@ The daily email shows payments received, deferred payments, tips, bills closed
 (count and total) and gross sales. It links to the full report when the signed
 `salesUrl` exactly equals the grant’s verified management origin followed by
 `/sales/daily-report/<businessDay>`. During the switch, a box still using the
-full-upload form gets a summary alone if it sends the generic `/sales` path.
-The link carries no token and has no
-separate expiry. The box serves the current report for that date and checks
-sign-in and `report.view` each time someone opens it.
+full-upload form gets a summary alone if its URL differs from that exact link.
+The link carries no token and has no separate expiry. The box serves the
+current report for that date and checks sign-in and `report.view` each time
+someone opens it.
 
 Before upgrading or rolling back on Test Cloud, use the Compose helper in the
 next section, with the Amazon override on Amazon Test Cloud. Stop the account
