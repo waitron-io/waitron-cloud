@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import test from 'node:test';
-import {invoice} from '../../registration/test/fixtures/paid-relay.ts';
+import {dailyReportTotals, invoice} from '../../registration/test/fixtures/paid-relay.ts';
 import {relayFixture} from './fixtures/relay.ts';
 
 test('recipient HTTP refusal is fixed 429 with retry hint and no extra debit',async()=>{
@@ -114,6 +114,7 @@ test('the larger chunked submit limit is reserved for authenticated invoice and 
  await f.enablePaid(venue);
  const {body, detached} = invoice(venue.body);
  const envelope = {...venue.proof('email-submit', body), ...detached};
+ const totals = venue.proof('email-submit', dailyReportTotals({...venue.body, messageId: randomUUID()}));
  const ordinary = venue.proof('email-submit');
  const status = venue.proof('email-status', {version: 1, messageId: body.messageId});
  const cancel = venue.proof('email-cancel', {version: 1, messageId: body.messageId});
@@ -125,6 +126,9 @@ test('the larger chunked submit limit is reserved for authenticated invoice and 
  for (const [action, request, size, expected] of [
   ['submit', envelope, 1572864, 202],
   ['submit', envelope, 1572865, 413],
+  ['submit', totals, 16384, 202],
+  ['submit', totals, 16385, 413],
+  ['submit', {...totals, report: '{}'}, 16385, 413],
   ['submit', ordinary, 16385, 413],
   ['submit', {...ordinary, attachment: envelope.attachment}, 16385, 413],
   ['status', status, 16385, 413],

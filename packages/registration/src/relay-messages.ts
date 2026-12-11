@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
-import {RelayKeys,relayBody,relayHoursLink,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {RelayKeys,relayBody,relayHoursLink,relayDailyReportLink,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
@@ -108,10 +108,12 @@ export class RelayMessages {
     if(expiry<=now)messageError('invalid_message');
     const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];
     relayHoursLink(submitted,grant.management_origin);
+    if(submitted.class==='daily_report'&&!submitted.report&&!relayDailyReportLink(submitted,grant.management_origin))
+     messageError('invalid_message');
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
-    // Seal only the signed summary after detached report validation at admission.
+    // A verified upload can enter the queue without its detached report.
     const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin,
-     ...(submitted.class==='daily_report'?{verifiedReport:true}:detached&&{detached})});
+     ...(submitted.class==='daily_report'&&submitted.report?{verifiedReport:true}:detached&&{detached})});
     row=(await client.query<MessageRow>(`INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,payload,expires_at)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[metadata.installation_id,metadata.message_id,grantId,revision,submitted.class,binding,replayKey,metadata.key_id,encrypted,new Date(expiry)])).rows[0]!;
     // The INSERT's byte trigger may wait after every earlier check; acquire no new locks.

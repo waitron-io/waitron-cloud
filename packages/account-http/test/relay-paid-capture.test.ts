@@ -4,7 +4,7 @@ import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
-import {dailyReport, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {dailyReport, dailyReportTotals, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
 import {lockPaidMailPause} from '../../registration/src/paid-mail-pause.ts';
 import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
@@ -138,6 +138,71 @@ test('the paid HTTP relay captures a maximum PDF and only the summary of a near-
  assert.equal((await capture(venue.body.messageId)).detail.Attachments.length, 0);
  assert.equal((await f.db.pool.query('SELECT count(payload)::int AS n FROM relay_messages')).rows[0].n, 0);
  assert.equal((await f.db.pool.query('SELECT bytes::text FROM relay_queue_bytes')).rows[0].bytes, '0');
+});
+
+test('signed report totals deliver once without a detached report', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const body = dailyReportTotals(venue.body);
+ const envelope = venue.proof('email-submit', body);
+ const first = await f.request('submit', envelope);
+ assert.equal(first.status, 202, first.text);
+ assert.equal(first.body.state, 'queued');
+ const replay = await f.request('submit', envelope);
+ assert.equal(replay.status, 200, replay.text);
+ assert.deepEqual(replay.body, first.body);
+ const debits = await f.db.pool.query("SELECT state FROM billing_allowance_reservations WHERE service='transactional_email'");
+ assert.deepEqual(debits.rows, [{state: 'spent'}]);
+
+ const worker = new RelayWorker(f.db.pool, {
+  mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+  suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
+  smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
+ }, paidPlan.planMode, paidPlan.allowances);
+ assert.equal(await worker.runOnce(), true);
+ assert.equal(await worker.runOnce(), false);
+ const status = await f.request('status', venue.proof('email-status', {version: 1, messageId: body.messageId}));
+ assert.equal(status.status, 200, status.text);
+ assert.equal(status.body.state, 'accepted', status.text);
+ const inbox = process.env.MAILPIT_TEST_URL + '/api/v1/';
+ const list = await fetch(inbox + 'messages?limit=1000', {signal: AbortSignal.timeout(15000)});
+ assert.equal(list.status, 200);
+ const {messages} = await list.json() as {messages: Summary[]};
+ const captured = messages.filter(mail => mail.MessageID.replace(/[<>]/g, '') === body.messageId + '@relay.example.test');
+ assert.equal(captured.length, 1);
+ const response = await fetch(inbox + 'message/' + captured[0]!.ID, {signal: AbortSignal.timeout(15000)});
+ assert.equal(response.status, 200);
+ const mail = await response.json() as Detail;
+ assert.equal(mail.Attachments.length, 0);
+ assert.match(mail.HTML, /href="https:\/\/manage\.example\.test\/sales\/daily-report\/2026-11-29"/);
+ assert.equal((await f.db.pool.query('SELECT bytes::text FROM relay_queue_bytes')).rows[0].bytes, '0');
+});
+
+test('invalid signed report totals do not queue', async t => {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ const body = dailyReportTotals(venue.body);
+ const {body: uploaded, detached} = dailyReport(venue.body);
+ const signTotals = (facts: object) => venue.proof('email-submit', {...body, facts});
+ const {gross, ...missingGross} = body.facts.totals;
+ const cases = [
+  ['signed proof alone', venue.proof('email-submit', {...body, report: uploaded.report})],
+  ['detached report alone', {...venue.proof('email-submit', body), ...detached}],
+  ['missing total', signTotals({...body.facts, totals: missingGross})],
+  ['wrong origin', signTotals({...body.facts, salesUrl: 'https://wrong.example.test/sales/daily-report/2026-11-29'})],
+  ['wrong date', signTotals({...body.facts, salesUrl: 'https://manage.example.test/sales/daily-report/2026-11-28'})],
+ ] as const;
+ for (const [label, request] of cases) {
+  const refused = await f.request('submit', request);
+  assert.equal(refused.status, 400, label + ': ' + refused.text);
+  assert.deepEqual(refused.body, {error: 'invalid_message'}, label);
+ }
+ assert.equal((await f.db.pool.query('SELECT count(*) FROM relay_messages')).rows[0].count, '0');
+ assert.equal((await f.db.pool.query("SELECT count(*) FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].count, '0');
 });
 
 test('signed typed retry requires the paid capability and replays its cancelled reply without another debit', async t => {
