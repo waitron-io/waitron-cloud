@@ -539,8 +539,8 @@ Wait for the remaining messages to settle or expire if the query returns a
 nonzero value. Once it returns zero, run `test_cloud_compose stop email-worker`
 and switch both services to the same release before restarting. Before retiring
 report uploads, finish retries of old submissions and switch the box to signed
-totals. A queued upload left behind by the switch fails as `payload_unavailable`.
-Keep a rollback build that accepts signed totals and matches the applied
+totals. If an old upload is still eligible to send after the switch, the worker
+ends it as `payload_unavailable`. Keep a rollback build that accepts signed totals and matches the applied
 migration ledger.
 
 Use the disposable PostgreSQL and Mailpit check to exercise both messages

@@ -138,7 +138,8 @@ export class RelayWorker {
     await c.query(`UPDATE relay_messages SET available_at=GREATEST(available_at,lease_until),claim_id=NULL,lease_until=NULL
      WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(claimed),claimed.claim_id]);
    },{drain:shutdown?.drain}).catch(releaseError=>{
-    if(!(releaseError instanceof TransactionDrainExpired))throw releaseError;
+    if(!(releaseError instanceof TransactionDrainExpired))
+     throw new AggregateError([error,releaseError],'Relay handoff and claim release failed',{cause:error});
    });
    throw error;
   });

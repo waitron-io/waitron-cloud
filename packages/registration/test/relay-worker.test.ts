@@ -148,6 +148,22 @@ test('a running worker with the wrong suppression key does not spend the lost-cl
  const row=await f.row(b.messageId);
  assert.equal(row.state,'accepted');assert.equal(row.expired_claims,0);assert.equal(row.attempts,1);assert.equal(s.captured.length,1);
 });
+test('a failed claim release preserves the original handoff error',async t=>{
+ const f=await setup(t),v=await f.venue();await v.submit();
+ await new Worker(f.pool,f.config).suppress('other@example.test');
+ await f.pool.query(`CREATE FUNCTION refuse_claim_release() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN RAISE EXCEPTION 'claim release failed'; END $$;
+  CREATE TRIGGER refuse_claim_release BEFORE UPDATE ON relay_messages FOR EACH ROW
+  WHEN (OLD.claim_id IS NOT NULL AND NEW.claim_id IS NULL) EXECUTE FUNCTION refuse_claim_release()`);
+ const worker=new Worker(f.pool,{...f.config,suppressionKeys:{activeKeyId:'s2',keys:{s2:randomBytes(32).toString('hex')}}});
+ await assert.rejects(worker.runOnce(),(error:unknown)=>{
+  assert.ok(error instanceof AggregateError);
+  assert.ok(error.cause instanceof Error);
+  assert.equal(error.cause.message,'relay_unavailable');
+  assert.equal(error.errors[1].message,'claim release failed');
+  return true;
+ });
+});
 test('cancel during a temporary SMTP refusal settles without retry',async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit();
  let reached!:()=>void,refuse!:()=>void;const receiving=new Promise<void>(r=>reached=r);
