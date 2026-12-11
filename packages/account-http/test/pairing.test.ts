@@ -175,6 +175,13 @@ test('one verified account completes at most one demo when two boxes pair togeth
   assert.notEqual(legalBusinessId, owner.legalBusinessId);
   const businesses = await db.pool.query('SELECT name, tax_number FROM legal_businesses ORDER BY name');
   assert.deepEqual(businesses.rows, [{name: 'Café Sol SL', tax_number: null}, {name: 'Waitron Demo S.L.', tax_number: null}]);
+  const headers = {origin, cookie, 'x-csrf-token': csrf};
+  const saved = await request('/api/account/businesses', {legalName: 'Café Sol SL', countryCode: 'ES', taxNumber: 'B12345678'}, headers);
+  assert.equal(saved.status, 200);
+  assert.deepEqual((await saved.json()).businesses.map(({id, taxNumber}: {id: string; taxNumber: string}) => ({id, taxNumber})),
+    [{id: owner.legalBusinessId, taxNumber: 'B12345678'}]);
+  const renamed = await request('/api/account/organisations/rename', {organisationId, name: 'Café Sol'}, headers);
+  assert.equal(renamed.status, 403);
   const venues = (await db.pool.query('SELECT id, venue_kind, demo_expires_at FROM venues')).rows;
   assert.equal(venues.length, 1);
   assert.equal(venues[0].id, venueId);
@@ -214,8 +221,10 @@ test('ordinary pairing gives a demo-first account a separate organisation', asyn
     [registration.legalBusinessId]);
   const ordinaryBox = machine();
   assert.equal((await ordinaryBox.call('start')).status, 200);
-  assert.equal((await browser('approve', {...choice(ordinaryBox), organisationId: demoRegistration.organisationId,
-    legalBusinessId: demoRegistration.legalBusinessId})).status, 403);
+  const denied = await browser('approve', {...choice(ordinaryBox), organisationId: demoRegistration.organisationId,
+    legalBusinessId: demoRegistration.legalBusinessId});
+  assert.equal(denied.status, 403);
+  assert.deepEqual(await denied.json(), {error: 'permission_denied'});
 });
 
 test('demo pairing requires a verified account at sign-in and redemption', async () => {
