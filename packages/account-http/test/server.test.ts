@@ -599,7 +599,7 @@ async function placeNamedTestMenu(subnet:number){
  return {box,cellId,issuerKey};
 }
 
-test('production account refuses a test menu even when the tunnel is pinned',async t=>{
+test('a tunnel pin alone leaves the test menu off on a production account',async t=>{
  const {box,cellId,issuerKey}=await placeNamedTestMenu(24);
  const running=await startAccountServer({pool:db.pool,outbox:db.outbox,
   config:{...config(),portalOrigin:'https://example.invalid',production:true},planMode:'existing',

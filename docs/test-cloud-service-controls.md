@@ -296,7 +296,8 @@ configured for the venue and Spanish cell. [Production settings](waitron-integra
 For the temporary account-to-gateway check, use one paired preproduction box
 and the [named test-box settings](waitron-integration-contract.md#box-tunnel-key-submission).
 From the account host, check trusted HTTPS to the gateway, the public menu and
-photo, and HTTP 404 on a staff path. Restore the original account and gateway
+photo, and HTTP 404 on a staff path. Check that the public staff hostname refuses
+TLS. Revoke the test installation and restore the original account and gateway
 settings after the check, including on failure.
 
 In a paired Test Cloud rehearsal, use the existing
