@@ -61,11 +61,12 @@ function setupBox(version: 4 | 5 | 'demo' | 'preparation' = 4) {
       : {...settings(), setupPairing: {publicKey, redirectUri}},
   });
   const start = signed('start', [redirectUri, state, challenge]);
-  const renewal = (installationId: string) => {
-    const bytes = encodeMachine({origin, action: 'renew', installationId, operationId: randomUUID(), issuedAt: Date.now(), lease: '', body: '{}'});
+  const control = (installationId: string, action: 'renew' | 'configuration' | 'revoke', lease = '', body = '{}') => {
+    const bytes = encodeMachine({origin, action, installationId, operationId: randomUUID(), issuedAt: Date.now(), lease, body});
     return {payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')};
   };
-  return {target, start, signed, publicKey, requestId, redirectUri, state, challenge, verifier, keysForAuthenticator, renewal};
+  const renewal = (installationId: string) => control(installationId, 'renew');
+  return {target, start, signed, publicKey, requestId, redirectUri, state, challenge, verifier, keysForAuthenticator, renewal, control};
 }
 
 test('setup pairing starts a signed attempt for the configured test box', async () => {
@@ -167,7 +168,9 @@ test('signed Prepare setup registers a preparation venue in normal Cloud mode', 
   assert.deepEqual(await (await complete()).json(), result);
   assert.deepEqual((await db.pool.query('SELECT id, environment, venue_kind FROM venues')).rows,
     [{id: result.registration.venueId, environment: 'test', venue_kind: 'preparation'}]);
-  assert.equal((await request('/api/installations/renew', box.renewal(result.registration.installationId), {}, target)).status, 200);
+  const renewed = await request('/api/installations/renew', box.renewal(result.registration.installationId), {}, target);
+  assert.equal(renewed.status, 200);
+  assert.equal(Object.hasOwn(await renewed.json(), 'demoExpiresAt'), false);
 });
 
 test('switching Prepare setup off refuses browser approval of a pending preparation attempt', async () => {
@@ -231,17 +234,39 @@ test('one verified account completes at most one demo when two boxes pair togeth
   assert.equal(venues[0].id, venueId);
   assert.equal(venues[0].venue_kind, 'demo');
   assert.ok(venues[0].demo_expires_at >= earliestExpiry && venues[0].demo_expires_at <= latestExpiry);
+  const firstRenewal = winner.renewal(installationId);
+  const firstRenewed = await request('/api/installations/renew', firstRenewal, {}, target);
+  assert.equal(firstRenewed.status, 200);
+  const initialView = await firstRenewed.json();
+  assert.equal(initialView.demoExpiresAt, venues[0].demo_expires_at.toISOString());
   const expiry = (await db.pool.query(`UPDATE venues SET demo_expires_at=clock_timestamp()+interval '5 minutes'
     WHERE id=$1 RETURNING demo_expires_at`, [venueId])).rows[0].demo_expires_at;
+  const replay = await request('/api/installations/renew', firstRenewal, {}, target);
+  assert.equal(replay.status, 200);
+  assert.equal((await replay.json()).demoExpiresAt, expiry.toISOString());
   const renewal = winner.renewal(installationId);
   const renewed = await request('/api/installations/renew', renewal, {}, target);
   assert.equal(renewed.status, 200);
-  assert.equal((await renewed.json()).leaseExpiresAt, expiry.toISOString());
-  await db.pool.query('UPDATE venues SET demo_expires_at=clock_timestamp() WHERE id=$1', [venueId]);
+  const view = await renewed.json();
+  assert.equal(view.leaseExpiresAt, expiry.toISOString());
+  for (const body of ['{}', '{"servicesVersion":2}']) {
+    const configuration = await request('/api/installations/configuration',
+      winner.control(installationId, 'configuration', JSON.stringify(view.lease), body), {}, target);
+    assert.equal(configuration.status, 200, body);
+    assert.equal((await configuration.json()).demoExpiresAt, expiry.toISOString(), body);
+  }
+  const expiredAt = (await db.pool.query(`UPDATE venues SET demo_expires_at=clock_timestamp()
+    WHERE id=$1 RETURNING demo_expires_at`, [venueId])).rows[0].demo_expires_at;
   for (const proof of [renewal, winner.renewal(installationId)]) {
     const expired = await request('/api/installations/renew', proof, {}, target);
     assert.equal(expired.status, 403);
     assert.deepEqual(await expired.json(), {error: 'permission_denied'});
+  }
+  const revocation = winner.control(installationId, 'revoke');
+  for (const attempt of ['first reply', 'replay']) {
+    const revoked = await request('/api/installations/revoke', revocation, {}, target);
+    assert.equal(revoked.status, 200, attempt);
+    assert.equal((await revoked.json()).demoExpiresAt, expiredAt.toISOString(), attempt);
   }
 });
 

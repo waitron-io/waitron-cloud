@@ -80,8 +80,8 @@ export class TunnelProvisionMachine{
     throw error;
    }
    const result=await installationView(client,id);
-   await this.#authorize(client,envelope,id,initial.venue_id);
-   return result;
+   const current=await this.#authorize(client,envelope,id,initial.venue_id);
+   return current.demo_expires_at?{...result,demoExpiresAt:current.demo_expires_at.toISOString()}:result;
   });}catch(error){
    if(error instanceof Error){
     if(error.message==='permission_denied'||error.message==='revoked')throw new AccountHttpError(403,error.message);

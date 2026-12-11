@@ -21,6 +21,7 @@ export interface DesiredService {service:Service;state:State;configuration:Recor
 export interface InstallationView {
   installationId:string;venueId:string;organisationId:string;legalBusinessId:string;environment:string;
   revision:number;revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;
+  demoExpiresAt?:string;
   services:{service:Service|'content_translation';state:State;configuration:Record<string,unknown>;health:Health;failure:Failure|null;observedAt:string|null}[];
   lease?:SignedEnvelope;canRevoke?:boolean;portalRemovedAt?:string|null;
   paidMailConsent?:true;
@@ -134,6 +135,7 @@ export class InstallationStore {
       if(spare?.cloudPublicKey===row.public_key)fail('invalid_proof');
       const body=spare?undefined:readBody(action,c.body,now,row.environment,paidRelay),report=body&&'revision' in body?body:undefined;
       const respond=async(result:InstallationView,resume=false):Promise<InstallationView>=>{
+        if(row.demo_expires_at)result={...result,demoExpiresAt:row.demo_expires_at.toISOString()};
         if(!body||!('servicesVersion' in body))return result;
         if(resume&&body.resumePaidMail)await lockPaidMailPause(client,row.venue_id);
         const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
@@ -158,7 +160,7 @@ export class InstallationStore {
       const digest=createHash('sha256').update(JSON.stringify([action,c.body])).digest('hex');
       const prior=(await client.query('SELECT digest,result FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[row.id,c.operationId])).rows[0];
       if(prior&&prior.digest!==digest)fail('conflict');
-      if(row.revoked_at){if(action==='revoke'&&prior)return prior.result;return fail('revoked');}
+      if(row.revoked_at){if(action==='revoke'&&prior)return respond(prior.result);return fail('revoked');}
       if(action==='renew'||action==='revoke'){if(c.lease!=='')fail('invalid_proof');}
       else {
         let lease:unknown;try{lease=JSON.parse(c.lease);}catch{return fail('invalid_proof');}

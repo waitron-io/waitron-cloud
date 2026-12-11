@@ -398,10 +398,20 @@ test('ordinary Cloud provisions customer boxes in their own cell and refuses eng
  assert.deepEqual(await denied.json(),{error:'permission_denied'});
  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements')).rows[0].n,0);
 
+ const {rows:[demoVenue]}=await f.db.pool.query<{demo_expires_at:Date}>(`UPDATE venues
+  SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 month'
+  WHERE id=$1 RETURNING demo_expires_at`,[engineer.venueId,engineer.accountId]);
+ assert.ok(demoVenue);
+ const demo=await f.request(engineer.proof('tunnel-provision',{peerPublicKey:peer()},randomUUID(),engineer.lease),app);
+ assert.equal(demo.status,200,await demo.clone().text());
+ assert.equal((await demo.json()).demoExpiresAt,demoVenue.demo_expires_at.toISOString());
+
  await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
  const preparation=await f.request(f.proof(),app);
  assert.equal(preparation.status,200,await preparation.clone().text());
- assert.equal((await preparation.json()).services[1].configuration.cellId,f.cellId);
+ const preparationView=await preparation.json();
+ assert.equal(preparationView.services[1].configuration.cellId,f.cellId);
+ assert.equal(Object.hasOwn(preparationView,'demoExpiresAt'),false);
 
  const older=await connectedVenue(f.db,f.issuer,origin),olderKey=peer();
  await f.store.provision(older.installationId,f.cellId,olderKey);
