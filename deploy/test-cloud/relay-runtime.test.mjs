@@ -425,7 +425,7 @@ for(const stage of ['claim','cancelled claim','released claim','held admission',
   const handedOff=stage==='SMTP reply';
   const row=(await db.pool.query('SELECT state,reason,attempts,payload IS NOT NULL AS retained,claim_id IS NOT NULL AS has_claim FROM relay_messages WHERE message_id=$1',[body.messageId])).rows[0];
   assert.deepEqual(row,handedOff?{state:'uncertain',reason:'uncertain',attempts:1,retained:false,has_claim:false}
-   :{state:'queued',reason:null,attempts:0,retained:true,has_claim:stage.endsWith('admission')||stage==='released claim'});
+   :{state:'queued',reason:null,attempts:0,retained:true,has_claim:stage==='held admission'});
   assert.equal(received,handedOff?1:0);
   if(!handedOff)assert.equal(smtp.connections,0);
  });

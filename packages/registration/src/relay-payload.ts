@@ -65,20 +65,6 @@ export type RelayStaffNotice = RelayRequest & {version: 2} & (
 interface ContentProof {length: number; sha256: string}
 interface ClosedBills {count: number; total: string}
 interface ReportTotals {received: string; deferredPayments: string; billsClosed: ClosedBills; tips: string; gross: string}
-const tenders = ['cash', 'card', 'voucher', 'deferred', 'other'] as const;
-interface TenderLine {method: typeof tenders[number]; amount: string; tip: string}
-interface Seller {name: string; quantity: string; total: string}
-interface RelayReportDetails {
-  counts: {sales: number; corrections: number; voids: number};
-  byOrigin: {deviceName: string | null; byMethod: TenderLine[]}[];
-  outsidePayments: {orderNumber: number; amount: string; refunded: string}[];
-  vat: {byRate: {rate: string; base: string; tax: string}[]; baseTotal: string; taxTotal: string};
-  drawerCloses: {name: string; counted: string; difference: string}[];
-  drawerReminders: {name: string; needsTill: boolean}[];
-  openFloats: string[];
-  departments: {departmentName: string | null; byMethod: TenderLine[]; billsClosed: ClosedBills}[];
-  topSellers: (Seller & {variants: Seller[]})[];
-}
 const invoiceTypes = ['F1', 'F2', 'R1', 'R4', 'R5'] as const;
 export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
   facts: {invoiceNumber: string; invoiceType: typeof invoiceTypes[number]; total: string; duplicate: boolean;
@@ -86,11 +72,11 @@ export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
   attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
 };
 export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report';
-  facts: {businessDay: string; salesUrl: string; totals: ReportTotals}; report?: ContentProof;
+  facts: {businessDay: string; salesUrl: string; totals: ReportTotals};
 };
-export type RelayDetached = {attachment: string} | {report: string};
+export type RelayDetached = {attachment: string};
 export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport) & {typedRetry?:true};
-export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached; verifiedReport?: true};
+export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached};
 export type RelayClass = RelayBody['class'];
 
 export function paidRelayMessage(body: RelayBody): boolean {
@@ -243,12 +229,10 @@ function validNotice(kind: unknown, facts: unknown): boolean {
   }
 }
 const maxPdfBytes = 1048576;
-const maxReportBytes = 1572864;
 
 function detachedField(value: unknown) {
   if (!object(value) || value.version !== 2) return;
   if (value.class === 'invoice') return 'attachment';
-  if (value.class === 'daily_report' && Object.hasOwn(value, 'report')) return 'report';
 }
 
 /** Determine the request class from the authenticated body, before the larger byte limit applies. */
@@ -292,39 +276,7 @@ function reportFacts(value: unknown): boolean {
     && decimal(value.totals.received) && decimal(value.totals.deferredPayments) && decimal(value.totals.tips)
     && decimal(value.totals.gross) && closedBills(value.totals.billsClosed);
 }
-function rows(value: unknown, valid: (row: unknown) => boolean): boolean {
-  return Array.isArray(value) && value.every(valid);
-}
-function tenderLines(value: unknown): boolean {
-  return rows(value, row => exact(row, ['method', 'amount', 'tip']) && tenders.some(method => method === row.method)
-    && decimal(row.amount) && decimal(row.tip));
-}
-function seller(value: Record<string, unknown>): boolean {
-  return typeof value.name === 'string' && decimal(value.quantity) && decimal(value.total);
-}
-function reportDetails(value: unknown): value is RelayReportDetails {
-  return exact(value, ['counts', 'byOrigin', 'outsidePayments', 'vat', 'drawerCloses', 'drawerReminders', 'openFloats', 'departments', 'topSellers'])
-    && exact(value.counts, ['sales', 'corrections', 'voids'])
-    && whole(value.counts.sales, 0) && whole(value.counts.corrections, 0) && whole(value.counts.voids, 0)
-    && rows(value.byOrigin, row => exact(row, ['deviceName', 'byMethod'])
-      && (row.deviceName === null || typeof row.deviceName === 'string') && tenderLines(row.byMethod))
-    && rows(value.outsidePayments, row => exact(row, ['orderNumber', 'amount', 'refunded'])
-      && whole(row.orderNumber, 0) && decimal(row.amount) && decimal(row.refunded))
-    && exact(value.vat, ['byRate', 'baseTotal', 'taxTotal'])
-    && decimal(value.vat.baseTotal) && decimal(value.vat.taxTotal)
-    && rows(value.vat.byRate, row => exact(row, ['rate', 'base', 'tax']) && decimal(row.rate) && decimal(row.base) && decimal(row.tax))
-    && rows(value.drawerCloses, row => exact(row, ['name', 'counted', 'difference']) && typeof row.name === 'string'
-      && decimal(row.counted) && decimal(row.difference))
-    && rows(value.drawerReminders, row => exact(row, ['name', 'needsTill']) && typeof row.name === 'string'
-      && typeof row.needsTill === 'boolean')
-    && rows(value.openFloats, name => typeof name === 'string')
-    && rows(value.departments, row => exact(row, ['departmentName', 'byMethod', 'billsClosed'])
-      && (row.departmentName === null || typeof row.departmentName === 'string') && tenderLines(row.byMethod) && closedBills(row.billsClosed))
-    && rows(value.topSellers, row => exact(row, ['name', 'quantity', 'total', 'variants']) && seller(row)
-      && rows(row.variants, variant => exact(variant, ['name', 'quantity', 'total']) && seller(variant)));
-}
-
-function matchesProof(proof: ContentProof, content: Buffer | string): boolean {
+function matchesProof(proof: ContentProof, content: Buffer): boolean {
   return Buffer.byteLength(content) === proof.length && createHash('sha256').update(content).digest('hex') === proof.sha256;
 }
 
@@ -335,15 +287,6 @@ export function relayDetachedContent(body: RelayBody, detached: unknown) {
     const content = Buffer.from(detached.attachment, 'base64');
     if (content.toString('base64') !== detached.attachment || !matchesProof(body.attachment, content)) messageError('invalid_message');
     return {attachment: {filename: body.attachment.filename, contentType: body.attachment.contentType, content}};
-  }
-  if (body.class === 'daily_report' && body.report) {
-    if (!exact(detached, ['report']) || typeof detached.report !== 'string' || !matchesProof(body.report, detached.report)) {
-      messageError('invalid_message');
-    }
-    let report: unknown;
-    try {report = JSON.parse(detached.report);} catch {return messageError('invalid_message');}
-    if (!reportDetails(report)) messageError('invalid_message');
-    return {report};
   }
   if (detached !== undefined) messageError('invalid_message');
 }
@@ -384,11 +327,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
         || typeof value.attachment.filename !== 'string' || !/^[A-Za-z0-9_.-]+\.pdf$/.test(value.attachment.filename)
         || value.attachment.contentType !== 'application/pdf' || !contentProof(value.attachment, maxPdfBytes)) messageError('invalid_message');
     } else if (value.class === 'daily_report') {
-      const hasReport = Object.hasOwn(value, 'report');
-      if (!exact(value, hasReport ? [...fields, 'facts', 'report'] : [...fields, 'facts']) || !reportFacts(value.facts)
-        || (hasReport && (!exact(value.report, ['length', 'sha256']) || !contentProof(value.report, maxReportBytes)))) {
-        messageError('invalid_message');
-      }
+      if (!exact(value, [...fields, 'facts']) || !reportFacts(value.facts)) messageError('invalid_message');
     } else if (!exact(value, [...fields, 'facts']) || !validNotice(value.class, value.facts)) {
       messageError('invalid_message');
     }

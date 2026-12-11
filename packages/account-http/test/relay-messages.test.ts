@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import {RelayGrantStore} from '../../registration/src/relay-grants.ts';
-import {dailyReport, invoice} from '../../registration/test/fixtures/paid-relay.ts';
+import {invoice} from '../../registration/test/fixtures/paid-relay.ts';
 import {relayFixture} from './fixtures/relay.ts';
 let f:Awaited<ReturnType<typeof relayFixture>>;
 before(async()=>{f=await relayFixture();});after(async()=>f?.close());
@@ -110,13 +110,14 @@ test('foreign and missing IDs have identical status/cancel errors without reveal
  }
  const forged=await submit(b,{...b.body,grantId:a.grant.id});assert.equal(forged.status,403,forged.text);
 });
-test('cancel clears ciphertext, retains the debit and tombstone, and cannot cancel started handoff',async()=>{
+test('cancel clears queued ciphertext and records cancellation without changing a started handoff',async()=>{
  const a=await f.venue();assert.equal((await submit(a)).status,202);const n=await count('relay_reservations');
  const cancelled=await read(a,'cancel');assert.equal(cancelled.status,200);assert.equal(cancelled.body.state,'cancelled');assert.equal(cancelled.body.statusRevision,2);
  assert.deepEqual((await read(a,'cancel')).body,cancelled.body);assert.deepEqual((await submit(a)).body,cancelled.body);
  assert.equal((await f.db.pool.query('SELECT payload FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0].payload,null);assert.equal(await count('relay_reservations'),n);
  const b=await f.venue();assert.equal((await submit(b)).status,202);await f.db.pool.query("UPDATE relay_messages SET state='sending',status_revision=2,claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '60 seconds' WHERE message_id=$1",[b.body.messageId]);
  assert.equal((await read(b,'cancel')).body.state,'sending');
+ assert.equal((await f.db.pool.query('SELECT cancel_requested FROM relay_messages WHERE message_id=$1',[b.body.messageId])).rows[0].cancel_requested,true);
 });
 for(const [name,sql] of [
  ['revoked grant','UPDATE relay_grants SET enabled=false WHERE installation_id=$1'],
@@ -232,21 +233,26 @@ test('forged installation IDs spend ingress but cannot exhaust the victim instal
  assert.equal((await submit(b)).status,202);
 });
 
-test('cancel waiting behind a started handoff cannot overwrite its sending state',async()=>{
+for(const requeued of [false,true])test(`cancel waiting for ${requeued?'a retry to queue':'handoff to start'} uses the committed state`,async()=>{
  const a=await f.venue();assert.equal((await submit(a)).status,202);
- const handoff=await f.db.pool.connect();await handoff.query('BEGIN');
- await handoff.query("UPDATE relay_messages SET state='sending',status_revision=2,claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '60 seconds' WHERE message_id=$1",[a.body.messageId]);
+ const handoff=await f.db.pool.connect();
+ const sending="UPDATE relay_messages SET state='sending',status_revision=2,claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '60 seconds' WHERE message_id=$1";
+ if(requeued)await handoff.query(sending,[a.body.messageId]);
+ await handoff.query('BEGIN');
+ const pid=(await handoff.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
+ await handoff.query(requeued?"UPDATE relay_messages SET state='queued',status_revision=3,claim_id=NULL,lease_until=NULL WHERE message_id=$1":sending,[a.body.messageId]);
  const pending=read(a,'cancel');
  try{
-  // Wait for cancellation's UPDATE to be blocked by the handoff transaction.
   let blocked=false;
   for(let i=0;i<100;i++){
-   const r=await f.db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock' AND query LIKE 'UPDATE relay_messages SET state=%'",[f.db.schema]);
+   const r=await f.db.secondPool.query('SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))',[f.db.schema,pid]);
    if(r.rowCount){blocked=true;break;}await new Promise(r=>setTimeout(r,10));
   }
-  assert.equal(blocked,true,'cancellation must reach the row lock before handoff commits');
-  await handoff.query('COMMIT');const r=await pending;assert.equal(r.status,200,r.text);assert.equal(r.body.state,'sending');assert.equal(r.body.statusRevision,2);
-  assert.ok((await f.db.pool.query('SELECT payload FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0].payload);
+  assert.equal(blocked,true,'cancellation must reach the row lock before the competing change commits');
+  await handoff.query('COMMIT');const r=await pending;assert.equal(r.status,200,r.text);
+  assert.equal(r.body.state,requeued?'cancelled':'sending');assert.equal(r.body.statusRevision,requeued?4:2);
+  const {payload,cancel_requested}=(await f.db.pool.query('SELECT payload,cancel_requested FROM relay_messages WHERE message_id=$1',[a.body.messageId])).rows[0];
+  assert.equal(Boolean(payload),!requeued);assert.equal(cancel_requested,!requeued);
  }finally{await handoff.query('ROLLBACK');handoff.release();await pending;}
 });
 
@@ -289,34 +295,29 @@ test('omitting the local grant configuration keeps admission disabled even when 
  finally{await f.restart();}
 });
 
-test('paid submit binds detached bytes before reserving and before replay', async t => {
+test('paid invoice binds detached bytes before reserving and before replay', async t => {
  const paid = await relayFixture();
  t.after(() => paid.close());
  const venue = await paid.venue();
  await paid.enablePaid(venue);
- for (const {body, detached} of [invoice(venue.body), dailyReport({...venue.body, messageId: randomUUID()})]) {
-  const envelope = venue.proof('email-submit', body);
-  const altered = 'attachment' in detached
-   ? {attachment: Buffer.alloc(Buffer.from(detached.attachment, 'base64').length, 'x').toString('base64')}
-   : {report: detached.report.replace('Patio', 'Lobby')};
-  const expectNoExtraDebit = async (count: number) => {
-   for (const table of ['relay_messages', 'relay_reservations', 'billing_allowance_reservations']) {
-    assert.equal((await paid.db.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n, count, table);
-   }
-  };
-  const baseline = body.class === 'invoice' ? 0 : 1;
-  const extra = {attachment: 'YQ==', report: '{}', ...detached};
-  for (const invalid of [{}, extra, altered]) {
-   const result = await paid.request('submit', {...envelope, ...invalid});
-   assert.equal(result.status, 400, result.text);
+ const {body, detached} = invoice(venue.body);
+ const envelope = venue.proof('email-submit', body);
+ const altered = {attachment: Buffer.alloc(Buffer.from(detached.attachment, 'base64').length, 'x').toString('base64')};
+ const expectNoExtraDebit = async (count: number) => {
+  for (const table of ['relay_messages', 'relay_reservations', 'billing_allowance_reservations']) {
+   assert.equal((await paid.db.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n, count, table);
   }
-  await expectNoExtraDebit(baseline);
-  const accepted = await paid.request('submit', {...envelope, ...detached});
-  assert.equal(accepted.status, 202, accepted.text);
-  assert.equal((await paid.request('submit', {...envelope, ...altered})).status, 400);
-  const replay = await paid.request('submit', {...envelope, ...detached});
-  assert.equal(replay.status, 200, replay.text);
-  assert.deepEqual(replay.body, accepted.body);
-  await expectNoExtraDebit(baseline + 1);
+ };
+ for (const invalid of [{}, {...detached, report: '{}'}, altered]) {
+  const result = await paid.request('submit', {...envelope, ...invalid});
+  assert.equal(result.status, 400, result.text);
  }
+ await expectNoExtraDebit(0);
+ const accepted = await paid.request('submit', {...envelope, ...detached});
+ assert.equal(accepted.status, 202, accepted.text);
+ assert.equal((await paid.request('submit', {...envelope, ...altered})).status, 400);
+ const replay = await paid.request('submit', {...envelope, ...detached});
+ assert.equal(replay.status, 200, replay.text);
+ assert.deepEqual(replay.body, accepted.body);
+ await expectNoExtraDebit(1);
 });

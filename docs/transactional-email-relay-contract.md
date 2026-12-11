@@ -511,32 +511,16 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 | `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
 | `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin followed by `/sales/daily-report/<businessDay>`. | None. |
 
-During the sender switch Cloud still accepts the full-upload form of
-`daily_report`. It has both the signed `report` object with UTF-8 byte `length`
-and lowercase hex `sha256` and the outer `report` JSON string. That string
-includes `counts`, `byOrigin`, `outsidePayments`, `vat`, `drawerCloses`,
-`drawerReminders`, `openFloats`, `departments` and `topSellers` with variants.
-Use decimal strings for money and quantities. A submit with only one of the two
-`report` fields is invalid. Keep the original signed body and shape for any
-message already submitted. Reusing its ID with the other form returns
-`409 message_conflict`.
-
-Keep invoices and full uploads within 1,572,864 bytes, including the envelope.
-Totals-only reports, other submits, status and cancel keep the 16,384-byte limit.
-The request reader still has five seconds. A 1 MiB invoice needs roughly
-2.3 Mbit/s of sustained upload just for the request body. The full request budget needs about
-2.5 Mbit/s. If the deadline expires, the reader returns `408 invalid_input`.
-Cloud checks the detached content against the signed length and hash on submit
-and replay. It validates the report’s shape at admission and keeps only the
-signed summary in the encrypted queue. For invoices, the worker also checks the
-retained PDF before handoff. The queue clears ciphertext when delivery reaches
-a terminal state.
+Keep invoices within 1,572,864 bytes, including the envelope. Daily reports,
+other submits, status and cancel keep the 16,384-byte limit. The request reader
+has five seconds. A 1 MiB invoice needs roughly 2.3 Mbit/s of sustained upload
+just for the request body. If the deadline expires, the reader returns
+`408 invalid_input`. Cloud checks the detached PDF against the signed length and
+hash on submit, replay and before handoff. The queue clears ciphertext when
+delivery reaches a terminal state.
 
 The daily email shows payments received, deferred payments, tips, bills closed
-(count and total) and gross sales. It links to the full report when the signed
-`salesUrl` exactly equals the grant’s verified management origin followed by
-`/sales/daily-report/<businessDay>`. During the switch, a box still using the
-full-upload form gets a summary alone if its URL differs from that exact link.
+(count and total) and gross sales. It always includes the verified dated link.
 The link carries no token and has no separate expiry. The box serves the
 current report for that date and checks sign-in and `report.view` each time
 someone opens it.
@@ -553,8 +537,11 @@ test_cloud_compose exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 \
 
 Wait for the remaining messages to settle or expire if the query returns a
 nonzero value. Once it returns zero, run `test_cloud_compose stop email-worker`
-and switch both services to the same release before restarting. Once the box
-switches to signed totals, use a release that accepts that form for any rollback.
+and switch both services to the same release before restarting. Before retiring
+report uploads, finish retries of old submissions and switch the box to signed
+totals. If an old upload is still eligible to send after the switch, the worker
+ends it as `payload_unavailable`. Keep a rollback build that accepts signed totals and matches the applied
+migration ledger.
 
 Use the disposable PostgreSQL and Mailpit check to exercise both messages
 through HTTP and the worker. It checks the downloaded PDF hash, the captured
@@ -682,8 +669,10 @@ Reconcile only with authenticated provider evidence bound to that message. A lat
 user-requested resend uses a new local action and message ID, invalidates the old
 action where appropriate, and warns that the first message may still arrive.
 Revocation/cancel prevents unstarted work, but cannot recall an in-flight message;
-retain its uncertain/accepted outcome instead of falsely reporting cancellation.
-Cloud cannot synchronously revalidate a token on an offline venue. Expiry and a
+retain its uncertain or accepted outcome. A signed cancellation of a sending
+message takes effect if the worker would otherwise queue another attempt. The
+eighth expired claim before SMTP handoff ends the message as `payload_unavailable`
+and frees its queue space. Cloud cannot synchronously revalidate a token on an offline venue. Expiry and a
 best-effort cancel suppress stale mail; Waitron's consume check remains decisive.
 
 ## Allowances, abuse and status

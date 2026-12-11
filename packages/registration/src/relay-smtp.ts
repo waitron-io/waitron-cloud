@@ -16,10 +16,9 @@ interface RelayTemplate {
 
 /** Revalidate decrypted content before it can reach any SMTP field. */
 export function relayTemplate(content:RelayContent):RelayTemplate{
- const {managementOrigin,detached,verifiedReport,...stored}=content;
+ const {managementOrigin,detached,...stored}=content;
  const body=relayBody(JSON.stringify(stored),true);
- if(verifiedReport!==undefined&&(verifiedReport!==true||body.class!=='daily_report'||!body.report||detached!==undefined))throw new Error('relay_unavailable');
- const parts=verifiedReport?undefined:relayDetachedContent(body,detached);
+ const parts=relayDetachedContent(body,detached);
  const origin=new URL(managementOrigin);
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
  const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
@@ -28,7 +27,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   const {subject,text,linkLabel}=relayDailyReport(body);
   const html='<p style="white-space:pre-wrap">'+escape(text)+'</p>';
   const link=relayDailyReportLink(body,origin);
-  if(!link)return {subject,text:text+'\n',html};
+  if(!link)throw new Error('relay_unavailable');
   return {subject,text:text+'\n\n'+linkLabel+' '+link+'\n',
    html:html+'<p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
  }

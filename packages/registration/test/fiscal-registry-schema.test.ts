@@ -118,7 +118,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       value:{...value,portal_removed_at:null,setup_pairing_account_id:null,emergency_handover:null},
     }));
     const expectedRelayMessages = (before.relay_messages as { value: Record<string, unknown> }[])
-      .map(({ value }) => ({ value: { ...value, use_waitron_sender: false } }));
+      .map(({ value }) => ({ value: { ...value, use_waitron_sender: false, expired_claims: 0, cancel_requested: false } }));
     const expectedRelayReservations = (before.relay_reservations as { value: Record<string, unknown> }[])
       .map(({ value }) => ({ value: { ...value, paid: false } }));
     assert.deepEqual({ ...retained, schema_migrations: before.schema_migrations }, {...before,cloud_accounts:(before.cloud_accounts as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,recovery_organisation_id:null,recovery_enrollment_required:false}})),legal_businesses:(before.legal_businesses as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,billing_address:null,tax_number:null}})),venues:expectedVenues,installations:expectedInstallations,cloud_sessions:expectedSessions,

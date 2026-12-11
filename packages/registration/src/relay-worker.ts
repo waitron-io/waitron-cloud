@@ -24,14 +24,20 @@ export interface RelayWorkerConfig {
  sesSmtp?:{smtp:SmtpAccountMailConfig;trust?:{ca?:string|Buffer};scope?:RelaySesTrialScope;allowPaid?:true};
 }
 interface Row extends RelayPayloadBinding {
- binding:string;state:string;claim_id:string;lease_until:Date;expires_at:Date;attempts:number;
+ binding:string;state:string;claim_id:string;lease_until:Date;expires_at:Date;attempts:number;expired_claims:number;cancel_requested:boolean;
  use_waitron_sender:boolean;
 }
-const rowFields='installation_id,message_id,grant_id,grant_revision,class,key_id,binding,state,claim_id,lease_until,expires_at,attempts,use_waitron_sender';
+const rowFields='installation_id,message_id,grant_id,grant_revision,class,key_id,binding,state,claim_id,lease_until,expires_at,attempts,expired_claims,cancel_requested,use_waitron_sender';
 const states=['queued','sending','accepted','uncertain','failed','expired','cancelled'] as const;
 type Terminal='accepted'|'uncertain'|'failed'|'expired'|'cancelled';
 const key=(row:Row)=>[row.installation_id,row.message_id];
 async function lockMessage(client:PoolClient,row:Row){await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-message:'||$1||':'||$2,0))",key(row));}
+
+async function releaseUnstarted(c:PoolClient,row:Row){
+ // A replacement worker may already own the row when the original worker stops.
+ await c.query(`UPDATE relay_messages SET claim_id=NULL,lease_until=NULL
+  WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(row),row.claim_id]);
+}
 
 export class RelayWorker {
  readonly #pool:Pool;readonly #grants:RelayGrantStore|undefined;readonly #payload:RelayKeys|undefined;
@@ -115,24 +121,33 @@ export class RelayWorker {
     AND (claim_id IS NULL OR lease_until<=clock_timestamp()) AND (available_at<=clock_timestamp() OR expires_at<=clock_timestamp())
     ORDER BY created_at,installation_id,message_id FOR UPDATE SKIP LOCKED LIMIT 1`)).rows[0];
    if(!row)return undefined;
-   return (await c.query<Row>(`UPDATE relay_messages SET claim_id=$3,lease_until=clock_timestamp()+interval '60 seconds'
+   const claim=(await c.query<Row>(`UPDATE relay_messages SET claim_id=$3,lease_until=clock_timestamp()+interval '60 seconds',
+    expired_claims=expired_claims+CASE WHEN claim_id IS NOT NULL AND expires_at>clock_timestamp() THEN 1 ELSE 0 END
     WHERE installation_id=$1 AND message_id=$2 RETURNING ${rowFields}`,[...key(row),randomUUID()])).rows[0]!;
+   if(claim.expired_claims>=8){await this.#terminal(c,claim,'failed','payload_unavailable');return null;}
+   return claim;
   },{drain:shutdown?.drain}).catch(error=>{
    if(error instanceof TransactionDrainExpired)return undefined;
    throw error;
   });
-  if(claimed===undefined)return false;if(claimed===null||shutdown?.stop.aborted)return true;
+  if(claimed===undefined)return false;if(claimed===null)return true;
+  if(shutdown?.stop.aborted){
+   // Releasing an unstarted claim needs only its row, even if admission is blocked.
+   await transaction(this.#pool,c=>releaseUnstarted(c,claimed),{drain:shutdown.drain}).catch(error=>{
+    if(!(error instanceof TransactionDrainExpired))throw error;
+   });
+   return true;
+  }
   const handoff=await this.#handoff(claimed,shutdown).catch(async error=>{
    if(error instanceof TransactionDrainExpired)return undefined;
-   if(error instanceof Error&&error.message==='mail_keys_unavailable'){
-    // Roll back venue authority changes before freeing capacity for the original claim.
-    await transaction(this.#pool,async c=>{
-     await c.query(`UPDATE relay_messages SET available_at=GREATEST(available_at,lease_until),claim_id=NULL,lease_until=NULL
-      WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(claimed),claimed.claim_id]);
-    },{drain:shutdown?.drain}).catch(releaseError=>{
-     if(!(releaseError instanceof TransactionDrainExpired))throw releaseError;
-    });
-   }
+   // A worker that caught an error can give up its slot without shortening the retry delay.
+   await transaction(this.#pool,async c=>{
+    await c.query(`UPDATE relay_messages SET available_at=GREATEST(available_at,lease_until),claim_id=NULL,lease_until=NULL
+     WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(claimed),claimed.claim_id]);
+   },{drain:shutdown?.drain}).catch(releaseError=>{
+    if(!(releaseError instanceof TransactionDrainExpired))
+     throw new AggregateError([error,releaseError],'Relay handoff and claim release failed',{cause:error});
+   });
    throw error;
   });
   if(!handoff)return true;
@@ -158,12 +173,7 @@ export class RelayWorker {
   return transaction(this.#pool,async c=>{
    const control=await new RelayControl(this.#pool).lock(c);
    await lockMessage(c,claim);
-   if(control.stopped){
-    // Release only this unstarted claim; stop must preserve ciphertext and delivery history.
-    await c.query(`UPDATE relay_messages SET claim_id=NULL,lease_until=NULL
-     WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3`,[...key(claim),claim.claim_id]);
-    return;
-   }
+   if(control.stopped||shutdown?.stop.aborted){await releaseUnstarted(c,claim);return;}
    // Match admission's lock order: message identity, authority, then the queue row.
    // A cancelled row needs no authority and must not mint a reservation.
    const candidate=(await c.query<Row>(`SELECT ${rowFields} FROM relay_messages WHERE installation_id=$1 AND message_id=$2`,key(claim))).rows[0];
@@ -230,7 +240,7 @@ export class RelayWorker {
      if(sender?.from)senderIdentityArn=sesSender?.ses_identity_arn??undefined;
     }
    }
-   if(shutdown?.stop.aborted)return;
+   if(shutdown?.stop.aborted){await releaseUnstarted(c,claim);return;}
    // This commit is the handoff boundary. Later revoke/cancel cannot recall SMTP.
    await c.query('SAVEPOINT relay_mail_admission');
    const changed=await c.query(`UPDATE relay_messages SET state='sending',attempts=attempts+1,status_revision=status_revision+1
@@ -265,6 +275,7 @@ export class RelayWorker {
    const seconds=Math.min(900,30*2**(row.attempts-1));
    if(row.expires_at.getTime()<=now+seconds*1000){await this.#terminal(c,row,'expired','expired');return;}
    if(row.attempts>=8){await this.#terminal(c,row,'failed','refused');return;}
+   if(row.cancel_requested){await this.#terminal(c,row,'cancelled','cancelled');return;}
    await c.query(`UPDATE relay_messages SET state='queued',reason=NULL,claim_id=NULL,lease_until=NULL,
     available_at=$3::timestamptz+$4*interval '1 second',use_waitron_sender=use_waitron_sender OR $5,
     status_revision=status_revision+1 WHERE installation_id=$1 AND message_id=$2`,[...key(row),new Date(now),seconds,fallback]);

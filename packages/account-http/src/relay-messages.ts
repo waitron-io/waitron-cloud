@@ -5,7 +5,7 @@ import {readBoundedJsonObjectWithSize} from './request.ts';
 import type {RateRule} from './rate-limit.ts';
 
 const regularLimit = 16384;
-const paidSubmitLimit = 1572864;
+const invoiceLimit = 1572864;
 
 export async function relayMessageResponse(c:Context,options:{relay:RelayMessages;ip:string;consume:(rules:RateRule[])=>Promise<void>}){
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
@@ -13,13 +13,10 @@ export async function relayMessageResponse(c:Context,options:{relay:RelayMessage
  await options.consume([{scope:'installation-ip',subject:options.ip,limit:60,windowSeconds:60}]);
  const action=('email-'+c.req.path.split('/').at(-1)) as RelayAction;
  const submit=action==='email-submit';
- const {object: input,size}=await readBoundedJsonObjectWithSize(c.req.raw,submit?paidSubmitLimit:regularLimit);
+ const {object: input,size}=await readBoundedJsonObjectWithSize(c.req.raw,submit?invoiceLimit:regularLimit);
  const {payload,signature,...extra}=input;
  const fields=Object.keys(extra);
- const detached=submit&&fields.length===1
-  ?typeof extra.attachment==='string'?{attachment:extra.attachment}
-   :typeof extra.report==='string'?{report:extra.report}:undefined
-  :undefined;
+ const detached=submit&&fields.length===1&&typeof extra.attachment==='string'?{attachment:extra.attachment}:undefined;
  if(size>regularLimit&&!detached)throw new AccountHttpError(413,'invalid_input');
  if(typeof payload!=='string'||typeof signature!=='string'||fields.length&&!detached)
   throw new AccountHttpError(400,'invalid_input');

@@ -6,6 +6,7 @@ let pool: Pool;
 let resume: (() => void) | undefined;
 let pauseClaim = false;
 let pauseSending = false;
+let stopAfterClaim: AbortController | undefined;
 process.on('message', async (message: any) => {
   try {
     if (message.action === 'init') {
@@ -22,6 +23,7 @@ process.on('message', async (message: any) => {
               const result = await c.query(sql, values);
               if (sql.startsWith('UPDATE relay_messages SET claim_id=')) claimed = !!result.rowCount;
               if (sql.startsWith("UPDATE relay_messages SET state='sending'")) sending = !!result.rowCount;
+              if (sql === 'COMMIT' && claimed) stopAfterClaim?.abort();
               if (sql === 'COMMIT' && claimed && pauseClaim) {
                 pauseClaim = false;
                 await new Promise<void>(resolve => {resume = resolve; process.send!({event: 'claimed'});});
@@ -45,7 +47,9 @@ process.on('message', async (message: any) => {
     else if (message.action === 'close') {resume?.(); await pool.end(); process.disconnect();}
     else {
       if (message.action === 'run') {pauseClaim = !!message.pauseClaim; pauseSending = !!message.pauseSending;}
-      const result = message.action === 'status' ? await worker.status() : await worker.runOnce();
+      stopAfterClaim = message.stopAfterClaim ? new AbortController() : undefined;
+      const shutdown = stopAfterClaim && {stop: stopAfterClaim.signal, drain: AbortSignal.timeout(5000)};
+      const result = message.action === 'status' ? await worker.status() : await worker.runOnce(shutdown);
       process.send!({id: message.id, result});
     }
   } catch (error) {process.send!({id: message.id, error: (error as {code?: string}).code ?? 'fixture_failure'});}

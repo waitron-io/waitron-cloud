@@ -157,6 +157,16 @@ for (const outcome of ['accepted', 'refused', 'retryable', 'uncertain'] as const
   } finally {release.resolve(); await held.query('ROLLBACK'); held.release(); await Promise.all([run?.catch(() => {}), stop?.catch(() => {})]);}
 });
 
+test('shutdown as a claim commits releases it before SMTP', async t => {
+  const f = await setup(t), s = await smtp(t), v = await f.venue(), body = await v.submit();
+  const w = await processWorker(t, f, s.port);
+  assert.equal(await w.command('run', {stopAfterClaim: true}), true);
+  const row = await f.row(body.messageId);
+  assert.equal(row.state, 'queued'); assert.equal(row.claim_id, null); assert.equal(row.lease_until, null);
+  assert.equal(row.attempts, 0); assert.equal(row.expired_claims, 0); assert.equal(s.captured.length, 0);
+  assert.equal(await w.command('run'), true);
+  assert.equal((await f.row(body.messageId)).state, 'accepted'); assert.equal(s.captured.length, 1);
+});
 test('stop after sending commit still permits the pending SMTP connection and truthful acceptance', async t => {
   const f = await setup(t), s = await smtp(t), v = await f.venue(), body = await v.submit();
   const w = await processWorker(t, f, s.port), run = w.command('run', {pauseSending: true}); void run.catch(() => {});
@@ -202,7 +212,8 @@ for (const phase of ['claim', 'handoff'] as const) test(`missing control refuses
     const before = await f.row(body.messageId);
     if (phase === 'claim') run = w.command('run'); else w.release();
     await assert.rejects(run!, {code: 'relay_unavailable'});
-    assert.deepEqual(await f.row(body.messageId), before); assert.equal(s.captured.length, 0);
+    const expected = phase === 'claim' ? before : {...before, claim_id: null, lease_until: null, available_at: before.lease_until};
+    assert.deepEqual(await f.row(body.messageId), expected); assert.equal(s.captured.length, 0);
   } finally {w.release(); await run?.catch(() => {});}
 });
 
@@ -218,7 +229,8 @@ for (const phase of ['claim', 'handoff'] as const) test(`database failure during
     const workerPid = await waitLock(f.pool, w.name, 'FOR SHARE', pid);
     assert.equal((await f.pool.query('SELECT pg_cancel_backend($1) AS cancelled', [workerPid])).rows[0].cancelled, true);
     await assert.rejects(run!, {code: '57014'}); await held.query('ROLLBACK');
-    assert.deepEqual(await f.row(body.messageId), before); assert.equal(s.captured.length, 0);
+    const expected = phase === 'claim' ? before : {...before, claim_id: null, lease_until: null, available_at: before.lease_until};
+    assert.deepEqual(await f.row(body.messageId), expected); assert.equal(s.captured.length, 0);
     assert.equal((await f.pool.query('SELECT count(*) FROM pg_locks WHERE pid=$1 AND NOT granted', [workerPid])).rows[0].count, '0');
   } finally {await held.query('ROLLBACK'); held.release(); w.release(); await run?.catch(() => {});}
 });

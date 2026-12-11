@@ -9,6 +9,7 @@ import {setTimeout as delay} from 'node:timers/promises';
 import {SMTPServer,type SMTPServerOptions} from 'smtp-server';
 import * as registration from '../src/index.ts';
 import {fixture} from './fixtures/relay-worker.ts';
+import {processWorker,setup as setupProcessWorker} from './fixtures/relay-stop-barrier.ts';
 import {migrationRelease} from './fixtures/migration-release.ts';
 const Worker=(registration as any).RelayWorker;
 async function setup(t:any){assert.equal(typeof Worker,'function','separate local relay worker must exist');const f=await fixture();t.after(()=>f.close());return f;}
@@ -110,6 +111,73 @@ test('expired sending claims recover as uncertain while unstarted expired claims
  const worker=new Worker(f.pool,{...f.config,smtpPort:s.port});await worker.runOnce();assert.equal((await f.row(b.messageId)).state,'uncertain');assert.equal(s.captured.length,0);
  const c=await v.submit();await f.pool.query("UPDATE relay_messages SET claim_id=gen_random_uuid(),lease_until=clock_timestamp()-interval '1 second' WHERE message_id=$1",[c.messageId]);await worker.runOnce();assert.equal((await f.row(c.messageId)).state,'accepted');assert.equal(s.captured.length,1);
 });
+test('eight lost claims settle without more SMTP attempts, even across a temporary refusal',async t=>{
+ const f=await setupProcessWorker(t),v=await f.venue(),b=await v.submit();
+ let attempts=0;
+ const s=await smtp(t,{onRcptTo(_a,_s,done){attempts++;done(Object.assign(new Error('temporary'),{responseCode:451}));}});
+ const worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
+ async function loseClaim(){
+  const child=await processWorker(t,f,s.port);
+  const pending=child.command('run',{pauseClaim:true});void pending.catch(()=>{});
+  await Promise.race([child.claimed,pending.then(()=>assert.fail('worker completed before claiming'))]);
+  await child.kill();await assert.rejects(pending,/worker exited/);
+  await f.pool.query("UPDATE relay_messages SET lease_until=clock_timestamp()-interval '1 second' WHERE message_id=$1",[b.messageId]);
+ }
+ await loseClaim();await worker.runOnce();
+ assert.equal((await f.row(b.messageId)).state,'queued');
+ await f.pool.query('UPDATE relay_messages SET available_at=clock_timestamp() WHERE message_id=$1',[b.messageId]);
+ for(let loss=2;loss<=8;loss++)await loseClaim();
+ assert.equal(await worker.runOnce(),true);
+ const row=await f.row(b.messageId);
+ assert.equal(row.state,'failed');assert.equal(row.reason,'payload_unavailable');assert.equal(row.attempts,1);
+ assert.equal(row.payload,null);assert.equal(row.claim_id,null);assert.equal(attempts,1);
+ assert.equal((await f.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0].bytes,0);
+ assert.equal(await worker.runOnce(),false);
+});
+test('a running worker with the wrong suppression key does not spend the lost-claim budget',async t=>{
+ const f=await setup(t),v=await f.venue(),b=await v.submit(),s=await smtp(t);
+ const worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
+ await worker.suppress('other@example.test');
+ const bad=new Worker(f.pool,{...f.config,smtpPort:s.port,suppressionKeys:{activeKeyId:'s2',keys:{s2:randomBytes(32).toString('hex')}}});
+ for(let attempt=0;attempt<8;attempt++){
+  await assert.rejects(bad.runOnce(),/relay_unavailable/);
+  await f.pool.query(`UPDATE relay_messages SET available_at=clock_timestamp(),
+   lease_until=CASE WHEN claim_id IS NOT NULL THEN clock_timestamp()-interval '1 second' END WHERE message_id=$1`,[b.messageId]);
+ }
+ assert.equal(await worker.runOnce(),true);
+ const row=await f.row(b.messageId);
+ assert.equal(row.state,'accepted');assert.equal(row.expired_claims,0);assert.equal(row.attempts,1);assert.equal(s.captured.length,1);
+});
+test('a failed claim release preserves the original handoff error',async t=>{
+ const f=await setup(t),v=await f.venue();await v.submit();
+ await new Worker(f.pool,f.config).suppress('other@example.test');
+ await f.pool.query(`CREATE FUNCTION refuse_claim_release() RETURNS trigger LANGUAGE plpgsql AS $$
+  BEGIN RAISE EXCEPTION 'claim release failed'; END $$;
+  CREATE TRIGGER refuse_claim_release BEFORE UPDATE ON relay_messages FOR EACH ROW
+  WHEN (OLD.claim_id IS NOT NULL AND NEW.claim_id IS NULL) EXECUTE FUNCTION refuse_claim_release()`);
+ const worker=new Worker(f.pool,{...f.config,suppressionKeys:{activeKeyId:'s2',keys:{s2:randomBytes(32).toString('hex')}}});
+ await assert.rejects(worker.runOnce(),(error:unknown)=>{
+  assert.ok(error instanceof AggregateError);
+  assert.ok(error.cause instanceof Error);
+  assert.equal(error.cause.message,'relay_unavailable');
+  assert.equal(error.errors[1].message,'claim release failed');
+  return true;
+ });
+});
+test('cancel during a temporary SMTP refusal settles without retry',async t=>{
+ const f=await setup(t),v=await f.venue(),b=await v.submit();
+ let reached!:()=>void,refuse!:()=>void;const receiving=new Promise<void>(r=>reached=r);
+ const s=await smtp(t,{onData(stream,_session,done){stream.resume();stream.on('end',()=>{
+  refuse=()=>done(Object.assign(new Error('temporary'),{responseCode:451}));reached();
+ });}});
+ const worker=new Worker(f.pool,{...f.config,smtpPort:s.port}),run=worker.runOnce();
+ try{await receiving;assert.equal((await v.cancel(b.messageId)).status.state,'sending');}
+ finally{refuse?.();await run;}
+ const row=await f.row(b.messageId);
+ assert.equal(row.state,'cancelled');assert.equal(row.reason,'cancelled');assert.equal(row.attempts,1);
+ assert.equal(row.payload,null);assert.equal((await f.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0].bytes,0);
+ assert.equal(await worker.runOnce(),false);
+});
 test('database rejects inconsistent state/reason pairs',async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit();
  await assert.rejects(f.pool.query("UPDATE relay_messages SET reason='uncertain' WHERE message_id=$1",[b.messageId]),(e:any)=>e.code==='23514');
@@ -183,6 +251,19 @@ async function waitForSuppression(f:Awaited<ReturnType<typeof fixture>>){
  }
  assert.fail('worker did not reach suppression lock');
 }
+test('orderly shutdown releases the unstarted claim for the next worker',async t=>{
+ const f=await setup(t),s=await smtp(t),v=await f.venue(),b=await v.submit(),lock=await f.pool.connect();
+ const stop=new AbortController();
+ await lock.query('BEGIN');await lock.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':relay-suppression',0))");
+ const worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
+ const run=worker.runOnce({stop:stop.signal,drain:AbortSignal.timeout(5000)});void run.catch(()=>{});
+ try{await waitForSuppression(f);stop.abort();await lock.query('COMMIT');await run;}
+ finally{await lock.query('ROLLBACK');lock.release();}
+ const row=await f.row(b.messageId);
+ assert.equal(row.state,'queued');assert.equal(row.claim_id,null);assert.equal(row.lease_until,null);assert.equal(row.attempts,0);
+ assert.equal(s.captured.length,0);
+ assert.equal(await worker.runOnce(),true);assert.equal((await f.row(b.messageId)).state,'accepted');
+});
 for(const stolen of [true,false])test(`handoff refuses a ${stolen?'stolen':'expired'} claim after a lock wait`,async t=>{
  const f=await setup(t),s=await smtp(t),v=await f.venue(),b=await v.submit(),lock=await f.pool.connect();
  await lock.query('BEGIN');await lock.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':relay-suppression',0))");
@@ -216,6 +297,14 @@ test('a successful reply after its lease expires is uncertain even before reapin
  const run=new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();await data;
  await f.pool.query("UPDATE relay_messages SET lease_until=clock_timestamp()-interval '1 second'");finish();await run;
  assert.equal((await f.row(b.messageId)).state,'uncertain');assert.equal((await f.row(b.messageId)).payload,null);
+});
+test('migration 111 preserves queued ciphertext and defaults to no lost claims or cancellation',async t=>{
+ const release=await migrationRelease(110);t.after(()=>release.close());
+ const f=await fixture(release);t.after(()=>f.close());
+ const v=await f.venue(),body=await v.submit(),before=await f.row(body.messageId);
+ await migrate(f.pool);
+ const {expired_claims,cancel_requested,...after}=await f.row(body.messageId);
+ assert.equal(expired_claims,0);assert.equal(cancel_requested,false);assert.deepEqual(after,before);
 });
 test('migration 033 preserves existing queue ciphertext without rewriting the table',async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit();
@@ -261,7 +350,7 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  await migrate(f.pool);
  const upgraded=await ledger();
  assert.deepEqual(upgraded.slice(0,80),old);
- assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql','096_paid_venue_mail.sql','097_cloud_country_release.sql','098_retire_hosted_guest_menus.sql','099_venue_mail_rotation_recovery.sql','100_paid_mail_typed_retry.sql','101_paid_mail_retention.sql','102_paid_mail_pause.sql','103_paid_mail_pause_notices.sql','104_sent_feature_requests.sql','105_billing_trial_reminders.sql','106_feature_request_votes_and_hiding.sql','107_emergency_handover.sql','108_automatic_report_receipts.sql','109_country_feature_request_comments.sql','110_demo_pairing.sql']);
+ assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql','096_paid_venue_mail.sql','097_cloud_country_release.sql','098_retire_hosted_guest_menus.sql','099_venue_mail_rotation_recovery.sql','100_paid_mail_typed_retry.sql','101_paid_mail_retention.sql','102_paid_mail_pause.sql','103_paid_mail_pause_notices.sql','104_sent_feature_requests.sql','105_billing_trial_reminders.sql','106_feature_request_votes_and_hiding.sql','107_emergency_handover.sql','108_automatic_report_receipts.sql','109_country_feature_request_comments.sql','110_demo_pairing.sql','111_relay_claim_settlement.sql']);
  const after=await f.row(body.messageId);
  assert.deepEqual(after.payload,before.payload);
  assert.equal(after.binding,before.binding);
