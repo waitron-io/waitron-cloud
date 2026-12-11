@@ -409,7 +409,9 @@ test('ordinary Cloud provisions customer boxes in their own cell and refuses eng
  await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
  const preparation=await f.request(f.proof(),app);
  assert.equal(preparation.status,200,await preparation.clone().text());
- assert.equal((await preparation.json()).services[1].configuration.cellId,f.cellId);
+ const preparationView=await preparation.json();
+ assert.equal(preparationView.services[1].configuration.cellId,f.cellId);
+ assert.equal(Object.hasOwn(preparationView,'demoExpiresAt'),false);
 
  const older=await connectedVenue(f.db,f.issuer,origin),olderKey=peer();
  await f.store.provision(older.installationId,f.cellId,olderKey);

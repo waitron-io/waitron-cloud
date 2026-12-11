@@ -61,8 +61,8 @@ function setupBox(version: 4 | 5 | 'demo' | 'preparation' = 4) {
       : {...settings(), setupPairing: {publicKey, redirectUri}},
   });
   const start = signed('start', [redirectUri, state, challenge]);
-  const control = (installationId: string, action: 'renew' | 'configuration', lease = '') => {
-    const bytes = encodeMachine({origin, action, installationId, operationId: randomUUID(), issuedAt: Date.now(), lease, body: '{}'});
+  const control = (installationId: string, action: 'renew' | 'configuration' | 'revoke', lease = '', body = '{}') => {
+    const bytes = encodeMachine({origin, action, installationId, operationId: randomUUID(), issuedAt: Date.now(), lease, body});
     return {payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')};
   };
   const renewal = (installationId: string) => control(installationId, 'renew');
@@ -250,14 +250,21 @@ test('one verified account completes at most one demo when two boxes pair togeth
   const view = await renewed.json();
   assert.equal(view.leaseExpiresAt, expiry.toISOString());
   const configuration = await request('/api/installations/configuration',
-    winner.control(installationId, 'configuration', JSON.stringify(view.lease)), {}, target);
+    winner.control(installationId, 'configuration', JSON.stringify(view.lease), '{"servicesVersion":2}'), {}, target);
   assert.equal(configuration.status, 200);
   assert.equal((await configuration.json()).demoExpiresAt, expiry.toISOString());
-  await db.pool.query('UPDATE venues SET demo_expires_at=clock_timestamp() WHERE id=$1', [venueId]);
+  const expiredAt = (await db.pool.query(`UPDATE venues SET demo_expires_at=clock_timestamp()
+    WHERE id=$1 RETURNING demo_expires_at`, [venueId])).rows[0].demo_expires_at;
   for (const proof of [renewal, winner.renewal(installationId)]) {
     const expired = await request('/api/installations/renew', proof, {}, target);
     assert.equal(expired.status, 403);
     assert.deepEqual(await expired.json(), {error: 'permission_denied'});
+  }
+  const revocation = winner.control(installationId, 'revoke');
+  for (const attempt of ['first reply', 'replay']) {
+    const revoked = await request('/api/installations/revoke', revocation, {}, target);
+    assert.equal(revoked.status, 200, attempt);
+    assert.equal((await revoked.json()).demoExpiresAt, expiredAt.toISOString(), attempt);
   }
 });
 
