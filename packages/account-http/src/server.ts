@@ -95,8 +95,9 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
     socket.end(`HTTP/1.1 ${status}\r\nConnection: close\r\nContent-Type: application/json\r\nContent-Length: ${Buffer.byteLength(body)}\r\nCache-Control: no-store\r\nReferrer-Policy: no-referrer\r\nX-Content-Type-Options: nosniff\r\n\r\n${body}`);
   });
   const bind=options.guestMenuAuthorityBind??guestMenuAuthority;
+  const namedTestBox=options.tunnelProvision?.mode==='pinned'?options.tunnelProvision:undefined;
   const menuReader=options.productionGuestMenuVenueId
-    ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,options.productionGuestMenuVenueId)
+    ?await startGuestMenuAuthority(options.pool.options,bind.host,bind.port,options.productionGuestMenuVenueId,namedTestBox)
       .catch(cause=>{throw new Error('production_guest_menu_bind_failed',{cause});})
     :undefined;
   try{

@@ -112,6 +112,43 @@ test('production reader admits only the current unblocked pilot installation',as
  assert.equal(await check(f.venueId,replacement.installationId),204);
 });
 
+test('named test box reader requires the exact current placement',async t=>{
+ const f=await guestMenuFixture(db);
+ const remote=new RemoteAccessStore(db.pool);
+ const key=()=>randomBytes(32).toString('base64');
+ const cell={id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix:'named-box.example.test',subnet:22,publicKey:key(),endpoint:'gateway.example.test:51820'} as const;
+ const otherCell={...cell,id:randomUUID(),suffix:'other-box.example.test',subnet:23,publicKey:key()};
+ await remote.createCell(cell);
+ await remote.createCell(otherCell);
+ const authority=await guest.startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,f.venueId,
+  {installationId:f.installationId,cellId:cell.id});
+ t.after(()=>authority.close());
+ const unpinned=await guest.startGuestMenuAuthority(db.pool.options,'127.0.0.1',0,f.venueId);
+ t.after(()=>unpinned.close());
+ const check=async(venue=f.venueId,installation=f.installationId,port=authority.port)=>
+  (await fetch(`http://127.0.0.1:${port}/guest-menu/${venue}/${installation}`)).status;
+
+ assert.equal(await check(),404,'a signed route alone does not grant access');
+ await remote.provision(f.installationId,cell.id,key());
+ assert.equal(await check(),204,'the named test box can serve its menu');
+ assert.equal(await check(f.venueId,f.installationId,unpinned.port),404,'the test box needs an explicit pin');
+ assert.equal(await check(randomUUID()),404,'another venue ID is refused');
+ assert.equal(await check(f.venueId,randomUUID()),404,'another installation ID is refused');
+ await db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[otherCell.id,f.venueId]);
+ assert.equal(await check(),404,'another Spanish test cell is refused');
+ await db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[cell.id,f.venueId]);
+ await transaction(db.pool,c=>setGuestMenuBlocked(c,f.venueId,true));
+ assert.equal(await check(),404,'a venue block also applies to the named box');
+ await transaction(db.pool,c=>setGuestMenuBlocked(c,f.venueId,false));
+ assert.equal(await check(),204);
+ await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.installationId]);
+ assert.equal(await check(),404,'revocation withdraws access');
+ const replacement=await registerGuestMenuInstallation(db.pool,f.owner,'test',f.venueId);
+ await db.pool.query('UPDATE remote_placements SET installation_id=$1 WHERE venue_id=$2',[replacement.installationId,f.venueId]);
+ assert.equal(await check(),404,'the old route stays refused after replacement');
+ assert.equal(await check(f.venueId,replacement.installationId),404,'the allowance does not follow a replacement');
+});
+
 test('a cold database connection can finish before the guest permission read expires',async t=>{
  const f=await guestMenuFixture();
  t.after(()=>f.db.close());
