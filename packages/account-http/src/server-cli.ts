@@ -92,7 +92,12 @@ try {
         await Promise.all([
           limiter.prune().catch(()=>console.error('Account server rate cleanup failed')),
           pruneAddressLookupCalls(pool!).catch(()=>console.error('Address lookup cleanup failed')),
-          lifecycle.purgeExpiredDemos().catch(()=>console.error('Expired demo cleanup failed')),
+          lifecycle.purgeExpiredDemos((venueId,error)=>{
+            const details = error && typeof error === 'object' ? error as {code?: unknown; constraint?: unknown} : {};
+            const code = typeof details.code === 'string' && /^[A-Z0-9]{5}$/.test(details.code) ? details.code : 'unknown';
+            const constraint = typeof details.constraint === 'string' && /^[a-z0-9_]{1,63}$/.test(details.constraint) ? details.constraint : undefined;
+            console.error('Expired demo cleanup failed', {venueId, code, constraint});
+          }).catch(()=>console.error('Expired demo cleanup scan failed')),
         ]);
       }
       finally {pruning = false;}

@@ -50,7 +50,8 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
  const audit=(await pool.query('SELECT * FROM security_audit_events')).rows;
  const setClock=(at:string)=>pool.query(`CREATE OR REPLACE FUNCTION clock_timestamp() RETURNS timestamptz LANGUAGE sql
   AS $$ SELECT '${at}'::timestamptz $$`);
- const purge=()=>store.purgeExpiredDemos();
+ const failures:unknown[]=[];
+ const purge=()=>store.purgeExpiredDemos((_venueId,error)=>failures.push(error));
  await setClock('2027-02-28T11:59:59.999Z');
  assert.equal(await purge(),0);
  assert.equal((await pool.query('SELECT 1 FROM installations WHERE id=$1',[installationId])).rowCount,1);
@@ -59,7 +60,9 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
  await pool.query(`CREATE FUNCTION refuse_demo_removal() RETURNS trigger LANGUAGE plpgsql
   AS $$ BEGIN RAISE EXCEPTION 'synthetic deletion failure'; END $$;
   CREATE TRIGGER refuse_demo_removal BEFORE DELETE ON installations FOR EACH ROW EXECUTE FUNCTION refuse_demo_removal()`);
- await assert.rejects(purge(),{message:'synthetic deletion failure'});
+ assert.equal(await purge(),0);
+ assert.equal(failures.length,1);
+ assert.match((failures[0] as Error).message,/synthetic deletion failure/);
  assert.equal((await pool.query('SELECT display_name FROM venues WHERE id=$1',[venueId])).rows[0].display_name,'Synthetic café');
  assert.equal((await pool.query('SELECT 1 FROM setup_pairing_attempts WHERE id=$1',[operationId])).rowCount,1);
  await pool.query('DROP TRIGGER refuse_demo_removal ON installations');
@@ -82,6 +85,36 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
   [{display_name:'Existing venue',setup_address:['Existing address']}]);
  assert.equal((await pool.query('SELECT 1 FROM organisation_memberships WHERE organisation_id=$1',[existingOrganisationId])).rowCount,1);
 });
+test('one expired demo can retry without holding up another demo',async()=>{
+ const {pool}=f;
+ const expired:Array<{venueId:string;installationId:string}>=[];
+ for(const age of [2,1]){
+  const accountId=randomUUID(),organisationId=randomUUID(),businessId=randomUUID(),venueId=randomUUID(),installationId=randomUUID();
+  await pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[accountId]);
+  await pool.query('INSERT INTO organisations(id) VALUES($1)',[organisationId]);
+  await pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[businessId,organisationId]);
+  await pool.query(`INSERT INTO venues(id,organisation_id,legal_business_id,environment,venue_kind,demo_account_id,demo_expires_at,setup_address)
+   VALUES($1,$2,$3,'test','demo',$4,clock_timestamp()-$5::int*interval '1 day','["Synthetic address"]')`,
+  [venueId,organisationId,businessId,accountId,age]);
+  await pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',[installationId,venueId,`key:${installationId}`]);
+  expired.push({venueId,installationId});
+ }
+ const [blocked,ready]=expired;
+ assert.ok(blocked&&ready);
+ const failures:Array<{venueId:string;error:unknown}>=[];
+ const purge=()=>store.purgeExpiredDemos((venueId,error)=>failures.push({venueId,error}));
+ await pool.query('CREATE TABLE demo_cleanup_blocker (installation_id uuid REFERENCES installations(id))');
+ await pool.query('INSERT INTO demo_cleanup_blocker VALUES($1)',[blocked.installationId]);
+ assert.equal(await purge(),1);
+ assert.deepEqual(failures.map(({venueId,error})=>({venueId,code:(error as {code:string}).code})),
+  [{venueId:blocked.venueId,code:'23503'}]);
+ assert.equal((await pool.query('SELECT 1 FROM installations WHERE id=$1',[blocked.installationId])).rowCount,1);
+ assert.equal((await pool.query('SELECT 1 FROM installations WHERE id=$1',[ready.installationId])).rowCount,0);
+ await pool.query('DELETE FROM demo_cleanup_blocker');
+ assert.equal(await purge(),1);
+ assert.equal((await pool.query('SELECT 1 FROM installations WHERE id=$1',[blocked.installationId])).rowCount,0);
+});
+
 async function waitForLock(prefix:string,pending:Promise<unknown>){
  let settled=false;void pending.then(()=>{settled=true;},()=>{settled=true;});
  for(let attempt=0;attempt<100&&!settled;attempt++){
