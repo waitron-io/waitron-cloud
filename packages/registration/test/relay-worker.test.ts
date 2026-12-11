@@ -252,7 +252,7 @@ test('the worker sends version 2 account, box and certificate notices through lo
 
 test('migrations 081 and 082 preserve and deliver a version 1 message already queued on schema 080',async t=>{
  const release=await migrationRelease(80);t.after(()=>release.close());
- const f=await fixture(release.migrate);t.after(()=>f.close());
+ const f=await fixture(release);t.after(()=>f.close());
  const s=await smtp(t),v=await f.venue(),body=await v.submit();
  const before=await f.row(body.messageId);
  const ledger=async()=>(await f.pool.query('SELECT * FROM schema_migrations ORDER BY name')).rows;
@@ -261,11 +261,12 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  await migrate(f.pool);
  const upgraded=await ledger();
  assert.deepEqual(upgraded.slice(0,80),old);
- assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql','096_paid_venue_mail.sql','097_cloud_country_release.sql','098_retire_hosted_guest_menus.sql','099_venue_mail_rotation_recovery.sql','100_paid_mail_typed_retry.sql','101_paid_mail_retention.sql','102_paid_mail_pause.sql','103_paid_mail_pause_notices.sql','104_sent_feature_requests.sql','105_billing_trial_reminders.sql','106_feature_request_votes_and_hiding.sql','107_emergency_handover.sql','108_automatic_report_receipts.sql','109_country_feature_request_comments.sql']);
+ assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql','096_paid_venue_mail.sql','097_cloud_country_release.sql','098_retire_hosted_guest_menus.sql','099_venue_mail_rotation_recovery.sql','100_paid_mail_typed_retry.sql','101_paid_mail_retention.sql','102_paid_mail_pause.sql','103_paid_mail_pause_notices.sql','104_sent_feature_requests.sql','105_billing_trial_reminders.sql','106_feature_request_votes_and_hiding.sql','107_emergency_handover.sql','108_automatic_report_receipts.sql','109_country_feature_request_comments.sql','110_demo_pairing.sql']);
  const after=await f.row(body.messageId);
  assert.deepEqual(after.payload,before.payload);
  assert.equal(after.binding,before.binding);
- const replay=await f.messages.execute('email-submit',v.proof('email-submit',body));
+ const messages=new registration.RelayMessages(f.pool,f.issuer,'http://localhost',f.relay);
+ const replay=await messages.execute('email-submit',v.proof('email-submit',body));
  assert.equal(replay.created,false);assert.equal(replay.status.state,'queued');
  assert.deepEqual((await f.pool.query('SELECT paid FROM relay_reservations')).rows,[{paid:false}]);
  assert.equal(await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce(),true);

@@ -66,7 +66,7 @@ async function allocation(pool: Pool, account: string, venue: string, identity =
   return id;
 }
 test('populated release37 upgrades concurrently preserving retained rows and digests', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   const second = new Pool({
     connectionString: process.env.TEST_DATABASE_URL,
     options: `-c search_path=${f.schema}`,
@@ -111,7 +111,8 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       action_proved_at:null,action_proof_method:null,action_credential_fingerprint:null,action_security_revision:0}}));
     const connectionDefaults=(rows:typeof expectedSessions)=>rows.map(({value})=>({value:{...value,cloud_session_id:null,cloud_security_revision:null}}));
     const expectedVenues=(before.venues as {value:Record<string,unknown>}[]).map(({value})=>{
-      const {local_venue_id,...retained}=value;return {value:{...retained,display_name:null,setup_address:null,waitron_mail_reply_to:null,waitron_mail_from:null,waitron_mail_dns_token:null,waitron_mail_paid:false}};
+      const {local_venue_id,...retained}=value;return {value:{...retained,display_name:null,setup_address:null,waitron_mail_reply_to:null,waitron_mail_from:null,waitron_mail_dns_token:null,waitron_mail_paid:false,
+        venue_kind:null,demo_account_id:null,demo_expires_at:null}};
     });
     const expectedInstallations=(before.installations as {value:Record<string,unknown>}[]).map(({value})=>({
       value:{...value,portal_removed_at:null,setup_pairing_account_id:null,emergency_handover:null},
@@ -150,7 +151,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
   }
 });
 test('interrupted038 rolls back its tables and populated old rows then retry succeeds', async () => {
-  const f = await fixture(release.migrate),
+  const f = await fixture(release),
     held = await f.pool.connect();
   try {
     await seed(f);
@@ -352,7 +353,7 @@ test('SQL refuses out-of-range namespace counters and invalid or mismatched iden
   }
 });
 test('current consumers refuse missing extra changed and pre-registry migration ledgers', async () => {
-  const f = await fixture(release.migrate);
+  const f = await fixture(release);
   try {
     await assert.rejects(checkConsumerSchema(f.pool, root));
     assert.equal(hasReleaseMigrationCount('37'), false);

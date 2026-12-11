@@ -372,7 +372,7 @@ test('reports cannot configure services, advance desired revision, roll back hea
 async function installationWaiters(blockerPid:number){
   return db.pool.query(`SELECT pid,state,query,wait_event,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity
     WHERE application_name=$1 AND state='active' AND wait_event_type='Lock'
-      AND query LIKE 'SELECT i.*,v.environment,v.organisation_id FROM installations i%FOR UPDATE OF i'
+      AND query LIKE 'SELECT i.*,v.environment,v.organisation_id,v.demo_expires_at FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1 FOR UPDATE OF i'
       AND $2::integer=ANY(pg_blocking_pids(pid))`,[db.schema,blockerPid]);
 }
 async function waitForInstallationLock(blockerPid:number){

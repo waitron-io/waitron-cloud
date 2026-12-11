@@ -7,11 +7,12 @@ import {transaction} from '../../src/transaction.ts';
 import {RelayGrantStore,type RelayConfig} from '../../src/relay-grants.ts';
 import {RelayMessages,type RelayAdmissionConfig} from '../../src/relay-messages.ts';
 import {createLeaseIssuer,encodeMachine} from '../../src/installation-proof.ts';
+import type {Release} from './migration-release.ts';
 function reportSetupFailure(stage:string){
  // Keep failure reporting independent of query inputs and the thrown value.
  try{console.error(JSON.stringify({event:'cloud-relay-fixture-setup-failed',stage}));}catch{}
 }
-export async function fixture(initialise=migrate){
+export async function fixture(initialise: typeof migrate | Release=migrate){
  const schema=`relay_worker_${randomUUID().replaceAll('-','')}`;
  const admin=new Pool({connectionString:process.env.TEST_DATABASE_URL});
  const pool=new Pool({connectionString:process.env.TEST_DATABASE_URL,application_name:schema,options:`-c search_path=${schema} -c statement_timeout=5000`});
@@ -22,7 +23,8 @@ export async function fixture(initialise=migrate){
   finally{try{if(created)await admin.query(`DROP SCHEMA ${schema} CASCADE`);}finally{await admin.end();}}
  }
  try{
- await admin.query(`CREATE SCHEMA ${schema}`);created=true;stage='migrate';await initialise(pool);
+ await admin.query(`CREATE SCHEMA ${schema}`);created=true;stage='migrate';
+ if(typeof initialise==='function')await initialise(pool);else await initialise.migrate(pool);
  stage='issuer-create';
  const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
  const grants:RelayConfig={mode:'local-proof',consentVersion:'local-v1',policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},verifyOrigin:async r=>({...r,domainControl:true,httpsEndpoint:true,expiresAt:new Date(Date.now()+7200000).toISOString()})};
@@ -32,7 +34,11 @@ export async function fixture(initialise=migrate){
  stage='relay-config';
  const relay:RelayAdmissionConfig={mode:'local-proof',grants,payloadKeys:{activeKeyId:'p1',keys:{p1:randomBytes(32).toString('hex')}},replayKeys:{activeKeyId:'r1',keys:{r1:randomBytes(32).toString('hex')}},bounds:{version:'ample-local-v1',epoch:boundsEpoch,windowSeconds:3600,recipientLimit:1000,grantLimit:1000,queuedPayloadBytes:10000000,maxCounterRows:10000,recipientKeys:{activeKeyId:'b1',keys:{b1:randomBytes(32).toString('hex')}}}};
  const config={mode:'local-proof' as const,grants,payloadKeys:relay.payloadKeys,suppressionKeys:{activeKeyId:'s1',keys:{s1:randomBytes(32).toString('hex')}},smtpPort:Number(process.env.MAILPIT_TEST_SMTP_PORT)};
- const messages=new RelayMessages(pool,issuer,'http://localhost',relay);
+ const admission=typeof initialise==='function'?{RelayMessages}:
+  await initialise.registrationModule<typeof import('../../src/relay-messages.ts')>('relay-messages.ts');
+ const approval=typeof initialise==='function'?{RelayGrantStore}:
+  await initialise.registrationModule<typeof import('../../src/relay-grants.ts')>('relay-grants.ts');
+ const messages=new admission.RelayMessages(pool,issuer,'http://localhost',relay);
  async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}}){
   let stage='venue-prepare';
   try{
@@ -64,7 +70,7 @@ export async function fixture(initialise=migrate){
   stage='session-create';
   const session=await transaction(pool,c=>createSession(c,account));
   stage='grant-approve';
-  const grant=await new RelayGrantStore(pool,grants).approve(session.token,session.csrfToken,{installationId:installation,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin:'https://manage.example.test',expiresAt:new Date(Date.now()+3600000).toISOString()});
+  const grant=await new approval.RelayGrantStore(pool,grants).approve(session.token,session.csrfToken,{installationId:installation,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin:'https://manage.example.test',expiresAt:new Date(Date.now()+3600000).toISOString()});
   stage='lease-build';
   const issuedAt=Date.now();
   const leaseInput={origin:'http://localhost',leaseId:randomUUID(),installationId:installation,venueId:venue,environment:'test' as const,publicKey,issuedAt,expiresAt:issuedAt+3600000};

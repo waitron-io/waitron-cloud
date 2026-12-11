@@ -30,7 +30,13 @@ const revisions = {
 } as const;
 const exec = promisify(execFile);
 const releases = new Map<number, Promise<Release>>();
-interface Release {root: string; migrate(pool: Pool): Promise<void>; names: readonly string[]; close(): Promise<void>}
+export interface Release {
+  root: string;
+  migrate(pool: Pool): Promise<void>;
+  names: readonly string[];
+  registrationModule<T>(name: string): Promise<T>;
+  close(): Promise<void>;
+}
 
 export function migrationRelease(count: keyof typeof revisions): Promise<Release> {
   let release = releases.get(count);
@@ -42,10 +48,18 @@ export function migrationRelease(count: keyof typeof revisions): Promise<Release
           {cwd: new URL('../../../../', import.meta.url)});
         await exec('tar', ['-xf', join(root, 'release.tar'), '-C', root]);
         await rm(join(root, 'release.tar'));
-        if (count === 44 || count === 45 || count === 46 || count === 47 || count === 68 || count === 69) await exec('pnpm', ['install', '--frozen-lockfile'], {cwd: root});
+        const installed = count === 44 || count === 45 || count === 46 || count === 47 || count === 68 || count === 69;
+        if (installed) await exec('pnpm', ['install', '--frozen-lockfile'], {cwd: root});
         else await symlink(new URL('../../../../node_modules', import.meta.url).pathname, join(root, 'node_modules'));
         const module = await import(pathToFileURL(join(root, 'packages/registration/src/migrate.ts')).href);
+        let dependencies: Promise<void> | undefined;
         return {root, migrate: module.migrate, names: module.migrationNames,
+          async registrationModule<T>(name: string): Promise<T> {
+            // Use the archived consumer to populate its own schema before testing the upgrade.
+            if (!installed) await (dependencies ??= symlink(new URL('../../node_modules', import.meta.url),
+              join(root, 'packages/registration/node_modules')));
+            return import(pathToFileURL(join(root, 'packages/registration/src', name)).href);
+          },
           async close() {releases.delete(count); await rm(root, {recursive: true, force: true});}};
       } catch (error) {releases.delete(count); await rm(root, {recursive: true, force: true}); throw error;}
     })();
