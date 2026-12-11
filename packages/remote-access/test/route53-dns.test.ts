@@ -63,7 +63,7 @@ test('creates and removes only the exact mail TXT in the configured public zone'
  await assert.rejects(dns.create(name,publicKey));
  assert.equal(requests.length-before,1,'an uncertain provider write must not be retried');
 });
-async function fixture(maxAttempts=1,type:'TXT'|'CNAME'='TXT'){
+async function fixture(maxAttempts=1,type:'TXT'|'CNAME'='TXT',additionalZone?:{zoneId:string;suffix:string}){
  const requests:{method:string;path:string;body:string}[]=[],records=new Map<string,string>();let pending=0,denied=false,deniedGet=false,hang=false,hangGet=false,missingId=false;const errors:unknown[]=[],observers:(()=>void)[]=[];
  const server=createServer(async(req,res)=>{
   try{let body='';for await(const part of req)body+=part;
@@ -74,7 +74,8 @@ async function fixture(maxAttempts=1,type:'TXT'|'CNAME'='TXT'){
    assert.equal(req.url,'/2013-04-01/change/C1');
    res.end(`<GetChangeResponse xmlns="https://route53.amazonaws.com/doc/2013-04-01/"><ChangeInfo><Id>/change/C1</Id><Status>${pending-->0?'PENDING':'INSYNC'}</Status><SubmittedAt>2026-11-06T00:00:00Z</SubmittedAt></ChangeInfo></GetChangeResponse>`);return;
   }
-  assert.equal(req.method,'POST');assert.equal(req.url,'/2013-04-01/hostedzone/Z123/rrset');
+  assert.equal(req.method,'POST');
+  assert.ok(['/2013-04-01/hostedzone/Z123/rrset',...(additionalZone?[`/2013-04-01/hostedzone/${additionalZone.zoneId}/rrset`]:[])].includes(req.url!));
   if(type==='TXT'){assert.match(body,/<Type>TXT<\/Type>/);assert.match(body,/<TTL>60<\/TTL>/);}
   const recordName=body.match(/<Name>([^<]+)<\/Name>/)![1]!,value=(body.match(/<Value(?:>([^<]*)<\/Value>|\/>)/)?.[1]??'').replaceAll('&quot;','"');
   if(type==='TXT')assert.match(value,/^"[A-Za-z0-9_-]{43}"$/);
@@ -86,7 +87,7 @@ async function fixture(maxAttempts=1,type:'TXT'|'CNAME'='TXT'){
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));const address=server.address();assert.ok(address&&typeof address!=='string');
  const client=new Route53Client({region:'us-east-1',endpoint:`http://127.0.0.1:${address.port}`,credentials:{accessKeyId:'test',secretAccessKey:'test'},maxAttempts});
  const dns=createRoute53DnsProvider({zoneId:'Z123',suffix:'test.waitron.io'},client);
- return {dns,requests,records,hang(){hang=true;},hangGet(){hangGet=true;},denyGet(){deniedGet=true;},missingId(){missingId=true;},received(count=1){return new Promise<void>(resolve=>{const check=()=>{if(requests.length>=count)resolve();else observers.push(check);};check();});},setPending(){pending=1;},deny(){denied=true;},async close(){client.destroy();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));assert.deepEqual(errors,[]);}};
+ return {dns,client,requests,records,hang(){hang=true;},hangGet(){hangGet=true;},denyGet(){deniedGet=true;},missingId(){missingId=true;},received(count=1){return new Promise<void>(resolve=>{const check=()=>{if(requests.length>=count)resolve();else observers.push(check);};check();});},setPending(){pending=1;},deny(){denied=true;},async close(){client.destroy();server.closeAllConnections();await new Promise<void>(resolve=>server.close(()=>resolve()));assert.deepEqual(errors,[]);}};
 }
 test('publishes only the challenge TXT value, waits for authoritative propagation and removes it exactly',async()=>{
  const f=await fixture();try{
@@ -103,6 +104,20 @@ test('points only assigned venue names at a cell with TTL 60 and waits for INSYN
   assert.deepEqual(f.requests.map(r=>r.method),['POST','GET','GET','POST','GET']);
   for(const request of f.requests.filter(r=>r.method==='POST')){assert.match(request.body,/<Action>UPSERT<\/Action>/);assert.match(request.body,/<Type>CNAME<\/Type>/);assert.match(request.body,/<TTL>60<\/TTL>/);}
  }finally{await f.close();}
+});
+test('a preparation gateway can publish staff and lasting menu names in their own DNS zones',async t=>{
+ const f=await fixture(1,'CNAME',{zoneId:'Z456',suffix:'waitron.io'});t.after(()=>f.close());
+ const dns=createRoute53DnsProvider([{zoneId:'Z456',suffix:'waitron.io'},{zoneId:'Z123',suffix:'test.waitron.io'}],f.client);
+ const staff='staff-v-11111111-1111-4111-8111-111111111111.test.waitron.io';
+ const menu='v-11111111-1111-4111-8111-111111111111.waitron.io';
+ await dns.point(staff,'gw.preparation.example.test');
+ await dns.point(menu,'gw.preparation.example.test');
+ await dns.present('_acme-challenge.'+menu,token);
+ await dns.remove('_acme-challenge.'+menu,token);
+ assert.deepEqual(f.requests.filter(r=>r.method==='POST').map(r=>r.path),[
+  '/2013-04-01/hostedzone/Z123/rrset','/2013-04-01/hostedzone/Z456/rrset',
+  '/2013-04-01/hostedzone/Z456/rrset','/2013-04-01/hostedzone/Z456/rrset',
+ ]);
 });
 test('refuses unassigned names and invalid targets before any record write',async()=>{
  const f=await fixture(1,'CNAME');try{

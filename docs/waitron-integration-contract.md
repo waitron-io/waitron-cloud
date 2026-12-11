@@ -520,6 +520,23 @@ key. The destination must be the configured Spanish production cell. The box
 uses its own production setting to select the menu-only listener on port 8443.
 Verify that listener refuses staff paths in the paired Spain check.
 
+For ordinary customer menus, set `CLOUD_CUSTOMER_MENU_CELLS` to the production
+and preparation cell UUIDs in that order, separated by a comma. Keep the
+installation issuer and existing plan mode. The same signed request sends a
+demo or preparation box to the preparation cell and a real box to the
+production cell. A new customer menu gets its address from the production DNS
+zone so a preparation venue can keep that address when it goes live. Cloud
+keeps any address already recorded for the venue. Enable the existing box
+certificate exchange with `CLOUD_STAFF_CERTIFICATES=1`. The real box must use
+its own assigned hostname in its configured production cell.
+
+Run the production menu gateway in each configured cell. Its private permission
+request carries the venue, installation, cell and exact public hostname. The
+account checks those against the current placement on every menu read. Venue
+owners can stop and re-enable sharing from the existing account controls. Keep
+the pilot settings for the temporary gateway check below and switch to the
+ordinary settings once the equivalent check has passed.
+
 For the temporary preproduction gateway check, set `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID`,
 `CLOUD_NAMED_TEST_BOX_INSTALLATION_ID` and `CLOUD_PRODUCTION_TUNNEL_CELL_ID` to the
 lowercase UUIDs of the paired test venue, its installation and its Spanish test cell.

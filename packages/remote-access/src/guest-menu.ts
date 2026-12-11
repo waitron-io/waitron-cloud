@@ -1,5 +1,5 @@
 import {createServer} from 'node:http';
-import {isUuid} from './manifest.ts';
+import {isHostname,isUuid} from './manifest.ts';
 import {Pool,type PoolClient,type PoolConfig} from 'pg';
 import {effectiveVenueLevel,type BillingLevel,type TrialView} from '@waitron-cloud/registration';
 export {guestMenuAuthority} from './config.ts';
@@ -39,10 +39,12 @@ async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Pr
 }
 
 type NamedTestBox={installationId:string;cellId:string};
+export type CustomerMenuCells={production:string;preparation:string};
+export const customerGuestMenuVenueSql=`(v.environment='production' OR v.venue_kind='preparation'
+ OR (v.venue_kind='demo' AND v.demo_expires_at>statement_timestamp()))`;
 
-async function productionMenuAllowed(pool:Pool,venueId:string,installationId:string,namedTestBox?:NamedTestBox):Promise<boolean>{
- if(namedTestBox&&installationId!==namedTestBox.installationId)return false;
- const environment=namedTestBox?'test':'production';
+async function productionMenuAllowed(pool:Pool,venueId:string,installationId:string,environment:string,
+ cellId:string|undefined,hostname:string|undefined,customer:boolean):Promise<boolean>{
  const {rowCount}=await pool.query(`
   SELECT 1 FROM venues v
   JOIN remote_placements p ON p.venue_id=v.id AND p.installation_id=$2
@@ -51,24 +53,33 @@ async function productionMenuAllowed(pool:Pool,venueId:string,installationId:str
   LEFT JOIN guest_menus m ON m.venue_id=v.id
   WHERE v.id=$1 AND v.environment=$3 AND c.country='ES' AND c.environment=$3
    AND ($4::uuid IS NULL OR c.id=$4)
-   AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked'`,[venueId,installationId,environment,namedTestBox?.cellId??null]);
+   AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM remote_hostnames h WHERE h.venue_id=v.id AND h.kind='public' AND h.hostname=$5))
+   AND (NOT $6::boolean OR ${customerGuestMenuVenueSql})
+   AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked'`,[venueId,installationId,environment,cellId??null,hostname??null,customer]);
  return rowCount===1;
 }
 
-export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,productionVenueId?:string,namedTestBox?:NamedTestBox){
+export async function startGuestMenuAuthority(database:PoolConfig,host:string,port:number,production?:string|CustomerMenuCells,namedTestBox?:NamedTestBox){
  const pool=new Pool({...database,max:4,connectionTimeoutMillis:1000,statement_timeout:650,query_timeout:700});
  pool.on('error',()=>console.error('Guest menu authority database connection failed'));
  const server=createServer({maxHeaderSize:8192,headersTimeout:1000,requestTimeout:1000,connectionsCheckingInterval:100},async(req,res)=>{
-  const path=/^\/guest-menu\/([^/]+)(?:\/([^/]+))?$/.exec(req.url??'');
-  const id=path?.[1],installationId=path?.[2];
+  const path=/^\/guest-menu\/([^/]+)(?:\/([^/]+)(?:\/([^/]+)\/([^/]+))?)?$/.exec(req.url??'');
+  const id=path?.[1],installationId=path?.[2],cellId=path?.[3],hostname=path?.[4];
   let status=404;
   if(req.method==='GET'&&isUuid(id)){
    // The dedicated pool bounds the number of queries and the time spent waiting for a connection.
    try{
-    if(productionVenueId===undefined&&installationId===undefined){
+    if(production===undefined&&installationId===undefined){
      const current=await readGuestMenuRelease(pool,id);
      if(current?.eligible&&current.state!=='blocked')status=204;
-    }else if(id===productionVenueId&&isUuid(installationId)&&await productionMenuAllowed(pool,id,installationId,namedTestBox))status=204;
+    }else if(isUuid(installationId)&&(cellId===undefined||(isUuid(cellId)&&isHostname(hostname)))){
+     if(typeof production==='object'&&isUuid(cellId)&&isHostname(hostname)){
+      const environment=cellId===production.production?'production':cellId===production.preparation?'test':undefined;
+      if(environment&&await productionMenuAllowed(pool,id,installationId,environment,cellId,hostname,true))status=204;
+     }else if(id===production&&(!namedTestBox||(installationId===namedTestBox.installationId&&(!cellId||cellId===namedTestBox.cellId)))){
+      if(await productionMenuAllowed(pool,id,installationId,namedTestBox?'test':'production',namedTestBox?.cellId??cellId,hostname,false))status=204;
+     }
+    }
    }catch{status=503;}
   }
   if(!res.destroyed)res.writeHead(status,{'cache-control':'no-store'}).end();

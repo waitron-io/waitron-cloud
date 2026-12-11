@@ -2,7 +2,7 @@ import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
-import {isUuid} from './manifest.ts';
+import {isHostname,isUuid} from './manifest.ts';
 import {request} from 'node:https';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -96,9 +96,14 @@ async function authorizeGuestMenu(path:string,signal:AbortSignal):Promise<boolea
  if(response.status===404)return false;
  throw new Error('guest_menu_authority_unavailable');
 }
-export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string;installationId?:string}>|undefined{
+export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForward<{venueId:string;installationId?:string;publicHostname?:string}>|undefined{
  if(gatewayProductionGuestMenu(env,metered))return {port:8443,match:matchProductionGuestMenu,
-  authorize:async({venueId,installationId},signal)=>isUuid(installationId)&&authorizeGuestMenu(`${venueId}/${installationId}`,signal)};
+  authorize:async({venueId,installationId,publicHostname},signal)=>{
+   if(!isUuid(installationId))return false;
+   const cellId=env.GATEWAY_CELL_ID;
+   if(cellId===undefined)return authorizeGuestMenu(`${venueId}/${installationId}`,signal);
+   return isUuid(cellId)&&isHostname(publicHostname)&&authorizeGuestMenu(`${venueId}/${installationId}/${cellId}/${publicHostname}`,signal);
+  }};
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
   authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
 }

@@ -355,6 +355,70 @@ test('the configured box allocates once and concurrent fresh-proof retries retur
   assert.equal(responses[0]!.headers.get('cache-control'),'no-store');
  }finally{await f.db.close();}
 });
+test('a preparation box gets its public menu name from the production DNS zone',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const production=randomUUID();
+ await f.store.createCell({...f.cell,id:production,environment:'production',subnet:18,
+  suffix:'real-cell.example.test',zone:'menus.example.test',publicKey:peer()});
+ await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
+
+ const app=createAccountApp({...f.options,tunnelProvision:{mode:'customer',cells:{production,preparation:f.cellId}}});
+ const response=await f.request(f.proof(),app);
+ assert.equal(response.status,200,await response.clone().text());
+ const view=await response.json();
+ const configuration=view.services.find((service:{service:string})=>service.service==='remote_access').configuration;
+ const menuName=`v-${f.v.venueId}.menus.example.test`;
+ assert.equal(configuration.publicHostname,menuName);
+ assert.equal(configuration.cellId,f.cellId);
+ assert.deepEqual((await f.db.pool.query("SELECT hostname,assigned_hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='public'",[f.v.venueId])).rows,
+  [{hostname:menuName,assigned_hostname:menuName}]);
+});
+
+test('a pinned preparation box still provisions in a test deployment without a production DNS zone',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
+ const customer=createAccountApp({...f.options,tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:f.cellId}}});
+ const unavailable=await f.request(f.proof(),customer);
+ assert.equal(unavailable.status,503);
+ assert.equal(unavailable.headers.get('retry-after'),'1');
+ const response=await f.post();
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).services[1].configuration.publicHostname,`v-${f.v.venueId}.cell.example.test`);
+});
+
+test('ordinary Cloud provisions customer boxes in their own cell and refuses engineer boxes',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ const production={...f.cell,id:randomUUID(),environment:'production',subnet:18,suffix:'menus.example.test',publicKey:peer()};
+ await f.store.createCell(production);
+ const app=createAccountApp({...f.options,tunnelProvision:{mode:'customer',cells:{production:production.id,preparation:f.cellId}}});
+
+ const engineer=await connectedVenue(f.db,f.issuer,origin);
+ const denied=await f.request(engineer.proof('tunnel-provision',{peerPublicKey:peer()},randomUUID(),engineer.lease),app);
+ assert.equal(denied.status,403);
+ assert.deepEqual(await denied.json(),{error:'permission_denied'});
+ assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM remote_placements')).rows[0].n,0);
+
+ await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
+ const preparation=await f.request(f.proof(),app);
+ assert.equal(preparation.status,200,await preparation.clone().text());
+ assert.equal((await preparation.json()).services[1].configuration.cellId,f.cellId);
+
+ const older=await connectedVenue(f.db,f.issuer,origin),olderKey=peer();
+ await f.store.provision(older.installationId,f.cellId,olderKey);
+ await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[older.venueId]);
+ const retry=await f.request(older.proof('tunnel-provision',{peerPublicKey:olderKey},randomUUID(),older.lease),app);
+ assert.equal(retry.status,200,await retry.clone().text());
+ assert.equal((await retry.json()).services[1].configuration.publicHostname,`v-${older.venueId}.cell.example.test`);
+
+ const real=await connectedVenue(f.db,f.issuer,origin),now=Date.now();
+ await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[real.venueId]);
+ const lease=f.issuer.issue({origin,leaseId:randomUUID(),installationId:real.installationId,venueId:real.venueId,environment:'production',
+  publicKey:real.installationKey,issuedAt:now,expiresAt:now+60000});
+ const response=await f.request(real.proof('tunnel-provision',{peerPublicKey:peer()},randomUUID(),lease),app);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).services[1].configuration.cellId,production.id);
+});
+
 test('only the signed production pilot box provisions once',async t=>{
  const f=await fixture();t.after(()=>f.db.close());
  const productionCell={...f.cell,id:randomUUID(),environment:'production',subnet:18,suffix:'production-cell.example.test',publicKey:peer()};

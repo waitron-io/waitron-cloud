@@ -25,17 +25,23 @@ async function changeRecord(client:Route53Client,zoneId:string,action:'CREATE'|'
  }finally{clearTimeout(timer);}
 }
 
-export function createRoute53DnsProvider(config:{zoneId:string;suffix:string},client=new Route53Client({region:'us-east-1'})):DnsChallengeProvider {
- const {zoneId,suffix}=config;
- if(!/^Z[A-Z0-9]+$/.test(zoneId)||!isHostname(suffix))throw new Error('invalid_route53_configuration');
+type Route53Zone={zoneId:string;suffix:string};
+export function createRoute53DnsProvider(config:Route53Zone|Route53Zone[],client=new Route53Client({region:'us-east-1'})):DnsChallengeProvider {
+ const zones=Array.isArray(config)?[...config]:[config];
+ if(!zones.length||zones.some(({zoneId,suffix})=>!/^Z[A-Z0-9]+$/.test(zoneId)||!isHostname(suffix))||
+  new Set(zones.map(zone=>zone.suffix)).size!==zones.length)throw new Error('invalid_route53_configuration');
+ zones.sort((a,b)=>b.suffix.length-a.suffix.length);
  async function change(action:'UPSERT'|'DELETE',name:string,value:string,caller?:AbortSignal,type:'TXT'|'CNAME'='TXT'){
+  const hostname=type==='TXT'?name.slice('_acme-challenge.'.length):name;
+  const zone=zones.find(({suffix})=>hostname.endsWith('.'+suffix));
+  if(!zone)throw new Error(type==='CNAME'?'invalid_name_record':'invalid_dns_challenge');
+  const {zoneId,suffix}=zone;
   if(type==='CNAME'){
    const label=name.slice(0,-suffix.length-1),id=label.startsWith('staff-v-')?label.slice(8):label.startsWith('v-')?label.slice(2):'';
    if(name!==label+'.'+suffix||!isUuid(id)||!isHostname(name)||!isHostname(value))throw new Error('invalid_name_record');
   }else{
-  const hostname=name.slice('_acme-challenge.'.length);
   if(!name.startsWith('_acme-challenge.')||name.length>253||!isHostname(hostname)
-   ||!hostname.endsWith('.'+suffix)||!/^[A-Za-z0-9_-]{43}$/.test(value))throw new Error('invalid_dns_challenge');
+   ||!/^[A-Za-z0-9_-]{43}$/.test(value))throw new Error('invalid_dns_challenge');
   }
   try{
    await changeRecord(client,zoneId,action,{Name:name,Type:type,TTL:60,ResourceRecords:[{Value:type==='TXT'?'"'+value+'"':value}]},caller);

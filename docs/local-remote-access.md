@@ -159,6 +159,8 @@ A cell file contains `id` (UUID), `country: "ES"`, `provider: "aws"`,
 `endpoint` (`hostname:port`). A cell holds at most 64 placements. A venue file contains
 `installationId`, `cellId`, `peerPublicKey` and `port` (normally 443). Provisioning
 returns the two hostnames, private tunnel address and public gateway configuration.
+Use the [signed customer tunnel route](waitron-integration-contract.md#box-tunnel-key-submission)
+to place an ordinary Cloud customer box. Manual placement uses the local cell's DNS zone.
 Retries with the same binding return the existing placement; conflicting bindings fail.
 
 Use the same country/environment `zone` for every cell. Each venue keeps its stored
@@ -235,6 +237,12 @@ For a Route 53 zone, set `acme.dnsModule` to the absolute path of
 `packages/remote-access/src/route53-dns-env.ts`. Supply `CLOUD_DNS_ZONE_ID` and
 `CLOUD_DNS_SUFFIX` to the worker, along with the AWS SDK's normal credentials.
 The suffix must equal the configured country zone, not a parent of it.
+For ordinary customer menus, give the worker the production zone in these
+settings. Supply `CLOUD_DNS_PREPARATION_ZONE_ID` and
+`CLOUD_DNS_PREPARATION_SUFFIX` for the preparation cell's other names. The
+worker uses the most specific configured suffix, so a preparation box's menu
+DNS record and certificate challenge go to the production zone. Give the worker
+the same narrow record grants in each zone it uses.
 For the test installation, these are zone `Z01032422MAQ3V1X559WP` and suffix
 `test.waitron.io`. Keep credentials in a private environment file on the server.
 Grant only `route53:ChangeResourceRecordSets` for TXT records matching

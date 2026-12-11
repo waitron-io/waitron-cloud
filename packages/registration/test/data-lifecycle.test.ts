@@ -11,6 +11,18 @@ const f=lifecycleFixture('lifecycle'),store=new LifecycleStore(f.pool);
 const request=(extra:Record<string,unknown>={})=>({venueId:f.venueId,operationId:randomUUID(),expectedRevision:0,
  kind:'cancel' as const,fingerprint:'a'.repeat(64),effectiveEndAt:'2027-03-28T00:30:00.000Z',...extra});
 
+async function seedDemoMenu(venueId:string,installationId:string){
+ const {pool}=f,cellId=randomUUID(),staff=`staff-v-${venueId}.prepare.example.test`,menu=`v-${venueId}.menus.example.test`;
+ await pool.query(`INSERT INTO remote_cells(id,country,provider,environment,suffix,subnet,public_key,endpoint)
+  VALUES($1,'ES','aws','test','prepare.example.test',55,'gateway-key','gateway.example.test:51820')`,[cellId]);
+ await pool.query(`INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port)
+  VALUES($1,$2,$3,'10.77.55.2','demo-peer',443)`,[venueId,installationId,cellId]);
+ await pool.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[staff,venueId,menu]);
+ await pool.query(`INSERT INTO staff_certificate_exchange(installation_id,request_id,request_digest,revision,hostname,csr)
+  VALUES($1,$2,$3,1,$4,'synthetic certificate request')`,[installationId,randomUUID(),'c'.repeat(64),staff]);
+ return [staff,menu].sort();
+}
+
 test('scheduled demo cleanup removes only expired demo content and preserves its audit and account binding',async()=>{
  const {pool}=f;
  const accountId=randomUUID(),organisationId=randomUUID(),legalBusinessId=randomUUID(),operationId=randomUUID();
@@ -32,6 +44,13 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
  const expiry='2027-02-28T12:00:00.000Z';
  await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=$3,
   display_name='Synthetic café',setup_address='["Synthetic address"]' WHERE id=$1`,[venueId,accountId,expiry]);
+ await seedDemoMenu(venueId,installationId);
+ const menuName=`v-${venueId}.menus.example.test`;
+ await pool.query(`INSERT INTO remote_probe_observations(installation_id,venue_id,service,configuration_revision,hostname,status,checked_at,elapsed_ms)
+  VALUES($1,$2,'public',1,$3,'healthy',now(),10)`,[installationId,venueId,menuName]);
+ await pool.query(`INSERT INTO remote_hostname_changes(installation_id,account_id,kind,hostname,configuration_revision)
+  VALUES($1,$2,'public',$3,1)`,[installationId,accountId,menuName]);
+ await pool.query("INSERT INTO guest_menus(venue_id,revision,state) VALUES($1,1,'blocked')",[venueId]);
  await pool.query(`UPDATE venues SET display_name='Existing venue',setup_address='["Existing address"]' WHERE id=$1`,[f.venueId]);
  await pool.query(`INSERT INTO setup_pairing_attempts(id,intent,public_key,redirect_uri,state,code_challenge,cloud_account_id,result)
   VALUES($1,'waitron-cloud-pair-demo-v1',$2,'https://box.example.test/return','state','challenge',$3,$4)`,[operationId,installationKey,accountId,paired]);
@@ -74,6 +93,8 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
   ['setup_pairing_attempts','id',operationId],['organisation_memberships','organisation_id',organisationId],
   ['owner_transfers','organisation_id',organisationId],['translation_consents','venue_id',venueId],
   ['password_reset_requests','token_hash',recoveryTokenHash],
+  ['remote_hostnames','venue_id',venueId],['remote_placements','venue_id',venueId],['staff_certificate_exchange','installation_id',installationId],
+  ['remote_probe_observations','installation_id',installationId],['remote_hostname_changes','installation_id',installationId],['guest_menus','venue_id',venueId],
  ]) assert.equal((await pool.query(`SELECT 1 FROM ${table} WHERE ${column}=$1`,[id])).rowCount,0,table);
  assert.deepEqual((await pool.query('SELECT display_name,setup_address,venue_kind,demo_account_id FROM venues WHERE id=$1',[venueId])).rows,
   [{display_name:null,setup_address:null,venue_kind:'demo',demo_account_id:accountId}]);
@@ -84,6 +105,18 @@ test('scheduled demo cleanup removes only expired demo content and preserves its
  assert.deepEqual((await pool.query('SELECT display_name,setup_address FROM venues WHERE id=$1',[f.venueId])).rows,
   [{display_name:'Existing venue',setup_address:['Existing address']}]);
  assert.equal((await pool.query('SELECT 1 FROM organisation_memberships WHERE organisation_id=$1',[existingOrganisationId])).rowCount,1);
+});
+test('scheduled demo cleanup preserves the placement, names and certificate request of a live demo',async()=>{
+ const {pool,venueId}=f,accountId=randomUUID(),installationId=randomUUID();
+ await pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[accountId]);
+ await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 day',
+  setup_address='["Synthetic address"]' WHERE id=$1`,[venueId,accountId]);
+ await pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',[installationId,venueId,'demo-box-key']);
+ const names=await seedDemoMenu(venueId,installationId);
+ assert.equal(await store.purgeExpiredDemos(()=>assert.fail('the live demo was selected')),0);
+ assert.deepEqual((await pool.query('SELECT hostname FROM remote_hostnames WHERE venue_id=$1 ORDER BY hostname',[venueId])).rows.map(row=>row.hostname),names);
+ assert.equal((await pool.query('SELECT 1 FROM remote_placements WHERE installation_id=$1',[installationId])).rowCount,1);
+ assert.equal((await pool.query('SELECT 1 FROM staff_certificate_exchange WHERE installation_id=$1',[installationId])).rowCount,1);
 });
 test('one expired demo can retry without holding up another demo',async()=>{
  const {pool}=f;
