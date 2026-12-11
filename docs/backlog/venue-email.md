@@ -168,7 +168,9 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 - Verify the paid grant and sender on the paired Waitron box and repeat the
   daily-summary check on Amazon Test Cloud at 96 MiB. Open the captured link
   from an A2004 box while signed out, signed in without `report.view`, and
-  signed in with it. [Report and invoice checks](../transactional-email-relay-contract.md#full-reports-and-invoices).
+  signed in with it. The paired invoice already passed at 96 MiB in a separate
+  run. [Report and invoice checks](../transactional-email-relay-contract.md#daily-reports-and-invoices) ·
+  [Invoice result](https://github.com/waitron-io/waitron-cloud/pull/1582).
 - Bound recovery when a relay worker repeatedly loses a queued claim before
   handing off the email. Settle a cancellation if SMTP temporarily refuses the
   in-flight attempt. [D715 plan](../superpowers/plans/2026-12-11-d715-report-streaming.md).

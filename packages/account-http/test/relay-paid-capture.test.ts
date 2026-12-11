@@ -47,8 +47,15 @@ test('the paid HTTP relay captures a maximum PDF and only the summary of a near-
  });
  report.body.facts.salesUrl = 'https://manage.example.test/sales/daily-report/2026-11-29';
  const reportProof = venue.proof('email-submit', report.body);
- for (const reportText of [report.detached.report.slice(1), '[' + report.detached.report.slice(1)]) {
-  const refused = await f.request('submit', {...reportProof, report: reportText});
+ const malformed = dailyReport(venue.body, {
+  ...reportDetails, topSellers: [{...reportDetails.topSellers[0], quantity: 1.25}],
+ });
+ for (const invalid of [
+  {...reportProof, report: report.detached.report.slice(1)},
+  {...reportProof, report: '[' + report.detached.report.slice(1)},
+  {...venue.proof('email-submit', malformed.body), ...malformed.detached},
+ ]) {
+  const refused = await f.request('submit', invalid);
   assert.equal(refused.status, 400, refused.text);
   assert.deepEqual(refused.body, {error: 'invalid_message'});
  }

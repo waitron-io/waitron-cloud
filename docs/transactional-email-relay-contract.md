@@ -499,7 +499,7 @@ returns HTTP 409 if that pause has changed. Both box and operator resumes
 record the actor, venue and pause ID in the security audit. The Waitron
 controls, live Amazon qualification and notice delivery remain open.
 
-### Full reports and invoices
+### Daily reports and invoices
 
 Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body
 within 4,096 bytes and place the large content beside `payload` and `signature`
@@ -523,15 +523,17 @@ a terminal state.
 
 The daily email shows payments received, deferred payments, tips, bills closed
 (count and total) and gross sales. It links to the full report when the signed
-`salesUrl` matches the grant’s verified management origin and
+`salesUrl` exactly equals the grant’s verified management origin followed by
 `/sales/daily-report/<businessDay>`. An older box that sends the generic
 `/sales` path gets the summary alone. The link carries no token and has no
 separate expiry. The box serves the current report for that date and checks
 sign-in and `report.view` each time someone opens it.
 
-Before upgrading or rolling back, pause new relay submissions, let the worker
-clear the queue to zero bytes and switch the account API and email worker
-together. The old worker needs the detached report in queued mail.
+Before upgrading or rolling back, stop the account service and leave the email
+worker running. Use the PostgreSQL connection below to check that
+`SELECT bytes FROM relay_queue_bytes WHERE singleton;` returns zero. Then stop
+the worker and switch both services to the same release before restarting.
+The old worker needs the detached report in queued mail.
 
 Use the disposable PostgreSQL and Mailpit check to exercise both messages
 through HTTP and the worker. It checks the downloaded PDF hash, the captured

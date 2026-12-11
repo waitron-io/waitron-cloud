@@ -18,7 +18,7 @@ export function relayDailyReport(body: RelayDailyReport) {
  const money = (value: string) => format.format(value as `${number}`);
  const subject = `${copy.title} · ${businessDay}`;
  // Keep the venue label on one line even when it contains a Unicode line separator.
- const venue = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\p{Bidi_Control}/gu, '');
+ const venue = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
  const lines = [
   venue, subject, '',
   `${copy.received}  ${money(totals.received)}`,

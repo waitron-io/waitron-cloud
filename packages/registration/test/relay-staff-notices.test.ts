@@ -352,6 +352,12 @@ test('paid report rejects a signed report with a malformed typed row', () => {
  assert.throws(() => relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'}), RelayMessageError);
 });
 
+test('a saved verified summary refuses attached report details', () => {
+ const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''});
+ assert.throws(() => relayTemplate({...body, detached, verifiedReport: true,
+  managementOrigin: 'https://manage.example.test'}), {message: 'relay_unavailable'});
+});
+
 test('invoice renders the Spanish copy, duplicate and privacy notice with the signed PDF', () => {
  const {body, detached} = invoice({...common, locale: 'es-ES', token: ''});
  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
@@ -371,7 +377,7 @@ test('the summary keeps the venue label on one line and escapes it in HTML', () 
  assert.ok(rendered.html?.includes('Cafe North &amp; Bar\n'));
 });
 
-test('report refuses a monetary amount too large to render as a finite value', () => {
+test('report rejects a detached amount outside the finite numeric range', () => {
  const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''}, {
   ...reportDetails, outsidePayments: [{orderNumber: 42, amount: '9'.repeat(310), refunded: '0.00'}],
  });
