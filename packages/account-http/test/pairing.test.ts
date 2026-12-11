@@ -174,6 +174,9 @@ test('switching Prepare setup off refuses browser approval of a pending preparat
   const box = setupBox('preparation');
   const {target} = box;
   const closed = setupBox('demo').target;
+  const closedStart = await request('/api/pairing/start', box.start, {}, closed);
+  assert.equal(closedStart.status, 401);
+  assert.deepEqual(await closedStart.json(), {error: 'invalid_proof'});
   assert.equal((await request('/api/pairing/start', box.start, {}, target)).status, 200);
   const pairing = {requestId: box.requestId, state: box.state, codeChallenge: box.challenge};
   const headers = await signInForSetup(target, box.keysForAuthenticator, pairing);
