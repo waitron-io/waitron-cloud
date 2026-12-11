@@ -91,6 +91,7 @@ export function validateConfig(config: AccountHttpConfig) {
       || !Array.isArray(config.trustedProxyIps)) throw new Error();
     const trustedProxyIps = Object.freeze(config.trustedProxyIps.map(canonicalIp));
     const setupPairing = config.setupPairing === undefined ? undefined : validateSetupPairing(config.setupPairing);
+    if (setupPairing && config.demoPairing) throw new Error();
     const turnstile = config.turnstile;
     if (turnstile !== undefined && (!turnstile || typeof turnstile.siteKey !== 'string' || typeof turnstile.secretKey !== 'string'
       || !/^[A-Za-z0-9_-]{1,256}$/.test(turnstile.siteKey) || !turnstile.secretKey.trim()

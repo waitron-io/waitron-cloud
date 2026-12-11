@@ -128,7 +128,7 @@ async function authority(client:PoolClient,accountId:string,installationId:strin
  }
  catch(error){if(error instanceof Error&&error.message==='permission_denied')fail('grant_unavailable');throw error;}
  const venue=(await client.query(`SELECT organisation_id,legal_business_id,environment${paidLevel?',waitron_mail_paid':''}
-  FROM venues v WHERE id=$1 AND to_jsonb(v)->>'venue_kind' IS DISTINCT FROM 'demo' FOR SHARE`,[candidate.venue_id])).rows[0];
+  FROM venues WHERE id=$1 AND venue_kind IS DISTINCT FROM 'demo' FOR SHARE`,[candidate.venue_id])).rows[0];
  if(!venue||venue.organisation_id!==candidate.organisation_id||venue.environment!=='test')fail('grant_unavailable');
  if(allowances&&venue.legal_business_id!==candidate.legal_business_id)fail('grant_unavailable');
  const row=(await client.query('SELECT * FROM installations WHERE id=$1 FOR SHARE',[installationId])).rows[0];

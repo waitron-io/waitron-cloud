@@ -1,4 +1,4 @@
-import {createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
+import {createDemoOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
 import type {Pool, PoolClient} from 'pg';
@@ -126,8 +126,7 @@ async function requireVerifiedAccount(client: PoolClient, accountId: string) {
 async function businessForDemo(client: PoolClient, accountId: string, countryCode: string): Promise<Business> {
   if ((await client.query('SELECT 1 FROM venues WHERE demo_account_id=$1', [accountId])).rowCount)
     throw new PairingError('binding_conflict');
-  const [organisation] = await lockOwnedOrganisations(client, accountId);
-  const organisationId = organisation?.id ?? await createFirstOrganisation(client, accountId, demoLegalName);
+  const organisationId = await createDemoOrganisation(client, accountId, demoLegalName);
   if (!organisationId) throw new PairingError('permission_denied');
   const legalBusinessId = randomUUID();
   await client.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES ($1,$2,$3,$4)',

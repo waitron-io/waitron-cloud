@@ -6,7 +6,11 @@ import {requireSignupCountry} from './signup.ts';
 import {transaction} from './transaction.ts';
 
 const normaliseTaxNumber = (value: string) => value.toUpperCase().replace(/[\s-]/g, '');
-const ownedScope = `m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id', 'o.id')}`;
+export function ordinaryOrganisationSql(organisationId: string) {
+  return `NOT EXISTS (SELECT 1 FROM venues demo WHERE demo.organisation_id=${organisationId} AND demo.venue_kind='demo')`;
+}
+const ownedScope = `m.account_id=$1 AND m.is_owner AND ${organisationScopeSql('m.account_id', 'o.id')}
+  AND ${ordinaryOrganisationSql('o.id')}`;
 
 export async function lockOwnedOrganisations(client: PoolClient, accountId: string) {
   // Keep permission stable while filing, in the same lock order as owner transfer.
@@ -27,7 +31,8 @@ export async function matchingTaxBusinesses(client: PoolClient, organisations: s
 export async function lockBlankBusiness(client: PoolClient, accountId: string, organisationId: string, countryCode: string) {
   return (await client.query<{id: string; name: string | null}>(`WITH known AS (
     SELECT b.id FROM legal_businesses b JOIN organisation_memberships m USING (organisation_id)
-    WHERE m.account_id=$1 AND ${organisationScopeSql('m.account_id','b.organisation_id')} LIMIT 2
+    WHERE m.account_id=$1 AND ${organisationScopeSql('m.account_id','b.organisation_id')}
+    AND ${ordinaryOrganisationSql('b.organisation_id')} LIMIT 2
   ) SELECT b.id,b.name FROM legal_businesses b JOIN known k USING (id)
   WHERE (SELECT count(*) FROM known)=1 AND b.organisation_id=$2 AND b.country_code=$3 AND b.tax_number IS NULL
   FOR UPDATE OF b`, [accountId, organisationId, countryCode])).rows[0];
@@ -43,12 +48,23 @@ export async function fillBlankBusinessTaxNumber(client: PoolClient, businessId:
 async function canStartOrganisation(client: PoolClient, accountId: string) {
   const result = await client.query(`SELECT 1 FROM cloud_accounts a WHERE a.id=$1
     AND to_jsonb(a)->>'recovery_organisation_id' IS NULL
-    AND NOT EXISTS (SELECT 1 FROM organisation_memberships WHERE account_id=a.id)`, [accountId]);
+    AND NOT EXISTS (SELECT 1 FROM organisation_memberships m WHERE m.account_id=a.id
+      AND ${ordinaryOrganisationSql('m.organisation_id')})`, [accountId]);
   return !!result.rowCount;
 }
 
 export async function createFirstOrganisation(client: PoolClient, accountId: string, name: string | null) {
   if (!await canStartOrganisation(client, accountId)) return undefined;
+  return insertOwnedOrganisation(client, accountId, name);
+}
+
+export async function createDemoOrganisation(client: PoolClient, accountId: string, name: string) {
+  const account = await client.query('SELECT id FROM cloud_accounts WHERE id=$1 AND recovery_organisation_id IS NULL', [accountId]);
+  if (!account.rowCount) return undefined;
+  return insertOwnedOrganisation(client, accountId, name);
+}
+
+async function insertOwnedOrganisation(client: PoolClient, accountId: string, name: string | null) {
   const id = randomUUID();
   await client.query('INSERT INTO organisations(id,name) VALUES ($1,$2)', [id, name]);
   await client.query(`INSERT INTO organisation_memberships(account_id,organisation_id,can_register_venues,is_owner,owner_since)

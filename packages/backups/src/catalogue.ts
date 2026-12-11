@@ -91,7 +91,7 @@ export function backupFail(code: string): never {
 }
 export async function backupPlan(client: PoolClient, venueId: string, mode: PlanMode): Promise<void> {
   try {
-    if ((await client.query("SELECT 1 FROM venues v WHERE id=$1 AND to_jsonb(v)->>'venue_kind'='demo'", [venueId])).rowCount)
+    if ((await client.query("SELECT 1 FROM venues WHERE id=$1 AND venue_kind='demo'", [venueId])).rowCount)
       backupFail('permission_denied');
     if (mode === 'test-venue-levels') return await requireVenueService(client,venueId,'retained_snapshots',mode);
     if (await readVenuePlan(client, venueId, mode) !== 'paid') backupFail('permission_denied');

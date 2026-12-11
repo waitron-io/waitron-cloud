@@ -37,6 +37,13 @@ test('setup pairing refuses partial configuration, noncanonical keys and callbac
   }
 });
 
+test('demo pairing requires opt-in and refuses an ambiguous pinned-box setting', () => {
+  assert.equal(accountHttpConfig(env).demoPairing, false);
+  const demo = accountHttpConfig({...env, CLOUD_DEMO_PAIRING: 'true'});
+  assert.equal(demo.demoPairing, true);
+  assert.throws(() => validateConfig({...demo, setupPairing: {publicKey, redirectUri}}), /Invalid account HTTP configuration/);
+});
+
 test('the account app allows setup pairing configuration only in test venue levels mode', async () => {
   const pool = new Pool();
   try {

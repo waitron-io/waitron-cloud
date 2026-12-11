@@ -194,7 +194,8 @@ uses the existing signup and fresh sign-in flow. Redeem returns `account_bound`
 without a provisional venue. Complete sends `[countryCode, venueName, address,
 legalName]`, with the Spanish demo legal name `Waitron Demo S.L.`.
 
-Complete creates one demo per verified account and gives it its own business.
+Complete creates one demo per verified account and gives it its own organisation
+and business. Ordinary venue pairing skips demo organisations.
 Retry the same signed completion or use signed status to recover the registration
 reply. Cloud caps the installation lease at the demo's expiry one calendar month
 after creation. Backups and venue email are unavailable for demo venues. Public
