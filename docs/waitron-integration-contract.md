@@ -216,11 +216,6 @@ same signed details, or read signed status to recover the result. Cloud records
 the customer kind on the venue and binds the pairing attempt to the enabled
 customer setup path. The installed engineer test-box setup uses its own binding.
 
-Trusted Cloud billing code can record one optional free promotion end date on
-a preparation or real venue with `BillingStore.recordPromotion`. Use a date in
-`YYYY-MM-DD` form. Repeating the same date returns it, and the date stays on the
-venue ID for the later go-live flow. Payment collection is a separate item.
-
 ### Signed availability for test address lookup
 
 When an address form opens, POST the signed machine-v1 body
