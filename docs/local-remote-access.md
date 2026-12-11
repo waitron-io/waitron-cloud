@@ -159,6 +159,8 @@ A cell file contains `id` (UUID), `country: "ES"`, `provider: "aws"`,
 `endpoint` (`hostname:port`). A cell holds at most 64 placements. A venue file contains
 `installationId`, `cellId`, `peerPublicKey` and `port` (normally 443). Provisioning
 returns the two hostnames, private tunnel address and public gateway configuration.
+Use the [signed customer tunnel route](waitron-integration-contract.md#box-tunnel-key-submission)
+to place an ordinary Cloud customer box. Manual placement uses the local cell's DNS zone.
 Retries with the same binding return the existing placement; conflicting bindings fail.
 
 Use the same country/environment `zone` for every cell. Each venue keeps its stored

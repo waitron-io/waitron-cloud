@@ -148,6 +148,15 @@ test('ordinary Cloud owners can stop and re-enable their menu at the gateway',as
  assert.equal((await post(stop,venue,stranger)).status,403);
  assert.equal((await post(stop,venue,owner,'https://wrong.example.test')).status,403);
  assert.equal((await check()).status,204);
+
+ const other={venueId:otherOwner.venueId};
+ assert.equal((await post(stop,other,stranger)).status,403);
+ await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[other.venueId]);
+ assert.equal((await post(stop,other,stranger)).status,200);
+ await f.db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[other.venueId,otherOwner.owner.accountId]);
+ assert.equal((await post('guest-menu/enable',other,stranger)).status,200);
+ await f.db.pool.query("UPDATE venues SET demo_expires_at=now()-interval '1 second' WHERE id=$1",[other.venueId]);
+ assert.equal((await post(stop,other,stranger)).status,403);
 });
 
 test('the production menu setting requires a production account in existing plan mode',()=>{

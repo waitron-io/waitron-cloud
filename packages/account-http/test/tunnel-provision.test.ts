@@ -377,6 +377,10 @@ test('a preparation box gets its public menu name from the production DNS zone',
 test('a pinned preparation box still provisions in a test deployment without a production DNS zone',async t=>{
  const f=await fixture();t.after(()=>f.db.close());
  await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
+ const customer=createAccountApp({...f.options,tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:f.cellId}}});
+ const unavailable=await f.request(f.proof(),customer);
+ assert.equal(unavailable.status,503);
+ assert.equal(unavailable.headers.get('retry-after'),'1');
  const response=await f.post();
  assert.equal(response.status,200,await response.clone().text());
  assert.equal((await response.json()).services[1].configuration.publicHostname,`v-${f.v.venueId}.cell.example.test`);
