@@ -488,8 +488,8 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
-Complete the paid box integration, including the protected report download, and
-repeat the paired delivery checks. Qualify live invitation delivery, feedback,
+Switch the box to signed report totals, verify the protected report download,
+retire full-report uploads and repeat the paired delivery checks. Qualify live invitation delivery, feedback,
 retry, shared signing and key rotation. Production mail still needs notice
 delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).

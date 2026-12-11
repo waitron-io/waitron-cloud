@@ -1,6 +1,6 @@
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
-import {relayBody,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
+import {relayBody,relayDailyReportLink,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
 import {relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
@@ -18,7 +18,7 @@ interface RelayTemplate {
 export function relayTemplate(content:RelayContent):RelayTemplate{
  const {managementOrigin,detached,verifiedReport,...stored}=content;
  const body=relayBody(JSON.stringify(stored),true);
- if(verifiedReport!==undefined&&(verifiedReport!==true||body.class!=='daily_report'||detached!==undefined))throw new Error('relay_unavailable');
+ if(verifiedReport!==undefined&&(verifiedReport!==true||body.class!=='daily_report'||!body.report||detached!==undefined))throw new Error('relay_unavailable');
  const parts=verifiedReport?undefined:relayDetachedContent(body,detached);
  const origin=new URL(managementOrigin);
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
@@ -27,8 +27,8 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  if(body.class==='daily_report'){
   const {subject,text,linkLabel}=relayDailyReport(body);
   const html='<p style="white-space:pre-wrap">'+escape(text)+'</p>';
-  const link=new URL('/sales/daily-report/'+body.facts.businessDay,origin).href;
-  if(link!==body.facts.salesUrl)return {subject,text:text+'\n',html};
+  const link=relayDailyReportLink(body,origin);
+  if(!link)return {subject,text:text+'\n',html};
   return {subject,text:text+'\n\n'+linkLabel+' '+link+'\n',
    html:html+'<p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
  }

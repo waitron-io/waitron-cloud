@@ -28,15 +28,17 @@ export const reportDetails = {
  topSellers: [{name: 'Tea', quantity: '3.00', total: '6.00', variants: [{name: 'Oat', quantity: '1.250', total: '3.00'}]}],
 };
 
-export function dailyReport<T extends {token: string}>(source: T, details: unknown = reportDetails) {
+export function dailyReportTotals<T extends {token: string}>(source: T) {
  const {token, ...common} = source;
+ return {...common, version: 2 as const, class: 'daily_report' as const,
+  facts: {businessDay: '2026-11-29', salesUrl: 'https://manage.example.test/sales/daily-report/2026-11-29',
+   totals: {received: '10.00', deferredPayments: '1.00', billsClosed: {count: 3, total: '12.00'},
+    tips: '0.25', gross: '12.10'}}};
+}
+
+export function dailyReport<T extends {token: string}>(source: T, details: unknown = reportDetails) {
+ const body = dailyReportTotals(source);
+ body.facts.salesUrl = 'https://unverified.example.test/sales';
  const report = JSON.stringify(details);
- return {
-  body: {...common, version: 2 as const, class: 'daily_report' as const,
-   facts: {businessDay: '2026-11-29', salesUrl: 'https://unverified.example.test/sales',
-    totals: {received: '10.00', deferredPayments: '1.00', billsClosed: {count: 3, total: '12.00'},
-     tips: '0.25', gross: '12.10'}},
-   report: digest(report)},
-  detached: {report},
- };
+ return {body: {...body, report: digest(report)}, detached: {report}};
 }

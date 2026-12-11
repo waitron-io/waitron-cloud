@@ -86,7 +86,7 @@ export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
   attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
 };
 export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report';
-  facts: {businessDay: string; salesUrl: string; totals: ReportTotals}; report: ContentProof;
+  facts: {businessDay: string; salesUrl: string; totals: ReportTotals}; report?: ContentProof;
 };
 export type RelayDetached = {attachment: string} | {report: string};
 export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport) & {typedRetry?:true};
@@ -106,6 +106,11 @@ export function relayHoursLink(body: RelayBody, managementOrigin: string): strin
   const link = new URL('/hours', managementOrigin).href;
   if (link !== body.facts.hoursUrl) messageError('invalid_message');
   return link;
+}
+
+export function relayDailyReportLink(body: RelayDailyReport, managementOrigin: string | URL): string | undefined {
+  const link = new URL('/sales/daily-report/' + body.facts.businessDay, managementOrigin).href;
+  if (link === body.facts.salesUrl) return link;
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -243,7 +248,7 @@ const maxReportBytes = 1572864;
 function detachedField(value: unknown) {
   if (!object(value) || value.version !== 2) return;
   if (value.class === 'invoice') return 'attachment';
-  if (value.class === 'daily_report') return 'report';
+  if (value.class === 'daily_report' && Object.hasOwn(value, 'report')) return 'report';
 }
 
 /** Determine the request class from the authenticated body, before the larger byte limit applies. */
@@ -331,7 +336,7 @@ export function relayDetachedContent(body: RelayBody, detached: unknown) {
     if (content.toString('base64') !== detached.attachment || !matchesProof(body.attachment, content)) messageError('invalid_message');
     return {attachment: {filename: body.attachment.filename, contentType: body.attachment.contentType, content}};
   }
-  if (body.class === 'daily_report') {
+  if (body.class === 'daily_report' && body.report) {
     if (!exact(detached, ['report']) || typeof detached.report !== 'string' || !matchesProof(body.report, detached.report)) {
       messageError('invalid_message');
     }
@@ -379,8 +384,11 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
         || typeof value.attachment.filename !== 'string' || !/^[A-Za-z0-9_.-]+\.pdf$/.test(value.attachment.filename)
         || value.attachment.contentType !== 'application/pdf' || !contentProof(value.attachment, maxPdfBytes)) messageError('invalid_message');
     } else if (value.class === 'daily_report') {
-      if (!exact(value, [...fields, 'facts', 'report']) || !reportFacts(value.facts)
-        || !exact(value.report, ['length', 'sha256']) || !contentProof(value.report, maxReportBytes)) messageError('invalid_message');
+      const hasReport = Object.hasOwn(value, 'report');
+      if (!exact(value, hasReport ? [...fields, 'facts', 'report'] : [...fields, 'facts']) || !reportFacts(value.facts)
+        || (hasReport && (!exact(value.report, ['length', 'sha256']) || !contentProof(value.report, maxReportBytes)))) {
+        messageError('invalid_message');
+      }
     } else if (!exact(value, [...fields, 'facts']) || !validNotice(value.class, value.facts)) {
       messageError('invalid_message');
     }

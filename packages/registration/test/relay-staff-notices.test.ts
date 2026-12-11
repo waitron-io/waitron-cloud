@@ -3,7 +3,7 @@ import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {paidRelayMessage, relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
 import {relayTemplate} from '../src/relay-smtp.ts';
-import {dailyReport, invoice, reportDetails} from './fixtures/paid-relay.ts';
+import {dailyReport, dailyReportTotals, invoice, reportDetails} from './fixtures/paid-relay.ts';
 
 const at = '2026-01-02T00:15:00.000Z';
 const common = {
@@ -355,6 +355,12 @@ test('paid report rejects a signed report with a malformed typed row', () => {
 test('a saved verified summary refuses attached report details', () => {
  const {body, detached} = dailyReport({...common, locale: 'en-GB', token: ''});
  assert.throws(() => relayTemplate({...body, detached, verifiedReport: true,
+  managementOrigin: 'https://manage.example.test'}), {message: 'relay_unavailable'});
+});
+
+test('a saved verification marker requires the signed report proof', () => {
+ const body = dailyReportTotals({...common, locale: 'en-GB', token: ''});
+ assert.throws(() => relayTemplate({...body, verifiedReport: true,
   managementOrigin: 'https://manage.example.test'}), {message: 'relay_unavailable'});
 });
 
