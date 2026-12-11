@@ -24,9 +24,10 @@ export interface RelayWorkerConfig {
  sesSmtp?:{smtp:SmtpAccountMailConfig;trust?:{ca?:string|Buffer};scope?:RelaySesTrialScope;allowPaid?:true};
 }
 interface Row extends RelayPayloadBinding {
- payload:Buffer;binding:string;state:string;claim_id:string;lease_until:Date;expires_at:Date;attempts:number;
+ binding:string;state:string;claim_id:string;lease_until:Date;expires_at:Date;attempts:number;
  use_waitron_sender:boolean;
 }
+const rowFields='installation_id,message_id,grant_id,grant_revision,class,key_id,binding,state,claim_id,lease_until,expires_at,attempts,use_waitron_sender';
 const states=['queued','sending','accepted','uncertain','failed','expired','cancelled'] as const;
 type Terminal='accepted'|'uncertain'|'failed'|'expired'|'cancelled';
 const key=(row:Row)=>[row.installation_id,row.message_id];
@@ -105,17 +106,17 @@ export class RelayWorker {
    const control=await new RelayControl(this.#pool).lock(c);
    // Serialize capacity decisions across instances; row locks alone do not bound distinct messages.
    await c.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':relay-worker-capacity',0))");
-   const dead=(await c.query<Row>("SELECT * FROM relay_messages WHERE state='sending' AND lease_until<=clock_timestamp() ORDER BY lease_until FOR UPDATE SKIP LOCKED LIMIT 1")).rows[0];
+   const dead=(await c.query<Row>(`SELECT ${rowFields} FROM relay_messages WHERE state='sending' AND lease_until<=clock_timestamp() ORDER BY lease_until FOR UPDATE SKIP LOCKED LIMIT 1`)).rows[0];
    if(dead){await this.#terminal(c,dead,'uncertain','uncertain');return null;}
    if(control.stopped)return undefined;
    const live=Number((await c.query("SELECT count(*) FROM relay_messages WHERE claim_id IS NOT NULL AND lease_until>clock_timestamp() AND state IN ('queued','sending')")).rows[0].count);
    if(live>=4)return undefined;
-   const row=(await c.query<Row>(`SELECT * FROM relay_messages WHERE state='queued'
+   const row=(await c.query<Row>(`SELECT ${rowFields} FROM relay_messages WHERE state='queued'
     AND (claim_id IS NULL OR lease_until<=clock_timestamp()) AND (available_at<=clock_timestamp() OR expires_at<=clock_timestamp())
     ORDER BY created_at,installation_id,message_id FOR UPDATE SKIP LOCKED LIMIT 1`)).rows[0];
    if(!row)return undefined;
    return (await c.query<Row>(`UPDATE relay_messages SET claim_id=$3,lease_until=clock_timestamp()+interval '60 seconds'
-    WHERE installation_id=$1 AND message_id=$2 RETURNING *`,[...key(row),randomUUID()])).rows[0]!;
+    WHERE installation_id=$1 AND message_id=$2 RETURNING ${rowFields}`,[...key(row),randomUUID()])).rows[0]!;
   },{drain:shutdown?.drain}).catch(error=>{
    if(error instanceof TransactionDrainExpired)return undefined;
    throw error;
@@ -165,7 +166,7 @@ export class RelayWorker {
    }
    // Match admission's lock order: message identity, authority, then the queue row.
    // A cancelled row needs no authority and must not mint a reservation.
-   const candidate=(await c.query<Row>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2',key(claim))).rows[0];
+   const candidate=(await c.query<Row>(`SELECT ${rowFields} FROM relay_messages WHERE installation_id=$1 AND message_id=$2`,key(claim))).rows[0];
    if(!candidate||candidate.state!=='queued'||candidate.claim_id!==claim.claim_id)return;
    let authorised=true,paid=false;
    try{
@@ -179,8 +180,11 @@ export class RelayWorker {
    // The message identity and grant locks cover the sealed recipient used to choose the provider lock.
    const grant=authorised&&(await c.query('SELECT management_origin,venue_id FROM relay_grants WHERE id=$1',[candidate.grant_id])).rows[0];
    let content:RelayContent|undefined;
-   if(grant)try{
-    const opened=this.#payload!.open(candidate);relayTemplate(opened);
+   const payload=grant&&(await c.query<{payload:Buffer|null}>(`SELECT payload FROM relay_messages
+    WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3
+    AND lease_until>clock_timestamp() AND expires_at>clock_timestamp()`,[...key(candidate),candidate.claim_id])).rows[0]?.payload;
+   if(payload)try{
+    const opened=this.#payload!.open({...candidate,payload});relayTemplate(opened);
     if(opened.managementOrigin===grant.management_origin&&opened.messageId===candidate.message_id&&opened.grantId===candidate.grant_id&&
       opened.grantRevision===candidate.grant_revision&&opened.class===candidate.class&&paidRelayMessage(opened)===paid)content=opened;
    }catch{/* The queue row is checked again before settling unreadable payloads. */}
@@ -191,7 +195,7 @@ export class RelayWorker {
    await c.query(legacySuppressionLock);
    if(ses)await lockMailScope(c,ses.config.scope);
    if(paid&&grant)await lockPaidMailPause(c,grant.venue_id);
-   const row=(await c.query<Row>('SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE',key(claim))).rows[0];
+   const row=(await c.query<Row>(`SELECT ${rowFields} FROM relay_messages WHERE installation_id=$1 AND message_id=$2 FOR UPDATE`,key(claim))).rows[0];
    const now=(await c.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
    if(!row||row.state!=='queued'||row.claim_id!==claim.claim_id||row.lease_until.getTime()<=now)return;
    if(row.expires_at.getTime()<=now){await this.#terminal(c,row,'expired','expired');return;}
@@ -252,7 +256,7 @@ export class RelayWorker {
  }
  async #settle(claim:Row,result:RelayDelivery,fallback:boolean){
   await transaction(this.#pool,async c=>{
-   const row=(await c.query<Row>("SELECT * FROM relay_messages WHERE installation_id=$1 AND message_id=$2 AND claim_id=$3 AND state='sending' FOR UPDATE",[...key(claim),claim.claim_id])).rows[0];
+   const row=(await c.query<Row>(`SELECT ${rowFields} FROM relay_messages WHERE installation_id=$1 AND message_id=$2 AND claim_id=$3 AND state='sending' FOR UPDATE`,[...key(claim),claim.claim_id])).rows[0];
    if(!row)return;
    const now=(await c.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
    if(row.lease_until.getTime()<=now||result==='uncertain'){await this.#terminal(c,row,'uncertain','uncertain');return;}

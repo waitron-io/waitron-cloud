@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {spawn} from 'node:child_process';
 import {createServer} from 'node:net';
+import {RelayKeys} from '../src/relay-payload.ts';
 import {migrate} from '../src/migrate.ts';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
@@ -73,7 +74,11 @@ test('cancel before handoff prevents delivery, cancel after handoff preserves ac
 });
 test('expired queued work is cleared and never reaches SMTP',async t=>{
  const f=await setup(t),s=await smtp(t),v=await f.venue(),b=await v.submit();await f.pool.query("UPDATE relay_messages SET expires_at=clock_timestamp()-interval '1 second'");
- await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();assert.equal((await f.row(b.messageId)).state,'expired');assert.equal((await f.row(b.messageId)).payload,null);assert.equal(s.captured.length,0);
+ const open=t.mock.method(RelayKeys.prototype,'open');
+ assert.equal(await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce(),true);
+ const row=await f.row(b.messageId);
+ assert.equal(row.state,'expired');assert.equal(row.payload,null);assert.equal(row.attempts,0);assert.equal(s.captured.length,0);
+ assert.equal(open.mock.callCount(),0,'expired payload must be cleared without opening it');
 });
 test('suppression is keyed, survives key rotation and refuses missing historical keys',async t=>{
  const f=await setup(t),s=await smtp(t),v=await f.venue(),b=await v.submit();const worker=new Worker(f.pool,{...f.config,smtpPort:s.port});await worker.suppress(b.recipient);

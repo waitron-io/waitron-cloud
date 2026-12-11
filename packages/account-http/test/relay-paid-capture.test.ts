@@ -19,7 +19,7 @@ type Summary = {ID: string; MessageID: string; Size: number};
 type Mailbox = {Name: string; Address: string};
 type Detail = {From: Mailbox; ReplyTo: Mailbox[]; Text: string; HTML: string; Attachments: {PartID: string; FileName: string; ContentType: string}[]};
 
-test('the paid HTTP relay captures a maximum PDF and a full near-limit report in Mailpit', async t => {
+test('the paid HTTP relay captures a maximum PDF and only the summary of a near-limit report in Mailpit', async t => {
  const f = await relayFixture();
  t.after(() => f.close());
  const venue = await f.venue();
@@ -45,6 +45,13 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
  const report = dailyReport({...venue.body, messageId: randomUUID()}, {
   ...reportDetails, openFloats: [...reportDetails.openFloats, ...Array<string>(18400).fill('&'.repeat(80))],
  });
+ report.body.facts.salesUrl = 'https://manage.example.test/sales/daily-report/2026-11-29';
+ const reportProof = venue.proof('email-submit', report.body);
+ for (const reportText of [report.detached.report.slice(1), '[' + report.detached.report.slice(1)]) {
+  const refused = await f.request('submit', {...reportProof, report: reportText});
+  assert.equal(refused.status, 400, refused.text);
+  assert.deepEqual(refused.body, {error: 'invalid_message'});
+ }
  for (const {body, detached} of [bill, report]) {
   const envelope = {...venue.proof('email-submit', body), ...detached};
   if (body.class === 'daily_report') {
@@ -56,6 +63,9 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
   if (body.class === 'invoice') {
    const {bytes} = (await f.db.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0];
    assert.ok(bytes > 1000000 && bytes < 2000000, String(bytes));
+  } else {
+   const {bytes} = (await f.db.pool.query('SELECT octet_length(payload) AS bytes FROM relay_messages WHERE message_id=$1', [body.messageId])).rows[0];
+   assert.ok(bytes > 0 && bytes <= 4096 + 28, String(bytes));
   }
  }
  const worker = new RelayWorker(f.db.pool, {
@@ -109,13 +119,11 @@ test('the paid HTTP relay captures a maximum PDF and a full near-limit report in
  assert.equal(bytes.length, pdf.length);
  assert.equal(createHash('sha256').update(bytes).digest('hex'), bill.body.attachment.sha256);
 
- const {detail: capturedReport} = await capture(report.body.messageId);
- for (const section of ['Pagos recibidos', 'Pagos aplazados', 'Cuentas cerradas', 'Propinas', 'Anulaciones',
-  'Patio & bar', 'Pagos externos', '#42', 'IVA por tipo', 'Total con IVA', 'Cierres de caja', 'Drawer One',
-  'Avisos de cierre de caja', 'Drawer Two', 'Ana Float', 'Bar', 'Más vendidos', 'Oat']) {
-  assert.ok(capturedReport.Text.includes(section), section);
- }
- assert.match(capturedReport.HTML, /href="https:\/\/manage\.example\.test\/sales"/);
+ const {size: reportMailBytes, detail: capturedReport} = await capture(report.body.messageId);
+ assert.ok(reportMailBytes < 4096, String(reportMailBytes));
+ assert.equal(capturedReport.Attachments.length, 0);
+ assert.match(capturedReport.HTML, /href="https:\/\/manage\.example\.test\/sales\/daily-report\/2026-11-29"/);
+ assert.doesNotMatch(capturedReport.Text + capturedReport.HTML, /Drawer One|Ana Float|Patio/);
  const {detail: capturedReminder} = await capture(reminder.messageId);
  assert.deepEqual(capturedReminder.From, {Address: afterSigning.address, Name: afterSigning.name});
  assert.deepEqual(capturedReminder.ReplyTo.map(({Address}) => Address), [afterSigning.replyTo]);

@@ -109,7 +109,9 @@ export class RelayMessages {
     const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];
     relayHoursLink(submitted,grant.management_origin);
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
-    const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin,...(detached&&{detached})});
+    // Seal only the signed summary after detached report validation at admission.
+    const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin,
+     ...(submitted.class==='daily_report'?{verifiedReport:true}:detached&&{detached})});
     row=(await client.query<MessageRow>(`INSERT INTO relay_messages(installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,payload,expires_at)
      VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING *`,[metadata.installation_id,metadata.message_id,grantId,revision,submitted.class,binding,replayKey,metadata.key_id,encrypted,new Date(expiry)])).rows[0]!;
     // The INSERT's byte trigger may wait after every earlier check; acquire no new locks.

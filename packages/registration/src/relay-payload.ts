@@ -68,7 +68,7 @@ interface ReportTotals {received: string; deferredPayments: string; billsClosed:
 const tenders = ['cash', 'card', 'voucher', 'deferred', 'other'] as const;
 interface TenderLine {method: typeof tenders[number]; amount: string; tip: string}
 interface Seller {name: string; quantity: string; total: string}
-export interface RelayReportDetails {
+interface RelayReportDetails {
   counts: {sales: number; corrections: number; voids: number};
   byOrigin: {deviceName: string | null; byMethod: TenderLine[]}[];
   outsidePayments: {orderNumber: number; amount: string; refunded: string}[];
@@ -90,7 +90,7 @@ export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report'
 };
 export type RelayDetached = {attachment: string} | {report: string};
 export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport) & {typedRetry?:true};
-export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached};
+export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached; verifiedReport?: true};
 export type RelayClass = RelayBody['class'];
 
 export function paidRelayMessage(body: RelayBody): boolean {
