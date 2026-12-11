@@ -488,6 +488,14 @@ key. The destination must be the configured Spanish production cell. The box
 uses its own production setting to select the menu-only listener on port 8443.
 Verify that listener refuses staff paths in the paired Spain check.
 
+For the temporary preproduction gateway check, set `CLOUD_NAMED_TEST_BOX_INSTALLATION_ID`
+as well. Use lowercase UUIDs for the one paired test venue, test installation and
+Spanish test cell. Keep the existing plan mode, installation issuer and guest-only
+gateway. This setting selects the named test installation for the check and keeps
+the box’s Cloud connection in `test`. The private guest reader requires that exact
+unblocked placement and rejects revoked or replaced installations. Remove the
+setting and restore the pilot values after the check.
+
 HTTP 200 returns the existing version-1 `InstallationView` directly, including
 its three services and no new lease. Read `services` for `remote_access`:
 its `configuration` is `{version:1,...Placement}`, with the peer address,

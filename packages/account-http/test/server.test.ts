@@ -510,6 +510,7 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   assert.equal(response.status,503);assert.deepEqual(JSON.parse(response.body),{error:'temporarily_unavailable'});
  }finally{if(off.child.exitCode===null)await off.stop();}
  const pilot={CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},cell={CLOUD_PRODUCTION_TUNNEL_CELL_ID:randomUUID()};
+ const namedBox={CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:randomUUID()};
  for(const [overrides,diagnostic] of [
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'invalid'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*UUID/],
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*lowercase UUID/],
@@ -517,6 +518,12 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...cell,...pilot},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans/],
   [{...production,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans/],
   [{...production,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
+  [{...production,...namedBox},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*CLOUD_PRODUCTION_TUNNEL_CELL_ID/],
+  [{...production,...pilot,...namedBox},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*CLOUD_PRODUCTION_TUNNEL_CELL_ID/],
+  [{...production,...pilot,...cell,CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*lowercase UUID/],
+  [{...namedBox,...cell,...pilot},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
+  [{...production,...namedBox,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
+  [{...production,...namedBox,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
  ] as const){
   const running=cli(overrides);
   try{
@@ -604,7 +611,7 @@ test('production account refuses a test menu even when the tunnel is pinned',asy
  assert.equal(response.status,404);
 });
 
-test('production tunnel CLI refuses a test menu with the retired setting still present',async t=>{
+test('production tunnel CLI serves the named test menu only when the explicit setting is present',async t=>{
  const {box,cellId,issuerKey}=await placeNamedTestMenu(25);
  const directory=await mkdtemp(join(tmpdir(),'cloud-named-box-cli-'));t.after(()=>rm(directory,{recursive:true}));
  const corpus=join(directory,'passwords.sha256'),portFile=join(directory,'reader-port');
@@ -623,16 +630,19 @@ test('production tunnel CLI refuses a test menu with the retired setting still p
   };
  `).toString('base64');
  const nodeOptions=[process.env.NODE_OPTIONS,`--import=data:text/javascript;base64,${bindLoopback}`].filter(Boolean).join(' ');
- const running=cli({NODE_ENV:'production',NODE_OPTIONS:nodeOptions,
+ const settings={NODE_ENV:'production',NODE_OPTIONS:nodeOptions,
   CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus,
   CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:box.venueId,CLOUD_PRODUCTION_TUNNEL_CELL_ID:cellId,
-  CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:box.installationId,CLOUD_INSTALLATION_ISSUER_KEY:issuerKey});
- try{
-  await running.ready();
-  const port=Number(await readFile(portFile,'utf8'));
-  const response=await fetch(`http://127.0.0.1:${port}/guest-menu/${box.venueId}/${box.installationId}`);
-  assert.equal(response.status,404);
- }finally{if(running.child.exitCode===null)await running.stop();}
+  CLOUD_INSTALLATION_ISSUER_KEY:issuerKey};
+ for(const [installationId,status] of [[undefined,404],[box.installationId,204]] as const){
+  const running=cli({...settings,CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:installationId});
+  try{
+   await running.ready();
+   const port=Number(await readFile(portFile,'utf8'));
+   const response=await fetch(`http://127.0.0.1:${port}/guest-menu/${box.venueId}/${box.installationId}`);
+   assert.equal(response.status,status);
+  }finally{if(running.child.exitCode===null)await running.stop();}
+ }
 });
 
 test('production account startup fails when its private guest menu bind is occupied',async t=>{

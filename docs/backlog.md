@@ -896,6 +896,9 @@ implementation or production evidence.
   a public guest check on the production setup, encrypted off-host backup recovery,
   live qualification of the [outside email alert](../deploy/outside-monitor/README.md)
   and sizing of the complete workload.
+  D713 makes one named preproduction box available for the gateway check with
+  [temporary settings](waitron-integration-contract.md#box-tunnel-key-submission).
+  The deployed-account check and withdrawal of the exception remain open.
   The [D116 local rehearsal](database-recovery.md#latest-local-one-host-run)
   restored a pending pairing in a fresh database and observed the outage on the test host.
   Rebuilding Spain in Paris, monitoring from a second EU provider and amending
