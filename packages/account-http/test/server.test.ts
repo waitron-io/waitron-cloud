@@ -159,16 +159,26 @@ test('the account CLI deletes newly expired demo installations without a separat
   const {venueId,installationId,accountId} = await connectedVenue(db,issuer,'http://localhost');
   await db.pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 month',
     display_name='Synthetic demo',setup_address='["Synthetic address"]' WHERE id=$1`,[venueId,accountId]);
+  await db.pool.query('CREATE TABLE demo_cleanup_blocker (installation_id uuid REFERENCES installations(id))');
+  await db.pool.query('INSERT INTO demo_cleanup_blocker VALUES($1)',[installationId]);
   const fastTimer = `const interval=globalThis.setInterval;
     globalThis.setInterval=(callback,ms,...args)=>interval(callback,ms===60000?20:ms,...args);`;
   const running = cli({NODE_OPTIONS:`--import=data:text/javascript;base64,${Buffer.from(fastTimer).toString('base64')}`,CLOUD_DEMO_PAIRING:'false'});
   try {
     const port = await running.ready();
     await db.pool.query('UPDATE venues SET demo_expires_at=clock_timestamp() WHERE id=$1',[venueId]);
+    await until(async () => running.diagnostics().split("code: '23503'").length >= 3);
+    const diagnostics = running.diagnostics();
+    assert.ok(diagnostics.includes(venueId));
+    assert.ok(diagnostics.includes('demo_cleanup_blocker_installation_id_fkey'));
+    assert.ok(!diagnostics.includes('violates foreign key constraint'));
+    assert.equal((await db.pool.query('SELECT 1 FROM installations WHERE id=$1',[installationId])).rowCount,1);
+    await db.pool.query('DELETE FROM demo_cleanup_blocker');
     await until(async () => !(await db.pool.query('SELECT 1 FROM installations WHERE id=$1',[installationId])).rowCount);
     assert.equal((await health(port,'/api/health/ready').result).status,200);
   } finally {
     const outcome = await running.stop();
+    await db.pool.query('DROP TABLE demo_cleanup_blocker');
     assert.equal(outcome.code,0,outcome.stderr);
   }
 });

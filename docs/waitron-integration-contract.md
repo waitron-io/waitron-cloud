@@ -198,9 +198,11 @@ Complete creates one demo per verified account and gives it its own organisation
 and business. Ordinary venue pairing skips demo organisations.
 Retry the same signed completion or use signed status to recover the registration
 reply. Cloud caps the installation lease at the demo's expiry one calendar month
-after creation. In the one-host demo setup, scheduled cleanup removes the expired
-installation and its Cloud content. It keeps the audit history and the account's
-one-demo binding. Demo installation operations do not create new usage receipts.
+after creation. In the [one-host demo setup](../deploy/one-host/README.md), scheduled
+cleanup removes the expired installation and its Cloud content. It keeps the audit
+history and the account's one-demo binding. If deletion fails, Cloud logs the venue
+ID and database error code and retries on a later pass. Demo installation operations
+do not create new usage receipts.
 Backups and venue email are unavailable for demo venues. Public signup stays
 closed pending the matching Waitron release.
 
