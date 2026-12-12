@@ -904,9 +904,9 @@ implementation or production evidence.
   demo signup.
   The ordinary customer menu path assigns new addresses from the production DNS
   zone. Preparation boxes can publish verified snapshots and recover them on a
-  replacement box in the local rehearsal. The deployed gateway check, real
-  venue backups, and moving a preparation venue to a real box at the same
-  address are open.
+  replacement box in the local rehearsal. The deployed gateway check, paired
+  Waitron upload and restore for real snapshots, and moving a preparation
+  venue to a real box at the same address are open.
   Before opening demo menus, reuse tunnel addresses freed by expired demos and
   retire their public DNS records. Keep ordinary customer admission off while
   the gateway and demo onboarding checks are open.

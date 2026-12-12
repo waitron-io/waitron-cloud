@@ -1,6 +1,7 @@
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {prepareConnectionProof} from '../../registration/test/fixtures/action-proof.ts';
-import {verifyPointFixture,configureRecoveryVerification,fixtureTarget} from './fixtures/verification.ts';
+import {BackupWorker} from '../src/worker.ts';
+import {verifyPointFixture,configureRecoveryVerification,fixtureTarget,verificationOutput} from './fixtures/verification.ts';
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
@@ -22,29 +23,48 @@ let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
 const origin='https://cloud.test';
 function target(version=2){const key=generateKeyPairSync('ed25519');return {id:randomUUID(),code:'12345678',publicKey:key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),proof(action:'start'|'status',now=Date.now(),at=origin){const b=version===2?requestPayloadV2(at,this.id,action,this.publicKey,this.code,fixtureTarget.digest,now):requestPayload(at,this.id,action,this.publicKey,this.code,now);return {...(version===2?{version:2 as const,target:fixtureTarget}:{}),payload:b.toString('base64url'),signature:sign(null,b,key.privateKey).toString('base64url')};},sign(bytes:Buffer){return sign(null,bytes,key.privateKey).toString('base64url');},recovery(action:'info'|'read'|'restored',digest=''){const b=version===2?recoveryPayloadV2(origin,this.id,action,digest,fixtureTarget.digest,Date.now()):recoveryPayload(origin,this.id,action,digest,Date.now());return {...(version===2?{version:2 as const,target:fixtureTarget}:{}),payload:b.toString('base64url'),signature:sign(null,b,key.privateKey).toString('base64url')};}};}
-async function fixture(){
+async function fixture(asReal=false){
  await configureRecoveryVerification(db.pool);
- const vault=new BackupKeyVault(randomBytes(32)),objects=new Map<string,Buffer>(),catalogue=new BackupCatalogue(db.pool,vault,()=>({async read(k){return objects.get(k)!;},async put(k,b){objects.set(k,Buffer.from(b));return receipt(b);},async remove(k){objects.delete(k);}}));
+ const vault=new BackupKeyVault(randomBytes(32)),objects=new Map<string,Buffer>(),catalogue=new BackupCatalogue(db.pool,vault,()=>({async read(k){return objects.get(k)!;},async put(k,b){objects.set(k,Buffer.from(b));return receipt(b);},async remove(k){objects.delete(k);}}),'existing',undefined,asReal);
  const email=randomUUID()+'@example.test',password='a long enough recovery password',signup=new SignupStore(db.pool,db.outbox);
  await signup.request(email);const mail=db.outbox.open((await db.pool.query('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 1')).rows[0]);assert('token' in mail);
  const owner=await signup.complete(mail.token,{password,organisationName:email,legalBusinessName:'Recovery SL',countryCode:'ES'}),session=await transaction(db.pool,c=>login(c,{email,password}));
  await prepareConnectionProof(db.pool,owner.accountId,session.token);
  const installedKey=target(),reg=new RegistrationStore(db.pool),binding={operationId:randomUUID(),installationKey:installedKey.publicKey,venueId:'',environment:'test',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId};
  await reg.start(binding);await reg.approveCloud(binding,owner.accountId);await reg.approveLocal(binding,randomUUID());const installed=await reg.complete(binding);
+ if(asReal)await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[installed.venueId]);
  await catalogue.provision(installed.installationId,{endpoint:'https://store.test',bucket:'recovery-'+randomUUID(),region:'local'});const capture=await catalogue.reserveCapture(installed.installationId,randomUUID()),bytes=Buffer.from('encrypted archive');objects.set(capture.incomingKey,bytes);
- const point=await catalogue.publish(installed.installationId,capture.id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});await verifyPointFixture(db.pool,catalogue,point.id);
- return {installedKey,reg,binding,owner,session,installed,point,capture,vault,objects,catalogue,recovery:new BackupRecovery(db.pool,vault,origin),requests:new RecoveryRequests(db.pool,vault,origin)};
+ const point=await catalogue.publish(installed.installationId,capture.id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});if(asReal){
+  const worker=new BackupWorker(db.pool,catalogue,async(_archive,_key,request)=>verificationOutput(request),'real-replacement-fixture',{customerSnapshotsOnly:true});
+  await db.pool.query("INSERT INTO backup_jobs(kind,venue_id,target_id,available_at) VALUES('verify',$1,$2,'-infinity')",[installed.venueId,point.id]);
+  assert.equal(await worker.runOnce(),true);
+ }else await verifyPointFixture(db.pool,catalogue,point.id);
+ return {installedKey,reg,binding,owner,session,installed,point,capture,vault,objects,catalogue,recovery:new BackupRecovery(db.pool,vault,origin,undefined,'existing',asReal),requests:new RecoveryRequests(db.pool,vault,origin,undefined,'existing',asReal)};
 }
 
-async function ready(){
- const f=await fixture(),t=target();await f.requests.machine('start',t.proof('start'));
+async function ready(asReal=false){
+ const f=await fixture(asReal),t=target();await f.requests.machine('start',t.proof('start'));
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,{pointId:f.point.id,oldServerUnavailable:true,acceptDataLoss:true});
   await f.recovery.target(t.id,'restored',t.recovery('restored',f.point.digest));
  const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),peerPublicKey=randomBytes(32).toString('base64');
  const proposed={id:t.id,nodeId:f.point.sourceNodeId,publicKey,peerPublicKey};
- const envelope=(action:'prepare'|'status'|'reissue')=>{const bytes=replacementPayload(origin,action,proposed,Date.now());return {id:t.id,payload:bytes.toString('base64url'),signature:t.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')};};
- return {...f,t,key,proposed,envelope,store:new ReplacementStore(db.pool,f.vault,origin)};
+ const envelope=(action:'prepare'|'status'|'reissue',environment=asReal?'production':'test')=>{const issuedAt=Date.now();
+  const bytes=environment==='test'?replacementPayload(origin,action,proposed,issuedAt)
+   :Buffer.from(JSON.stringify(['waitron-cloud-replacement-v2',origin,t.id,action,proposed.nodeId,environment,publicKey,peerPublicKey,issuedAt]));return {id:t.id,payload:bytes.toString('base64url'),signature:t.sign(bytes),keySignature:sign(null,bytes,key.privateKey).toString('base64url')};};
+ return {...f,t,key,proposed,envelope,store:new ReplacementStore(db.pool,f.vault,origin,'existing',asReal)};
 }
+test('real snapshot recovery confirms and replays only a production replacement',async()=>{
+ const f=await ready(true);
+ await assert.rejects(f.store.machine('prepare',f.envelope('prepare','test')),/permission_denied/);
+ const proposal=await f.store.machine('prepare',f.envelope('prepare'));
+ assert.equal(proposal.environment,'production');
+ const result=await f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
+ assert.equal(result.environment,'production');
+ assert.equal(result.registration.venueId,f.installed.venueId);
+ await assert.rejects(f.store.machine('status',f.envelope('status','test')),/permission_denied/);
+ assert.deepEqual(await f.store.machine('status',f.envelope('status')),result);
+});
+
 for(const pending of [false,true])test(`reissue ${pending?'replaces a pending':'creates an absent'} proposal with fresh keys and replays completion`,async()=>{
  const f=await ready();
  if(pending)await f.store.machine('prepare',f.envelope('prepare'));

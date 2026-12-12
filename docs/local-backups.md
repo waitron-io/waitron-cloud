@@ -366,13 +366,13 @@ archive assembly/encryption/restore and customer cancellation policy remain unme
 
 ## Internal API and retained data
 
-`@waitron-cloud/backups` is an internal local-integration package. Provisioning requires
-the `test` installation environment. In a customer-shaped local run, the account
-server and worker additionally require the preparation venue label before accepting
-and verifying a snapshot. Capture uses the [authenticated installation adapter](authenticated-captures.md).
-To restore a verified preparation snapshot in the customer-shaped settings,
-start recovery on a replacement box. Approve the snapshot and confirm the
-replacement as the preparation venue’s owner.
+`@waitron-cloud/backups` provisions storage for `test` installations in the
+engineer fixtures. In customer settings, Cloud accepts a preparation venue
+with a `test` lease or a real venue with a `production` lease through the
+[authenticated installation adapter](authenticated-captures.md). The verifier
+checks the archive against the venue's environment. The venue's owner approves
+recovery and confirms the replacement in that same environment. The paired real
+Waitron box check is still required before go-live.
 The caller supplies a persistent 32-byte master key outside PostgreSQL; key versions
 are encrypted and authenticated against their venue and version. Losing this master
 key loses access to those backups. Rotation retains old versions; deletion is absent.

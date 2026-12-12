@@ -10,7 +10,7 @@ import {BackupKeyVault} from '../src/keys.ts';
 import {receipt,type StorageLocation,type StorageScope} from '../src/storage.ts';
 
 const origin='https://capture.example.test';
-async function fixture(uploadOrigin?:string,signUpload?:CaptureOptions['signUpload'],planMode:CaptureOptions['planMode']='test-venue-levels',preparationOnly=false){
+async function fixture(uploadOrigin?:string,signUpload?:CaptureOptions['signUpload'],planMode:CaptureOptions['planMode']='test-venue-levels',customerSnapshotsOnly=false){
  const f=await venueServiceFixture();
  try{
   const key=generateKeyPairSync('ed25519'),publicKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url');
@@ -20,9 +20,9 @@ async function fixture(uploadOrigin?:string,signUpload?:CaptureOptions['signUplo
   const location={endpoint:'https://storage.example.test',bucket:'venue-'+f.venues[0],region:'local'};
   const storage=()=>({async read(k:string){const bytes=objects.get(k);if(!bytes)throw Error('NoSuchKey');return Buffer.from(bytes);},async put(k:string,bytes:Uint8Array){objects.set(k,Buffer.from(bytes));return receipt(bytes);},async remove(k:string){objects.delete(k);}});
   let wait:undefined|(()=>Promise<void>);
-  const captures=new BackupCaptures(f.pool,issuer,origin,{vault,objects:storage,planMode,preparationOnly,uploadOrigin,signUpload,async grant(l,s){grants.push({location:l,scope:s});await wait?.();return {credentials:{accessKeyId:'synthetic-access',secretAccessKey:'synthetic-secret',sessionToken:'synthetic-token'},expiresAt:new Date(Date.now()+900000).toISOString()};}});
+  const captures=new BackupCaptures(f.pool,issuer,origin,{vault,objects:storage,planMode,customerSnapshotsOnly,uploadOrigin,signUpload,async grant(l,s){grants.push({location:l,scope:s});await wait?.();return {credentials:{accessKeyId:'synthetic-access',secretAccessKey:'synthetic-secret',sessionToken:'synthetic-token'},expiresAt:new Date(Date.now()+900000).toISOString()};}});
   const catalogue=new BackupCatalogue(f.pool,vault,storage,'test-venue-levels'),legacyCatalogue=new BackupCatalogue(f.pool,vault,storage);
-  function lease(expiresAt=Date.now()+3600000){return issuer.issue({origin,leaseId:randomUUID(),installationId:installation,venueId:f.venues[0]!,environment:'test',publicKey,issuedAt:Date.now(),expiresAt});}
+  function lease(expiresAt=Date.now()+3600000,environment:'test'|'production'='test'){return issuer.issue({origin,leaseId:randomUUID(),installationId:installation,venueId:f.venues[0]!,environment,publicKey,issuedAt:Date.now(),expiresAt});}
   const currentLease=lease();
   function proof(action:CaptureAction,id=randomUUID(),body:unknown={},options:{lease?:SignedEnvelope;issuedAt?:number}={}){
    const payload=encodeMachine({origin,action,installationId:installation,operationId:id,issuedAt:options.issuedAt??Date.now(),lease:JSON.stringify(options.lease??currentLease),body:JSON.stringify(body)});
@@ -39,8 +39,8 @@ async function state(f:Fixture){
  return result;
 }
 
-for(const preparationOnly of [false,true])test(`demo capture refuses with preparation-only admission ${preparationOnly?'on':'off'}`,async()=>{
- const f=await fixture(undefined,undefined,'existing',preparationOnly);
+for(const customerSnapshotsOnly of [false,true])test(`demo capture refuses with preparation-only admission ${customerSnapshotsOnly?'on':'off'}`,async()=>{
+ const f=await fixture(undefined,undefined,'existing',customerSnapshotsOnly);
  try{
   await f.legacyCatalogue.provision(f.installation,f.location);
   const account=randomUUID();
@@ -74,6 +74,26 @@ test('preparation capture requires the venue label as well as a signed test leas
   assert.equal(point.sourceNodeId,sourceNodeId);
   assert.equal(point.verification,'pending');
   assert.deepEqual(f.objects.get('snapshots/'+capture),bytes);
+ }finally{await f.close();}
+});
+
+test('a real box provisions storage and publishes with its signed production lease',async()=>{
+ const f=await fixture(undefined,undefined,'existing',true);
+ try{
+  await f.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[f.venues[0]]);
+  await new BackupCatalogue(f.pool,f.vault,()=>assert.fail('provision does not contact storage'),'existing',undefined,true).provision(f.installation,f.location);
+  const id=randomUUID(),lease=f.lease(Date.now()+3600000,'production');
+  await assert.rejects(f.captures.execute('backup-reserve',f.proof('backup-reserve',id)),{code:'invalid_proof'});
+  const reserve=await f.captures.execute('backup-reserve',f.proof('backup-reserve',id,{}, {lease}));
+  assert.ok('incomingKey' in reserve);
+  const bytes=Buffer.from('synthetic encrypted real archive');
+  f.objects.set(reserve.incomingKey,bytes);
+  const point=await f.captures.execute('backup-publish',f.proof('backup-publish',id,{
+   ...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1},
+  },{lease}));
+  assert.equal(point.id,id);
+  assert.equal(point.installationId,f.installation);
+  assert.deepEqual(f.objects.get('snapshots/'+id),bytes);
  }finally{await f.close();}
 });
 

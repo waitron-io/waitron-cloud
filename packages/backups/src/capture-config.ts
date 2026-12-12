@@ -18,7 +18,7 @@ export function captureRuntime(env:Record<string,string|undefined>):{options:Cap
   if(!client){client=objects.objects(location);clients.set(key,client);}
   return client;
  }
- return {options:{preparationOnly:env.NODE_ENV==='production',vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
+ return {options:{customerSnapshotsOnly:env.NODE_ENV==='production',vault:new BackupKeyVault(Buffer.from(env.CLOUD_BACKUP_MASTER_KEY!,'hex')),objects:clientFor,async signUpload(location,key){return clientFor(location).signCaptureUpload(key);},async grant(location,scope){
   validateLocation(location);if(new URL(location.endpoint).href!==new URL(env.CLOUD_BACKUP_ENDPOINT!).href||location.region!==env.CLOUD_BACKUP_REGION)throw Error('backup.storage_configuration');
   return authority.grant(location,scope,ca);
  }},close(){clients.clear();objects.close();}};

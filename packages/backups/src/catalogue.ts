@@ -137,25 +137,34 @@ async function publicationSession<T>(pool:Pool,id:string,deadline:PublicationDea
     finally{client.release(discard);client.removeListener('error',onError);}
   }
 }
-export async function lockPreparationVenue(client: PoolClient, id: string) {
-  // Hold the venue label until the caller finishes using its backup authority.
+const realSnapshotVenue = "v.environment='production'";
+export const customerSnapshotVenue = `(${realSnapshotVenue} OR (v.environment='test' AND v.venue_kind='preparation'))`;
+export function snapshotVenueSql(customerOnly: string) {
+  return `(CASE WHEN ${customerOnly}::boolean THEN ${customerSnapshotVenue} ELSE v.environment='test' END)`;
+}
+export async function lockCustomerSnapshotVenue(client: PoolClient, id: string) {
+  // Hold the venue kind and environment until recovery finishes using its backup authority.
   const {rowCount} = await client.query(
-    "SELECT id FROM venues WHERE id=$1 AND environment='test' AND venue_kind='preparation' FOR SHARE",
+    `SELECT v.id FROM venues v WHERE v.id=$1 AND ${customerSnapshotVenue} FOR SHARE`,
     [id],
   );
   if (!rowCount) backupFail('permission_denied');
 }
-export async function lockVenue(client: PoolClient, id: string, preparationOnly = false) {
-  if (preparationOnly) await lockPreparationVenue(client, id);
+async function lockBackupLocation(client: PoolClient, id: string, customerOnly: boolean) {
   const row = (
     await client.query(
-      "SELECT l.*,v.environment FROM backup_locations l JOIN venues v ON v.id=l.venue_id WHERE l.venue_id=$1 FOR UPDATE OF l",
+      `SELECT l.*,v.environment,${realSnapshotVenue} AS real_venue
+       FROM backup_locations l JOIN venues v ON v.id=l.venue_id WHERE l.venue_id=$1 FOR UPDATE OF l`,
       [id],
     )
   ).rows[0];
   if (!row) backupFail("unavailable");
-  if (row.environment !== "test") backupFail("local_integration_only");
+  if (row.environment !== "test" && !(customerOnly && row.real_venue)) backupFail("local_integration_only");
   return row;
+}
+export async function lockVenue(client: PoolClient, id: string, customerOnly = false) {
+  if (customerOnly) await lockCustomerSnapshotVenue(client, id);
+  return lockBackupLocation(client, id, customerOnly);
 }
 export async function expireRecoveries(client: PoolClient, venueId: string) {
   await client.query(
@@ -188,21 +197,22 @@ async function snapshotServiceActive(client: PoolClient, venueId: string, mode: 
 async function requireSnapshotAdmission(client: PoolClient, venueId: string, mode: PlanMode) {
   if (!await snapshotServiceActive(client, venueId, mode)) backupFail('permission_denied');
 }
-async function active(client: PoolClient, id: string, mode: PlanMode) {
+async function active(client: PoolClient, id: string, mode: PlanMode, customerOnly: boolean) {
   if (!uuid(id)) backupFail("unavailable");
   const initial=(await client.query('SELECT venue_id FROM installations WHERE id=$1',[id])).rows[0];
   if(!initial)backupFail('unavailable');
   await backupPlan(client,initial.venue_id,mode);
   const row = (
     await client.query(
-      "SELECT i.*,v.environment FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1 FOR UPDATE OF i",
+      `SELECT i.*,v.environment,${realSnapshotVenue} AS real_venue
+       FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1 FOR UPDATE OF i`,
       [id],
     )
   ).rows[0];
   if (!row) backupFail("unavailable");
   if(mode==='test-venue-levels'&&row.venue_id!==initial.venue_id)backupFail('permission_denied');
   if (row.revoked_at) backupFail("revoked");
-  if (row.environment !== "test") backupFail("local_integration_only");
+  if (row.environment !== "test" && !(customerOnly && row.real_venue)) backupFail("local_integration_only");
   if(mode==='test-venue-levels' && (await client.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[id])).rows[0]?.configuration.testCloudEnabled===false)backupFail('permission_denied');
   return row;
 }
@@ -323,13 +333,15 @@ export class BackupCatalogue {
   readonly #vault: BackupKeyVault;
   readonly #objects: ObjectFactory;
   readonly #exitRanges?: ExitRangeOptions;
+  readonly #customerSnapshotsOnly: boolean;
   #exitStage?: ExitStage;
-  constructor(pool: Pool, vault: BackupKeyVault, objects: ObjectFactory, planMode: PlanMode = 'existing', exitRanges?: ExitRangeOptions) {
+  constructor(pool: Pool, vault: BackupKeyVault, objects: ObjectFactory, planMode: PlanMode = 'existing', exitRanges?: ExitRangeOptions, customerSnapshotsOnly = false) {
     this.#planMode = planMode;
     this.#pool = pool;
     this.#vault = vault;
     this.#objects = objects;
     this.#exitRanges = exitRanges;
+    this.#customerSnapshotsOnly = customerSnapshotsOnly;
   }
   get exitRangesEnabled() { return this.#exitRanges?.enabled === true; }
 
@@ -506,7 +518,7 @@ export class BackupCatalogue {
   async provision(installationId: string, l: StorageLocation) {
     validateLocation(l);
     return transaction(this.#pool, async (client) => {
-      const install = await active(client, installationId, this.#planMode),
+      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly),
         prior = (
           await client.query(
             "SELECT * FROM backup_locations WHERE venue_id=$1 FOR UPDATE",
@@ -567,8 +579,8 @@ export class BackupCatalogue {
   }
   async rotate(installationId: string) {
     return transaction(this.#pool, async (client) => {
-      const install = await active(client, installationId, this.#planMode),
-        l = await lockVenue(client, install.venue_id),
+      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly),
+        l = await lockBackupLocation(client, install.venue_id, this.#customerSnapshotsOnly),
         version = l.active_key_version + 1;
       await client.query(
         "INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,$2,$3)",
@@ -588,8 +600,8 @@ export class BackupCatalogue {
   async reserveCapture(installationId: string, id: string, fence?: MutationFence) {
     if (!uuid(id)) backupFail("conflict");
     return transaction(this.#pool, async (client) => {
-      const install = await active(client, installationId, this.#planMode),
-        l = await lockVenue(client, install.venue_id);
+      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly),
+        l = await lockBackupLocation(client, install.venue_id, this.#customerSnapshotsOnly);
       await fence?.(client);
       await requireSnapshotAdmission(client, install.venue_id, this.#planMode);
       await client.query(
@@ -629,8 +641,8 @@ export class BackupCatalogue {
     validateMetadata(m,venueMode?MAX_OBJECT_BYTES:MAX_LEGACY_BACKUP_BYTES);
     if(venueMode)return this.#publishVenue(installationId,id,m,fence,deadline);
     const published = await transaction(this.#pool, async (client) => {
-      const install = await active(client, installationId, this.#planMode),
-        l = await lockVenue(client, install.venue_id),
+      const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly),
+        l = await lockBackupLocation(client, install.venue_id, this.#customerSnapshotsOnly),
         capture = (
           await client.query(
             "SELECT *,expired_at IS NOT NULL OR created_at+interval '24 hours'<=clock_timestamp() AS expired FROM backup_captures WHERE id=$1 AND installation_id=$2",
@@ -686,7 +698,7 @@ export class BackupCatalogue {
     const storageOptions=()=>deadline?{signal:deadline.signal,timeoutMs:deadline.remaining()}:undefined;
     return publicationSession(this.#pool,id,deadline,async transact=>{
       const first=await transact(async client=>{
-        const install=await active(client,installationId,this.#planMode),l=await lockVenue(client,install.venue_id);
+        const install=await active(client,installationId,this.#planMode,this.#customerSnapshotsOnly),l=await lockBackupLocation(client,install.venue_id,this.#customerSnapshotsOnly);
         const capture=(await client.query("SELECT *,expired_at IS NOT NULL OR created_at+interval '24 hours'<=clock_timestamp() AS expired FROM backup_captures WHERE id=$1 AND installation_id=$2",[id,installationId])).rows[0];
         if(!capture)backupFail('unavailable');
         await fence?.(client);
@@ -707,7 +719,7 @@ export class BackupCatalogue {
         await putStaged(objects,objectKey,source,storageOptions());
       }finally{await source.dispose();}
       const published=await transact(async client=>{
-        const install=await active(client,installationId,this.#planMode),l=await lockVenue(client,install.venue_id);
+        const install=await active(client,installationId,this.#planMode,this.#customerSnapshotsOnly),l=await lockBackupLocation(client,install.venue_id,this.#customerSnapshotsOnly);
         await fence?.(client);
         const permission=await readVenuePermissions(client,install.venue_id,'test-venue-levels');
         if(permission.revision!==first.generation)backupFail('conflict');
@@ -784,7 +796,7 @@ export class BackupCatalogue {
     const selected = await transaction(this.#pool, async (client) => {
       if (!await snapshotsAllowed(client,venueId,this.#planMode)) return null;
       await lockVerificationPolicy(client);
-      const l = await lockVenue(client, venueId);
+      const l = await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
       await fence?.(client);
       if (!await snapshotServiceActive(client, venueId, this.#planMode)) return null;
       await expireRecoveries(client, venueId);
@@ -811,7 +823,7 @@ export class BackupCatalogue {
     if(this.#planMode==='test-free-paid'||this.#planMode==='test-venue-levels') {
       return transaction(this.#pool,async client=>{
         if(!await snapshotsAllowed(client,venueId,this.#planMode))return null;
-        await lockVerificationPolicy(client);await lockVenue(client,venueId);await fence?.(client);
+        await lockVerificationPolicy(client);await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
         if (!await snapshotServiceActive(client, venueId, this.#planMode)) return null;
         // Hold the policy locks through removal so a cancellation cannot commit during it.
         await this.#objects(selected.location).remove(selected.key);
@@ -823,7 +835,7 @@ export class BackupCatalogue {
     await this.#objects(selected.location).remove(selected.key);
     await transaction(this.#pool, async (client) => {
       await lockVerificationPolicy(client);
-      await lockVenue(client, venueId);
+      await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
       await fence?.(client);
       await client.query(
         "UPDATE backup_points SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE id=$1 AND deleting",
@@ -835,7 +847,7 @@ export class BackupCatalogue {
   async cleanupCapture(venueId:string,fence?:MutationFence):Promise<string|null>{
     if(!uuid(venueId))backupFail('unavailable');
     const selected=await transaction(this.#pool,async client=>{
-      const l=await lockVenue(client,venueId);await fence?.(client);
+      const l=await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
       const row=(await client.query(`SELECT c.id,EXISTS(SELECT 1 FROM backup_points p WHERE p.id=c.id) AS published
         FROM backup_captures c WHERE c.venue_id=$1 AND c.cleaned_at IS NULL
         AND(c.expired_at IS NOT NULL OR c.created_at+interval '24 hours 16 minutes'<=clock_timestamp())
@@ -849,7 +861,7 @@ export class BackupCatalogue {
     const objects=this.#objects(selected.location);await objects.remove('incoming/'+selected.id);
     if(!selected.published)await objects.remove('snapshots/'+selected.id);
     await transaction(this.#pool,async client=>{
-      await lockVenue(client,venueId);await fence?.(client);
+      await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
       await client.query('UPDATE backup_captures SET cleaned_at=COALESCE(cleaned_at,clock_timestamp()) WHERE id=$1 AND expired_at IS NOT NULL',[selected.id]);
     });
     return selected.id;
