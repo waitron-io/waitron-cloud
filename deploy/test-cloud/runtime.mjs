@@ -2,6 +2,7 @@ import {spawn} from 'node:child_process';
 import {lstat,rm} from 'node:fs/promises';
 import {constants} from 'node:os';
 import {join} from 'node:path';
+import {setImmediate as nextTurn} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {loadRuntime,runtimeEnvironment,checkConsumerDatabase,canonicalHttpsOrigin} from '../local-stack/runtime.mjs';
 import {cloudActionDemoEnabled} from '../../packages/registration/src/cloud-action-worker.ts';
@@ -136,7 +137,11 @@ export async function launchTestRuntime(role,directory=process.env.LOCAL_STACK_C
   const stop=signal=>process.exit(role==='action-demo'?128+constants.signals[signal]:0);
   process.once('SIGINT',stop);process.once('SIGTERM',stop);
   try{await checkConsumerDatabase(environment.DATABASE_URL,'/app');}
-  finally{process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);}
+  finally{
+   // Allow two turns for a pending signal callback to run before removing the handlers for exec.
+   await nextTurn();await nextTurn();
+   process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);
+  }
  }
  const args=role==='action-demo'?[demoCommand]:role==='usage'?['--watch']:role==='reconcile'?['/run/reconciler/config.json']:[];
  const childEnvironment={PATH:process.env.PATH,HOME:'/tmp',LOCAL_STACK_CONFIG_DIR:directory,...environment};

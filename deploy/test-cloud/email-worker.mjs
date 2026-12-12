@@ -1,4 +1,5 @@
 import {createRequire} from 'node:module';
+import {setImmediate as nextTurn} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {EmailOutbox,EmailWorker} from '../../packages/registration/src/email-outbox.ts';
 import {cleanPaidMailHistory,runPaidMailCleanup} from '../../packages/registration/src/paid-mail-cleanup.ts';
@@ -65,8 +66,12 @@ export async function runTestEmailWorker({directory='/run/local-stack',root='/ap
   const allowances=allowanceOptionsFromEnv(environment,mode);
   if(venueSes&&(mode!=='test-venue-levels'||environment.CLOUD_TEST_VENUE_MAIL_SIGNING==='1'))throw Error('test_cloud.ses_configuration');
   const relay=mode==='test-venue-levels'?{async runOnce(shutdown){
-   const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
-   relayRuntime??=await openTestRelayRuntime({pool,directory,issuer:createLeaseIssuer(config.installation.issuerKey),origin:environment.CLOUD_PORTAL_ORIGIN,mode,venueSes,allowances});
+   if(!relayRuntime){
+    const {openTestRelayRuntime}=await import('./relay-runtime.mjs');
+    relayRuntime=await openTestRelayRuntime({pool,directory,issuer:createLeaseIssuer(config.installation.issuerKey),origin:environment.CLOUD_PORTAL_ORIGIN,mode,venueSes,allowances});
+    // Let a signal received during key loading stop the worker before its first claim.
+    await nextTurn();await nextTurn();
+   }
    return relayRuntime.worker.runOnce(shutdown);
   }}:undefined;
   let signing;
