@@ -1,10 +1,11 @@
+import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
 import {relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
-export const recipientRefused='recipient_refused';
+export const recipientRefused='recipient_refused' satisfies RelayFailedReason;
 export type RelayDelivery='accepted'|'temporary'|'refused'|typeof recipientRefused|'uncertain';
 export type {RelayContent} from './relay-payload.ts';
 export type RelaySender={name?:string;replyTo:string;from?:string};

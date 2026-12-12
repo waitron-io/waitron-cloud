@@ -198,7 +198,7 @@ sign-in with that key.
 ### Demo setup pairing in local rehearsal
 
 Use the signed `waitron-cloud-pair-demo-v1` marker from `@waitron-io/contract`
-0.2.127 with the `test` environment for start, redeem, status and complete. The
+0.2.130 with the `test` environment for start, redeem, status and complete. The
 start request supplies the exact HTTPS `/cloud/pairing/callback` address. Cloud
 binds the signed intent, request ID and box key to the same attempt. The account
 uses the existing signup and fresh sign-in flow. Redeem returns `account_bound`
@@ -3229,7 +3229,7 @@ the production box on the Spain deployment. The menu's **Online** switch in Wait
 Waitron stopped sending hosted publications in [#4266](https://github.com/clintongormley/waitron/pull/4266).
 Cloud retired the three signed hosted-menu actions and the `/m/<venue>` reader.
 Migration 098 discards stored pages and keeps venue blocks and their revisions.
-The Cloud signing reader uses Contract `0.2.127`. It refuses
+The Cloud signing reader uses Contract `0.2.130`. It refuses
 `guest-menu-publish`, `guest-menu-status` and `guest-menu-withdraw` with
 `invalid_proof`.
 
