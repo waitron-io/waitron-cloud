@@ -56,6 +56,12 @@ export function relayStaffNotice(body: RelayStaffNotice) {
       };
     }
     case 'security_change': {
+      if (body.facts.change === 'pin_changed_by_manager') {
+        const {editorName} = body.facts;
+        return language === 'es'
+          ? {subject: 'Se cambió tu PIN de Waitron', text: `${editorName} ha cambiado tu PIN en ${venue} el ${at}.\n`}
+          : {subject: 'Your Waitron PIN was changed', text: `${editorName} has changed your PIN at ${venue} on ${at}.\n`};
+      }
       const change = securityChanges[body.facts.change][language];
       return language === 'es' ? {
         subject: 'Cambió la seguridad de tu cuenta',

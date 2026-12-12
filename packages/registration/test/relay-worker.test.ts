@@ -44,6 +44,26 @@ test('all three templates use the verified origin, fixed sender and bounded stru
   assert.ok(!raw.includes('Content-Type: text/html'));
  }
 });
+test('the relay delivers signed PIN recovery mail within the box deadline', async t => {
+ const f = await setup(t), s = await smtp(t), v = await f.venue();
+ const payload = {purpose: 'pin_recovery', code: '014529', token: undefined, locale: 'en-GB'};
+ const expiresAt = new Date(Date.now() + 600_000).toISOString();
+ const body = await v.submit({...payload, expiresAt});
+ const queued = await f.row(body.messageId);
+ assert.equal(queued.state, 'queued');
+ assert.equal(queued.expires_at.toISOString(), expiresAt);
+ const lateId = randomUUID();
+ await assert.rejects(v.submit({...payload, messageId: lateId, expiresAt: new Date(Date.now() - 1000).toISOString()}),
+  {code: 'invalid_message'});
+ assert.equal(await f.row(lateId), undefined);
+ assert.equal(await new Worker(f.pool, {...f.config, smtpPort: s.port}).runOnce(), true);
+ assert.equal((await f.row(body.messageId)).state, 'accepted');
+ assert.equal(s.captured.length, 1);
+ const mail = readable(s.captured[0]!);
+ assert.match(mail, /Subject: Reset your Waitron PIN/);
+ assert.match(mail, /PIN recovery code: 014529/);
+ assert.doesNotMatch(mail, /https?:\/\//);
+});
 for(const [name,sql] of [
  ['revoked grant','UPDATE relay_grants SET enabled=false'],
  ['disabled account','UPDATE cloud_accounts SET disabled_at=clock_timestamp()'],

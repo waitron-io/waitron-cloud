@@ -168,9 +168,9 @@ PR #1282) has no proved cause and no established link to D574;
   for email and SMS. Callers supply a template name and values; refuse free text and values
   outside the template's allowed type and length. A code is digits; a time is a time.
 - A venue's own mail server always sends its email (owner, 2026-11-21). Without one,
-  the free scope covers account emails and the five staff notices the owner chose
-  on 22 November. The paid scope covers every venue email, from its own domain or
-  a Waitron address. The venue decides what to do about bounces. [Detail](backlog/venue-email.md).
+  the free scope covers account emails, including PIN recovery codes, and staff notices,
+  including a manager replacing a PIN. The paid scope covers every venue email, from its
+  own domain or a Waitron address. The venue decides what to do about bounces. [Detail](backlog/venue-email.md).
 - Email resend waits belong to each address and operation (owner, 2026-10-25).
   Correcting an address allows an immediate send; returning to it keeps its wait.
   A server Retry-After still blocks every address for that operation.

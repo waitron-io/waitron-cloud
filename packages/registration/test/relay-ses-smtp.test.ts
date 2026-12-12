@@ -10,7 +10,7 @@ import {tlsSmtp,smtpConfig} from './fixtures/ses-smtp.ts';
 import {feedbackFixture} from './fixtures/ses-feedback.ts';
 import {validateSesFeedbackConfig} from '../src/ses-feedback-config.ts';
 
-const content=():RelayContent=>({version:1,grantId:randomUUID(),grantRevision:1,messageId:randomUUID(),class:'password_reset',recipient:'guest@example.test',locale:'en',timeZone:'Europe/Madrid',displayName:'La Plaza',token:'T'.repeat(42)+'A',expiresAt:new Date(Date.now()+60000).toISOString(),managementOrigin:'https://venue.example.test'});
+const content=()=>({version:1,grantId:randomUUID(),grantRevision:1,messageId:randomUUID(),class:'password_reset',recipient:'guest@example.test',locale:'en',timeZone:'Europe/Madrid',displayName:'La Plaza',token:'T'.repeat(42)+'A',expiresAt:new Date(Date.now()+60000).toISOString(),managementOrigin:'https://venue.example.test'} satisfies RelayContent);
 const admission={attemptTag:'A'.repeat(43),configurationSet:'transactional'};
 test('standalone relay authenticates verified TLS, preserves RFC ID and extracts only separate acceptance metadata',async()=>{
  const create=createSesRelaySender,smtp=await tlsSmtp();
@@ -135,7 +135,7 @@ test('relay loses acknowledgement after DATA conservatively without a resend',as
 test('the TLS relay delivers version 2 as plain text and HTML',async()=>{
  const smtp=await tlsSmtp();
  try{
-  const {token: _token,...common}=content() as Extract<RelayContent,{version:1}>;
+  const {token: _token,...common}=content();
   const body:RelayContent={...common,version:2,class:'role_membership_changed',
    facts:{change:'added',editorName:'Ana',roleName:'Night service',at:new Date().toISOString()}};
   const send=createSesRelaySender(config(),{...smtpConfig,port:smtp.port},{ca:smtp.cert});
