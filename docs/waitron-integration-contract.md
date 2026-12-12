@@ -250,9 +250,10 @@ that tunnel key. The printed menu address stays the same and keeps its open or
 blocked state. The assigned staff address in the production zone replaces the
 preparation staff address, including any custom staff name. A full or unavailable
 destination returns `503` and leaves the preparation box current, so you can
-retry the same signed attempt. A route outside the configured preparation cell
-returns `409` until the placement changes. A reused tunnel key also returns
-`409`. It requires a new signed attempt with a fresh key.
+retry the same signed attempt. If Cloud has no configured preparation cell for
+the saved route, it returns `409` until the configuration or placement changes.
+A reused tunnel key also returns `409`. It requires a new signed attempt with a
+fresh key.
 
 Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
 legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for

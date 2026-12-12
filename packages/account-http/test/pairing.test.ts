@@ -612,10 +612,12 @@ test('go-live rolls back when the production cell is full and moves the printed 
   const box = goLive(source, db.pool, undefined, cells);
   assert.equal((await box.call('start')).status, 200);
   assert.equal((await box.account('approve')).status, 200);
-  const wrongCell = goLive(source, db.pool, undefined, {...cells, preparation: randomUUID()}).target;
-  const mismatched = await box.call('complete', {}, wrongCell);
-  assert.equal(mismatched.status, 409, await mismatched.clone().text());
-  assert.equal(mismatched.headers.get('retry-after'), null);
+  for (const configured of [undefined, {...cells, preparation: randomUUID()}]) {
+    const runtime = goLive(source, db.pool, undefined, configured).target;
+    const mismatched = await box.call('complete', {}, runtime);
+    assert.equal(mismatched.status, 409, await mismatched.clone().text());
+    assert.equal(mismatched.headers.get('retry-after'), null);
+  }
 
   await db.pool.query('UPDATE remote_cells SET next_address=66 WHERE id=$1', [cells.production]);
   const full = await box.call('complete');
