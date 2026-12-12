@@ -138,7 +138,7 @@ export async function launchTestRuntime(role,directory=process.env.LOCAL_STACK_C
   process.once('SIGINT',stop);process.once('SIGTERM',stop);
   try{await checkConsumerDatabase(environment.DATABASE_URL,'/app');}
   finally{
-   // Deliver a pending stop before removing the launcher's handlers for exec.
+   // Allow two turns for a pending signal callback to run before removing the handlers for exec.
    await nextTurn();await nextTurn();
    process.removeListener('SIGINT',stop);process.removeListener('SIGTERM',stop);
   }

@@ -309,7 +309,10 @@ export class EmailWorker {
       clearTimeout(timer);
       if(onTimeout)signal.removeEventListener('abort',onTimeout);
     }
-    await this.#finish(claim, 'sent', receipt);
+    if(shutdown?.settlement){
+      await transaction(this.#pool,client=>this.#finish(claim,'sent',receipt,client),
+        {...this.#transactionOptions,drain:shutdown.settlement});
+    }else await this.#finish(claim,'sent',receipt);
     await bindSesProviderReceipt(this.#pool,admission,receipt?.providerReceipt,this.#transactionOptions);
     return true;
   }

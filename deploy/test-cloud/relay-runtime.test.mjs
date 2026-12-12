@@ -394,12 +394,12 @@ test('the email command stops while the signing candidate read is blocked',{time
  assert.equal((await db.pool.query('SELECT count(*) FROM venue_mail_signing')).rows[0].count,'0');
 });
 
-test('the email command stops with the account delivery claim intact when settlement is blocked',{timeout:25000},async t=>{
+for(const acknowledgement of ['silent','accepted'])test(`the email command stops with the account claim intact when ${acknowledgement} SMTP settlement is blocked`,{timeout:25000},async t=>{
  const {db,context}=await setup(t),config=await prepareAccount(t,context);
  await (await api()).openTestRelayRuntime(context);
- let received=0;
+ let received=0,reply;
  const smtp=await tlsSmtp({secure:false,authOptional:true,disabledCommands:['AUTH','STARTTLS'],socketTimeout:30000,
-  onData(stream){stream.resume();stream.once('end',()=>received++);}});
+  onData(stream,_session,done){stream.resume();stream.once('end',()=>{reply=done;received++;});}});
  t.after(()=>smtp.close());
  const outbox=new EmailOutbox(config.email);
  const id=await transaction(db.pool,client=>outbox.enqueue(client,'password_changed',{email:'settlement-stop@example.test',locale:'en'}));
@@ -415,11 +415,17 @@ test('the email command stops with the account delivery claim intact when settle
   const blocker=(await lock.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
   const start=performance.now();
   assert.ok(child.stop());
+  if(acknowledgement==='accepted'){
+   await waitForRelayStage(()=>child.stopping,'SIGTERM before the acceptance reply',child);
+   await delay(1000);
+   reply(null,'accepted');
+  }
+  const write=acknowledgement==='accepted'?'UPDATE email_outbox SET status = $3%':'SELECT attempts, expires_at FROM email_outbox%';
   await waitForRelayStage(async()=>(await db.pool.query(`SELECT pid FROM pg_stat_activity
-   WHERE application_name='test-relay-email-entrant' AND query LIKE 'SELECT attempts, expires_at FROM email_outbox%'
-   AND $1=ANY(pg_blocking_pids(pid))`,[blocker])).rowCount,'account settlement',child);
+   WHERE application_name='test-relay-email-entrant' AND query LIKE $2
+   AND $1=ANY(pg_blocking_pids(pid))`,[blocker,write])).rowCount,'account settlement',child);
   const result=await child.exited,elapsed=Math.round(performance.now()-start);
-  t.diagnostic(`Account settlement was blocked and the worker exited ${elapsed} ms after SIGTERM`);
+  t.diagnostic(`Account settlement (${acknowledgement} reply) was blocked and the worker exited ${elapsed} ms after SIGTERM`);
   assert.ok(elapsed<10000,'account settlement exceeded the 10-second allowance');
   assert.equal(result.signal,null,result.stderr);
   assert.equal(result.code,1,result.stderr);

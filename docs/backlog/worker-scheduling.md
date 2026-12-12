@@ -11,15 +11,17 @@ clock corrections. They are `packages/registration/test/worker-loop-*.test.ts`,
 `packages/translation/test/worker-*.test.ts`.
 
 The account worker stops polling on SIGINT or SIGTERM. A five-second drain
-bounds claims, admission and the wait for an SMTP reply. The worker still needs
-PostgreSQL to record delivery or schedule a retry. A relay can accept a message
-without returning its acknowledgement, so a retry may duplicate it. A claim
-committed before shutdown uses one attempt and becomes available after its
-60-second lease if the worker stopped before starting admission.
+bounds claims, admission and the wait for an SMTP reply. PostgreSQL has until
+eight seconds after the signal to record a send or delivery failure, leaving
+time to close connections. A blocked write that misses this deadline leaves
+the claim, payload and lease in place. The message becomes eligible for retry
+after its 60-second lease. A retry may duplicate a message the relay already
+accepted when Cloud could not record the result.
 
 The Test Cloud venue relay uses the same five-second drain during a claim,
-admission or SMTP reply. A claimed message still waiting for admission keeps
-its payload and becomes available after its lease. A silent reply after sending
+admission or SMTP reply and the same eight-second deadline for writing the
+delivery result. A claimed message still waiting for admission keeps its
+payload and becomes available after its lease. A silent reply after sending
 leaves delivery uncertain, so the relay avoids sending that message again.
 
 | Deployment | Stop allowance | Local check |
@@ -41,14 +43,19 @@ never started.
 the [local launcher](../../deploy/local-stack/runtime.mjs) starts its workers,
 before the [Test Cloud launcher](../../deploy/test-cloud/runtime.mjs) checks the
 database and between that check and worker startup. Check stops while the
-email worker loads relay keys.
-Bound the Test Cloud signing queue. Check explicit pool cleanup, other
-SMTP stages, a real relay, blocked delivery settlement and a database-wide
-interruption. A blocked write recording a timeout can add the 10-second
-statement limit after the five-second drain. PostgreSQL can still commit a
+email worker loads relay keys. The first signing candidate read stops on the
+signal. Later per-venue signing reads, active provider calls and the separate
+writes that record provider receipts still have their ordinary time limits.
+Check explicit pool cleanup, other SMTP stages, a real relay, blocked delivery
+settlement and a database-wide interruption in the deployed copies. A new
+PostgreSQL connection that accepts TCP without answering can outlast the
+settlement deadline while the pool closes. PostgreSQL can still commit a
 claim or admission if it already received the commit before the worker
 disconnected. The row can be claimed again after its lease. PostgreSQL may
-retain a disconnected session until the lock it was waiting for is released. Other command modes, longer
+retain a disconnected session until the lock it was waiting for is released.
+Signals in the final instructions between the startup check and monitor exec,
+stalled key file reads and first-time key creation on a writable Kubernetes
+mount remain open. Other command modes, longer
 waits, retention that changes stored jobs, alert recipients and real database
 scheduling and recovery also remain open. The cancellation and timeout controls
 compare against the first observation's start. Stronger post-failure ordering
