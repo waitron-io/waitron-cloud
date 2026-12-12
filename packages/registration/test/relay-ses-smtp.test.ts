@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
+import type {SMTPServerOptions} from 'smtp-server';
 import {config} from './fixtures/mail-attempt.ts';
 import {createSesRelaySender} from '../src/relay-ses-smtp.ts';
 import type {RelayContent} from '../src/relay-smtp.ts';
@@ -75,8 +76,17 @@ test('relay preserves acceptance when provider ID is absent, malformed or oversi
 
 test('relay separates temporary and permanent refusal without leaking SMTP diagnostics',async()=>{
  const create=createSesRelaySender;
- for(const [responseCode,outcome] of [[451,'temporary'],[550,'refused']] as const){
-  const smtp=await tlsSmtp({onRcptTo(_address,_session,done){done(Object.assign(new Error('private recipient diagnostic'),{responseCode}));}});
+ for(const [command,responseCode,diagnostic,outcome] of [
+  ['onRcptTo',451,'4.1.1 private SMTP diagnostic','temporary'],
+  ['onRcptTo',550,'5.7.1 private SMTP policy diagnostic','refused'],
+  ['onRcptTo',550,'5.1.1 private recipient diagnostic','recipient_refused'],
+  ['onRcptTo',550,'5.1.7 private sender diagnostic','refused'],
+  ['onRcptTo',550,'private SMTP diagnostic','refused'],
+  ['onRcptTo',553,'private address unknown diagnostic','recipient_refused'],
+  ['onMailFrom',553,'private sender diagnostic','refused'],
+ ] as const){
+  const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error(diagnostic),{responseCode}));
+  const smtp=await tlsSmtp({[command]:refuse});
   try{assert.deepEqual(await create(config(),{...smtpConfig,port:smtp.port},{ca:smtp.cert})(content(),admission,new AbortController().signal),{outcome});assert.equal(smtp.captured.length,0);}
   finally{await smtp.close();}
  }

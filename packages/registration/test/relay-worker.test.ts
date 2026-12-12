@@ -94,11 +94,19 @@ test('payload rotation keeps old mail readable and key loss clears unreadable ma
  await new Worker(f.pool,{...f.config,smtpPort:s.port,payloadKeys:{activeKeyId:'p2',keys:{...f.config.payloadKeys.keys,p2:key}}}).runOnce();assert.equal((await f.row(b.messageId)).state,'accepted');
  const c=await v.submit();await new Worker(f.pool,{...f.config,smtpPort:s.port,payloadKeys:{activeKeyId:'p2',keys:{p2:key}}}).runOnce();assert.equal((await f.row(c.messageId)).reason,'payload_unavailable');assert.equal((await f.row(c.messageId)).payload,null);assert.equal(s.captured.length,1);
 });
-for(const [responseCode,state] of [[451,'queued'],[550,'failed']] as const)test(`SMTP ${responseCode} is a confirmed refusal with fixed diagnostics`,async t=>{
- const f=await setup(t),v=await f.venue(),b=await v.submit();const s=await smtp(t,{onRcptTo(_a,_s,done){done(Object.assign(new Error(`private ${b.token} ${b.recipient}`),{responseCode}));}});
- await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();const row=await f.row(b.messageId);assert.equal(row.state,state);assert.equal(row.reason,state==='failed'?'refused':null);assert.equal(row.attempts,1);assert.ok(!JSON.stringify(row).includes(b.token));
+for(const [command,responseCode,enhanced,state,reason] of [
+ ['onRcptTo',451,'4.1.1 ','queued',null],['onRcptTo',550,'5.1.1 ','failed','recipient_refused'],['onMailFrom',550,'','failed','refused'],
+] as const)test(`SMTP ${command} ${responseCode} is a confirmed refusal with fixed diagnostics`,async t=>{
+ const f=await setup(t),v=await f.venue(),b=await v.submit();
+ const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error(`${enhanced}private ${b.token} ${b.recipient}`),{responseCode}));
+ const s=await smtp(t,{[command]:refuse});
+ await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();const row=await f.row(b.messageId);assert.equal(row.state,state);assert.equal(row.reason,reason);assert.equal(row.attempts,1);assert.ok(!JSON.stringify(row).includes(b.token));
  if(state==='queued'){assert.ok(row.available_at.getTime()-Date.now()>25000);assert.ok(row.payload);}
- else assert.equal(row.payload,null);
+ else {
+  assert.equal(row.payload,null);
+  const {status}=await f.messages.execute('email-status',v.proof('email-status',{version:1,messageId:b.messageId}));
+  assert.deepEqual(status,{version:1,messageId:b.messageId,state,statusRevision:3,expiresAt:b.expiresAt,reason});
+ }
 });
 test('post-DATA disconnect becomes uncertain and cannot be resent by another worker',async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit();let accepted=0;
@@ -350,7 +358,7 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  await migrate(f.pool);
  const upgraded=await ledger();
  assert.deepEqual(upgraded.slice(0,80),old);
- assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql','096_paid_venue_mail.sql','097_cloud_country_release.sql','098_retire_hosted_guest_menus.sql','099_venue_mail_rotation_recovery.sql','100_paid_mail_typed_retry.sql','101_paid_mail_retention.sql','102_paid_mail_pause.sql','103_paid_mail_pause_notices.sql','104_sent_feature_requests.sql','105_billing_trial_reminders.sql','106_feature_request_votes_and_hiding.sql','107_emergency_handover.sql','108_automatic_report_receipts.sql','109_country_feature_request_comments.sql','110_demo_pairing.sql','111_relay_claim_settlement.sql','112_preparation_venues.sql','113_preparation_go_live.sql']);
+ assert.deepEqual(upgraded.slice(80).map(row=>row.name),['081_relay_staff_notices.sql','082_relay_box_notices.sql','083_sent_report_bodies.sql','084_venue_snapshot_recovery.sql','085_address_lookup.sql','086_operator_venues.sql','087_venue_mail_sender.sql','088_venue_mail_domain.sql','089_venue_mail_signing.sql','090_venue_mail_sender_selection.sql','091_venue_mail_ses_delivery.sql','092_venue_mail_signing_failure.sql','093_staff_bug_status.sql','094_delayed_email_recovery.sql','095_country_feature_requests.sql','096_paid_venue_mail.sql','097_cloud_country_release.sql','098_retire_hosted_guest_menus.sql','099_venue_mail_rotation_recovery.sql','100_paid_mail_typed_retry.sql','101_paid_mail_retention.sql','102_paid_mail_pause.sql','103_paid_mail_pause_notices.sql','104_sent_feature_requests.sql','105_billing_trial_reminders.sql','106_feature_request_votes_and_hiding.sql','107_emergency_handover.sql','108_automatic_report_receipts.sql','109_country_feature_request_comments.sql','110_demo_pairing.sql','111_relay_claim_settlement.sql','112_preparation_venues.sql','113_preparation_go_live.sql','114_relay_recipient_refusal.sql']);
  const after=await f.row(body.messageId);
  assert.deepEqual(after.payload,before.payload);
  assert.equal(after.binding,before.binding);

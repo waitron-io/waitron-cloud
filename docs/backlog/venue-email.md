@@ -128,8 +128,10 @@ Mailpit. It checks each From and Reply-To and each saved attempt's sender identi
 The shared relay uses the Waitron address if the saved identity names another
 domain or falls outside the configured SES account or region.
 An inconclusive check keeps the previous result. After an hour without verification,
-the SES relay selects the Waitron sender. A definite SMTP 5xx refusal of a venue
-sender queues a retry using Waitron if the message can still be sent after backoff.
+the SES relay selects the Waitron sender. A permanent rejection at the SMTP
+recipient step ends with `recipient_refused` if the reply identifies a problem
+with the address. Other permanent SMTP refusals on a venue sender queue a retry
+using Waitron if the message can still be sent after backoff.
 Feedback must match the identity saved for the attempt. A mismatched identity
 for a known attempt is reported as a conflict and the feedback remains unacknowledged.
 Live shared delivery still needs deployment wiring and provider qualification.

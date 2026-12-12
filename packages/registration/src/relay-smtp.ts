@@ -1,10 +1,12 @@
+import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
 import {relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
-export type RelayDelivery='accepted'|'temporary'|'refused'|'uncertain';
+export const recipientRefused='recipient_refused' satisfies RelayFailedReason;
+export type RelayDelivery='accepted'|'temporary'|'refused'|typeof recipientRefused|'uncertain';
 export type {RelayContent} from './relay-payload.ts';
 export type RelaySender={name?:string;replyTo:string;from?:string};
 interface RelayTemplate {
@@ -75,15 +77,21 @@ export function localRelaySmtp(port:number){
    const sent=transport.sendMail({from:{name,address},to:{name:'',address:content.recipient},
     replyTo:replyTo===null?undefined:{name:'',address:replyTo},
     ...rendered,messageId:`<${content.messageId}@relay.example.test>`}).then((result):RelayDelivery=>
-     result.accepted.length===1&&result.rejected.length===0?'accepted':'uncertain',classify);
+     result.accepted.length===1&&result.rejected.length===0?'accepted':'uncertain',classifyRelaySmtpFailure);
    return await Promise.race([sent,stopped]);
   }finally{clearTimeout(timer);signal.removeEventListener('abort',abort);socket?.destroy();transport.close();}
  };
 }
-function classify(error:unknown):RelayDelivery{
- const e=error&&typeof error==='object'?error as {responseCode?:number;command?:string;code?:string}:{};
+export function classifyRelaySmtpFailure(error:unknown):RelayDelivery{
+ const e=error&&typeof error==='object'?error as {responseCode?:number;response?:string;command?:string;code?:string}:{};
  // An explicit negative reply confirms non-acceptance, including after DATA.
- if(e.responseCode&&e.responseCode>=500&&e.responseCode<600)return 'refused';
+ if(e.responseCode&&e.responseCode>=500&&e.responseCode<600){
+  if(e.command!=='RCPT TO')return 'refused';
+  // The recipient command can also fail for policy reasons, including with a bare 550.
+  const enhanced=typeof e.response==='string'?/^5\d{2}[ -]([245]\.\d{1,3}\.\d{1,3})(?:\s|$)/.exec(e.response)?.[1]:undefined;
+  const addressRefused=enhanced?/^5\.1\.(?:[1-4]|6|10)$/.test(enhanced):[551,553,556].includes(e.responseCode);
+  return addressRefused?recipientRefused:'refused';
+ }
  if(e.responseCode&&e.responseCode>=400&&e.responseCode<500)return 'temporary';
  // Only commands demonstrably before DATA permit replay after a connection failure.
  if(e.code==='ECONNREFUSED'||['EHLO','HELO','MAIL FROM','RCPT TO'].includes(e.command??''))return 'temporary';

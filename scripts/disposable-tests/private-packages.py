@@ -128,6 +128,10 @@ PACKAGES = [{
     'file': 'contract-0.2.127.tgz',
     'url': 'https://npm.pkg.github.com/download/@waitron-io/contract/0.2.127/2bd2881a76b0d7e311d56be4b781ab358c04070b',
     'integrity': 'sha512-i+Rgi2H5XlDWpkeT7z1EEXZDDLlZuVAs0LxcWCiiCQaXADPnFjp8rMLjCliSxHwSLVmJW3D0yvfC8kiPSenSNQ=='
+}, {
+    'file': 'contract-0.2.130.tgz',
+    'url': 'https://npm.pkg.github.com/download/@waitron-io/contract/0.2.130/5214e3161e7bcbe801d1ce5ae9ae63ea14e32b97',
+    'integrity': 'sha512-sjsN1Qg3aoUNrZXv6JvPwG0WftC1jhQCXB2UciktcahlpSEGx8dxUZugMWTEIQ5Ay/RsQMn6x4jphTGQLExEyA=='
 }]
 
 
