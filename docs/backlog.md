@@ -107,11 +107,10 @@ See the [closed review campaign and remaining qualification limits](backlog/retr
 
 ## Worker shutdown during polling and error reporting (D459)
 
-**Open.** Qualify stop timing in the deployed workers, including early signals
-in the remaining launcher startup paths and while the email worker loads relay keys.
-Check Test Cloud's signing queue, blocked delivery settlement and loss of the
-database. See the
-[worker shutdown detail and remaining limits](backlog/worker-scheduling.md#worker-shutdown-during-polling-and-error-reporting-d459).
+**Open.** Qualify later signing queries, provider calls and receipt writes,
+silent PostgreSQL connections and first-time relay key creation on a writable
+Kubernetes mount. See the
+[Stockholm copy timings and remaining limits](backlog/worker-scheduling.md#worker-shutdown-during-polling-and-error-reporting-d459).
 
 ## Historical CI observations without a recorded recurrence
 

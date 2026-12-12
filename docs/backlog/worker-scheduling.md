@@ -40,28 +40,65 @@ In a local Kubernetes pod running only the Test Cloud monitor, the pod exited
 within 15 seconds while its startup database query was still held. The monitor
 never started.
 
-**Open.** Measure shutdown in each deployment, including early signals before
-the [local launcher](../../deploy/local-stack/runtime.mjs) starts its workers,
-before the [Test Cloud launcher](../../deploy/test-cloud/runtime.mjs) checks the
-database and between that check and worker startup. Check stops while the
-email worker loads relay keys. The first signing candidate read stops on the
-signal. Later per-venue signing reads, active provider calls, writes after a
-provider admission refusal and separate writes that record provider receipts
-still have their ordinary time limits.
-Check explicit pool cleanup, other SMTP stages, a real relay, blocked delivery
-settlement and a database-wide interruption in the deployed copies. A new
-PostgreSQL connection that accepts TCP without answering can outlast the
-settlement deadline while the pool closes. PostgreSQL can still commit a
-claim or admission if it already received the commit before the worker
-disconnected. The row can be claimed again after its lease. PostgreSQL may
-retain a disconnected session until the lock it was waiting for is released.
-Signals in the final instructions between the startup check and monitor exec,
-stalled key file reads and first-time key creation on a writable Kubernetes
-mount remain open. Other command modes, longer
-waits, retention that changes stored jobs, alert recipients and real database
-scheduling and recovery also remain open. The cancellation and timeout controls
-compare against the first observation's start. Stronger post-failure ordering
-still needs qualification.
+### Stockholm Test Cloud copies, 12 December 2026
+
+All seven Stockholm cases finished within the 10-second allowance. The copies
+used the deployed commands, Docker's `--init` and `--read-only` settings, a
+read-only configuration mount and the deployed memory limits of 80 MiB for the
+monitor and 96 MiB for email. They shared an isolated network with a fresh
+PostgreSQL database and synthetic SMTP capture. Both SES pilots were off.
+The image was built from `fc788d04c3da3682345f2f669df3b4bb0992397c`, the fixed
+worker source in [#1655](https://github.com/waitron-io/waitron-cloud/pull/1655).
+
+```text
+Image ID sha256:40146996b06f36c19fa84cb068bd89594a43221354bf1431b5116984c38ca195
+Monitor command node deploy/test-cloud/runtime.mjs monitor
+Email command   node deploy/test-cloud/email-worker.mjs
+```
+
+The rehearsal sent `docker kill --signal TERM <copy>` at the recorded
+breakpoint, held query or SMTP stage and measured through `docker wait <copy>`.
+The database loss case used `docker stop -t 3 <disposable-postgres>` during the
+SMTP wait after the signal. PostgreSQL showed that the named queries waited on
+the intended locks. The locks stayed held through worker exit.
+
+| Stop point | Exit | Time | Observed result |
+| --- | ---: | ---: | --- |
+| Monitor before its schema check | 143 | 370 ms | No ledger read or monitor query. |
+| Monitor after the schema check, before removing its signal handlers | 0 | 286 ms | Ledger read completed. The monitor issued no startup query. |
+| Email reading existing relay keys | 0 | 317 ms | Saved key digest matched. The queued message had zero claim writes and zero attempts. |
+| Email with the signing candidate read blocked | 0 | 355 ms including 111 ms of query age | Signing rows were unchanged. The lock kept the candidate read from reaching provider work. |
+| Silent account SMTP reply and held settlement row | 1 | 8,215 ms | `Test capture worker failed`. One capture and the original claim, payload, lease and attempt. |
+| Silent venue SMTP reply and held settlement row | 0 | 8,258 ms | `Test relay worker failed`. One capture and the original claim, payload, lease and attempt. |
+
+For complete database loss during a silent account SMTP reply, the email copy
+exited 1 after **9,763 ms** with `Test capture worker failed`. After PostgreSQL
+restarted, one capture and the original claim, payload, lease and attempt
+remained. No copy was killed for exceeding its memory limit. Both settlement
+sessions cleared after the locks were released. The 15 protected
+containers and shared deployment journal matched before and after the rehearsal.
+The account readiness check returned trusted HTTP 200 both times, and the
+copied workers and database were removed before releasing the project lock.
+
+The Linux test box separately stopped `node deploy/local-stack/runtime.mjs email`
+in 175 ms with exit 143 while its schema query was held. It issued no outbox
+claim query.
+
+**Open.** Later per-venue signing reads, active provider calls, writes after a
+provider admission refusal and separate provider receipt writes still have their
+ordinary time limits. A new PostgreSQL connection that accepts TCP without
+answering can outlast the settlement deadline while the pool closes.
+PostgreSQL can still commit a claim or admission if it received the commit
+before the worker disconnected. A row can become available again after its
+lease. A disconnected database session can remain until its lock is released.
+
+Signals in the final instructions before the monitor process replaces the
+launcher remain open, as do stalled key file reads and first-time relay key
+creation on a writable Kubernetes mount. Other SMTP stages, a real relay,
+other command modes, longer waits, retention that changes stored jobs,
+alert recipients, and real database scheduling and recovery remain open.
+The cancellation and timeout controls compare against the first observation's
+start. Stronger post-failure ordering still needs qualification.
 
 [PR #1320's registration shard 1](https://github.com/waitron-io/waitron-cloud/actions/runs/44513881789/job/135525039524)
 had a fixture query cancelled (`57014`) during the SMTP hold in the SIGINT case. The cause is
