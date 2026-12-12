@@ -109,7 +109,7 @@ function publicError(error: unknown): AccountHttpError {
   }
   return new AccountHttpError(503, 'temporarily_unavailable', 1);
 }
-export function createAccountApp(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;plannedHandover?:boolean;emergencyHandover?:boolean;productionGuestMenuVenueId?:string;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig;relay?:RelayAdmissionConfig;staffCertificates?:boolean;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;billingDisplay?:BillingDisplayOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch;passkeyAdapter?:PasskeyCeremonyAdapter;pairingCodeKeys?:PairingCodeKeys|null;recoveryCodeKeys?:RecoveryCodeKeys|null}) {
+export function createAccountApp(options: {operatorAccountId?:string;operatorVenues?:boolean;liveGuestMenu?:boolean;preparationGoLive?:boolean;plannedHandover?:boolean;emergencyHandover?:boolean;productionGuestMenuVenueId?:string;venueMailDnsSuffix?:string;pool: Pool; outbox: EmailOutbox; config: AccountHttpConfig;factor?:FactorConfig;relay?:RelayAdmissionConfig;staffCertificates?:boolean;translation?:boolean;translationMachine?:TranslationMachine;leaseIssuer?:LeaseIssuer;leaseTrust?:ReadonlyMap<string,string>;billingDisplay?:BillingDisplayOptions;billingAccount?:BillingAccountOptions;billingMethods?:BillingMethodsOptions;addressLookup?:AddressLookupOptions;tunnelProvision?:TunnelProvisionOptions;captures?:CaptureOptions;exitRanges?:ExitRangeOptions;planMode?:PlanMode;allowances?:AllowanceOptions;remoteResolve?:RemoteResolver;passwordScreening?:PasswordScreeningProvider;turnstileFetch?:typeof fetch;passkeyAdapter?:PasskeyCeremonyAdapter;pairingCodeKeys?:PairingCodeKeys|null;recoveryCodeKeys?:RecoveryCodeKeys|null}) {
   const allowances=validateAllowanceOptions(options.allowances,options.planMode??'existing');
   const config = validateConfig(options.config);
   const venueMailDnsSuffix=options.venueMailDnsSuffix;
@@ -148,6 +148,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const origin = new URL(config.portalOrigin); const secure = origin.protocol === 'https:';
   const captures=options.captures&&options.leaseIssuer?new BackupCaptures(pool,options.leaseIssuer,config.portalOrigin,{...options.captures,planMode:options.planMode},options.leaseTrust):undefined;
   const recoveryCaptures=options.captures?{...options.captures,planMode:options.planMode}:undefined;
+  const goLive = options.preparationGoLive ? {backups: options.captures &&
+    new BackupCatalogue(pool, options.captures.vault, options.captures.objects, 'existing', undefined, true)} : undefined;
   const exitDownloads=options.captures&&(options.planMode==='test-free-paid'||options.planMode==='test-venue-levels')
     ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges):undefined;
   const translation=options.translation&&options.leaseIssuer?(options.translationMachine??new TranslationMachine(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,undefined,options.planMode,allowances)):undefined;
@@ -259,7 +261,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
     if(c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
     if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
-    if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants});
+    if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants,goLive});
     const path = c.req.path.startsWith('/api/account/') ? c.req.path.slice('/api/account'.length) : '';
     const fields = paths[path];
     if (path !== '/session' && !fields) throw new AccountHttpError(404, 'not_found');

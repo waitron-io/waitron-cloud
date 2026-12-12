@@ -1,7 +1,8 @@
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {PairingError,PairingStore,RelayError,SetupPairingStore,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
+import {PairingError,PairingStore,RelayError,SetupPairingStore,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
+import type {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -31,8 +32,13 @@ export function setupPairingSignIn(pool: Pool, setup: Setup, value: unknown) {
   return new SetupPairingStore(pool).signIn(setupContext(value), setup);
 }
 
-export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants']}):Promise<Response> {
-  const {pool,origin,ip,consume}=options;const store=new PairingStore(pool,options.pairingCodeKeys);const machine=c.req.path.startsWith('/api/pairing/');
+export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants'];goLive?:{backups?:BackupCatalogue}}):Promise<Response> {
+  const {pool,origin,ip,consume,goLive}=options;
+  const store=new PairingStore(pool,options.pairingCodeKeys,goLive && ((client,id,location) => {
+    if (!goLive.backups) throw new PairingError('pairing_unavailable');
+    return goLive.backups.provision(id,location,client);
+  }));
+  const machine=c.req.path.startsWith('/api/pairing/');
   const action=c.req.path.slice((machine?'/api/pairing/':'/api/account/pairing/').length);
   const setup = options.setupPairing;
   const actions = machine ? ['start','status','complete'] : ['businesses','inspect','approve'];
@@ -98,7 +104,8 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
         }
       }
     }
-    const claims=verifyPairingProof(body.payload!,body.signature!,origin,action);
+    const claims=(goLive && readGoLivePairing(body.payload!,body.signature!,origin,action))
+      ?? verifyPairingProof(body.payload!,body.signature!,origin,action);
     await consumeKey(claims.publicKey);
     return c.json(await (action==='start'?store.start(claims):action==='status'?store.status(claims):store.complete(claims)));
   }

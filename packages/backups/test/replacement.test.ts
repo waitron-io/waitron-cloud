@@ -154,10 +154,12 @@ test('taking a preparation venue live retires its recovery and verification auth
  const {rows: [job]} = await db.pool.query(`UPDATE backup_jobs SET status='running', claim_id=$2,
    lease_until=clock_timestamp()+interval '2 minutes', attempts=attempts+1
    WHERE kind='verify' AND target_id=$1 RETURNING id,attempts`, [f.point.id,claimId]);
- const publicKey = target().publicKey;
+ const candidate = target();
+ const customerCatalogue = new BackupCatalogue(db.pool, f.vault,
+  () => { throw Error('provisioning does not access the archive'); }, 'existing', undefined, true);
  const registration = await transaction(db.pool, client => switchPreparationVenue(client, {
-  accountId: f.owner.accountId, venueId, sourceInstallationId, publicKey,
- }));
+  accountId: f.owner.accountId, venueId, sourceInstallationId, publicKey: candidate.publicKey,
+ }, (transactionClient, id, location) => customerCatalogue.provision(id, location, transactionClient)));
  assert.ok(registration, 'the owner receives a production registration for the same venue');
  assert.equal(registration.venueId, venueId);
  assert.notEqual(registration.installationId, sourceInstallationId);
@@ -172,6 +174,27 @@ test('taking a preparation venue live retires its recovery and verification auth
  assert.equal(recovery.status, 'closed');
  await assert.rejects(replacement.complete(f.t.id, f.session.token, f.session.csrfToken, confirm(f)), /unavailable/);
  await assert.rejects(publish(), /revoked/);
+
+ const {installationId} = registration;
+ const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type: 'pkcs8', format: 'der'}).toString('base64url'));
+ const captures = new BackupCaptures(db.pool, issuer, origin, {
+  vault: f.vault,
+  objects: () => { throw Error('reservation does not access the archive'); },
+  async grant() { throw Error('this box uses a signed upload'); },
+  async signUpload() { return {uploadUrl: 'https://store.test/synthetic-upload', expiresAt: new Date(Date.now() + 600000).toISOString()}; },
+  customerSnapshotsOnly: true,
+ });
+ const issuedAt = Date.now(), operationId = randomUUID();
+ const lease = issuer.issue({origin, leaseId: randomUUID(), installationId, venueId, environment: 'production',
+  publicKey: candidate.publicKey, issuedAt, expiresAt: issuedAt + 600000});
+ const bytes = encodeMachine({origin, action: 'backup-reserve', installationId, operationId, issuedAt,
+  lease: JSON.stringify(lease), body: '{"upload":"presigned-put-v1"}'});
+ const reservation = await captures.execute('backup-reserve', {payload: bytes.toString('base64url'), signature: candidate.sign(bytes)});
+ assert.equal(reservation.venueId, venueId);
+ assert.equal(reservation.installationId, installationId);
+ assert.equal(reservation.keyVersion, 2);
+ assert.ok('recoveryKey' in reservation);
+ assert.notEqual(reservation.recoveryKey, f.capture.keys.recoveryKey);
 });
 test('a restored continuous operation keeps the existing owner-confirmed replacement path',async()=>{
  const f=await ready(),generation=`gen-2-${f.point.sourceNodeId}-20260925T190000Z`;

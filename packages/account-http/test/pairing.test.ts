@@ -507,6 +507,98 @@ test('the account sees the signed venue name after pairing and nameless replacem
   assert.equal(await name(),'Café Luna');
 });
 
+async function preparationInstallation() {
+  const source = machine();
+  assert.equal((await source.call('start', {venueName: 'Café Sol'})).status, 200);
+  assert.equal((await browser('approve', choice(source))).status, 200);
+  const completed = await source.call('complete');
+  assert.equal(completed.status, 200);
+  const {registration: {venueId, installationId}} = await completed.json();
+  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [venueId]);
+  return {venueId, sourceInstallationId: installationId};
+}
+
+function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, pool = db.pool) {
+  const keys = generateKeyPairSync('ed25519');
+  const requestId = randomUUID(), publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
+  const binding = {...source, nodeId: randomUUID(), tunnelPublicKey: randomBytes(32).toString('base64')};
+  const code = '78432165';
+  const target = createAccountApp({pool, outbox: db.outbox, config: settings(), leaseIssuer: issuer, preparationGoLive: true});
+  function proof(action: 'start' | 'status' | 'complete', changed: Partial<typeof binding> = {}) {
+    const b = {...binding, ...changed};
+    const args = action === 'start' ? [code, 'Name from the new box'] : action === 'status' ? [] : [owner.organisationId, owner.legalBusinessId];
+    const bytes = Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1', origin, action, requestId, publicKey,
+      'production', Date.now(), b.venueId, b.sourceInstallationId, b.nodeId, b.tunnelPublicKey, args]));
+    return {payload: bytes.toString('base64url'), signature: sign(null, bytes, keys.privateKey).toString('base64url')};
+  }
+  const account = (action: 'inspect' | 'approve', change: {legalBusinessId?: string} = {}) => request('/api/account/pairing/'+action,
+    action === 'inspect' ? {requestId, code} : {requestId, code, organisationId: owner.organisationId, legalBusinessId: owner.legalBusinessId, ...change},
+    {origin, cookie, 'x-csrf-token': csrf}, target);
+  const call = (action: 'start' | 'status' | 'complete', changed?: Partial<typeof binding>, runtime = target) =>
+    request('/api/pairing/'+action, proof(action, changed), {}, runtime);
+  return {requestId, account, call, proof, target};
+}
+
+test('preparation go-live reuses pairing and reads back the one completed switch', async () => {
+  const source = await preparationInstallation(), box = goLive(source), readback = goLive(source, db.secondPool);
+  assert.equal((await box.call('start', {}, app)).status, 401);
+  const signedStart = box.proof('start'), signature = Buffer.from(signedStart.signature, 'base64url');
+  signature[0] = signature[0]! ^ 1;
+  assert.equal((await request('/api/pairing/start', {...signedStart, signature: signature.toString('base64url')}, {}, box.target)).status, 401);
+  const started = await box.call('start');
+  assert.equal(started.status, 200, await started.clone().text());
+  assert.equal((await started.json()).state, 'awaiting_cloud');
+  assert.equal((await box.call('complete')).status, 400);
+  const inspected = await box.account('inspect');
+  assert.equal(inspected.status, 200);
+  assert.equal((await inspected.json()).venueName, 'Café Sol');
+  assert.equal((await box.account('approve', {legalBusinessId: randomUUID()})).status, 403);
+  assert.equal((await box.account('approve')).status, 200);
+  assert.equal((await (await box.call('status')).json()).state, 'awaiting_local');
+  for (const changed of [{nodeId: randomUUID()}, {sourceInstallationId: randomUUID()}, {tunnelPublicKey: randomBytes(32).toString('base64')}]) {
+    assert.equal((await box.call('complete', changed)).status, 400);
+  }
+  const complete = await box.call('complete');
+  assert.equal(complete.status, 200, await complete.clone().text());
+  const result = await complete.json();
+  assert.equal(result.state, 'complete');
+  assert.equal(result.environment, 'production');
+  assert.equal(result.registration.venueId, source.venueId);
+  assert.notEqual(result.registration.installationId, source.sourceInstallationId);
+  assert.deepEqual(await (await box.call('status', {}, readback.target)).json(), result);
+  assert.deepEqual(await (await box.call('complete')).json(), result);
+  assert.equal((await box.call('status', {nodeId: randomUUID()})).status, 400);
+  assert.equal((await readback.call('start')).status, 200);
+  assert.equal((await readback.account('approve')).status, 403);
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1', [result.registration.installationId]);
+  assert.equal((await box.call('status')).status, 400);
+  assert.equal((await box.call('complete')).status, 400);
+});
+
+test('only one approved go-live attempt can switch the same preparation source', async () => {
+  const source = await preparationInstallation(), a = goLive(source), b = goLive(source, db.secondPool);
+  for (const box of [a, b]) {
+    assert.equal((await box.call('start')).status, 200);
+    assert.equal((await box.account('approve')).status, 200);
+  }
+  const replies = await Promise.all([a.call('complete'), b.call('complete')]);
+  assert.deepEqual(replies.map(reply => reply.status).sort(), [200, 400]);
+  const result = await replies.find(reply => reply.ok)!.json();
+  assert.deepEqual((await db.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL', [source.venueId])).rows,
+    [{id: result.registration.installationId}]);
+});
+
+test('preparation go-live refuses an expired approval and a member with registration rights', async () => {
+  const box = goLive(await preparationInstallation());
+  assert.equal((await box.call('start')).status, 200);
+  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1', [owner.accountId]);
+  assert.equal((await box.account('approve')).status, 403);
+  await db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1', [owner.accountId]);
+  assert.equal((await box.account('approve')).status, 200);
+  await db.pool.query("UPDATE pairing_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1", [box.requestId]);
+  assert.equal((await box.call('complete')).status, 400);
+});
+
 test('machine and browser authority, action, origin, method and shape stay separate',async()=>{
   const m=machine();
   assert.equal((await request('/api/pairing/start',m.proof('start'),{origin})).status,403);

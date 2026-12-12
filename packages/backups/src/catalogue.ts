@@ -515,9 +515,9 @@ export class BackupCatalogue {
       return {archiveManifestVersion: 1, capturedAt: selected.capturedAt, archiveSha256: selected.digest, laterChanges: 'unknown'};
     }));
   }
-  async provision(installationId: string, l: StorageLocation) {
+  async provision(installationId: string, l: StorageLocation, client?: PoolClient) {
     validateLocation(l);
-    return transaction(this.#pool, async (client) => {
+    const provision = async (client: PoolClient) => {
       const install = await active(client, installationId, this.#planMode, this.#customerSnapshotsOnly),
         prior = (
           await client.query(
@@ -571,7 +571,8 @@ export class BackupCatalogue {
         "UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1",
         [installationId],
       );
-    }).catch((error) => {
+    };
+    return (client ? provision(client) : transaction(this.#pool, provision)).catch((error) => {
       if (uniqueViolation(error, "backup_locations_endpoint_bucket_key"))
         backupFail("conflict");
       throw error;
