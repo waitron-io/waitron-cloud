@@ -137,7 +137,7 @@ async function publicationSession<T>(pool:Pool,id:string,deadline:PublicationDea
     finally{client.release(discard);client.removeListener('error',onError);}
   }
 }
-const realSnapshotVenue = "(v.environment='production' AND v.venue_kind IS NULL)";
+const realSnapshotVenue = "v.environment='production'";
 export const customerSnapshotVenue = `(${realSnapshotVenue} OR (v.environment='test' AND v.venue_kind='preparation'))`;
 export function snapshotVenueSql(customerOnly: string) {
   return `(CASE WHEN ${customerOnly}::boolean THEN ${customerSnapshotVenue} ELSE v.environment='test' END)`;

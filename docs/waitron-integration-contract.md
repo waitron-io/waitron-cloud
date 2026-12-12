@@ -32,10 +32,12 @@ catalogue and guided recovery screens.
 
 In customer mode, a preparation venue uses the signed capture exchange with a
 `test` lease and a `preproduction` archive. A real venue uses a `production`
-lease and archive. Cloud checks the venue kind and archive environment before
-it makes a snapshot available for recovery. The venue's owner approves the
-existing v2 recovery request. The replacement signs the existing envelope's
-environment field with `test` for preparation or `production` for a real venue.
+lease and archive. The verifier checks the archive's environment against the
+venue before Cloud offers it for recovery. The venue's owner approves the
+existing v2 recovery request. The receiving box checks that it can restore the
+archive in its own environment. The replacement then signs the existing
+envelope's environment field with `test` for preparation or `production` for a
+real venue.
 A paired real Waitron upload and restore must pass before venue go-live.
 
 Test venue-level publication has a separate work deadline. Cloud stops at the
@@ -62,17 +64,18 @@ Its measured gateway, cell-movement, continuous-restore, snapshot-restore and ma
 replacement times are recorded in [the executable proof](local-backups.md#run-the-proof).
 
 For an unreadable saved replacement request, Cloud also accepts
-`POST /api/replacement/reissue`. Use the existing `waitron-cloud-replacement-v1`
-ten-field payload with action `reissue`, signed by the retained recovery key and
-fresh installation key. Generate a new tunnel key as well; the pending proposal’s
+`POST /api/replacement/reissue`. Use the existing `waitron-cloud-replacement-v2`
+payload with action `reissue`, the venue environment, and signatures from the retained
+recovery key and fresh installation key. Generate a new tunnel key as well; the pending proposal’s
 tunnel key cannot be reused. Its machine response has the same fields as prepare/status.
 An absent proposal is created; a pending proposal can receive fresh keys without
 changing the recovery ID, venue/source bindings, creation time or original expiry.
 The box must set the unreadable replacement file aside and durably save new keys
 before sending; retry a lost reply with those keys. Identical keys replay a saved
 proposal or completed result; different keys after completion conflict. The existing
-owner confirmation still controls activation. Admission stays test-only and requires
-an open restored recovery; missing recovery authority cannot use it. Reissue uses
+owner confirmation still controls activation. Customer snapshot recovery admits
+preparation and real venues in their own environments. Creating or changing a proposal
+requires a restored recovery that has yet to expire. Reissue uses
 30 requests per minute per authenticated recovery ID as well as the existing IP
 limit. The matching Waitron button and file handling remain separate work.
 

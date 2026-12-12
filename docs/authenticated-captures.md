@@ -27,6 +27,9 @@ exchange to the operator's configured storage endpoint and region.
 For a customer-shaped local rehearsal, run both the account server and
 `packages/backups/src/worker-cli.ts` with `NODE_ENV=production` and the existing
 local storage and verifier settings. Keep the engineer plan settings unset.
+The rehearsal provisions a real venue through `BackupCatalogue.provision` with
+customer snapshot mode enabled. A production storage provisioning command
+remains open.
 A preparation venue uses a signed `test` lease and a `preproduction` archive.
 A real venue uses a signed `production` lease and a `production` archive. For
 recovery, configure the account server's `CLOUD_RECOVERY_ACTIVE_KEY_ID` and

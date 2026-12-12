@@ -61,9 +61,8 @@ export class ReplacementStore {
   const old=(await client.query('SELECT * FROM installations WHERE venue_id=$1 AND superseded_by IS NULL FOR UPDATE',[r.venue_id])).rows[0];
   if(!old)backupFail('unavailable');
   const l=await lockVenue(client,r.venue_id,this.#customerSnapshotsOnly);
-  if(l.environment!==r.environment)backupFail('permission_denied');
   const p=(await client.query('SELECT * FROM installation_replacements WHERE id=$1 FOR UPDATE',[id])).rows[0];
-  return {r,old,l,p};
+  return {r:{...r,environment:l.environment},old,l,p};
  }
  async #activeInstallation(client:PoolClient,p:Record<string,any>){
   if(!(await client.query('SELECT id FROM installations WHERE id=$1 AND revoked_at IS NULL AND superseded_by IS NULL FOR SHARE',[p.result.registration.installationId])).rowCount)backupFail('revoked');
@@ -80,16 +79,16 @@ export class ReplacementStore {
    const prior=(await client.query('SELECT * FROM installation_replacements WHERE id=$1',[c.id])).rows[0];
    if(prior?.result){
     bound(prior,c);const r=await recovery(client,c.id,this.#customerSnapshotsOnly);
-    if(c.environment!==r.environment)backupFail('permission_denied');
+    let environment=r.environment;
     if(this.planMode!=='existing'){await permission(client,r.account_id,r.venue_id);await backupPlan(client,r.venue_id,this.planMode);}
     if(r.kind==='snapshot'){
      await lockVerificationPolicy(client);
      if(this.#customerSnapshotsOnly)await lockCustomerSnapshotVenue(client,r.venue_id);
      // Completion also locks the installation before its backup location.
      await this.#activeInstallation(client,prior);
-     const l=await lockVenue(client,r.venue_id,this.#customerSnapshotsOnly);
-     if(l.environment!==r.environment)backupFail('permission_denied');
+     environment=(await lockVenue(client,r.venue_id,this.#customerSnapshotsOnly)).environment;
     }
+    if(c.environment!==environment)backupFail('permission_denied');
     const result=await this.#activeResult(client,prior);claims(this.origin,action,envelope);return result;
    }
    const {r,old,l,p}=await this.#locked(client,c.id);
@@ -116,8 +115,7 @@ export class ReplacementStore {
    const r=await recovery(client,id,this.#customerSnapshotsOnly),s=await resolveSession(client,token,{csrfToken:csrf,touch:false});if(s.accountId!==r.account_id)backupFail('permission_denied');await permission(client,s.accountId,r.venue_id,true);
    if(r.kind==='snapshot'){
     await lockVerificationPolicy(client);
-    const l=await lockVenue(client,r.venue_id,this.#customerSnapshotsOnly);
-    if(l.environment!==r.environment)backupFail('permission_denied');
+    r.environment=(await lockVenue(client,r.venue_id,this.#customerSnapshotsOnly)).environment;
    }
    const p=(await client.query('SELECT * FROM installation_replacements WHERE id=$1',[id])).rows[0];
    if(p)await snapshotBinding(client,r,'unavailable');
