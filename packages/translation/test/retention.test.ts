@@ -6,6 +6,7 @@ import {createLeaseIssuer,transaction} from '@waitron-cloud/registration';
 import {collectJob,createJob,createLoopbackOpenAiClient,jobFingerprint,lockVenue,monthSpend,parseJob,readJob,releaseJob,sweepTranslationJobs,TranslationError,TranslationWorker,writtenItems} from '../src/index.ts';
 import {connectedVenue,database,giveConsent} from './fixtures.ts';
 import {echoFirstPass,emptyReview,isReview,startFakeOpenAi} from './fake-openai.ts';
+import {captureQuery,explainScans,scaleRows} from './query-plan.ts';
 let db:Awaited<ReturnType<typeof database>>;
 const origin='https://cloud.example.test',issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
 before(async()=>{db=await database();});after(async()=>db?.close());
@@ -182,4 +183,46 @@ test('expiry retains the real completed-job usage ledger and cap spend without k
   assert.deepEqual((await db.pool.query('SELECT * FROM usage_events WHERE source_reference=$1 ORDER BY event_type',[job.id])).rows,ledger);
   assert.equal(await transaction(db.pool,c=>monthSpend(c,v.venueId)),before);
  }finally{await fake.close();}
+});
+
+test('sweep visits at most the pass limit plus locked due jobs at launch volume',async t=>{
+ await drain();
+ const v=await connectedVenue(db,issuer,origin);
+ const query=await captureQuery(db.pool,async()=>{
+  assert.deepEqual(await sweepTranslationJobs(db.pool),{expired:0});
+ });
+ await db.pool.query(`INSERT INTO translation_jobs(id,installation_id,venue_id,operation_id,job_sha256,job_bytes,state,total,done,provider,model,prompt_version,created_at,finished_at)
+  SELECT gen_random_uuid(),$1,$2,gen_random_uuid(),repeat('a',64),10,
+   CASE WHEN n%2=0 THEN 'expired' ELSE 'done' END,1,1,'openai','gpt-6-luna','translate-all-v1',
+   now()-interval '30 days',now()-CASE WHEN n%2=0 THEN interval '29 days' ELSE interval '1 hour' END
+  FROM generate_series(1,$3) n`,[v.installationId,v.venueId,scaleRows]);
+ const locked=await aged(v,'done','48 hours');
+ await db.pool.query(`WITH open_venues AS (
+  INSERT INTO venues(id,organisation_id,legal_business_id,environment)
+   SELECT gen_random_uuid(),$1,$2,'test' FROM generate_series(1,101) RETURNING id
+ ), boxes AS (
+  INSERT INTO installations(id,venue_id,public_key) SELECT gen_random_uuid(),id,id::text FROM open_venues RETURNING id,venue_id
+ )
+ INSERT INTO translation_jobs(id,installation_id,venue_id,operation_id,job_sha256,job_bytes,state,total,done,provider,model,prompt_version,created_at)
+  SELECT gen_random_uuid(),id,venue_id,gen_random_uuid(),repeat('a',64),10,'queued',1,0,'openai','gpt-6-luna','translate-all-v1',
+   now()-interval '25 hours' FROM boxes`,[v.organisationId,v.legalBusinessId]);
+ await db.pool.query('ANALYZE translation_jobs');
+ async function checkReadBound(limit:number){
+  const scans=await explainScans(db.pool,query);
+  t.diagnostic(`${scaleRows} history rows, ceiling ${limit}: ${JSON.stringify(scans)}`);
+  const jobs=scans.find(scan=>scan.relation==='translation_jobs');
+  assert.ok(jobs);
+  assert.ok(jobs.visited<=limit,`cleanup read ${jobs.visited} candidate rows, expected at most ${limit}`);
+  assert.equal(jobs.returned,limit);
+  assert.match(jobs.condition??'',/<=/);
+ }
+ await checkReadBound(100);
+ const client=await db.secondPool.connect();
+ try{
+  await client.query('BEGIN');
+  await readJob(client,v.installationId,locked);
+  await checkReadBound(101);
+  assert.deepEqual(await sweepTranslationJobs(db.pool),{expired:100});
+  assert.equal((await look(locked)).state,'done');
+ }finally{try{await client.query('ROLLBACK');}finally{client.release();}}
 });

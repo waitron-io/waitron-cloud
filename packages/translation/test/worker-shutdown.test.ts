@@ -60,7 +60,7 @@ async function untilBlocked(child:ReturnType<typeof worker>){
   const deadline=performance.now()+6000;
   while(performance.now()<deadline){
     const rows=await sessions(child);
-    if(rows.length===1&&rows[0].state==='active'&&rows[0].wait_event_type==='Lock'&&rows[0].query.startsWith('SELECT id FROM translation_jobs')&&rows[0].query.includes("state IN ('done','partly_done','failed')"))return;
+    if(rows.length===1&&rows[0].state==='active'&&rows[0].wait_event_type==='Lock'&&rows[0].query.startsWith('SELECT id FROM translation_jobs')&&rows[0].query.includes("state IN ('queued','running','done','partly_done','failed')"))return;
     assert.equal(child.process.exitCode,null,`worker exited early: ${child.output().stderr}`);
     assert.equal(child.process.signalCode,null,'worker was terminated before the database observation');
     await delay(20);
@@ -85,7 +85,7 @@ for(const signal of ['SIGINT','SIGTERM'] as const){
       assert.equal(rows.length,1,'the blocked cleanup retains its connection until lock release');
       assert.equal(rows[0].state,'active');assert.equal(rows[0].wait_event_type,'Lock');
       assert.ok(rows[0].query.startsWith('SELECT id FROM translation_jobs'));
-      assert.ok(rows[0].query.includes("state IN ('done','partly_done','failed')"),'the blocked query is retention, not a new job claim');
+      assert.ok(rows[0].query.includes("state IN ('queued','running','done','partly_done','failed')"),'the blocked query is retention, not a new job claim');
       const releasedAt=performance.now();await lock.query('ROLLBACK');
       const timer=setTimeout(()=>child!.process.kill('SIGKILL'),6000);
       try{

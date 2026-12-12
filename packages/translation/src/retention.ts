@@ -1,12 +1,13 @@
 import type {Pool,PoolClient} from 'pg';
 import {releaseUnstartedAllowance,transaction} from '@waitron-cloud/registration';
+const retentionTime="CASE WHEN state IN ('queued','running') THEN created_at ELSE finished_at END";
 export async function sweepTranslationJobs(pool:Pool,limit=100):Promise<{expired:number}>{
  if(!Number.isInteger(limit)||limit<1||limit>1000)throw new Error('translation_sweep_limit');
  return transaction(pool,async client=>{
   const ids=(await client.query<{id:string}>(`SELECT id FROM translation_jobs
-   WHERE (state IN ('done','partly_done','failed') AND finished_at<=clock_timestamp()-interval '24 hours')
-    OR (state IN ('queued','running') AND created_at<=clock_timestamp()-interval '24 hours')
-   ORDER BY created_at,id LIMIT $1 FOR UPDATE SKIP LOCKED`,[limit])).rows.map(r=>r.id);
+   WHERE state IN ('queued','running','done','partly_done','failed')
+    AND (${retentionTime})<=statement_timestamp()-interval '24 hours'
+   ORDER BY (${retentionTime}),id LIMIT $1 FOR UPDATE SKIP LOCKED`,[limit])).rows.map(r=>r.id);
   if(!ids.length)return {expired:0};
   await expireLockedJobs(client,ids);
   return {expired:ids.length};

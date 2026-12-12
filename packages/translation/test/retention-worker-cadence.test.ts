@@ -27,7 +27,7 @@ async function run(mode:'cadence'|'retry'){
      const s=globalThis.retentionCadence;
      if(sql.includes('FROM schema_migrations'))return {rows:[{count:values[0].length}]};
      if(['BEGIN','COMMIT','ROLLBACK'].includes(sql))return {rows:[]};
-     if(sql.includes("state IN ('done'")){
+     if(sql.includes("state IN ('queued','running','done','partly_done','failed')")){
       s.sweeps.push(s.now);
       if(${JSON.stringify(mode)}==='retry'&&s.sweeps.length===1)throw Error('controlled cleanup refusal');
       return {rows:[]};

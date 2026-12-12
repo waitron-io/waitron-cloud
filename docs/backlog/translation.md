@@ -21,8 +21,6 @@ Remaining work:
   - Lock order across worker, release and installation revocation (a mixed-traffic probe
     samples only one ordering); a job aging after lease admission; a built release image and
     active-provider Compose shutdown.
-  - Retained-history growth at launch volume: the 50,000-row probe used a sequential scan, and
-    the per-pass limit does not bound rows scanned. Consent listing at deployment scale.
   - Startup cleanup failure makes the enabled portal unavailable: review that availability
     policy before enabling translation.
   - Before enabling submit, jointly qualify language recognition and canonical duplicates. The
