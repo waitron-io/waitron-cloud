@@ -32,8 +32,7 @@ async function lock(client:PoolClient,id:string):Promise<Row> {
 }
 async function available(client:PoolClient,row:Row,checkInstallation=true) {
   if(row.result) {
-    if(checkInstallation&&!(await client.query(`SELECT id FROM installations WHERE id=$1 AND revoked_at IS NULL
-      AND (NOT $2::boolean OR superseded_by IS NULL) FOR SHARE`,[row.result.installationId,!!row.go_live])).rowCount)throw new PairingError('pairing_unavailable');
+    if(checkInstallation&&!(await client.query('SELECT id FROM installations WHERE id=$1 AND revoked_at IS NULL FOR SHARE',[row.result.installationId])).rowCount)throw new PairingError('pairing_unavailable');
   }else if(row.failed_codes>=5||!(await client.query('SELECT expires_at>clock_timestamp() AS valid FROM pairing_requests WHERE id=$1',[row.id])).rows[0]?.valid)throw new PairingError('pairing_unavailable');
 }
 async function view(client:PoolClient,row:Row):Promise<PairingView> {
@@ -127,7 +126,7 @@ export class PairingStore {
   async start(c:PairingAttempt):Promise<PairingView> {
     return transaction(this.#pool,async client=>{
       await client.query(`INSERT INTO pairing_requests(id,public_key,requested_venue_id,environment,code_hash,venue_name,go_live) VALUES($1,$2,$3,$4,$5,$6,$7)
-        ON CONFLICT(id) DO NOTHING`,[c.requestId,c.publicKey,c.venueId||null,c.environment,this.#codes.protect({id:c.requestId,public_key:c.publicKey,requested_venue_id:c.venueId||null,environment:c.environment},c.code),c.venueName||null,c.goLive??null]);
+        ON CONFLICT(id) DO NOTHING`,[c.requestId,c.publicKey,c.venueId||null,c.environment,this.#codes.protect({id:c.requestId,public_key:c.publicKey,requested_venue_id:c.venueId||null,environment:c.environment},c.code),c.goLive?null:c.venueName||null,c.goLive??null]);
       const row=await lock(client,c.requestId);machineBinding(row,c);
       if(!this.#codes.matches(row,row.code_hash,c.code))throw new PairingError('binding_conflict');
       await available(client,row);return view(client,row);
