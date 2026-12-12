@@ -147,7 +147,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const pairingCodeKeys=options.pairingCodeKeys===undefined?(pairingCodeKeysFromEnv(process.env)??null):options.pairingCodeKeys;
   const origin = new URL(config.portalOrigin); const secure = origin.protocol === 'https:';
   const captures=options.captures&&options.leaseIssuer?new BackupCaptures(pool,options.leaseIssuer,config.portalOrigin,{...options.captures,planMode:options.planMode},options.leaseTrust):undefined;
-  const recoveryCaptures=options.captures&&!options.captures.preparationOnly?{...options.captures,planMode:options.planMode}:undefined;
+  const recoveryCaptures=options.captures?{...options.captures,planMode:options.planMode}:undefined;
   const exitDownloads=options.captures&&(options.planMode==='test-free-paid'||options.planMode==='test-venue-levels')
     ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges):undefined;
   const translation=options.translation&&options.leaseIssuer?(options.translationMachine??new TranslationMachine(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,undefined,options.planMode,allowances)):undefined;

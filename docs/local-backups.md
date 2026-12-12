@@ -370,8 +370,9 @@ archive assembly/encryption/restore and customer cancellation policy remain unme
 the `test` installation environment. In a customer-shaped local run, the account
 server and worker additionally require the preparation venue label before accepting
 and verifying a snapshot. Capture uses the [authenticated installation adapter](authenticated-captures.md).
-The guided recovery path below uses the engineer test settings. Preparation
-recovery is still open.
+To restore a verified preparation snapshot in the customer-shaped settings,
+start recovery on a replacement box. Approve the snapshot and confirm the
+replacement as the preparation venue’s owner.
 The caller supplies a persistent 32-byte master key outside PostgreSQL; key versions
 are encrypted and authenticated against their venue and version. Losing this master
 key loses access to those backups. Rotation retains old versions; deletion is absent.

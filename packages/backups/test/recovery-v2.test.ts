@@ -9,11 +9,44 @@ import {ManagedStreams} from '../src/managed-streams.ts';
 import {admitPointFixture,verifyPointFixture} from './fixtures/verification.ts';
 import {requestPayloadV2,recoveryPayloadV2} from '../src/recovery-v2.ts';
 import {database} from '../../account-http/test/fixtures.ts';
-import {verifyRecoveryRequest,requestPayload} from '../src/recovery-request.ts';
+import {RecoveryRequests,verifyRecoveryRequest,requestPayload} from '../src/recovery-request.ts';
+import {BackupRecovery} from '../src/recovery.ts';
 import {fixtureTarget} from './fixtures/verification.ts';
 import {machineTarget,otherTarget,recoveryFixture,origin} from './fixtures/recovery-v2.ts';
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
+test('preparation recovery approves only the owner’s labelled preparation venue',async()=>{
+ const other=await recoveryFixture(db),f=await recoveryFixture(db),t=machineTarget();
+ const requests=new RecoveryRequests(db.pool,f.vault,origin,undefined,'existing',true);
+ await requests.machine('start',t.envelope('start'));
+ await assert.rejects(requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input),/permission_denied/);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ await assert.rejects(requests.approve(t.id,t.code,other.session.token,other.session.csrfToken,f.input),/permission_denied/);
+ const approved=await requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
+ assert.equal(approved.operation?.venueId,f.installed.venueId);
+ assert.equal(approved.operation?.pointId,f.point.id);
+});
+test('preparation recovery refuses new and previously saved continuous requests',async()=>{
+ const t=machineTarget(),f=await recoveryFixture(db);
+ const requests=new RecoveryRequests(db.pool,f.vault,origin,undefined,'existing',true);
+ const legacy=t.envelope('start','',Date.now(),origin,1);
+ await assert.rejects(requests.machine('start',legacy),/permission_denied/);
+ assert.equal((await db.pool.query('SELECT id FROM backup_recovery_requests WHERE id=$1',[t.id])).rowCount,0);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ await f.requests.machine('start',legacy);
+ await assert.rejects(requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input),/permission_denied/);
+});
+test('preparation recovery stops listing copies and releasing keys when the venue loses its label',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget();
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ await f.requests.machine('start',t.envelope('start'));
+ await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
+ const recovery=new BackupRecovery(db.pool,f.vault,origin,undefined,'existing',true);
+ assert.deepEqual((await recovery.points(t.id,t.envelope('points'))).points.map(p=>p.id),[f.point.id]);
+ await db.pool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.installed.venueId]);
+ await assert.rejects(recovery.points(t.id,t.envelope('points')),/permission_denied/);
+ await assert.rejects(recovery.target(t.id,'read',t.envelope('read',f.point.digest)),/permission_denied/);
+});
 test('accepted recovery retains its authorising session beyond prompt and browser idle deadlines',async()=>{
  const f=await recoveryFixture(db),t=machineTarget();await f.requests.machine('start',t.envelope('start'));
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);

@@ -9,13 +9,41 @@ import {machineTarget,otherTarget,recoveryFixture,origin} from '../../backups/te
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
 let fixtureNumber=0;
-async function fixture(){
+async function fixture(preparationOnly=false){
  const f=await recoveryFixture(db);let grants=0,credentialBytes=6;
- const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{vault:f.vault,objects:()=>f.store,async grant(){grants++;return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{preparationOnly,vault:f.vault,objects:()=>f.store,async grant(){grants++;return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
  const bindings={incoming:{socket:{remoteAddress:'192.0.2.'+(++fixtureNumber)}}};
  const post=(action:string,body:unknown,owner=false,headers:Record<string,string>={})=>app.request(origin+(owner?'/api/account/recovery/':'/api/recovery/')+action,{method:'POST',headers:{'content-type':'application/json',...(owner?{origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken}:{}),...headers},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
  return {...f,post,app,bindings,grants:()=>grants,setCredentialBytes:(bytes:number)=>{credentialBytes=bytes;}};
 }
+test('the preparation account issues a restore grant for the snapshot selected by the replacement box',async()=>{
+ const f=await fixture(true),t=machineTarget();
+ assert.equal((await f.post('start',t.envelope('start'))).status,200);
+ const inspect=()=>f.post('inspect',{requestId:t.id,code:t.code,venueId:f.installed.venueId},true,{'x-waitron-recovery-sources':'1'});
+ const ineligible=await inspect();
+ assert.equal(ineligible.status,200);
+ assert.deepEqual((await ineligible.json()).snapshotCheck,{venueId:f.installed.venueId,status:'unavailable'});
+ const approval={requestId:t.id,code:t.code,source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:'true',acceptDataLoss:'true'};
+ const denied=await f.post('approve',approval,true);
+ assert.equal(denied.status,403);
+ assert.deepEqual(await denied.json(),{error:'permission_denied'});
+ await db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[f.installed.venueId,f.owner.accountId]);
+ const demo=await inspect();
+ assert.equal(demo.status,200);
+ assert.deepEqual((await demo.json()).snapshotCheck,{venueId:f.installed.venueId,status:'unavailable'});
+ await db.pool.query("UPDATE venues SET venue_kind='preparation',demo_account_id=NULL,demo_expires_at=NULL WHERE id=$1",[f.installed.venueId]);
+ const eligible=await inspect();
+ assert.equal(eligible.status,200);
+ assert.deepEqual((await eligible.json()).snapshotCheck,{venueId:f.installed.venueId,status:'checked'});
+ assert.equal((await f.post('approve',approval,true)).status,200);
+ assert.equal((await f.post('select',t.envelope('select',f.point.id))).status,200);
+ const read=await f.post('read',t.envelope('read',f.point.digest));
+ assert.equal(read.status,200);
+ const grant=await read.json();
+ assert.equal(grant.point.id,f.point.id);
+ assert.equal(grant.recoveryKey,f.capture.keys.recoveryKey);
+ assert.equal(f.grants(),1);
+});
 for(const action of ['read','restored'] as const)test(`a lapsed approving session asks for fresh proof on machine ${action}`,async()=>{
  const f=await fixture(),t=machineTarget();await f.post('start',t.envelope('start'));
  await f.post('approve',{requestId:t.id,code:t.code,pointId:f.point.id,oldServerUnavailable:'true',acceptDataLoss:'true'},true);

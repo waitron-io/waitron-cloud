@@ -30,10 +30,11 @@ async function available(client:PoolClient,row:Row){if(!row.operation_id&&(row.f
 function view(row:Row){return {requestId:row.id,state:row.operation_id?'approved' as const:'awaiting_owner' as const,expiresAt:row.expires_at.toISOString(),operationId:row.operation_id};}
 /** Request locks precede account, membership, policy and venue locks, including direct recovery starts. */
 export class RecoveryRequests {
- readonly planMode:PlanMode;readonly pool:Pool;readonly vault:BackupKeyVault;readonly origin:string;readonly #codes:RecoveryCodes;
- constructor(pool:Pool,vault:BackupKeyVault,origin:string,keys:RecoveryCodeKeys|null|undefined=recoveryCodeKeysFromEnv(process.env),planMode:PlanMode='existing'){this.planMode=planMode;this.pool=pool;this.vault=vault;this.origin=origin;this.#codes=new RecoveryCodes(keys??undefined);}
+ readonly planMode:PlanMode;readonly pool:Pool;readonly vault:BackupKeyVault;readonly origin:string;readonly #codes:RecoveryCodes;readonly #preparationOnly:boolean;
+ constructor(pool:Pool,vault:BackupKeyVault,origin:string,keys:RecoveryCodeKeys|null|undefined=recoveryCodeKeysFromEnv(process.env),planMode:PlanMode='existing',preparationOnly=false){this.planMode=planMode;this.#preparationOnly=preparationOnly;this.pool=pool;this.vault=vault;this.origin=origin;this.#codes=new RecoveryCodes(keys??undefined);}
  async machine(action:Action,proof:RecoveryMachineEnvelope){
   const c=verifyRecoveryRequest(this.origin,action,proof);
+  if(this.#preparationOnly&&c.version!==2)backupFail('permission_denied');
   return transaction(this.pool,async client=>{
    if(action==='start'){
     if((await client.query('SELECT 1 FROM installations WHERE public_key=$1 UNION ALL SELECT 1 FROM backup_recoveries WHERE target_public_key=$1 AND id<>$2',[c.publicKey,c.id])).rowCount)backupFail('target_not_fresh');
@@ -45,11 +46,11 @@ export class RecoveryRequests {
  async #browser(id:string,code:string,token:string,csrf:string,input?:RecoveryApprovalInput,sources?:SourceInspection){
   const result=await transaction(this.pool,async client=>{
    const row=await lock(client,id),session=input?await requireConnectionProof(client,token,csrf):await resolveSession(client,token,{csrfToken:csrf,touch:false});await available(client,row);
-   if(row.account_id&&row.account_id!==session.accountId)backupFail('permission_denied');
+   if((row.account_id&&row.account_id!==session.accountId)||(this.#preparationOnly&&row.protocol_version!==2))backupFail('permission_denied');
    // Check key availability even for malformed guesses, so an outage cannot spend attempts.
    const matches=this.#codes.matches(row,row.code_hash,typeof code==='string'?code:'');
    if(typeof code!=='string'||!/^\d{8}$/.test(code)||!matches){if(!row.operation_id)await client.query('UPDATE backup_recovery_requests SET failed_codes=LEAST(5,failed_codes+1) WHERE id=$1',[id]);return null;}
-   const recovery=new BackupRecovery(this.pool,this.vault,this.origin,client,this.planMode);
+   const recovery=new BackupRecovery(this.pool,this.vault,this.origin,client,this.planMode,this.#preparationOnly);
    if(input){
     const operation=await recovery.start(token,csrf,{...input,id,mode:'failure',targetPublicKey:row.public_key});
     await available(client,row);

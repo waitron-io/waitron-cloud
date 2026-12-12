@@ -137,7 +137,16 @@ async function publicationSession<T>(pool:Pool,id:string,deadline:PublicationDea
     finally{client.release(discard);client.removeListener('error',onError);}
   }
 }
-export async function lockVenue(client: PoolClient, id: string) {
+export async function lockPreparationVenue(client: PoolClient, id: string) {
+  // Hold the venue label until the caller finishes using its backup authority.
+  const {rowCount} = await client.query(
+    "SELECT id FROM venues WHERE id=$1 AND environment='test' AND venue_kind='preparation' FOR SHARE",
+    [id],
+  );
+  if (!rowCount) backupFail('permission_denied');
+}
+export async function lockVenue(client: PoolClient, id: string, preparationOnly = false) {
+  if (preparationOnly) await lockPreparationVenue(client, id);
   const row = (
     await client.query(
       "SELECT l.*,v.environment FROM backup_locations l JOIN venues v ON v.id=l.venue_id WHERE l.venue_id=$1 FOR UPDATE OF l",
