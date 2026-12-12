@@ -127,11 +127,12 @@ function validateProof(
   } catch {backupFail('invalid_proof');}
 }
 async function permission(client: PoolClient, account: string, venue: string, sessionAuthority=false) {
-  const allowed = await client.query(
-    `SELECT m.account_id FROM organisation_memberships m JOIN venues v ON v.organisation_id=m.organisation_id JOIN cloud_accounts a ON a.id=m.account_id WHERE v.id=$1 AND m.account_id=$2 AND m.is_owner AND a.disabled_at IS NULL AND ${sessionAuthority?organisationScopeSql('m.account_id','m.organisation_id'):'true'} FOR SHARE OF m,a`,
+  const {rows:[venueAccess]} = await client.query<{venue_kind:string|null}>(
+    `SELECT v.venue_kind FROM organisation_memberships m JOIN venues v ON v.organisation_id=m.organisation_id JOIN cloud_accounts a ON a.id=m.account_id WHERE v.id=$1 AND m.account_id=$2 AND m.is_owner AND a.disabled_at IS NULL AND ${sessionAuthority?organisationScopeSql('m.account_id','m.organisation_id'):'true'} FOR SHARE OF m,a`,
     [venue, account],
   );
-  if (!allowed.rowCount) backupFail("permission_denied");
+  if (!venueAccess) backupFail("permission_denied");
+  return venueAccess.venue_kind;
 }
 async function operation(client: PoolClient, id: string) {
   const row = (
@@ -504,13 +505,16 @@ export class BackupRecovery {
   async snapshotCheck(accountId: string, venueId: string, target: unknown) {
     if (!uuid(venueId)) backupFail('invalid_input');
     return this.#transaction(async (client) => {
-      await permission(client, accountId, venueId, true);
+      const venueKind = await permission(client, accountId, venueId, true);
+      const unavailable = {venueId, status:'unavailable' as const};
+      if (this.#preparationOnly && venueKind !== 'preparation') return unavailable;
       await backupPlan(client, venueId, this.#planMode);
       await lockVerificationPolicy(client);
       try {
         await lockVenue(client, venueId,this.#preparationOnly);
       } catch (error) {
-        if (error instanceof Error && error.message === 'backup.unavailable') return {venueId, status:'unavailable' as const};
+        if (error instanceof Error && (error.message === 'backup.unavailable'
+          || (this.#preparationOnly && error.message === 'backup.permission_denied'))) return unavailable;
         throw error;
       }
       const points = await checkedRecoveryPoints(client, venueId, snapshotRecoveryTarget(target).digest);

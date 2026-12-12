@@ -19,11 +19,18 @@ async function fixture(preparationOnly=false){
 test('the preparation account issues a restore grant for the snapshot selected by the replacement box',async()=>{
  const f=await fixture(true),t=machineTarget();
  assert.equal((await f.post('start',t.envelope('start'))).status,200);
+ const inspect=()=>f.post('inspect',{requestId:t.id,code:t.code,venueId:f.installed.venueId},true,{'x-waitron-recovery-sources':'1'});
+ const ineligible=await inspect();
+ assert.equal(ineligible.status,200);
+ assert.deepEqual((await ineligible.json()).snapshotCheck,{venueId:f.installed.venueId,status:'unavailable'});
  const approval={requestId:t.id,code:t.code,source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:'true',acceptDataLoss:'true'};
  const denied=await f.post('approve',approval,true);
  assert.equal(denied.status,403);
  assert.deepEqual(await denied.json(),{error:'permission_denied'});
  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ const eligible=await inspect();
+ assert.equal(eligible.status,200);
+ assert.deepEqual((await eligible.json()).snapshotCheck,{venueId:f.installed.venueId,status:'checked'});
  assert.equal((await f.post('approve',approval,true)).status,200);
  assert.equal((await f.post('select',t.envelope('select',f.point.id))).status,200);
  const read=await f.post('read',t.envelope('read',f.point.digest));
