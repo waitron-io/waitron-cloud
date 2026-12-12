@@ -8,7 +8,6 @@ export class RelayMessageError extends Error {
  constructor(code:RelayMessageError['code'],retryAfter?:number){super(code);this.code=code;this.retryAfter=retryAfter;}
 }
 export function messageError(code:RelayMessageError['code']):never{throw new RelayMessageError(code);}
-type RelayV1Class = 'invitation' | 'password_reset' | 'email_change';
 interface RelayRequest {
   messageId: string;
   grantId: string;
@@ -19,13 +18,15 @@ interface RelayRequest {
   timeZone: string;
   expiresAt: string;
 }
-interface RelayV1Body extends RelayRequest {
-  version: 1;
-  class: RelayV1Class;
-  token?: string;
-  code?: string;
-  codeExpiresAt?: string;
-}
+type RelayV1Body = RelayRequest & {version: 1} & (
+  | {class: 'invitation' | 'password_reset'; token: string}
+  | {class: 'invitation' | 'password_reset'; code: string}
+  | {class: 'password_reset'; purpose: 'pin_recovery'; code: string}
+  | {class: 'email_change'; code: string; codeExpiresAt: string}
+);
+type SecurityChangeFacts =
+  | {change: keyof typeof securityChanges; at: string}
+  | {change: 'pin_changed_by_manager'; editorName: string; at: string};
 type RoleFacts = {change: 'added' | 'removed'; editorName: string; at: string}
   & ({builtInKey: keyof typeof builtInRoles} | {roleName: string});
 type ClockFacts = {
@@ -55,7 +56,7 @@ type CertificateFacts = {date: string}
   & ({stage: 'due'; daysLeft: number} | {stage: 'expired'});
 export type RelayStaffNotice = RelayRequest & {version: 2} & (
   | {class: 'email_changed'; facts: {editorName: string; at: string}}
-  | {class: 'security_change'; facts: {change: keyof typeof securityChanges; at: string}}
+  | {class: 'security_change'; facts: SecurityChangeFacts}
   | {class: 'role_membership_changed'; facts: RoleFacts}
   | {class: 'box_alert'; facts: BoxAlertFacts}
   | {class: 'certificate_reminder'; facts: CertificateFacts}
@@ -120,6 +121,9 @@ export function validRelayDisplayName(value: unknown): value is string {
 function noticeLabel(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0 && [...value].length <= 80
     && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value);
+}
+function sixDigitCode(value: unknown): value is string {
+  return typeof value === 'string' && /^\d{6}$/.test(value);
 }
 function calendarDate(value: unknown): value is string {
   return typeof value === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(value)
@@ -206,6 +210,9 @@ function validNotice(kind: unknown, facts: unknown): boolean {
     case 'email_changed':
       return exact(facts, ['editorName', 'at']) && noticeLabel(facts.editorName) && date(facts.at);
     case 'security_change':
+      if (object(facts) && facts.change === 'pin_changed_by_manager') {
+        return exact(facts, ['change', 'editorName', 'at']) && noticeLabel(facts.editorName) && date(facts.at);
+      }
       return exact(facts, ['change', 'at']) && typeof facts.change === 'string'
         && Object.hasOwn(securityChanges, facts.change) && date(facts.at);
     case 'role_membership_changed': {
@@ -333,11 +340,18 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     }
   } else if (value.class === 'email_change') {
     if (!exact(value, [...submitFields, 'code', 'codeExpiresAt'])
-      || typeof value.code !== 'string' || !/^\d{6}$/.test(value.code) || !date(value.codeExpiresAt)) {
+      || !sixDigitCode(value.code) || !date(value.codeExpiresAt)) {
       messageError('invalid_message');
     }
-  } else if ((value.class !== 'invitation' && value.class !== 'password_reset')
-    || !exact(value, [...submitFields, 'token']) || typeof value.token !== 'string'
+  } else if (value.class !== 'invitation' && value.class !== 'password_reset') {
+    messageError('invalid_message');
+  } else if (Object.hasOwn(value, 'code')) {
+    const fields = value.class === 'password_reset' && value.purpose === 'pin_recovery'
+      ? [...submitFields, 'code', 'purpose'] : [...submitFields, 'code'];
+    if (!exact(value, fields) || !sixDigitCode(value.code)) {
+      messageError('invalid_message');
+    }
+  } else if (!exact(value, [...submitFields, 'token']) || typeof value.token !== 'string'
     || !/^[A-Za-z0-9_-]{43}$/.test(value.token)
     || Buffer.from(value.token, 'base64url').toString('base64url') !== value.token) {
     messageError('invalid_message');

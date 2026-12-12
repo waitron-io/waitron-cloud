@@ -33,8 +33,8 @@ formatters, and escaped staff notice HTML.
    Waitron PIN” / “Restablece tu PIN de Waitron” and `PIN recovery code: {code}` /
    `Código de recuperación del PIN: {code}`. Add the named PIN notice branch in
    `packages/registration/src/relay-staff-notices.ts`. Use “Your Waitron PIN was changed” /
-   “Se cambió tu PIN de Waitron”, with “{editorName} changed your PIN at {venue} on {at}.” /
-   “{editorName} cambió tu PIN en {venue} el {at}.”
+   “Se cambió tu PIN de Waitron”, with “{editorName} has changed your PIN at {venue} on {at}.” /
+   “{editorName} ha cambiado tu PIN en {venue} el {at}.” The watcher cleared this wording on 12 December at 09:37 CET.
 4. Re-run the template file and `pnpm typecheck`. On the test box use
    `scripts/test-postgres.mjs` for the worker cases covering signed PIN recovery delivery,
    legacy templates and expired work. Check that the signed code queues with its deadline,

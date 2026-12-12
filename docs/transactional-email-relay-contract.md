@@ -85,12 +85,12 @@ Hosted test setup, an owner can save a reply address. When sending existing staf
 mail, Cloud uses that address for Reply-To and uses the venue name as the display
 name when available. Clearing the address or accepting an ownership transfer
 restores the standard sender. The box supplies the template fields. Cloud reads the sender
-settings separately. Cloud constructs links from the grant's verified management
-origin and fixed paths. Invitations/resets carry the
-Waitron token for `/manage/account`, with the class as purpose and recipient in the
-fragment. Email change carries a code and uses `/`; no caller-provided action URL is
-accepted. An optional privacy link must come from reviewed grant configuration, not
-message text. Cloud must not fetch message-supplied links.
+settings separately. For legacy invitation and password reset tokens, Cloud builds
+the `/manage/account` link on the grant's verified management origin, with the class
+as purpose and recipient in the fragment. Invitation, password reset and PIN recovery
+codes use link-free templates. Email change carries a code and uses `/` on the same
+verified origin. Cloud refuses caller-provided action URLs. An optional privacy link
+must come from reviewed grant configuration. Cloud must not fetch message-supplied links.
 
 Waitron checks the local actor, recipient and action before creating a request. It
 retains single-use, expiry and supersession checks when the action is consumed.
@@ -265,19 +265,24 @@ This illustrative decoded body uses synthetic values, not a runnable request:
 }
 ```
 
-The example token is deliberately not valid. The implemented validator accepts
-Waitron's current canonical 43-character base64url token (32 random bytes) and
-six-digit email-change code. The source check on 2026-09-30 found invitation
-expiry at 24 hours, reset/change at 30 minutes and code expiry at 10 minutes. Invitation/reset require a token and forbid code fields.
-Email change requires `code` and `codeExpiresAt`, forbids token, and expires at the
-earlier code/action deadline. Permit the supported English/Spanish locale variants
-and validated time zones; do not change Waitron's token format to fit Cloud's existing
-43-character account-token validator.
+Each class accepts only the following fields in addition to the signed envelope.
+Every code is a string of six ASCII digits, including any leading zero.
+
+| Class | Exact additional fields |
+| --- | --- |
+| `invitation` | `code`, or the legacy `token` (32 bytes in canonical 43-character base64url). |
+| `password_reset` | `code`, `code` with `purpose: "pin_recovery"`, or the legacy `token` in the same format as an invitation. |
+| `email_change` | `code` and `codeExpiresAt`. The earlier code or action deadline controls delivery. |
+
+Waitron issues and redeems the codes. Put the recipient's name in `displayName`
+and the code's deadline in `expiresAt` for invitation, password reset and PIN
+recovery codes. Cloud prints that deadline in the supplied language and time zone
+and uses it to stop delivery. These are free staff emails.
 
 Proposed protocol bounds: at most 4,096 UTF-8 bytes for the serialized body within
 the current machine-envelope limit; one normalised email up to 254 bytes; display
-name up to 200 Unicode code points; token up to 512 ASCII bytes; code up to 64 ASCII
-bytes. Reject controls in all header-relevant fields. Reject past expiries and
+name up to 200 Unicode code points. Token and code lengths are fixed as above.
+Reject controls in all header-relevant fields. Reject past expiries and
 expiries over 24 hours after the signed request time. That time must pass the
 existing 60-second proof window. The queue deadline is capped at 24 Cloud hours,
 so a slightly fast venue clock can submit a 24-hour invitation without extending
@@ -285,7 +290,7 @@ Cloud retention. The encrypted action keeps its original expiry for the template
 the earlier queue or action deadline controls handoff. A shorter action deadline always wins.
 
 Commit the message, keyed body fingerprint and one allowance reservation together.
-Use a separately keyed fingerprint because a plain hash of an email-change code
+Use a separately keyed fingerprint because a plain hash of a six-digit code
 would permit guessing from a database copy. Bind encrypted content to the message,
 installation, grant revision and class. Return `202` only after durable commit:
 
@@ -323,6 +328,7 @@ to the earlier of its notice deadline and 24 hours after signing.
 | --- | --- |
 | `email_changed` | `editorName`, `at`. Send to the old address. |
 | `security_change` | `change`, `at` (when the box queued the notice). Use `password_changed`, `passkey_added`, `passkey_removed`, `authenticator_set_up`, `authenticator_removed`, `recovery_codes_regenerated`, `email_changed`, `google_connected` or `google_disconnected`. |
+| `security_change` for a manager replacing an existing PIN | `change: "pin_changed_by_manager"`, `editorName`, `at`. The email names the manager. The schema has no field for the PIN or code. |
 | `role_membership_changed` | `change` (`added` or `removed`), `editorName`, `at`, and exactly one of `builtInKey` (`staff`, `supervisor`, `manager`, `admin`) or `roleName`. |
 
 Editor and custom role labels must be nonblank, single-line strings of at most

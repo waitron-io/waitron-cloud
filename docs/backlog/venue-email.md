@@ -12,9 +12,9 @@ tracks the free test pilot.
 email straight to it, whatever the venue's plan, and Cloud is not in the path. Cloud sends only
 for a venue with no mail server:
 
-- **Free (level 1).** Cloud covers staff invitations, password resets and email-change
-  codes, plus five notices the owner chose on 22 November: old-address warnings,
-  security changes, role changes, box alerts and certificate reminders. The
+- **Free (level 1).** Cloud covers staff invitations, password resets, PIN recovery and
+  email-change codes. Its notices cover old-address warnings, security changes (including
+  a manager replacing a PIN), role changes, box alerts and certificate reminders. The
   [free relay pilot](free-services.md) covers that scope. Staff working-hours
   questions, clock-in and clock-out reminders, invoices and reports need your own mail
   server. In this pilot you also need your own mail server for unusable-clock and

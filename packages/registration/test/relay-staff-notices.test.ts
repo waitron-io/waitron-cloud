@@ -19,6 +19,74 @@ const common = {
 const warning = {class: 'email_changed', facts: {editorName: 'Ana', at}};
 const security = {class: 'security_change', facts: {change: 'passkey_removed', at}};
 const role = {class: 'role_membership_changed', facts: {change: 'added', editorName: 'Ana', at}};
+const managerPin = {class: 'security_change', facts: {change: 'pin_changed_by_manager', editorName: 'Ana <admin>', at}};
+const inviteCode = {version: 1, class: 'invitation', code: '014529'};
+const resetCode = {version: 1, class: 'password_reset', code: '014529'};
+const pinCode = {...resetCode, purpose: 'pin_recovery'};
+
+for (const [locale, subjects, labels, expiry] of [
+  ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password', 'Reset your Waitron PIN'],
+    ['Code', 'Code', 'PIN recovery code'], 'Expires: 1 Jan 2026, 20:15'],
+  ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
+    ['Código', 'Código', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026, 20:15'],
+] as const) {
+  test(`Cloud renders the three free account codes in ${locale} with no action link`, () => {
+    for (const [i, payload] of [inviteCode, resetCode, pinCode].entries()) {
+      const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...payload}), true);
+      assert.equal(paidRelayMessage(body), false);
+      const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+      assert.equal(subject, subjects[i]);
+      assert.equal(text, `Bea\n\n${subject}\n${labels[i]}: 014529\n${expiry}\n`);
+      assert.equal(html, undefined);
+    }
+  });
+}
+
+for (const [locale, subject, sentence] of [
+  ['en-GB', 'Your Waitron PIN was changed', 'Ana <admin> has changed your PIN at Cafe Norte on 1 Jan 2026, 19:15.'],
+  ['es-ES', 'Se cambió tu PIN de Waitron', 'Ana <admin> ha cambiado tu PIN en Cafe Norte el 1 ene 2026, 19:15.'],
+] as const) {
+  test(`Cloud names the manager in the free PIN change notice in ${locale}`, () => {
+    const body = relayBody(JSON.stringify({...common, locale, ...managerPin}), true);
+    assert.equal(paidRelayMessage(body), false);
+    const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(rendered.subject, subject);
+    assert.equal(rendered.text.trimEnd(), sentence);
+    assert.equal(rendered.html, '<p>' + sentence.replace('<admin>', '&lt;admin&gt;') + '</p>');
+  });
+}
+
+test('account codes and the manager notice refuse additional content and misshapen fields', () => {
+  const extraFields = {
+    actionUrl: 'https://extra.example.test',
+    subject: 'Custom subject',
+    body: 'Custom body',
+    attachment: {filename: 'extra.pdf'},
+    typedRetry: true,
+  };
+  const invalid = [
+    ...[inviteCode, resetCode, pinCode, managerPin].flatMap(payload =>
+      Object.entries(extraFields).map(([field, value]) => ({...payload, [field]: value}))),
+    ...[inviteCode, resetCode, pinCode].flatMap(payload =>
+      [undefined, 14529, '14529', '0145290', '０１４５２９', '014529\n'].map(code => ({...payload, code}))),
+    {...inviteCode, purpose: 'pin_recovery'},
+    {...resetCode, purpose: 'other'},
+    {...resetCode, purpose: null},
+    {...resetCode, code: undefined, token: 'A'.repeat(43), purpose: 'pin_recovery'},
+    {...pinCode, token: 'A'.repeat(43)},
+    {...pinCode, codeExpiresAt: at},
+    ...[undefined, '', 'a'.repeat(81), 'Ana\u2028Admin'].map(editorName =>
+      ({...managerPin, facts: {...managerPin.facts, editorName}})),
+    {...managerPin, facts: {...managerPin.facts, at: '2026-01-02T00:15:00Z'}},
+    {...managerPin, facts: {...managerPin.facts, pin: '123456'}},
+    {...managerPin, code: '123456'},
+    {...security, facts: {...security.facts, editorName: 'Ana'}},
+  ];
+  for (const payload of invalid) {
+    assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', ...payload}), true),
+      {code: 'invalid_message'}, JSON.stringify(payload));
+  }
+});
 
 for (const [locale, emailSubject, securityText, roleText, date] of [
   ['en-GB', 'Your sign-in email was changed', /passkey was removed/, /Ana added you to Manager/, /1 Jan 2026, 19:15/],
