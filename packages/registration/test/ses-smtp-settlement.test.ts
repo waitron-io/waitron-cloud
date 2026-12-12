@@ -449,7 +449,7 @@ test('venue SMTP sends directly with fresh signing and retries as Waitron after 
      else done(null,'Ok ses-delivery');
     });
    }});
-   const trial=label.endsWith('address')?{venueId:id,installationId:venue.installation,recipient:body.recipient,
+   const trial=(label==='pinned address'||label==='other address')?{venueId:id,installationId:venue.installation,recipient:body.recipient,
     from:label==='pinned address'?from:'another@cafe.example.test'}:undefined;
    const useVenueFrom=venueIdentity&&(!trial||trial.from===from);
    const w=new RelayWorker(f.pool,{...f.config,ses:{config:binding,recipientKeys:keys},

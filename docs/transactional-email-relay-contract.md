@@ -422,8 +422,9 @@ For several failures with the same message ID in the venue, Cloud returns the la
 `olderCount` counts the additional messages in the window. Replaying a signed request reads
 the current list. A replacement box can read the venue’s recent history.
 Read message status for terminal handoff refusals. The state is `failed` and the
-reason is `recipient_refused` when the SMTP reply identifies a permanent problem
-with the recipient address. Other terminal handoff refusals use `refused`.
+reason is `recipient_refused` when the reply to the SMTP recipient command
+identifies a permanent problem with that address. Other terminal handoff
+refusals use `refused`.
 
 The box needs its own message-to-recipient map for this list. The response omits
 addresses and message contents. The offline checks cover provider feedback and
