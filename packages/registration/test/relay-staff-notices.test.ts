@@ -111,6 +111,13 @@ for (const [locale, emailSubject, securityText, roleText, date] of [
   });
 }
 
+test('email change prints the code deadline when it differs from the message deadline', () => {
+  const body = relayBody(JSON.stringify({...common, locale: 'en-GB', version: 1,
+    class: 'email_change', code: '014529', codeExpiresAt: at}), true);
+  const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+  assert.match(rendered.text, /Expires: 1 Jan 2026, 19:15\n$/);
+});
+
 test('a custom role is named in the body of a removal, with a fixed subject', () => {
   const submitted = {...common, locale: 'en-GB', ...role, facts: {...role.facts, change: 'removed', roleName: 'Stock Lead'}};
   const body = relayBody(JSON.stringify(submitted), true) as RelayBody;
