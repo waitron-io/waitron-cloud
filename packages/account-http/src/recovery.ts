@@ -24,8 +24,8 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
  const owner=c.req.path.startsWith('/api/account/'),action=c.req.path.split('/').at(-1)!;
  if(!(owner?['inspect','approve','close','replace']:['start','status','info','read','restored','points','select']).includes(action))throw new AccountHttpError(404,'not_found');
  if(owner?c.req.header('origin')!==origin:c.req.header('origin')!==undefined)throw new AccountHttpError(403,'forbidden');
- const replacements=new ReplacementStore(pool,captures.vault,origin,captures.planMode,captures.preparationOnly);
- const requests=new RecoveryRequests(pool,captures.vault,origin,options.recoveryCodeKeys,captures.planMode,captures.preparationOnly),recovery=new BackupRecovery(pool,captures.vault,origin,undefined,captures.planMode,captures.preparationOnly);
+ const replacements=new ReplacementStore(pool,captures.vault,origin,captures.planMode,captures.customerSnapshotsOnly);
+ const requests=new RecoveryRequests(pool,captures.vault,origin,options.recoveryCodeKeys,captures.planMode,captures.customerSnapshotsOnly),recovery=new BackupRecovery(pool,captures.vault,origin,undefined,captures.planMode,captures.customerSnapshotsOnly);
  try{
   if(owner){
    const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'',csrf=c.req.header('x-csrf-token')??'';
@@ -77,7 +77,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
   const read=async()=>{
    if(captures.planMode!=='test-venue-levels')return recovery.target(body.id!,'read',proof);
    return transaction(pool,async client=>{
-    const access=await new BackupRecovery(pool,captures.vault,origin,client,captures.planMode,captures.preparationOnly).target(body.id!,'read',proof);
+    const access=await new BackupRecovery(pool,captures.vault,origin,client,captures.planMode,captures.customerSnapshotsOnly).target(body.id!,'read',proof);
     // Target admission holds venue authority through this snapshot; provider work happens after commit.
     const current=await readVenuePermissions(client,'stream' in access?access.stream.venueId:access.point.venueId,'test-venue-levels');
     if(permission&&(current.revision!==permission.revision||current.organisationId!==permission.organisationId||current.legalBusinessId!==permission.legalBusinessId||current.venueId!==permission.venueId))throw new Error('backup.conflict');

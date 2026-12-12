@@ -9,9 +9,9 @@ import {machineTarget,otherTarget,recoveryFixture,origin} from '../../backups/te
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
 let fixtureNumber=0;
-async function fixture(preparationOnly=false){
+async function fixture(customerSnapshotsOnly=false){
  const f=await recoveryFixture(db);let grants=0,credentialBytes=6;
- const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{preparationOnly,vault:f.vault,objects:()=>f.store,async grant(){grants++;return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{customerSnapshotsOnly,vault:f.vault,objects:()=>f.store,async grant(){grants++;return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
  const bindings={incoming:{socket:{remoteAddress:'192.0.2.'+(++fixtureNumber)}}};
  const post=(action:string,body:unknown,owner=false,headers:Record<string,string>={})=>app.request(origin+(owner?'/api/account/recovery/':'/api/recovery/')+action,{method:'POST',headers:{'content-type':'application/json',...(owner?{origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken}:{}),...headers},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
  return {...f,post,app,bindings,grants:()=>grants,setCredentialBytes:(bytes:number)=>{credentialBytes=bytes;}};

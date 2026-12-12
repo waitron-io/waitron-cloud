@@ -1,8 +1,7 @@
 # Deliver snapshots from a connected Waitron server
 
-A paired preparation box can reserve an upload and publish its archive through
-the account HTTP service once you provision its storage with the trusted operator
-API. Engineer test installations can do the same in their local and Test Cloud
+Cloud accepts signed snapshot uploads from paired preparation and real boxes
+after you provision their storage with the trusted operator API. Engineer test installations can do the same in their local and Test Cloud
 settings. The installation cannot choose its destination, read retained archives
 or mark an upload as verified.
 
@@ -28,13 +27,13 @@ exchange to the operator's configured storage endpoint and region.
 For a customer-shaped local rehearsal, run both the account server and
 `packages/backups/src/worker-cli.ts` with `NODE_ENV=production` and the existing
 local storage and verifier settings. Keep the engineer plan settings unset.
-The capture endpoints and worker then require the venue's stored preparation
-label. The box still signs with its `test` lease, and the worker verifies its
-archive as `preproduction`. For recovery, configure the account server's
-`CLOUD_RECOVERY_ACTIVE_KEY_ID` and `CLOUD_RECOVERY_KEYS` as well. Use the existing
-Waitron v2 snapshot recovery flow and approve recovery as the preparation
-venue's owner. The one-host deployment leaves backup storage and the verifier
-for you to configure.
+A preparation venue uses a signed `test` lease and a `preproduction` archive.
+A real venue uses a signed `production` lease and a `production` archive. For
+recovery, configure the account server's `CLOUD_RECOVERY_ACTIVE_KEY_ID` and
+`CLOUD_RECOVERY_KEYS` as well. The venue's owner must approve the v2 snapshot
+recovery. The replacement signs for the same environment. You configure backup
+storage and the verifier for the one-host deployment. A real box must pass the
+paired Waitron upload and restore check before venue go-live.
 
 ## Reserve, upload, publish
 

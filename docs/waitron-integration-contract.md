@@ -30,12 +30,13 @@ restore records, retention and owner-bound snapshot recovery. The catalogue expo
 snapshot capture times and signed continuous recovery times through the customer
 catalogue and guided recovery screens.
 
-In a customer-mode rehearsal, a preparation venue uses the existing signed
-capture exchange with a `test` lease and a `preproduction` archive. Cloud
-requires the venue's preparation label before it accepts or verifies a snapshot.
-The existing v2 recovery request gives a replacement box the verified snapshot
-only after the preparation venue's owner approves it. Cloud checks that label
-again when it delivers the snapshot and registers the replacement box.
+In customer mode, a preparation venue uses the signed capture exchange with a
+`test` lease and a `preproduction` archive. A real venue uses a `production`
+lease and archive. Cloud checks the venue kind and archive environment before
+it makes a snapshot available for recovery. The venue's owner approves the
+existing v2 recovery request. The replacement signs the existing envelope's
+environment field with `test` for preparation or `production` for a real venue.
+A paired real Waitron upload and restore must pass before venue go-live.
 
 Test venue-level publication has a separate work deadline. Cloud stops at the
 earlier of 45 seconds after the request starts and 55 seconds after the box

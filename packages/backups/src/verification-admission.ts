@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {isDeepStrictEqual} from 'node:util';
 import type {PoolClient} from 'pg';
-import {point,type BackupPoint} from './catalogue.ts';
+import {point,snapshotVenueSql,type BackupPoint} from './catalogue.ts';
 import {backupVerificationRequestDigest,readBackupVerificationRequest,readBackupVerificationResult,validateBackupVerificationTarget,type BackupVerificationRequest,type BackupVerificationResult,type BackupVerificationTarget,type BackupVerificationReason} from './verification-protocol.ts';
 import type {VerifiedChildOutput} from './container-verifier.ts';
 
@@ -10,9 +10,9 @@ export interface VerificationAttempt {
  readonly request:BackupVerificationRequest;
  readonly policyRevision:number;
  readonly point:BackupPoint;
- readonly preparationOnly?:boolean;
+ readonly customerSnapshotsOnly?:boolean;
 }
-export interface VerificationClaim {id:string;venueId:string;pointId:string;claimId:string;number:number;controllerScope:string;diskBackedVerification?:boolean;preparationOnly?:boolean;}
+export interface VerificationClaim {id:string;venueId:string;pointId:string;claimId:string;number:number;controllerScope:string;diskBackedVerification?:boolean;customerSnapshotsOnly?:boolean;}
 type Verdict='verified'|'failed'|'unavailable'|'stale';
 function metadata(p:BackupPoint){
  return {objectKey:p.objectKey,retention:p.retention,venueId:p.venueId,installationId:p.installationId,keyVersion:p.keyVersion,digest:p.digest,size:p.size,capturedAt:p.capturedAt,sourceNodeId:p.sourceNodeId,modules:p.modules};
@@ -31,8 +31,9 @@ export async function setVerificationPolicy(client:PoolClient,target:BackupVerif
  return Number(row.revision);
 }
 async function lockedPoint(client:PoolClient,claim:VerificationClaim){
- const venue=(await client.query('SELECT v.environment,v.venue_kind FROM backup_locations l JOIN venues v ON v.id=l.venue_id WHERE l.venue_id=$1 FOR UPDATE OF l',[claim.venueId])).rows[0];
- if(!venue||venue.environment!=='test'||(claim.preparationOnly&&venue.venue_kind!=='preparation'))return;
+ const venue=(await client.query(`SELECT v.environment FROM backup_locations l JOIN venues v ON v.id=l.venue_id
+  WHERE l.venue_id=$1 AND ${snapshotVenueSql('$2')} FOR UPDATE OF l`,[claim.venueId,!!claim.customerSnapshotsOnly])).rows[0];
+ if(!venue)return;
  await client.query('SELECT id FROM backup_jobs WHERE id=$1 FOR UPDATE',[claim.id]);
  await client.query('SELECT id FROM backup_points WHERE id=$1 FOR UPDATE',[claim.pointId]);
  const job=(await client.query(`SELECT *,lease_until>clock_timestamp() AS live FROM backup_jobs WHERE id=$1`,[claim.id])).rows[0];
@@ -42,7 +43,8 @@ async function lockedPoint(client:PoolClient,claim:VerificationClaim){
  if(!capture||capture.venue_id!==p.venueId||capture.installation_id!==p.installationId||capture.key_version!==p.keyVersion)return;
  const key=await client.query('SELECT version FROM backup_key_versions WHERE venue_id=$1 AND version=$2 FOR SHARE',[p.venueId,p.keyVersion]);
  if(!key.rowCount)return;
- return {job,point:p};
+ const archiveEnvironment=venue.environment==='test'?'preproduction':'production';
+ return {job,point:p,archiveEnvironment};
 }
 export async function prepareVerification(client:PoolClient,claim:VerificationClaim):Promise<VerificationAttempt|undefined>{
  const policy=await lockVerificationPolicy(client);
@@ -54,7 +56,7 @@ export async function prepareVerification(client:PoolClient,claim:VerificationCl
  if(!live.live)return;
  const p=locked.point;
  const request=readBackupVerificationRequest(JSON.stringify({protocol:'backup-data-restore/v1',captureId:p.id,pointId:p.id,venueId:p.venueId,sourceInstallationId:p.installationId,sourceNodeId:p.sourceNodeId,capturedAt:p.capturedAt,
- archive:{sha256:p.digest,bytes:p.size,manifestVersion:1,environment:'preproduction',modules:p.modules},backupKey:{version:p.keyVersion,reference:`cloud-backup:${p.venueId}:${p.keyVersion}`},target:policy.target,verifierImage:policy.verifier_image,
+ archive:{sha256:p.digest,bytes:p.size,manifestVersion:1,environment:locked.archiveEnvironment,modules:p.modules},backupKey:{version:p.keyVersion,reference:`cloud-backup:${p.venueId}:${p.keyVersion}`},target:policy.target,verifierImage:policy.verifier_image,
  attempt:{jobId:claim.id,number:claim.number,claimId:claim.claimId,controllerScope:claim.controllerScope,childToken:randomUUID(),deadline:live.deadline.toISOString()}}));
  const id=randomUUID(),revision=Number(policy.revision);
  if(!Number.isSafeInteger(revision)||revision<1)throw Error('backup.verifier_configuration');
@@ -62,7 +64,7 @@ export async function prepareVerification(client:PoolClient,claim:VerificationCl
  VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) ON CONFLICT(job_id,claim_id) DO NOTHING`,[id,p.id,claim.id,request.protocol,request,backupVerificationRequestDigest(request),metadata(p),request.target.digest,revision,request.verifierImage,claim.claimId,claim.number,claim.controllerScope,request.attempt.childToken,request.attempt.deadline]);
  if(!inserted.rowCount)return;
  const snapshot=structuredClone(p);Object.freeze(snapshot.modules);Object.freeze(snapshot);
- return Object.freeze({id,request,policyRevision:revision,point:snapshot,preparationOnly:claim.preparationOnly});
+ return Object.freeze({id,request,policyRevision:revision,point:snapshot,customerSnapshotsOnly:claim.customerSnapshotsOnly});
 }
 async function fence(client:PoolClient,attempt:VerificationAttempt){
  let request:BackupVerificationRequest;
@@ -70,12 +72,12 @@ async function fence(client:PoolClient,attempt:VerificationAttempt){
  const policy=await lockVerificationPolicy(client);
  if(!policy||Number(policy.revision)!==attempt.policyRevision||policy.verifier_image!==request.verifierImage||!isDeepStrictEqual(policy.target,request.target))return;
  const a=request.attempt;
- const locked=await lockedPoint(client,{id:a.jobId,venueId:request.venueId,pointId:request.pointId,claimId:a.claimId,number:a.number,controllerScope:a.controllerScope,preparationOnly:attempt.preparationOnly});
+ const locked=await lockedPoint(client,{id:a.jobId,venueId:request.venueId,pointId:request.pointId,claimId:a.claimId,number:a.number,controllerScope:a.controllerScope,customerSnapshotsOnly:attempt.customerSnapshotsOnly});
  if(!locked||attempt.point.id!==request.pointId||!isDeepStrictEqual(metadata(locked.point),metadata(attempt.point)))return;
  const row=(await client.query('SELECT * FROM backup_verification_attempts WHERE id=$1 FOR UPDATE',[attempt.id])).rows[0];
  if(!row||row.state!=='running'||row.point_id!==request.pointId||row.job_id!==a.jobId||row.claim_id!==a.claimId||Number(row.attempt_number)!==a.number||row.controller_scope!==a.controllerScope||row.child_token!==a.childToken||row.deadline.toISOString()!==a.deadline||row.protocol!==request.protocol||row.request_digest!==backupVerificationRequestDigest(request)||Number(row.policy_revision)!==attempt.policyRevision||row.verifier_image!==request.verifierImage||row.target_digest!==request.target.digest||!isDeepStrictEqual(row.request,request)||!isDeepStrictEqual(row.point_metadata,metadata(locked.point)))return;
  const p=locked.point;
- if(request.captureId!==p.id||request.sourceInstallationId!==p.installationId||request.sourceNodeId!==p.sourceNodeId||request.capturedAt!==p.capturedAt||request.archive.sha256!==p.digest||request.archive.bytes!==p.size||request.archive.manifestVersion!==1||request.archive.environment!=='preproduction'||!isDeepStrictEqual(request.archive.modules,p.modules)||request.backupKey.version!==p.keyVersion||request.backupKey.reference!==`cloud-backup:${p.venueId}:${p.keyVersion}`)return;
+ if(request.captureId!==p.id||request.sourceInstallationId!==p.installationId||request.sourceNodeId!==p.sourceNodeId||request.capturedAt!==p.capturedAt||request.archive.sha256!==p.digest||request.archive.bytes!==p.size||request.archive.manifestVersion!==1||request.archive.environment!==locked.archiveEnvironment||!isDeepStrictEqual(request.archive.modules,p.modules)||request.backupKey.version!==p.keyVersion||request.backupKey.reference!==`cloud-backup:${p.venueId}:${p.keyVersion}`)return;
  const live=(await client.query('SELECT lease_until>clock_timestamp() AND $2::timestamptz>clock_timestamp() AS live FROM backup_jobs WHERE id=$1',[a.jobId,a.deadline])).rows[0];
  if(!live?.live)return;
  return {request,point:p};
