@@ -72,7 +72,7 @@ async function blocked(child:ReturnType<typeof worker>){
     const rows=await sessions(child);
     return rows.length===1&&rows[0].state==='active'&&rows[0].wait_event_type==='Lock'
       &&rows[0].query.startsWith('SELECT id FROM translation_jobs')
-      &&rows[0].query.includes("state IN ('done','partly_done','failed')");
+      &&rows[0].query.includes("state IN ('queued','running','done','partly_done','failed')");
   },child);
   return (await sessions(child))[0];
 }
