@@ -75,6 +75,10 @@ async function preparationForOwner(client: PoolClient, row: Row, accountId: stri
   return venue;
 }
 type ReclaimBackup = (client: PoolClient, installationId: string, location: {endpoint: string; bucket: string; region: string}) => Promise<void>;
+type MovePreparationPlacement = (client: PoolClient, binding: {
+  venueId: string; sourceInstallationId: string; installationId: string; peerPublicKey: string;
+}) => Promise<void>;
+type GoLiveServices = {reclaimBackup: ReclaimBackup;movePlacement: MovePreparationPlacement};
 
 /** The caller owns the transaction and has verified the signed binding and owner session. */
 export async function switchPreparationVenue(client: PoolClient, input: {
@@ -120,9 +124,11 @@ export async function switchPreparationVenue(client: PoolClient, input: {
 export class PairingStore {
   readonly #pool:Pool;
   readonly #codes:PairingCodes;
-  readonly #reclaimBackup?:ReclaimBackup;
+  readonly #goLive?:GoLiveServices;
   constructor(pool:Pool,keys:PairingCodeKeys|null|undefined=pairingCodeKeysFromEnv(process.env),
-    reclaimBackup?:ReclaimBackup){this.#pool=pool;this.#codes=new PairingCodes(keys??undefined);this.#reclaimBackup=reclaimBackup;}
+    goLive?:GoLiveServices){
+    this.#pool=pool;this.#codes=new PairingCodes(keys??undefined);this.#goLive=goLive;
+  }
   async start(c:PairingAttempt):Promise<PairingView> {
     return transaction(this.#pool,async client=>{
       await client.query(`INSERT INTO pairing_requests(id,public_key,requested_venue_id,environment,code_hash,venue_name,go_live) VALUES($1,$2,$3,$4,$5,$6,$7)
@@ -152,7 +158,7 @@ export class PairingStore {
       const proof=choice?await requireConnectionProof(client,token,csrf):undefined;
       const session=proof??await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const row=await lock(client,id);
-      if(row.go_live&&!this.#reclaimBackup)throw new PairingError('pairing_unavailable');
+      if(row.go_live&&!this.#goLive)throw new PairingError('pairing_unavailable');
       if(row.failed_codes>=5)throw new PairingError('pairing_unavailable');
       await available(client,row,!row.go_live);
       const codeMatches=this.#codes.matches(row,row.code_hash,typeof code==='string'?code:'');
@@ -202,12 +208,16 @@ export class PairingStore {
       if(!row.cloud_account_id)throw new PairingError('approval_required');
       if(row.organisation_id!==c.organisationId||row.legal_business_id!==c.legalBusinessId)throw new PairingError('binding_conflict');
       if(row.go_live){
-        if(!this.#reclaimBackup)throw new PairingError('pairing_unavailable');
+        if(!this.#goLive)throw new PairingError('pairing_unavailable');
         if(row.result){await available(client,row);return view(client,row);}
         const registered=await switchPreparationVenue(client,{accountId:row.cloud_account_id,venueId:c.venueId,
-          sourceInstallationId:row.go_live.sourceInstallationId,publicKey:row.public_key},this.#reclaimBackup);
+          sourceInstallationId:row.go_live.sourceInstallationId,publicKey:row.public_key},this.#goLive.reclaimBackup);
         if(registered.organisationId!==row.organisation_id||registered.legalBusinessId!==row.legal_business_id)
           throw new PairingError('binding_conflict');
+        await this.#goLive.movePlacement(client,{
+          venueId:registered.venueId,sourceInstallationId:row.go_live.sourceInstallationId,
+          installationId:registered.installationId,peerPublicKey:row.go_live.tunnelPublicKey,
+        });
         return this.#saveResult(client,row,registered);
       }
       if(row.result){

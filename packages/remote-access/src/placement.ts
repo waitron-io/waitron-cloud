@@ -6,6 +6,7 @@ import {boundedResolveCname,type ResolveCname} from './dns-lookup.ts';
 import {requireRemotePlan,eligibleRemoteInstallations,legacyRemoteExclusion,lockLegacyRemoteScope} from './plan-permissions.ts';
 import {transaction,type PlanMode} from '@waitron-cloud/registration';
 import {isUuid,isHostname,isPeerKey,type GatewayManifest,type GatewayRoute,type AcceptedGatewayManifest,type ReportingGatewayRoute} from './manifest.ts';
+import type {CustomerMenuCells} from './guest-menu.ts';
 export interface CellInput {id:string;country:string;provider:string;environment:string;suffix:string;zone?:string;subnet:number;publicKey:string;endpoint:string}
 export interface Placement extends GatewayRoute {cellId:string;gatewayPublicKey:string;endpoint:string}
 export interface CellMove {
@@ -20,6 +21,27 @@ function fail(code:string):never {throw new Error(code);}
 const route=(p:GatewayRoute):GatewayRoute=>({installationId:p.installationId,venueId:p.venueId,staffHostname:p.staffHostname,publicHostname:p.publicHostname,address:p.address,port:p.port,peerPublicKey:p.peerPublicKey});
 // Peer keys are claimed in two tables, so both claim paths share this transaction lock.
 async function lockPeerKey(client:PoolClient,key:string){await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))',[key]);}
+async function claimPlacementPeer(client:PoolClient,key:string){
+ await lockPeerKey(client,key);
+ if((await client.query("SELECT 1 FROM remote_cell_moves WHERE target_peer_public_key=$1 AND state IN ('staged','ready') LIMIT 1",[key])).rowCount)
+  fail('placement_conflict');
+}
+async function rejectRetiredPeer(client:PoolClient,venueId:string,key:string){
+ // Retired boxes keep their private tunnel keys; recorded keys must not regain a route.
+ const used=await client.query(`SELECT 1 FROM installation_services s JOIN installations i ON i.id=s.installation_id
+  WHERE i.venue_id=$1 AND s.service='remote_access' AND s.configuration->>'peerPublicKey'=$2
+  UNION ALL SELECT 1 FROM installation_replacements WHERE venue_id=$1 AND $2 IN (peer_public_key,old_peer_public_key)
+  UNION ALL SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND $2 IN (source_peer_public_key,target_peer_public_key) LIMIT 1`,[venueId,key]);
+ if(used.rowCount)fail('placement_conflict');
+}
+async function isRetiredPredecessor(client:PoolClient,venueId:string,currentId:string,priorId:string){
+ const result=await client.query(`WITH RECURSIVE retired AS (
+  SELECT id FROM installations WHERE superseded_by=$1 AND venue_id=$2 AND revoked_at IS NOT NULL
+  UNION ALL SELECT i.id FROM installations i JOIN retired r ON i.superseded_by=r.id
+   WHERE i.venue_id=$2 AND i.revoked_at IS NOT NULL
+ ) SELECT 1 FROM retired WHERE id=$3`,[currentId,venueId,priorId]);
+ return !!result.rowCount;
+}
 async function placement(client:PoolClient,id:string):Promise<Placement|undefined>{
  const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
   host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
@@ -29,6 +51,12 @@ async function placement(client:PoolClient,id:string):Promise<Placement|undefine
   JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);return rows[0];
 }
 export {placement as readRemotePlacement};
+async function saveProvisioning(client:PoolClient,installationId:string):Promise<Placement>{
+ const result=(await placement(client,installationId))!;
+ await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,{version:1,...result}]);
+ await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
+ return result;
+}
 async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'|'public',csr:string,lock:'share'|'update',mode:PlanMode):Promise<CertificateAuthorization>{
  await requireRemotePlan(client,id,mode);
  const row=(await client.query(`SELECT i.revoked_at,i.configuration_revision,i.venue_id AS installation_venue_id,i.public_key,p.venue_id,s.hostname AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned
@@ -97,23 +125,13 @@ export class RemoteAccessStore {
        AND ($3 OR configuration->>'peerPublicKey' IS DISTINCT FROM $4) RETURNING 1`,[installationId,{version:1,...prior},restore==='restore-any',peerPublicKey]);
      if(restored.rowCount)await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
     }return prior;}
-   await lockPeerKey(client,peerPublicKey);
-   if((await client.query("SELECT 1 FROM remote_cell_moves WHERE target_peer_public_key=$1 AND state IN ('staged','ready') LIMIT 1",[peerPublicKey])).rowCount)fail('placement_conflict');
+   await claimPlacementPeer(client,peerPublicKey);
    const retained=(await client.query('SELECT * FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[install.venue_id])).rows[0];
    if(retained){
     if(environment!=='test')fail('local_integration_only');
-    const predecessor=await client.query(`WITH RECURSIVE retired AS (
-     SELECT id FROM installations WHERE superseded_by=$1 AND venue_id=$2 AND revoked_at IS NOT NULL
-     UNION ALL SELECT i.id FROM installations i JOIN retired r ON i.superseded_by=r.id
-      WHERE i.venue_id=$2 AND i.revoked_at IS NOT NULL
-    ) SELECT 1 FROM retired WHERE id=$3`,[installationId,install.venue_id,retained.installation_id]);
-    if(!predecessor.rowCount||retained.cell_id!==cellId||retained.port!==port||retained.peer_public_key===peerPublicKey)fail('placement_conflict');
-    // Retired boxes keep their private tunnel keys; recorded keys must not regain a route.
-    const used=await client.query(`SELECT 1 FROM installation_services s JOIN installations i ON i.id=s.installation_id
-     WHERE i.venue_id=$1 AND s.service='remote_access' AND s.configuration->>'peerPublicKey'=$2
-     UNION ALL SELECT 1 FROM installation_replacements WHERE venue_id=$1 AND $2 IN (peer_public_key,old_peer_public_key)
-     UNION ALL SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND $2 IN (source_peer_public_key,target_peer_public_key) LIMIT 1`,[install.venue_id,peerPublicKey]);
-    if(used.rowCount)fail('placement_conflict');
+    const predecessor=await isRetiredPredecessor(client,install.venue_id,installationId,retained.installation_id);
+    if(!predecessor||retained.cell_id!==cellId||retained.port!==port||retained.peer_public_key===peerPublicKey)fail('placement_conflict');
+    await rejectRetiredPeer(client,install.venue_id,peerPublicKey);
     await client.query('UPDATE remote_placements SET installation_id=$2,peer_public_key=$3 WHERE venue_id=$1',[install.venue_id,installationId,peerPublicKey]);
    }else{
     if(cell.next_address>=66)fail('cell_full');
@@ -128,9 +146,37 @@ export class RemoteAccessStore {
     await client.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[`staff-${stem}.${zone.suffix}`,install.venue_id,`${stem}.${publicZone.suffix}`]);
     await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[cellId]);
    }
-   const result=(await placement(client,installationId))!;
-   await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,{version:1,...result}]);
-   await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);return result;
+   return await saveProvisioning(client,installationId);
+  }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
+ }
+ /** The switch holds the venue and source installation locks and has already installed the successor. */
+ async movePreparationPlacement(client:PoolClient,{venueId,sourceInstallationId,installationId,peerPublicKey}:{
+  venueId:string;sourceInstallationId:string;installationId:string;peerPublicKey:string;
+ },cells?:CustomerMenuCells):Promise<void>{
+  try{
+   const {rows:[prior]}=await client.query(`SELECT installation_id,cell_id,peer_public_key FROM remote_placements WHERE venue_id=$1 FOR UPDATE`,[venueId]);
+   if(!prior)return;
+   if(!cells||prior.cell_id!==cells.preparation)fail('placement_conflict');
+   if(prior.installation_id!==sourceInstallationId&&!await isRetiredPredecessor(client,venueId,sourceInstallationId,prior.installation_id))
+    fail('placement_conflict');
+   if((await client.query("SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND state IN ('staged','ready') LIMIT 1",[venueId])).rowCount)
+    fail('move_in_progress');
+   const {rows:[cell]}=await client.query(`SELECT target.id,target.subnet,target.next_address,z.suffix
+    FROM remote_cells target JOIN remote_cells source ON source.country=target.country
+    JOIN remote_country_zones z ON z.country=target.country AND z.environment=target.environment
+    WHERE source.id=$1 AND source.environment='test' AND target.id=$2 AND target.environment='production' FOR UPDATE OF target`,
+   [cells.preparation,cells.production]);
+   if(!cell)fail('cell_unavailable');
+   if(cell.next_address>=66)fail('cell_full');
+   if(prior.peer_public_key===peerPublicKey)fail('placement_conflict');
+   await claimPlacementPeer(client,peerPublicKey);
+   await rejectRetiredPeer(client,venueId,peerPublicKey);
+   await client.query(`UPDATE remote_placements SET installation_id=$2,cell_id=$3,address=$4,peer_public_key=$5,port=443 WHERE venue_id=$1`,
+    [venueId,installationId,cell.id,`10.77.${cell.subnet}.${cell.next_address}`,peerPublicKey]);
+   await client.query(`UPDATE remote_hostnames SET hostname=$2,assigned_hostname=$2,record_moved_at=NULL WHERE venue_id=$1 AND kind='staff'`,
+    [venueId,`staff-v-${venueId}.${cell.suffix}`]);
+   await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[cell.id]);
+   await saveProvisioning(client,installationId);
   }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
  }
  async stageMove(input:StageMoveInput):Promise<CellMove>{

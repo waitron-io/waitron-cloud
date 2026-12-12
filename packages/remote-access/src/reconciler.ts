@@ -14,7 +14,7 @@ import {certificateDigest,routeCells} from './certificate-digest.ts';
 import {isHostedStaffRoute,isUuid,signManifest,type AcceptedGatewayManifest,type GatewayRoute,type HostedStaffRoute,type ReportingGatewayRoute} from './manifest.ts';
 
 export type RemoteConfigurationKind='route'|'certificate_staff'|'certificate_public'|'name';
-type ReleaseReason='reconcile_failed'|'order_in_flight'|'dns_not_verified'|'challenge_not_answerable';
+type ReleaseReason='reconcile_failed'|'order_in_flight'|'dns_not_verified'|'challenge_not_answerable'|'name_write_in_flight';
 const retryAfterExpiry=`(kind IN ('name','certificate_public') OR
  (kind='certificate_staff' AND COALESCE(last_error,'') IN ('dns_not_verified','challenge_not_answerable')))`;
 export interface RemoteConfigurationJob {
@@ -58,6 +58,12 @@ const publicationDigest=(routes:GatewayRoute[],reporter?:{gatewayId:string;gener
 const rowJob=(row:Record<string,unknown>):RemoteConfigurationJob=>({kind:row.kind as RemoteConfigurationKind,targetId:String(row.target_id),desiredDigest:String(row.desired_digest),claimId:String(row.claim_id),attempts:Number(row.attempts),leaseUntil:(row.lease_until as Date).getTime()});
 
 const staffDigest=(authorityDigest:string,request:StaffCertificateRequest)=>digest({authorityDigest,requestId:request.request_id,requestDigest:request.request_digest});
+
+async function readNameScope<T>(client:PoolClient,read:()=>Promise<T>):Promise<T>{
+ await client.query('BEGIN');
+ // End the policy row locks before calling DNS. The venue's session lock stays held.
+ try{return await read();}finally{await client.query('ROLLBACK');}
+}
 
 async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boolean,scope?:Pick<RemoteConfigurationJob,'kind'|'targetId'>,hostedTill?:HostedTill):Promise<DesiredTarget[]>{
  const cellId=scope?.kind==='route'?scope.targetId:null,installationId=scope&&scope.kind!=='route'?scope.targetId:null;
@@ -198,7 +204,10 @@ export class RemoteConfigurationReconciler {
    if(!await this.#current(job))throw new Error('stale_configuration');
    if(this.#execute){await this.#execute(job,{signal,isCurrent:()=>this.#current(job)});await this.#complete(job,async()=>{});}
    else if(job.kind==='certificate_staff'||job.kind==='certificate_public')await this.#certificate(job,signal);
-   else if(job.kind==='name')await this.#name(job,signal);
+   else if(job.kind==='name'){
+    if(await this.#writeNames(job,signal))await this.#complete(job,async()=>{});
+    else await this.#release(job,signal.aborted,'name_write_in_flight');
+   }
    else await this.#route(job);
   }catch(error){
    const reason=error instanceof Error?error.message:undefined;
@@ -206,13 +215,34 @@ export class RemoteConfigurationReconciler {
   }
   return true;
  }
- async #name(job:RemoteConfigurationJob,signal:AbortSignal){
+ async #writeNames(job:RemoteConfigurationJob,signal:AbortSignal):Promise<boolean>{
   if(!this.#pointName)throw new Error('reconciler_not_configured');
-  const desired=await transaction(this.#pool,client=>desiredTargets(client,this.#planMode,this.#forwardReports,job));
-  const names=desired.find(t=>t.kind==='name'&&t.digest===job.desiredDigest)?.names;
-  if(!names)throw new Error('stale_configuration');
-  for(const name of [names.staff,names.public]){signal.throwIfAborted();if(!await this.#current(job))throw new Error('stale_claim');await this.#pointName(name,names.target,signal);}
-  signal.throwIfAborted();await this.#complete(job,async()=>{});
+  const client=await this.#pool.connect();
+  let key:string|undefined,locked=false,discard=false;
+  const onError=()=>{discard=true;};
+  client.on('error',onError);
+  try{
+   // The printed name follows the venue across installations, so its writers share one lock.
+   key=(await client.query(`SELECT hashtextextended('remote_name:' || venue_id::text,0) AS key
+    FROM installations WHERE id=$1`,[job.targetId])).rows[0]?.key;
+   if(key===undefined)throw new Error('stale_configuration');
+   discard=true;
+   locked=(await client.query('SELECT pg_try_advisory_lock($1) AS locked',[key])).rows[0].locked;
+   discard=false;
+   if(!locked)return false;
+   const desired=await readNameScope(client,()=>desiredTargets(client,this.#planMode,this.#forwardReports,job));
+   const names=desired.find(t=>t.kind==='name'&&t.digest===job.desiredDigest)?.names;
+   if(!names)throw new Error('stale_configuration');
+   for(const name of [names.staff,names.public]){
+    signal.throwIfAborted();if(!await readNameScope(client,()=>this.#current(job,client)))throw new Error('stale_claim');
+    await this.#pointName(name,names.target,signal);
+   }
+   signal.throwIfAborted();return true;
+  }finally{
+   try{if(locked)await client.query('SELECT pg_advisory_unlock($1)',[key]);}
+   catch(error){discard=true;throw error;}
+   finally{client.release(discard);client.removeListener('error',onError);}
+  }
  }
  async #route(job:RemoteConfigurationJob){
   if(!this.#artifacts||!this.#signingKeyForCell)throw new Error('reconciler_not_configured');const now=this.#now();
@@ -370,12 +400,13 @@ export class RemoteConfigurationReconciler {
  }
  async #release(job:RemoteConfigurationJob,cancelled:boolean,reason:ReleaseReason='reconcile_failed'){
   const retry=job.kind==='name'||job.kind==='certificate_public'||job.kind==='certificate_staff'&&(reason==='dns_not_verified'||reason==='challenge_not_answerable');
-  const attempts=job.attempts,status=!retry&&!cancelled&&attempts>=8?'failed':'pending';
-  const seconds=cancelled?0:Math.min(900,30*2**Math.max(0,attempts-1));
+  const deferred=cancelled||reason==='name_write_in_flight';
+  const attempts=job.attempts,status=!retry&&!deferred&&attempts>=8?'failed':'pending';
+  const seconds=cancelled?0:deferred?2:Math.min(900,30*2**Math.max(0,attempts-1));
   await this.#pool.query(`UPDATE remote_configuration_jobs SET status=$5,available_at=clock_timestamp()+$6*interval '1 second',claim_id=NULL,lease_until=NULL,
    attempts=CASE WHEN $7 THEN GREATEST(0,attempts-1) WHEN $8 THEN LEAST(attempts,7) ELSE attempts END,failures=failures+CASE WHEN $7 THEN 0 ELSE 1 END,
    last_error=CASE WHEN $7 THEN last_error ELSE $9 END,updated_at=clock_timestamp()
-   WHERE kind=$1 AND target_id=$2 AND desired_digest=$3 AND claim_id=$4 AND status='running'`,[job.kind,job.targetId,job.desiredDigest,job.claimId,status,seconds,cancelled,retry,reason]);
+   WHERE kind=$1 AND target_id=$2 AND desired_digest=$3 AND claim_id=$4 AND status='running'`,[job.kind,job.targetId,job.desiredDigest,job.claimId,status,seconds,deferred,retry,reason]);
  }
 }
 

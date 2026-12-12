@@ -244,8 +244,16 @@ transport. The fresh box signs this compact JSON array with its Cloud Ed25519 ke
 Cloud venue and its current preparation installation. `nodeId` identifies the new
 local node. Supply the new WireGuard public key in its existing 32-byte format and
 the signing key in the existing pairing format. Use a fresh millisecond timestamp.
-Cloud binds the local node ID and tunnel key to the pairing attempt. The menu
-handoff will use the tunnel key to move the route to the new box.
+Cloud binds the local node ID and tunnel key to the pairing attempt. When the
+venue has a saved route, the same switch moves it to the production cell using
+that tunnel key. The printed menu address stays the same and keeps its open or
+blocked state. The assigned staff address in the production zone replaces the
+preparation staff address, including any custom staff name. A full or unavailable
+destination returns `503` and leaves the preparation box current, so you can
+retry the same signed attempt. If Cloud has no configured preparation cell for
+the saved route, it returns `409` until the configuration or placement changes.
+A reused tunnel key also returns `409`. It requires a new signed attempt with a
+fresh key.
 
 Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
 legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
@@ -258,8 +266,19 @@ registration while its successor remains current.
 
 When an existing snapshot location is present, the switch assigns it to the real
 box and rotates its recovery key. Cloud closes the preparation recoveries and
-retires their snapshot points. The deployed routes stay closed until the menu
-handoff and paired upload and restore have passed.
+retires their snapshot points. The deployed switch stays closed pending the
+paired Waitron check for setup import, fresh sales history, the menu at its
+original HTTPS address, and real snapshot upload and restore.
+
+After the switch, the route worker publishes the new gateway route, updates DNS
+and issues the menu certificate. Run `node scripts/test-postgres.mjs exec node
+scripts/test-local-remote.mjs --go-live` with the local gateway image to rehearse
+that change. On the Linux test box, 5.4 seconds elapsed between the last trusted
+HTTPS response from the synthetic preparation box and the first from the
+synthetic real box. The rehearsal polled `/public/availability` at the printed
+hostname, waited 250 milliseconds between polls and resolved the name through
+local DNS on every poll. Production DNS caching and certificate issue times
+still need to be measured.
 
 ### Signed availability for test address lookup
 

@@ -4,7 +4,8 @@ import {after,before,test} from 'node:test';
 import {crypto as acmeCrypto} from 'acme-client';
 import forge from 'node-forge';
 import {Pool} from 'pg';
-import {RegistrationStore,SignupStore} from '@waitron-cloud/registration';
+import {insertVenueInstallation,RegistrationStore,SignupStore,transaction} from '@waitron-cloud/registration';
+import {setTimeout as delay} from 'node:timers/promises';
 import {database} from '../../account-http/test/fixtures.ts';
 import {RemoteAccessStore} from '../src/placement.ts';
 import {RemoteConfigurationReconciler} from '../src/reconciler.ts';
@@ -45,6 +46,70 @@ async function onePlacement(subnet:number){
  const cell={id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix:`reconcile-${subnet}.example.test`,subnet,publicKey:peerKey(),endpoint:`gateway-${subnet}.reconcile.example.test:51820`};
  await placements.createCell(cell);const current=await installation(),placed=await placements.provision(current.installationId,cell.id,peerKey());const [,csr]=await acmeCrypto.createCsr({commonName:placed.staffHostname,altNames:[placed.staffHostname]});await seedStaffCertificate(db.pool,current.installationId,csr.toString());return {...current,cell,placement:placed};
 }
+
+test('a successor name job retries while the preparation DNS write is in flight', {timeout: 10000}, async()=>{
+ const source=await onePlacement(101),destination={...source.cell,id:randomUUID(),environment:'production',
+  subnet:102,suffix:'reconcile-real.example.test',endpoint:'gateway.real.example.test:51820',publicKey:peerKey()};
+ await placements.createCell(destination);
+ let entered!:()=>void,release!:()=>void;
+ const started=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
+ const answers=new Map<string,string>();
+ const first=new RemoteConfigurationReconciler(db.pool,{pointName:async(name,target)=>{
+  if(name===source.placement.publicHostname){entered();await gate;}
+  answers.set(name,target);
+ }});
+ const successorWorker=new RemoteConfigurationReconciler(db.secondPool,{pointName:async(name,target)=>{answers.set(name,target);}});
+ const selectName=(id:string)=>db.pool.query(`UPDATE remote_configuration_jobs SET available_at=CASE
+  WHEN kind='name' AND target_id=$1 THEN clock_timestamp() ELSE clock_timestamp()+interval '1 day' END`,[id]);
+ await first.schedule();await selectName(source.installationId);
+ const writing=first.runOnce();
+ try{
+  await Promise.race([started,writing.then(()=>{throw Error('preparation DNS write did not start');})]);
+  // Model the committed route move while exercising the real workers and claims on either side.
+  const successor=await transaction(db.pool,async client=>{
+   const next=await insertVenueInstallation(client,source.venueId,peerKey(),source.installationId);
+   await client.query("UPDATE venues SET environment='production' WHERE id=$1",[source.venueId]);
+   await client.query("UPDATE remote_placements SET installation_id=$2,cell_id=$3,address='10.77.102.2' WHERE venue_id=$1",
+    [source.venueId,next.id,destination.id]);
+   return next.id;
+  });
+  await successorWorker.schedule();await selectName(successor);
+  const competing=successorWorker.runOnce();
+  assert.equal(await Promise.race([competing,delay(3000,'name writer waiting for lock',{ref:false})]),true);
+  release();await writing;
+  const {rows:[job]}=await db.pool.query(`SELECT attempts,failures,applied_digest,last_error,available_at<=clock_timestamp()+interval '5 seconds' AS retry_soon
+   FROM remote_configuration_jobs WHERE kind='name' AND target_id=$1`,[successor]);
+  assert.deepEqual(job,{attempts:0,failures:'0',applied_digest:null,last_error:null,retry_soon:true});
+  await selectName(successor);
+  assert.equal(await successorWorker.runOnce(),true);
+  assert.equal(answers.get(source.placement.publicHostname),'gateway.real.example.test');
+ }finally{release();await writing;}
+});
+
+test('a reporting name job holds its organisation lock through the installation check', {timeout: 10000}, async t=>{
+ const source=await onePlacement(63);
+ let entered!:()=>void,resume!:()=>void;
+ const started=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{resume=resolve;});
+ const worker=new RemoteConfigurationReconciler(db.pool,{forwardReports:true,pointName:async name=>{
+  if(name===source.placement.staffHostname){entered();await gate;}
+ }});
+ await worker.schedule();
+ await db.pool.query(`UPDATE remote_configuration_jobs SET available_at=CASE WHEN kind='name' AND target_id=$1
+  THEN clock_timestamp() ELSE clock_timestamp()+interval '1 day' END`,[source.installationId]);
+ const installation=await db.secondPool.connect(),writing=worker.runOnce();
+ try{
+  await Promise.race([started,writing.then(()=>{throw Error('staff DNS write did not start');})]);
+  await installation.query('BEGIN');
+  const {rows:[locked]}=await installation.query('SELECT pg_backend_pid() AS pid FROM installations WHERE id=$1 FOR UPDATE',[source.installationId]);
+  resume();
+  await t.waitFor(async()=>{
+   const {rows:[{waiting}]}=await db.pool.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+    WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))) AS waiting`,[db.schema,locked.pid]);
+   assert.equal(waiting,true);
+  },{timeout:3000});
+  await assert.rejects(db.secondPool.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE NOWAIT',[source.organisationId]),{code:'55P03'});
+ }finally{resume();await installation.query('ROLLBACK');installation.release();await writing;}
+});
 
 const csrKeys=new Map<string,string>();
 async function csrAndCertificate(hostname:string,days=90){
