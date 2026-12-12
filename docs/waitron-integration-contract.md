@@ -32,8 +32,8 @@ catalogue and guided recovery screens.
 
 In customer mode, a preparation venue uses the signed capture exchange with a
 `test` lease and a `preproduction` archive. A real venue uses a `production`
-lease and archive. The verifier checks the archive's environment against the
-venue before Cloud offers it for recovery. The venue's owner approves the
+lease and archive. The pinned Waitron verifier checks the archive's
+environment against the venue before Cloud offers it for recovery. The venue's owner approves the
 existing v2 recovery request. The receiving box checks that it can restore the
 archive in its own environment. The replacement then signs the existing
 envelope's environment field with `test` for preparation or `production` for a
