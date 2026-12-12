@@ -6,13 +6,12 @@ import {createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:c
 import {after,before,beforeEach,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {encryptFactorSecret} from '@waitron-cloud/identity';
-import {SignupStore,createLeaseIssuer,encodeMachine} from '@waitron-cloud/registration';
+import {SignupStore,createLeaseIssuer,encodeMachine,transaction} from '@waitron-cloud/registration';
 import {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import type {CaptureOptions} from '@waitron-cloud/backups/captures';
 import {BackupKeyVault} from '@waitron-cloud/backups/keys';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {setGuestMenuBlocked,startGuestMenuAuthority,type CustomerMenuCells} from '@waitron-cloud/remote-access/guest-menu';
-import {transaction} from '@waitron-cloud/registration';
 import {pairingPayload,type PairingClaims} from '../../registration/src/pairing-proof.ts';
 import {startAccountServer} from '../src/server.ts';
 import {createAccountApp} from '../src/app.ts';
@@ -603,6 +602,8 @@ test('go-live rolls back when the production cell is full and moves the printed 
       publicKey: randomBytes(32).toString('base64'), endpoint: `gateway.${suffix}:51820`});
   }
   const printed = await remote.provision(source.sourceInstallationId, cells.preparation, randomBytes(32).toString('base64'));
+  const customStaff='staff.cafe.example.test',instructions=await remote.hostnameInstructions(source.sourceInstallationId,'staff',customStaff);
+  await remote.setHostname(source.sourceInstallationId,'staff',customStaff,1,async name=>[instructions.find(record=>record.name===name)!.value]);
   const authority = await startGuestMenuAuthority(db.pool.options, '127.0.0.1', 0, cells);
   t.after(() => authority.close());
   const allowed = async (id: string, cell: string) => (await fetch(
@@ -611,6 +612,10 @@ test('go-live rolls back when the production cell is full and moves the printed 
   const box = goLive(source, db.pool, undefined, cells);
   assert.equal((await box.call('start')).status, 200);
   assert.equal((await box.account('approve')).status, 200);
+  const wrongCell = goLive(source, db.pool, undefined, {...cells, preparation: randomUUID()}).target;
+  const mismatched = await box.call('complete', {}, wrongCell);
+  assert.equal(mismatched.status, 409, await mismatched.clone().text());
+  assert.equal(mismatched.headers.get('retry-after'), null);
 
   await db.pool.query('UPDATE remote_cells SET next_address=66 WHERE id=$1', [cells.production]);
   const full = await box.call('complete');

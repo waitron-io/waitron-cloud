@@ -156,7 +156,7 @@ export class RemoteAccessStore {
   try{
    const {rows:[prior]}=await client.query(`SELECT installation_id,cell_id,peer_public_key FROM remote_placements WHERE venue_id=$1 FOR UPDATE`,[venueId]);
    if(!prior)return;
-   if(!cells||prior.cell_id!==cells.preparation)fail('cell_unavailable');
+   if(!cells||prior.cell_id!==cells.preparation)fail('placement_conflict');
    if(prior.installation_id!==sourceInstallationId&&!await isRetiredPredecessor(client,venueId,sourceInstallationId,prior.installation_id))
     fail('placement_conflict');
    if((await client.query("SELECT 1 FROM remote_cell_moves WHERE venue_id=$1 AND state IN ('staged','ready') LIMIT 1",[venueId])).rowCount)

@@ -86,6 +86,31 @@ test('a successor name job retries while the preparation DNS write is in flight'
  }finally{release();await writing;}
 });
 
+test('a reporting name job holds its organisation lock through the installation check', {timeout: 10000}, async t=>{
+ const source=await onePlacement(63);
+ let entered!:()=>void,resume!:()=>void;
+ const started=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{resume=resolve;});
+ const worker=new RemoteConfigurationReconciler(db.pool,{forwardReports:true,pointName:async name=>{
+  if(name===source.placement.staffHostname){entered();await gate;}
+ }});
+ await worker.schedule();
+ await db.pool.query(`UPDATE remote_configuration_jobs SET available_at=CASE WHEN kind='name' AND target_id=$1
+  THEN clock_timestamp() ELSE clock_timestamp()+interval '1 day' END`,[source.installationId]);
+ const installation=await db.secondPool.connect(),writing=worker.runOnce();
+ try{
+  await Promise.race([started,writing.then(()=>{throw Error('staff DNS write did not start');})]);
+  await installation.query('BEGIN');
+  const {rows:[locked]}=await installation.query('SELECT pg_backend_pid() AS pid FROM installations WHERE id=$1 FOR UPDATE',[source.installationId]);
+  resume();
+  await t.waitFor(async()=>{
+   const {rows:[{waiting}]}=await db.pool.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+    WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))) AS waiting`,[db.schema,locked.pid]);
+   assert.equal(waiting,true);
+  },{timeout:3000});
+  await assert.rejects(db.secondPool.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE NOWAIT',[source.organisationId]),{code:'55P03'});
+ }finally{resume();await installation.query('ROLLBACK');installation.release();await writing;}
+});
+
 const csrKeys=new Map<string,string>();
 async function csrAndCertificate(hostname:string,days=90){
  const [keyBytes,csrBytes]=await acmeCrypto.createCsr({commonName:hostname,altNames:[hostname]}),key=keyBytes.toString(),csr=csrBytes.toString();

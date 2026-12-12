@@ -59,6 +59,12 @@ const rowJob=(row:Record<string,unknown>):RemoteConfigurationJob=>({kind:row.kin
 
 const staffDigest=(authorityDigest:string,request:StaffCertificateRequest)=>digest({authorityDigest,requestId:request.request_id,requestDigest:request.request_digest});
 
+async function readNameScope<T>(client:PoolClient,read:()=>Promise<T>):Promise<T>{
+ await client.query('BEGIN');
+ // End the policy row locks before calling DNS. The venue's session lock stays held.
+ try{return await read();}finally{await client.query('ROLLBACK');}
+}
+
 async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boolean,scope?:Pick<RemoteConfigurationJob,'kind'|'targetId'>,hostedTill?:HostedTill):Promise<DesiredTarget[]>{
  const cellId=scope?.kind==='route'?scope.targetId:null,installationId=scope&&scope.kind!=='route'?scope.targetId:null;
  let eligibleIds:string[]|undefined;
@@ -224,11 +230,11 @@ export class RemoteConfigurationReconciler {
    locked=(await client.query('SELECT pg_try_advisory_lock($1) AS locked',[key])).rows[0].locked;
    discard=false;
    if(!locked)return false;
-   const desired=await desiredTargets(client,this.#planMode,this.#forwardReports,job);
+   const desired=await readNameScope(client,()=>desiredTargets(client,this.#planMode,this.#forwardReports,job));
    const names=desired.find(t=>t.kind==='name'&&t.digest===job.desiredDigest)?.names;
    if(!names)throw new Error('stale_configuration');
    for(const name of [names.staff,names.public]){
-    signal.throwIfAborted();if(!await this.#current(job,client))throw new Error('stale_claim');
+    signal.throwIfAborted();if(!await readNameScope(client,()=>this.#current(job,client)))throw new Error('stale_claim');
     await this.#pointName(name,names.target,signal);
    }
    signal.throwIfAborted();return true;

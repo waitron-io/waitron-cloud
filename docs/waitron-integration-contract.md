@@ -247,9 +247,12 @@ the signing key in the existing pairing format. Use a fresh millisecond timestam
 Cloud binds the local node ID and tunnel key to the pairing attempt. When the
 venue has a saved route, the same switch moves it to the production cell using
 that tunnel key. The printed menu address stays the same and keeps its open or
-blocked state. The new box gets an assigned staff address in the production
-zone. A full or unavailable destination returns `503` and leaves the preparation
-box current, so you can retry the same signed attempt.
+blocked state. The assigned staff address in the production zone replaces the
+preparation staff address, including any custom staff name. A full or unavailable
+destination returns `503` and leaves the preparation box current, so you can
+retry the same signed attempt. A route outside the configured preparation cell
+returns `409` until the placement changes. A reused tunnel key also returns
+`409`. It requires a new signed attempt with a fresh key.
 
 Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
 legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
@@ -271,9 +274,10 @@ and issues the menu certificate. Run `node scripts/test-postgres.mjs exec node
 scripts/test-local-remote.mjs --go-live` with the local gateway image to rehearse
 that change. On the Linux test box, 5.4 seconds elapsed between the last trusted
 HTTPS response from the synthetic preparation box and the first from the
-synthetic real box. The rehearsal waited 250 milliseconds between polls and
-resolved the name through local DNS on every poll. Production DNS caching and
-certificate issue times still need to be measured.
+synthetic real box. The rehearsal polled `/public/availability` at the printed
+hostname, waited 250 milliseconds between polls and resolved the name through
+local DNS on every poll. Production DNS caching and certificate issue times
+still need to be measured.
 
 ### Signed availability for test address lookup
 

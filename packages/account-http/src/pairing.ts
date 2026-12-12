@@ -36,20 +36,23 @@ export function setupPairingSignIn(pool: Pool, setup: Setup, value: unknown) {
 
 export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {
   const {pool,origin,ip,consume,goLive}=options;
-  const store=new PairingStore(pool,options.pairingCodeKeys,goLive && ((client,id,location) => {
-    if (!goLive.backups) throw new PairingError('pairing_unavailable');
-    return goLive.backups.provision(id,location,client);
-  }),goLive && (async (client,binding) => {
-    try { await new RemoteAccessStore(pool).movePreparationPlacement(client,binding,goLive.cells); }
-    catch(error) {
-      if(error instanceof Error){
-        if(['cell_full','cell_unavailable','move_in_progress'].includes(error.message))
-          throw new AccountHttpError(503,'temporarily_unavailable',1);
-        if(error.message==='placement_conflict')throw new AccountHttpError(409,'placement_conflict');
+  const store=new PairingStore(pool,options.pairingCodeKeys,goLive && {
+    reclaimBackup(client,id,location) {
+      if (!goLive.backups) throw new PairingError('pairing_unavailable');
+      return goLive.backups.provision(id,location,client);
+    },
+    async movePlacement(client,binding) {
+      try { await new RemoteAccessStore(pool).movePreparationPlacement(client,binding,goLive.cells); }
+      catch(error) {
+        if(error instanceof Error){
+          if(['cell_full','cell_unavailable','move_in_progress'].includes(error.message))
+            throw new AccountHttpError(503,'temporarily_unavailable',1);
+          if(error.message==='placement_conflict')throw new AccountHttpError(409,'placement_conflict');
+        }
+        throw error;
       }
-      throw error;
-    }
-  }));
+    },
+  });
   const machine=c.req.path.startsWith('/api/pairing/');
   const action=c.req.path.slice((machine?'/api/pairing/':'/api/account/pairing/').length);
   const setup = options.setupPairing;
