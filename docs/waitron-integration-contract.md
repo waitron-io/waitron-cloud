@@ -245,12 +245,12 @@ Cloud venue and its current preparation installation. `nodeId` identifies the ne
 local node. Supply the new WireGuard public key in its existing 32-byte format and
 the signing key in the existing pairing format. Use a fresh millisecond timestamp.
 Cloud binds the local node ID and tunnel key to the pairing attempt. The menu
-handoff uses the tunnel key to move the route to the new box.
+handoff will use the tunnel key to move the route to the new box.
 
 Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
-legalBusinessId]` for `complete`. The owner sees the name saved on the existing
-venue and approves its organisation and legal business through the existing
-account pairing routes.
+legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
+go-live. The owner sees the name saved on the existing venue and approves its
+organisation and legal business through the existing account pairing routes.
 Keep the attempt ID and signed binding until the successor is registered. If a
 completion reply is lost, use signed `status` to read the saved registration or
 retry `complete` if the venue is still waiting for the box. Cloud returns the same
