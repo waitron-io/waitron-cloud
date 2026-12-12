@@ -48,8 +48,8 @@ async function onePlacement(subnet:number){
 }
 
 test('a successor name job retries while the preparation DNS write is in flight', {timeout: 10000}, async()=>{
- const source=await onePlacement(61),destination={...source.cell,id:randomUUID(),environment:'production',
-  subnet:62,suffix:'reconcile-real.example.test',endpoint:'gateway.real.example.test:51820',publicKey:peerKey()};
+ const source=await onePlacement(101),destination={...source.cell,id:randomUUID(),environment:'production',
+  subnet:102,suffix:'reconcile-real.example.test',endpoint:'gateway.real.example.test:51820',publicKey:peerKey()};
  await placements.createCell(destination);
  let entered!:()=>void,release!:()=>void;
  const started=new Promise<void>(resolve=>{entered=resolve;}),gate=new Promise<void>(resolve=>{release=resolve;});
@@ -69,7 +69,7 @@ test('a successor name job retries while the preparation DNS write is in flight'
   const successor=await transaction(db.pool,async client=>{
    const next=await insertVenueInstallation(client,source.venueId,peerKey(),source.installationId);
    await client.query("UPDATE venues SET environment='production' WHERE id=$1",[source.venueId]);
-   await client.query("UPDATE remote_placements SET installation_id=$2,cell_id=$3,address='10.77.62.2' WHERE venue_id=$1",
+   await client.query("UPDATE remote_placements SET installation_id=$2,cell_id=$3,address='10.77.102.2' WHERE venue_id=$1",
     [source.venueId,next.id,destination.id]);
    return next.id;
   });
