@@ -382,7 +382,7 @@ const enBase = {
   historyVenueViewed:'Venue viewed', historyLookupStopped:'Address suggestions stopped', historyLookupAllowed:'Address suggestions allowed',
   historyMailResumed:'Paid email service resumed', historyRequestHidden:'Feature request hidden', historyCommentHidden:'Feature request comment hidden',
   historyReportsRead:'Reports and diagnostics viewed', historyLookupRefused:'Address suggestion change refused', historyMailResumeRefused:'Paid email resume refused',
-  historyRequestHideRefused:'Request to hide a suggestion refused', historyCommentHideRefused:'Request to hide a comment refused',
+  historyRequestHideRefused:'Refused to hide a feature request', historyCommentHideRefused:'Request to hide a comment refused',
   historyAccount:'Cloud account', historyBox:'Box', historyApprovalReceipt:'Local approval receipt', historyStaffAccount:'Waitron staff account',
   historyPairing:'Pairing', historyRecovery:'Recovery', historyReplacement:'Replacement', historySupportGrant:'Support permission',
   historyUnknownVenue:'Unknown venue', historyFeatureRequest:'Feature request', historyFeatureComment:'Feature request comment',

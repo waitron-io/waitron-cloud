@@ -1,3 +1,5 @@
+import {transaction} from '../../registration/src/transaction.ts';
+import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
 import {observeSetup} from '../../registration/test/fixtures/setup-waits.ts';
 import assert from 'node:assert/strict';
 import {spawn} from 'node:child_process';
@@ -68,9 +70,24 @@ test('the local reader lists unmatched reports and groups distinct staff reports
    const refused=await command(['--environment','test'],{...env,CLOUD_OPERATOR_ACCOUNT_ID:configured});
    assert.equal(refused.status,1);
    assert.equal(refused.stdout,'');
+   assert.match(refused.stderr,/CLOUD_OPERATOR_ACCOUNT_ID/);
   }
   const production=await command(['--environment','production'],env);assert.equal(production.status,0,production.stderr);assert.deepEqual(JSON.parse(production.stdout),{environment:'production',reports:[],groups:[]});
   assert.equal((await db.pool.query('SELECT count(*) FROM installation_error_reports')).rows[0].count,'6');
+  let reading:ReturnType<typeof command>|undefined;
+  await transaction(db.secondPool,async holder=>{
+   await holder.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR UPDATE',[actor]);
+   const {rows:[{pid}]}=await holder.query('SELECT pg_backend_pid() AS pid');
+   reading=command(['--environment','test'],{...env,PGAPPNAME:db.schema});
+   await waitLock(db.pool,db.schema,'SELECT id FROM cloud_accounts',pid);
+   await holder.query('DELETE FROM installation_error_reports WHERE installation_id=$1',[otherBox]);
+   await holder.query('DELETE FROM installations WHERE id=$1',[otherBox]);
+  }).catch(async error=>{await reading;throw error;});
+  const afterErasure=await reading!;
+  assert.equal(afterErasure.status,1);
+  assert.equal(afterErasure.stdout,'');
+  assert.equal((await db.pool.query('SELECT count(*) FROM security_audit_events')).rows[0].count,'2');
+
   await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,version_major,version_minor,version_patch,reported_at,received_at,logs,details)
    SELECT $1,('00000000-0000-4000-8000-'||lpad(g::text,12,'0'))::uuid,'test',$2,'staff',1,2,3,'2026-11-07T12:00:00Z','2026-11-07T12:00:00Z',$3,$4
    FROM generate_series(1,101) g`,[installation,'c'.repeat(64),JSON.stringify([{...log,code:'printer.offline'}]),JSON.stringify(details)]);
@@ -91,12 +108,12 @@ test('the local reader lists unmatched reports and groups distinct staff reports
   await db.pool.query(`CREATE VIEW installation_error_reports AS SELECT installation_id,operation_id,environment,kind,version_major,version_minor,version_patch,
    reported_at,received_at,logs,details,probe_description(description) AS description,code,occurrences FROM stored_error_reports`);
   const guarded=await command(['--environment','test'],env);assert.equal(guarded.status,1);assert.equal(guarded.stdout,'');
-  assert.equal(guarded.stderr,'Staff report read failed; check environment, database and migrations\n');
+  assert.equal(guarded.stderr,'Staff report read failed. The command needs DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID and a current database schema.\n');
   assert.equal((await db.pool.query('SELECT count(*) FROM read_write_probe')).rows[0].count,'0');
   const writableUrl=new URL(env.DATABASE_URL!);writableUrl.searchParams.set('options',`-c search_path=${db.schema} -c default_transaction_read_only=off`);
   const urlGuarded=await command(['--environment','test'],{...env,DATABASE_URL:writableUrl.href});
   assert.equal(urlGuarded.status,1,'database URL options must not disable the read-only session');assert.equal(urlGuarded.stdout,'');
-  assert.equal(urlGuarded.stderr,'Staff report read failed; check environment, database and migrations\n');
+  assert.equal(urlGuarded.stderr,'Staff report read failed. The command needs DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID and a current database schema.\n');
   assert.equal((await db.pool.query('SELECT count(*) FROM read_write_probe')).rows[0].count,'0');
  }finally{await db.close();}
 });
@@ -104,7 +121,7 @@ test('the local reader lists unmatched reports and groups distinct staff reports
 test('the local reader refuses an implicit environment and extra arguments before connecting',async()=>{
  for(const args of [[],['--environment','staging'],['--environment','test','extra']]){
   const result=await command(args,{...process.env,DATABASE_URL:'postgres://synthetic.invalid/unused'});
-  assert.equal(result.status,1);assert.equal(result.stdout,'');assert.equal(result.stderr,'Staff report read failed; check environment, database and migrations\n');
+  assert.equal(result.status,1);assert.equal(result.stdout,'');assert.equal(result.stderr,'Staff report read failed. The command needs DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID and a current database schema.\n');
  }
 });
 

@@ -9,15 +9,13 @@ requirements separately.
 
 ## Recorded events
 
-Cloud records these events.
-
-- Cloud and local-authority pairing approvals;
-- installation credential renewals;
-- owner and installation revocations;
-- customer recovery approvals; and
-- customer replacement approvals;
-- temporary support grant approvals and early revocations;
-- successful database actions protected by a temporary support grant; and
+- Cloud and local-authority pairing approvals
+- installation credential renewals
+- owner and installation revocations
+- customer recovery approvals
+- customer replacement approvals
+- temporary support grant approvals and early revocations
+- successful database actions protected by a temporary support grant
 - venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
 - staff report and diagnostic reads through the report command
 - refusals for operator changes once Cloud knows the affected venue
@@ -58,19 +56,27 @@ records `installation.staff_reports_read` for each box shown. The actor is the
 configured `platform_account` and the subject is the box. The command prints
 reports only after all of those events commit.
 
-For a known venue, Cloud records refusal of an address suggestion change, a paid
-email resume, or a request to hide a suggestion or comment. This covers expired
-proof or session, changed credentials, and a stale paid email pause. Cloud
-undoes any change before recording the refusal. If it cannot record the refusal,
-the change stays undone and the request returns a temporary error. An initial
-proof prompt or an unresolved target leaves no customer entry.
+After Cloud identifies a venue, it records a refusal if proof or the session
+expires during a protected change or if a paid email pause is already out of
+date. The export names the attempted action.
+
+- `venue.address_lookup_refused`
+- `venue.paid_mail_resume_refused`
+- `feature_request.hide_refused`
+- `feature_request_comment.hide_refused`
+
+Cloud undoes any change before recording the refusal. If it cannot record the
+refusal, the change stays undone and the request returns a temporary error.
+An initial proof prompt, an unresolved target, or a sign-out or password change
+before the request leaves no customer entry.
 
 The schema has no arbitrary details or payload field. Matching codes, session
 tokens, public keys, leases, storage credentials, recovery keys and raw errors
 therefore have nowhere to be copied. PostgreSQL rejects row updates and row
 deletes. Repeating an action with the same source identity and event fields
-returns the original event. If the fields differ, Cloud refuses it. Venue views
-and address suggestion changes get a fresh source identity each time.
+returns the original event. If the fields differ, Cloud refuses it. Venue views,
+report reads, address suggestion changes and refusals each get a fresh source
+identity.
 Credential-renewal sources combine the
 installation and its installation-scoped operation ID, so another installation
 may use the same operation UUID safely.

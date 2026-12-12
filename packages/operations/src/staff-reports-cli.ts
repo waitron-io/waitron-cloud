@@ -38,7 +38,7 @@ try{
  });
  process.stdout.write(JSON.stringify(result).replace(/[\u007f-\u009f\u061c\u200e\u200f\u202a-\u202e\u2066-\u2069]/gu,c=>'\\u'+c.charCodeAt(0).toString(16).padStart(4,'0'))+'\n');
 }catch{
- console.error('Staff report read failed; check environment, database and migrations');process.exitCode=1;
+ console.error('Staff report read failed. The command needs DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID and a current database schema.');process.exitCode=1;
 }finally{
  try{await Promise.all([reader?.end(),history?.end()]);}catch{process.exitCode=1;}
 }
