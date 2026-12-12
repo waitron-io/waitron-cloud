@@ -29,7 +29,7 @@ function output(r:BackupVerificationRequest,status:BackupVerificationResult['sta
  status,reason,activation:'not_attempted'},receipt:{childId:'3'.repeat(64),imageId:'sha256:'+'2'.repeat(64),requestDigest:backupVerificationRequestDigest(r),controllerScope:r.attempt.controllerScope,childToken:r.attempt.childToken,terminated:true,cleanupConfirmed:true}};
 }
 async function fixture(){
- const organisation=randomUUID(),business=randomUUID(),venue=randomUUID(),installation=randomUUID(),id=randomUUID(),job=randomUUID(),claimId=randomUUID();
+ const organisation=randomUUID(),business=randomUUID(),venue=randomUUID(),installation=randomUUID(),id=randomUUID(),job=randomUUID(),claimId=randomUUID(),sourceNodeId=randomUUID();
  await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
  await db.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[business,organisation]);
  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venue,organisation,business]);
@@ -39,7 +39,7 @@ async function fixture(){
  await db.pool.query('INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,$2)',[venue,sealed]);
  await db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[id,venue,installation]);
  await db.pool.query(`INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules)
- VALUES($1,$2,$3,1,'snapshot',$4,$5,$6,'2026-10-20T08:00:00.000Z','daily',$7,'{"core":3}')`,[id,venue,installation,'snapshots/'+id,receipt(body).digest,body.length,randomUUID()]);
+ VALUES($1,$2,$3,1,'snapshot',$4,$5,$6,'2026-10-20T08:00:00.000Z','daily',$7,'{"core":3}')`,[id,venue,installation,'snapshots/'+id,receipt(body).digest,body.length,sourceNodeId]);
  await transaction(db.pool,c=>setVerificationPolicy(c,target,image,true));
  await db.pool.query("INSERT INTO backup_jobs(id,kind,venue_id,target_id,status,claim_id,lease_until,attempts,runs) VALUES($1,'verify',$2,$3,'pending',NULL,NULL,0,0)",[job,venue,id]);
  const claim:VerificationClaim={id:job,venueId:venue,pointId:id,claimId,number:1,controllerScope:'pipeline-fixture'};
@@ -51,19 +51,26 @@ async function fixture(){
   history:(await db.pool.query('SELECT outcome FROM backup_verifications ORDER BY checked_at,id')).rows,
   attempts:(await db.pool.query('SELECT * FROM backup_verification_attempts ORDER BY created_at,id')).rows,
   job:(await db.pool.query('SELECT * FROM backup_jobs WHERE id=$1',[job])).rows[0]};}
- return {catalogue,claim,state,objects,get disposals(){return disposals;}};
+ return {catalogue,claim,state,objects,installation,sourceNodeId,get disposals(){return disposals;}};
 }
 
 
 function worker(f:Awaited<ReturnType<typeof fixture>>,verify:DataRestoreVerifier,other=false){return new BackupWorker(other?db.secondPool:db.pool,f.catalogue(),verify,'pipeline-fixture');}
 
-test('preparation worker leaves unlabelled backups alone even with existing jobs', async () => {
+for(const kind of ['unlabelled','demo'])test(`preparation worker leaves ${kind} backups alone even with existing jobs`, async () => {
  const f=await fixture();
- const worker=new BackupWorker(db.pool,f.catalogue(),async()=>assert.fail('unlabelled backup reached the verifier'),f.claim.controllerScope,{preparationOnly:true});
+ if(kind==='demo'){
+  const account=randomUUID();
+  await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[account]);
+  await db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[f.claim.venueId,account]);
+ }
+ const worker=new BackupWorker(db.pool,f.catalogue(),async()=>assert.fail('backup reached the verifier'),f.claim.controllerScope,{preparationOnly:true});
  const before=await f.state();
- assert.equal(await worker.schedule(),0);
  assert.equal(await worker.runOnce(),false);
  assert.deepEqual(await f.state(),before);
+ await db.pool.query('DELETE FROM backup_jobs WHERE id=$1',[f.claim.id]);
+ assert.equal(await worker.schedule(),0);
+ assert.equal(await worker.runOnce(),false);
 });
 
 test('preparation worker verifies the saved source as preproduction', async () => {
@@ -74,6 +81,8 @@ test('preparation worker verifies the saved source as preproduction', async () =
   assert.equal(request.archive.environment,'preproduction');
   assert.equal(request.venueId,f.claim.venueId);
   assert.equal(request.pointId,f.claim.pointId);
+  assert.equal(request.sourceInstallationId,f.installation);
+  assert.equal(request.sourceNodeId,f.sourceNodeId);
   return output(request);
  },f.claim.controllerScope,{preparationOnly:true});
  assert.equal(await worker.schedule(),3);
@@ -81,6 +90,20 @@ test('preparation worker verifies the saved source as preproduction', async () =
   if((await f.state()).point.verification==='verified')break;
  }
  assert.deepEqual((await f.state()).history,[{outcome:'verified'}]);
+});
+
+test('preparation worker withholds a verdict if the preparation label disappears during verification', async () => {
+ const f=await fixture();
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.claim.venueId]);
+ const worker=new BackupWorker(db.pool,f.catalogue(),async(_source,_key,request)=>{
+  await db.secondPool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.claim.venueId]);
+  return output(request);
+ },f.claim.controllerScope,{preparationOnly:true});
+ assert.equal(await worker.runOnce(),true);
+ const state=await f.state();
+ assert.equal(state.point.verification,'pending');
+ assert.deepEqual(state.history,[]);
+ assert.equal(state.attempts[0].state,'running');
 });
 
 test('the disk-backed worker gives verification five minutes inside a six-minute lease', async () => {

@@ -115,6 +115,13 @@ test('a signed publication timeout uses the account retry hint',async()=>{
 test('configured captures require an issuer at app creation',()=>{
  assert.throws(()=>createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),captures:captureOptions}),/^Error: backup.installation_issuer_required$/);
 });
+for(const endpoint of ['/api/recovery/start','/api/replacement/prepare'])test(`enabling preparation captures keeps ${endpoint} unavailable`,async()=>{
+ app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,preparationOnly:true}});
+ const response=await app.request(origin+endpoint,{method:'POST',headers:{'content-type':'application/json'},body:'{}'},
+  {incoming:{socket:{remoteAddress:'192.0.2.1'}}} as HttpBindings);
+ assert.equal(response.status,503);
+ assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
+});
 test('direct lifecycle execution refuses capture actions before operation history is written',async()=>{
  const store=new InstallationStore(db.pool,issuer,origin),before=(await db.pool.query('SELECT count(*) FROM installation_operations')).rows[0].count;
  for(const action of ['backup-reserve','backup-publish'] as const)await assert.rejects(store.execute(action,proof(action)),/^Error: invalid_proof$/);

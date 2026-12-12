@@ -39,8 +39,8 @@ async function state(f:Fixture){
  return result;
 }
 
-test('demo capture refuses even when the box has a lease and storage is ready',async()=>{
- const f=await fixture(undefined,undefined,'existing');
+for(const preparationOnly of [false,true])test(`demo capture refuses with preparation-only admission ${preparationOnly?'on':'off'}`,async()=>{
+ const f=await fixture(undefined,undefined,'existing',preparationOnly);
  try{
   await f.legacyCatalogue.provision(f.installation,f.location);
   const account=randomUUID();
