@@ -412,9 +412,8 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
 });
 
 
-test('venue SMTP sends directly with fresh signing and retries as Waitron after refusal or expiry',async t=>{
- for(const [label,code,venueIdentity] of [['fresh',250,true],['other account',250,false],['pinned address',250,true],['other address',250,true],['permanent',554,true],['shared permanent',554,true],['temporary',451,true],
-  ['recipient address',550,true],['recipient policy',550,true]] as const)await t.test(label,async()=>{
+for(const [label,code,venueIdentity] of [['fresh',250,true],['other account',250,false],['pinned address',250,true],['other address',250,true],['permanent',554,true],['shared permanent',554,true],['temporary',451,true],
+ ['recipient address',550,true],['recipient policy',550,true]] as const)test(`venue SMTP sends directly with fresh signing and retries as Waitron after refusal or expiry (${label})`,async()=>{
   const f=await relayFixture();let smtp:Awaited<ReturnType<typeof tlsSmtp>>|undefined;
   try{
    const venue=await f.venue(),body=await venue.submit(),token=randomUUID(),from='orders@cafe.example.test';
@@ -484,7 +483,6 @@ test('venue SMTP sends directly with fresh signing and retries as Waitron after 
    assert.notEqual(attempts[0].attempt_tag,attempts[1].attempt_tag);
    assert.deepEqual(attempts.map(attempt=>attempt.sender_identity_arn),[identity,input.identityArn]);
   }finally{await smtp?.close();await f.close();}
- });
 });
 
 test('relay receipt-write failure leaves acceptance terminal without a resend',async()=>{
