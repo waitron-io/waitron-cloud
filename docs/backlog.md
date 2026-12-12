@@ -903,8 +903,9 @@ implementation or production evidence.
   the matching Waitron release that reads the Cloud demo expiry before opening
   demo signup.
   The ordinary customer menu path assigns new addresses from the production DNS
-  zone. The deployed gateway check, preparation backups and moving a preparation
-  venue to a real box at the same address are open.
+  zone. Preparation boxes can publish snapshots for the local verifier. The
+  deployed gateway check, preparation recovery, and moving a preparation venue
+  to a real box at the same address are open.
   Before opening demo menus, reuse tunnel addresses freed by expired demos and
   retire their public DNS records. Keep ordinary customer admission off while
   the gateway and demo onboarding checks are open.

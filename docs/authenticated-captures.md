@@ -1,8 +1,9 @@
 # Deliver snapshots from a connected Waitron server
 
-A paired test installation can reserve an upload and publish its archive
-through the account HTTP service. You still provision its storage with the trusted
-operator API. The installation cannot choose its destination, read retained archives
+A paired preparation box can reserve an upload and publish its archive through
+the account HTTP service once you provision its storage with the trusted operator
+API. Engineer test installations can do the same in their local and Test Cloud
+settings. The installation cannot choose its destination, read retained archives
 or mark an upload as verified.
 
 ## Enable the local adapter
@@ -23,6 +24,14 @@ for you; this does not configure an AWS account.
 Run `pnpm account:serve`. With no backup settings, capture endpoints return 503.
 Partial settings fail startup. Cloud pins object access, upload signing and token
 exchange to the operator's configured storage endpoint and region.
+
+For a customer-shaped local rehearsal, run both the account server and
+`packages/backups/src/worker-cli.ts` with `NODE_ENV=production` and the existing
+local storage and verifier settings. Keep the engineer plan settings unset.
+The capture endpoints and worker then require the venue's stored preparation
+label. The box still signs with its `test` lease, and the worker verifies its
+archive as `preproduction`. The one-host deployment does not configure backup
+storage or start the verifier. Preparation recovery is a separate step.
 
 ## Reserve, upload, publish
 
