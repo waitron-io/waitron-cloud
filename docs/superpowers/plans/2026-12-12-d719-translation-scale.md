@@ -1,6 +1,6 @@
 # D719 bounded translation cleanup and consent listing
 
-At 50,000 and 500,000 synthetic rows, a cleanup pass reads due jobs in proportion to its limit and an owner’s consent list reads in proportion to their memberships and owned venues. Translation stays off. The work covers these two backlog reads. Estimate 15–25 production and 85–125 test lines, including migration pins.
+At 50,000 and 500,000 synthetic rows, measure cleanup against its pass limit and measure one owner's consent list with unrelated venues spread across organisations, including one large organisation. Translation stays off. The work covers these two backlog reads. Estimate 15–25 production and 85–125 test lines, including migration pins.
 
 1. **Retention.** Add “sweep visits at most the pass limit plus locked due jobs at launch volume” in `packages/translation/test/retention.test.ts`. Seed expired history, recently finished jobs with old creation times, and more than 100 due jobs. Give each open job its own venue and installation. Show the old query fails the read bound. At limit 100, require an expiry index range scan, 100 expiries and at most 100 candidate rows visited. With one due row locked at the head, allow one extra row and require the pass to expire 100 free jobs.
 
