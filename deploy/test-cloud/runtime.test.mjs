@@ -306,6 +306,34 @@ for (const [role, signal, exitCode] of [
  });
 }
 
+test('SIGTERM at the end of the database check prevents monitor startup', async t => {
+ const {spawnSync} = await import('node:child_process');
+ const directory = await mkdtemp(join(tmpdir(), 'cloud-monitor-handoff-'));
+ t.after(() => rm(directory, {recursive: true, force: true}));
+ await bootstrap(directory);
+ const baseUrl = new URL('../local-stack/runtime.mjs', import.meta.url).href;
+ const launcherUrl = new URL('./runtime.mjs', import.meta.url).href;
+ const fixture = `
+  import {writeSync} from 'node:fs';
+  import {mock} from 'node:test';
+  const base = await import(${JSON.stringify(baseUrl)});
+  mock.module(${JSON.stringify(baseUrl)}, {exports: {...base, async checkConsumerDatabase() {
+   writeSync(1, 'database check finished\\n');
+   process.kill(process.pid, 'SIGTERM');
+  }}});
+  process.chdir = () => {};
+  process.execve = () => writeSync(1, 'monitor started\\n');
+  const {launchTestRuntime} = await import(${JSON.stringify(launcherUrl)});
+  await launchTestRuntime('monitor', ${JSON.stringify(directory)});
+ `;
+ const result = spawnSync(process.execPath, ['--experimental-test-module-mocks', '--input-type=module', '-e', fixture], {
+  env: {PATH: process.env.PATH}, encoding: 'utf8', timeout: 5000, killSignal: 'SIGKILL',
+ });
+ assert.ifError(result.error);
+ assert.equal(result.stdout, 'database check finished\n', result.stderr);
+ assert.equal(result.status, 0, result.stderr);
+});
+
 test('configured HTTPS account and captured-mail origins preserve private service trust',async t=>{
  const {testRuntimeEnvironment}=await import('./runtime.mjs');
  const dir=await mkdtemp(join(tmpdir(),'cloud-public-origin-'));t.after(()=>rm(dir,{recursive:true,force:true}));const config=await bootstrap(dir);

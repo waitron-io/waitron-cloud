@@ -162,7 +162,7 @@ export class RelayWorker {
   }catch{result={outcome:'uncertain'};}
   finally{clearTimeout(timer);controller.abort();}
   // Database failure leaves durable sending for conservative recovery; never retry SMTP here.
-  await this.#settle(claimed,result.outcome,result.outcome==='refused'&&!!admission?.senderIdentityArn);
+  await this.#settle(claimed,result.outcome,result.outcome==='refused'&&!!admission?.senderIdentityArn,shutdown?.settlement);
   await settleSesRelayReceipt(this.#pool,admission,result);return true;
  }
  async #terminal(c:PoolClient,row:Row,state:Terminal,reason:string|null){
@@ -264,7 +264,7 @@ export class RelayWorker {
    return {content,admission,sender};
   },{drain:shutdown?.drain});
  }
- async #settle(claim:Row,result:RelayDelivery,fallback:boolean){
+ async #settle(claim:Row,result:RelayDelivery,fallback:boolean,settlement?:AbortSignal){
   await transaction(this.#pool,async c=>{
    const row=(await c.query<Row>(`SELECT ${rowFields} FROM relay_messages WHERE installation_id=$1 AND message_id=$2 AND claim_id=$3 AND state='sending' FOR UPDATE`,[...key(claim),claim.claim_id])).rows[0];
    if(!row)return;
@@ -279,6 +279,6 @@ export class RelayWorker {
    await c.query(`UPDATE relay_messages SET state='queued',reason=NULL,claim_id=NULL,lease_until=NULL,
     available_at=$3::timestamptz+$4*interval '1 second',use_waitron_sender=use_waitron_sender OR $5,
     status_revision=status_revision+1 WHERE installation_id=$1 AND message_id=$2`,[...key(row),new Date(now),seconds,fallback]);
-  });
+  },{drain:settlement});
  }
 }

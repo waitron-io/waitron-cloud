@@ -230,16 +230,17 @@ export async function runVenueMailSigning(pool:Pool,venueId:string,options:Signi
  return stillMatches===true&&await saveResult(true,false)?'verified':'held';
 }
 
-export async function listVenueMailSigningCandidates(pool:Pool,testDomains:readonly string[]=[]){
- const {rows}=await pool.query<{venue_id:string}>(`SELECT venue_id FROM venue_mail_signing
+export async function listVenueMailSigningCandidates(pool:Pool,testDomains:readonly string[]=[],signal?:AbortSignal){
+ const read=(client:Pool|PoolClient)=>client.query<{venue_id:string}>(`SELECT venue_id FROM venue_mail_signing
   UNION SELECT id FROM venues WHERE environment='test' AND waitron_mail_dns_token IS NOT NULL
   AND lower(split_part(waitron_mail_from,'@',2))=ANY($1::text[]) ORDER BY venue_id`,[testDomains]);
+ const {rows}=signal?await transaction(pool,read,{drain:signal}):await read(pool);
  return rows.map(row=>row.venue_id);
 }
 
 export async function refreshVenueMailSignings(pool:Pool,options:SigningOptions,signal?:AbortSignal){
  const {setupSavedChoices,config}=options;
- const venues=await listVenueMailSigningCandidates(pool,setupSavedChoices?config.testDomains:[]);
+ const venues=await listVenueMailSigningCandidates(pool,setupSavedChoices?config.testDomains:[],signal);
  for(const venueId of venues){
   if(signal?.aborted)break;
   try{

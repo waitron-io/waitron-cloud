@@ -302,7 +302,7 @@ export class EmailWorker {
       if (receipt && (receipt.transport !== 'smtp' || typeof receipt.messageId !== 'string' || !/^<[A-Za-z0-9._-]+@[A-Za-z0-9.-]+>$/.test(receipt.messageId) || receipt.messageId.length > 512)) receipt = undefined;
     } catch (error) {
       await this.#fail(claim, error instanceof EmailDeliveryError ? error.code : 'delivery_failed',
-        !(error instanceof EmailDeliveryError) || error.retryable);
+        !(error instanceof EmailDeliveryError) || error.retryable, shutdown?.settlement);
       return true;
     }
     finally {
@@ -512,7 +512,7 @@ export class EmailWorker {
       WHERE id = $1 AND claim_id = $2 AND status = 'processing'`, [row.id, row.claim_id, status, receipt?.transport ?? null, receipt?.messageId ?? null]);
   }
 
-  async #fail(row: MessageRow, failure: Failure, retryable = true) {
+  async #fail(row: MessageRow, failure: Failure, retryable = true, settlement?:AbortSignal) {
     await transaction(this.#pool, async client => {
       const current = (await client.query(`SELECT attempts, expires_at FROM email_outbox
         WHERE id = $1 AND claim_id = $2 AND status = 'processing' FOR UPDATE`, [row.id, row.claim_id])).rows[0];
@@ -527,7 +527,7 @@ export class EmailWorker {
         finished_at = CASE WHEN $3 = 'pending' THEN NULL ELSE $6::timestamptz END,
         claim_id = NULL, lease_until = NULL, available_at = $6::timestamptz + $5 * interval '1 second'
         WHERE id = $1 AND claim_id = $2 AND status = 'processing'`, [row.id, row.claim_id, status, failure, seconds, now]);
-    },this.#transactionOptions);
+    },{...this.#transactionOptions,drain:settlement});
   }
 
   async status(): Promise<EmailDeliveryStatus> { return emailDeliveryStatus(this.#pool); }
