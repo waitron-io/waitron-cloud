@@ -123,8 +123,11 @@ test('a restored continuous operation keeps the existing owner-confirmed replace
  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
  const preparation=new ReplacementStore(db.pool,f.vault,origin,'existing',true);
  await assert.rejects(preparation.machine('prepare',f.envelope('prepare')),/permission_denied/);
+ await db.pool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.installed.venueId]);
  const proposal=await f.store.machine('prepare',f.envelope('prepare'));assert.equal(proposal.source.kind,'continuous');assert.equal(proposal.pointId,null);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
  await assert.rejects(preparation.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f)),/permission_denied/);
+ await db.pool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.installed.venueId]);
  const result=await f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));assert.equal(result.state,'complete');assert.equal(result.registration.venueId,f.installed.venueId);
 });
 const confirm=(f:Awaited<ReturnType<typeof ready>>)=>({oldInstallationId:f.installed.installationId,oldServerUnavailable:true,confirmReplacement:true});

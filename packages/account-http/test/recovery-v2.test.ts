@@ -27,7 +27,11 @@ test('the preparation account issues a restore grant for the snapshot selected b
  const denied=await f.post('approve',approval,true);
  assert.equal(denied.status,403);
  assert.deepEqual(await denied.json(),{error:'permission_denied'});
- await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ await db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[f.installed.venueId,f.owner.accountId]);
+ const demo=await inspect();
+ assert.equal(demo.status,200);
+ assert.deepEqual((await demo.json()).snapshotCheck,{venueId:f.installed.venueId,status:'unavailable'});
+ await db.pool.query("UPDATE venues SET venue_kind='preparation',demo_account_id=NULL,demo_expires_at=NULL WHERE id=$1",[f.installed.venueId]);
  const eligible=await inspect();
  assert.equal(eligible.status,200);
  assert.deepEqual((await eligible.json()).snapshotCheck,{venueId:f.installed.venueId,status:'checked'});
