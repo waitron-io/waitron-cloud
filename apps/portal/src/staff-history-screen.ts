@@ -25,6 +25,11 @@ const activity = {
  'venue.paid_mail_resumed': 'historyMailResumed',
  'feature_request.hidden': 'historyRequestHidden',
  'feature_request_comment.hidden': 'historyCommentHidden',
+ 'installation.staff_reports_read': 'historyReportsRead',
+ 'venue.address_lookup_refused': 'historyLookupRefused',
+ 'venue.paid_mail_resume_refused': 'historyMailResumeRefused',
+ 'feature_request.hide_refused': 'historyRequestHideRefused',
+ 'feature_request_comment.hide_refused': 'historyCommentHideRefused',
 } satisfies Record<SecurityAuditEventType, Label>;
 const actors = {
  account: 'historyAccount', installation: 'historyBox', local_authority: 'historyApprovalReceipt',

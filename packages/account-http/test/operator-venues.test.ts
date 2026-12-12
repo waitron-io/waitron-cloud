@@ -157,7 +157,61 @@ test('a stop waits for the venue lock and rolls back if fresh proof expires whil
  assert.equal(response.status,403);
  assert.deepEqual(await response.json(),{error:'proof_required'});
  assert.equal((await db.pool.query('SELECT 1 FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId])).rowCount,0);
- assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+ assert.deepEqual((await db.pool.query('SELECT event_type FROM security_audit_events WHERE venue_id=$1',[venueId])).rows,
+  [{event_type:'venue.address_lookup_refused'}]);
+});
+
+test('a refused stop undoes its tentative change before recording the refusal',async()=>{
+ const venueId=await venue('Refused stop');
+ const actor=await session(customer);await openProofWindow(db.pool,actor.token);
+ const tokenHash=createHash('sha256').update(actor.token).digest('hex');
+ const stop=()=>send(app(true,false,'ES',customer),actor,'192.0.2.48')('address-lookup',{venueId,stopped:true});
+ // End the action's authority after the stop and before its final proof check.
+ await db.pool.query(`CREATE FUNCTION refuse_stop() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+  IF NEW.event_type='venue.address_lookup_stopped' THEN
+   IF TG_ARGV[0]='session' THEN
+    UPDATE cloud_sessions SET ended_at=clock_timestamp() WHERE token_hash='${tokenHash}';
+   ELSIF TG_ARGV[0]='password' THEN
+    UPDATE cloud_credentials SET password_hash='changed-synthetic-hash' WHERE account_id='${customer}';
+   ELSE
+    UPDATE cloud_sessions SET action_proved_at=NULL WHERE token_hash='${tokenHash}';
+   END IF;
+  ELSIF NEW.event_type='venue.address_lookup_refused' AND EXISTS(
+    SELECT 1 FROM address_lookup_stopped_venues WHERE venue_id=NEW.venue_id
+  ) THEN RAISE EXCEPTION 'stop still in effect';
+  END IF;
+  RETURN NEW;
+ END $$`);
+ const trigger=(cause:string)=>db.pool.query(`CREATE OR REPLACE TRIGGER refuse_stop BEFORE INSERT ON security_audit_events
+  FOR EACH ROW EXECUTE FUNCTION refuse_stop('${cause}')`);
+ try{
+  await trigger('proof');
+  const result=await stop();
+  assert.equal(result.status,403);
+  assert.deepEqual(await result.json(),{error:'proof_required'});
+  const audit=()=>db.pool.query(`SELECT actor_id,event_type,subject_id FROM security_audit_events WHERE venue_id=$1`,[venueId]);
+  const refused={actor_id:customer,event_type:'venue.address_lookup_refused',subject_id:venueId};
+  assert.deepEqual((await audit()).rows,[refused]);
+  await db.pool.query("ALTER TABLE security_audit_events ADD CONSTRAINT refuse_stop_history CHECK (event_type<>'venue.address_lookup_refused') NOT VALID");
+  try{
+   const unavailable=await stop();
+   assert.equal(unavailable.status,503);
+   assert.deepEqual(await unavailable.json(),{error:'temporarily_unavailable'});
+   assert.deepEqual((await audit()).rows,[refused]);
+   assert.equal((await db.pool.query('SELECT 1 FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId])).rowCount,0);
+  }finally{await db.pool.query('ALTER TABLE security_audit_events DROP CONSTRAINT refuse_stop_history');}
+  for(const [cause,error] of [['session','unauthenticated'],['password','credentials_invalid']]){
+   await trigger(cause!);
+   const response=await stop();
+   assert.equal(response.status,401);
+   assert.deepEqual(await response.json(),{error});
+  }
+  assert.deepEqual((await audit()).rows,[refused,refused,refused]);
+  assert.equal((await db.pool.query('SELECT 1 FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId])).rowCount,0);
+ }finally{
+  await db.pool.query('DROP TRIGGER refuse_stop ON security_audit_events; DROP FUNCTION refuse_stop()');
+ }
 });
 
 test('search records venues in the same organisation order as owner setup',async()=>{
@@ -233,6 +287,9 @@ test('operator resume requires the current pause, fresh proof and the test venue
  assert.equal(result.status,200,await result.clone().text());
  assert.deepEqual(await result.json(),{id:venueId,name:'Paid mail pause',stopped:false});
  assert.equal((await resume()).status,409);
+ const refusals=await db.pool.query(`SELECT actor_id,venue_id,subject_id FROM security_audit_events
+  WHERE event_type='venue.paid_mail_resume_refused' AND venue_id IN ($1,$2)`,[venueId,productionId]);
+ assert.deepEqual(refusals.rows,Array.from({length:2},()=>({actor_id:operator,venue_id:venueId,subject_id:venueId})));
  const {rows}=await db.pool.query(`SELECT actor_kind,actor_id,subject_id,source_id FROM security_audit_events
   WHERE event_type='venue.paid_mail_resumed' AND venue_id=$1`,[venueId]);
  assert.deepEqual(rows,[{actor_kind:'platform_account',actor_id:operator,subject_id:venueId,source_id:pauseId}]);
@@ -262,7 +319,8 @@ test('operator resume rolls back if fresh proof expires waiting for the pause lo
  assert.equal(response.status,403);
  assert.deepEqual(await response.json(),{error:'proof_required'});
  assert.equal((await db.pool.query('SELECT resumed_at FROM paid_mail_pauses WHERE venue_id=$1',[venueId])).rows[0].resumed_at,null);
- assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+ assert.deepEqual((await db.pool.query('SELECT event_type FROM security_audit_events WHERE venue_id=$1',[venueId])).rows,
+  [{event_type:'venue.paid_mail_resume_refused'}]);
 });
 
 
@@ -336,7 +394,8 @@ test('hiding refuses proof that expires while waiting for the request lock',asyn
  assert.equal(reply.status,403);
  assert.deepEqual(await reply.json(),{error:'proof_required'});
  assert.equal((await db.pool.query('SELECT hidden_at FROM country_feature_requests WHERE public_id=$1',[requestId])).rows[0].hidden_at,null);
- assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+ assert.deepEqual((await db.pool.query('SELECT event_type FROM security_audit_events WHERE venue_id=$1',[venueId])).rows,
+  [{event_type:'feature_request.hide_refused'}]);
 });
 
 test('staff see anonymous comments and record only the first hide', async () => {
@@ -379,7 +438,10 @@ test('staff see anonymous comments and record only the first hide', async () => 
  assert.equal(expired.status, 403);
  assert.deepEqual(await expired.json(), {error: 'proof_required'});
  assert.deepEqual(await (await list()).json(), {comments: [{id: commentId, text}]});
- assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE subject_id=$1', [commentId])).rowCount, 0);
+ const refusal = {venue_id: sourceVenue, organisation_id: organisation, event_type: 'feature_request_comment.hide_refused',
+  actor_id: moderator, subject_kind: 'feature_request_comment', subject_id: commentId};
+ assert.deepEqual((await db.pool.query(`SELECT venue_id,organisation_id,event_type,actor_id,subject_kind,subject_id
+  FROM security_audit_events WHERE subject_id=$1`, [commentId])).rows, [refusal]);
  await openProofWindow(db.pool, actor.token);
  for (const reply of await Promise.all([hide(), hide()])) {
   assert.equal(reply.status, 200);
@@ -389,7 +451,7 @@ test('staff see anonymous comments and record only the first hide', async () => 
  assert.deepEqual((await db.pool.query('SELECT text,hidden_at IS NOT NULL AS hidden FROM country_feature_request_comments WHERE public_id=$1', [commentId])).rows,
   [{text: '', hidden: true}]);
  assert.deepEqual((await db.pool.query(`SELECT venue_id,organisation_id,event_type,actor_id,subject_kind,subject_id
-  FROM security_audit_events WHERE subject_id=$1`, [commentId])).rows, [{venue_id: sourceVenue, organisation_id: organisation,
+  FROM security_audit_events WHERE subject_id=$1 ORDER BY occurred_at`, [commentId])).rows, [refusal, {venue_id: sourceVenue, organisation_id: organisation,
   event_type: 'feature_request_comment.hidden', actor_id: moderator, subject_kind: 'feature_request_comment', subject_id: commentId}]);
  await db.pool.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE id=$1', [parent.id]);
  for (const reply of [await list(), await hide()]) {

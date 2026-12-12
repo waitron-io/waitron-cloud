@@ -432,14 +432,18 @@ backups do not carry this private record.
 
 ## Inspect staff problem reports
 
-To see what venue staff reported, run the owner-only reader against your local
-country database with an explicit environment:
+To see what venue staff reported, run the reader against the country database
+with an explicit environment. Set `CLOUD_OPERATOR_ACCOUNT_ID` to an existing
+Cloud account in that database. The command uses this configured account as the
+actor in Activity history. It runs under your database credentials and has no
+Cloud sign-in.
 
 ```sh
 node --env-file-if-exists=.env packages/operations/src/staff-reports-cli.ts --environment test
 ```
 
-`DATABASE_URL` selects the database. The command prints JSON containing `environment`,
+`DATABASE_URL` selects the database. Choose `--environment test` or
+`--environment production` to select the saved report environment. The command prints JSON containing `environment`,
 `reports` and `groups`. It lists the latest 100 staff reports, newest first; ties
 use installation and report IDs. Empty attachments remain visible. Each report
 includes its venue, software version, structural error codes, installation details
@@ -447,11 +451,13 @@ and any description sent by an administrator. Groups match code and version,
 count each staff report once and show automatic occurrence counts separately.
 Group counts cover the matching retained history, not just the latest 100 reports.
 
-Keep this output private. It is a local inspection tool, not a public status page
-or a monitoring metric. Its database session is read-only and the reader makes at
-most two queries. The JSON escapes bidirectional and control characters so a
-description cannot rearrange terminal output. A failed read prints a fixed error
-and exits with status 1. No agent runs and no message is sent. The
+Keep this output private. The read-only connection makes at most two report
+queries. A second connection writes one history entry per box shown. Your
+database credentials need permission to record the entries. The command
+prints the reports only after the history commits. If reading or recording
+fails, it leaves standard output empty, prints a fixed error to standard error
+and exits with status 1. The JSON escapes bidirectional and control characters
+so a description cannot rearrange terminal output. The
 [receiver contract](box-error-reports.md#receive-a-staff-problem-report) gives the
 submission format and the synthetic test command. Triage and Waitron's report form
 remain separate work.

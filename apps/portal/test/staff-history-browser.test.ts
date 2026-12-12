@@ -21,6 +21,11 @@ const examples = [
  ['venue.paid_mail_resumed', 'installation', 'venue', 'Paid email service resumed'],
  ['feature_request.hidden', 'platform_account', 'feature_request', 'Feature request hidden'],
  ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'Feature request comment hidden'],
+ ['installation.staff_reports_read', 'platform_account', 'installation', 'Reports and diagnostics viewed'],
+ ['venue.address_lookup_refused', 'platform_account', 'venue', 'Address suggestion change refused'],
+ ['venue.paid_mail_resume_refused', 'platform_account', 'venue', 'Paid email resume refused'],
+ ['feature_request.hide_refused', 'platform_account', 'feature_request', 'Request to hide a suggestion refused'],
+ ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Request to hide a comment refused'],
 ] as const satisfies readonly [SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string][];
 
 test('an owner reads staff history without a connected box', async () => {
@@ -77,6 +82,14 @@ test('an owner reads staff history without a connected box', async () => {
   assert.match(await rows.filter({hasText: 'Venue viewed'}).innerText(), new RegExp('Unknown venue · ' + venueId.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Local pairing approved'}).innerText(), new RegExp(receipt.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Waitron support used its access'}).innerText(), /Waitron staff account/);
+
+  await page.goto(f.origin + '/account');
+  await open('es');
+  for (const label of ['Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
+   'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
+   'Solicitud de ocultar un comentario rechazada']) {
+   assert.equal(await rows.getByText(label, {exact: true}).count(), 1);
+  }
 
   const screenshots = process.env.STAFF_HISTORY_SCREENSHOTS;
   if (screenshots) for (const locale of ['en', 'es'] as const) {

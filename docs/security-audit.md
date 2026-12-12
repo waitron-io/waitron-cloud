@@ -1,16 +1,15 @@
 # Customer security audit history
 
 Waitron Cloud records customer decisions about connection and recovery authority,
-plus venue views, address suggestion changes and paid-mail resumes in the LAN
-action demo. A protected action and its event share a PostgreSQL transaction,
-so they commit together.
+and staff access to their venues and reports. A successful protected change and
+its event share a PostgreSQL transaction, so they commit together.
 
 This operational trail covers the events below. Assess compliance and retention
 requirements separately.
 
 ## Recorded events
 
-The first version records:
+Cloud records these events.
 
 - Cloud and local-authority pairing approvals;
 - installation credential renewals;
@@ -19,7 +18,9 @@ The first version records:
 - customer replacement approvals;
 - temporary support grant approvals and early revocations;
 - successful database actions protected by a temporary support grant; and
-- venue views, address suggestion changes and paid-mail resumes in the LAN action demo.
+- venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
+- staff report and diagnostic reads through the report command
+- refusals for operator changes once Cloud knows the affected venue
 
 Each event contains a stable event UUID, timestamp, organisation, optional venue, fixed event type, actor kind and UUID, and subject kind and UUID. A local approval's actor is labelled `local_authority`; its UUID is the existing verified receipt reference, not a claim that Cloud knows the local person's identity.
 
@@ -52,6 +53,18 @@ subject UUID is the public comment ID. The event appears in the source venue’s
 organisation export and carries no comment text. Cloud clears the shared text
 in the same database transaction.
 
+The [staff report command](local-monitoring.md#inspect-staff-problem-reports)
+records `installation.staff_reports_read` for each box shown. The actor is the
+configured `platform_account` and the subject is the box. The command prints
+reports only after all of those events commit.
+
+For a known venue, Cloud records refusal of an address suggestion change, a paid
+email resume, or a request to hide a suggestion or comment. This covers expired
+proof or session, changed credentials, and a stale paid email pause. Cloud
+undoes any change before recording the refusal. If it cannot record the refusal,
+the change stays undone and the request returns a temporary error. An initial
+proof prompt or an unresolved target leaves no customer entry.
+
 The schema has no arbitrary details or payload field. Matching codes, session
 tokens, public keys, leases, storage credentials, recovery keys and raw errors
 therefore have nowhere to be copied. PostgreSQL rejects row updates and row
@@ -66,8 +79,8 @@ may use the same operation UUID safely.
 
 Open **Activity history** in your Cloud account and select an organisation you own.
 The history shows recorded actions, newest first. Rows identify your organisation
-by name and show short references for venues and actors. Report and diagnostic
-reads, email address views and refused actions are still outside this history.
+by name and show short references for venues and actors. The history includes the
+refusals described above and leaves out email address views.
 
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 

@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
-import {lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,transaction,type SecurityAuditEventType} from '@waitron-cloud/registration';
+import {AccountActionProofError,lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,transaction,type SecurityAuditEventType,type SecurityAuditInput} from '@waitron-cloud/registration';
 import {featureRequestCountry,listCountryFeatureRequests,listFeatureRequestComments,lockVisibleFeatureRequest} from './country-feature-requests.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -30,6 +30,25 @@ const audit=(client:PoolClient,venue:Venue,actorId:string,type:SecurityAuditEven
  subjectKind:'venue',subjectId:venue.id,sourceId:randomUUID(),
 });
 
+type ActionResult<T>={value:T}|{refusal:Error};
+type RefusalEvent=Omit<SecurityAuditInput,'actorKind'|'sourceId'>;
+async function recordRefusal<T>(client:PoolClient,event:RefusalEvent,action:()=>Promise<T>):Promise<ActionResult<T>>{
+ await client.query('SAVEPOINT operator_action');
+ try{return {value:await action()};}
+ catch(error){
+  if(!(error instanceof AccountActionProofError||error instanceof IdentityError||
+   error instanceof AccountHttpError&&error.status===409))throw error;
+  // History may only describe a refusal after the action and its success event have been undone.
+  await client.query('ROLLBACK TO SAVEPOINT operator_action');
+  await recordSecurityAuditEvent(client,{...event,actorKind:'platform_account',sourceId:randomUUID()});
+  return {refusal:error};
+ }
+}
+function afterCommit<T>(result:ActionResult<T>):T{
+ if('refusal' in result)throw result.refusal;
+ return result.value;
+}
+
 type Boundary={pool:Pool;operator:string|undefined;country:string;featureRequests:boolean;secure:boolean;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>};
 export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  const path=c.req.path,resume=path===base+'/paid-mail-resume';
@@ -44,6 +63,7 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   if(!o.operator||session.accountId!==o.operator)throw new IdentityError('permission_denied');
   return session.accountId;
  };
+ const prove=(client:PoolClient)=>requireAccountActionProof(client,token,csrfToken);
  const actor=await transaction(o.pool,authorize);
  await o.consume([{scope:'operator-venue-ip',subject:o.ip,limit:20,windowSeconds:60},
   {scope:'operator-venue-account',subject:actor,limit:30,windowSeconds:300}]);
@@ -67,54 +87,64 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
    await authorize(client);
    return {comments};
   }));
-  return c.json(await transaction(o.pool,async client=>{
-   await requireAccountActionProof(client,token,csrfToken);
+  return c.json(afterCommit(await transaction(o.pool,async client=>{
+   await prove(client);
    const parentId=await lockVisibleFeatureRequest(client,o.country,requestId);
-   await requireAccountActionProof(client,token,csrfToken);
+   await prove(client);
    if(!parentId)throw missing();
    const {rows:[comment]}=await client.query<{venue_id:string;organisation_id:string;hidden_at:Date|null}>(`
     SELECT c.venue_id,v.organisation_id,c.hidden_at FROM country_feature_request_comments c JOIN venues v ON v.id=c.venue_id
     WHERE c.request_id=$1 AND c.public_id=$2 FOR NO KEY UPDATE OF c`,[parentId,commentId]);
-   await requireAccountActionProof(client,token,csrfToken);
-   if(!comment)throw missing();
-   if(!comment.hidden_at){
-    await client.query("UPDATE country_feature_request_comments SET text='',hidden_at=clock_timestamp() WHERE public_id=$1",[commentId]);
-    const type='feature_request_comment.hidden';
-    await recordSecurityAuditEvent(client,{organisationId:comment.organisation_id,venueId:comment.venue_id,type,
-     actorKind:'platform_account',actorId:actor,subjectKind:'feature_request_comment',subjectId:commentId as string,
-     sourceId:securityAuditSourceId(type,commentId as string)});
-    await requireAccountActionProof(client,token,csrfToken);
-   }
-   return {hidden:true};
-  }));
+   if(!comment){await prove(client);throw missing();}
+   return recordRefusal(client,{
+    organisationId:comment.organisation_id,venueId:comment.venue_id,actorId:actor,
+    type:'feature_request_comment.hide_refused',subjectKind:'feature_request_comment',subjectId:commentId as string,
+   },async()=>{
+    await prove(client);
+    if(!comment.hidden_at){
+     await client.query("UPDATE country_feature_request_comments SET text='',hidden_at=clock_timestamp() WHERE public_id=$1",[commentId]);
+     const type='feature_request_comment.hidden';
+     await recordSecurityAuditEvent(client,{organisationId:comment.organisation_id,venueId:comment.venue_id,type,
+      actorKind:'platform_account',actorId:actor,subjectKind:'feature_request_comment',subjectId:commentId as string,
+      sourceId:securityAuditSourceId(type,commentId as string)});
+     await prove(client);
+    }
+    return {hidden:true};
+   });
+  })));
  }
  if(hideFeature){
   const {requestId}=body;
   if(Object.keys(body).length!==1||typeof requestId!=='string'||!uuid.test(requestId))throw invalid();
-  return c.json(await transaction(o.pool,async client=>{
-   await requireAccountActionProof(client,token,csrfToken);
+  return c.json(afterCommit(await transaction(o.pool,async client=>{
+   await prove(client);
    const {rows:[request]}=await client.query<{id:string;venue_id:string;organisation_id:string;hidden_at:Date|null}>(`
     SELECT f.id,f.venue_id,v.organisation_id,f.hidden_at FROM country_feature_requests f JOIN venues v ON v.id=f.venue_id
     WHERE ${featureRequestCountry} AND f.public_id=$2 FOR NO KEY UPDATE OF f`,[o.country,requestId]);
-   await requireAccountActionProof(client,token,csrfToken);
-   if(!request)throw missing();
-   if(!request.hidden_at){
-    await client.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE id=$1',[request.id]);
-    const type='feature_request.hidden';
-    await recordSecurityAuditEvent(client,{organisationId:request.organisation_id,venueId:request.venue_id,type,
-     actorKind:'platform_account',actorId:actor,subjectKind:'feature_request',subjectId:requestId,
-     sourceId:securityAuditSourceId(type,requestId)});
-    await requireAccountActionProof(client,token,csrfToken);
-   }
-   return {hidden:true};
-  }));
+   if(!request){await prove(client);throw missing();}
+   return recordRefusal(client,{
+    organisationId:request.organisation_id,venueId:request.venue_id,actorId:actor,
+    type:'feature_request.hide_refused',subjectKind:'feature_request',subjectId:requestId,
+   },async()=>{
+    await prove(client);
+    if(!request.hidden_at){
+     await client.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE id=$1',[request.id]);
+     const type='feature_request.hidden';
+     await recordSecurityAuditEvent(client,{organisationId:request.organisation_id,venueId:request.venue_id,type,
+      actorKind:'platform_account',actorId:actor,subjectKind:'feature_request',subjectId:requestId,
+      sourceId:securityAuditSourceId(type,requestId)});
+     await prove(client);
+    }
+    return {hidden:true};
+   });
+  })));
  }
  const venueId=typeof body.venueId==='string'&&uuid.test(body.venueId)?body.venueId:undefined;
  if(resume||path===base+'/address-lookup'){
   const {stopped,pauseId}=body;
   if(!venueId||Object.keys(body).length!==2||(resume?typeof pauseId!=='string'||!uuid.test(pauseId):typeof stopped!=='boolean'))throw invalid();
-  return c.json(await transaction(o.pool,async client=>{
-   await requireAccountActionProof(client,token,csrfToken);
+  return c.json(afterCommit(await transaction(o.pool,async client=>{
+   await prove(client);
    const {rows:[candidate]}=await client.query<{organisation_id:string}>(`SELECT v.organisation_id ${venueScope} AND v.id=$2`,[o.country,venueId]);
    if(!candidate)throw missing();
    // Setup and admission lock the organisation before its venue.
@@ -122,21 +152,26 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
    const {rows:[venue]}=await client.query<Venue>(`SELECT ${columns} ${venueScope}
     AND v.id=$2 AND v.organisation_id=$3 FOR NO KEY UPDATE OF v`,[o.country,venueId,candidate.organisation_id]);
    if(!venue)throw missing();
-   if(resume){
-    await lockPaidMailPause(client,venueId);
-    if(!await resumePaidMail(client,venueId,pauseId as string,{organisationId:venue.organisation_id,kind:'platform_account',id:actor}))
-     throw new AccountHttpError(409,'conflict');
-    await requireAccountActionProof(client,token,csrfToken);
-    return publicVenue({...venue,paid_pause:null});
-   }
-   const change=await client.query(stopped?
-    'INSERT INTO address_lookup_stopped_venues(venue_id) VALUES($1) ON CONFLICT DO NOTHING':
-    'DELETE FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId]);
-   const event=change.rowCount?(stopped?'venue.address_lookup_stopped':'venue.address_lookup_allowed'):'venue.viewed';
-   await audit(client,venue,actor,event);
-   await requireAccountActionProof(client,token,csrfToken);
-   return publicVenue({...venue,stopped:stopped as boolean});
-  }));
+   return recordRefusal(client,{
+    organisationId:venue.organisation_id,venueId,actorId:actor,subjectKind:'venue',subjectId:venueId,
+    type:resume?'venue.paid_mail_resume_refused':'venue.address_lookup_refused',
+   },async()=>{
+    if(resume){
+     await lockPaidMailPause(client,venueId);
+     if(!await resumePaidMail(client,venueId,pauseId as string,{organisationId:venue.organisation_id,kind:'platform_account',id:actor}))
+      throw new AccountHttpError(409,'conflict');
+     await prove(client);
+     return publicVenue({...venue,paid_pause:null});
+    }
+    const change=await client.query(stopped?
+     'INSERT INTO address_lookup_stopped_venues(venue_id) VALUES($1) ON CONFLICT DO NOTHING':
+     'DELETE FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId]);
+    const event=change.rowCount?(stopped?'venue.address_lookup_stopped':'venue.address_lookup_allowed'):'venue.viewed';
+    await audit(client,venue,actor,event);
+    await prove(client);
+    return publicVenue({...venue,stopped:stopped as boolean});
+   });
+  })));
  }
  const query=typeof body.query==='string'?body.query.trim():'';
  const queryLength=[...query.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()].length;
