@@ -191,12 +191,14 @@ export async function snapshotBinding(client:PoolClient,row:Record<string,unknow
 /** Owner grants authorise data recovery; target reports never activate trading or change routing. */
 export class BackupRecovery {
   readonly #planMode: PlanMode;
+  readonly #preparationOnly: boolean;
   readonly #pool: Pool;
   readonly #vault: BackupKeyVault;
   readonly #origin: string;
   readonly #client?: PoolClient;
-  constructor(pool: Pool, vault: BackupKeyVault, origin: string, client?: PoolClient, planMode: PlanMode = 'existing') {
+  constructor(pool: Pool, vault: BackupKeyVault, origin: string, client?: PoolClient, planMode: PlanMode = 'existing', preparationOnly = false) {
     this.#planMode = planMode;
+    this.#preparationOnly = preparationOnly;
     this.#pool = pool;
     this.#vault = vault;
     this.#origin = origin;
@@ -207,6 +209,7 @@ export class BackupRecovery {
   }
   async start(token: string, csrfToken: string, input: RecoveryInput) {
     const continuous=input.source==='continuous';
+    if(this.#preparationOnly&&continuous)backupFail('permission_denied');
     if (!uuid(input.id)||!["planned", "failure"].includes(input.mode)
       ||(input.pointId===undefined?(input.source===undefined||!uuid(input.venueId)):!uuid(input.pointId)))
       backupFail("invalid_input");
@@ -227,7 +230,7 @@ export class BackupRecovery {
       await permission(client,session.accountId,venueId,true);
       await backupPlan(client,venueId,this.#planMode);
       if(!continuous)await lockVerificationPolicy(client);
-      await lockVenue(client,venueId);
+      await lockVenue(client,venueId,this.#preparationOnly);
       if(continuous)stream=await currentStream(client,venueId,true);
       if(input.pointId!==undefined){
         p=await point(client,input.pointId);
@@ -346,7 +349,7 @@ export class BackupRecovery {
     if(action==='select')await requirePendingConnectionProof(client,first.account_id,first.cloud_session_id??null,first.cloud_security_revision??null);
     await backupPlan(client,first.venue_id,this.#planMode);
     await lockVerificationPolicy(client);
-    await lockVenue(client,first.venue_id);
+    await lockVenue(client,first.venue_id,this.#preparationOnly);
     const row=await operation(client,id),target=snapshotRecoveryTarget(request.verification_target);
     const check=async()=>{
       if(!await operationCurrent(client,id))backupFail('unavailable');
@@ -428,6 +431,7 @@ export class BackupRecovery {
       backupFail("invalid_proof");
     return this.#transaction(async (client) => {
       const first = await operation(client, id);
+      if(this.#preparationOnly&&first.source_kind!=='snapshot')backupFail('permission_denied');
       if(first.source_kind==='snapshot'&&first.point_id===null){
         if(action==='restored')backupFail('invalid_proof');
         await this.#requestProof(client,id,action,proof);
@@ -442,7 +446,7 @@ export class BackupRecovery {
       await backupPlan(client,first.venue_id,this.#planMode);
       if(first.source_kind==='snapshot')await lockVerificationPolicy(client);
       // Approval outlives observation freshness; the comparison below still binds delivery to the exact frozen generation.
-      const l = await lockVenue(client, first.venue_id),row = await operation(client,id),continuous=row.source_kind==='continuous',p=continuous||row.point_id===null?undefined:await pointMetadata(client,row.point_id),stream=continuous?await currentStream(client,row.venue_id,true,false):undefined;
+      const l = await lockVenue(client, first.venue_id,this.#preparationOnly),row = await operation(client,id),continuous=row.source_kind==='continuous',p=continuous||row.point_id===null?undefined:await pointMetadata(client,row.point_id),stream=continuous?await currentStream(client,row.venue_id,true,false):undefined;
       if (
         row.status === "closed" ||
         !(await operationCurrent(client,id)) ||
@@ -504,7 +508,7 @@ export class BackupRecovery {
       await backupPlan(client, venueId, this.#planMode);
       await lockVerificationPolicy(client);
       try {
-        await lockVenue(client, venueId);
+        await lockVenue(client, venueId,this.#preparationOnly);
       } catch (error) {
         if (error instanceof Error && error.message === 'backup.unavailable') return {venueId, status:'unavailable' as const};
         throw error;
@@ -519,7 +523,7 @@ export class BackupRecovery {
       const session = await resolveSession(client, token, { touch: false });
       await permission(client, session.accountId, venueId,true);
       await lockVerificationPolicy(client);
-      await lockVenue(client, venueId);
+      await lockVenue(client, venueId,this.#preparationOnly);
       const points = await venuePoints(client, venueId),stream=await currentStream(client,venueId).catch(()=>undefined);
       const qualified=new Set((await client.query("SELECT q.point_id FROM backup_point_qualification q JOIN backup_points p ON p.id=q.point_id WHERE p.venue_id=$1 AND q.current_verification='verified'",[venueId])).rows.map(r=>r.point_id));
       await resolveSession(client, token, { touch: false });
@@ -552,7 +556,7 @@ export class BackupRecovery {
         }),
         first = await operation(client, id);
       await permission(client, session.accountId, first.venue_id,true);
-      await lockVenue(client, first.venue_id);
+      await lockVenue(client, first.venue_id,this.#preparationOnly);
       await resolveSession(client, token, { csrfToken });
       await client.query(
         "UPDATE backup_recoveries SET status='closed' WHERE id=$1",

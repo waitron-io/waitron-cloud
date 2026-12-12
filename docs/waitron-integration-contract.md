@@ -33,7 +33,9 @@ catalogue and guided recovery screens.
 In a customer-mode rehearsal, a preparation venue uses the existing signed
 capture exchange with a `test` lease and a `preproduction` archive. Cloud
 requires the venue's preparation label before it accepts or verifies a snapshot.
-Preparation recovery follows separately.
+The existing v2 recovery request gives a replacement box the verified snapshot
+only after the preparation venue's owner approves it. Cloud checks that label
+again when it delivers the snapshot and registers the replacement box.
 
 Test venue-level publication has a separate work deadline. Cloud stops at the
 earlier of 45 seconds after the request starts and 55 seconds after the box

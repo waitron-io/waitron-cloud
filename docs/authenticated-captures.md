@@ -30,8 +30,11 @@ For a customer-shaped local rehearsal, run both the account server and
 local storage and verifier settings. Keep the engineer plan settings unset.
 The capture endpoints and worker then require the venue's stored preparation
 label. The box still signs with its `test` lease, and the worker verifies its
-archive as `preproduction`. The one-host deployment does not configure backup
-storage or start the verifier. Preparation recovery is a separate step.
+archive as `preproduction`. For recovery, configure the account server's
+`CLOUD_RECOVERY_ACTIVE_KEY_ID` and `CLOUD_RECOVERY_KEYS` as well. Use the existing
+Waitron v2 snapshot recovery flow and approve recovery as the preparation
+venue's owner. The one-host deployment leaves backup storage and the verifier
+for you to configure.
 
 ## Reserve, upload, publish
 

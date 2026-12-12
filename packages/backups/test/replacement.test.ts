@@ -102,6 +102,20 @@ test('restored replacement preserves venue and history, retires old authority, a
  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[result.registration.installationId]);
  await assert.rejects(f.store.machine('status',f.envelope('status')),/revoked/);
 });
+test('preparation replacement requires the venue label for completion and replay',async()=>{
+ const f=await ready(),store=new ReplacementStore(db.pool,f.vault,origin,'existing',true);
+ await assert.rejects(store.machine('prepare',f.envelope('prepare')),/permission_denied/);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ assert.equal((await store.machine('prepare',f.envelope('prepare'))).state,'awaiting_owner');
+ await db.pool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.installed.venueId]);
+ await assert.rejects(store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f)),/permission_denied/);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ const result=await store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
+ assert.equal(result.registration.venueId,f.installed.venueId);
+ assert.deepEqual(await store.machine('status',f.envelope('status')),result);
+ await db.pool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.installed.venueId]);
+ await assert.rejects(store.machine('status',f.envelope('status')),/permission_denied/);
+});
 test('a restored continuous operation keeps the existing owner-confirmed replacement path',async()=>{
  const f=await ready(),generation=`gen-2-${f.point.sourceNodeId}-20260925T190000Z`;
  await db.pool.query(`UPDATE backup_recoveries SET source_kind='continuous',point_id=NULL,verification_target=NULL,verification_attempt_id=NULL,selection_open=NULL,stream_configuration_revision=2,

@@ -115,8 +115,8 @@ test('a signed publication timeout uses the account retry hint',async()=>{
 test('configured captures require an issuer at app creation',()=>{
  assert.throws(()=>createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),captures:captureOptions}),/^Error: backup.installation_issuer_required$/);
 });
-for(const endpoint of ['/api/recovery/start','/api/replacement/prepare'])test(`enabling preparation captures keeps ${endpoint} unavailable`,async()=>{
- app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer,captures:{...captureOptions,preparationOnly:true}});
+for(const endpoint of ['/api/recovery/start','/api/replacement/prepare'])test(`${endpoint} stays unavailable without backup settings`,async()=>{
+ app=createAccountApp({pool:db.pool,outbox:db.outbox,config:config(),leaseIssuer:issuer});
  const response=await app.request(origin+endpoint,{method:'POST',headers:{'content-type':'application/json'},body:'{}'},
   {incoming:{socket:{remoteAddress:'192.0.2.1'}}} as HttpBindings);
  assert.equal(response.status,503);
