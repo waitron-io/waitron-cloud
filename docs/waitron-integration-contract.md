@@ -230,6 +230,37 @@ complete with the same signed details, or read signed status to recover the resu
 Cloud binds the pairing attempt to the enabled customer setup path. The installed
 engineer test-box setup uses its own binding.
 
+### Take a preparation venue live in local checks
+
+Reuse the pairing code routes and the existing signed `{payload, signature}`
+transport. The fresh box signs this compact JSON array with its Cloud Ed25519 key.
+
+```text
+["waitron-cloud-pair-go-live-v1", origin, action, requestId, publicKey,
+ "production", issuedAt, venueId, sourceInstallationId, nodeId, tunnelPublicKey, args]
+```
+
+`requestId` identifies the switch. `venueId` and `sourceInstallationId` identify the
+Cloud venue and its current preparation installation. `nodeId` identifies the new
+local node. Supply the new WireGuard public key in its existing 32-byte format and
+the signing key in the existing pairing format. Use a fresh millisecond timestamp.
+Cloud binds the local node ID and tunnel key to the pairing attempt. The menu
+handoff will use the tunnel key to move the route to the new box.
+
+Send `[code, venueName]` for `start`, `[]` for `status` and `[organisationId,
+legalBusinessId]` for `complete`. Cloud ignores the supplied `venueName` for
+go-live. The owner sees the name saved on the existing venue and approves its
+organisation and legal business through the existing account pairing routes.
+Keep the attempt ID and signed binding until the successor is registered. If a
+completion reply is lost, use signed `status` to read the saved registration or
+retry `complete` if the venue is still waiting for the box. Cloud returns the same
+registration while its successor remains current.
+
+When an existing snapshot location is present, the switch assigns it to the real
+box and rotates its recovery key. Cloud closes the preparation recoveries and
+retires their snapshot points. The deployed routes stay closed until the menu
+handoff and paired upload and restore have passed.
+
 ### Signed availability for test address lookup
 
 When an address form opens, POST the signed machine-v1 body
