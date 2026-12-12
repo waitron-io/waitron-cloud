@@ -10,7 +10,9 @@ import {SignupStore,RegistrationStore,InstallationStore,MonitorWorker,encodeMach
 import {database} from '../../account-http/test/fixtures.ts';
 import {BackupKeyVault} from '../src/keys.ts';
 import {BackupCaptures} from '../src/captures.ts';
-import {BackupCatalogue} from '../src/catalogue.ts';
+import {BackupCatalogue,checkedRecoveryPoints} from '../src/catalogue.ts';
+import {prepareVerification} from '../src/verification-admission.ts';
+import {switchPreparationVenue} from '../../registration/src/pairing.ts';
 import {BackupRecovery,recoveryPayload} from '../src/recovery.ts';
 import {RecoveryRequests,requestPayload} from '../src/recovery-request.ts';
 import {ReplacementStore,replacementPayload} from '../src/replacement.ts';
@@ -135,6 +137,41 @@ test('preparation replacement requires the venue label for completion and replay
  assert.deepEqual(await store.machine('status',f.envelope('status')),result);
  await db.pool.query('UPDATE venues SET venue_kind=NULL WHERE id=$1',[f.installed.venueId]);
  await assert.rejects(store.machine('status',f.envelope('status')),/permission_denied/);
+});
+test('taking a preparation venue live retires its recovery and verification authority', async () => {
+ const f = await ready();
+ const {venueId, installationId: sourceInstallationId} = f.installed;
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [venueId]);
+ const replacement = new ReplacementStore(db.pool, f.vault, origin, 'existing', true);
+ assert.equal((await replacement.machine('prepare', f.envelope('prepare'))).state, 'awaiting_owner');
+ const points = () => transaction(db.pool, client => checkedRecoveryPoints(client, venueId, fixtureTarget.digest));
+ assert.deepEqual((await points()).map(({point}) => point.id), [f.point.id]);
+ const {capturedAt, digest, modules, retention, size, sourceNodeId} = f.point;
+ const publish = () => f.catalogue.publish(sourceInstallationId, f.capture.id, {capturedAt, digest, modules, retention, size, sourceNodeId});
+ assert.equal((await publish()).id, f.point.id);
+
+ const claimId = randomUUID();
+ const {rows: [job]} = await db.pool.query(`UPDATE backup_jobs SET status='running', claim_id=$2,
+   lease_until=clock_timestamp()+interval '2 minutes', attempts=attempts+1
+   WHERE kind='verify' AND target_id=$1 RETURNING id,attempts`, [f.point.id,claimId]);
+ const publicKey = target().publicKey;
+ const registration = await transaction(db.pool, client => switchPreparationVenue(client, {
+  accountId: f.owner.accountId, venueId, sourceInstallationId, publicKey,
+ }));
+ assert.ok(registration, 'the owner receives a production registration for the same venue');
+ assert.equal(registration.venueId, venueId);
+ assert.notEqual(registration.installationId, sourceInstallationId);
+ assert.deepEqual((await db.pool.query('SELECT environment,venue_kind FROM venues WHERE id=$1', [venueId])).rows,
+  [{environment: 'production', venue_kind: null}]);
+ assert.deepEqual(await points(), []);
+ assert.equal(await transaction(db.pool, client => prepareVerification(client, {
+  id: job.id, venueId, pointId: f.point.id, claimId, number: job.attempts,
+  controllerScope: 'go-live', customerSnapshotsOnly: true,
+ })), undefined);
+ const {rows: [recovery]} = await db.pool.query('SELECT status FROM backup_recoveries WHERE id=$1', [f.t.id]);
+ assert.equal(recovery.status, 'closed');
+ await assert.rejects(replacement.complete(f.t.id, f.session.token, f.session.csrfToken, confirm(f)), /unavailable/);
+ await assert.rejects(publish(), /revoked/);
 });
 test('a restored continuous operation keeps the existing owner-confirmed replacement path',async()=>{
  const f=await ready(),generation=`gen-2-${f.point.sourceNodeId}-20260925T190000Z`;

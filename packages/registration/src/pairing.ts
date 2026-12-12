@@ -2,7 +2,7 @@ import {organisationScopeSql} from '@waitron-cloud/identity';
 import {PairingCodes,pairingCodeKeysFromEnv,type PairingCodeKeys} from './pairing-codes.ts';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession,IdentityError} from '@waitron-cloud/identity';
-import {RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
+import {insertVenueInstallation,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
 import {transaction} from './transaction.ts';
 import {isPairingUuid,PairingError,type PairingClaims} from './pairing-proof.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
@@ -59,6 +59,42 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
 async function pendingAuthority(client:PoolClient,row:Row){
   try{await requirePendingConnectionProof(client,row.cloud_account_id!,row.cloud_session_id!,row.cloud_security_revision!);}
   catch(error){if(error instanceof AccountActionProofError||error instanceof IdentityError)throw new PairingError('pairing_unavailable');throw error;}
+}
+/** The caller owns the transaction and has verified the signed binding and owner session. */
+export async function switchPreparationVenue(client: PoolClient, input: {
+  accountId: string;
+  venueId: string;
+  sourceInstallationId: string;
+  publicKey: string;
+}): Promise<Registration> {
+  const {accountId, venueId, sourceInstallationId, publicKey} = input;
+  const {rows: [owner]} = await client.query<{organisation_id: string}>(`
+    SELECT v.organisation_id FROM cloud_accounts a
+    JOIN organisation_memberships m ON m.account_id=a.id
+    JOIN organisations o ON o.id=m.organisation_id
+    JOIN venues v ON v.organisation_id=o.id
+    WHERE a.id=$1 AND a.disabled_at IS NULL AND v.id=$2 AND m.is_owner
+      AND ${organisationScopeSql('m.account_id', 'm.organisation_id')}
+    FOR SHARE OF a,m,o`, [accountId, venueId]);
+  if (!owner) throw new PairingError('permission_denied');
+
+  // Backup verification takes the policy before the location and point locks.
+  await client.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR SHARE');
+  const {rows: [venue]} = await client.query<{legal_business_id: string}>(`
+    SELECT legal_business_id FROM venues WHERE id=$1 AND organisation_id=$2
+      AND environment='test' AND venue_kind='preparation' FOR NO KEY UPDATE`, [venueId, owner.organisation_id]);
+  if (!venue) throw new PairingError('pairing_unavailable');
+  const source = await client.query(`SELECT id FROM installations WHERE id=$1 AND venue_id=$2
+    AND revoked_at IS NULL AND superseded_by IS NULL FOR UPDATE`, [sourceInstallationId, venueId]);
+  if (!source.rowCount) throw new PairingError('binding_conflict');
+  await client.query('SELECT venue_id FROM backup_locations WHERE venue_id=$1 FOR UPDATE', [venueId]);
+
+  const installation = await insertVenueInstallation(client, venueId, publicKey, sourceInstallationId);
+  await client.query("UPDATE backup_recoveries SET status='closed' WHERE venue_id=$1 AND status<>'closed'", [venueId]);
+  // Preparation archives stop being eligible for recovery and verification at the switch.
+  await client.query('UPDATE backup_points SET deleting=true WHERE venue_id=$1 AND deleted_at IS NULL AND NOT deleting', [venueId]);
+  await client.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1", [venueId]);
+  return {venueId, installationId: installation.id, organisationId: owner.organisation_id, legalBusinessId: venue.legal_business_id};
 }
 /** Machine entry points accept claims only after verifyPairingProof succeeds. */
 export class PairingStore {
