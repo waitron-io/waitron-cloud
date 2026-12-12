@@ -1,6 +1,7 @@
 import {generateKeyPairSync,randomUUID} from 'node:crypto';
 import {readVenuePermissions,transaction,type EmailOutbox} from '@waitron-cloud/registration';
 import type {Pool,PoolClient} from 'pg';
+import {TransactionDrainExpired} from '../../registration/src/transaction.ts';
 import {boundedResolveCname,boundedResolveTxt,type ResolveCname,type ResolveTxt} from './dns-lookup.ts';
 import {isHostname,isUuid} from './manifest.ts';
 import {mailKeyTxt,type createRoute53MailDnsProvider} from './route53-dns.ts';
@@ -240,7 +241,10 @@ export async function listVenueMailSigningCandidates(pool:Pool,testDomains:reado
 
 export async function refreshVenueMailSignings(pool:Pool,options:SigningOptions,signal?:AbortSignal){
  const {setupSavedChoices,config}=options;
- const venues=await listVenueMailSigningCandidates(pool,setupSavedChoices?config.testDomains:[],signal);
+ const venues=await listVenueMailSigningCandidates(pool,setupSavedChoices?config.testDomains:[],signal).catch(error=>{
+  if(error instanceof TransactionDrainExpired)return [];
+  throw error;
+ });
  for(const venueId of venues){
   if(signal?.aborted)break;
   try{

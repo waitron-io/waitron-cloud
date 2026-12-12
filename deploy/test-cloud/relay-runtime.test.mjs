@@ -266,14 +266,23 @@ async function runEmailEntrypoint(t,db,context,sesSmtp){
  assert.equal(result.code,0,result.stderr);return result.stdout.trim();
 }
 
-function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false,holdSchemaResult=false,environment={}}={}){
+function startEmailEntrypoint(t,db,context,sesSmtp,{continuous=false,holdSchemaResult=false,stopAfterRelayKeys=false,environment={}}={}){
  const connection=new URL(process.env.TEST_DATABASE_URL);connection.searchParams.set('options','-c search_path='+db.schema);
  connection.searchParams.set('application_name','test-relay-email-entrant');
  const url=relative=>JSON.stringify(new URL(relative,import.meta.url).href);
  const script=`import{mock}from'node:test';const local=await import(${url('../local-stack/runtime.mjs')});
   mock.module(${url('../local-stack/runtime.mjs')},{namedExports:{...local,runtimeEnvironment:(...args)=>({...local.runtimeEnvironment(...args),DATABASE_URL:process.env.TEST_RELAY_DATABASE}),checkConsumerDatabase:(url,_root,signal)=>local.checkConsumerDatabase(url,process.cwd(),signal)}});
   const capture=await import(${url('./capture-mailer.mjs')});mock.module(${url('./capture-mailer.mjs')},{namedExports:{...capture,createTestCaptureMailer:(options,origin)=>capture.createTestCaptureMailer({...options,port:Number(process.env.TEST_RELAY_SMTP_PORT)},origin)}});
-  const relay=await import(${url('./relay-runtime.mjs')});mock.module(${url('./relay-runtime.mjs')},{namedExports:{...relay,openTestRelayRuntime:options=>relay.openTestRelayRuntime({...options,smtpPort:Number(process.env.TEST_RELAY_SMTP_PORT)})}});
+  const relay=await import(${url('./relay-runtime.mjs')});mock.module(${url('./relay-runtime.mjs')},{namedExports:{...relay,async openTestRelayRuntime(options){
+   const runtime=await relay.openTestRelayRuntime({...options,smtpPort:Number(process.env.TEST_RELAY_SMTP_PORT)});
+   if(${stopAfterRelayKeys}){
+    console.log('relay keys loaded');
+    const run=runtime.worker.runOnce.bind(runtime.worker);
+    runtime.worker.runOnce=shutdown=>{if(!shutdown.stop.aborted)console.log('relay poll started');return run(shutdown);};
+    process.kill(process.pid,'SIGTERM');
+   }
+   return runtime;
+  }}});
   ${holdSchemaResult?`const {Pool}= (await import('node:module')).createRequire(new URL(${url('../../packages/registration/package.json')}))('pg');
   const {once}=await import('node:events'),query=Pool.prototype.query;
   Pool.prototype.query=async function(...args){
@@ -343,6 +352,20 @@ test('the email command stops cleanly after the schema query returns', {timeout:
  assert.equal(result.code,0,result.stderr);
 });
 
+test('a signal at the end of reading the relay keys prevents the first relay poll',{timeout:20000},async t=>{
+ const {db,context}=await setup(t);
+ await prepareAccount(t,context);
+ await (await api()).openTestRelayRuntime(context);
+ const keys=join(context.directory,'relay-keys.json'),before=await readFile(keys);
+ const child=startEmailEntrypoint(t,db,context,undefined,{continuous:true,stopAfterRelayKeys:true});
+ const result=await child.exited;
+ assert.match(result.stdout,/relay keys loaded/);
+ assert.doesNotMatch(result.stdout,/relay poll started/);
+ assert.equal(result.signal,null,result.stderr);
+ assert.equal(result.code,0,result.stderr);
+ assert.deepEqual(await readFile(keys),before);
+});
+
 test('the email command stops while the signing candidate read is blocked',{timeout:20000},async t=>{
  const {db,context}=await setup(t);
  await prepareAccount(t,context);
@@ -366,6 +389,7 @@ test('the email command stops while the signing candidate read is blocked',{time
   assert.ok(elapsed+Number(blocked.age)<10000,'signing must not wait for the full database timeout');
   assert.equal(result.signal,null,result.stderr);
   assert.equal(result.code,0,result.stderr);
+  assert.doesNotMatch(result.stderr,/Test venue signing pass failed/);
  }finally{try{await lock.query('ROLLBACK');}finally{lock.release();}}
  assert.equal((await db.pool.query('SELECT count(*) FROM venue_mail_signing')).rows[0].count,'0');
 });
