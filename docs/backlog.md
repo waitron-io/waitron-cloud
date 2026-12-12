@@ -906,8 +906,9 @@ implementation or production evidence.
   zone. Preparation boxes can publish verified snapshots and recover them on a
   replacement box in the local rehearsal. The local go-live checks cover signed
   owner-approved pairing, recovery of a lost completion reply and the first real
-  backup reservation. The deployed gateway check, the paired Waitron upload and
-  restore for real snapshots, and the menu move at the same address stay open.
+  backup reservation. Go-live keeps the printed menu address and assigns the
+  new staff address in the production zone in the local rehearsal. The deployed
+  gateway check and the paired Waitron go-live, upload and restore remain open.
   Before opening demo menus, reuse tunnel addresses freed by expired demos and
   retire their public DNS records. Keep ordinary customer admission off while
   the gateway and demo onboarding checks are open.

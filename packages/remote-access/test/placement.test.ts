@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes,generateKeyPairSync} from 'node:crypto';
 import {before,after,test} from 'node:test';
-import {SignupStore,RegistrationStore,advancePlanConfiguration,transaction} from '@waitron-cloud/registration';
+import {SignupStore,RegistrationStore,advancePlanConfiguration,insertVenueInstallation,transaction} from '@waitron-cloud/registration';
 import {database} from '../../account-http/test/fixtures.ts';
 import {crypto} from 'acme-client';
 import {RemoteAccessStore} from '../src/placement.ts';
@@ -121,6 +121,30 @@ test('replacement tunnel reclaim refuses production setup',async()=>{
 });
 
 const zoneCell=(suffix:string,subnet=200)=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix,subnet,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
+test('preparation placement refuses a pending cell move and a historical peer',async()=>{
+ const source=await guestMenuFixture(db),cells={preparation:randomUUID(),production:randomUUID()},stagedCell=randomUUID();
+ for(const [id,environment,subnet] of [[cells.preparation,'test',64],[cells.production,'production',65],[stagedCell,'test',66]] as const){
+  await store.createCell({id,country:'ES',provider:'aws',environment,subnet,suffix:`go-live-${subnet}.example.test`,
+   publicKey:publicKey(),endpoint:`gateway-${subnet}.example.test:51820`});
+ }
+ await store.provision(source.installationId,cells.preparation,publicKey());
+ const operationId=randomUUID(),historicalKey=publicKey();
+ await store.stageMove({operationId,installationId:source.installationId,targetCellId:stagedCell,
+  targetPeerPublicKey:historicalKey,expectedRevision:1});
+ const move=(peerPublicKey:string,sourceInstallationId=source.installationId)=>transaction(db.pool,async client=>{
+  const {id}=await insertVenueInstallation(client,source.venueId,publicKey(),sourceInstallationId);
+  await client.query("UPDATE venues SET environment='production' WHERE id=$1",[source.venueId]);
+  await store.movePreparationPlacement(client,{venueId:source.venueId,sourceInstallationId,installationId:id,peerPublicKey},cells);
+ });
+ await assert.rejects(move(publicKey()),/move_in_progress/);
+ await store.cancelMove(operationId,1);
+ await assert.rejects(move(historicalKey),/placement_conflict/);
+ // A replacement may go live before it has reclaimed the preparation route from its predecessor.
+ const replacement=await transaction(db.pool,client=>insertVenueInstallation(client,source.venueId,publicKey(),source.installationId));
+ await move(publicKey(),replacement.id);
+ assert.equal((await store.manifest(cells.production)).routes[0]?.venueId,source.venueId);
+});
+
 test('a placement is named under the country zone, not the cell suffix',async()=>{
  const f=await guestMenuFixture();try{
   const remote=new RemoteAccessStore(f.db.pool),cell={...zoneCell('cell-a.example.test'),zone:'venues.example.test'};await remote.createCell(cell);

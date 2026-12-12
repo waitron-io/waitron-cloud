@@ -75,6 +75,9 @@ async function preparationForOwner(client: PoolClient, row: Row, accountId: stri
   return venue;
 }
 type ReclaimBackup = (client: PoolClient, installationId: string, location: {endpoint: string; bucket: string; region: string}) => Promise<void>;
+type MovePreparationPlacement = (client: PoolClient, binding: {
+  venueId: string; sourceInstallationId: string; installationId: string; peerPublicKey: string;
+}) => Promise<void>;
 
 /** The caller owns the transaction and has verified the signed binding and owner session. */
 export async function switchPreparationVenue(client: PoolClient, input: {
@@ -121,8 +124,12 @@ export class PairingStore {
   readonly #pool:Pool;
   readonly #codes:PairingCodes;
   readonly #reclaimBackup?:ReclaimBackup;
+  readonly #movePreparationPlacement?:MovePreparationPlacement;
   constructor(pool:Pool,keys:PairingCodeKeys|null|undefined=pairingCodeKeysFromEnv(process.env),
-    reclaimBackup?:ReclaimBackup){this.#pool=pool;this.#codes=new PairingCodes(keys??undefined);this.#reclaimBackup=reclaimBackup;}
+    reclaimBackup?:ReclaimBackup,movePreparationPlacement?:MovePreparationPlacement){
+    this.#pool=pool;this.#codes=new PairingCodes(keys??undefined);
+    this.#reclaimBackup=reclaimBackup;this.#movePreparationPlacement=movePreparationPlacement;
+  }
   async start(c:PairingAttempt):Promise<PairingView> {
     return transaction(this.#pool,async client=>{
       await client.query(`INSERT INTO pairing_requests(id,public_key,requested_venue_id,environment,code_hash,venue_name,go_live) VALUES($1,$2,$3,$4,$5,$6,$7)
@@ -208,6 +215,10 @@ export class PairingStore {
           sourceInstallationId:row.go_live.sourceInstallationId,publicKey:row.public_key},this.#reclaimBackup);
         if(registered.organisationId!==row.organisation_id||registered.legalBusinessId!==row.legal_business_id)
           throw new PairingError('binding_conflict');
+        await this.#movePreparationPlacement?.(client,{
+          venueId:registered.venueId,sourceInstallationId:row.go_live.sourceInstallationId,
+          installationId:registered.installationId,peerPublicKey:row.go_live.tunnelPublicKey,
+        });
         return this.#saveResult(client,row,registered);
       }
       if(row.result){
