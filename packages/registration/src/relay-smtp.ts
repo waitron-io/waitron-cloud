@@ -83,9 +83,15 @@ export function localRelaySmtp(port:number){
  };
 }
 export function classifyRelaySmtpFailure(error:unknown):RelayDelivery{
- const e=error&&typeof error==='object'?error as {responseCode?:number;command?:string;code?:string}:{};
+ const e=error&&typeof error==='object'?error as {responseCode?:number;response?:string;command?:string;code?:string}:{};
  // An explicit negative reply confirms non-acceptance, including after DATA.
- if(e.responseCode&&e.responseCode>=500&&e.responseCode<600)return e.command==='RCPT TO'?recipientRefused:'refused';
+ if(e.responseCode&&e.responseCode>=500&&e.responseCode<600){
+  if(e.command!=='RCPT TO')return 'refused';
+  // The recipient command can also fail for policy reasons, including with a bare 550.
+  const enhanced=typeof e.response==='string'?/^5\d{2}[ -]([245]\.\d{1,3}\.\d{1,3})(?:\s|$)/.exec(e.response)?.[1]:undefined;
+  const addressRefused=enhanced?/^5\.1\.(?:[1-4]|6|10)$/.test(enhanced):[551,553,556].includes(e.responseCode);
+  return addressRefused?recipientRefused:'refused';
+ }
  if(e.responseCode&&e.responseCode>=400&&e.responseCode<500)return 'temporary';
  // Only commands demonstrably before DATA permit replay after a connection failure.
  if(e.code==='ECONNREFUSED'||['EHLO','HELO','MAIL FROM','RCPT TO'].includes(e.command??''))return 'temporary';

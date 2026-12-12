@@ -422,8 +422,8 @@ For several failures with the same message ID in the venue, Cloud returns the la
 `olderCount` counts the additional messages in the window. Replaying a signed request reads
 the current list. A replacement box can read the venue’s recent history.
 Read message status for terminal handoff refusals. The state is `failed` and the
-reason is `recipient_refused` when the SMTP server rejects the recipient permanently,
-or `refused` for other handoff refusals.
+reason is `recipient_refused` when the SMTP reply identifies a permanent problem
+with the recipient address. Other terminal handoff refusals use `refused`.
 
 The box needs its own message-to-recipient map for this list. The response omits
 addresses and message contents. The offline checks cover provider feedback and
@@ -967,9 +967,11 @@ separate Cloud database schema does not share their lock waits. SMTP
 has a 15-second total deadline inside the worker's 20-second deadline. Known negative
 SMTP replies and refused TCP connections may retry: eight attempts, 30-second
 exponential delays capped at 900 seconds, with no retry scheduled beyond expiry.
-An SMTP 5xx reply to `RCPT TO`, the command that supplies the recipient, ends as
-`failed/recipient_refused`. Other terminal SMTP refusals, local suppression and
-exhausted attempts end as `failed/refused`. These fixed reasons keep the
+A permanent reply to `RCPT TO`, the command that supplies the recipient, ends as
+`failed/recipient_refused` if the enhanced SMTP code identifies a destination
+address problem. Without an enhanced code, replies 551, 553 and 556 identify
+the address. Other terminal SMTP refusals, local suppression and exhausted
+attempts end as `failed/refused`. These fixed reasons keep the
 suppression list and raw SMTP responses private. Deadlines are conservatively uncertain
 even if they fire during connection setup: this adapter does not prove SMTP phase
 at timeout, so it trades automatic recovery for avoiding duplicate delivery.

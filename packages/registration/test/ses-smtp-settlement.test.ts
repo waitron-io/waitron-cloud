@@ -413,7 +413,8 @@ test('a pinned paid invoice reaches offline SES and binds a delivery failure',as
 
 
 test('venue SMTP sends directly with fresh signing and retries as Waitron after refusal or expiry',async t=>{
- for(const [label,code,venueIdentity] of [['fresh',250,true],['other account',250,false],['pinned address',250,true],['other address',250,true],['permanent',554,true],['shared permanent',554,true],['temporary',451,true]] as const)await t.test(label,async()=>{
+ for(const [label,code,venueIdentity] of [['fresh',250,true],['other account',250,false],['pinned address',250,true],['other address',250,true],['permanent',554,true],['shared permanent',554,true],['temporary',451,true],
+  ['recipient address',550,true],['recipient policy',550,true]] as const)await t.test(label,async()=>{
   const f=await relayFixture();let smtp:Awaited<ReturnType<typeof tlsSmtp>>|undefined;
   try{
    const venue=await f.venue(),body=await venue.submit(),token=randomUUID(),from='orders@cafe.example.test';
@@ -433,10 +434,18 @@ test('venue SMTP sends directly with fresh signing and retries as Waitron after 
    const smtpBindings=policy.smtpBindings.map(binding=>({...binding,venueIdentityArn}));
    const binding=validateSesFeedbackConfig({...policy,smtpBindings},{...input,venueIdentityArn});
    const deliveries:{from:string;raw:string}[]=[];
-   smtp=await tlsSmtp({onData(stream,session,done){
+   const recipientRefusal=label==='recipient address'||label==='recipient policy';
+   const senderAttempts:string[]=[];
+   smtp=await tlsSmtp({onRcptTo(_address,session,done){
+    senderAttempts.push(session.envelope.mailFrom&&session.envelope.mailFrom.address||'');
+    if(recipientRefusal&&senderAttempts.length===1){
+     const diagnostic=label==='recipient address'?'5.1.1 fixture address refusal':'5.7.1 fixture policy refusal';
+     done(Object.assign(Error(diagnostic),{responseCode:code}));
+    }else done();
+   },onData(stream,session,done){
     let raw='';stream.on('data',bytes=>raw+=bytes);stream.on('end',()=>{
      deliveries.push({from:session.envelope.mailFrom&&session.envelope.mailFrom.address||'',raw});
-     if(deliveries.length===1&&code!==250)done(Object.assign(Error('fixture refusal'),{responseCode:code}));
+     if(!recipientRefusal&&deliveries.length===1&&code!==250)done(Object.assign(Error('fixture refusal'),{responseCode:code}));
      else done(null,'Ok ses-delivery');
     });
    }});
@@ -445,10 +454,20 @@ test('venue SMTP sends directly with fresh signing and retries as Waitron after 
    const useVenueFrom=venueIdentity&&(!trial||trial.from===from);
    const w=new RelayWorker(f.pool,{...f.config,ses:{config:binding,recipientKeys:keys},
     sesSmtp:{smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert},scope:trial}},'test-venue-levels');
-   assert.equal(await w.runOnce(),true);assert.equal(deliveries[0]?.from,useVenueFrom?from:smtpConfig.from);
-   if(useVenueFrom)assert.match(deliveries[0]!.raw,/^From:.*orders@cafe\.example\.test/m);
-   else assert.match(deliveries[0]!.raw,/^From:.*accounts@mail\.example\.test/m);
-   assert.match(deliveries[0]!.raw,/^Reply-To: reply@cafe\.example\.test/m);
+   assert.equal(await w.runOnce(),true);assert.equal(senderAttempts[0],useVenueFrom?from:smtpConfig.from);
+   if(!recipientRefusal){
+    assert.equal(deliveries[0]?.from,useVenueFrom?from:smtpConfig.from);
+    if(useVenueFrom)assert.match(deliveries[0]!.raw,/^From:.*orders@cafe\.example\.test/m);
+    else assert.match(deliveries[0]!.raw,/^From:.*accounts@mail\.example\.test/m);
+    assert.match(deliveries[0]!.raw,/^Reply-To: reply@cafe\.example\.test/m);
+   }
+   if(label==='recipient address'){
+    const row=await f.row(body.messageId);
+    assert.equal(row.state,'failed');assert.equal(row.reason,'recipient_refused');assert.equal(row.attempts,1);
+    assert.equal(await w.runOnce(),false);
+    assert.deepEqual(senderAttempts,[from]);assert.deepEqual(deliveries,[]);
+    return;
+   }
    if(code===250){
     assert.equal((await f.row(body.messageId)).state,'accepted');assert.equal(await w.runOnce(),false);
     assert.deepEqual((await f.pool.query('SELECT sender_identity_arn,provider_message_id FROM mail_attempts')).rows,
@@ -459,7 +478,8 @@ test('venue SMTP sends directly with fresh signing and retries as Waitron after 
    if(code===451)await f.pool.query("UPDATE venue_mail_signing SET verified_at=clock_timestamp()-interval '1 hour'");
    await f.pool.query('UPDATE relay_messages SET available_at=clock_timestamp() WHERE message_id=$1',[body.messageId]);
    assert.equal(await w.runOnce(),true);assert.equal((await f.row(body.messageId)).state,'accepted');
-   assert.deepEqual(deliveries.map(delivery=>delivery.from),[from,smtpConfig.from]);
+   assert.deepEqual(senderAttempts,[from,smtpConfig.from]);
+   assert.deepEqual(deliveries.map(delivery=>delivery.from),recipientRefusal?[smtpConfig.from]:[from,smtpConfig.from]);
    const attempts=(await f.pool.query('SELECT * FROM mail_attempts ORDER BY attempt')).rows;
    assert.notEqual(attempts[0].attempt_tag,attempts[1].attempt_tag);
    assert.deepEqual(attempts.map(attempt=>attempt.sender_identity_arn),[identity,input.identityArn]);

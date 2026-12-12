@@ -94,11 +94,11 @@ test('payload rotation keeps old mail readable and key loss clears unreadable ma
  await new Worker(f.pool,{...f.config,smtpPort:s.port,payloadKeys:{activeKeyId:'p2',keys:{...f.config.payloadKeys.keys,p2:key}}}).runOnce();assert.equal((await f.row(b.messageId)).state,'accepted');
  const c=await v.submit();await new Worker(f.pool,{...f.config,smtpPort:s.port,payloadKeys:{activeKeyId:'p2',keys:{p2:key}}}).runOnce();assert.equal((await f.row(c.messageId)).reason,'payload_unavailable');assert.equal((await f.row(c.messageId)).payload,null);assert.equal(s.captured.length,1);
 });
-for(const [command,responseCode,state,reason] of [
- ['onRcptTo',451,'queued',null],['onRcptTo',550,'failed','recipient_refused'],['onMailFrom',550,'failed','refused'],
+for(const [command,responseCode,enhanced,state,reason] of [
+ ['onRcptTo',451,'4.1.1 ','queued',null],['onRcptTo',550,'5.1.1 ','failed','recipient_refused'],['onMailFrom',550,'','failed','refused'],
 ] as const)test(`SMTP ${command} ${responseCode} is a confirmed refusal with fixed diagnostics`,async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit();
- const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error(`private ${b.token} ${b.recipient}`),{responseCode}));
+ const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error(`${enhanced}private ${b.token} ${b.recipient}`),{responseCode}));
  const s=await smtp(t,{[command]:refuse});
  await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();const row=await f.row(b.messageId);assert.equal(row.state,state);assert.equal(row.reason,reason);assert.equal(row.attempts,1);assert.ok(!JSON.stringify(row).includes(b.token));
  if(state==='queued'){assert.ok(row.available_at.getTime()-Date.now()>25000);assert.ok(row.payload);}

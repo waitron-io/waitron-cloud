@@ -76,10 +76,16 @@ test('relay preserves acceptance when provider ID is absent, malformed or oversi
 
 test('relay separates temporary and permanent refusal without leaking SMTP diagnostics',async()=>{
  const create=createSesRelaySender;
- for(const [command,responseCode,outcome] of [
-  ['onRcptTo',451,'temporary'],['onRcptTo',550,'recipient_refused'],['onMailFrom',550,'refused'],
+ for(const [command,responseCode,diagnostic,outcome] of [
+  ['onRcptTo',451,'4.1.1 private SMTP diagnostic','temporary'],
+  ['onRcptTo',550,'5.7.1 private SMTP policy diagnostic','refused'],
+  ['onRcptTo',550,'5.1.1 private recipient diagnostic','recipient_refused'],
+  ['onRcptTo',550,'5.1.7 private sender diagnostic','refused'],
+  ['onRcptTo',550,'private SMTP diagnostic','refused'],
+  ['onRcptTo',553,'private address unknown diagnostic','recipient_refused'],
+  ['onMailFrom',553,'private sender diagnostic','refused'],
  ] as const){
-  const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error('private SMTP diagnostic'),{responseCode}));
+  const refuse:NonNullable<SMTPServerOptions['onRcptTo']>=(_address,_session,done)=>done(Object.assign(new Error(diagnostic),{responseCode}));
   const smtp=await tlsSmtp({[command]:refuse});
   try{assert.deepEqual(await create(config(),{...smtpConfig,port:smtp.port},{ca:smtp.cert})(content(),admission,new AbortController().signal),{outcome});assert.equal(smtp.captured.length,0);}
   finally{await smtp.close();}
