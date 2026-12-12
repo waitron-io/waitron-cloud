@@ -26,11 +26,15 @@ test('preparation recovery approves only the owner’s labelled preparation venu
  assert.equal(approved.operation?.venueId,f.installed.venueId);
  assert.equal(approved.operation?.pointId,f.point.id);
 });
-test('preparation recovery refuses the legacy continuous request before saving it',async()=>{
+test('preparation recovery refuses new and previously saved continuous requests',async()=>{
  const t=machineTarget(),f=await recoveryFixture(db);
  const requests=new RecoveryRequests(db.pool,f.vault,origin,undefined,'existing',true);
- await assert.rejects(requests.machine('start',t.envelope('start','',Date.now(),origin,1)),/permission_denied/);
+ const legacy=t.envelope('start','',Date.now(),origin,1);
+ await assert.rejects(requests.machine('start',legacy),/permission_denied/);
  assert.equal((await db.pool.query('SELECT id FROM backup_recovery_requests WHERE id=$1',[t.id])).rowCount,0);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.installed.venueId]);
+ await f.requests.machine('start',legacy);
+ await assert.rejects(requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input),/permission_denied/);
 });
 test('preparation recovery stops listing copies and releasing keys when the venue loses its label',async()=>{
  const f=await recoveryFixture(db),t=machineTarget();
