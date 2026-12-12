@@ -15,8 +15,9 @@ bounds claims, admission and the wait for an SMTP reply. PostgreSQL has until
 eight seconds after the signal to record a send or delivery failure, leaving
 time to close connections. A blocked write that misses this deadline leaves
 the claim, payload and lease in place. The message becomes eligible for retry
-after its 60-second lease. A retry may duplicate a message the relay already
-accepted when Cloud could not record the result.
+after its 60-second lease. A committed claim uses one attempt even if admission
+never starts. A retry may duplicate a message the relay already accepted when
+Cloud could not record the result.
 
 The Test Cloud venue relay uses the same five-second drain during a claim,
 admission or SMTP reply and the same eight-second deadline for writing the
@@ -44,8 +45,9 @@ the [local launcher](../../deploy/local-stack/runtime.mjs) starts its workers,
 before the [Test Cloud launcher](../../deploy/test-cloud/runtime.mjs) checks the
 database and between that check and worker startup. Check stops while the
 email worker loads relay keys. The first signing candidate read stops on the
-signal. Later per-venue signing reads, active provider calls and the separate
-writes that record provider receipts still have their ordinary time limits.
+signal. Later per-venue signing reads, active provider calls, writes after a
+provider admission refusal and separate writes that record provider receipts
+still have their ordinary time limits.
 Check explicit pool cleanup, other SMTP stages, a real relay, blocked delivery
 settlement and a database-wide interruption in the deployed copies. A new
 PostgreSQL connection that accepts TCP without answering can outlast the
