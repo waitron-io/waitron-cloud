@@ -34,11 +34,15 @@ export function passkeyAccountScreen(app: PortalApp) {
     ${app.passkeys.listLoaded && !app.passkeys.passkeys.length ? html`<p>${c.passkeyNone}</p>` : nothing}
     ${app.passkeys.loaded && !app.passkeys.listLoaded && !check ? html`<wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
       @click=${() => {void app.passkeys.load();}}>${c.retry}</wt-button>` : nothing}
-    ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => html`<li>
-      <span class="security-details"><span><strong>${passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1))}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${date.format(new Date(passkey.createdAt))}</span>
-        <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? dateTime.format(new Date(passkey.lastUsedAt)) : c.passkeyNeverUsed}</span></span>
-      <wt-button .disabled=${app.passkeys.pending || !!app.passkeys.waiting} @click=${() => {void app.removePasskey(passkey.id);}}>${c.passkeyRemove}</wt-button>
-    </li>`)}</ul>` : nothing}
+    ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {
+      const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
+      return html`<li>
+        <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${date.format(new Date(passkey.createdAt))}</span>
+          <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? dateTime.format(new Date(passkey.lastUsedAt)) : c.passkeyNeverUsed}</span></span>
+        <wt-button aria-label=${`${c.passkeyRemove} · ${name}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
+          @click=${() => {void app.removePasskey(passkey.id);}}>${c.passkeyRemove}</wt-button>
+      </li>`;
+    })}</ul>` : nothing}
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}
     ${app.passkeys.passkeys.length&&app.authenticator.loaded&&!app.authenticator.status?.active?html`<p>${c.accountRecoveryHelp}</p>
       <p>${c.factorRemaining} ${app.authenticator.status?.recoveryCodesRemaining??0}</p>

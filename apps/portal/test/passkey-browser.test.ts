@@ -110,11 +110,11 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
           await unsupportedPage.goto(`${f.origin}/account#lang=${locale}`);
           await unsupportedPage.getByText(c.passkeyUnsupported, {exact: true}).waitFor();
           await unsupportedPage.locator('.passkeys h3').waitFor();
-          await unsupportedPage.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
+          await unsupportedPage.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).waitFor();
         } finally { await unsupportedContext.close(); }
 
 
-        await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: c.passkeyRemove, exact: true}).click();
+        await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).click();
         await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
         assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id = $1', [owner.id])).rows[0].count, '0');
         await page.getByRole('button', {name: c.signout, exact: true}).click();

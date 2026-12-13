@@ -58,7 +58,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.passkeys'), rows = section.locator('.passkey-list li');
       const field = section.locator('wt-input[name=passkeyPassword] input');
-      await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
+      await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).waitFor();
       assert.equal(await rows.count(), 1);
 
       await section.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
@@ -71,7 +71,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await rows.getByText(dates[locale][0]!, {exact: false}).count(), 1);
       assert.equal(await section.getByText(c.passkeyAdded, {exact: true}).count(), 0, 'a lost reply cannot confirm enrollment');
       assert.equal(await field.count(),0);
-      assert.equal(await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).isDisabled(), true);
+      assert.equal(await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).isDisabled(), true);
       assert.equal(await section.getByRole('button', {name: c.wait, exact: true}).isDisabled(), true);
       release();
       if (outcome === 'new-key') {

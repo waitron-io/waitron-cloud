@@ -40,10 +40,14 @@ test('the passkey list shows provider names and numbers unnamed keys in list ord
     const rows = page.locator('.passkey-list li');
     await rows.last().waitFor();
     assert.deepEqual(await rows.locator('strong').allTextContents(), ['Apple Passwords', 'Passkey 2', 'Passkey 3', 'iCloud Keychain (Managed)']);
-    const buttons = rows.getByRole('button', {name: translations.es.passkeyRemove, exact: true});
+    const buttons = rows.getByRole('button', {name: /^Eliminar llave de acceso · /u});
     assert.equal(await buttons.count(), passkeys.length);
     const widths = await buttons.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
     assert.equal(new Set(widths).size, 1, 'provider names must not squeeze the removal buttons');
+    for (const [index, name] of ['Apple Passwords', 'Passkey 2', 'Passkey 3', 'iCloud Keychain (Managed)'].entries()) {
+      assert.equal(await rows.nth(index).getByRole('button', {name: `Eliminar llave de acceso · ${name}`, exact: true}).count(), 1,
+        `the spoken removal button identifies ${name}`);
+    }
   } finally {await browser.close();}
 });
 
@@ -81,10 +85,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         const section = page.locator('.passkeys'), rows = section.locator('.passkey-list li');
         const field = section.locator('wt-input[name=passkeyPassword] input');
-        await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
+        await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).waitFor();
         assert.equal(reads, 1); assert.equal(await rows.count(), 1);
 
-        await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).click();
+        await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).click();
         await section.getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
         assert.equal(reads, 2);
         assert.equal(await rows.count(), 1, 'a failed follow-up read must retain the last-read key');
