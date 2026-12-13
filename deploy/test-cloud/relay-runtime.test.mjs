@@ -94,7 +94,7 @@ test('only the test Cloud action demo opens the venue console API',async t=>{
    const reply=await accountRequest(running,'/api/account/operator/venues/read',{venueId:box.venueId},
     {origin,cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken});
    assert.equal(reply.status,expected,JSON.stringify(reply.body));
-   if(expected===200)assert.deepEqual(reply.body,{venues:[{id:box.venueId,name:null,stopped:false}]});
+   if(expected===200)assert.deepEqual(reply.body,{venues:[{id:box.venueId,name:null,stopped:false,ownerAccountId:box.accountId}]});
   }finally{await running.close();}
  }
 });
