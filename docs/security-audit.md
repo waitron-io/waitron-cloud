@@ -41,14 +41,15 @@ venues, Cloud records `venue.view_refused` for each selected venue before it
 returns the refusal. On a history write failure, Cloud returns a temporary
 error and rolls back the batch. Both replies omit venue data.
 
-In the LAN action demo, the direct venue read includes the current owner’s
-account ID when the venue has an owner. The signed-in country operator can
-request the verified address separately with the venue and that account ID.
+In the signed-in country demo, open **Cloud actions** and choose **Find a venue**.
+Search by name, then open a match to see its current owner’s account ID and
+recent Sent reports. **Show email** requests the verified address separately
+with the venue and owner account IDs.
 Cloud records `account.email_displayed` with the venue and account IDs before
 returning the address. It refuses a stale owner ID or an unverified address.
 
-The same operator can list up to ten staff report summaries for a test venue
-in that country, newest received first. Each summary contains the sending box
+Opening the venue lists up to ten staff report summaries for that test venue,
+newest received first. Each summary contains the sending box
 and report IDs, the reported time and the software version. Cloud records
 `installation.staff_reports_listed` once for each box in the result. If
 history fails to commit, Cloud returns a temporary error without an address
@@ -109,8 +110,9 @@ Open **Activity history** in your Cloud account and select an organisation you o
 The history shows recorded actions, newest first. Rows identify your organisation
 by name and show short references for venues, the people or boxes that acted,
 and what the action concerned. The history includes the
-refusals above and shows when an operator displayed a verified email in the LAN
-action demo. The email address stays out of the history.
+refusals above. **Account email shown** records that an operator displayed a
+verified email, and **Sent reports listed** records each box included in the
+operator’s list. The history omits the address and report contents.
 
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 

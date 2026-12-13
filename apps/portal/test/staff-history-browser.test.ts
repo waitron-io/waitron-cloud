@@ -22,7 +22,7 @@ const examples = [
  ['feature_request.hidden', 'platform_account', 'feature_request', 'Feature request hidden'],
  ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'Feature request comment hidden'],
  ['installation.staff_reports_read', 'platform_account', 'installation', 'Reports and diagnostics viewed'],
- ['installation.staff_reports_listed', 'platform_account', 'installation', 'Staff reports listed'],
+ ['installation.staff_reports_listed', 'platform_account', 'installation', 'Sent reports listed'],
  ['account.email_displayed', 'platform_account', 'account', 'Account email shown'],
  ['venue.address_lookup_refused', 'platform_account', 'venue', 'Address suggestion change refused'],
  ['venue.paid_mail_resume_refused', 'platform_account', 'venue', 'Paid email resume refused'],
@@ -91,12 +91,14 @@ test('an owner reads staff history without a connected box', async () => {
   assert.match(refusedText, new RegExp('Waitron staff account ' + refused.actorId.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Local pairing approved'}).innerText(), new RegExp(receipt.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Waitron support used its access'}).innerText(), /Waitron staff account/);
-  assert.ok((await rows.filter({hasText: 'Account email shown'}).innerText()).includes('Cloud account ' + owner.accountId.slice(0, 8)));
+ const emailEvent = await rows.filter({hasText: 'Account email shown'}).innerText();
+ assert.ok(emailEvent.includes('Cloud account ' + owner.accountId.slice(0, 8)));
+ assert.ok(!emailEvent.includes(email));
 
   await page.goto(f.origin + '/account');
   await open('es');
   for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
-   'Informes del personal listados', 'Correo de la cuenta mostrado',
+   'Informes enviados listados', 'Correo de la cuenta mostrado',
    'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
    'Solicitud de ocultar un comentario rechazada']) {
    assert.equal(await rows.getByText(label, {exact: true}).count(), 1);

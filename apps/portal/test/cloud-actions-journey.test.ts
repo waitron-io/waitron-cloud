@@ -60,6 +60,136 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
  }finally{await workload?.close();await rm(directory,{recursive:true,force:true});await f.close();}
 });
 
+const findScreens=process.env.CLOUD_OPERATOR_FIND_SCREENSHOTS;
+for(const locale of ['en','es'] as const)test(`operator finds an owner and sent reports (${locale})`,async()=>{
+ const operator=randomUUID(),owner=randomUUID(),organisation=randomUUID(),business=randomUUID();
+ const venueId=randomUUID(),boxId=randomUUID(),reportId=randomUUID(),ownerEmail='find-owner@example.test';
+ const f=await startPortalFixture(undefined,undefined,undefined,undefined,false,false,{id:operator,venues:true});
+ try{
+  await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2)',[operator,owner]);
+  await f.db.pool.query(`INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at)
+   VALUES($1,'find-operator@example.test','synthetic',clock_timestamp()),($2,$3,'synthetic',NULL)`,[operator,owner,ownerEmail]);
+  await f.db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
+  await f.db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[business,organisation]);
+  await f.db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[owner,organisation]);
+  await f.db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment,display_name) VALUES($1,$2,$3,'test','Café Mirador')",[venueId,organisation,business]);
+  await f.db.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$1::uuid::text)',[boxId,venueId]);
+  await f.db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,
+   version_major,version_minor,version_patch,reported_at,received_at,logs,details,description)
+   VALUES($1,$2,'test',repeat('a',64),'staff',1,24,0,'2026-12-13T09:42:00Z','2026-12-13T09:43:00Z','[]','{}','Synthetic private report body')`,[boxId,reportId]);
+  const session=await transaction(f.db.pool,client=>createSession(client,operator));
+  const context=await f.browser.newContext({locale,timezoneId:'Europe/Madrid',viewport:{width:390,height:844}});
+  await context.addCookies([{name:'cloud_session',value:session.token,url:f.origin,httpOnly:true},
+   {name:'cloud_csrf',value:session.csrfToken,url:f.origin}]);
+  const page=await context.newPage();page.setDefaultTimeout(5000);
+  const en=locale==='en';
+  async function capture(state:string){
+   if(!findScreens)return;
+   await mkdir(findScreens,{recursive:true});
+   for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280,1440]){
+    await page.emulateMedia({colorScheme});
+    await page.setViewportSize({width,height:900});
+    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth),false);
+    await page.screenshot({path:join(findScreens,`${locale}-${colorScheme}-${width}-${state}.png`),fullPage:true});
+   }
+  }
+  await page.goto(`${f.origin}/operator/venues#lang=${locale}`);
+  const search=page.getByRole('searchbox',{name:en?'Venue name':'Nombre del local'});
+  await search.fill('   ');await search.press('Enter');
+  await page.getByRole('alert').filter({hasText:translations[locale].operatorVenueSearchHint}).waitFor();
+  await search.fill('mirador');await search.press('Enter');
+  const venue=page.getByRole('link',{name:'Café Mirador',exact:true});
+  await venue.waitFor();
+  await page.getByText(en?'Spain':'España',{exact:true}).waitFor();
+  await capture('search');
+  const reportsRoute='**/api/account/operator/venues/reports/find';
+  await page.route(reportsRoute,route=>route.abort('failed'),{times:1});
+  await venue.click();
+  const account=page.getByRole('region',{name:en?'Owner account':'Cuenta del titular'});
+  await account.getByText(owner,{exact:false}).waitFor();
+  await page.getByText(en?'Spain':'España',{exact:true}).waitFor();
+  const reports=page.getByRole('region',{name:en?'Sent reports':'Informes enviados'});
+  const refresh=reports.getByRole('button',{name:en?'Refresh':'Actualizar'});
+  await reports.getByText(en?'Request unsuccessful, please try again.':'No se ha podido completar la solicitud. Vuelve a intentarlo.',{exact:true}).waitFor();
+  await capture('reports-failed');
+  await refresh.click();
+  const row=reports.getByRole('listitem');
+  await row.getByText(reportId,{exact:false}).waitFor();
+  assert.match(await row.innerText(),new RegExp(boxId));
+  assert.match(await row.innerText(),/1\.24\.0/);
+  assert.equal(await row.locator('time').getAttribute('datetime'),'2026-12-13T09:42:00.000Z');
+  assert.equal(await refresh.count(),0);
+  assert.equal(await page.getByText('Synthetic private report body',{exact:true}).count(),0);
+  const show=account.getByRole('button',{name:en?'Show email':'Mostrar correo'});
+  const address=account.getByText(ownerEmail,{exact:true});
+  assert.equal(await address.count(),0);
+  await capture('venue');
+  await show.click();
+  const refusal=account.getByRole('alert');await refusal.waitFor();
+  assert.equal(await refusal.evaluate(element=>element===element.ownerDocument.activeElement),true);
+  assert.equal(await address.count(),0);
+  await capture('email-refused');
+  const revealRoute='**/api/account/operator/venues/owner-account/reveal-email';
+  if(en){
+   await page.route(revealRoute,route=>route.fulfill({status:429,json:{error:'rate_limited'},headers:{'retry-after':'2'}}),{times:1});
+   await show.click();
+   await refusal.filter({hasText:translations.en.limited}).waitFor();
+   await refusal.filter({hasText:translations.en.staffHistoryFailed}).waitFor();
+  }
+  await f.db.pool.query('UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1',[owner]);
+  await show.click();await address.waitFor();
+  assert.equal(await address.evaluate(element=>element===element.ownerDocument.activeElement),true);
+  assert.equal(await show.count(),0);
+  await capture('email-shown');
+  await page.getByRole('link',{name:en?'Find a venue':'Buscar un local',exact:true}).click();
+  await search.waitFor();
+  assert.equal(await search.inputValue(),'');
+  assert.equal(await venue.count(),0);
+  await page.goBack();await account.getByText(owner,{exact:false}).waitFor();
+  assert.equal(await address.count(),0);
+  if(en){
+   let markHeld!:()=>void,release!:()=>void;
+   const held=new Promise<void>(resolve=>{markHeld=resolve;});
+   const released=new Promise<void>(resolve=>{release=resolve;});
+   await page.route(revealRoute,async route=>{
+    const response=await route.fetch();
+    markHeld();await released;
+    await route.fulfill({response});
+   },{times:1});
+   try{
+    await show.click();await held;
+    await page.getByRole('link',{name:'Find a venue',exact:true}).click();
+    await search.fill('mirador');await search.press('Enter');
+    await venue.click();await account.getByText(owner,{exact:false}).waitFor();
+    const late=page.waitForResponse(revealRoute);
+    release();await (await late).finished();
+    await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
+    assert.equal(await address.count(),0,'a reply from the previous visit must not reveal the email');
+   }finally{release();}
+
+   const other=await startPortalFixture(undefined,undefined,undefined,undefined,false,false,{id:randomUUID(),venues:true},undefined,'FR');
+   try{
+    await page.getByRole('link',{name:'Find a venue',exact:true}).click();
+    // Playwright disables the back-forward cache. Exercise repeated restores in the same document too.
+    for(let visit=0;visit<2;visit++){
+     await search.fill('mirador');await search.press('Enter');await venue.waitFor();
+     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true})));
+     assert.equal(await venue.count(),0);
+     await page.evaluate(()=>window.dispatchEvent(new PageTransitionEvent('pageshow',{persisted:true})));
+     await search.waitFor();assert.equal(await search.inputValue(),'');
+    }
+    await search.fill('mirador');await search.press('Enter');await venue.waitFor();
+    await page.goto(other.origin+'/login');
+    await page.getByRole('heading',{name:'Sign in',exact:true,level:1}).waitFor();
+    assert.equal(await venue.count(),0);
+    await page.goBack();await search.waitFor();
+    assert.equal(await search.inputValue(),'');
+    assert.equal(await venue.count(),0);
+   }finally{await other.close();}
+  }
+ }finally{await f.close();}
+});
+
 const venueScreens=process.env.CLOUD_OPERATOR_VENUE_SCREENSHOTS;
 for(const locale of ['en','es'] as const)
 for(const theme of (venueScreens?['light','dark']:['light']) as ('light'|'dark')[])

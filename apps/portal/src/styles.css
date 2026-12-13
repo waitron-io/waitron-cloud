@@ -46,12 +46,20 @@ button:disabled { cursor: default; opacity: .6; }
 .business-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wt-space-2); }
 .business-choice select { max-width: 100%; min-height: 2.75rem; }
 #account-businesses .business-choice { margin-block: 1rem; }
-#account-businesses .business-choice input:not([type="hidden"]), #operator-venue-query, #release-sha {
+#account-businesses .business-choice input:not([type="hidden"]), #release-sha {
   font: inherit; color: var(--wt-color-text); background: var(--wt-color-bg);
   border: 1px solid var(--wt-color-text-muted); border-radius: .35rem; padding: .35rem;
   min-width: 0; min-height: 2.75rem; box-sizing: border-box;
 }
 :is(#account-businesses .business-choice, #operator-venue-search) .help { margin-block: 0; }
+#operator-venue-search wt-input { margin: 0; }
+.operator-venue-title { margin-block-end: var(--wt-space-1); }
+.operator-country { margin-block: 0 var(--wt-space-4); }
+.operator-section { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .75rem; }
+.operator-section h2 { font-size: 1.25rem; margin-block: 0 .4rem; }
+.operator-section p { margin-block: .5rem; }
+.operator-section ul { padding-inline-start: 1.25rem; margin-block-end: 0; }
+.operator-section li + li { margin-block-start: .75rem; }
 #account-businesses .business-choice .text-button, #operator-venue-search wt-button { justify-self: start; }
 #account-businesses :is(h3,strong,dd) { overflow-wrap: anywhere; }
 

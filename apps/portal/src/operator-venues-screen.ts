@@ -1,6 +1,10 @@
 import {html,nothing} from 'lit';
+import {live} from 'lit/directives/live.js';
+import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
 import type {FeatureRequestText} from './api.ts';
+import {formatDateTime} from './dates.ts';
+import type {Copy} from './locale.ts';
 import {featureCommentList,featureCommentsButton,featureRequestItems} from './country-feature-requests-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 
@@ -25,7 +29,34 @@ function hideFeatureText(app:PortalApp,entry:FeatureRequestText,disabled:boolean
   aria-label=${`${name} · ${entry.title}`} aria-describedby=${commentId?`feature-comment-${commentId}`:nothing} @click=${()=>{select(commentId??entry.id);focus(cancelId);}}>${name}</button>`;
 }
 
-export function operatorVenuesScreen(app:PortalApp){
+function venueRefusal(app:PortalApp,error:keyof Copy){
+ return app.copy[error==='limited'&&!app.operatorVenues.waiting?'staffHistoryFailed':error];
+}
+
+function venueSupport(app:PortalApp,ownerAccountId:string|undefined,disabled:boolean){
+ const c=app.copy,{emailError,emailPending,ownerEmail,reports,reportsError}=app.operatorVenues;
+ return html`${ownerAccountId?html`<section class="operator-section" aria-labelledby="operator-owner">
+  <h2 id="operator-owner">${c.operatorOwnerAccount}</h2>
+  <p class="help venue-id">${c.operatorAccountId} ${ownerAccountId}</p>
+  ${ownerEmail?html`<p class="venue-id" id="operator-owner-email" tabindex="-1">${ownerEmail}</p>`:
+   html`<wt-button variant="secondary" .disabled=${disabled} @click=${()=>{void app.revealOperatorEmail();}}>${c.operatorShowEmail}</wt-button>`}
+  ${emailPending?html`<p role="status">${c.wait}</p>`:nothing}
+  ${emailError?html`<p id="operator-email-refusal" role="alert" tabindex="-1">${venueRefusal(app,emailError)}</p>`:nothing}
+ </section>`:nothing}
+ <section class="operator-section sent-reports" aria-labelledby="operator-sent-reports">
+  <h2 id="operator-sent-reports">${c.sentReports}</h2>
+  ${reportsError?html`<p role="alert">${venueRefusal(app,reportsError)}</p><div class="sent-reports-actions">
+   <wt-button .disabled=${disabled} @click=${()=>{void app.operatorVenues.refreshReports();}}>${c.refreshSentReports}</wt-button></div>`:
+   !reports?html`<p role="status">${c.wait}</p>`:
+   !reports.length?html`<p>${c.noSentReports}</p>`:html`<ul>${reports.map(report=>html`<li>
+    <div><time datetime=${report.reportedAt}>${formatDateTime(report.reportedAt,app.locale)}</time> · ${report.version}</div>
+    <div class="help venue-id">${c.operatorReportId} ${report.reportId}</div>
+    <div class="help venue-id">${c.operatorBoxId} ${report.installationId}</div>
+   </li>`)}</ul>`}
+ </section>`;
+}
+
+export function operatorVenuesScreen(app:PortalApp,countryNames:Intl.DisplayNames){
  const c=app.copy,controller=app.operatorVenues,{venue,results,error}=controller;
  const actions=app.cloudActions,disabled=controller.pending||!!controller.waiting;
  const path='/operator/venues';
@@ -38,10 +69,12 @@ export function operatorVenuesScreen(app:PortalApp){
    <wt-button .disabled=${!!actions.waiting} @click=${()=>{void app.loadOperatorVenues();}}>${c.retry}</wt-button>`:
    html`<p>${actions.view?c.operatorVenueDemoOnly:c.checking}</p>`}${back}`;
  if(app.link.invalid)return html`<p role="alert">${c.linkUnavailable}</p>${find}`;
- const notice=error?html`<p role="alert">${c[error]}</p>`:nothing;
+ const country=actions.view.operatorCountry;
+ const context=country?html`<p class="help operator-country">${countryNames.of(country)}</p>`:nothing;
+ const notice=error?html`<p role="alert">${app.link.operatorVenueId?venueRefusal(app,error):c[error]}</p>`:nothing;
  if(app.link.operatorVenueId){
   const id=app.link.operatorVenueId;
-  return html`${notice}${venue?html`
+  return html`${context}${notice}${venue?html`
     <p class="help venue-id">${c.operatorVenueId} ${venue.id}</p>
     <p role="status">${venue.stopped?c.operatorSuggestionsStopped:c.operatorSuggestionsAllowed}</p>
     <wt-button id="operator-venue-switch" .disabled=${disabled||app.actionProof.pending} @click=${()=>{void app.setOperatorVenue(venue);}}>
@@ -51,29 +84,29 @@ export function operatorVenuesScreen(app:PortalApp){
       <wt-button id="operator-paid-mail-resume" .disabled=${disabled||app.actionProof.pending}
         @click=${()=>{void app.resumeOperatorPaidMail(venue);}}>${c.operatorResumePaidMail}</wt-button>`:nothing}
     <p role="status" id="operator-paid-mail-status" tabindex="-1">${controller.resumedPaidMail?c.operatorPaidMailResumed:''}</p>
-    ${app.actionProof.loaded&&!app.actionProof.status?.freshUntil?accountActionProofScreen(app,2):nothing}`:
+    ${app.actionProof.loaded&&!app.actionProof.status?.freshUntil?accountActionProofScreen(app,2):nothing}
+    ${venueSupport(app,venue.ownerAccountId,disabled)}`:
    controller.pending||!error?html`<wt-spinner .label=${c.checking}></wt-spinner>`:
     html`<wt-button .disabled=${disabled} @click=${()=>{void controller.read(id);}}>${c.retry}</wt-button>`}
    <nav>${find}</nav>`;
  }
  const search=(event:SubmitEvent)=>{
-  event.preventDefault();
-  const query=new FormData(event.currentTarget as HTMLFormElement).get('query');
-  if(typeof query==='string')void controller.search(query);
+  event.preventDefault();event.stopPropagation();
+  void controller.search(controller.query);
  };
  const count=results?.venues.length??0;
- return html`<search><form id="operator-venue-search" class="business-choice" method="post" action="/api/account/operator/venues/read" @submit=${search}>
-  <label for="operator-venue-query">${c.operatorVenueName}</label>
-  <input type="search" id="operator-venue-query" name="query" required autocomplete="off"
-   aria-describedby="operator-venue-hint">
-  <p class="help" id="operator-venue-hint">${c.operatorVenueSearchHint}</p>
-  <wt-button .disabled=${disabled} @click=${(event:MouseEvent)=>(event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>
+ return html`${context}<search><form id="operator-venue-search" class="business-choice" method="post" action="/api/account/operator/venues/read" @submit=${search}
+  @keydown=${(event:KeyboardEvent)=>submitOnEnter(event,app.root.querySelector('#operator-venue-submit'))}>
+  <wt-input type="search" variant="outlined" name="query" .label=${c.operatorVenueName} .placeholder=${c.operatorVenueName}
+   .value=${live(controller.query)} .autocomplete=${'off'} .clearLabel=${c.operatorClearSearch} .helpText=${c.operatorVenueSearchHint}
+   @wt-change=${(event:CustomEvent<{value:string}>)=>{controller.query=event.detail.value;}}></wt-input>
+  <wt-button id="operator-venue-submit" .disabled=${disabled} @click=${(event:MouseEvent)=>(event.currentTarget as HTMLElement).closest('form')?.requestSubmit()}>
    ${c.operatorVenueSearch}</wt-button>
  </form></search>
  ${notice}<p role="status">${!results?'':results.tooMany?c.operatorVenueNarrow:count?
   c.operatorVenuesFound.replace('{count}',String(count)):c.operatorVenuesEmpty}</p>
  ${count?html`<ul>${results!.venues.map(row=>html`<li class="venue-id"><a href=${`${path}#venue=${row.id}&lang=${app.locale}`}
-  @click=${(event:MouseEvent)=>app.openOperatorVenue(event,row)}>${row.name}
+  @click=${(event:MouseEvent)=>{void app.openOperatorVenue(event,row);}}>${row.name}
   ${results!.venues.filter(other=>other.name===row.name).length>1?html`<small>${row.id}</small>`:nothing}</a></li>`)}</ul>`:nothing}
  ${actions.view.operatorFeatureRequests?(controller.featureRequests===undefined?html`<wt-button .disabled=${disabled}
   @click=${async()=>{
