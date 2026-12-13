@@ -59,3 +59,9 @@ Bootstrap had exited successfully. PostgreSQL was still starting, and the
 migration and translation containers were still in the created state. The
 launcher and Compose inputs match the base revision. This occurrence happened
 before the migration container started. The startup cause remains open.
+
+On 13 December, [PR #1659’s translation job](https://github.com/waitron-io/waitron-cloud/actions/runs/49101821072/job/151041566415)
+hit the same command deadline. Compose returned 255 with `ETIMEDOUT` at
+20,025 ms, while reporting that it was creating the bootstrap container. The
+service-state read succeeded and returned an empty list. The launcher did not
+reach the migration checks. The reason container creation stalled remains open.
