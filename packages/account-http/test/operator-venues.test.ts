@@ -11,10 +11,11 @@ import {database} from './fixtures.ts';
 
 const origin='https://cloud.example.test';
 const operator=randomUUID(),customer=randomUUID(),organisation=randomUUID(),business=randomUUID();
+const readOperator=randomUUID();
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{
  db=await database();
- await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2)',[operator,customer]);
+ await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2),($3)',[operator,customer,readOperator]);
  await db.pool.query("INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,'venue-operator@example.test','synthetic-hash',clock_timestamp()),($2,'venue-customer@example.test','synthetic-hash',clock_timestamp())",[operator,customer]);
  await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[business,organisation]);
@@ -225,7 +226,7 @@ async function twoOrganisations(){
 }
 
 async function readAfterExpiry(body:unknown,lockOrganisation:string){
- const actor=await session();
+ const actor=await session(readOperator);
  const tokenHash=createHash('sha256').update(actor.token).digest('hex');
  let pending:Promise<Response>|undefined;
  await transaction(db.secondPool,async holder=>{
@@ -233,7 +234,7 @@ async function readAfterExpiry(body:unknown,lockOrganisation:string){
   const {rows:[{pid}]}=await holder.query('SELECT pg_backend_pid() AS pid');
   const {rows:[{deadline}]}=await db.pool.query(`UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()+interval '4 seconds'
    WHERE token_hash=$1 RETURNING absolute_expires_at AS deadline`,[tokenHash]);
-  pending=send(app(),actor,'192.0.2.49')('read',body);
+  pending=send(app(true,false,'ES',readOperator),actor,'192.0.2.49')('read',body);
   await waitLock(db.pool,db.schema,'INSERT INTO security_audit_events',pid);
   await holder.query("SELECT pg_sleep(GREATEST(0,EXTRACT(epoch FROM ($1::timestamptz-clock_timestamp())))+0.05)",[deadline]);
  }).catch(async error=>{await pending;throw error;});
@@ -248,7 +249,7 @@ test('a venue read refused after session expiry appears in the venue history',as
  const {rows}=await db.pool.query(`SELECT organisation_id,event_type,actor_kind,actor_id,subject_kind,subject_id
   FROM security_audit_events WHERE venue_id=$1`,[venueId]);
  assert.deepEqual(rows,[{organisation_id:organisation,event_type:'venue.view_refused',actor_kind:'platform_account',
-  actor_id:operator,subject_kind:'venue',subject_id:venueId}]);
+  actor_id:readOperator,subject_kind:'venue',subject_id:venueId}]);
 });
 
 test('refused search records both selected venues together or returns a history failure',async()=>{

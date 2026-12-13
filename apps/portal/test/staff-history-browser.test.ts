@@ -16,7 +16,6 @@ const examples = [
  ['support.revoked', 'account', 'support_grant', 'Support access revoked'],
  ['support.accessed', 'platform_account', 'support_grant', 'Waitron support used its access'],
  ['venue.viewed', 'platform_account', 'venue', 'Venue viewed'],
- ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
  ['venue.address_lookup_stopped', 'platform_account', 'venue', 'Address suggestions stopped'],
  ['venue.address_lookup_allowed', 'platform_account', 'venue', 'Address suggestions allowed'],
  ['venue.paid_mail_resumed', 'installation', 'venue', 'Paid email service resumed'],
@@ -27,6 +26,7 @@ const examples = [
  ['venue.paid_mail_resume_refused', 'platform_account', 'venue', 'Paid email resume refused'],
  ['feature_request.hide_refused', 'platform_account', 'feature_request', 'Refused to hide a feature request'],
  ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Refused to hide a feature request comment'],
+ ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
 ] as const satisfies readonly [SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string][];
 
 test('an owner reads staff history without a connected box', async () => {
