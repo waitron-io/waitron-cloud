@@ -370,7 +370,7 @@ const enBase = {
   snapshotCheckUnavailable:'Check pending or unavailable. This does not mean the copy is corrupt.',
   snapshotIntegrityFailed:'The data integrity check failed. Keep your older copies.',
   snapshotRetentionHelp:'The last snapshot that passed verification is protected from automatic expiry. Until one passes, the newest snapshot is kept. Retention dates are not guaranteed deletion times.',
-  staffHistory:'Activity history', historyCoverage:'See recorded actions on your organisation and venues, newest first. It includes staff reports, diagnostic reads, email displays and some refused actions.',
+  staffHistory:'Activity history', historyCoverage:'See recorded actions on your organisation and venues, newest first. It includes report lists and reads, diagnostic reads, email displays and some refused actions.',
   historyLoading:'Loading activity history…', historyNoOrganisations:'You own no organisations.',
   historyEmpty:'No recorded activity for this organisation.', historyOwnerOnly:'Only the organisation owner can view this history.',
   staffHistoryLimited:'Too many requests.', staffHistoryUnverified:'Your request could not be verified.',

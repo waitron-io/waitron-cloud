@@ -97,8 +97,8 @@ tokens, public keys, leases, storage credentials, recovery keys and raw errors
 therefore have nowhere to be copied. PostgreSQL rejects row updates and row
 deletes. Repeating an action with the same source identity and event fields
 returns the original event. If the fields differ, Cloud refuses it. Venue views,
-report reads, address suggestion changes and refusals each get a fresh source
-identity.
+report reads and listings, email displays, address suggestion changes and refusals
+each get a fresh source identity.
 Credential-renewal sources combine the
 installation and its installation-scoped operation ID, so another installation
 may use the same operation UUID safely.
@@ -107,7 +107,8 @@ may use the same operation UUID safely.
 
 Open **Activity history** in your Cloud account and select an organisation you own.
 The history shows recorded actions, newest first. Rows identify your organisation
-by name and show short references for venues and actors. The history includes the
+by name and show short references for venues, the people or boxes that acted,
+and what the action concerned. The history includes the
 refusals above and shows when an operator displayed a verified email in the LAN
 action demo. The email address stays out of the history.
 
