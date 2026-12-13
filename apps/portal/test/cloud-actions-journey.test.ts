@@ -129,6 +129,13 @@ for(const locale of ['en','es'] as const)test(`operator finds an owner and sent 
   assert.equal(await refusal.evaluate(element=>element===element.ownerDocument.activeElement),true);
   assert.equal(await address.count(),0);
   await capture('email-refused');
+  const revealRoute='**/api/account/operator/venues/owner-account/reveal-email';
+  if(en){
+   await page.route(revealRoute,route=>route.fulfill({status:429,json:{error:'rate_limited'},headers:{'retry-after':'2'}}),{times:1});
+   await show.click();
+   await refusal.filter({hasText:translations.en.limited}).waitFor();
+   await refusal.filter({hasText:translations.en.staffHistoryFailed}).waitFor();
+  }
   await f.db.pool.query('UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1',[owner]);
   await show.click();await address.waitFor();
   assert.equal(await address.evaluate(element=>element===element.ownerDocument.activeElement),true);
@@ -141,7 +148,6 @@ for(const locale of ['en','es'] as const)test(`operator finds an owner and sent 
   await page.goBack();await account.getByText(owner,{exact:false}).waitFor();
   assert.equal(await address.count(),0);
   if(en){
-   const revealRoute='**/api/account/operator/venues/owner-account/reveal-email';
    let markHeld!:()=>void,release!:()=>void;
    const held=new Promise<void>(resolve=>{markHeld=resolve;});
    const released=new Promise<void>(resolve=>{release=resolve;});

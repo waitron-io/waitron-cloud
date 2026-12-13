@@ -63,7 +63,7 @@ test('a rate-limited email reveal tells the operator to wait',async t=>{
  assert.equal(operator.error,'limited');
 });
 
-test('a rate-limited report list explains the shared wait',async t=>{
+test('a rate-limited report list explains the shared wait',{timeout:3000},async t=>{
  setBrowserProof(t);
  t.mock.method(globalThis,'fetch',async (url:string)=>{
   if(url.endsWith('/read'))return Response.json({venues:[detail]});
@@ -78,4 +78,14 @@ test('a rate-limited report list explains the shared wait',async t=>{
  await limited;
  assert.equal(operator.reportsError,'limited');
  assert.ok(operator.waiting>0);
+});
+
+test('a blank search shows the hint without using the operator request limit',async t=>{
+ setBrowserProof(t);
+ const send=t.mock.method(globalThis,'fetch',async()=>Response.json({error:'invalid_input'},{status:400}));
+ const operator=new OperatorVenuesController(()=>{});
+ operator.account('operator');
+ await operator.search('   ');
+ assert.equal(operator.error,'operatorVenueSearchHint');
+ assert.equal(send.mock.callCount(),0);
 });

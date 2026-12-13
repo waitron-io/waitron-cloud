@@ -4,6 +4,7 @@ import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
 import type {FeatureRequestText} from './api.ts';
 import {formatDateTime} from './dates.ts';
+import type {Copy} from './locale.ts';
 import {featureCommentList,featureCommentsButton,featureRequestItems} from './country-feature-requests-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 
@@ -28,6 +29,10 @@ function hideFeatureText(app:PortalApp,entry:FeatureRequestText,disabled:boolean
   aria-label=${`${name} · ${entry.title}`} aria-describedby=${commentId?`feature-comment-${commentId}`:nothing} @click=${()=>{select(commentId??entry.id);focus(cancelId);}}>${name}</button>`;
 }
 
+function venueRefusal(app:PortalApp,error:keyof Copy){
+ return app.copy[error==='limited'&&!app.operatorVenues.waiting?'staffHistoryFailed':error];
+}
+
 function venueSupport(app:PortalApp,ownerAccountId:string|undefined,disabled:boolean){
  const c=app.copy,{emailError,emailPending,ownerEmail,reports,reportsError}=app.operatorVenues;
  return html`${ownerAccountId?html`<section class="operator-section" aria-labelledby="operator-owner">
@@ -36,11 +41,11 @@ function venueSupport(app:PortalApp,ownerAccountId:string|undefined,disabled:boo
   ${ownerEmail?html`<p class="venue-id" id="operator-owner-email" tabindex="-1">${ownerEmail}</p>`:
    html`<wt-button variant="secondary" .disabled=${disabled} @click=${()=>{void app.revealOperatorEmail();}}>${c.operatorShowEmail}</wt-button>`}
   ${emailPending?html`<p role="status">${c.wait}</p>`:nothing}
-  ${emailError?html`<p id="operator-email-refusal" role="alert" tabindex="-1">${c[emailError]}</p>`:nothing}
+  ${emailError?html`<p id="operator-email-refusal" role="alert" tabindex="-1">${venueRefusal(app,emailError)}</p>`:nothing}
  </section>`:nothing}
  <section class="operator-section sent-reports" aria-labelledby="operator-sent-reports">
   <h2 id="operator-sent-reports">${c.sentReports}</h2>
-  ${reportsError?html`<p role="alert">${c[reportsError]}</p><div class="sent-reports-actions">
+  ${reportsError?html`<p role="alert">${venueRefusal(app,reportsError)}</p><div class="sent-reports-actions">
    <wt-button .disabled=${disabled} @click=${()=>{void app.operatorVenues.refreshReports();}}>${c.refreshSentReports}</wt-button></div>`:
    !reports?html`<p role="status">${c.wait}</p>`:
    !reports.length?html`<p>${c.noSentReports}</p>`:html`<ul>${reports.map(report=>html`<li>
@@ -66,7 +71,7 @@ export function operatorVenuesScreen(app:PortalApp,countryNames:Intl.DisplayName
  if(app.link.invalid)return html`<p role="alert">${c.linkUnavailable}</p>${find}`;
  const country=actions.view.operatorCountry;
  const context=country?html`<p class="help operator-country">${countryNames.of(country)}</p>`:nothing;
- const notice=error?html`<p role="alert">${c[error]}</p>`:nothing;
+ const notice=error?html`<p role="alert">${app.link.operatorVenueId?venueRefusal(app,error):c[error]}</p>`:nothing;
  if(app.link.operatorVenueId){
   const id=app.link.operatorVenueId;
   return html`${context}${notice}${venue?html`
