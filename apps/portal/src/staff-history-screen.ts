@@ -20,6 +20,7 @@ const activity = {
  'support.revoked': 'historySupportRevoked',
  'support.accessed': 'historySupportAccessed',
  'venue.viewed': 'historyVenueViewed',
+ 'venue.view_refused': 'historyVenueViewRefused',
  'venue.address_lookup_stopped': 'historyLookupStopped',
  'venue.address_lookup_allowed': 'historyLookupAllowed',
  'venue.paid_mail_resumed': 'historyMailResumed',

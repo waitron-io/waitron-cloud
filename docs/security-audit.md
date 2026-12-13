@@ -18,7 +18,7 @@ requirements separately.
 - successful database actions protected by a temporary support grant
 - venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
 - staff report and diagnostic reads through the report command
-- refusals for operator changes once Cloud knows the affected venue
+- refusals for operator reads and changes once Cloud knows the affected venue
 
 Each event contains a stable event UUID, timestamp, organisation, optional venue, fixed event type, actor kind and UUID, and subject kind and UUID. A local approval's actor is labelled `local_authority`; its UUID is the existing verified receipt reference, not a claim that Cloud knows the local person's identity.
 
@@ -34,6 +34,11 @@ read gets a `venue.viewed` event before Cloud returns it. The name and search
 text stay out of the history. `venue.address_lookup_stopped` and
 `venue.address_lookup_allowed` record changes. Setting a venue to its current
 state records a view for the venue name in the reply.
+
+If the session expires after the operator search or direct read has selected
+venues, Cloud records `venue.view_refused` for each selected venue before it
+returns the refusal. On a history write failure, Cloud returns a temporary
+error and rolls back the batch. Both replies omit venue data.
 
 `venue.paid_mail_resumed` records a successful test-venue resume with subject
 kind `venue`. The actor is an `installation` for a signed box request or a
@@ -56,10 +61,11 @@ records `installation.staff_reports_read` for each box shown. The actor is the
 configured `platform_account` and the subject is the box. The command prints
 reports only after all of those events commit.
 
-After Cloud identifies a venue, it records a refusal if proof or the session
-expires during a protected change or if a paid email pause is already out of
-date. The export names the attempted action.
+After Cloud identifies a venue, it records a refusal if the session expires
+during a read, if proof or the session expires during a protected change, or if
+a paid email pause is already out of date. The export names the attempted action.
 
+- `venue.view_refused`
 - `venue.address_lookup_refused`
 - `venue.paid_mail_resume_refused`
 - `feature_request.hide_refused`
