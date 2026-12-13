@@ -214,14 +214,66 @@ test('a refused stop undoes its tentative change before recording the refusal',a
  }
 });
 
-test('search records venues in the same organisation order as owner setup',async()=>{
+async function twoOrganisations(){
  const scopes=[0,1].map(()=>({organisation:randomUUID(),business:randomUUID()}))
   .sort((a,b)=>a.organisation.localeCompare(b.organisation));
- const [first,last]=scopes as [typeof scopes[number],typeof scopes[number]];
  for(const scope of scopes){
   await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[scope.organisation]);
   await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[scope.business,scope.organisation]);
  }
+ return scopes as [typeof scopes[number],typeof scopes[number]];
+}
+
+async function readAfterExpiry(body:unknown,lockOrganisation:string){
+ const actor=await session();
+ const tokenHash=createHash('sha256').update(actor.token).digest('hex');
+ let pending:Promise<Response>|undefined;
+ await transaction(db.secondPool,async holder=>{
+  await holder.query('SELECT id FROM organisations WHERE id=$1 FOR UPDATE',[lockOrganisation]);
+  const {rows:[{pid}]}=await holder.query('SELECT pg_backend_pid() AS pid');
+  const {rows:[{deadline}]}=await db.pool.query(`UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()+interval '4 seconds'
+   WHERE token_hash=$1 RETURNING absolute_expires_at AS deadline`,[tokenHash]);
+  pending=send(app(),actor,'192.0.2.49')('read',body);
+  await waitLock(db.pool,db.schema,'INSERT INTO security_audit_events',pid);
+  await holder.query("SELECT pg_sleep(GREATEST(0,EXTRACT(epoch FROM ($1::timestamptz-clock_timestamp())))+0.05)",[deadline]);
+ }).catch(async error=>{await pending;throw error;});
+ return pending!;
+}
+
+test('a venue read refused after session expiry appears in the venue history',async()=>{
+ const venueId=await venue('Read session deadline');
+ const reply=await readAfterExpiry({venueId},organisation);
+ assert.equal(reply.status,401);
+ assert.deepEqual(await reply.json(),{error:'session_expired'});
+ const {rows}=await db.pool.query(`SELECT organisation_id,event_type,actor_kind,actor_id,subject_kind,subject_id
+  FROM security_audit_events WHERE venue_id=$1`,[venueId]);
+ assert.deepEqual(rows,[{organisation_id:organisation,event_type:'venue.view_refused',actor_kind:'platform_account',
+  actor_id:operator,subject_kind:'venue',subject_id:venueId}]);
+});
+
+test('refused search records both selected venues together or returns a history failure',async()=>{
+ const [first,last]=await twoOrganisations();
+ const venueIds=[await venue('Refused search South','test',first),await venue('Refused search North','test',last)];
+ const search=()=>readAfterExpiry({query:'Refused search'},first.organisation);
+ const audit=async()=>(await db.pool.query(`SELECT venue_id,event_type FROM security_audit_events
+  WHERE venue_id=ANY($1::uuid[]) ORDER BY organisation_id`,[venueIds])).rows;
+ const refused=await search();
+ assert.equal(refused.status,401);
+ assert.deepEqual(await refused.json(),{error:'session_expired'});
+ const events=venueIds.map(venueId=>({venue_id:venueId,event_type:'venue.view_refused'}));
+ assert.deepEqual(await audit(),events);
+ await db.pool.query(`ALTER TABLE security_audit_events ADD CONSTRAINT refuse_second_view_history
+  CHECK (event_type<>'venue.view_refused' OR venue_id IS DISTINCT FROM '${venueIds[1]}'::uuid) NOT VALID`);
+ try{
+  const failed=await search();
+  assert.equal(failed.status,503);
+  assert.deepEqual(await failed.json(),{error:'temporarily_unavailable'});
+  assert.deepEqual(await audit(),events);
+ }finally{await db.pool.query('ALTER TABLE security_audit_events DROP CONSTRAINT refuse_second_view_history');}
+});
+
+test('search records venues in the same organisation order as owner setup',async()=>{
+ const [first,last]=await twoOrganisations();
  const north=await venue('Ordered audit North','test',last);
  const south=await venue('Ordered audit South','test',first);
  const actor=await session();

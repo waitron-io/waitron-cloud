@@ -24,15 +24,17 @@ const foldedName=fold('v.display_name'),foldedQuery=fold('$2::text');
 const exactName=`${foldedName}=${foldedQuery}`;
 
 type Venue={id:string;name:string|null;organisation_id:string;stopped:boolean;paid_pause:PaidMailPause|null};
+type OperatorAuditEvent=Omit<SecurityAuditInput,'actorKind'|'sourceId'>;
 const publicVenue=({id,name,stopped,paid_pause}:Venue)=>({id,name,stopped,...(paid_pause?{paidPause:paid_pause}:{})});
-const audit=(client:PoolClient,venue:Venue,actorId:string,type:SecurityAuditEventType)=>recordSecurityAuditEvent(client,{
- organisationId:venue.organisation_id,venueId:venue.id,type,actorKind:'platform_account',actorId,
- subjectKind:'venue',subjectId:venue.id,sourceId:randomUUID(),
+const venueEvent=(venue:Venue,actorId:string,type:SecurityAuditEventType):OperatorAuditEvent=>({
+ organisationId:venue.organisation_id,venueId:venue.id,type,actorId,subjectKind:'venue',subjectId:venue.id,
+});
+const audit=(client:PoolClient,event:OperatorAuditEvent)=>recordSecurityAuditEvent(client,{
+ ...event,actorKind:'platform_account',sourceId:randomUUID(),
 });
 
 type ActionResult<T>={value:T}|{refusal:Error};
-type RefusalEvent=Omit<SecurityAuditInput,'actorKind'|'sourceId'>;
-async function recordRefusal<T>(client:PoolClient,event:RefusalEvent,action:()=>Promise<T>):Promise<ActionResult<T>>{
+async function recordRefusal<T>(client:PoolClient,events:readonly OperatorAuditEvent[],action:()=>Promise<T>):Promise<ActionResult<T>>{
  await client.query('SAVEPOINT operator_action');
  try{return {value:await action()};}
  catch(error){
@@ -40,7 +42,7 @@ async function recordRefusal<T>(client:PoolClient,event:RefusalEvent,action:()=>
    error instanceof AccountHttpError&&error.status===409))throw error;
   // History may only describe a refusal after the action and its success event have been undone.
   await client.query('ROLLBACK TO SAVEPOINT operator_action');
-  await recordSecurityAuditEvent(client,{...event,actorKind:'platform_account',sourceId:randomUUID()});
+  for(const event of events)await audit(client,event);
   return {refusal:error};
  }
 }
@@ -96,10 +98,10 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
     SELECT c.venue_id,v.organisation_id,c.hidden_at FROM country_feature_request_comments c JOIN venues v ON v.id=c.venue_id
     WHERE c.request_id=$1 AND c.public_id=$2 FOR NO KEY UPDATE OF c`,[parentId,commentId]);
    if(!comment){await prove(client);throw missing();}
-   return recordRefusal(client,{
+   return recordRefusal(client,[{
     organisationId:comment.organisation_id,venueId:comment.venue_id,actorId:actor,
     type:'feature_request_comment.hide_refused',subjectKind:'feature_request_comment',subjectId:commentId as string,
-   },async()=>{
+   }],async()=>{
     await prove(client);
     if(!comment.hidden_at){
      await client.query("UPDATE country_feature_request_comments SET text='',hidden_at=clock_timestamp() WHERE public_id=$1",[commentId]);
@@ -122,10 +124,10 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
     SELECT f.id,f.venue_id,v.organisation_id,f.hidden_at FROM country_feature_requests f JOIN venues v ON v.id=f.venue_id
     WHERE ${featureRequestCountry} AND f.public_id=$2 FOR NO KEY UPDATE OF f`,[o.country,requestId]);
    if(!request){await prove(client);throw missing();}
-   return recordRefusal(client,{
+   return recordRefusal(client,[{
     organisationId:request.organisation_id,venueId:request.venue_id,actorId:actor,
     type:'feature_request.hide_refused',subjectKind:'feature_request',subjectId:requestId,
-   },async()=>{
+   }],async()=>{
     await prove(client);
     if(!request.hidden_at){
      await client.query('UPDATE country_feature_requests SET hidden_at=clock_timestamp() WHERE id=$1',[request.id]);
@@ -152,10 +154,7 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
    const {rows:[venue]}=await client.query<Venue>(`SELECT ${columns} ${venueScope}
     AND v.id=$2 AND v.organisation_id=$3 FOR NO KEY UPDATE OF v`,[o.country,venueId,candidate.organisation_id]);
    if(!venue)throw missing();
-   return recordRefusal(client,{
-    organisationId:venue.organisation_id,venueId,actorId:actor,subjectKind:'venue',subjectId:venueId,
-    type:resume?'venue.paid_mail_resume_refused':'venue.address_lookup_refused',
-   },async()=>{
+   return recordRefusal(client,[venueEvent(venue,actor,resume?'venue.paid_mail_resume_refused':'venue.address_lookup_refused')],async()=>{
     if(resume){
      await lockPaidMailPause(client,venueId);
      if(!await resumePaidMail(client,venueId,pauseId as string,{organisationId:venue.organisation_id,kind:'platform_account',id:actor}))
@@ -167,7 +166,7 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
      'INSERT INTO address_lookup_stopped_venues(venue_id) VALUES($1) ON CONFLICT DO NOTHING':
      'DELETE FROM address_lookup_stopped_venues WHERE venue_id=$1',[venueId]);
     const event=change.rowCount?(stopped?'venue.address_lookup_stopped':'venue.address_lookup_allowed'):'venue.viewed';
-    await audit(client,venue,actor,event);
+    await audit(client,venueEvent(venue,actor,event));
     await prove(client);
     return publicVenue({...venue,stopped:stopped as boolean});
    });
@@ -176,7 +175,7 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  const query=typeof body.query==='string'?body.query.trim():'';
  const queryLength=[...query.normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim()].length;
  if(Object.keys(body).length!==1||(!venueId&&(!queryLength||/[\x00-\x1f\x7f]/.test(query))))throw invalid();
- return c.json(await transaction(o.pool,async client=>{
+ return c.json(afterCommit(await transaction(o.pool,async client=>{
   await authorize(client);
   let {rows}=await client.query<Venue&{exact_name?:boolean}>(venueId
    ?`SELECT ${columns} ${venueScope} AND v.id=$2`
@@ -187,12 +186,14 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   if(venueId&&!rows.length)throw missing();
   if(rows.length>10){
    rows=rows.filter(row=>row.exact_name);
-   if(!rows.length||rows.length>10)return {venues:[],tooMany:true};
+   if(!rows.length||rows.length>10)return {value:{venues:[],tooMany:true}};
   }
   // History inserts lock their referenced organisations in the same order as owner setup.
-  for(const venue of rows.toSorted((a,b)=>a.organisation_id.localeCompare(b.organisation_id)))
-   await audit(client,venue,actor,'venue.viewed');
-  await authorize(client);
-  return {venues:rows.map(publicVenue)};
- }));
+  const historyOrder=rows.toSorted((a,b)=>a.organisation_id.localeCompare(b.organisation_id));
+  return recordRefusal(client,historyOrder.map(venue=>venueEvent(venue,actor,'venue.view_refused')),async()=>{
+   for(const venue of historyOrder)await audit(client,venueEvent(venue,actor,'venue.viewed'));
+   await authorize(client);
+   return {venues:rows.map(publicVenue)};
+  });
+ })));
 }

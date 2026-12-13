@@ -16,6 +16,7 @@ const examples = [
  ['support.revoked', 'account', 'support_grant', 'Support access revoked'],
  ['support.accessed', 'platform_account', 'support_grant', 'Waitron support used its access'],
  ['venue.viewed', 'platform_account', 'venue', 'Venue viewed'],
+ ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
  ['venue.address_lookup_stopped', 'platform_account', 'venue', 'Address suggestions stopped'],
  ['venue.address_lookup_allowed', 'platform_account', 'venue', 'Address suggestions allowed'],
  ['venue.paid_mail_resumed', 'installation', 'venue', 'Paid email service resumed'],
@@ -43,12 +44,13 @@ test('an owner reads staff history without a connected box', async () => {
   const recorded = await transaction(f.db.pool, async client => {
    const rows = [];
    for (const [type, actorKind, subjectKind, label] of examples) {
+    const actorId = actorKind === 'local_authority' ? receipt : randomUUID();
     const row = await recordSecurityAuditEvent(client, {
      organisationId: owner.organisationId, venueId: type === 'pairing.cloud_approved' ? null : venueId,
-     type, actorKind, actorId: actorKind === 'local_authority' ? receipt : randomUUID(),
+     type, actorKind, actorId,
      subjectKind, subjectId: subjectKind === 'venue' ? venueId : randomUUID(), sourceId: randomUUID(),
     });
-    rows.push({...row, label});
+    rows.push({...row, type, actorId, label});
    }
    const ordered = await client.query<{id: string}>(
     'SELECT id FROM security_audit_events WHERE organisation_id=$1 ORDER BY occurred_at DESC, id DESC', [owner.organisationId]);
@@ -80,12 +82,16 @@ test('an owner reads staff history without a connected box', async () => {
    recorded.map(row => row.occurredAt));
   assert.match(await rows.filter({hasText: 'Cloud pairing approved'}).innerText(), /Organisation Café Group/);
   assert.match(await rows.filter({hasText: 'Venue viewed'}).innerText(), new RegExp('Unknown venue · ' + venueId.slice(0, 8)));
+  const refused = recorded.find(row => row.type === 'venue.view_refused')!;
+  const refusedText = await rows.filter({hasText: 'Venue view refused'}).innerText();
+  assert.match(refusedText, new RegExp('Unknown venue · ' + venueId.slice(0, 8)));
+  assert.match(refusedText, new RegExp('Waitron staff account ' + refused.actorId.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Local pairing approved'}).innerText(), new RegExp(receipt.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Waitron support used its access'}).innerText(), /Waitron staff account/);
 
   await page.goto(f.origin + '/account');
   await open('es');
-  for (const label of ['Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
+  for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
    'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
    'Solicitud de ocultar un comentario rechazada']) {
    assert.equal(await rows.getByText(label, {exact: true}).count(), 1);
