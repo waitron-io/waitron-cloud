@@ -54,6 +54,8 @@ test('an owner reads staff history without a connected box', async () => {
      type, actorKind, actorId,
      subjectKind, subjectId: subjectKind === 'venue' ? venueId : subjectKind === 'account' ? owner.accountId : randomUUID(),
      sourceId: randomUUID(),
+     ...(type === 'installation.bug_status_changed'
+      ? {bugStatusChange: {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}} : {}),
     });
     rows.push({...row, type, actorId, label});
    }

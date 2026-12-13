@@ -28,7 +28,7 @@ export type SentReportDetail = SentReportKey & {
 const uuid = (value: unknown) => typeof value === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
 const timestamp = (value: unknown) => typeof value === 'string' && Number.isFinite(Date.parse(value)) && new Date(value).toISOString() === value;
 const version = (value: unknown) => typeof value === 'string' && /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(value);
-const fixedVersion = (value: unknown) => typeof value === 'string' && version(value)
+export const validReportVersion = (value: unknown) => typeof value === 'string' && version(value)
  && value.split('.').every(part => Number(part) <= 2147483647);
 const encoder = new TextEncoder();
 const body = (value: unknown) => typeof value === 'string' && value.length > 0 && encoder.encode(value).byteLength <= 16_384;
@@ -62,7 +62,7 @@ function validSummary(value: unknown): value is SentReportSummary {
  return fields(value, ['installationId', 'reportId', 'reportedAt', 'version', 'bugStatus', 'fixedVersion'])
   && uuid(value.installationId) && uuid(value.reportId) && timestamp(value.reportedAt)
   && version(value.version)
-  && (value.bugStatus === 'fixed' ? fixedVersion(value.fixedVersion)
+  && (value.bugStatus === 'fixed' ? validReportVersion(value.fixedVersion)
    : (value.bugStatus === null || value.bugStatus === 'open' || value.bugStatus === 'in_progress') && value.fixedVersion === null);
 }
 

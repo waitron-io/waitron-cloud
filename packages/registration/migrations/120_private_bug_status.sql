@@ -17,6 +17,17 @@ ALTER TABLE installation_error_reports
   );
 
 ALTER TABLE security_audit_events
+  ADD COLUMN bug_report_version text,
+  ADD COLUMN bug_status text,
+  ADD COLUMN bug_fixed_version text,
+  ADD CONSTRAINT security_audit_events_bug_status_check CHECK (
+    CASE WHEN event_type = 'installation.bug_status_changed' THEN
+      bug_report_version IS NOT NULL AND bug_report_version ~ '^(0|[1-9][0-9]{0,9})(\.(0|[1-9][0-9]{0,9})){2}$'
+      AND bug_status IS NOT NULL AND bug_status IN ('open', 'in_progress', 'fixed')
+      AND (bug_status = 'fixed') = (bug_fixed_version IS NOT NULL)
+      AND (bug_fixed_version IS NULL OR bug_fixed_version ~ '^(0|[1-9][0-9]{0,9})(\.(0|[1-9][0-9]{0,9})){2}$')
+    ELSE bug_report_version IS NULL AND bug_status IS NULL AND bug_fixed_version IS NULL END
+  ),
   DROP CONSTRAINT security_audit_events_event_type_check,
   ADD CONSTRAINT security_audit_events_event_type_check CHECK (event_type IN (
     'pairing.cloud_approved',

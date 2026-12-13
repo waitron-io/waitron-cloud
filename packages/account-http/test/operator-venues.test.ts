@@ -764,7 +764,7 @@ async function privateReport(name:string,environment='test'){
 }
 
 test('private bug status changes appear in the owner’s sent reports and each change records the box',async()=>{
- const {ids,status,history}=await privateReport('Private status');
+ const {ids,scope,status,history}=await privateReport('Private status');
  const actor=await session(statusOperator);await openProofWindow(db.pool,actor.token);
  const request=send(app(true,false,'ES',statusOperator),actor,'192.0.2.90');
  for(const [next,fixedVersion] of [['open',null],['in_progress',null],['fixed','1.2.4'],['fixed','1.2.4'],['open',null]] as const){
@@ -792,6 +792,18 @@ test('private bug status changes appear in the owner’s sent reports and each c
  [{bug_issue_repository:'waitron-io/waitron-cloud',bug_issue_number:18}]);
  assert.deepEqual(await history(),Array.from({length:3},()=>({event_type:'installation.bug_status_changed',
   actor_id:statusOperator,subject_kind:'installation',subject_id:ids.installationId})));
+ const owner=await session(customer);
+ const activity=await app().request(origin+'/api/account/security-audit/read',{
+  method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':owner.csrfToken,
+   cookie:'__Host-cloud_session='+owner.token},body:JSON.stringify({organisationId:scope.organisation}),
+ },{incoming:{socket:{remoteAddress:'192.0.2.90'}}} as HttpBindings);
+ assert.equal(activity.status,200,await activity.clone().text());
+ const {events}=await activity.json();
+ assert.deepEqual(events.map((event:{bugStatusChange?:unknown})=>event.bugStatusChange),[
+  {reportVersion:'1.2.3',status:'open',fixedVersion:null},
+  {reportVersion:'1.2.3',status:'fixed',fixedVersion:'1.2.4'},
+  {reportVersion:'1.2.3',status:'in_progress',fixedVersion:null},
+ ]);
 });
 
 test('private bug status only accepts a known status and canonical version when fixed',async()=>{

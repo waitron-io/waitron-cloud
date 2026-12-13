@@ -181,6 +181,12 @@ test('audit read validates its page and retry delay', async t => {
   const read = () => accountRequest('/security-audit/read', {organisationId, limit: 50});
   assert.deepEqual(await read(), {ok: true, value: page});
 
+  const change = {...event, type: 'installation.bug_status_changed', actorKind: 'platform_account', subjectKind: 'installation',
+    venueId: event.id, bugStatusChange: {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}};
+  const changedPage = {...page, events: [change]};
+  reply = Response.json(changedPage);
+  assert.deepEqual(await read(), {ok: true, value: changedPage});
+
   for (const invalid of [
     {...page, version: 2}, {...page, nextCursor: 'bad cursor'},
     {...page, events: Array.from({length: 51}, () => event)},
@@ -188,6 +194,8 @@ test('audit read validates its page and retry delay', async t => {
     {...page, events: [{...event, actorId: 'internal email'}]},
     {...page, events: [{...event, details: 'private text'}]},
     {...page, events: [{...event, organisationId: event.id}]},
+    {...page, events: [{...change, bugStatusChange: {...change.bugStatusChange, fixedVersion: null}}]},
+    {...page, events: [{...change, type: 'installation.bug_status_change_refused'}]},
   ]) {
     reply = Response.json(invalid);
     assert.deepEqual(await read(), {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0});

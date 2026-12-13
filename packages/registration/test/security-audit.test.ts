@@ -44,7 +44,9 @@ test('writer returns one stable fixed-shape event and rejects a conflicting retr
  const retry=await transaction(pool,client=>recordSecurityAuditEvent(client,event));
  assert.deepEqual(retry,first);assert.match(first.id,/^[0-9a-f-]{36}$/);assert.ok(Number.isFinite(Date.parse(first.occurredAt)));
  const row=(await pool.query('SELECT * FROM security_audit_events')).rows[0];
- assert.deepEqual(Object.keys(row).sort(),['actor_id','actor_kind','event_type','id','occurred_at','organisation_id','source_id','subject_id','subject_kind','venue_id']);
+ assert.deepEqual(Object.keys(row).sort(),['actor_id','actor_kind','bug_fixed_version','bug_report_version','bug_status',
+  'event_type','id','occurred_at','organisation_id','source_id','subject_id','subject_kind','venue_id']);
+ assert.deepEqual([row.bug_report_version,row.bug_status,row.bug_fixed_version],[null,null,null]);
  await assert.rejects(transaction(pool,client=>recordSecurityAuditEvent(client,{...event,actorId:other})),/security_audit_conflict/);
  assert.equal((await pool.query('SELECT count(*) FROM security_audit_events')).rows[0].count,'1');
 });

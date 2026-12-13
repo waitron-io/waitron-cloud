@@ -11,9 +11,10 @@ export type SecurityAuditEventType='pairing.cloud_approved'|'pairing.local_appro
  |'venue.view_refused'|'venue.address_lookup_refused'|'venue.paid_mail_resume_refused'|'feature_request.hide_refused'|'feature_request_comment.hide_refused';
 export type SecurityAuditActorKind='account'|'installation'|'local_authority'|'platform_account';
 export type SecurityAuditSubjectKind='pairing_request'|'installation'|'recovery'|'replacement'|'support_grant'|'venue'|'feature_request'|'feature_request_comment'|'account';
+export interface BugStatusChange {reportVersion:string;status:'open'|'in_progress'|'fixed';fixedVersion:string|null}
 export interface SecurityAuditInput {
  organisationId:string;venueId:string|null;type:SecurityAuditEventType;actorKind:SecurityAuditActorKind;actorId:string;
- subjectKind:SecurityAuditSubjectKind;subjectId:string;sourceId:string;
+ subjectKind:SecurityAuditSubjectKind;subjectId:string;sourceId:string;bugStatusChange?:BugStatusChange;
 }
 export interface SecurityAuditEvent extends Omit<SecurityAuditInput,'sourceId'>{id:string;occurredAt:string}
 export interface SecurityAuditPage {version:1;events:SecurityAuditEvent[];nextCursor:string|null}
@@ -57,23 +58,34 @@ export function securityAuditSourceId(type:SecurityAuditEventType,...ids:string[
  return `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
 }
 function validate(input:SecurityAuditInput){
- if(!input||typeof input!=='object'||Object.keys(input).sort().join(',')!=='actorId,actorKind,organisationId,sourceId,subjectId,subjectKind,type,venueId')invalid();
+ if(!input||typeof input!=='object')invalid();
+ const {bugStatusChange,...scope}=input;
+ if(Object.keys(scope).sort().join(',')!=='actorId,actorKind,organisationId,sourceId,subjectId,subjectKind,type,venueId')invalid();
+ if(input.type==='installation.bug_status_changed'){
+  if(!bugStatusChange||typeof bugStatusChange!=='object'||Object.keys(bugStatusChange).sort().join(',')!=='fixedVersion,reportVersion,status')invalid();
+ }else if(Object.hasOwn(input,'bugStatusChange'))invalid();
  if(![input.organisationId,input.actorId,input.subjectId,input.sourceId].every(id=>typeof id==='string'&&uuid.test(id)))invalid();
  if(input.venueId!==null&&(typeof input.venueId!=='string'||!uuid.test(input.venueId)))invalid();
  const shape=shapes[input.type],hasVenue=input.venueId!==null;
  if(!shape||!shape.actors.includes(input.actorKind)||shape.subject!==input.subjectKind
   ||shape.venue==='required'&&!hasVenue||shape.venue==='forbidden'&&hasVenue)invalid();
 }
-interface Row {id:string;occurred_at:Date;occurred_at_cursor:string;organisation_id:string;venue_id:string|null;event_type:SecurityAuditEventType;actor_kind:SecurityAuditActorKind;actor_id:string;subject_kind:SecurityAuditSubjectKind;subject_id:string;source_id:string}
+interface Row {id:string;occurred_at:Date;occurred_at_cursor:string;organisation_id:string;venue_id:string|null;event_type:SecurityAuditEventType;actor_kind:SecurityAuditActorKind;actor_id:string;subject_kind:SecurityAuditSubjectKind;subject_id:string;source_id:string;
+ bug_report_version:string|null;bug_status:BugStatusChange['status']|null;bug_fixed_version:string|null}
 const cursorTimeSql=`to_char(occurred_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
-function same(row:Row,input:SecurityAuditInput){return row.organisation_id===input.organisationId&&row.venue_id===input.venueId&&row.event_type===input.type&&row.actor_kind===input.actorKind&&row.actor_id===input.actorId&&row.subject_kind===input.subjectKind&&row.subject_id===input.subjectId&&row.source_id===input.sourceId;}
+function same(row:Row,input:SecurityAuditInput){return row.organisation_id===input.organisationId&&row.venue_id===input.venueId&&row.event_type===input.type&&row.actor_kind===input.actorKind&&row.actor_id===input.actorId&&row.subject_kind===input.subjectKind&&row.subject_id===input.subjectId&&row.source_id===input.sourceId
+ &&(row.bug_report_version??null)===(input.bugStatusChange?.reportVersion??null)
+ &&(row.bug_status??null)===(input.bugStatusChange?.status??null)
+ &&(row.bug_fixed_version??null)===(input.bugStatusChange?.fixedVersion??null);}
 export async function recordSecurityAuditEvent(client:PoolClient,input:SecurityAuditInput):Promise<{id:string;occurredAt:string}>{
  validate(input);
  if(input.venueId){const venue=(await client.query<{organisation_id:string}>('SELECT organisation_id FROM venues WHERE id=$1',[input.venueId])).rows[0];if(!venue||venue.organisation_id!==input.organisationId)throw new SecurityAuditError('security_audit_conflict');}
+ const details=input.bugStatusChange;
  const inserted=await client.query<Row>(`INSERT INTO security_audit_events
-  (organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id)
-  VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(event_type,source_id) DO NOTHING RETURNING *,${cursorTimeSql} AS occurred_at_cursor`,
- [input.organisationId,input.venueId,input.type,input.actorKind,input.actorId,input.subjectKind,input.subjectId,input.sourceId]);
+  (organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id${details?',bug_report_version,bug_status,bug_fixed_version':''})
+  VALUES($1,$2,$3,$4,$5,$6,$7,$8${details?',$9,$10,$11':''}) ON CONFLICT(event_type,source_id) DO NOTHING RETURNING *,${cursorTimeSql} AS occurred_at_cursor`,
+ [input.organisationId,input.venueId,input.type,input.actorKind,input.actorId,input.subjectKind,input.subjectId,input.sourceId,
+  ...(details?[details.reportVersion,details.status,details.fixedVersion]:[])]);
  const row=inserted.rows[0]??(await client.query<Row>(`SELECT *,${cursorTimeSql} AS occurred_at_cursor FROM security_audit_events WHERE event_type=$1 AND source_id=$2 FOR SHARE`,[input.type,input.sourceId])).rows[0];
  if(!row||!same(row,input))throw new SecurityAuditError('security_audit_conflict');
  return {id:row.id,occurredAt:row.occurred_at.toISOString()};
@@ -85,7 +97,8 @@ function decodeCursor(cursor:string|undefined):[string,string]|null{
  }catch{return invalid();}
 }
 const encodeCursor=(row:Row)=>Buffer.from(JSON.stringify([row.occurred_at_cursor,row.id])).toString('base64url');
-function event(row:Row):SecurityAuditEvent{return {id:row.id,occurredAt:row.occurred_at.toISOString(),organisationId:row.organisation_id,venueId:row.venue_id,type:row.event_type,actorKind:row.actor_kind,actorId:row.actor_id,subjectKind:row.subject_kind,subjectId:row.subject_id};}
+function event(row:Row):SecurityAuditEvent{return {id:row.id,occurredAt:row.occurred_at.toISOString(),organisationId:row.organisation_id,venueId:row.venue_id,type:row.event_type,actorKind:row.actor_kind,actorId:row.actor_id,subjectKind:row.subject_kind,subjectId:row.subject_id,
+ ...(row.bug_report_version&&row.bug_status?{bugStatusChange:{reportVersion:row.bug_report_version,status:row.bug_status,fixedVersion:row.bug_fixed_version}}:{})};}
 export class SecurityAuditStore {
  readonly #pool:Pool;constructor(pool:Pool){this.#pool=pool;}
  async page(token:string,input:{organisationId:string;limit:number;cursor?:string}):Promise<SecurityAuditPage>{

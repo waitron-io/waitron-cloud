@@ -126,7 +126,7 @@ function afterCommit<T>(result:ActionResult<T>):T{
 }
 
 type BugStatus='open'|'in_progress'|'fixed';
-function bugStatusInput(body:Record<string,unknown>){
+function bugStatusInput(body:Record<string,unknown>):{installationId:string;reportId:string;status:BugStatus;fixedVersion:string|null}{
  const {installationId,reportId,status,fixedVersion}=body;
  if(typeof installationId!=='string'||!uuid.test(installationId)||typeof reportId!=='string'||!uuid.test(reportId)
   ||(status!=='open'&&status!=='in_progress'&&status!=='fixed')||Object.keys(body).length!==(status==='fixed'?5:4))throw invalid();
@@ -149,8 +149,8 @@ async function changeBugStatus(client:PoolClient,country:string,venueId:string,a
   JOIN legal_businesses b ON b.id=v.legal_business_id AND b.organisation_id=v.organisation_id
   WHERE b.country_code=$1 AND v.id=$2 AND i.id=$3 FOR SHARE OF i,b`,[country,venueId,installationId]);
  if(!box.rowCount)throw missing();
- const {rows:[report]}=await client.query<{bug_status:BugStatus|null;fixed_version:string|null}>(`
-  SELECT r.bug_status,r.fixed_version FROM installation_error_reports r
+ const {rows:[report]}=await client.query<Pick<ReportSummaryRow,'version_major'|'version_minor'|'version_patch'>&{bug_status:BugStatus|null;fixed_version:string|null}>(`
+  SELECT r.bug_status,r.fixed_version,r.version_major,r.version_minor,r.version_patch FROM installation_error_reports r
   JOIN organisation_memberships m ON m.organisation_id=$3 AND m.is_owner
   WHERE r.installation_id=$1 AND r.operation_id=$2 AND r.environment='test'
    AND ${staffReportReceiptScope('m.account_id','m.owner_since')}
@@ -163,7 +163,8 @@ async function changeBugStatus(client:PoolClient,country:string,venueId:string,a
   if((report.bug_status??'open')!==status||report.fixed_version!==fixedVersion){
    await client.query('UPDATE installation_error_reports SET bug_status=$3,fixed_version=$4 WHERE installation_id=$1 AND operation_id=$2',
     [installationId,reportId,status,fixedVersion]);
-   await audit(client,{...subject,type:'installation.bug_status_changed'});
+   const reportVersion=`${report.version_major}.${report.version_minor}.${report.version_patch}`;
+   await audit(client,{...subject,type:'installation.bug_status_changed',bugStatusChange:{reportVersion,status,fixedVersion}});
    await prove(client);
   }
   return {status,fixedVersion};
