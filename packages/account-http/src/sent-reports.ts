@@ -26,6 +26,10 @@ function decodeCursor(value: string|undefined, venueId: string): [string, string
  return [parts[1], parts[2]];
 }
 
+export const staffReportReceiptScope=(owner:string,ownerSince:string)=>
+ `r.kind='staff' AND r.staff_receipt_owner_id=${owner}
+  AND r.reported_at>=${ownerSince} AND r.staff_report_body IS NOT NULL`;
+
 // The list, cursor and exact read must all apply the same scope.
 const visibleReports = `
  SELECT r.installation_id,r.operation_id,r.reported_at,r.received_at,'staff'::text AS kind,
@@ -35,8 +39,7 @@ const visibleReports = `
   r.staff_report_body AS report_body,
   CASE WHEN r.staff_description_at >= $3::timestamptz THEN r.staff_description_body END AS description_body
  FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id JOIN venues v ON v.id=i.venue_id
- WHERE v.id=$1 AND r.kind='staff' AND r.staff_receipt_owner_id=$2
-  AND r.reported_at >= $3::timestamptz AND r.staff_report_body IS NOT NULL
+ WHERE v.id=$1 AND ${staffReportReceiptScope('$2','$3::timestamptz')}
  UNION ALL
  SELECT r.installation_id,r.operation_id,r.reported_at,r.received_at,'automatic',
   r.version_major,r.version_minor,r.version_patch,NULL,NULL,r.automatic_report_body,NULL

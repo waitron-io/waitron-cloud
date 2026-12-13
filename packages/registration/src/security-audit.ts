@@ -7,6 +7,7 @@ import {transaction} from './transaction.ts';
 export type SecurityAuditEventType='pairing.cloud_approved'|'pairing.local_approved'|'installation.credentials_renewed'|'installation.revoked'|'recovery.approved'|'replacement.approved'|'support.granted'|'support.revoked'|'support.accessed'
  |'venue.viewed'|'venue.address_lookup_stopped'|'venue.address_lookup_allowed'|'venue.paid_mail_resumed'|'feature_request.hidden'|'feature_request_comment.hidden'
  |'installation.staff_reports_read'|'installation.staff_reports_listed'|'account.email_displayed'
+ |'installation.bug_status_changed'|'installation.bug_status_change_refused'
  |'venue.view_refused'|'venue.address_lookup_refused'|'venue.paid_mail_resume_refused'|'feature_request.hide_refused'|'feature_request_comment.hide_refused';
 export type SecurityAuditActorKind='account'|'installation'|'local_authority'|'platform_account';
 export type SecurityAuditSubjectKind='pairing_request'|'installation'|'recovery'|'replacement'|'support_grant'|'venue'|'feature_request'|'feature_request_comment'|'account';
@@ -39,6 +40,8 @@ const shapes:Record<SecurityAuditEventType,{actors:SecurityAuditActorKind[];subj
  'feature_request_comment.hidden':{actors:['platform_account'],subject:'feature_request_comment',venue:'required'},
  'installation.staff_reports_read':{actors:['platform_account'],subject:'installation',venue:'required'},
  'installation.staff_reports_listed':{actors:['platform_account'],subject:'installation',venue:'required'},
+ 'installation.bug_status_changed':{actors:['platform_account'],subject:'installation',venue:'required'},
+ 'installation.bug_status_change_refused':{actors:['platform_account'],subject:'installation',venue:'required'},
  'account.email_displayed':{actors:['platform_account'],subject:'account',venue:'required'},
  'venue.view_refused':{actors:['platform_account'],subject:'venue',venue:'required'},
  'venue.address_lookup_refused':{actors:['platform_account'],subject:'venue',venue:'required'},

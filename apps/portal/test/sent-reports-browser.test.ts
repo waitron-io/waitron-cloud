@@ -1,12 +1,11 @@
 import assert from 'node:assert/strict';
 import {createHash, createHmac, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
-import {bugStatusCommand} from '../../../packages/operations/test/staff-bug-status-fixture.ts';
 import {connectedVenue} from '../../../packages/translation/test/fixtures.ts';
 import {completeBrowserEmail, startPortalFixture} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
 
-test('an owner sees refreshed bug status and opens exact signed reports from the venue card', async t => {
+test('an owner sees refreshed bug status and opens exact signed reports from the venue card', async () => {
  const f = await startPortalFixture(undefined, undefined, undefined, undefined, false,
   undefined, undefined, undefined, {code: 'ES', planMode: 'test-venue-levels'});
  try {
@@ -44,8 +43,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
   await completeBrowserEmail(f, page, email, 'en');
   await page.waitForURL(f.origin + '/account');
 
-  const command = await bugStatusCommand(t, f.db.schema);
-  let linked = false;
+  let statusSaved = false;
   let compared = false;
   const screenshots = process.env.SENT_REPORTS_SCREENSHOTS;
   const layouts = screenshots
@@ -66,12 +64,12 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await page.keyboard.press('Enter');
    const region = page.getByRole('region', {name: label, exact: true});
    assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H4');
-   if (!linked) {
+   if (!statusSaved) {
     await region.getByRole('button', {name: /1\.2\.3.*Open/}).waitFor();
-    await command.reply({labels: [{name: 'fixed in 1.2.4'}]});
-    await command.run(box.installationId, reportId);
+    await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",
+     [box.installationId, reportId]);
     await region.getByRole('button', {name: 'Refresh', exact: true}).click();
-    linked = true;
+    statusSaved = true;
    }
    const item = region.getByRole('button', {name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});
    await item.focus();
