@@ -1,3 +1,4 @@
+import {migrationRelease} from './fixtures/migration-release.ts';
 import {setRecoveryScope} from './fixtures/recovery-scope.ts';
 import {resetSchema} from './fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
@@ -123,4 +124,26 @@ test('an in-progress owner page serializes with ownership removal',async()=>{
 test('recovered scope: audit page refuses a retained membership outside recovery',async()=>{
  await setRecoveryScope(pool,owner,foreignOrganisation);await assert.rejects(store.page(token,{organisationId:organisation,limit:10}),/permission_denied/);
  await setRecoveryScope(pool,owner,organisation);assert.deepEqual((await store.page(token,{organisationId:organisation,limit:10})).events,[]);
+});
+
+test('the previous release can upgrade with existing staff history intact',async t=>{
+ const release=await migrationRelease(115);
+ const priorSchema=`audit_${randomUUID().replaceAll('-','')}`;
+ const previous=new Pool({connectionString:url,options:`-c search_path=${priorSchema}`});
+ await admin.query(`CREATE SCHEMA ${priorSchema}`);
+ t.after(async()=>{await previous.end();await admin.query(`DROP SCHEMA ${priorSchema} CASCADE`);await release.close();});
+ await release.migrate(previous);
+ await previous.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
+ const business=randomUUID();
+ await previous.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[business,organisation]);
+ await previous.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",[venue,organisation,business]);
+ const old=input({type:'venue.viewed',actorKind:'platform_account',subjectKind:'venue',subjectId:venue});
+ const original=await transaction(previous,client=>recordSecurityAuditEvent(client,old));
+ await migrate(previous);
+ const installation=randomUUID();
+ await previous.query(`INSERT INTO security_audit_events
+  (organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id)
+  VALUES($1,$2,'installation.staff_reports_read','platform_account',$3,'installation',$4,$5)`,
+ [organisation,venue,owner,installation,randomUUID()]);
+ assert.deepEqual(await transaction(previous,client=>recordSecurityAuditEvent(client,old)),original);
 });
