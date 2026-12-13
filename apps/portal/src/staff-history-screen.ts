@@ -27,6 +27,8 @@ const activity = {
  'feature_request.hidden': 'historyRequestHidden',
  'feature_request_comment.hidden': 'historyCommentHidden',
  'installation.staff_reports_read': 'historyReportsRead',
+ 'installation.staff_reports_listed': 'historyReportsListed',
+ 'account.email_displayed': 'historyEmailDisplayed',
  'venue.address_lookup_refused': 'historyLookupRefused',
  'venue.paid_mail_resume_refused': 'historyMailResumeRefused',
  'feature_request.hide_refused': 'historyRequestHideRefused',
@@ -40,6 +42,7 @@ const subjects = {
  pairing_request: 'historyPairing', installation: 'historyBox', recovery: 'historyRecovery',
  replacement: 'historyReplacement', support_grant: 'historySupportGrant',
  feature_request: 'historyFeatureRequest', feature_request_comment: 'historyFeatureComment',
+ account: 'historyAccount',
 } satisfies Record<Exclude<SecurityAuditSubjectKind, 'venue'>, Label>;
 
 function label(labels: Record<string, Label>, key: string, c: Copy) {

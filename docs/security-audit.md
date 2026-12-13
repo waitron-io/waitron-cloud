@@ -17,6 +17,7 @@ requirements separately.
 - temporary support grant approvals and early revocations
 - successful database actions protected by a temporary support grant
 - venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
+- verified owner email displays and staff report listings in the LAN action demo
 - staff report and diagnostic reads through the report command
 - refusals for operator reads and changes once Cloud knows the affected venue
 
@@ -40,6 +41,20 @@ venues, Cloud records `venue.view_refused` for each selected venue before it
 returns the refusal. On a history write failure, Cloud returns a temporary
 error and rolls back the batch. Both replies omit venue data.
 
+In the LAN action demo, the direct venue read includes the current owner’s
+account ID when the venue has an owner. The signed-in country operator can
+request the verified address separately with the venue and that account ID.
+Cloud records `account.email_displayed` with the venue and account IDs before
+returning the address. It refuses a stale owner ID or an unverified address.
+
+The same operator can list up to ten recent staff report summaries for a test
+venue in that country. Each summary contains the sending box and report IDs,
+the reported time and the software version. Cloud records
+`installation.staff_reports_listed` once for each box in the result. If
+history fails to commit, Cloud returns a temporary error without an address
+or report summaries. The two event types carry the operator and venue scope
+and omit email addresses and report contents.
+
 `venue.paid_mail_resumed` records a successful test-venue resume with subject
 kind `venue`. The actor is an `installation` for a signed box request or a
 `platform_account` for the country operator. The source identity is the pause
@@ -61,9 +76,9 @@ records `installation.staff_reports_read` for each box shown. The actor is the
 configured `platform_account` and the subject is the box. The command prints
 reports only after all of those events commit.
 
-After Cloud identifies a venue, it records a refusal if the session expires
-during a read, if proof or the session expires during a protected change, or if
-a paid email pause is already out of date. The export names the attempted action.
+The following actions record refusals if the session expires after Cloud
+identifies a venue, if proof expires during a protected change, or if a paid
+email pause is already out of date. The export names the attempted action.
 
 - `venue.view_refused`
 - `venue.address_lookup_refused`

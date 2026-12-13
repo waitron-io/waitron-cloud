@@ -40,7 +40,7 @@ test('Release 117 passkeys survive the upgrade without provider names', async t 
 
   const after = (await pool.query(ledger)).rows;
   assert.deepEqual(after.slice(0, 117), before);
-  assert.deepEqual(after.slice(117).map(row => row.name), ['118_passkey_aaguid.sql']);
+  assert.deepEqual(after.slice(117).map(row => row.name), ['118_passkey_aaguid.sql','119_operator_search_history.sql']);
   const [retained] = (await pool.query("SELECT to_jsonb(p) - 'aaguid' AS key, aaguid FROM cloud_passkeys p")).rows;
   assert.deepEqual(retained, {...original, aaguid: null});
   const {token} = await transaction(pool, client => createSession(client, accountId));

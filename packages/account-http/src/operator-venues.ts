@@ -33,6 +33,41 @@ const audit=(client:PoolClient,event:OperatorAuditEvent)=>recordSecurityAuditEve
  ...event,actorKind:'platform_account',sourceId:randomUUID(),
 });
 
+async function lockSearchVenue(client:PoolClient,country:string,venueId:string){
+ const {rows:[candidate]}=await client.query<{organisation_id:string}>(`SELECT v.organisation_id ${venueScope} AND v.id=$2`,[country,venueId]);
+ if(!candidate)throw missing();
+ // Owner transfer and demo cleanup take the organisation before changing membership or the venue.
+ await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[candidate.organisation_id]);
+ const {rows:[venue]}=await client.query<{organisation_id:string}>(`SELECT v.organisation_id ${venueScope}
+  AND v.id=$2 AND v.organisation_id=$3 FOR SHARE OF v`,[country,venueId,candidate.organisation_id]);
+ if(!venue)throw missing();
+ return venue.organisation_id;
+}
+
+async function revealOwnerEmail(client:PoolClient,scope:{organisationId:string;venueId:string;actorId:string},ownerAccountId:string){
+ const {rows:[owner]}=await client.query<{email:string}>(`
+  SELECT c.email FROM organisation_memberships m JOIN cloud_credentials c ON c.account_id=m.account_id
+  WHERE m.organisation_id=$1 AND m.account_id=$2 AND m.is_owner AND c.email_verified_at IS NOT NULL`,[scope.organisationId,ownerAccountId]);
+ if(!owner)throw missing();
+ await audit(client,{...scope,type:'account.email_displayed',subjectKind:'account',subjectId:ownerAccountId});
+ return {email:owner.email};
+}
+
+type ReportSummaryRow={installation_id:string;operation_id:string;reported_at:Date;version_major:number;version_minor:number;version_patch:number};
+async function findReports(client:PoolClient,scope:{organisationId:string;venueId:string;actorId:string}){
+ const {rows}=await client.query<ReportSummaryRow>(`
+  SELECT r.installation_id,r.operation_id,r.reported_at,r.version_major,r.version_minor,r.version_patch
+  FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id
+  WHERE i.venue_id=$1 AND r.environment='test' AND r.kind='staff'
+  ORDER BY r.received_at DESC,r.installation_id,r.operation_id LIMIT 10`,[scope.venueId]);
+ for(const installationId of new Set(rows.map(row=>row.installation_id)))
+  await audit(client,{...scope,type:'installation.staff_reports_listed',subjectKind:'installation',subjectId:installationId});
+ return {reports:rows.map(row=>({
+  installationId:row.installation_id,reportId:row.operation_id,reportedAt:row.reported_at.toISOString(),
+  version:[row.version_major,row.version_minor,row.version_patch].join('.'),
+ }))};
+}
+
 type ActionResult<T>={value:T}|{refusal:Error};
 async function recordRefusal<T>(client:PoolClient,events:readonly OperatorAuditEvent[],action:()=>Promise<T>):Promise<ActionResult<T>>{
  await client.query('SAVEPOINT operator_action');
@@ -54,9 +89,11 @@ function afterCommit<T>(result:ActionResult<T>):T{
 type Boundary={pool:Pool;operator:string|undefined;country:string;featureRequests:boolean;secure:boolean;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>};
 export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  const path=c.req.path,resume=path===base+'/paid-mail-resume';
+ const revealEmail=path===base+'/owner-account/reveal-email',listReports=path===base+'/reports/find';
  const listFeatures=path===base+'/feature-requests/list',hideFeature=path===base+'/feature-requests/hide';
  const listComments=path===base+'/feature-requests/comments/list',hideComment=path===base+'/feature-requests/comments/hide';
- if(!o||((listFeatures||hideFeature||listComments||hideComment)?!o.featureRequests:!resume&&path!==base+'/read'&&path!==base+'/address-lookup'))throw missing();
+ if(!o||((listFeatures||hideFeature||listComments||hideComment)?!o.featureRequests:
+  !resume&&!revealEmail&&!listReports&&path!==base+'/read'&&path!==base+'/address-lookup'))throw missing();
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==o.origin)throw new AccountHttpError(403,'forbidden');
  const token=readSessionCookie(c,o.secure)??'',csrfToken=c.req.header('x-csrf-token')??'';
@@ -142,6 +179,19 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   })));
  }
  const venueId=typeof body.venueId==='string'&&uuid.test(body.venueId)?body.venueId:undefined;
+ if(revealEmail||listReports){
+  if(!venueId||Object.keys(body).length!==(revealEmail?2:1))throw invalid();
+  const {ownerAccountId}=body;
+  if(revealEmail&&(typeof ownerAccountId!=='string'||!uuid.test(ownerAccountId)))throw invalid();
+  return c.json(await transaction(o.pool,async client=>{
+   await authorize(client);
+   const organisationId=await lockSearchVenue(client,o.country,venueId);
+   const scope={organisationId,venueId,actorId:actor};
+   const result=revealEmail?await revealOwnerEmail(client,scope,ownerAccountId as string):await findReports(client,scope);
+   await authorize(client);
+   return result;
+  }));
+ }
  if(resume||path===base+'/address-lookup'){
   const {stopped,pauseId}=body;
   if(!venueId||Object.keys(body).length!==2||(resume?typeof pauseId!=='string'||!uuid.test(pauseId):typeof stopped!=='boolean'))throw invalid();
@@ -192,8 +242,14 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   const historyOrder=rows.toSorted((a,b)=>a.organisation_id.localeCompare(b.organisation_id));
   return recordRefusal(client,historyOrder.map(venue=>venueEvent(venue,actor,'venue.view_refused')),async()=>{
    for(const venue of historyOrder)await audit(client,venueEvent(venue,actor,'venue.viewed'));
+   let ownerAccountId:string|undefined;
+   if(venueId){
+    const {rows:[owner]}=await client.query<{account_id:string}>(`
+     SELECT account_id FROM organisation_memberships WHERE organisation_id=$1 AND is_owner`,[rows[0]!.organisation_id]);
+    ownerAccountId=owner?.account_id;
+   }
    await authorize(client);
-   return {venues:rows.map(publicVenue)};
+   return {venues:rows.map(venue=>({...publicVenue(venue),...(ownerAccountId?{ownerAccountId}:{})}))};
   });
  })));
 }
