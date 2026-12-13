@@ -23,7 +23,10 @@ const examples = [
  ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'Feature request comment hidden'],
  ['installation.staff_reports_read', 'platform_account', 'installation', 'Reports and diagnostics viewed'],
  ['installation.staff_reports_listed', 'platform_account', 'installation', 'Sent reports listed'],
- ['installation.bug_status_changed', 'platform_account', 'installation', 'Sent report status changed'],
+ ['installation.bug_status_changed', 'platform_account', 'installation', 'Sent report status changed',
+  {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}],
+ ['installation.bug_status_changed', 'platform_account', 'installation', 'Sent report status changed',
+  {reportVersion: '1.2.2', status: 'open', fixedVersion: null}],
  ['installation.bug_status_change_refused', 'platform_account', 'installation', 'Sent report status change refused'],
  ['account.email_displayed', 'platform_account', 'account', 'Account email shown'],
  ['venue.address_lookup_refused', 'platform_account', 'venue', 'Address suggestion change refused'],
@@ -31,7 +34,10 @@ const examples = [
  ['feature_request.hide_refused', 'platform_account', 'feature_request', 'Refused to hide a feature request'],
  ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Refused to hide a feature request comment'],
  ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
-] as const satisfies readonly [SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string][];
+] as const satisfies readonly [
+ SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string,
+ SecurityAuditInput['bugStatusChange']?,
+][];
 
 test('an owner reads staff history without a connected box', async () => {
  const f = await startPortalFixture();
@@ -47,15 +53,14 @@ test('an owner reads staff history without a connected box', async () => {
   await f.db.pool.query('INSERT INTO organisation_memberships (account_id,organisation_id,is_owner,can_register_venues) VALUES ($1,$2,true,false)', [owner.accountId, emptyOrg]);
   const recorded = await transaction(f.db.pool, async client => {
    const rows = [];
-   for (const [type, actorKind, subjectKind, label] of examples) {
+   for (const [type, actorKind, subjectKind, label, bugStatusChange] of examples) {
     const actorId = actorKind === 'local_authority' ? receipt : randomUUID();
     const row = await recordSecurityAuditEvent(client, {
      organisationId: owner.organisationId, venueId: type === 'pairing.cloud_approved' ? null : venueId,
      type, actorKind, actorId,
      subjectKind, subjectId: subjectKind === 'venue' ? venueId : subjectKind === 'account' ? owner.accountId : randomUUID(),
      sourceId: randomUUID(),
-     ...(type === 'installation.bug_status_changed'
-      ? {bugStatusChange: {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}} : {}),
+     ...(bugStatusChange ? {bugStatusChange} : {}),
     });
     rows.push({...row, type, actorId, label});
    }
@@ -95,6 +100,10 @@ test('an owner reads staff history without a connected box', async () => {
   assert.match(refusedText, new RegExp('Waitron staff account ' + refused.actorId.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Local pairing approved'}).innerText(), new RegExp(receipt.slice(0, 8)));
   assert.match(await rows.filter({hasText: 'Waitron support used its access'}).innerText(), /Waitron staff account/);
+  const changedEn = rows.filter({hasText: 'Sent report status changed'});
+  assert.equal(await changedEn.getByText('Report 1.2.3 · Fixed in version 1.2.4', {exact: true}).count(), 1);
+  assert.equal(await changedEn.getByText('Report 1.2.2 · Open', {exact: true}).count(), 1);
+  assert.doesNotMatch(await rows.filter({hasText: 'Sent report status change refused'}).innerText(), /Report 1\.2\.|Fixed in version/);
  const emailEvent = await rows.filter({hasText: 'Account email shown'}).innerText();
  assert.ok(emailEvent.includes('Cloud account ' + owner.accountId.slice(0, 8)));
  assert.ok(!emailEvent.includes(email));
@@ -103,11 +112,15 @@ test('an owner reads staff history without a connected box', async () => {
   await open('es');
   for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
    'Informes enviados listados', 'Correo de la cuenta mostrado',
-   'Estado del informe enviado cambiado', 'Cambio de estado del informe enviado rechazado',
+   'Cambio de estado del informe enviado rechazado',
    'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
    'Solicitud de ocultar un comentario rechazada']) {
    assert.equal(await rows.getByText(label, {exact: true}).count(), 1);
   }
+  const changedEs = rows.filter({hasText: 'Estado del informe enviado cambiado'});
+  assert.equal(await changedEs.getByText('Informe 1.2.3 · Corregido en la versión 1.2.4', {exact: true}).count(), 1);
+  assert.equal(await changedEs.getByText('Informe 1.2.2 · Abierto', {exact: true}).count(), 1);
+  assert.doesNotMatch(await rows.filter({hasText: 'Cambio de estado del informe enviado rechazado'}).innerText(), /Informe 1\.2\.|Corregido en la versión/);
 
   const screenshots = process.env.STAFF_HISTORY_SCREENSHOTS;
   if (screenshots) for (const locale of ['en', 'es'] as const) {

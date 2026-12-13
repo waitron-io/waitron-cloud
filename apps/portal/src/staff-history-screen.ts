@@ -4,7 +4,7 @@ import type {PortalApp} from './app.ts';
 import {formatDateTime} from './dates.ts';
 import {permissionActions} from './permission-actions.ts';
 import {venueChoiceLabels} from './venue-choice-labels.ts';
-import type {Copy} from './locale.ts';
+import {sentReportStatus, type Copy} from './locale.ts';
 import type {StaffHistoryEvent} from './staff-history-types.ts';
 
 type Label = {[K in keyof Copy]: Copy[K] extends string ? K : never}[keyof Copy];
@@ -54,6 +54,7 @@ function label(labels: Record<string, Label>, key: string, c: Copy) {
 function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: string) {
  const c = app.copy, action = label(activity, event.type, c);
  const actor = label(actors, event.actorKind, c), subject = label(subjects, event.subjectKind, c);
+ const report = event.bugStatusChange;
  const reference = (title: string, id: string) => html`<span><span class="security-label">${title}</span> <code class="venue-id">${id.slice(0, 8)}</code></span>`;
  return html`<li><div class="security-details">
   <strong>${action ?? c.historyOther}</strong>
@@ -64,6 +65,7 @@ function historyRow(app: PortalApp, event: StaffHistoryEvent, organisationName: 
   ${action && actor ? reference(actor, event.actorId) : nothing}
   ${action && subject && (subject !== actor || event.subjectId !== event.actorId)
    ? reference(subject, event.subjectId) : nothing}
+  ${report ? html`<span><span class="security-label">${c.sentReportBody}</span>&nbsp;${report.reportVersion} · ${sentReportStatus(c, report.status, report.fixedVersion)}</span>` : nothing}
  </div></li>`;
 }
 

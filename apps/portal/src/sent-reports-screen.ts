@@ -1,6 +1,7 @@
 import {html, nothing, type LitElement} from 'lit';
 import type {PortalApp} from './app.ts';
 import {formatDateTime} from './dates.ts';
+import {sentReportStatus} from './locale.ts';
 import {permissionActions} from './permission-actions.ts';
 import {sentFeatureText} from './sent-reports-types.ts';
 
@@ -24,9 +25,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
   ${reports.page?.reports.length ? html`<ul role="list">${reports.page.reports.map(report => {
    const label = report.kind === 'feature-request' ? c.sentFeatureSuggestion
     : report.kind === 'automatic' ? `${c.sentAutomaticReport} · ${report.version}` : report.version;
-   const status = report.kind !== undefined ? ''
-    : report.fixedVersion ? c.sentReportFixed.replace('{version}', report.fixedVersion)
-    : report.bugStatus === 'open' ? c.sentReportOpen : report.bugStatus === 'in_progress' ? c.sentReportInProgress : '';
+   const status = report.kind === undefined ? sentReportStatus(c, report.bugStatus, report.fixedVersion) : '';
    return html`<li>
    <wt-button .disabled=${busy} @click=${async () => {
     await reports.read(report);

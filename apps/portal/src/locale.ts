@@ -978,3 +978,10 @@ const esBase: typeof enBase = {
 };
 const es = {...esBase,...bodyRefusalCopy(esBase)};
 export const translations: Record<Locale, Copy> = {en, es};
+
+export function sentReportStatus(copy: Copy, status: 'open' | 'in_progress' | 'fixed' | null, fixedVersion: string | null) {
+ if (fixedVersion) return copy.sentReportFixed.replace('{version}', fixedVersion);
+ if (status === 'open') return copy.sentReportOpen;
+ if (status === 'in_progress') return copy.sentReportInProgress;
+ return '';
+}
