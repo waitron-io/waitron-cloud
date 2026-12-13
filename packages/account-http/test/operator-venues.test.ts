@@ -252,12 +252,13 @@ test('a venue read refused after session expiry appears in the venue history',as
   actor_id:readOperator,subject_kind:'venue',subject_id:venueId}]);
 });
 
-test('refused search records both selected venues together or returns a history failure',async()=>{
+test('refused search records in organisation order and rolls back a failed batch',async()=>{
  const [first,last]=await twoOrganisations();
+ // Search returns North first. History must write South first so the failed North write tests rollback.
  const venueIds=[await venue('Refused search South','test',first),await venue('Refused search North','test',last)];
  const search=()=>readAfterExpiry({query:'Refused search'},first.organisation);
  const audit=async()=>(await db.pool.query(`SELECT venue_id,event_type FROM security_audit_events
-  WHERE venue_id=ANY($1::uuid[]) ORDER BY organisation_id`,[venueIds])).rows;
+  WHERE venue_id=ANY($1::uuid[]) ORDER BY occurred_at,id`,[venueIds])).rows;
  const refused=await search();
  assert.equal(refused.status,401);
  assert.deepEqual(await refused.json(),{error:'session_expired'});
