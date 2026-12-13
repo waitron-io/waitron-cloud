@@ -365,4 +365,4 @@ export {OwnerRecoveryStore,OwnerRecoveryError,type OwnerRecoveryBinding} from '.
 export {SetupPairingStore,type SetupPairingAccess,type SetupPairingContext,type SetupPairingSignIn} from './setup-pairing.ts';
 export {testInboxFrom,venueMailSigningJoin} from './venue-mail-sender.ts';
 export {lockPaidMailPause,resumePaidMail,type PaidMailPause} from './paid-mail-pause.ts';
-export {staffProblemReports,type StaffReportEnvironment} from './staff-problem-reports.ts';
+export {staffProblemReports} from './staff-problem-reports.ts';

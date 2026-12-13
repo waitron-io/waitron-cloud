@@ -13,7 +13,7 @@ async function command(args:string[],env:NodeJS.ProcessEnv){
   child.stdout.on('data',c=>{stdout+=c;});child.stderr.on('data',c=>{stderr+=c;});child.on('error',reject);child.on('close',status=>resolve({status,stdout,stderr}));
  });
 }
-test('the local reader refuses an implicit environment and extra arguments before connecting',async()=>{
+test('the command refuses missing or invalid arguments before sign-in',async()=>{
  for(const args of [[],['--environment','staging','--country-origin','https://cloud.example.test'],
   ['--environment','test'],['--environment','test','--country-origin','http://cloud.example.test'],
   ['--environment','test','--country-origin','https://cloud.example.test','extra']]){
@@ -38,13 +38,20 @@ test('the staff report command requires a terminal for sign-in',async()=>{
  assert.equal(result.stderr,'Staff report sign-in requires a terminal.\n');
 });
 
-test('the command handles an authenticator challenge, bounds report replies and refuses redirects',async()=>{
+test('the command accepts the documented local Cloud origin',async()=>{
+ const result=await command(['--environment','test','--country-origin','http://localhost:3000'],process.env);
+ assert.equal(result.status,1);
+ assert.equal(result.stdout,'');
+ assert.equal(result.stderr,'Staff report sign-in requires a terminal.\n');
+});
+
+test('the command handles an authenticator challenge and bounds report reads and sign-out',async()=>{
  const id='00000000-0000-4000-8000-000000000001',at='2026-12-01T10:00:00.000Z';
  const challengeToken='c'.repeat(43),session='s'.repeat(43),csrf='a'.repeat(43);
  const report={installationId:id,venueId:id,reportId:id,version:'1.2.3',reportedAt:at,receivedAt:at,
   codes:[],details:{},description:'試'.repeat(2000)};
  const payload={environment:'test',reports:[report],groups:[]};
- let mode='regular';
+ let mode='regular',logoutAnswered=false;
  const requests:{url:string|undefined;body:unknown;cookie:string|undefined;csrf:unknown}[]=[];
  const server=createServer(async(req,res)=>{
   const chunks=[];
@@ -60,7 +67,13 @@ test('the command handles an authenticator challenge, bounds report replies and 
    if(mode==='redirect'){res.writeHead(307,{location:'/elsewhere'});res.end();return;}
    if(mode==='oversized')return json({...payload,reports:[{...report,details:{text:'x'.repeat(2*1024*1024)}}]});
    return json(payload);
-  case '/api/account/logout':res.writeHead(204);res.end();return;
+  case '/api/account/logout':
+   if(mode==='slow logout'){
+    const timer=setTimeout(()=>{logoutAnswered=true;res.writeHead(204);res.end();},5500);
+    res.once('close',()=>clearTimeout(timer));
+    return;
+   }
+   res.writeHead(204);res.end();return;
   default:return json(payload);
   }
  });
@@ -68,7 +81,7 @@ test('the command handles an authenticator challenge, bounds report replies and 
  try{
   await once(server,'listening');
   const address=server.address();assert(address&&typeof address!=='string');
-  for(mode of ['regular','oversized','redirect']){
+  for(mode of ['regular','oversized','redirect','slow logout']){
    requests.length=0;let stdout='',stderr='';const answers=['operator@example.test','Synthetic password','123456'];
    const status=await main({args:['--environment','test','--country-origin',`http://127.0.0.1:${address.port}`],
     stdout:text=>{stdout+=text;},stderr:text=>{stderr+=text;},
@@ -77,7 +90,10 @@ test('the command handles an authenticator challenge, bounds report replies and 
     '/api/account/operator/venues/reports/find','/api/account/logout']);
    assert.deepEqual(requests[1]!.body,{challengeToken,proof:{kind:'totp',code:'123456'}});
    assert.deepEqual(requests[2],{url:'/api/account/operator/venues/reports/find',body:{environment:'test'},cookie:`cloud_session=${session}`,csrf});
-   if(mode==='regular'){assert.equal(status,0,stderr);assert.deepEqual(JSON.parse(stdout),payload);}
+   if(mode==='regular'||mode==='slow logout'){
+    assert.equal(status,0,stderr);assert.deepEqual(JSON.parse(stdout),payload);
+    assert.equal(logoutAnswered,false,'the command waited for the slow sign-out response');
+   }
    else{assert.equal(status,1);assert.equal(stdout,'');assert.equal(stderr,'Staff report read failed.\n');}
   }
  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));}

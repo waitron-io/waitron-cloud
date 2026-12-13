@@ -9,13 +9,13 @@ On 8 November 2026 at 14:28 CET the watcher recorded the owner’s “approved�
 
 ## 1. Serve the full read
 
-- Extend `POST /api/account/operator/venues/reports/find` with `{environment: "test" | "production"}` on the existing demo route. Keep the existing `{venueId}` ten-summary contract for D724. Reuse operator sessions, `Origin`, `X-CSRF-Token`, rate limits and no-store responses. On 13 December at 15:27 CET the watcher cleared this plan with the existing production refusal and no new switch.
+- Extend `POST /api/account/operator/venues/reports/find` with `{environment: "test"}` on the existing demo route. Keep the existing `{venueId}` ten-summary contract for D724. Reuse operator sessions, `Origin`, `X-CSRF-Token`, rate limits and no-store responses. The watcher cleared the plan on 13 December at 15:27 CET with the existing production refusal and no new switch. At 15:45 CET the watcher also cleared the refusal of the `production` selector on the demo route.
 - Move the reader to `packages/registration/src/staff-problem-reports.ts` and export it from `index.ts`. Scope rows and both counts through box, venue and legal business, matching the venue’s organisation and the server’s country. Filter by saved report environment so promotion preserves earlier reports. Return `{environment,reports,groups}` with later descriptions, details, sorted distinct codes and reports without logs. Keep the latest 100, with box and report IDs breaking ties. For displayed code/version pairs, retain sorted groups with distinct staff report counts and decimal automatic totals across retained country history.
 - Run at most two payload queries in a read-only repeatable-read transaction with a ten-second limit per statement. In the history transaction, lock organisations, venues and boxes in ID order, then reports by box and report ID. Refuse if selected scope changed or vanished. Attribute `installation.staff_reports_read` once per box to the signed-in operator. Recheck that session inside the transaction after the waits and writes, then release data after commit. [Cleanup lock order](../../../packages/registration/src/data-lifecycle.ts#L97)
 
 ## 2. Switch the command
 
-In `packages/operations/src/staff-reports-cli.ts`, require an HTTPS `--country-origin` (loopback HTTP for proof) and `--environment test|production`. The `production` choice exits with a refusal before sign-in. Prompt on a terminal with password and code hidden. Use `/login` and `/login/email` or `/login/factor` under `/api/account`, as challenged. Send `Origin` on every POST, keep cookies in memory, and send `X-CSRF-Token` for the read and logout. Refuse redirects, cap each call at 45 seconds and the full reply at 2 MiB, and attempt logout on exit. Verify the reply and print terminal-escaped JSON. Refusal exits 1 with empty stdout and fixed stderr. Replace database and actor inputs with the Cloud sign-in.
+In `packages/operations/src/staff-reports-cli.ts`, require an HTTPS `--country-origin` (loopback HTTP for proof) and `--environment test|production`. The `production` choice exits with a refusal before sign-in. Prompt on a terminal with password and code hidden. Use `/login` and `/login/email` or `/login/factor` under `/api/account`, as challenged. Send `Origin` on every POST, keep cookies in memory, and send `X-CSRF-Token` for the read and logout. Refuse redirects, cap sign-in and reads at 45 seconds per call and the full reply at 2 MiB, and allow three seconds for logout. Verify the reply and print terminal-escaped JSON. Refusal exits 1 with empty stdout and fixed stderr. Replace database and actor inputs with the Cloud sign-in.
 
 ## Checks and size
 
@@ -27,6 +27,7 @@ node scripts/test-postgres.mjs exec node --test --test-concurrency=1 \
   packages/account-http/test/operator-venues.test.ts \
   packages/account-http/test/operator-full-reports.test.ts \
   packages/account-http/test/staff-problem-reports.test.ts \
+  packages/registration/test/staff-problem-reports-reader.test.ts \
   packages/operations/test/staff-problem-reports.test.ts
 pnpm typecheck
 ```

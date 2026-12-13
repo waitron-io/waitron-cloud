@@ -444,8 +444,8 @@ node packages/operations/src/staff-reports-cli.ts \
   --country-origin https://cloud.example.test --environment test
 ```
 
-You can use loopback HTTP for a local Cloud. The `production` choice exits with
-an error. The command prints JSON containing `environment`,
+You can use loopback HTTP in a local rehearsal with the operator routes enabled.
+The `production` choice exits with an error. The command prints JSON containing `environment`,
 `reports` and `groups`. It lists the latest 100 staff reports, newest first; ties
 use installation and report IDs. Empty attachments remain visible. Each report
 includes its venue, software version, structural error codes, installation details

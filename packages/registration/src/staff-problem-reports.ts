@@ -6,7 +6,7 @@ interface ReportRow {
  reported_at:Date;received_at:Date;logs:{code:string}[];details:unknown;description:string|null;
 }
 interface GroupRow {code:string;version_major:number;version_minor:number;version_patch:number;automatic_occurrences:string;staff_reports:number}
-export type StaffReportEnvironment='test'|'production';
+type StaffReportEnvironment='test'|'production';
 const countryScope=`JOIN installations i ON i.id=r.installation_id JOIN venues v ON v.id=i.venue_id
  JOIN legal_businesses b ON b.id=v.legal_business_id AND b.organisation_id=v.organisation_id`;
 

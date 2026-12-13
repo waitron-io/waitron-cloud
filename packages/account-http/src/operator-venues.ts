@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
-import {AccountActionProofError,lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,staffProblemReports,transaction,type SecurityAuditEventType,type SecurityAuditInput,type StaffReportEnvironment} from '@waitron-cloud/registration';
+import {AccountActionProofError,lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,staffProblemReports,transaction,type SecurityAuditEventType,type SecurityAuditInput} from '@waitron-cloud/registration';
 import {featureRequestCountry,listCountryFeatureRequests,listFeatureRequestComments,lockVisibleFeatureRequest} from './country-feature-requests.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -68,8 +68,9 @@ async function findReports(client:PoolClient,scope:{organisationId:string;venueI
  }))};
 }
 
-async function findFullReports(pool:Pool,country:string,environment:StaffReportEnvironment,actorId:string,
+async function findFullReports(pool:Pool,country:string,actorId:string,
  authorize:(client:PoolClient)=>Promise<string>){
+ const environment='test';
  const {scope,result}=await transaction(pool,async client=>{
   await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
   await client.query("SET LOCAL statement_timeout='10s'");
@@ -217,8 +218,8 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  }
  const venueId=typeof body.venueId==='string'&&uuid.test(body.venueId)?body.venueId:undefined;
  if(listReports&&'environment' in body){
-  if(Object.keys(body).length!==1||(body.environment!=='test'&&body.environment!=='production'))throw invalid();
-  return c.json(await findFullReports(o.pool,o.country,body.environment,actor,authorize));
+  if(Object.keys(body).length!==1||body.environment!=='test')throw invalid();
+  return c.json(await findFullReports(o.pool,o.country,actor,authorize));
  }
  if(revealEmail||listReports){
   if(!venueId||Object.keys(body).length!==(revealEmail?2:1))throw invalid();

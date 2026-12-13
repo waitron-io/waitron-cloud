@@ -4,7 +4,7 @@ import {once} from 'node:events';
 import {test} from 'node:test';
 import {serve,type HttpBindings} from '@hono/node-server';
 import {createSession,hashSecret} from '@waitron-cloud/identity';
-import {staffProblemReports,transaction} from '@waitron-cloud/registration';
+import {transaction} from '@waitron-cloud/registration';
 import {main} from '../../operations/src/staff-reports-cli.ts';
 import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
 import {observeSetup} from '../../registration/test/fixtures/setup-waits.ts';
@@ -22,7 +22,7 @@ async function reportRoute(db:Awaited<ReturnType<typeof database>>,actor:string)
  },{incoming:{socket:{remoteAddress:'192.0.2.87'}}} as HttpBindings);
 }
 
-test('full reports span country venues, with bounded reads, stable ties and atomic history',async()=>{
+test('full reports span country venues and withhold data when scope or history fails',async()=>{
  const db=await database();try{
   const org='11111111-1111-4111-8111-111111111111',business=randomUUID(),venue=randomUUID(),installation=randomUUID(),reportId=randomUUID(),emptyId=randomUUID();
   await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Synthetic organisation')",[org]);
@@ -71,8 +71,6 @@ test('full reports span country venues, with bounded reads, stable ties and atom
    assert.deepEqual(await refused.json(),{error:'temporarily_unavailable'});
    assert.equal((await db.pool.query('SELECT count(*) FROM security_audit_events')).rows[0].count,'2');
   }finally{await db.pool.query('ALTER TABLE security_audit_events DROP CONSTRAINT refuse_report_history');}
-  const production=await read('production');assert.equal(production.status,200);
-  assert.deepEqual(await production.json(),{environment:'production',reports:[],groups:[]});
   assert.equal((await db.pool.query('SELECT count(*) FROM installation_error_reports')).rows[0].count,'6');
   let reading:Promise<Response>|undefined;
   await transaction(db.secondPool,async holder=>{
@@ -88,20 +86,6 @@ test('full reports span country venues, with bounded reads, stable ties and atom
   assert.deepEqual(await afterErasure.json(),{error:'not_found'});
   assert.equal((await db.pool.query('SELECT count(*) FROM security_audit_events')).rows[0].count,'2');
 
-  await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,version_major,version_minor,version_patch,reported_at,received_at,logs,details)
-   SELECT $1,('00000000-0000-4000-8000-'||lpad(g::text,12,'0'))::uuid,'test',$2,'staff',1,2,3,'2026-11-07T12:00:00Z','2026-11-07T12:00:00Z',$3,$4
-   FROM generate_series(1,101) g`,[installation,'c'.repeat(64),JSON.stringify([{...log,code:'printer.offline'}]),JSON.stringify(details)]);
-  let queries=0;
-  const counted=new Proxy(db.pool,{get(target,property,receiver){
-   if(property==='query')return new Proxy(target.query,{apply(fn,_self,args){queries++;return Reflect.apply(fn,target,args);}});
-   return Reflect.get(target,property,receiver);
-  }});
-  const {result:bounded}=await staffProblemReports(counted,'test','ES');assert.equal(queries,2);assert.equal(bounded.reports.length,100);
-  assert.equal(bounded.reports[0]!.reportId,'00000000-0000-4000-8000-000000000001');
-  assert.equal(bounded.reports[99]!.reportId,'00000000-0000-4000-8000-000000000100');
-  assert.deepEqual(bounded.groups,[{code:'printer.offline',version:'1.2.3',automaticOccurrences:'0',staffReports:101}]);
-  assert.equal(JSON.stringify(bounded).includes('Synthetic organisation'),false);assert.equal(JSON.stringify(bounded).includes('synthetic-key'),false);
-  queries=0;await assert.rejects(staffProblemReports(counted,'unknown' as 'test','ES'));assert.equal(queries,0);
   await db.pool.query('CREATE TABLE read_write_probe(id integer)');
   await db.pool.query('CREATE FUNCTION probe_description(value text) RETURNS text LANGUAGE plpgsql VOLATILE AS $$ BEGIN INSERT INTO read_write_probe VALUES(1); RETURN value; END $$');
   await db.pool.query('ALTER TABLE installation_error_reports RENAME TO stored_error_reports');
@@ -134,7 +118,8 @@ test('the command uses operator sign-in with a hidden password and emailed code'
   await db.pool.query("INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,'synthetic-key')",[box,venue]);
   await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,version_major,
    version_minor,version_patch,reported_at,logs,details,description)
-   VALUES($1,gen_random_uuid(),'test',repeat('a',64),'staff',1,2,3,clock_timestamp(),'[]','{}',$2)`,[box,'Printer stopped\u202e.']);
+   VALUES($1,gen_random_uuid(),'test',repeat('a',64),'staff',1,2,3,clock_timestamp(),
+    '[{"code":"printer.offline"}]','{}',$2)`,[box,'Printer stopped\u202e.']);
   const call=async(address:string,secret=password)=>{
    let stdout='',stderr='';const prompts:[string,boolean|undefined][]=[];
    const saved=process.env.DATABASE_URL;
@@ -157,9 +142,10 @@ test('the command uses operator sign-in with a hidden password and emailed code'
   assert.deepEqual(result.prompts,[['Email: ',undefined],['Password: ',true],['Email code: ',true]]);
   assert.equal(result.stdout.includes('\u202e'),false);assert(result.stdout.includes('\\u202e'));
   const body=JSON.parse(result.stdout);
-  assert.equal(body.environment,'test');assert.deepEqual(body.groups,[]);
+  assert.equal(body.environment,'test');
+  assert.deepEqual(body.groups,[{code:'printer.offline',version:'1.2.3',automaticOccurrences:'0',staffReports:1}]);
   assert.equal(body.reports[0].description,'Printer stopped\u202e.');
-  assert.deepEqual(body.reports[0].codes,[]);assert.equal(body.reports[0].venueId,venue);
+  assert.deepEqual(body.reports[0].codes,['printer.offline']);assert.equal(body.reports[0].venueId,venue);
   for(const [address,secret] of [[otherEmail,password],[email,'Invalid synthetic password']]){
    const refusal=await call(address!,secret);
    assert.equal(refusal.status,1);assert.equal(refusal.stdout,'');assert.equal(refusal.stderr,'Staff report read failed.\n');

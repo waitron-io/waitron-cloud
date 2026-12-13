@@ -50,7 +50,7 @@ export async function main(io:CommandIO):Promise<number>{
  try{
   if(io.args.length!==4||!args.has('--country-origin')||(environment!=='test'&&environment!=='production'))throw new Error();
   origin=new URL(args.get('--country-origin')!);
-  const loopback=origin.protocol==='http:'&&['127.0.0.1','[::1]'].includes(origin.hostname);
+  const loopback=origin.protocol==='http:'&&['localhost','127.0.0.1','[::1]'].includes(origin.hostname);
   if((origin.protocol!=='https:'&&!loopback)||origin.username||origin.password||origin.pathname!=='/'||origin.search||origin.hash)throw new Error();
  }catch{return refuse('Staff reports require --country-origin and --environment test or production.');}
  if(environment==='production')return refuse('Staff reports are unavailable in production.');
@@ -58,8 +58,8 @@ export async function main(io:CommandIO):Promise<number>{
  if(!input)return refuse('Staff report sign-in requires a terminal.');
  const names=cookieNames(origin.protocol==='https:');
  let session:string|undefined,csrf:string|undefined;
- const post=(path:string,data:object)=>fetch(new URL('/api/account'+path,origin),{
-  method:'POST',redirect:'error',signal:AbortSignal.timeout(45_000),body:JSON.stringify(data),
+ const post=(path:string,data:object,timeout=45_000)=>fetch(new URL('/api/account'+path,origin),{
+  method:'POST',redirect:'error',signal:AbortSignal.timeout(timeout),body:JSON.stringify(data),
   headers:{origin:origin.origin,'content-type':'application/json',
    ...(session&&csrf?{cookie:`${names.session}=${session}`,'x-csrf-token':csrf}:{})},
  });
@@ -100,7 +100,7 @@ export async function main(io:CommandIO):Promise<number>{
  finally{
   input.close();
   if(match(session,token)&&match(csrf,token)){
-   try{await (await post('/logout',{})).body?.cancel();}catch{}
+   try{await (await post('/logout',{},3000)).body?.cancel();}catch{}
   }
  }
 }

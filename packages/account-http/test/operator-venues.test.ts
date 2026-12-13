@@ -270,6 +270,9 @@ test('full staff reports show the country’s saved reports and grouped counts o
   reportId:localReport,version:'1.2.3',reportedAt:'2026-12-01T10:00:00.000Z',receivedAt:'2026-12-01T11:00:00.000Z',
   codes:['printer.offline'],details:{device:'till'},description:'Synthetic printer stopped'}],
   groups:[{code:'printer.offline',version:'1.2.3',automaticOccurrences:'5',staffReports:1}]});
+ const production=await request(reports,{environment:'production'});
+ assert.equal(production.status,400);
+ assert.deepEqual(await production.json(),{error:'invalid_input'});
  const history=()=>db.pool.query(`SELECT venue_id,organisation_id,event_type,actor_id,subject_id FROM security_audit_events
   WHERE venue_id=ANY($1::uuid[])`,[[localVenue,foreignVenue]]).then(result=>result.rows);
  const event={venue_id:localVenue,organisation_id:first.organisation,event_type:'installation.staff_reports_read',actor_id:searchOperator,subject_id:localBox};
