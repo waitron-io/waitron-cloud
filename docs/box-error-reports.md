@@ -251,8 +251,9 @@ country list with surrounding whitespace trimmed.
 Staff bug reports received while a venue is marked test show **Open**, **Being worked on**
 or **Fixed in version X** as long as it stays marked test. A report starts open.
 Choose **Refresh** to read the latest status saved by the country demo operator.
-**Activity history** records each change and a refusal if the operator’s
-proof expires after the report is matched. [Staff instructions](local-monitoring.md#set-bug-status-on-a-test-report).
+**Activity history** shows the report version and the status saved at each
+change. It also shows a refusal if the operator’s proof expires after Cloud
+finds the report. [Staff instructions](local-monitoring.md#set-bug-status-on-a-test-report).
 
 Cloud checks both the owner who held the venue when the report arrived and when
 the box made it. Reports from before your current ownership stay out of the list,

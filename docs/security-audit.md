@@ -81,8 +81,8 @@ The [bug status command](local-monitoring.md#set-bug-status-on-a-test-report)
 records `installation.bug_status_changed` in the same transaction that saves
 a changed status. The event names the venue, the signed-in country operator
 and the sending box. It also saves the report's software version and the new
-status, with the fix version when applicable. Later changes leave those details
-in place. If proof expires after Cloud matches the report, Cloud records
+status, with the fix version when applicable. You can read those details in
+**Activity history**. Later changes leave the earlier entries intact. If proof expires after Cloud matches the report, Cloud records
 `installation.bug_status_change_refused` with the venue, operator and box.
 Both events keep report contents and GitHub details private.
 
