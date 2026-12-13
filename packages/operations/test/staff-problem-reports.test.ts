@@ -9,6 +9,7 @@ import {database} from '../../account-http/test/fixtures.ts';
 import {staffProblemReports} from '../src/staff-problem-reports.ts';
 
 const cli=new URL('../src/staff-reports-cli.ts',import.meta.url);
+const readFailure='Staff report read failed. The command requires --environment test or production, DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID for an existing Cloud account, and a current database schema.\n';
 async function command(args:string[],env:NodeJS.ProcessEnv){
  return new Promise<{status:number|null;stdout:string;stderr:string}>((resolve,reject)=>{
   const child=spawn(process.execPath,[cli.pathname,...args],{env,stdio:['ignore','pipe','pipe']});let stdout='',stderr='';
@@ -108,12 +109,12 @@ test('the local reader lists unmatched reports and groups distinct staff reports
   await db.pool.query(`CREATE VIEW installation_error_reports AS SELECT installation_id,operation_id,environment,kind,version_major,version_minor,version_patch,
    reported_at,received_at,logs,details,probe_description(description) AS description,code,occurrences FROM stored_error_reports`);
   const guarded=await command(['--environment','test'],env);assert.equal(guarded.status,1);assert.equal(guarded.stdout,'');
-  assert.equal(guarded.stderr,'Staff report read failed. The command needs DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID and a current database schema.\n');
+  assert.equal(guarded.stderr,readFailure);
   assert.equal((await db.pool.query('SELECT count(*) FROM read_write_probe')).rows[0].count,'0');
   const writableUrl=new URL(env.DATABASE_URL!);writableUrl.searchParams.set('options',`-c search_path=${db.schema} -c default_transaction_read_only=off`);
   const urlGuarded=await command(['--environment','test'],{...env,DATABASE_URL:writableUrl.href});
   assert.equal(urlGuarded.status,1,'database URL options must not disable the read-only session');assert.equal(urlGuarded.stdout,'');
-  assert.equal(urlGuarded.stderr,'Staff report read failed. The command needs DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID and a current database schema.\n');
+  assert.equal(urlGuarded.stderr,readFailure);
   assert.equal((await db.pool.query('SELECT count(*) FROM read_write_probe')).rows[0].count,'0');
  }finally{await db.close();}
 });
@@ -121,7 +122,7 @@ test('the local reader lists unmatched reports and groups distinct staff reports
 test('the local reader refuses an implicit environment and extra arguments before connecting',async()=>{
  for(const args of [[],['--environment','staging'],['--environment','test','extra']]){
   const result=await command(args,{...process.env,DATABASE_URL:'postgres://synthetic.invalid/unused'});
-  assert.equal(result.status,1);assert.equal(result.stdout,'');assert.equal(result.stderr,'Staff report read failed. The command needs DATABASE_URL, CLOUD_OPERATOR_ACCOUNT_ID and a current database schema.\n');
+  assert.equal(result.status,1);assert.equal(result.stdout,'');assert.equal(result.stderr,readFailure);
  }
 });
 

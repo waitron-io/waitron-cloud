@@ -25,7 +25,7 @@ const examples = [
  ['venue.address_lookup_refused', 'platform_account', 'venue', 'Address suggestion change refused'],
  ['venue.paid_mail_resume_refused', 'platform_account', 'venue', 'Paid email resume refused'],
  ['feature_request.hide_refused', 'platform_account', 'feature_request', 'Refused to hide a feature request'],
- ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Request to hide a comment refused'],
+ ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Refused to hide a feature request comment'],
 ] as const satisfies readonly [SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string][];
 
 test('an owner reads staff history without a connected box', async () => {
