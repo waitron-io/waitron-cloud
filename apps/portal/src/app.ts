@@ -182,6 +182,14 @@ export class PortalApp {
     });
     this.session = this.#session();
     window.addEventListener('popstate', () => this.navigate(location.pathname, false));
+    window.addEventListener('pagehide', () => {
+      if(this.path!==operatorVenuesPath)return;
+      this.#route++;
+      this.session.dispose();
+      this.cloudActions.account(undefined);
+      this.operatorVenues.account(undefined);
+      this.draw();
+    });
     document.addEventListener('keydown', event => { if (this.sessionPage) void this.session.activity(event); }, true);
     document.addEventListener('pointerdown', event => { if (this.sessionPage) void this.session.activity(event); });
     if (this.turnstileSiteKey) window.addEventListener('pagehide', () => {
@@ -200,7 +208,8 @@ export class PortalApp {
     window.addEventListener('pageshow', event => {
       if (event.persisted) {
         this.session = this.#session();
-        if (this.turnstileSiteKey) {this.#pageHidden = false; this.draw();}
+        if (this.turnstileSiteKey) this.#pageHidden=false;
+        if(this.turnstileSiteKey||this.path===operatorVenuesPath)this.draw();
         void this.session.check();
       }
     });
@@ -771,13 +780,20 @@ export class PortalApp {
     if(route===this.#route&&this.cloudActions.view?.operatorVenues&&this.link.operatorVenueId)
       await this.operatorVenues.read(this.link.operatorVenueId);
   }
-  openOperatorVenue(event:MouseEvent,venue:OperatorVenue){
+  async openOperatorVenue(event:MouseEvent,venue:OperatorVenue){
     if(event.button||event.metaKey||event.ctrlKey||event.shiftKey||event.altKey)return;
     event.preventDefault();
     history.pushState({operatorVenueId:venue.id,operatorVenueLocale:this.locale},'',operatorVenuesPath);
     this.link.operatorVenueId=venue.id;
-    this.operatorVenues.select(venue);
-    this.focusHeading();
+    const route=++this.#route;
+    this.operatorVenues.clear();
+    await this.operatorVenues.read(venue.id);
+    if(route===this.#route)this.focusHeading();
+  }
+  async revealOperatorEmail(){
+    const route=this.#route;
+    await this.operatorVenues.revealEmail();
+    if(route===this.#route)this.root.querySelector<HTMLElement>('#operator-owner-email, #operator-email-refusal')?.focus();
   }
   async hideOperatorFeature(requestId:string,commentId?:string){
     const controller=this.operatorVenues;

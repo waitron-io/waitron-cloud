@@ -6,7 +6,8 @@ import {validPasswordLogin,validFactorStatus,validFactorEnrolment,validFactorCha
 import {validRecoveryDate,validRecoveryView} from './recovery-types.ts';
 import {validRemoteView,validRemoteDns,validGuestMenuView,validVenueEmail} from './remote-types.ts';
 import {validBackupPage,validBackupRangeStage} from './backup-types.ts';
-import {validSentReportDetail, validSentReportsPage} from './sent-reports-types.ts';
+import {validOperatorReports, validSentReportDetail, validSentReportsPage} from './sent-reports-types.ts';
+import {validEmail} from './email.ts';
 import {validStaffHistoryPage} from './staff-history-types.ts';
 import {validInstallation} from './installation-types.ts';
 import { validBusinesses, validPairingView } from './pairing-types.ts';
@@ -20,14 +21,15 @@ export type StaffEmailPreview={venueName:string|null;pilotEndsAt:string;proofExp
 export type ApiResult<T> = {ok: true; value: T} | {ok: false; status: number; code: string; retryAfterMs: number; recoveryExpiresAt?: string};
 const operatorId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 type PaidPause={pauseId:string;operatorRequired:boolean};
-export type OperatorVenue={id:string;name:string|null;stopped:boolean;paidPause?:PaidPause};
+export type OperatorVenue={id:string;name:string|null;stopped:boolean;paidPause?:PaidPause;ownerAccountId?:string};
 export type OperatorVenueSearch={venues:OperatorVenue[];tooMany?:true};
-function validOperatorVenue(value:unknown):value is OperatorVenue{
+function validOperatorVenue(value:unknown,detail=false):value is OperatorVenue{
   if(!value||typeof value!=='object')return false;
-  const keys=Object.keys(value).sort().join(',');
+  const {id,name,stopped,paidPause,ownerAccountId}=value as OperatorVenue;
+  const keys=Object.keys(value).filter(key=>key!=='ownerAccountId').sort().join(',');
   if(keys!=='id,name,stopped'&&keys!=='id,name,paidPause,stopped')return false;
-  const {id,name,stopped,paidPause}=value as OperatorVenue;
   return typeof id==='string'&&operatorId.test(id)&&(name===null||typeof name==='string')&&typeof stopped==='boolean'
+    &&(!Object.hasOwn(value,'ownerAccountId')||detail&&typeof ownerAccountId==='string'&&operatorId.test(ownerAccountId))
     &&(keys==='id,name,stopped'||!!paidPause&&Object.keys(paidPause).sort().join(',')==='operatorRequired,pauseId'
       &&typeof paidPause.pauseId==='string'&&operatorId.test(paidPause.pauseId)&&typeof paidPause.operatorRequired==='boolean');
 }
@@ -69,19 +71,25 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/owner-transfers/accept'||path==='/owner-transfers/cancel')return status===200&&validOwnerTransfer(value);
   if(path==='/operator/actions/requests'||path==='/operator/actions/decide')return [200,201].includes(status)&&validCloudActionRequest(value);
   if(path==='/operator/actions'){
-    const view=value as {actions?:unknown;requests?:unknown;operatorVenues?:unknown;operatorFeatureRequests?:unknown}|null;
+    const view=value as {actions?:unknown;requests?:unknown;operatorVenues?:unknown;operatorFeatureRequests?:unknown;operatorCountry?:unknown}|null;
     const actions=view?.actions;
     return status===200&&(view?.operatorVenues===undefined||view.operatorVenues===true)
+      &&(view?.operatorCountry===undefined||view.operatorVenues===true&&typeof view.operatorCountry==='string'&&/^[A-Z]{2}$/.test(view.operatorCountry))
       &&(view?.operatorFeatureRequests===undefined||view.operatorFeatureRequests===true&&view.operatorVenues===true)&&Array.isArray(view?.requests)
       &&view.requests.every(validCloudActionRequest)&&Array.isArray(actions)&&actions.length>0&&actions.length<=16&&new Set(actions.map(a=>a?.id)).size===actions.length&&actions.every(a=>
       a&&typeof a.id==='string'&&Object.hasOwn(translations.en,`cloudAction_${a.id}`)&&['ask-first','act-and-report'].includes(a.policy)&&a.available===false);
   }
   if(path==='/operator/venues/read'){
     const search=value as Partial<OperatorVenueSearch>|null;
-    return status===200&&Array.isArray(search?.venues)&&search.venues.length<=10&&search.venues.every(validOperatorVenue)
+    return status===200&&Array.isArray(search?.venues)&&search.venues.length<=10&&search.venues.every(venue=>validOperatorVenue(venue,typeof body?.venueId==='string'))
       &&(search.tooMany===undefined||search.tooMany===true&&search.venues.length===0);
   }
   if(path==='/operator/venues/address-lookup'||path==='/operator/venues/paid-mail-resume')return status===200&&validOperatorVenue(value);
+  if(path==='/operator/venues/reports/find')return status===200&&validOperatorReports(value);
+  if(path==='/operator/venues/owner-account/reveal-email'){
+    const entry=value as {email?:unknown}|null;
+    return status===200&&!!entry&&Object.keys(entry).length===1&&typeof entry.email==='string'&&entry.email===entry.email.trim()&&validEmail(entry.email);
+  }
   if(path==='/security/email')return status===202&&!!value&&typeof value==='object'&&(value as {status?:unknown}).status==='accepted';
   if(path==='/billing/method/start')return status===200&&validMethodPresentation(value);
   if(path==='/billing/method/verify')return status===200&&validMethodResult(value);

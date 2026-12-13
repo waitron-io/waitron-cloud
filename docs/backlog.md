@@ -611,9 +611,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    checks that two venues or successive owners in the same organisation share a vote. The Waitron
    feature form remains open.
    Cloud still needs production automatic report receipts, private bug status,
-   authenticated country issue linking, and grant integration. Build the operator
-   find screen on the [demo country routes](security-audit.md#recorded-events)
-   for venues, owner email and report summaries. Production operator access,
+   authenticated country issue linking, and grant integration. Production operator access,
    account search outside a venue, and history for refused email displays or
    report listings remain open.
    Joining country lists waits for a second country and an

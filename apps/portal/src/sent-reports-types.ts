@@ -3,6 +3,8 @@ interface SentReportKey {
  reportId: string;
 }
 
+export type OperatorReportSummary = SentReportKey & {reportedAt: string; version: string};
+
 export type SentReportSummary = SentReportKey & {
  reportedAt: string;
 } & ({kind: 'feature-request'} | {kind: 'automatic'; version: string} | {
@@ -34,6 +36,12 @@ const body = (value: unknown) => typeof value === 'string' && value.length > 0 &
 function fields(value: unknown, keys: string[]): value is Record<string, unknown> {
  return !!value && typeof value === 'object' && !Array.isArray(value)
   && Object.keys(value).length === keys.length && keys.every(key => Object.hasOwn(value, key));
+}
+
+export function validOperatorReports(value: unknown): value is {reports: OperatorReportSummary[]} {
+ return fields(value, ['reports']) && Array.isArray(value.reports) && value.reports.length <= 10
+  && value.reports.every(report => fields(report, ['installationId', 'reportId', 'reportedAt', 'version'])
+   && uuid(report.installationId) && uuid(report.reportId) && timestamp(report.reportedAt) && version(report.version));
 }
 
 export function sentFeatureText(value: string) {
