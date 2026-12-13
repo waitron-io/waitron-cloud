@@ -18,12 +18,13 @@ function validEvent(value: unknown, organisationId: unknown): value is StaffHist
  if (!value || typeof value !== 'object') return false;
  const {bugStatusChange, ...event} = value as Record<string, unknown>;
  if (Object.keys(event).sort().join(',') !== 'actorId,actorKind,id,occurredAt,organisationId,subjectId,subjectKind,type,venueId') return false;
- if (event.type === 'installation.bug_status_changed') {
-  if (!bugStatusChange || typeof bugStatusChange !== 'object' || Object.keys(bugStatusChange).sort().join(',') !== 'fixedVersion,reportVersion,status') return false;
+ if (Object.hasOwn(value, 'bugStatusChange')) {
+  if (event.type !== 'installation.bug_status_changed' || !bugStatusChange || typeof bugStatusChange !== 'object'
+   || Object.keys(bugStatusChange).sort().join(',') !== 'fixedVersion,reportVersion,status') return false;
   const {reportVersion, status, fixedVersion} = bugStatusChange as Record<string, unknown>;
   if (!validReportVersion(reportVersion) || !(status === 'fixed' ? validReportVersion(fixedVersion)
    : (status === 'open' || status === 'in_progress') && fixedVersion === null)) return false;
- } else if (Object.hasOwn(value, 'bugStatusChange')) return false;
+ }
  return event.organisationId === organisationId && uuid(event.organisationId) && uuid(event.id)
   && timestamp(event.occurredAt) && (event.venueId === null || uuid(event.venueId))
   && code(event.type) && code(event.actorKind) && uuid(event.actorId) && code(event.subjectKind) && uuid(event.subjectId);

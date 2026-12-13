@@ -81,8 +81,11 @@ The [bug status command](local-monitoring.md#set-bug-status-on-a-test-report)
 records `installation.bug_status_changed` in the same transaction that saves
 a changed status. The event names the venue, the signed-in country operator
 and the sending box. It also saves the report's software version and the new
-status, with the fix version when applicable. You can read those details in
-**Activity history**. Later changes leave the earlier entries intact. If proof expires after Cloud matches the report, Cloud records
+status, with the fix version when applicable. **Activity history** shows those
+details for changes made during your current ownership. After a transfer, you
+can still see earlier status-change rows and their box references. Later status
+changes leave the saved entries intact. If proof expires after Cloud matches
+the report, Cloud records
 `installation.bug_status_change_refused` with the venue, operator and box.
 Both events keep report contents and GitHub details private.
 
@@ -156,9 +159,9 @@ Only a current owner of that organisation can read the page. The read is passive
 }
 ```
 
-An `installation.bug_status_changed` event also has `bugStatusChange` with
-`reportVersion`, `status` and `fixedVersion`. The fix version is `null` for
-`open` and `in_progress`.
+For changes during your current ownership, an `installation.bug_status_changed`
+event also has `bugStatusChange` with `reportVersion`, `status` and
+`fixedVersion`. The fix version is `null` for `open` and `in_progress`.
 
 When `nextCursor` is not null, send it unchanged in the next request with the same organisation and limit. The cursor is an opaque position, not authority. Current ownership is checked on every page.
 

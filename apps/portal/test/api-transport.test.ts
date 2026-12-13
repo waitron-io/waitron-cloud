@@ -181,11 +181,15 @@ test('audit read validates its page and retry delay', async t => {
   const read = () => accountRequest('/security-audit/read', {organisationId, limit: 50});
   assert.deepEqual(await read(), {ok: true, value: page});
 
-  const change = {...event, type: 'installation.bug_status_changed', actorKind: 'platform_account', subjectKind: 'installation',
-    venueId: event.id, bugStatusChange: {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}};
+  const pastChange = {...event, type: 'installation.bug_status_changed', actorKind: 'platform_account',
+    subjectKind: 'installation', venueId: event.id};
+  const change = {...pastChange, bugStatusChange: {reportVersion: '1.2.3', status: 'fixed', fixedVersion: '1.2.4'}};
   const changedPage = {...page, events: [change]};
   reply = Response.json(changedPage);
   assert.deepEqual(await read(), {ok: true, value: changedPage});
+  const pastPage = {...page, events: [pastChange]};
+  reply = Response.json(pastPage);
+  assert.deepEqual(await read(), {ok: true, value: pastPage});
 
   for (const invalid of [
     {...page, version: 2}, {...page, nextCursor: 'bad cursor'},

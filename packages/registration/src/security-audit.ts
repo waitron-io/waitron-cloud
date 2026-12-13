@@ -97,8 +97,8 @@ function decodeCursor(cursor:string|undefined):[string,string]|null{
  }catch{return invalid();}
 }
 const encodeCursor=(row:Row)=>Buffer.from(JSON.stringify([row.occurred_at_cursor,row.id])).toString('base64url');
-function event(row:Row):SecurityAuditEvent{return {id:row.id,occurredAt:row.occurred_at.toISOString(),organisationId:row.organisation_id,venueId:row.venue_id,type:row.event_type,actorKind:row.actor_kind,actorId:row.actor_id,subjectKind:row.subject_kind,subjectId:row.subject_id,
- ...(row.bug_report_version&&row.bug_status?{bugStatusChange:{reportVersion:row.bug_report_version,status:row.bug_status,fixedVersion:row.bug_fixed_version}}:{})};}
+function event(row:Row&{during_ownership:boolean|null}):SecurityAuditEvent{return {id:row.id,occurredAt:row.occurred_at.toISOString(),organisationId:row.organisation_id,venueId:row.venue_id,type:row.event_type,actorKind:row.actor_kind,actorId:row.actor_id,subjectKind:row.subject_kind,subjectId:row.subject_id,
+ ...(row.during_ownership&&row.bug_report_version&&row.bug_status?{bugStatusChange:{reportVersion:row.bug_report_version,status:row.bug_status,fixedVersion:row.bug_fixed_version}}:{})};}
 export class SecurityAuditStore {
  readonly #pool:Pool;constructor(pool:Pool){this.#pool=pool;}
  async page(token:string,input:{organisationId:string;limit:number;cursor?:string}):Promise<SecurityAuditPage>{
@@ -106,11 +106,13 @@ export class SecurityAuditStore {
   const cursor=decodeCursor(input.cursor);
   return transaction(this.#pool,async client=>{
    const session=await resolveSession(client,token,{touch:false});
-   const membership=await client.query(`SELECT account_id FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2 AND is_owner AND ${organisationScopeSql('account_id','organisation_id')} FOR SHARE`,[session.accountId,input.organisationId]);
-   if(!membership.rowCount)throw new SecurityAuditError('permission_denied');
-   const values:unknown[]=[input.organisationId,input.limit+1];let where='organisation_id=$1';
-   if(cursor){values.push(cursor[0],cursor[1]);where+=' AND (occurred_at,id)<($3::timestamptz,$4::uuid)';}
-   const rows=(await client.query<Row>(`SELECT *,${cursorTimeSql} AS occurred_at_cursor FROM security_audit_events WHERE ${where} ORDER BY occurred_at DESC,id DESC LIMIT $2`,values)).rows;
+   const membership=(await client.query<{owner_since:string|null}>(`SELECT owner_since::text FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2 AND is_owner AND ${organisationScopeSql('account_id','organisation_id')} FOR SHARE`,[session.accountId,input.organisationId])).rows[0];
+   if(!membership)throw new SecurityAuditError('permission_denied');
+   // Keep PostgreSQL's timestamp precision when an event and a transfer share a millisecond.
+   const values:unknown[]=[input.organisationId,input.limit+1,membership.owner_since];let where='organisation_id=$1';
+   if(cursor){values.push(cursor[0],cursor[1]);where+=' AND (occurred_at,id)<($4::timestamptz,$5::uuid)';}
+   const rows=(await client.query<Row&{during_ownership:boolean|null}>(`SELECT *,${cursorTimeSql} AS occurred_at_cursor,
+    occurred_at >= $3::timestamptz AS during_ownership FROM security_audit_events WHERE ${where} ORDER BY occurred_at DESC,id DESC LIMIT $2`,values)).rows;
    await resolveSession(client,token,{touch:false});
    const more=rows.length>input.limit,visible=rows.slice(0,input.limit);
    return {version:1 as const,events:visible.map(event),nextCursor:more?encodeCursor(visible.at(-1)!):null};
