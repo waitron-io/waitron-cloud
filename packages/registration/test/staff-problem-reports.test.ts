@@ -77,7 +77,8 @@ test('Sent reports upgrade dates existing owners without exposing legacy staff r
   for(const [repository,issue,state,version,environment] of [
    [null,17,'open',null], [repo,null,'open',null], [repo,17,null,null], [null,null,null,'1.2.4'],
    ['other/project',17,'open',null], [repo,0,'open',null], [repo,17,'closed',null],
-   [repo,17,'open',null,'production'], [repo,17,'fixed',null], [repo,17,'in_progress','1.2.4'],
+   [repo,17,'open',null,'production'], [null,null,'open',null,'production'],
+   [repo,17,'fixed',null], [repo,17,'in_progress','1.2.4'],
   ] as const) await assert.rejects(link(repository,issue,state,version,environment),{code:'23514'});
   await link(null,null,'in_progress',null);
   assert.deepEqual((await status()).rows,[{bug_issue_repository:null,bug_issue_number:null,bug_status:'in_progress',fixed_version:null}]);
