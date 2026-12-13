@@ -101,9 +101,11 @@ test('a successor owner keeps earlier Activity rows without the previous ownerâ€
   VALUES($1,'2026-09-26T04:00:00.123400Z',$3,$4,'installation.bug_status_changed','platform_account',$5,'installation',$6,$7,'1.2.3','fixed','1.2.4'),
         ($2,'2026-09-26T04:00:00.123600Z',$3,$4,'installation.bug_status_changed','platform_account',$5,'installation',$6,$8,'1.2.5','in_progress',NULL)`,
  [earlier,current,organisation,venue,randomUUID(),box,randomUUID(),randomUUID()]);
- await pool.query(`UPDATE organisation_memberships SET is_owner=(account_id=$1),
-  owner_since=CASE WHEN account_id=$1 THEN '2026-09-26T04:00:00.123500Z'::timestamptz END
-  WHERE organisation_id=$2`,[other,organisation]);
+ await transaction(pool,async client=>{
+  await client.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1 AND organisation_id=$2',[owner,organisation]);
+  await client.query(`UPDATE organisation_memberships SET is_owner=true,owner_since='2026-09-26T04:00:00.123500Z'
+   WHERE account_id=$1 AND organisation_id=$2`,[other,organisation]);
+ });
  const successor=(await transaction(pool,client=>createSession(client,other))).token;
  const {events}=await store.page(successor,{organisationId:organisation,limit:10});
  assert.deepEqual(events.map(event=>event.id),[current,earlier]);
