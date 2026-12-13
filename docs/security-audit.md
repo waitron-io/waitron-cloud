@@ -107,7 +107,8 @@ may use the same operation UUID safely.
 Open **Activity history** in your Cloud account and select an organisation you own.
 The history shows recorded actions, newest first. Rows identify your organisation
 by name and show short references for venues and actors. The history includes the
-refusals described above and leaves out email address views.
+refusals above and shows when an operator displayed a verified email in the LAN
+action demo. The email address stays out of the history.
 
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 
