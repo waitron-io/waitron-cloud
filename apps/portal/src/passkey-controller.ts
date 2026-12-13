@@ -12,7 +12,7 @@ import {
 } from '@simplewebauthn/browser';
 import {accountRequest, type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
-import type {AuthenticationOptions, PasskeySummary, RegistrationOptions} from './passkey-types.ts';
+import type {AuthenticationOptions, ListedPasskey, PasskeySummary, RegistrationOptions} from './passkey-types.ts';
 
 export type PasskeyBrowser = {
   supported(): Promise<boolean>;
@@ -39,7 +39,7 @@ export class PasskeyController {
   remember = false;
   #autofill = false;
   #storage: () => PreferenceStorage;
-  passkeys: PasskeySummary[] = [];
+  passkeys: ListedPasskey[] = [];
   password = '';
   pending = false;
   // Server delays measure elapsed time, including across account and wall-clock changes.
@@ -115,7 +115,7 @@ export class PasskeyController {
   }
 
   async #list(generation: number): Promise<boolean> {
-    const result = await this.#request<{passkeys: PasskeySummary[]}>('/passkeys');
+    const result = await this.#request<{passkeys: ListedPasskey[]}>('/passkeys');
     if (generation !== this.#generation) return false;
     this.loaded = true;
     this.listLoaded = result.ok;

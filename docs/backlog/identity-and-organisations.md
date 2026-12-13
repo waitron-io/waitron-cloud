@@ -49,8 +49,8 @@ checked locally, in English and Spanish. The package guides and tests describe t
   `c9d80c59a30ab1ae7a4acc0a6999e6a342de924e` in the registration plan. Keep the
   [identity source review](../identity-upstream-review.md) current (classified through
   `60dcf75a5132`, 20 November 2026) and port security fixes with failing regression tests in each
-  affected repository. Local till staff need no Cloud account. Passkey provider-name display and
-  browser credential synchronisation are optional follow-ups.
+  affected repository. Local till staff need no Cloud account. Browser credential synchronisation is an
+  optional follow-up.
 - **Unexplained.** The sign-out prompt failure in CI40331684104, the earlier
   authenticator-rotation lock probes and the English/light/1280 sign-in timeouts have no captured
   ordering. Capture the request and locator stage on a recurrence and reproduce the cause before

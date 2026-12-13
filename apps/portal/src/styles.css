@@ -114,6 +114,7 @@ summary { cursor: pointer; }
 .security-details { display: grid; gap: .2rem; min-width: 0; }
 .security-label { color: var(--wt-color-text-muted); font-size: .85rem; }
 .passkey-list span { min-width: 0; }
+.passkey-list li > wt-button { flex-shrink: 0; }
 @media (max-width: 480px) {
   .session-list li, .passkey-list li { align-items: stretch; flex-direction: column; }
   .session-list wt-button, .passkey-list wt-button { align-self: start; }

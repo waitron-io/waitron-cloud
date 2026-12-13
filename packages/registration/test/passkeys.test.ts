@@ -47,6 +47,7 @@ class FixtureAdapter implements PasskeyCeremonyAdapter {
   registrationFailure = false;
   fixedCounter: number | undefined;
   userVerified = true;
+  aaguid = '00000000-0000-0000-0000-000000000000';
   async registrationOptions(input: GenerateRegistrationOptionsOpts): Promise<PublicKeyCredentialCreationOptionsJSON> {
     return {
       rp: { name: input.rpName, id: input.rpID },
@@ -65,7 +66,7 @@ class FixtureAdapter implements PasskeyCeremonyAdapter {
     assert.equal(input.expectedRPID, 'cloud.example.test');
     assert.equal(input.requireUserVerification, true);
     return { verified: true, registrationInfo: {
-      fmt: 'none', aaguid: '00000000-0000-0000-0000-000000000000',
+      fmt: 'none', aaguid: this.aaguid,
       credential: { id: input.response.id, publicKey: new Uint8Array([1, 2, 3]), counter: 0, transports: input.response.response.transports },
       credentialType: 'public-key', attestationObject: new Uint8Array([1]), userVerified: this.userVerified,
       credentialDeviceType: 'multiDevice', credentialBackedUp: true, origin, rpID: 'cloud.example.test',
@@ -140,6 +141,31 @@ test('registration consumes its ceremony once and refuses duplicate credential I
   await expectPasskeyInvalid(store.verifyRegistration(session.token, session.csrfToken, options.ceremonyId, response));
   assert.equal((await pool.query('SELECT count(*) FROM cloud_passkeys')).rows[0].count, '1');
   assert.equal((await pool.query('SELECT count(*) FROM cloud_webauthn_ceremonies WHERE consumed_at IS NOT NULL')).rows[0].count, '2');
+});
+
+test('The list names supported providers from enrolled passkeys', async () => {
+  const session = await signIn();
+  const names = [
+    ['fbfc3007-154e-4ecc-8c0b-6e020557d7bd', 'Apple Passwords'],
+    ['dd4ec289-e01d-41c9-bb89-70fa845d4bf2', 'iCloud Keychain (Managed)'],
+    ['ea9b8d66-4d01-1d21-3ce4-b6b48cb575d4', 'Google Password Manager'],
+    ['00000000-0000-0000-0000-000000000000', null],
+    ['f8b0940a-6c8c-498d-aab3-f951e40ba84e', null],
+  ] as const;
+  const expected = new Map<string, {aaguid: string; providerName: string | null}>();
+  for (const [aaguid, providerName] of names) {
+    adapter.aaguid = aaguid;
+    await openProofWindow(pool, session.token);
+    const options = await store.registrationOptions(session.token, session.csrfToken);
+    const {id} = await store.verifyRegistration(session.token, session.csrfToken, options.ceremonyId, registrationResponse());
+    expected.set(id, {aaguid, providerName});
+  }
+  const listed = await store.list(session.token);
+  assert.deepEqual(new Map(listed.map(key => [key.id, key.providerName])),
+    new Map([...expected].map(([id, key]) => [id, key.providerName])));
+  const stored = await pool.query<{id: string; aaguid: string}>('SELECT id, aaguid FROM cloud_passkeys');
+  assert.deepEqual(new Map(stored.rows.map(key => [key.id, key.aaguid])),
+    new Map([...expected].map(([id, key]) => [id, key.aaguid])));
 });
 
 test('registration is bound to the initiating live session and rechecks suspension', async () => {

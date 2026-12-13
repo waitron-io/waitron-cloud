@@ -24,6 +24,7 @@ import { transaction } from './transaction.ts';
 import type {EmailOutbox} from './email-outbox.ts';
 import {accountActionSession,markAccountActionProof,requireAccountActionProof,invalidateAccountActionProof} from './account-action-proof.ts';
 import {retireRecoveryCodesWithoutMethod} from './account-recovery-codes.ts';
+import {passkeyProviderName} from './passkey-providers.ts';
 
 // Offer and accept the same reviewed algorithms, independent of runtime defaults.
 const SUPPORTED_ALGORITHM_IDS = [-8, -7, -257];
@@ -47,6 +48,7 @@ const simpleWebAuthn: PasskeyCeremonyAdapter = {
 };
 
 export interface PasskeySummary { id: string; createdAt: string; lastUsedAt: string | null; }
+interface ListedPasskey extends PasskeySummary { providerName: string | null; }
 export interface PasskeyRegistrationOptions { ceremonyId: string; options: PublicKeyCredentialCreationOptionsJSON; }
 export interface PasskeyAuthenticationOptions { ceremonyId: string; options: PublicKeyCredentialRequestOptionsJSON; }
 export class PasskeyError extends Error {
@@ -116,7 +118,7 @@ export class PasskeyStore {
         supportedAlgorithmIDs: SUPPORTED_ALGORITHM_IDS});
     } catch { throw new PasskeyError(); }
     if (!verification.verified || !verification.registrationInfo.userVerified) throw new PasskeyError();
-    const {credential, credentialDeviceType, credentialBackedUp} = verification.registrationInfo;
+    const {credential, credentialDeviceType, credentialBackedUp, aaguid} = verification.registrationInfo;
     requireCredential(credential.id, credential.counter);
     const id = randomUUID();
     try {
@@ -125,10 +127,10 @@ export class PasskeyStore {
         if (session.accountId !== ceremony.accountId || session.securityRevision!==ceremony.securityRevision) throw new PasskeyError();
         const initialEnrolment=!(await client.query(`SELECT 1 FROM cloud_passkeys WHERE account_id=$1 UNION ALL SELECT 1 FROM cloud_authenticator_factors WHERE account_id=$1 AND secret_envelope IS NOT NULL`,[session.accountId])).rowCount;
         const inserted = await client.query(`INSERT INTO cloud_passkeys
-          (id, account_id, credential_id, public_key, counter, transports, device_type, backed_up)
-          VALUES ($1, $2, $3, $4, $5, $6, $7, $8) RETURNING created_at`,
+          (id, account_id, credential_id, public_key, counter, transports, device_type, backed_up, aaguid)
+          VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING created_at`,
         [id, ceremony.accountId, credential.id, Buffer.from(credential.publicKey), credential.counter,
-          credential.transports ?? [], credentialDeviceType, credentialBackedUp]);
+          credential.transports ?? [], credentialDeviceType, credentialBackedUp, aaguid]);
         await invalidateAccountActionProof(client,session.accountId,token,this.#outbox,initialEnrolment);
         return {id, createdAt: inserted.rows[0].created_at.toISOString(), lastUsedAt: null};
       });
@@ -201,13 +203,13 @@ export class PasskeyStore {
     });
   }
 
-  async list(token: string): Promise<PasskeySummary[]> {
+  async list(token: string): Promise<ListedPasskey[]> {
     return transaction(this.#pool, async client => {
       const session = await resolveSession(client, token, {touch: false});
-      const rows = (await client.query(`SELECT id, created_at, last_used_at FROM cloud_passkeys WHERE account_id = $1
+      const rows = (await client.query<{id: string; created_at: Date; last_used_at: Date | null; aaguid: string | null}>(`SELECT id, created_at, last_used_at, aaguid FROM cloud_passkeys WHERE account_id = $1
         ORDER BY created_at, id`, [session.accountId])).rows;
       return rows.map(row => ({id: row.id, createdAt: row.created_at.toISOString(),
-        lastUsedAt: row.last_used_at?.toISOString() ?? null}));
+        lastUsedAt: row.last_used_at?.toISOString() ?? null, providerName: passkeyProviderName(row.aaguid)}));
     });
   }
 

@@ -180,7 +180,7 @@ Use the six requests in two pairs plus the account list:
 | --- | --- | --- |
 | POST `/passkeys/authentication/options` | Exact `Origin` | Ceremony ID and browser request options |
 | POST `/passkeys/authentication/verify` | Exact `Origin` and authenticator response | Account ID plus session and CSRF cookies |
-| GET `/passkeys` | Live session | Account-scoped passkey row IDs, enrolment dates and nullable last-use times |
+| GET `/passkeys` | Live session | Account-scoped passkey row IDs, enrolment dates, nullable last-use times and `providerName` (null when unknown) |
 | POST `/passkeys/registration/options` | Live session, CSRF and a fresh security-proof window | Ceremony ID and browser creation options |
 | POST `/passkeys/registration/verify` | Same live session and CSRF | New passkey row ID, enrolment date and `lastUsedAt: null` |
 | POST `/passkeys/remove` | Live session, CSRF and a fresh security-proof window | 204 after an account-scoped removal attempt |
