@@ -48,8 +48,8 @@ with the venue and owner account IDs.
 Cloud records `account.email_displayed` with the venue and account IDs before
 returning the address. It refuses a stale owner ID or an unverified address.
 
-Sent reports lists up to ten staff report summaries for a test venue
-in that country, newest received first. Each summary contains the sending box
+Opening the venue lists up to ten staff report summaries for that test venue,
+newest received first. Each summary contains the sending box
 and report IDs, the reported time and the software version. Cloud records
 `installation.staff_reports_listed` once for each box in the result. If
 history fails to commit, Cloud returns a temporary error without an address

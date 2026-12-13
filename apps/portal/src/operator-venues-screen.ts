@@ -29,7 +29,7 @@ function hideFeatureText(app:PortalApp,entry:FeatureRequestText,disabled:boolean
 }
 
 function venueSupport(app:PortalApp,ownerAccountId:string|undefined,disabled:boolean){
- const c=app.copy,{emailError,emailPending,ownerEmail,reports,reportsFailed}=app.operatorVenues;
+ const c=app.copy,{emailError,emailPending,ownerEmail,reports,reportsError}=app.operatorVenues;
  return html`${ownerAccountId?html`<section class="operator-section" aria-labelledby="operator-owner">
   <h2 id="operator-owner">${c.operatorOwnerAccount}</h2>
   <p class="help venue-id">${c.operatorAccountId} ${ownerAccountId}</p>
@@ -40,7 +40,7 @@ function venueSupport(app:PortalApp,ownerAccountId:string|undefined,disabled:boo
  </section>`:nothing}
  <section class="operator-section sent-reports" aria-labelledby="operator-sent-reports">
   <h2 id="operator-sent-reports">${c.sentReports}</h2>
-  ${reportsFailed?html`<p role="alert">${c.staffHistoryFailed}</p><div class="sent-reports-actions">
+  ${reportsError?html`<p role="alert">${c[reportsError]}</p><div class="sent-reports-actions">
    <wt-button .disabled=${disabled} @click=${()=>{void app.operatorVenues.refreshReports();}}>${c.refreshSentReports}</wt-button></div>`:
    !reports?html`<p role="status">${c.wait}</p>`:
    !reports.length?html`<p>${c.noSentReports}</p>`:html`<ul>${reports.map(report=>html`<li>
@@ -87,7 +87,7 @@ export function operatorVenuesScreen(app:PortalApp,countryNames:Intl.DisplayName
  }
  const search=(event:SubmitEvent)=>{
   event.preventDefault();event.stopPropagation();
-  if(controller.query.trim())void controller.search(controller.query);
+  void controller.search(controller.query);
  };
  const count=results?.venues.length??0;
  return html`${context}<search><form id="operator-venue-search" class="business-choice" method="post" action="/api/account/operator/venues/read" @submit=${search}

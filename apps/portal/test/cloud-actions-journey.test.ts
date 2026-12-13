@@ -95,6 +95,8 @@ for(const locale of ['en','es'] as const)test(`operator finds an owner and sent 
   }
   await page.goto(`${f.origin}/operator/venues#lang=${locale}`);
   const search=page.getByRole('searchbox',{name:en?'Venue name':'Nombre del local'});
+  await search.fill('   ');await search.press('Enter');
+  await page.getByRole('alert').filter({hasText:translations[locale].operatorVenueSearchHint}).waitFor();
   await search.fill('mirador');await search.press('Enter');
   const venue=page.getByRole('link',{name:'Café Mirador',exact:true});
   await venue.waitFor();

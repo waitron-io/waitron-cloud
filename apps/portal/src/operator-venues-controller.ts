@@ -10,7 +10,7 @@ export class OperatorVenuesController {
  emailPending=false;
  emailError:keyof Copy|undefined;
  reports:OperatorReportSummary[]|undefined;
- reportsFailed=false;
+ reportsError:'limited'|'staffHistoryFailed'|undefined;
  featureRequests:FeatureRequestText[]|undefined;
  confirmFeatureId:string|undefined;
  comments:{requestId:string;items?:FeatureComment[]}|undefined;
@@ -35,7 +35,7 @@ export class OperatorVenuesController {
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  #clearVenue(){
   this.venue=undefined;this.ownerEmail=undefined;this.emailError=undefined;this.emailPending=false;
-  this.reports=undefined;this.reportsFailed=false;
+  this.reports=undefined;this.reportsError=undefined;
  }
 
  async #run(work:(current:()=>boolean)=>Promise<void>){
@@ -117,6 +117,7 @@ export class OperatorVenuesController {
  async search(query:string){
   await this.#run(async current=>{
    this.results=undefined;
+   if(!query.trim()){this.error='operatorVenueSearchHint';return;}
    const reply=await accountRequest<OperatorVenueSearch>('/operator/venues/read',{query});
    if(!current())return;
    if(reply.ok)this.results=reply.value;else this.#failure(reply);
@@ -132,25 +133,26 @@ export class OperatorVenuesController {
   this.venue=venue;
  }
  async read(venueId:string){
+  if(this.waiting){this.error='limited';this.#changed();return;}
   await this.#run(async current=>{
    await this.#read(venueId,current);
    if(current()&&this.venue?.id===venueId)void this.#findReports(venueId,current);
   });
  }
  async refreshReports(){
-  if(!this.venue||!this.reportsFailed||this.waiting)return;
+  if(!this.venue||!this.reportsError||this.waiting)return;
   const generation=this.#generation;
   await this.#findReports(this.venue.id,()=>generation===this.#generation);
  }
  async #findReports(venueId:string,current:()=>boolean){
-  this.reportsFailed=false;this.#changed();
+  this.reportsError=undefined;this.#changed();
   const reply=await accountRequest<{reports:OperatorReportSummary[]}>('/operator/venues/reports/find',{venueId});
   if(!current()||this.venue?.id!==venueId)return;
   if(reply.ok)this.reports=reply.value.reports;
   else if(reply.status===401||reply.status===403)this.#failure(reply);
   else{
    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+reply.retryAfterMs);
-   this.reportsFailed=true;
+   this.reportsError=reply.status===429?'limited':'staffHistoryFailed';
   }
   this.#changed();
  }
@@ -165,7 +167,7 @@ export class OperatorVenuesController {
    if(reply.ok){this.ownerEmail=reply.value.email;return;}
    if(reply.status===401||reply.status===403){this.#failure(reply);return;}
    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+reply.retryAfterMs);
-   this.emailError=reply.status===404?'operatorOwnerEmailMissing':reply.code==='temporarily_unavailable'?
+   this.emailError=reply.status===429?'limited':reply.status===404?'operatorOwnerEmailMissing':reply.code==='temporarily_unavailable'?
     'operatorOwnerEmailUnavailable':'staffHistoryFailed';
   });
  }
