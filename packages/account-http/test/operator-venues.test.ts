@@ -12,10 +12,11 @@ import {database} from './fixtures.ts';
 const origin='https://cloud.example.test';
 const operator=randomUUID(),customer=randomUUID(),organisation=randomUUID(),business=randomUUID();
 const readOperator=randomUUID();
+const searchOperator=randomUUID();
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{
  db=await database();
- await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2),($3)',[operator,customer,readOperator]);
+ await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2),($3),($4)',[operator,customer,readOperator,searchOperator]);
  await db.pool.query("INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,'venue-operator@example.test','synthetic-hash',clock_timestamp()),($2,'venue-customer@example.test','synthetic-hash',clock_timestamp())",[operator,customer]);
  await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[business,organisation]);
@@ -29,7 +30,7 @@ function app(enabled=true,production=false,countryCode='ES',operatorAccountId=op
 }
 const session=(accountId=operator)=>transaction(db.pool,c=>createSession(c,accountId));
 const send=(app:ReturnType<typeof createAccountApp>,actor?:Awaited<ReturnType<typeof session>>,ip='192.0.2.25')=>
- async (path:'read'|'address-lookup'|'paid-mail-resume'|'feature-requests/list'|'feature-requests/hide'|'feature-requests/comments/list'|'feature-requests/comments/hide',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
+ async (path:'read'|'owner-account/reveal-email'|'reports/find'|'address-lookup'|'paid-mail-resume'|'feature-requests/list'|'feature-requests/hide'|'feature-requests/comments/list'|'feature-requests/comments/hide',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
   method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':actor?.csrfToken??'',
    cookie:actor?'__Host-cloud_session='+actor.token:''},body:JSON.stringify(body),
  },{incoming:{socket:{remoteAddress:ip}}} as HttpBindings);
@@ -224,6 +225,180 @@ async function twoOrganisations(){
  }
  return scopes as [typeof scopes[number],typeof scopes[number]];
 }
+
+async function ownedVenue(name:string){
+ const [scope]=await twoOrganisations();
+ await db.pool.query('INSERT INTO organisation_memberships(organisation_id,account_id,is_owner) VALUES($1,$2,true)',[scope.organisation,customer]);
+ return {scope,venueId:await venue(name,'test',scope)};
+}
+
+const searchApp=(enabled=true,country='ES')=>app(enabled,false,country,searchOperator);
+const search=(ip:string)=>session(searchOperator).then(actor=>send(searchApp(),actor,ip));
+const reveal='owner-account/reveal-email';
+const reports='reports/find';
+
+test('operator owner lookup identifies the owner only on the recorded venue detail',async()=>{
+ const {scope,venueId}=await ownedVenue('Owner detail');
+ const request=await search('192.0.2.60');
+ assert.deepEqual(await (await request('read',{query:'Owner detail'})).json(),
+  {venues:[{id:venueId,name:'Owner detail',stopped:false}]});
+ assert.deepEqual(await (await request('read',{venueId})).json(),
+  {venues:[{id:venueId,name:'Owner detail',stopped:false,ownerAccountId:customer}]});
+ await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=$1',[scope.organisation]);
+ assert.deepEqual(await (await request('read',{venueId})).json(),
+  {venues:[{id:venueId,name:'Owner detail',stopped:false}]});
+ assert.deepEqual((await db.pool.query('SELECT event_type FROM security_audit_events WHERE venue_id=$1',[venueId])).rows,
+  [{event_type:'venue.viewed'},{event_type:'venue.viewed'},{event_type:'venue.viewed'}]);
+});
+
+test('operator email and report routes require the demo, configured operator and venue country',async()=>{
+ const {scope,venueId}=await ownedVenue('Scoped search');
+ const live=await venue('Production search','production',scope),actor=await session(searchOperator);
+ for(const path of [reveal,reports] as const){
+  const body=(id:string)=>path===reveal?{venueId:id,ownerAccountId:customer}:{venueId:id};
+  assert.equal((await send(searchApp(false),actor,'192.0.2.61')(path,body(venueId))).status,404);
+  assert.equal((await send(searchApp(),undefined,'192.0.2.61')(path,body(venueId))).status,401);
+  assert.equal((await send(searchApp(),await session(customer),'192.0.2.61')(path,body(venueId))).status,403);
+  assert.equal((await send(searchApp(true,'FR'),actor,'192.0.2.61')(path,body(venueId))).status,404);
+  assert.equal((await send(searchApp(),actor,'192.0.2.61')(path,body(live))).status,404);
+ }
+ assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=ANY($1::uuid[])',[[venueId,live]])).rowCount,0);
+});
+
+test('operator email appears only with a committed entry readable by the owner',async()=>{
+ const {scope,venueId}=await ownedVenue('Recorded email');
+ const body={venueId,ownerAccountId:customer};
+ const request=await search('192.0.2.62');
+ const response=await request(reveal,body);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{email:'venue-customer@example.test'});
+ const owner=await session(customer);
+ const page=await searchApp().request(origin+'/api/account/security-audit/read',{
+  method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':owner.csrfToken,cookie:'__Host-cloud_session='+owner.token},
+  body:JSON.stringify({organisationId:scope.organisation}),
+ },{incoming:{socket:{remoteAddress:'192.0.2.62'}}} as HttpBindings);
+ assert.equal(page.status,200,await page.clone().text());
+ const {events}=await page.json();
+ assert.equal(events.length,1);
+ const [{id,occurredAt,...event}]=events;
+ assert.match(id,/^[a-f0-9-]{36}$/);
+ assert.ok(Number.isFinite(Date.parse(occurredAt)));
+ assert.deepEqual(event,{organisationId:scope.organisation,venueId,type:'account.email_displayed',actorKind:'platform_account',
+  actorId:searchOperator,subjectKind:'account',subjectId:customer});
+});
+
+test('operator email withholds the address for an unverified or replaced owner',async()=>{
+ const {scope,venueId}=await ownedVenue('Changed owner');
+ const request=await search('192.0.2.63'),body={venueId,ownerAccountId:customer};
+ assert.equal((await request(reveal,body)).status,200);
+ await db.pool.query('UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1',[customer]);
+ try{
+  const response=await request(reveal,body);
+  assert.equal(response.status,404);
+  assert.deepEqual(await response.json(),{error:'not_found'});
+ }finally{await db.pool.query('UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1',[customer]);}
+ await transaction(db.pool,async client=>{
+  await client.query('UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=$1',[scope.organisation]);
+  await client.query('INSERT INTO organisation_memberships(organisation_id,account_id,is_owner) VALUES($1,$2,true)',[scope.organisation,operator]);
+ });
+ const response=await request(reveal,body);
+ assert.equal(response.status,404);
+ assert.deepEqual(await response.json(),{error:'not_found'});
+ assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,1);
+});
+
+test('operator email waits for organisation cleanup and then withholds the address',async()=>{
+ const {scope,venueId}=await ownedVenue('Cleaning up a demo venue');
+ const request=await search('192.0.2.67');
+ let pending:Promise<Response>|undefined;
+ await transaction(db.secondPool,async holder=>{
+  const {rows:[{pid}]}=await holder.query('SELECT pg_backend_pid() AS pid');
+  await holder.query('UPDATE organisations SET name=NULL WHERE id=$1',[scope.organisation]);
+  pending=request(reveal,{venueId,ownerAccountId:customer});
+  await waitLock(db.pool,db.schema,'SELECT id FROM organisations WHERE id=$1 FOR SHARE',pid);
+  await holder.query('DELETE FROM organisation_memberships WHERE organisation_id=$1',[scope.organisation]);
+  await holder.query('UPDATE venues SET display_name=NULL WHERE id=$1',[venueId]);
+ }).catch(async error=>{await pending;throw error;});
+ const response=await pending!;
+ assert.equal(response.status,404);
+ assert.deepEqual(await response.json(),{error:'not_found'});
+ assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+});
+
+test('operator email withholds the address if history fails at commit',async()=>{
+ const {venueId}=await ownedVenue('Email history failure');
+ const request=await search('192.0.2.64');
+ await db.pool.query("CREATE FUNCTION fail_email_history() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test history failure'; END; $$");
+ await db.pool.query("CREATE CONSTRAINT TRIGGER fail_email_history AFTER INSERT ON security_audit_events DEFERRABLE INITIALLY DEFERRED FOR EACH ROW WHEN(NEW.event_type='account.email_displayed') EXECUTE FUNCTION fail_email_history()");
+ try{
+  const response=await request(reveal,{venueId,ownerAccountId:customer});
+  assert.equal(response.status,503,await response.clone().text());
+  assert.deepEqual(await response.json(),{error:'temporarily_unavailable'});
+  assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+ }finally{await db.pool.query('DROP TRIGGER fail_email_history ON security_audit_events; DROP FUNCTION fail_email_history()');}
+});
+
+test('operator email rolls back its history if sign-in expires before disclosure',async()=>{
+ const {venueId}=await ownedVenue('Expired email read');
+ const actor=await session(searchOperator);
+ const tokenHash=createHash('sha256').update(actor.token).digest('hex');
+ await db.pool.query(`CREATE FUNCTION end_email_session() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+  UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp() WHERE token_hash='${tokenHash}';
+  RETURN NEW;
+ END $$;
+ CREATE TRIGGER end_email_session BEFORE INSERT ON security_audit_events FOR EACH ROW
+  WHEN(NEW.event_type='account.email_displayed') EXECUTE FUNCTION end_email_session()`);
+ try{
+  const response=await send(searchApp(),actor,'192.0.2.66')(reveal,{venueId,ownerAccountId:customer});
+  assert.equal(response.status,401,await response.clone().text());
+  assert.deepEqual(await response.json(),{error:'session_expired'});
+  assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+ }finally{await db.pool.query('DROP TRIGGER end_email_session ON security_audit_events; DROP FUNCTION end_email_session()');}
+});
+
+test('operator report lookup returns the ten recent summaries for the venue and records each sending box',async()=>{
+ const venueId=await venue('Report summary');
+ const box=async(id:string,replacement:string|null=null)=>{
+  const boxId=randomUUID();
+  await db.pool.query('INSERT INTO installations(id,venue_id,public_key,superseded_by,revoked_at) VALUES($1,$2,$3,$4,$5)',
+   [boxId,id,randomUUID(),replacement,replacement?new Date('2026-11-20T00:00:00Z'):null]);
+  return boxId;
+ };
+ const second=await box(venueId),first=await box(venueId,second),outside=await box(await venue('Report outside'));
+ const insert=async(installationId:string,day:number,environment='test',kind='staff',reportedDay=day)=>{
+  const reportId=randomUUID(),reportedAt=new Date(Date.UTC(2026,10,reportedDay)).toISOString();
+  const receivedAt=new Date(Date.UTC(2026,10,day)).toISOString();
+  await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,
+   version_major,version_minor,version_patch,reported_at,received_at,logs,details,description,code,source,occurrences)
+   VALUES($1,$2,$3,repeat('a',64),$5,1,2,3,$4,$6,'[]',
+    CASE WHEN $5='staff' THEN '{}'::jsonb END,CASE WHEN $5='staff' THEN 'Synthetic details' END,
+    CASE WHEN $5='automatic' THEN 'error' END,CASE WHEN $5='automatic' THEN 'source' END,
+    CASE WHEN $5='automatic' THEN 1 END)`,[installationId,reportId,environment,reportedAt,kind,receivedAt]);
+  return {installationId,reportId,reportedAt,version:'1.2.3'};
+ };
+ await insert(first,1,'test','staff',15);
+ const expected=[await insert(second,11)];
+ for(let day=10;day>=2;day--)expected.push(await insert(first,day));
+ await insert(outside,12);
+ await insert(first,13,'production');
+ await insert(first,14,'test','automatic');
+ const request=await search('192.0.2.65');
+ const response=await request(reports,{venueId});
+ assert.equal(response.status,200,await response.clone().text());
+ assert.deepEqual(await response.json(),{reports:expected});
+ const {rows}=await db.pool.query('SELECT organisation_id,event_type,actor_kind,actor_id,subject_kind,subject_id FROM security_audit_events WHERE venue_id=$1 ORDER BY subject_id',[venueId]);
+ assert.deepEqual(rows,[first,second].sort().map(subject_id=>({organisation_id:organisation,event_type:'installation.staff_reports_listed',
+  actor_kind:'platform_account',actor_id:searchOperator,subject_kind:'installation',subject_id})));
+ await db.pool.query("ALTER TABLE security_audit_events ADD CONSTRAINT refuse_report_history CHECK(event_type<>'installation.staff_reports_listed') NOT VALID");
+ try{
+  const refused=await request(reports,{venueId});
+  assert.equal(refused.status,503);
+  assert.deepEqual(await refused.json(),{error:'temporarily_unavailable'});
+  assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,2);
+ }finally{await db.pool.query('ALTER TABLE security_audit_events DROP CONSTRAINT refuse_report_history');}
+});
 
 async function readAfterExpiry(body:unknown,lockOrganisation:string){
  const actor=await session(readOperator);

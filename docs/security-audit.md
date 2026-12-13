@@ -17,8 +17,9 @@ requirements separately.
 - temporary support grant approvals and early revocations
 - successful database actions protected by a temporary support grant
 - venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
+- verified owner email displays and staff report listings in the LAN action demo
 - staff report and diagnostic reads through the report command
-- refusals for operator reads and changes once Cloud knows the affected venue
+- refusals for venue views and the protected changes listed below
 
 Each event contains a stable event UUID, timestamp, organisation, optional venue, fixed event type, actor kind and UUID, and subject kind and UUID. A local approval's actor is labelled `local_authority`; its UUID is the existing verified receipt reference, not a claim that Cloud knows the local person's identity.
 
@@ -39,6 +40,20 @@ If the session expires after the operator search or direct read has selected
 venues, Cloud records `venue.view_refused` for each selected venue before it
 returns the refusal. On a history write failure, Cloud returns a temporary
 error and rolls back the batch. Both replies omit venue data.
+
+In the LAN action demo, the direct venue read includes the current owner’s
+account ID when the venue has an owner. The signed-in country operator can
+request the verified address separately with the venue and that account ID.
+Cloud records `account.email_displayed` with the venue and account IDs before
+returning the address. It refuses a stale owner ID or an unverified address.
+
+The same operator can list up to ten staff report summaries for a test venue
+in that country, newest received first. Each summary contains the sending box
+and report IDs, the reported time and the software version. Cloud records
+`installation.staff_reports_listed` once for each box in the result. If
+history fails to commit, Cloud returns a temporary error without an address
+or report summaries. The two event types carry the operator and venue scope
+and omit email addresses and report contents.
 
 `venue.paid_mail_resumed` records a successful test-venue resume with subject
 kind `venue`. The actor is an `installation` for a signed box request or a
@@ -61,9 +76,10 @@ records `installation.staff_reports_read` for each box shown. The actor is the
 configured `platform_account` and the subject is the box. The command prints
 reports only after all of those events commit.
 
-After Cloud identifies a venue, it records a refusal if the session expires
-during a read, if proof or the session expires during a protected change, or if
-a paid email pause is already out of date. The export names the attempted action.
+The following actions record refusals if the session expires after Cloud
+identifies a venue, if proof or the session expires during a protected change,
+or if a paid email pause is already out of date. The export names the
+attempted action.
 
 - `venue.view_refused`
 - `venue.address_lookup_refused`
@@ -81,8 +97,8 @@ tokens, public keys, leases, storage credentials, recovery keys and raw errors
 therefore have nowhere to be copied. PostgreSQL rejects row updates and row
 deletes. Repeating an action with the same source identity and event fields
 returns the original event. If the fields differ, Cloud refuses it. Venue views,
-report reads, address suggestion changes and refusals each get a fresh source
-identity.
+report reads and listings, email displays, address suggestion changes and refusals
+each get a fresh source identity.
 Credential-renewal sources combine the
 installation and its installation-scoped operation ID, so another installation
 may use the same operation UUID safely.
@@ -91,8 +107,10 @@ may use the same operation UUID safely.
 
 Open **Activity history** in your Cloud account and select an organisation you own.
 The history shows recorded actions, newest first. Rows identify your organisation
-by name and show short references for venues and actors. The history includes the
-refusals described above and leaves out email address views.
+by name and show short references for venues, the people or boxes that acted,
+and what the action concerned. The history includes the
+refusals above and shows when an operator displayed a verified email in the LAN
+action demo. The email address stays out of the history.
 
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 
