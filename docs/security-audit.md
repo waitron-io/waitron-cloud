@@ -61,10 +61,11 @@ records `installation.staff_reports_read` for each box shown. The actor is the
 configured `platform_account` and the subject is the box. The command prints
 reports only after all of those events commit.
 
-After Cloud identifies a venue, it records a refusal if proof or the session
-expires during a protected change or if a paid email pause is already out of
-date. The export names the attempted action.
+After Cloud identifies a venue, it records a refusal if the session expires
+during a read, if proof or the session expires during a protected change, or if
+a paid email pause is already out of date. The export names the attempted action.
 
+- `venue.view_refused`
 - `venue.address_lookup_refused`
 - `venue.paid_mail_resume_refused`
 - `feature_request.hide_refused`
