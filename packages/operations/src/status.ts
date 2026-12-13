@@ -1,4 +1,5 @@
 import type {Pool} from 'pg';
+import {boundedBody} from './bounded-body.ts';
 
 export type OperationsState='ready'|'degraded'|'unready'|'unknown';
 type Component={state:OperationsState;code:string};
@@ -27,21 +28,13 @@ function controlOrigin(value:string){
  const url=new URL(value);if(!['http:','https:'].includes(url.protocol)||url.username||url.password||url.search||url.hash||!['','/'].includes(url.pathname))throw new Error('invalid_operations_configuration');
  return url;
 }
-async function boundedBody(response:Response,limit=256){
- const length=response.headers.get('content-length');if(length!==null&&Number(length)>limit)throw new Error('body_too_large');
- if(!response.body)return '';
- const reader=response.body.getReader();let size=0;const parts:Uint8Array[]=[];
- try{for(;;){const {done,value}=await reader.read();if(done)break;if(value){size+=value.byteLength;if(size>limit)throw new Error('body_too_large');parts.push(value);}}}
- finally{if(size>limit)await reader.cancel().catch(()=>{});reader.releaseLock();}
- return Buffer.concat(parts.map(part=>Buffer.from(part))).toString('utf8');
-}
 async function probe(url:URL,path:string,status:string,timeoutMs:number,request:typeof fetch){
  const controller=new AbortController(),timer=setTimeout(()=>controller.abort(),timeoutMs),started=performance.now();
  let response:Response|undefined;
  try{
   response=await request(new URL(path,url),{method:'GET',redirect:'manual',signal:controller.signal,headers:{accept:'application/json'}});
   if(response.status!==200)throw new Error('unexpected_status');
-  const text=await boundedBody(response),body:unknown=JSON.parse(text);
+  const text=await boundedBody(response,256),body:unknown=JSON.parse(text);
   if(!body||typeof body!=='object'||Array.isArray(body)||Object.keys(body).join(',')!=='status'||(body as {status?:unknown}).status!==status)throw new Error('unexpected_body');
   return {ok:true as const,elapsedMs:Math.max(0,Math.round(performance.now()-started))};
  }catch{return {ok:false as const,elapsedMs:Math.max(0,Math.round(performance.now()-started))};}

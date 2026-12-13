@@ -237,6 +237,52 @@ const search=(ip:string)=>session(searchOperator).then(actor=>send(searchApp(),a
 const reveal='owner-account/reveal-email';
 const reports='reports/find';
 
+test('full staff reports show the country’s saved reports and grouped counts only after history commits',async()=>{
+ const [first,second]=await twoOrganisations();
+ await db.pool.query("UPDATE legal_businesses SET country_code='FR' WHERE id=$1",[second.business]);
+ const localVenue=await venue('Promoted reporting venue','production',first);
+ const foreignVenue=await venue('Foreign reporting venue','test',second);
+ const localBox=randomUUID(),foreignBox=randomUUID(),localReport=randomUUID();
+ await db.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1::uuid,$2,$1::uuid::text),($3::uuid,$4,$3::uuid::text)',
+  [localBox,localVenue,foreignBox,foreignVenue]);
+ await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,
+  version_major,version_minor,version_patch,reported_at,received_at,logs,details,description)
+  SELECT box,report,environment,repeat('a',64),'staff',1,2,3,'2026-12-01T10:00:00Z','2026-12-01T11:00:00Z',
+   '[{"code":"printer.offline"},{"code":"printer.offline"}]','{"device":"till"}',description
+  FROM (VALUES ($1::uuid,$2::uuid,'test','Synthetic printer stopped'),
+   ($1,gen_random_uuid(),'production','Wrong environment'),($3,gen_random_uuid(),'test','Wrong country')) AS r(box,report,environment,description)`,
+  [localBox,localReport,foreignBox]);
+ await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,code,source,
+  version_major,version_minor,version_patch,reported_at,occurrences,logs)
+  VALUES($1,gen_random_uuid(),'test',repeat('b',64),'printer.offline','test',1,2,3,'2026-12-01T10:00:00Z',5,'[]'),
+   ($2,gen_random_uuid(),'test',repeat('b',64),'printer.offline','test',1,2,3,'2026-12-01T10:00:00Z',90,'[]')`,[localBox,foreignBox]);
+ const body={environment:'test'},request=await search('192.0.2.77');
+ assert.equal((await send(searchApp(false),await session(searchOperator),'192.0.2.77')(reports,body)).status,404);
+ assert.equal((await send(searchApp(),undefined,'192.0.2.77')(reports,body)).status,401);
+ assert.equal((await send(searchApp(),await session(customer),'192.0.2.77')(reports,body)).status,403);
+ for(const invalid of [{environment:'staging'},{...body,venueId:localVenue},{...body,country:'FR'}]){
+  assert.equal((await request(reports,invalid)).status,400);
+ }
+ const response=await request(reports,body);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{environment:'test',reports:[{installationId:localBox,venueId:localVenue,
+  reportId:localReport,version:'1.2.3',reportedAt:'2026-12-01T10:00:00.000Z',receivedAt:'2026-12-01T11:00:00.000Z',
+  codes:['printer.offline'],details:{device:'till'},description:'Synthetic printer stopped'}],
+  groups:[{code:'printer.offline',version:'1.2.3',automaticOccurrences:'5',staffReports:1}]});
+ const history=()=>db.pool.query(`SELECT venue_id,organisation_id,event_type,actor_id,subject_id FROM security_audit_events
+  WHERE venue_id=ANY($1::uuid[])`,[[localVenue,foreignVenue]]).then(result=>result.rows);
+ const event={venue_id:localVenue,organisation_id:first.organisation,event_type:'installation.staff_reports_read',actor_id:searchOperator,subject_id:localBox};
+ assert.deepEqual(await history(),[event]);
+ await db.pool.query("ALTER TABLE security_audit_events ADD CONSTRAINT refuse_full_report_history CHECK(event_type<>'installation.staff_reports_read') NOT VALID");
+ try{
+  const refused=await request(reports,body);
+  assert.equal(refused.status,503);
+  assert.deepEqual(await refused.json(),{error:'temporarily_unavailable'});
+  assert.deepEqual(await history(),[event]);
+ }finally{await db.pool.query('ALTER TABLE security_audit_events DROP CONSTRAINT refuse_full_report_history');}
+});
+
 test('operator owner lookup identifies the owner only on the recorded venue detail',async()=>{
  const {scope,venueId}=await ownedVenue('Owner detail');
  const request=await search('192.0.2.60');

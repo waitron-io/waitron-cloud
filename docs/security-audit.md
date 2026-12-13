@@ -71,10 +71,10 @@ subject UUID is the public comment ID. The event appears in the source venue’s
 organisation export and carries no comment text. Cloud clears the shared text
 in the same database transaction.
 
-The [staff report command](local-monitoring.md#inspect-staff-problem-reports)
+The country route used by the [staff report command](local-monitoring.md#inspect-staff-problem-reports)
 records `installation.staff_reports_read` for each box shown. The actor is the
-configured `platform_account` and the subject is the box. The command prints
-reports only after all of those events commit.
+signed-in `platform_account` operator and the subject is the box. Cloud returns
+the reports only after all of those events commit.
 
 The following actions record refusals if the session expires after Cloud
 identifies a venue, if proof or the session expires during a protected change,

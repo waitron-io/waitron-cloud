@@ -5,10 +5,9 @@ import {request as httpRequest} from 'node:http';
 import {test} from 'node:test';
 import {serve} from '@hono/node-server';
 import type {HttpBindings} from '@hono/node-server';
-import {createLeaseIssuer} from '@waitron-cloud/registration';
+import {createLeaseIssuer,staffProblemReports} from '@waitron-cloud/registration';
 import {connectedVenue,database} from '../../translation/test/fixtures.ts';
 import {createAccountApp} from '../src/app.ts';
-import {staffProblemReports} from '../../operations/src/staff-problem-reports.ts';
 
 const origin='https://cloud.example.test',source='packages/storage/src/archive.ts#write';
 const log={level:'error',code:'storage.disk_full',source};
@@ -59,7 +58,7 @@ test('a box sends a report and its description over loopback HTTP and the owner 
   }
   const automatic={code:log.code,source,version:'1.2.3',time:1700000000000,count:3,logs:[]};
   assert.equal((await f.request('error-report',f.box.proof('error-report',automatic,randomUUID(),f.box.lease))).status,200);
-  const view=await staffProblemReports(f.db.pool,'test');assert.equal(view.reports[0]!.description,'Synthetic printer stopped');
+  const {result:view}=await staffProblemReports(f.db.pool,'test','ES');assert.equal(view.reports[0]!.description,'Synthetic printer stopped');
   assert.deepEqual(view.groups,[{code:'storage.disk_full',version:'1.2.3',automaticOccurrences:'3',staffReports:1}]);
  }finally{await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));await f.db.close();}
 });

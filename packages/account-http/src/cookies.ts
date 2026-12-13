@@ -1,9 +1,8 @@
 import type { Context } from 'hono';
 import { setCookie } from 'hono/cookie';
 import { AccountHttpError } from './errors.ts';
-export function cookieNames(secure: boolean) {
-  return {session: secure ? '__Host-cloud_session' : 'cloud_session', csrf: secure ? '__Host-cloud_csrf' : 'cloud_csrf'};
-}
+import {cookieNames} from './cookie-names.ts';
+export {cookieNames} from './cookie-names.ts';
 export function readSessionCookie(c: Context, secure: boolean): string | undefined {
   const name = cookieNames(secure).session;
   const values = (c.req.header('cookie') ?? '').split(';').map(value => value.trim()).filter(value => value.split('=')[0] === name);

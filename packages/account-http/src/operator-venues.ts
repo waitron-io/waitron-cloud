@@ -2,7 +2,7 @@ import {randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
-import {AccountActionProofError,lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,transaction,type SecurityAuditEventType,type SecurityAuditInput} from '@waitron-cloud/registration';
+import {AccountActionProofError,lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,staffProblemReports,transaction,type SecurityAuditEventType,type SecurityAuditInput,type StaffReportEnvironment} from '@waitron-cloud/registration';
 import {featureRequestCountry,listCountryFeatureRequests,listFeatureRequestComments,lockVisibleFeatureRequest} from './country-feature-requests.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -66,6 +66,43 @@ async function findReports(client:PoolClient,scope:{organisationId:string;venueI
   installationId:row.installation_id,reportId:row.operation_id,reportedAt:row.reported_at.toISOString(),
   version:[row.version_major,row.version_minor,row.version_patch].join('.'),
  }))};
+}
+
+async function findFullReports(pool:Pool,country:string,environment:StaffReportEnvironment,actorId:string,
+ authorize:(client:PoolClient)=>Promise<string>){
+ const {scope,result}=await transaction(pool,async client=>{
+  await client.query('SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY');
+  await client.query("SET LOCAL statement_timeout='10s'");
+  return staffProblemReports(client,environment,country);
+ });
+ const boxes=[...new Map(scope.map(report=>[report.installationId,report])).values()];
+ return transaction(pool,async client=>{
+  await client.query("SET LOCAL statement_timeout='10s'");
+  await authorize(client);
+  if(boxes.length){
+   // Cleanup takes the organisation before the venue, installation and reports.
+   await client.query('SELECT id FROM organisations WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE',[boxes.map(box=>box.organisationId)]);
+   await client.query('SELECT id FROM venues WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE',[boxes.map(box=>box.venueId)]);
+   await client.query('SELECT id FROM installations WHERE id=ANY($1::uuid[]) ORDER BY id FOR SHARE',[boxes.map(box=>box.installationId)]);
+   const {rowCount}=await client.query(`SELECT r.operation_id
+    FROM jsonb_to_recordset($1::jsonb) AS expected(box uuid,report uuid,venue uuid,organisation uuid,business uuid)
+    JOIN installation_error_reports r ON r.installation_id=expected.box AND r.operation_id=expected.report
+    JOIN installations i ON i.id=r.installation_id AND i.venue_id=expected.venue
+    JOIN venues v ON v.id=i.venue_id AND v.organisation_id=expected.organisation AND v.legal_business_id=expected.business
+    JOIN legal_businesses b ON b.id=v.legal_business_id AND b.organisation_id=v.organisation_id
+    WHERE r.environment=$2 AND r.kind='staff' AND b.country_code=$3
+    ORDER BY r.installation_id,r.operation_id FOR SHARE OF r,b`,[JSON.stringify(scope.map(report=>({
+     box:report.installationId,report:report.reportId,venue:report.venueId,organisation:report.organisationId,business:report.businessId,
+    }))),environment,country]);
+   if(rowCount!==scope.length)throw missing();
+   for(const box of boxes.sort((a,b)=>a.organisationId.localeCompare(b.organisationId)||a.installationId.localeCompare(b.installationId))){
+    await audit(client,{organisationId:box.organisationId,venueId:box.venueId,type:'installation.staff_reports_read',
+     actorId,subjectKind:'installation',subjectId:box.installationId});
+   }
+  }
+  await authorize(client);
+  return result;
+ });
 }
 
 type ActionResult<T>={value:T}|{refusal:Error};
@@ -179,6 +216,10 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   })));
  }
  const venueId=typeof body.venueId==='string'&&uuid.test(body.venueId)?body.venueId:undefined;
+ if(listReports&&'environment' in body){
+  if(Object.keys(body).length!==1||(body.environment!=='test'&&body.environment!=='production'))throw invalid();
+  return c.json(await findFullReports(o.pool,o.country,body.environment,actor,authorize));
+ }
  if(revealEmail||listReports){
   if(!venueId||Object.keys(body).length!==(revealEmail?2:1))throw invalid();
   const {ownerAccountId}=body;
