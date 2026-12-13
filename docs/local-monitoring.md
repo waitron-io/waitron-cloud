@@ -432,29 +432,33 @@ backups do not carry this private record.
 
 ## Inspect staff problem reports
 
-To see what venue staff reported, run the reader against the country database
-with an explicit environment. Set `CLOUD_OPERATOR_ACCOUNT_ID` to an existing
-Cloud account in that database. The command uses this configured account as the
-actor in Activity history. It runs under your database credentials and has no
-Cloud sign-in.
+To see what venue staff reported, point the command at your country's test Cloud
+with the operator venue routes enabled. Run it in a terminal and sign in as the
+configured Cloud operator. Enter your email, password and the code from your
+email or authenticator if prompted. The password and code stay hidden as you type.
+The command supports test deployments with password and code sign-in. Production
+report access is still closed.
 
 ```sh
-node --env-file-if-exists=.env packages/operations/src/staff-reports-cli.ts --environment test
+node packages/operations/src/staff-reports-cli.ts \
+  --country-origin https://cloud.example.test --environment test
 ```
 
-`DATABASE_URL` selects the database. Choose `--environment test` or
-`--environment production` to select the saved report environment. The command prints JSON containing `environment`,
+You can use HTTP with `localhost`, `127.0.0.1` or `[::1]` in a local rehearsal
+with the operator routes enabled. The `production` choice exits with an error.
+The command prints JSON containing `environment`,
 `reports` and `groups`. It lists the latest 100 staff reports, newest first; ties
 use installation and report IDs. Empty attachments remain visible. Each report
 includes its venue, software version, structural error codes, installation details
 and any description sent by an administrator. Groups match code and version,
 count each staff report once and show automatic occurrence counts separately.
-Group counts cover the matching retained history, not just the latest 100 reports.
+Group counts cover all matching retained history in the country. Reports from
+boxes without a matching business country are omitted. Reports keep the
+environment recorded when they were sent, including after a venue is promoted.
 
-Keep this output private. The read-only connection makes at most two report
-queries. A second connection writes one history entry per box shown. Your
-database credentials need permission to record the entries. The command
-prints the reports only after the history commits. If reading or recording
+Keep this output private. Cloud reads the report data in a read-only transaction
+and records one Activity entry per box shown under your signed-in account. The
+command prints the reports only after the history commits. If reading or recording
 fails, it leaves standard output empty, prints a fixed error to standard error
 and exits with status 1. The JSON escapes bidirectional and control characters
 so a description cannot rearrange terminal output. The

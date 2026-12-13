@@ -613,8 +613,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    Cloud still needs production automatic report receipts, private bug status,
    authenticated country issue linking, and grant integration. Build the operator
    find screen on the [demo country routes](security-audit.md#recorded-events)
-   for venues, owner email and report summaries. Move the report command to
-   authenticated country routes without direct SQL access. Production use,
+   for venues, owner email and report summaries. Production operator access,
    account search outside a venue, and history for refused email displays or
    report listings remain open.
    Joining country lists waits for a second country and an

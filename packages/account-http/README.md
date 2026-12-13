@@ -335,6 +335,16 @@ credentials, configuration and raw errors. The portal downloads the JSON with a
 timestamped filename. See the [operations status guide](../../docs/operations-status.md)
 for the full customer-facing redaction boundary.
 
+## Read staff reports as a country operator
+
+In a test Cloud with operator venue routes enabled, use the country operator's
+session, `Origin` and `X-CSRF-Token` to POST `{ "environment": "test" }` to
+`/api/account/operator/venues/reports/find`. The response contains up to 100 staff
+reports and groups by code and version. Cloud records one Activity entry per box
+before it returns the report content. A request with just `{ "venueId": "…" }`
+continues to list up to ten report summaries for that venue. Production servers
+keep the operator venue routes disabled. [Staff report command](../../docs/local-monitoring.md#inspect-staff-problem-reports)
+
 ## Limits and errors
 
 All responses disable caching and referrer forwarding, and set `nosniff`. Errors use
