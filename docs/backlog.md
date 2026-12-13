@@ -610,8 +610,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    covers sending, voting, anonymous comments and hiding shared text. The [account check](../packages/account-http/test/country-feature-requests.test.ts)
    checks that two venues or successive owners in the same organisation share a vote. The Waitron
    feature form remains open.
-   Cloud still needs production automatic report receipts, private bug status,
-   authenticated country issue linking, and grant integration. Production operator access,
+   Cloud still needs production support for automatic report receipts and private bug status.
+   Authenticated country issue linking, GitHub status refresh and grant integration remain open. Production operator access,
    account search outside a venue, and history for refused email displays or
    report listings remain open.
    Joining country lists waits for a second country and an

@@ -12,12 +12,13 @@ import {database} from './fixtures.ts';
 const origin='https://cloud.example.test';
 const operator=randomUUID(),customer=randomUUID(),organisation=randomUUID(),business=randomUUID();
 const readOperator=randomUUID();
-const searchOperator=randomUUID();
+const searchOperator=randomUUID(),statusOperator=randomUUID();
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{
  db=await database();
- await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2),($3),($4)',[operator,customer,readOperator,searchOperator]);
+ await db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1),($2),($3),($4),($5)',[operator,customer,readOperator,searchOperator,statusOperator]);
  await db.pool.query("INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,'venue-operator@example.test','synthetic-hash',clock_timestamp()),($2,'venue-customer@example.test','synthetic-hash',clock_timestamp())",[operator,customer]);
+ await db.pool.query("INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,'status-operator@example.test','synthetic-hash',clock_timestamp())",[statusOperator]);
  await db.pool.query('INSERT INTO organisations(id) VALUES($1)',[organisation]);
  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,country_code) VALUES($1,$2,'ES')",[business,organisation]);
 });
@@ -30,7 +31,7 @@ function app(enabled=true,production=false,countryCode='ES',operatorAccountId=op
 }
 const session=(accountId=operator)=>transaction(db.pool,c=>createSession(c,accountId));
 const send=(app:ReturnType<typeof createAccountApp>,actor?:Awaited<ReturnType<typeof session>>,ip='192.0.2.25')=>
- async (path:'read'|'owner-account/reveal-email'|'reports/find'|'address-lookup'|'paid-mail-resume'|'feature-requests/list'|'feature-requests/hide'|'feature-requests/comments/list'|'feature-requests/comments/hide',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
+ async (path:'read'|'owner-account/reveal-email'|'reports/find'|'reports/status'|'address-lookup'|'paid-mail-resume'|'feature-requests/list'|'feature-requests/hide'|'feature-requests/comments/list'|'feature-requests/comments/hide',body:unknown)=>app.request(origin+'/api/account/operator/venues/'+path,{
   method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':actor?.csrfToken??'',
    cookie:actor?'__Host-cloud_session='+actor.token:''},body:JSON.stringify(body),
  },{incoming:{socket:{remoteAddress:ip}}} as HttpBindings);
@@ -226,10 +227,10 @@ async function twoOrganisations(){
  return scopes as [typeof scopes[number],typeof scopes[number]];
 }
 
-async function ownedVenue(name:string){
+async function ownedVenue(name:string,environment='test'){
  const [scope]=await twoOrganisations();
  await db.pool.query('INSERT INTO organisation_memberships(organisation_id,account_id,is_owner) VALUES($1,$2,true)',[scope.organisation,customer]);
- return {scope,venueId:await venue(name,'test',scope)};
+ return {scope,venueId:await venue(name,environment,scope)};
 }
 
 const searchApp=(enabled=true,country='ES')=>app(enabled,false,country,searchOperator);
@@ -736,4 +737,175 @@ test('staff see anonymous comments and record only the first hide', async () => 
   assert.equal(reply.status, 404);
   assert.deepEqual(await reply.json(), {error: 'not_found'});
  }
+});
+
+async function privateReport(name:string,environment='test'){
+ const {scope,venueId}=await ownedVenue(name,environment);
+ await db.pool.query("UPDATE organisation_memberships SET owner_since='2026-12-01' WHERE organisation_id=$1",[scope.organisation]);
+ const installationId=randomUUID();
+ await db.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',[installationId,venueId,randomUUID()]);
+ const insert=async({kind='staff',environment='test',at='2026-12-02',owner=customer,receipt='{}'}:
+  {kind?:string;environment?:string;at?:string;owner?:string|null;receipt?:string|null}={})=>{
+  const reportId=randomUUID();
+  await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,
+   version_major,version_minor,version_patch,reported_at,logs,details,description,code,source,occurrences,staff_receipt_owner_id,staff_report_body)
+   VALUES($1,$2,$3,repeat('a',64),$4,1,2,3,$5,'[]',CASE WHEN $4='staff' THEN '{}'::jsonb END,
+    CASE WHEN $4='staff' THEN 'Synthetic details' END,CASE WHEN $4='automatic' THEN 'error' END,
+    CASE WHEN $4='automatic' THEN 'source' END,CASE WHEN $4='automatic' THEN 1 END,$6,$7)`,
+   [installationId,reportId,environment,kind,at,owner,receipt]);
+  return reportId;
+ };
+ const reportId=await insert();
+ const status=async()=>(await db.pool.query('SELECT bug_status,fixed_version FROM installation_error_reports WHERE installation_id=$1 AND operation_id=$2',
+  [installationId,reportId])).rows[0];
+ const history=async()=>(await db.pool.query(`SELECT event_type,actor_id,subject_kind,subject_id FROM security_audit_events
+  WHERE venue_id=$1 ORDER BY occurred_at,id`,[venueId])).rows;
+ return {scope,ids:{venueId,installationId,reportId},insert,status,history};
+}
+
+test('private bug status changes appear in the owner’s sent reports and each change records the box',async()=>{
+ const {ids,scope,status,history}=await privateReport('Private status');
+ const actor=await session(statusOperator);await openProofWindow(db.pool,actor.token);
+ const request=send(app(true,false,'ES',statusOperator),actor,'192.0.2.90');
+ for(const [next,fixedVersion] of [['open',null],['in_progress',null],['fixed','1.2.4'],['fixed','1.2.4'],['open',null]] as const){
+  const response=await request('reports/status',{...ids,status:next,...(fixedVersion?{fixedVersion}:{})});
+  assert.equal(response.status,200,await response.clone().text());
+  assert.deepEqual(await response.json(),{status:next,fixedVersion});
+  if(next==='in_progress'){
+   await db.pool.query(`UPDATE installation_error_reports SET bug_issue_repository='waitron-io/waitron-cloud',bug_issue_number=18
+    WHERE installation_id=$1 AND operation_id=$2`,[ids.installationId,ids.reportId]);
+  }
+  if(next==='fixed'){
+   const owner=await session(customer);
+   const sent=await app().request(origin+'/api/account/sent-reports/list',{
+    method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':owner.csrfToken,
+     cookie:'__Host-cloud_session='+owner.token},body:JSON.stringify({venueId:ids.venueId}),
+   },{incoming:{socket:{remoteAddress:'192.0.2.90'}}} as HttpBindings);
+   assert.equal(sent.status,200,await sent.clone().text());
+   assert.deepEqual((await sent.json()).reports,[{installationId:ids.installationId,reportId:ids.reportId,
+    reportedAt:'2026-12-02T00:00:00.000Z',version:'1.2.3',bugStatus:'fixed',fixedVersion:'1.2.4'}]);
+  }
+ }
+ assert.deepEqual(await status(),{bug_status:'open',fixed_version:null});
+ assert.deepEqual((await db.pool.query(`SELECT bug_issue_repository,bug_issue_number FROM installation_error_reports
+  WHERE installation_id=$1 AND operation_id=$2`,[ids.installationId,ids.reportId])).rows,
+ [{bug_issue_repository:'waitron-io/waitron-cloud',bug_issue_number:18}]);
+ assert.deepEqual(await history(),Array.from({length:3},()=>({event_type:'installation.bug_status_changed',
+  actor_id:statusOperator,subject_kind:'installation',subject_id:ids.installationId})));
+ const owner=await session(customer);
+ const activity=await app().request(origin+'/api/account/security-audit/read',{
+  method:'POST',headers:{origin,'content-type':'application/json','x-csrf-token':owner.csrfToken,
+   cookie:'__Host-cloud_session='+owner.token},body:JSON.stringify({organisationId:scope.organisation}),
+ },{incoming:{socket:{remoteAddress:'192.0.2.90'}}} as HttpBindings);
+ assert.equal(activity.status,200,await activity.clone().text());
+ const {events}=await activity.json();
+ assert.deepEqual(events.map((event:{bugStatusChange?:unknown})=>event.bugStatusChange),[
+  {reportVersion:'1.2.3',status:'open',fixedVersion:null},
+  {reportVersion:'1.2.3',status:'fixed',fixedVersion:'1.2.4'},
+  {reportVersion:'1.2.3',status:'in_progress',fixedVersion:null},
+ ]);
+});
+
+test('private bug status only accepts a known status and canonical version when fixed',async()=>{
+ const {ids,history}=await privateReport('Status validation');
+ const actor=await session(statusOperator);await openProofWindow(db.pool,actor.token);
+ const request=send(app(true,false,'ES',statusOperator),actor,'192.0.2.91');
+ for(const body of [{status:'closed'},{status:'fixed'},{status:'fixed',fixedVersion:'01.2.4'},
+  {status:'fixed',fixedVersion:'1.2.4-beta'},{status:'open',fixedVersion:null},
+  {status:'open',fixedVersion:'1.2.4'},{status:'open',issue:'synthetic'}]){
+  assert.equal((await request('reports/status',{...ids,...body})).status,400,JSON.stringify(body));
+ }
+ assert.deepEqual(await history(),[]);
+});
+
+test('private bug status requires the demo operator, fresh proof and a report visible to the current owner',async()=>{
+ const {ids,insert,status,history}=await privateReport('Private report authority');
+ const actor=await session(statusOperator);
+ const request=send(app(true,false,'ES',statusOperator),actor,'192.0.2.92');
+ const body={...ids,status:'open'};
+ for(const venueId of [ids.venueId,randomUUID()]){
+  const unproved=await request('reports/status',{...body,venueId});
+  assert.equal(unproved.status,403);
+  assert.deepEqual(await unproved.json(),{error:'proof_required'});
+ }
+ await openProofWindow(db.pool,actor.token);
+ assert.equal((await send(app(false,false,'ES',statusOperator),actor)('reports/status',body)).status,404);
+ assert.equal((await send(app(false,true,'ES',statusOperator),actor)('reports/status',body)).status,404);
+ const denied=await send(app(true,false,'ES',statusOperator),await session(customer))('reports/status',body);
+ assert.equal(denied.status,403);
+ assert.deepEqual(await denied.json(),{error:'permission_denied'});
+ assert.equal((await send(app(true,false,'FR',statusOperator),actor)('reports/status',body)).status,404);
+ const {ids:outside,scope:otherScope}=await privateReport('Other venue report');
+ const {ids:production}=await privateReport('Production venue report','production');
+ for(const target of [{venueId:outside.venueId},{installationId:outside.installationId},
+  {reportId:await insert({at:'2026-11-30'})},{reportId:await insert({owner:operator})},
+  {reportId:await insert({receipt:null})},{reportId:await insert({kind:'automatic'})},
+  {reportId:await insert({environment:'production'})}]){
+  assert.equal((await request('reports/status',{...body,...target,status:'in_progress'})).status,404,JSON.stringify(target));
+ }
+ assert.equal((await request('reports/status',{...production,status:'in_progress'})).status,404);
+ await db.pool.query('UPDATE cloud_accounts SET recovery_organisation_id=$1 WHERE id=$2',[otherScope.organisation,customer]);
+ try{assert.equal((await request('reports/status',{...body,status:'in_progress'})).status,404);}
+ finally{await db.pool.query('UPDATE cloud_accounts SET recovery_organisation_id=NULL WHERE id=$1',[customer]);}
+ assert.deepEqual(await status(),{bug_status:null,fixed_version:null});
+ assert.deepEqual(await history(),[]);
+});
+
+test('private bug status refuses expired proof after the report lock and rolls back a failed history write',async()=>{
+ const {ids,status,history}=await privateReport('Report lock');
+ const actor=await session(statusOperator);await openProofWindow(db.pool,actor.token);
+ const request=send(app(true,false,'ES',statusOperator),actor,'192.0.2.93');
+ const body={...ids,status:'in_progress'};
+ let pending:Promise<Response>|undefined;
+ await transaction(db.secondPool,async blocker=>{
+  await blocker.query('SELECT 1 FROM installation_error_reports WHERE installation_id=$1 AND operation_id=$2 FOR UPDATE',
+   [ids.installationId,ids.reportId]);
+  const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
+  const tokenHash=createHash('sha256').update(actor.token).digest('hex');
+  const {rows:[{deadline}]}=await db.pool.query(`UPDATE cloud_sessions SET action_proved_at=clock_timestamp()-interval '596 seconds'
+   WHERE token_hash=$1 RETURNING action_proved_at+interval '10 minutes' AS deadline`,[tokenHash]);
+  pending=request('reports/status',{...body,status:'open'});
+  await waitLock(db.pool,db.schema,'FOR NO KEY UPDATE OF r',pid);
+  await blocker.query("SELECT pg_sleep(GREATEST(0,EXTRACT(epoch FROM ($1::timestamptz-clock_timestamp())))+0.05)",[deadline]);
+ }).catch(async error=>{
+  const response=await pending;
+  if(response)assert.equal(response.status,403,await response.clone().text());
+  throw error;
+ });
+ const refused=await pending!;
+ assert.equal(refused.status,403,await refused.clone().text());
+ assert.deepEqual(await refused.json(),{error:'proof_required'});
+ assert.deepEqual(await history(),[{event_type:'installation.bug_status_change_refused',
+  actor_id:statusOperator,subject_kind:'installation',subject_id:ids.installationId}]);
+ assert.deepEqual(await status(),{bug_status:null,fixed_version:null});
+ await openProofWindow(db.pool,actor.token);
+ await db.pool.query(`ALTER TABLE security_audit_events ADD CONSTRAINT refuse_bug_status_audit
+  CHECK(event_type<>'installation.bug_status_changed') NOT VALID`);
+ try{
+  assert.equal((await request('reports/status',body)).status,503);
+  assert.deepEqual(await status(),{bug_status:null,fixed_version:null});
+  assert.equal((await history()).length,1);
+ }finally{await db.pool.query('ALTER TABLE security_audit_events DROP CONSTRAINT refuse_bug_status_audit');}
+});
+
+test('private bug status undoes its update when proof ends before the history commits',async()=>{
+ const {ids,status,history}=await privateReport('Update loses proof');
+ const actor=await session(statusOperator);await openProofWindow(db.pool,actor.token);
+ const tokenHash=createHash('sha256').update(actor.token).digest('hex');
+ await db.pool.query(`CREATE FUNCTION refuse_bug_status() RETURNS trigger LANGUAGE plpgsql AS $$
+ BEGIN
+  UPDATE cloud_sessions SET action_proved_at=NULL WHERE token_hash='${tokenHash}';
+  RETURN NEW;
+ END $$;
+ CREATE TRIGGER refuse_bug_status BEFORE INSERT ON security_audit_events FOR EACH ROW
+  WHEN (NEW.event_type='installation.bug_status_changed') EXECUTE FUNCTION refuse_bug_status()`);
+ try{
+  const request=send(app(true,false,'ES',statusOperator),actor,'192.0.2.94');
+  const response=await request('reports/status',{...ids,status:'in_progress'});
+  assert.equal(response.status,403,await response.clone().text());
+  assert.deepEqual(await response.json(),{error:'proof_required'});
+  assert.deepEqual(await status(),{bug_status:null,fixed_version:null});
+  assert.deepEqual(await history(),[{event_type:'installation.bug_status_change_refused',
+   actor_id:statusOperator,subject_kind:'installation',subject_id:ids.installationId}]);
+ }finally{await db.pool.query('DROP TRIGGER refuse_bug_status ON security_audit_events; DROP FUNCTION refuse_bug_status()');}
 });

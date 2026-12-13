@@ -466,25 +466,30 @@ so a description cannot rearrange terminal output. The
 submission format and the synthetic test command. Triage and Waitron's report form
 remain separate work.
 
-## Link a test report to an issue
+## Set bug status on a test report
 
-Use the reader above to get the `installationId` and `reportId` of an exact
-report. Sign in to GitHub with `gh` and give the status command those two IDs,
-the repository and a positive issue number. Use the `DATABASE_URL` for the
-country that stores the report. The command requires both the saved report and
-its venue to be marked test.
+Find the `venueId`, `installationId` and `reportId` with the staff report
+command above. Run the status command from a terminal, with the origin of the
+country demo that received the report. Sign in as its operator and confirm the
+change with a new emailed or authenticator code.
 
 ```sh
-node --env-file-if-exists=.env packages/operations/src/staff-bug-status-cli.ts \
-  "$installation_id" "$report_id" clintongormley/waitron "$issue_number"
+node packages/operations/src/set-staff-bug-status-cli.ts \
+  --country-origin "$country_origin" --environment test \
+  "$venue_id" "$installation_id" "$report_id" fixed 1.2.4
 ```
 
-You can also use `waitron-io/waitron-cloud`. GitHub receives only the issue
-address. The command prints a status and the fix version when it finds one.
-An `in progress` label means **Being worked on**. A single `fixed in X.Y.Z`
-label with a valid version means **Fixed in version X.Y.Z**. Labels are
-case-insensitive. Closing an issue alone leaves it **Open**.
+Use `open` or `in_progress` without a version. Use `fixed` with a release
+version made of three numbers, such as `1.2.4`. Cloud changes only a test
+staff report that the venue's current owner can read in **Sent reports**.
+The command prints the saved status and fix version.
 
-Rerun the command to refresh the status or correct the issue link. A failed
-lookup keeps the last saved status. Production linking awaits the staff route
-that authenticates by country and records staff history.
+```json
+{"status":"fixed","fixedVersion":"1.2.4"}
+```
+
+Cloud records each change in the venue’s **Activity history**. Repeating
+the current status adds no new Activity row.
+
+Saved GitHub issue links stay with their reports. Issue linking and
+status refresh from GitHub await the authenticated linking route.

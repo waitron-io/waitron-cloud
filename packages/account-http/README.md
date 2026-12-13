@@ -345,6 +345,14 @@ before it returns the report content. A request with just `{ "venueId": "…" }`
 continues to list up to ten report summaries for that venue. Production servers
 keep the operator venue routes disabled. [Staff report command](../../docs/local-monitoring.md#inspect-staff-problem-reports)
 
+To set bug status, send `venueId`, `installationId`, `reportId` and `status`
+to POST `/api/account/operator/venues/reports/status` with the same headers and
+fresh account action proof. Send `fixedVersion` only for `fixed`. The other
+statuses are `open` and `in_progress`. The route is available in test Cloud for
+staff reports visible to the venue’s current owner. Cloud records a status
+change or a refusal after proof expires on a matched report in Activity.
+[Bug status command](../../docs/local-monitoring.md#set-bug-status-on-a-test-report)
+
 ## Limits and errors
 
 All responses disable caching and referrer forwarding, and set `nosniff`. Errors use

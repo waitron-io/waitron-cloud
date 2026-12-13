@@ -44,7 +44,9 @@ test('writer returns one stable fixed-shape event and rejects a conflicting retr
  const retry=await transaction(pool,client=>recordSecurityAuditEvent(client,event));
  assert.deepEqual(retry,first);assert.match(first.id,/^[0-9a-f-]{36}$/);assert.ok(Number.isFinite(Date.parse(first.occurredAt)));
  const row=(await pool.query('SELECT * FROM security_audit_events')).rows[0];
- assert.deepEqual(Object.keys(row).sort(),['actor_id','actor_kind','event_type','id','occurred_at','organisation_id','source_id','subject_id','subject_kind','venue_id']);
+ assert.deepEqual(Object.keys(row).sort(),['actor_id','actor_kind','bug_fixed_version','bug_report_version','bug_status',
+  'event_type','id','occurred_at','organisation_id','source_id','subject_id','subject_kind','venue_id']);
+ assert.deepEqual([row.bug_report_version,row.bug_status,row.bug_fixed_version],[null,null,null]);
  await assert.rejects(transaction(pool,client=>recordSecurityAuditEvent(client,{...event,actorId:other})),/security_audit_conflict/);
  assert.equal((await pool.query('SELECT count(*) FROM security_audit_events')).rows[0].count,'1');
 });
@@ -89,6 +91,28 @@ test('owner pages are passive, tenant-scoped and stable when timestamps tie',asy
  await assert.rejects(store.page(token,{organisationId:organisation,limit:0}),/invalid_input/);
  await pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[owner]);
  await assert.rejects(store.page(token,{organisationId:organisation,limit:2}),/permission_denied/);
+});
+
+test('a successor owner keeps earlier Activity rows without the previous owner’s report details',async()=>{
+ const earlier=randomUUID(),current=randomUUID(),box=randomUUID();
+ await pool.query(`INSERT INTO security_audit_events
+  (id,occurred_at,organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id,
+   bug_report_version,bug_status,bug_fixed_version)
+  VALUES($1,'2026-09-26T04:00:00.123400Z',$3,$4,'installation.bug_status_changed','platform_account',$5,'installation',$6,$7,'1.2.3','fixed','1.2.4'),
+        ($2,'2026-09-26T04:00:00.123600Z',$3,$4,'installation.bug_status_changed','platform_account',$5,'installation',$6,$8,'1.2.5','in_progress',NULL)`,
+ [earlier,current,organisation,venue,randomUUID(),box,randomUUID(),randomUUID()]);
+ await transaction(pool,async client=>{
+  await client.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1 AND organisation_id=$2',[owner,organisation]);
+  await client.query(`UPDATE organisation_memberships SET is_owner=true,owner_since='2026-09-26T04:00:00.123500Z'
+   WHERE account_id=$1 AND organisation_id=$2`,[other,organisation]);
+ });
+ const successor=(await transaction(pool,client=>createSession(client,other))).token;
+ const {events}=await store.page(successor,{organisationId:organisation,limit:10});
+ assert.deepEqual(events.map(event=>event.id),[current,earlier]);
+ assert.deepEqual(events[0]?.bugStatusChange,{reportVersion:'1.2.5',status:'in_progress',fixedVersion:null});
+ assert.equal(events[1]?.type,'installation.bug_status_changed');
+ assert.equal(events[1]?.subjectId,box);
+ assert.equal(Object.hasOwn(events[1]!,'bugStatusChange'),false);
 });
 
 test('cursor preserves PostgreSQL precision across events in one millisecond',async()=>{

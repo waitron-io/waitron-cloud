@@ -77,6 +77,18 @@ records `installation.staff_reports_read` for each box shown. The actor is the
 signed-in `platform_account` operator and the subject is the box. Cloud returns
 the reports only after all of those events commit.
 
+The [bug status command](local-monitoring.md#set-bug-status-on-a-test-report)
+records `installation.bug_status_changed` in the same transaction that saves
+a changed status. The event names the venue, the signed-in country operator
+and the sending box. It also saves the report's software version and the new
+status, with the fix version when applicable. **Activity history** shows those
+details for changes made during your current ownership. After a transfer, you
+can still see earlier status-change rows and their box references. Later status
+changes leave the saved entries intact. If proof expires after Cloud matches
+the report, Cloud records
+`installation.bug_status_change_refused` with the venue, operator and box.
+Both events keep report contents and GitHub details private.
+
 The following actions record refusals if the session expires after Cloud
 identifies a venue, if proof or the session expires during a protected change,
 or if a paid email pause is already out of date. The export names the
@@ -112,7 +124,9 @@ by name and show short references for venues, the people or boxes that acted,
 and what the action concerned. The history includes the
 refusals above. **Account email shown** records that an operator displayed a
 verified email, and **Sent reports listed** records each box included in the
-operator’s list. The history omits the address and report contents.
+operator’s list. **Sent report status changed** and **Sent report status change
+refused** identify the box that sent the affected report. The history omits
+the address and report contents.
 
 Send `POST /api/account/security-audit/read` from the configured portal origin with the live session cookie and its `X-CSRF-Token`:
 
@@ -144,6 +158,10 @@ Only a current owner of that organisation can read the page. The read is passive
   "nextCursor": null
 }
 ```
+
+For changes during your current ownership, an `installation.bug_status_changed`
+event also has `bugStatusChange` with `reportVersion`, `status` and
+`fixedVersion`. The fix version is `null` for `open` and `in_progress`.
 
 When `nextCursor` is not null, send it unchanged in the next request with the same organisation and limit. The cursor is an opaque position, not authority. Current ownership is checked on every page.
 

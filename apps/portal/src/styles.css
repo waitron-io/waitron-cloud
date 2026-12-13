@@ -114,7 +114,7 @@ summary { cursor: pointer; }
 .account-security h3 { font-size: 1.05rem; }
 .sessions, .passkeys { margin-block-start: 1.25rem; }
 .passkeys { border-block-start: 1px solid var(--wt-color-border); padding-block-start: .5rem; }
-.session-list, .passkey-list, .staff-history-list { list-style: none; margin: 1rem 0; padding: 0; }
+.session-list, .passkey-list, .staff-history-list, .sent-reports ul { list-style: none; margin: 1rem 0; padding: 0; }
 .session-list li, .passkey-list li, .staff-history-list li { align-items: center; display: flex; gap: 1rem; justify-content: space-between; margin: .75rem 0; }
 .staff-history { --wt-form-actions-in-place: true; }
 .staff-history wt-form-actions { margin-block-start: var(--wt-space-2); position: static; }

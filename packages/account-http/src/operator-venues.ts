@@ -1,13 +1,14 @@
 import {randomUUID} from 'node:crypto';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
-import {IdentityError,resolveSession} from '@waitron-cloud/identity';
-import {AccountActionProofError,lockPaidMailPause,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,staffProblemReports,transaction,type SecurityAuditEventType,type SecurityAuditInput} from '@waitron-cloud/registration';
+import {IdentityError,organisationScopeSql,resolveSession} from '@waitron-cloud/identity';
+import {AccountActionProofError,BoxErrorReportError,lockPaidMailPause,parseBoxReportVersion,resumePaidMail,type PaidMailPause,recordSecurityAuditEvent,requireAccountActionProof,securityAuditSourceId,staffProblemReports,transaction,type SecurityAuditEventType,type SecurityAuditInput} from '@waitron-cloud/registration';
 import {featureRequestCountry,listCountryFeatureRequests,listFeatureRequestComments,lockVisibleFeatureRequest} from './country-feature-requests.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
 import {readBoundedJsonObject} from './request.ts';
+import {staffReportReceiptScope} from './sent-reports.ts';
 
 const base='/api/account/operator/venues';
 const uuid=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
@@ -124,14 +125,61 @@ function afterCommit<T>(result:ActionResult<T>):T{
  return result.value;
 }
 
+type BugStatus='open'|'in_progress'|'fixed';
+function bugStatusInput(body:Record<string,unknown>):{installationId:string;reportId:string;status:BugStatus;fixedVersion:string|null}{
+ const {installationId,reportId,status,fixedVersion}=body;
+ if(typeof installationId!=='string'||!uuid.test(installationId)||typeof reportId!=='string'||!uuid.test(reportId)
+  ||(status!=='open'&&status!=='in_progress'&&status!=='fixed')||Object.keys(body).length!==(status==='fixed'?5:4))throw invalid();
+ if(status!=='fixed'){
+  if('fixedVersion' in body)throw invalid();
+  return {installationId,reportId,status,fixedVersion:null};
+ }
+ if(typeof fixedVersion!=='string')throw invalid();
+ try{parseBoxReportVersion(fixedVersion);}
+ catch(error){if(error instanceof BoxErrorReportError)throw invalid();throw error;}
+ return {installationId,reportId,status,fixedVersion};
+}
+
+async function changeBugStatus(client:PoolClient,country:string,venueId:string,actorId:string,
+ input:ReturnType<typeof bugStatusInput>,prove:(client:PoolClient)=>Promise<unknown>){
+ await prove(client);
+ const organisationId=await lockSearchVenue(client,country,venueId);
+ const {installationId,reportId,status,fixedVersion}=input;
+ const box=await client.query(`SELECT i.id FROM installations i JOIN venues v ON v.id=i.venue_id
+  JOIN legal_businesses b ON b.id=v.legal_business_id AND b.organisation_id=v.organisation_id
+  WHERE b.country_code=$1 AND v.id=$2 AND i.id=$3 FOR SHARE OF i,b`,[country,venueId,installationId]);
+ if(!box.rowCount)throw missing();
+ const {rows:[report]}=await client.query<Pick<ReportSummaryRow,'version_major'|'version_minor'|'version_patch'>&{bug_status:BugStatus|null;fixed_version:string|null}>(`
+  SELECT r.bug_status,r.fixed_version,r.version_major,r.version_minor,r.version_patch FROM installation_error_reports r
+  JOIN organisation_memberships m ON m.organisation_id=$3 AND m.is_owner
+  WHERE r.installation_id=$1 AND r.operation_id=$2 AND r.environment='test'
+   AND ${staffReportReceiptScope('m.account_id','m.owner_since')}
+   AND ${organisationScopeSql('m.account_id','m.organisation_id')} FOR NO KEY UPDATE OF r FOR SHARE OF m`,
+ [installationId,reportId,organisationId]);
+ if(!report){await prove(client);throw missing();}
+ const subject={organisationId,venueId,actorId,subjectKind:'installation' as const,subjectId:installationId};
+ return recordRefusal(client,[{...subject,type:'installation.bug_status_change_refused'}],async()=>{
+  await prove(client);
+  if((report.bug_status??'open')!==status||report.fixed_version!==fixedVersion){
+   await client.query('UPDATE installation_error_reports SET bug_status=$3,fixed_version=$4 WHERE installation_id=$1 AND operation_id=$2',
+    [installationId,reportId,status,fixedVersion]);
+   const reportVersion=`${report.version_major}.${report.version_minor}.${report.version_patch}`;
+   await audit(client,{...subject,type:'installation.bug_status_changed',bugStatusChange:{reportVersion,status,fixedVersion}});
+   await prove(client);
+  }
+  return {status,fixedVersion};
+ });
+}
+
 type Boundary={pool:Pool;operator:string|undefined;country:string;featureRequests:boolean;secure:boolean;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>};
 export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
  const path=c.req.path,resume=path===base+'/paid-mail-resume';
  const revealEmail=path===base+'/owner-account/reveal-email',listReports=path===base+'/reports/find';
+ const changeStatus=path===base+'/reports/status';
  const listFeatures=path===base+'/feature-requests/list',hideFeature=path===base+'/feature-requests/hide';
  const listComments=path===base+'/feature-requests/comments/list',hideComment=path===base+'/feature-requests/comments/hide';
  if(!o||((listFeatures||hideFeature||listComments||hideComment)?!o.featureRequests:
-  !resume&&!revealEmail&&!listReports&&path!==base+'/read'&&path!==base+'/address-lookup'))throw missing();
+  !resume&&!revealEmail&&!listReports&&!changeStatus&&path!==base+'/read'&&path!==base+'/address-lookup'))throw missing();
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==o.origin)throw new AccountHttpError(403,'forbidden');
  const token=readSessionCookie(c,o.secure)??'',csrfToken=c.req.header('x-csrf-token')??'';
@@ -217,6 +265,11 @@ export async function operatorVenuesResponse(c:Context,o:Boundary|undefined){
   })));
  }
  const venueId=typeof body.venueId==='string'&&uuid.test(body.venueId)?body.venueId:undefined;
+ if(changeStatus){
+  if(!venueId)throw invalid();
+  const input=bugStatusInput(body);
+  return c.json(afterCommit(await transaction(o.pool,client=>changeBugStatus(client,o.country,venueId,actor,input,prove))));
+ }
  if(listReports&&'environment' in body){
   if(Object.keys(body).length!==1||body.environment!=='test')throw invalid();
   return c.json(await findFullReports(o.pool,o.country,actor,authorize));
