@@ -28,6 +28,8 @@ const activity = {
  'feature_request_comment.hidden': 'historyCommentHidden',
  'installation.staff_reports_read': 'historyReportsRead',
  'installation.staff_reports_listed': 'historyReportsListed',
+ 'installation.bug_status_changed': 'historyBugStatusChanged',
+ 'installation.bug_status_change_refused': 'historyBugStatusRefused',
  'account.email_displayed': 'historyEmailDisplayed',
  'venue.address_lookup_refused': 'historyLookupRefused',
  'venue.paid_mail_resume_refused': 'historyMailResumeRefused',

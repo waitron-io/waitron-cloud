@@ -21,7 +21,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
   ${reports.error ? html`<p role="alert">${c[reports.error]}</p>${permissionActions(app, reports.error)}` : nothing}
   ${reports.pending ? html`<p role="status">${c.wait}</p>` : nothing}
   ${reports.page && !reports.page.reports.length ? html`<p>${c.noSentReports}</p>` : nothing}
-  ${reports.page?.reports.length ? html`<ul>${reports.page.reports.map(report => {
+  ${reports.page?.reports.length ? html`<ul role="list">${reports.page.reports.map(report => {
    const label = report.kind === 'feature-request' ? c.sentFeatureSuggestion
     : report.kind === 'automatic' ? `${c.sentAutomaticReport} · ${report.version}` : report.version;
    const status = report.kind !== undefined ? ''

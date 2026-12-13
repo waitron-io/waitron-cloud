@@ -23,6 +23,8 @@ const examples = [
  ['feature_request_comment.hidden', 'platform_account', 'feature_request_comment', 'Feature request comment hidden'],
  ['installation.staff_reports_read', 'platform_account', 'installation', 'Reports and diagnostics viewed'],
  ['installation.staff_reports_listed', 'platform_account', 'installation', 'Sent reports listed'],
+ ['installation.bug_status_changed', 'platform_account', 'installation', 'Sent report status changed'],
+ ['installation.bug_status_change_refused', 'platform_account', 'installation', 'Sent report status change refused'],
  ['account.email_displayed', 'platform_account', 'account', 'Account email shown'],
  ['venue.address_lookup_refused', 'platform_account', 'venue', 'Address suggestion change refused'],
  ['venue.paid_mail_resume_refused', 'platform_account', 'venue', 'Paid email resume refused'],
@@ -99,6 +101,7 @@ test('an owner reads staff history without a connected box', async () => {
   await open('es');
   for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
    'Informes enviados listados', 'Correo de la cuenta mostrado',
+   'Estado del informe enviado cambiado', 'Cambio de estado del informe enviado rechazado',
    'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
    'Solicitud de ocultar un comentario rechazada']) {
    assert.equal(await rows.getByText(label, {exact: true}).count(), 1);

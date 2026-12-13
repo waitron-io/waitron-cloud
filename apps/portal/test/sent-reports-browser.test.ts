@@ -72,6 +72,10 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
     statusSaved = true;
    }
    const item = region.getByRole('button', {name: locale === 'en' ? /1\.2\.3.*Fixed in version 1\.2\.4/ : /1\.2\.3.*Corregido en la versión 1\.2\.4/});
+   await item.waitFor();
+   const reportList = region.getByRole('list');
+   assert.equal(await reportList.getByRole('listitem').first().evaluate(row => getComputedStyle(row).listStyleType),
+    'none', 'Sent reports should use the same marker-free list as Activity history');
    await item.focus();
    await page.keyboard.press('Enter');
    await region.locator('pre').nth(1).waitFor();
