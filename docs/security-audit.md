@@ -19,7 +19,7 @@ requirements separately.
 - venue views, address suggestion changes, paid-mail resumes and moderation in the LAN action demo
 - verified owner email displays and staff report listings in the LAN action demo
 - staff report and diagnostic reads through the report command
-- refusals for operator reads and changes once Cloud knows the affected venue
+- refusals for venue views and the protected changes listed below
 
 Each event contains a stable event UUID, timestamp, organisation, optional venue, fixed event type, actor kind and UUID, and subject kind and UUID. A local approval's actor is labelled `local_authority`; its UUID is the existing verified receipt reference, not a claim that Cloud knows the local person's identity.
 
@@ -47,9 +47,9 @@ request the verified address separately with the venue and that account ID.
 Cloud records `account.email_displayed` with the venue and account IDs before
 returning the address. It refuses a stale owner ID or an unverified address.
 
-The same operator can list up to ten recent staff report summaries for a test
-venue in that country. Each summary contains the sending box and report IDs,
-the reported time and the software version. Cloud records
+The same operator can list up to ten staff report summaries for a test venue
+in that country, newest received first. Each summary contains the sending box
+and report IDs, the reported time and the software version. Cloud records
 `installation.staff_reports_listed` once for each box in the result. If
 history fails to commit, Cloud returns a temporary error without an address
 or report summaries. The two event types carry the operator and venue scope
@@ -77,8 +77,9 @@ configured `platform_account` and the subject is the box. The command prints
 reports only after all of those events commit.
 
 The following actions record refusals if the session expires after Cloud
-identifies a venue, if proof expires during a protected change, or if a paid
-email pause is already out of date. The export names the attempted action.
+identifies a venue, if proof or the session expires during a protected change,
+or if a paid email pause is already out of date. The export names the
+attempted action.
 
 - `venue.view_refused`
 - `venue.address_lookup_refused`

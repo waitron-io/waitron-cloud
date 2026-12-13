@@ -238,14 +238,17 @@ const reveal='owner-account/reveal-email';
 const reports='reports/find';
 
 test('operator owner lookup identifies the owner only on the recorded venue detail',async()=>{
- const {venueId}=await ownedVenue('Owner detail');
+ const {scope,venueId}=await ownedVenue('Owner detail');
  const request=await search('192.0.2.60');
  assert.deepEqual(await (await request('read',{query:'Owner detail'})).json(),
   {venues:[{id:venueId,name:'Owner detail',stopped:false}]});
  assert.deepEqual(await (await request('read',{venueId})).json(),
   {venues:[{id:venueId,name:'Owner detail',stopped:false,ownerAccountId:customer}]});
+ await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE organisation_id=$1',[scope.organisation]);
+ assert.deepEqual(await (await request('read',{venueId})).json(),
+  {venues:[{id:venueId,name:'Owner detail',stopped:false}]});
  assert.deepEqual((await db.pool.query('SELECT event_type FROM security_audit_events WHERE venue_id=$1',[venueId])).rows,
-  [{event_type:'venue.viewed'},{event_type:'venue.viewed'}]);
+  [{event_type:'venue.viewed'},{event_type:'venue.viewed'},{event_type:'venue.viewed'}]);
 });
 
 test('operator email and report routes require the demo, configured operator and venue country',async()=>{
@@ -305,6 +308,24 @@ test('operator email withholds the address for an unverified or replaced owner',
  assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,1);
 });
 
+test('operator email waits for organisation cleanup and then withholds the address',async()=>{
+ const {scope,venueId}=await ownedVenue('Cleaning up a demo venue');
+ const request=await search('192.0.2.67');
+ let pending:Promise<Response>|undefined;
+ await transaction(db.secondPool,async holder=>{
+  const {rows:[{pid}]}=await holder.query('SELECT pg_backend_pid() AS pid');
+  await holder.query('UPDATE organisations SET name=NULL WHERE id=$1',[scope.organisation]);
+  pending=request(reveal,{venueId,ownerAccountId:customer});
+  await waitLock(db.pool,db.schema,'SELECT id FROM organisations WHERE id=$1 FOR SHARE',pid);
+  await holder.query('DELETE FROM organisation_memberships WHERE organisation_id=$1',[scope.organisation]);
+  await holder.query('UPDATE venues SET display_name=NULL WHERE id=$1',[venueId]);
+ }).catch(async error=>{await pending;throw error;});
+ const response=await pending!;
+ assert.equal(response.status,404);
+ assert.deepEqual(await response.json(),{error:'not_found'});
+ assert.equal((await db.pool.query('SELECT 1 FROM security_audit_events WHERE venue_id=$1',[venueId])).rowCount,0);
+});
+
 test('operator email withholds the address if history fails at commit',async()=>{
  const {venueId}=await ownedVenue('Email history failure');
  const request=await search('192.0.2.64');
@@ -346,17 +367,18 @@ test('operator report lookup returns the ten recent summaries for the venue and 
   return boxId;
  };
  const second=await box(venueId),first=await box(venueId,second),outside=await box(await venue('Report outside'));
- const insert=async(installationId:string,day:number,environment='test',kind='staff')=>{
-  const reportId=randomUUID(),reportedAt=new Date(Date.UTC(2026,10,day)).toISOString();
+ const insert=async(installationId:string,day:number,environment='test',kind='staff',reportedDay=day)=>{
+  const reportId=randomUUID(),reportedAt=new Date(Date.UTC(2026,10,reportedDay)).toISOString();
+  const receivedAt=new Date(Date.UTC(2026,10,day)).toISOString();
   await db.pool.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,kind,
    version_major,version_minor,version_patch,reported_at,received_at,logs,details,description,code,source,occurrences)
-   VALUES($1,$2,$3,repeat('a',64),$5,1,2,3,$4,$4,'[]',
+   VALUES($1,$2,$3,repeat('a',64),$5,1,2,3,$4,$6,'[]',
     CASE WHEN $5='staff' THEN '{}'::jsonb END,CASE WHEN $5='staff' THEN 'Synthetic details' END,
     CASE WHEN $5='automatic' THEN 'error' END,CASE WHEN $5='automatic' THEN 'source' END,
-    CASE WHEN $5='automatic' THEN 1 END)`,[installationId,reportId,environment,reportedAt,kind]);
+    CASE WHEN $5='automatic' THEN 1 END)`,[installationId,reportId,environment,reportedAt,kind,receivedAt]);
   return {installationId,reportId,reportedAt,version:'1.2.3'};
  };
- await insert(first,1);
+ await insert(first,1,'test','staff',15);
  const expected=[await insert(second,11)];
  for(let day=10;day>=2;day--)expected.push(await insert(first,day));
  await insert(outside,12);
