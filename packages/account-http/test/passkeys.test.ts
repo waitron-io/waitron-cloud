@@ -39,7 +39,7 @@ class FixtureAdapter implements PasskeyCeremonyAdapter {
   }
   async verifyRegistration(input: Parameters<PasskeyCeremonyAdapter['verifyRegistration']>[0]) {
     return {verified: true as const, registrationInfo: {
-      fmt: 'none' as const, aaguid: '00000000-0000-0000-0000-000000000000',
+      fmt: 'none' as const, aaguid: 'fbfc3007-154e-4ecc-8c0b-6e020557d7bd',
       credential: {id: input.response.id, publicKey: new Uint8Array([1, 2, 3]), counter: 0},
       credentialType: 'public-key' as const, attestationObject: new Uint8Array([1]), userVerified: true,
       credentialDeviceType: 'multiDevice' as const, credentialBackedUp: true, origin, rpID: 'cloud.example.test',
@@ -102,8 +102,8 @@ test('HTTP passkey journey enrols, lists, authenticates once and removes with fr
   assert.ok(Number.isFinite(Date.parse(created.createdAt)));
   const list = await request('/passkeys', undefined, {headers: {cookie: session.header}});
   assert.equal(list.status, 200);
-  assert.deepEqual((await list.json() as {passkeys: {id: string; lastUsedAt: string | null}[]}).passkeys,
-    [{...created, lastUsedAt: null}]);
+  assert.deepEqual(await list.json(), {passkeys: [{id: created.id, createdAt: created.createdAt,
+    lastUsedAt: null, providerName: 'Apple Passwords'}]});
 
   const authOptions = await request('/passkeys/authentication/options', {});
   assert.equal(authOptions.status, 200);

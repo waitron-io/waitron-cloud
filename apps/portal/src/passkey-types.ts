@@ -1,6 +1,7 @@
 import type {PublicKeyCredentialCreationOptionsJSON, PublicKeyCredentialRequestOptionsJSON} from '@simplewebauthn/browser';
 
 export type PasskeySummary = {id: string; createdAt: string; lastUsedAt: string | null};
+export type ListedPasskey = PasskeySummary & {providerName?: string | null};
 export type RegistrationOptions = {ceremonyId: string; options: PublicKeyCredentialCreationOptionsJSON};
 export type AuthenticationOptions = {ceremonyId: string; options: PublicKeyCredentialRequestOptionsJSON};
 
@@ -14,8 +15,13 @@ export function validPasskeySummary(value: unknown): value is PasskeySummary {
     && (value.lastUsedAt === null || (typeof value.lastUsedAt === 'string' && Number.isFinite(Date.parse(value.lastUsedAt))));
 }
 
-export function validPasskeyList(value: unknown): value is {passkeys: PasskeySummary[]} {
-  return object(value) && Array.isArray(value.passkeys) && value.passkeys.length <= 100 && value.passkeys.every(validPasskeySummary);
+export function validPasskeyList(value: unknown): value is {passkeys: ListedPasskey[]} {
+  return object(value) && Array.isArray(value.passkeys) && value.passkeys.length <= 100 && value.passkeys.every((key: unknown) => {
+    if (!object(key)) return false;
+    const name = key.providerName;
+    return validPasskeySummary(key)
+      && (name === undefined || name === null || (typeof name === 'string' && name.length <= 80 && name.trim().length > 0));
+  });
 }
 
 export function validRegistrationOptions(value: unknown): value is RegistrationOptions {

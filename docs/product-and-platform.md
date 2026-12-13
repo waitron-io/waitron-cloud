@@ -399,7 +399,10 @@ Customers can remove their own passkeys after another current-password check. Pa
 reset ends existing sessions but keeps passkeys, because access to an email account alone
 must not silently remove a possession factor. The account page lists active sessions with
 their last-use and effective-expiry times, marks the current session and lets the customer
-revoke an account-scoped session. It also shows each passkey's nullable last-use time.
+revoke an account-scoped session. The passkey list shows each key’s last-use time and the
+password manager or device when Cloud recognises the identifier reported when you added it.
+Older keys and keys with an unrecognised identifier appear as `Passkey 1`, `Passkey 2` and
+so on, based on their position in the list. You can keep using those keys.
 These passive reads do not keep sessions alive, and uncertain revocation replies reconcile
 from the refreshed list. The retention policy for ended sessions and consumed challenge
 history remains follow-up work.

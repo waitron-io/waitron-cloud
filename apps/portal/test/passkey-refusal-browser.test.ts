@@ -64,7 +64,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         });
         await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         const section = page.locator('.passkeys'), password = section.locator('input[name=passkeyPassword]');
-        const action = section.getByRole('button', {name: flow === 'remove' ? c.passkeyRemove : c.passkeyAdd, exact: true}).first();
+        const action = section.getByRole('button', {name: flow === 'remove' ? `${c.passkeyRemove} · Passkey 1` : c.passkeyAdd, exact: true}).first();
         await section.locator('.passkey-list li').waitFor();
          await action.click();
         await section.getByRole('alert').getByText(expected, {exact: true}).waitFor();

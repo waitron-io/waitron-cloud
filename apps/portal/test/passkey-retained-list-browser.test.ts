@@ -16,6 +16,41 @@ const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'ut
 const id = '12345678-1234-4234-8234-123456789abc';
 const key = {id, createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null};
 
+test('the passkey list shows provider names and numbers unnamed keys in list order', async () => {
+  const passkeys = [{...key, providerName: 'Apple Passwords'},
+    {...key, id: '22345678-1234-4234-8234-123456789abc', providerName: null},
+    {...key, id: '32345678-1234-4234-8234-123456789abc'},
+    {...key, id: '42345678-1234-4234-8234-123456789abc', providerName: 'iCloud Keychain (Managed)'}];
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale: 'es', viewport: {width: 1280, height: 900}});
+    page.setDefaultTimeout(4000);
+    await page.route('https://portal.test/account', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+    await page.route('**/api/account/**', route => {
+      const requestPath = new URL(route.request().url()).pathname;
+      if (requestPath === '/api/account/session' || requestPath === '/api/account/session/activity')
+        return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
+      if (requestPath === '/api/account/installations') return route.fulfill({json: {installations: []}});
+      if (requestPath === '/api/account/passkeys') return route.fulfill({json: {passkeys}});
+      return route.fulfill({status: 503, json: {error: 'unavailable'}});
+    });
+    await page.goto('https://portal.test/account');
+    await page.addStyleTag({content: styles});
+    await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    const rows = page.locator('.passkey-list li');
+    await rows.last().waitFor();
+    assert.deepEqual(await rows.locator('strong').allTextContents(), ['Apple Passwords', 'Passkey 2', 'Passkey 3', 'iCloud Keychain (Managed)']);
+    const buttons = rows.getByRole('button', {name: /^Eliminar llave de acceso · /u});
+    assert.equal(await buttons.count(), passkeys.length);
+    const widths = await buttons.evaluateAll(elements => elements.map(element => element.getBoundingClientRect().width));
+    assert.equal(new Set(widths).size, 1, 'provider names must not squeeze the removal buttons');
+    for (const [index, name] of ['Apple Passwords', 'Passkey 2', 'Passkey 3', 'iCloud Keychain (Managed)'].entries()) {
+      assert.equal(await rows.nth(index).getByRole('button', {name: `Eliminar llave de acceso · ${name}`, exact: true}).count(), 1,
+        `the spoken removal button identifies ${name}`);
+    }
+  } finally {await browser.close();}
+});
+
 // Clearing cached rows on a failed refresh or hiding them without a successful list must fail.
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
   for (const failure of ['server refusal', 'lost reply'] as const) {
@@ -50,10 +85,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         const section = page.locator('.passkeys'), rows = section.locator('.passkey-list li');
         const field = section.locator('wt-input[name=passkeyPassword] input');
-        await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
+        await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).waitFor();
         assert.equal(reads, 1); assert.equal(await rows.count(), 1);
 
-        await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).click();
+        await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).click();
         await section.getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
         assert.equal(reads, 2);
         assert.equal(await rows.count(), 1, 'a failed follow-up read must retain the last-read key');

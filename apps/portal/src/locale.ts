@@ -492,7 +492,7 @@ const enBase = {
   currentSession:'This session', otherSession:'Another session', sessionSignedIn:'Signed in', sessionLastUsed:'Last used', sessionExpires:'Expires',
   sessionRevoke:'Revoke session', sessionSignOut:'Sign out this session', sessionRevoked:'The session was revoked.',
   sessionRevokeUncertain:'We could not confirm the revocation. Review the refreshed session list before trying again.',
-  passkeyLastUsed:'Last used', passkeyNeverUsed:'Never used',
+  passkeyLastUsed:'Last used', passkeyNeverUsed:'Never used', passkeyUnnamed:'Passkey {number}',
 };
 const en = {...enBase,...bodyRefusalCopy(enBase)};
 export type Copy = typeof en;
@@ -964,7 +964,7 @@ const esBase: typeof enBase = {
   currentSession:'Esta sesión', otherSession:'Otra sesión', sessionSignedIn:'Inicio de sesión', sessionLastUsed:'Último uso', sessionExpires:'Caduca',
   sessionRevoke:'Revocar sesión', sessionSignOut:'Cerrar esta sesión', sessionRevoked:'La sesión se ha revocado.',
   sessionRevokeUncertain:'No hemos podido confirmar la revocación. Revisa la lista actualizada antes de volver a intentarlo.',
-  passkeyLastUsed:'Último uso', passkeyNeverUsed:'Nunca se ha usado',
+  passkeyLastUsed:'Último uso', passkeyNeverUsed:'Nunca se ha usado', passkeyUnnamed:'Passkey {number}',
 };
 const es = {...esBase,...bodyRefusalCopy(esBase)};
 export const translations: Record<Locale, Copy> = {en, es};

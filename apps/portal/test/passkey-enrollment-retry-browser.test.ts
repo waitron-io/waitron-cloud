@@ -58,7 +58,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.passkeys'), rows = section.locator('.passkey-list li');
       const field = section.locator('wt-input[name=passkeyPassword] input');
-      await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
+      await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).waitFor();
 
       await section.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
       await section.getByRole('alert').getByText(c.passkeyChangeUncertain, {exact: true}).waitFor();
@@ -81,12 +81,12 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await retry.isDisabled(), true);
       assert.equal(await field.count(),0);
       assert.equal(await rows.count(), 1, 'the pending retry retains the old key');
-      assert.equal(await rows.getByRole('button', {name: c.passkeyRemove, exact: true}).isDisabled(), true);
+      assert.equal(await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).isDisabled(), true);
       assert.equal(await section.getByRole('button', {name: c.wait, exact: true}).isDisabled(), true);
       await retry.evaluate(button => (button as HTMLElement).click());
       assert.deepEqual(writes, originalWrites, 'Retry sends no ceremony, verification or password');
       release();
-      await rows.nth(1).getByRole('button', {name: c.passkeyRemove, exact: true}).waitFor();
+      await rows.nth(1).getByRole('button', {name: `${c.passkeyRemove} · Passkey 2`, exact: true}).waitFor();
       assert.equal(await rows.count(), 2, 'the successful retry lists both the old and new keys');
       assert.equal(await rows.nth(0).getByText(dates[locale][0]!, {exact: false}).count(), 1);
       assert.equal(await rows.nth(1).getByText(dates[locale][1]!, {exact: false}).count(), 1);

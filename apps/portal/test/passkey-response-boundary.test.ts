@@ -23,6 +23,9 @@ const invalidLists = [
   {name: 'invalid key ID', value: {passkeys: [{...key, id: 'not-a-key'}]}},
   {name: 'invalid creation time', value: {passkeys: [{...key, createdAt: 'yesterday'}]}},
   {name: 'missing last-use time', value: {passkeys: [{id, createdAt: key.createdAt}]}},
+  {name: 'non-text provider name', value: {passkeys: [{...key, providerName: 1}]}},
+  {name: 'blank provider name', value: {passkeys: [{...key, providerName: ' '}]}},
+  {name: 'overlong provider name', value: {passkeys: [{...key, providerName: 'a'.repeat(81)}]}},
   {name: 'too many keys', value: {passkeys: Array.from({length: 101}, () => key)}},
 ];
 
@@ -69,6 +72,17 @@ for (const entry of invalidLists) {
     assert.deepEqual(paths, ['/api/account/passkeys', '/api/account/passkeys']);
   });
 }
+
+test('passkey HTTP list accepts named, unknown and older passkeys', async t => {
+  const passkeys = [{...key, providerName: 'Apple Passwords'}, {...added, providerName: null},
+    {...key, id: '32345678-1234-4234-8234-123456789abc'}];
+  t.mock.method(globalThis, 'fetch', async () => Response.json({passkeys}));
+  const controller = new PasskeyController(() => {}, accountRequest, device([]));
+  controller.account('owner');
+  await controller.load();
+  assert.equal(controller.listLoaded, true);
+  assert.deepEqual(controller.passkeys, passkeys);
+});
 
 for (const [operation, valid, invalid] of [
   ['authentication', authentication, [
