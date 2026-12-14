@@ -465,7 +465,11 @@ until release qualification. Recheck active migration reservations before new da
 
 ## Public customer menus (D643)
 
-Qualify the paired planned handover and emergency takeover in Test Cloud.
+In the 14 December Test Cloud rehearsals, both original links reached the spare
+after a planned move and an emergency takeover, including after the former box
+rejoined. The planned reset during the hold and the emergency staff connection
+closure need fresh observations. A late confirmation after the former box
+returns still needs a same-pair check.
 Before switching on Spain's production menus, verify the deployed account can
 reach the guest gateway over trusted HTTPS and the live dish link and photo load.
 Production recovery at the original address remains open.
