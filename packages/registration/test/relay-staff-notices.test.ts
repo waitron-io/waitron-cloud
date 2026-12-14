@@ -24,19 +24,22 @@ const inviteCode = {version: 1, class: 'invitation', code: '014529'};
 const resetCode = {version: 1, class: 'password_reset', code: '014529'};
 const pinCode = {...resetCode, purpose: 'pin_recovery'};
 
-for (const [locale, subjects, labels, expiry] of [
+for (const [locale, subjects, labels, expiry, invitationDirections] of [
   ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password', 'Reset your Waitron PIN'],
-    ['Code', 'Code', 'PIN recovery code'], 'Expires: 1 Jan 2026, 20:15'],
+    ['Code', 'Code', 'PIN recovery code'], 'Expires: 1 Jan 2026, 20:15',
+    '\nDashboard: https://manage.example.test\nChoose “Have a code?”\n'],
   ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
-    ['Código', 'Código', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026, 20:15'],
+    ['Código', 'Código', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026, 20:15',
+    '\nPanel: https://manage.example.test\nElige «¿Tienes un código?»\n'],
 ] as const) {
-  test(`Cloud renders the three free account codes in ${locale} with no action link`, () => {
+  test(`Cloud renders free account codes in ${locale} with Dashboard directions for invitations only`, () => {
     for (const [i, payload] of [inviteCode, resetCode, pinCode].entries()) {
       const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...payload}), true);
       assert.equal(paidRelayMessage(body), false);
       const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
       assert.equal(subject, subjects[i]);
-      assert.equal(text, `Bea\n\n${subject}\n${labels[i]}: 014529\n${expiry}\n`);
+      const directions = payload.class === 'invitation' ? invitationDirections : '';
+      assert.equal(text, `Bea\n\n${subject}\n${labels[i]}: 014529\n${expiry}\n${directions}`);
       assert.equal(html, undefined);
     }
   });

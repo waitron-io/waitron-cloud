@@ -55,7 +55,12 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  const heading=`${body.displayName}\n\n${subject}\n`;
  if(body.class!=='email_change'&&'code' in body){
   const label=pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code'):codeLabel;
-  return {subject,text:`${heading}${label}: ${body.code}\n${expiryLine}`};
+  const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
+  if(body.class!=='invitation')return {subject,text};
+  const directions=spanish
+   ?`Panel: ${origin.origin}\nElige «¿Tienes un código?»`
+   :`Dashboard: ${origin.origin}\nChoose “Have a code?”`;
+  return {subject,text:`${text}\n${directions}\n`};
  }
  const link=new URL(body.class==='email_change'?'/':'/manage/account',origin);
  if(body.class!=='email_change'){link.search=new URLSearchParams({token:body.token,purpose:body.class}).toString();link.hash=new URLSearchParams({email:body.recipient}).toString();}
