@@ -30,7 +30,7 @@ for (const [locale, subjects, labels, expiry, invitationDirections] of [
     '\nDashboard: https://manage.example.test\nChoose “Have a code?”\n'],
   ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
     ['Código', 'Código', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026, 20:15',
-    '\nPanel de gestión: https://manage.example.test\nElige «¿Tienes un código?»\n'],
+    '\nPanel: https://manage.example.test\nElige «¿Tienes un código?»\n'],
 ] as const) {
   test(`Cloud renders free account codes in ${locale} with Dashboard directions for invitations only`, () => {
     for (const [i, payload] of [inviteCode, resetCode, pinCode].entries()) {

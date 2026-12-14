@@ -58,7 +58,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
   if(body.class!=='invitation')return {subject,text};
   const directions=spanish
-   ?`Panel de gestión: ${origin.origin}\nElige «¿Tienes un código?»`
+   ?`Panel: ${origin.origin}\nElige «¿Tienes un código?»`
    :`Dashboard: ${origin.origin}\nChoose “Have a code?”`;
   return {subject,text:`${text}\n${directions}\n`};
  }
