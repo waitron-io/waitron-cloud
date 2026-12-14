@@ -492,7 +492,9 @@ multi-gateway coordination remain production gates.
 ## Venue email from Cloud, sent as the venue's own domain
 
 The relay reports permanent recipient refusal in message status. Verify the
-protected report download and repeat the paired delivery checks. Qualify live invitation delivery, feedback,
+protected report download and repeat the paired delivery checks. Check that staff can
+redeem a Cloud invitation code at the Dashboard address printed in the email once
+Waitron ships **Have a code?**. Qualify live invitation delivery, feedback,
 retry, shared signing and key rotation. Production mail still needs notice
 delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).

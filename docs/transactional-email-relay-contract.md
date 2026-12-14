@@ -87,10 +87,12 @@ name when available. Clearing the address or accepting an ownership transfer
 restores the standard sender. The box supplies the template fields. Cloud reads the sender
 settings separately. For legacy invitation and password reset tokens, Cloud builds
 the `/manage/account` link on the grant's verified management origin, with the class
-as purpose and recipient in the fragment. Invitation, password reset and PIN recovery
-codes use link-free templates. Email change carries a code and uses `/` on the same
-verified origin. Cloud refuses caller-provided action URLs. An optional privacy link
-must come from reviewed grant configuration. Cloud must not fetch message-supplied links.
+as purpose and recipient in the fragment. The invitation code email shows the grant's
+verified Dashboard address as plain text and names **Have a code?** in the email's
+language. Password reset and PIN recovery code emails contain no address. Email change
+carries a code and uses `/` on the same verified origin. Cloud refuses caller-provided
+action URLs. An optional privacy link must come from reviewed grant configuration.
+Cloud must not fetch message-supplied links.
 
 Waitron checks the local actor, recipient and action before creating a request. It
 retains single-use, expiry and supersession checks when the action is consumed.
