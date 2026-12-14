@@ -8,14 +8,23 @@ Waitron stopped the sender in [#4266](https://github.com/clintongormley/waitron/
 
 ## Handover and the Spain guest check
 
-Qualify [planned handover](../superpowers/plans/2026-12-02-d684-menu-handover.md)
-with the Waitron box hold and sender and a paired wipe-and-rejoin rehearsal
-before turning on its Test Cloud switch. In the [paired emergency takeover
-check](../test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover),
-the original guest and staff links must follow the nominated spare even while
-the old box can reach Cloud. Confirm the old box steps down when it receives
-the signed chart. The separate emergency switch defaults to off. Recovery
-at the same address in production still needs qualification.
+The 14 December paired [planned handover](../superpowers/plans/2026-12-02-d684-menu-handover.md)
+restored the original guest and staff addresses on the spare over trusted HTTPS.
+The guest probe saw 18 failures between successful replies 183 seconds apart.
+Both links still reached the spare after the former box was wiped and rejoined.
+The 5 December early-reset refusal evidence still stands. The 14 December probe
+missed the hold when the spare's local certificate changed. A late confirmation
+after the former box returns still needs a same-pair check.
+
+The 14 December [emergency takeover](../test-cloud-service-controls.md#rehearse-the-public-links-after-an-emergency-takeover)
+restored both original links on the nominated spare. The former box stepped
+down after reading the signed chart over its separate Cloud connection, and both
+links kept working on the spare after the former box rejoined. The guest probe
+saw 20 HTTP 503 replies between confirmed successes 67.406 seconds apart. A
+cached guest response arrived while the route changed. The staff probe
+reconnected during the run, so closure of one continuously held connection needs
+a fresh observation. The separate emergency switch defaults to off. Recovery at
+the same address in production still needs qualification.
 
 The production pilot switches default to off. Before switching on Spain's
 production menus, qualify the production box, worker and gateway together.
