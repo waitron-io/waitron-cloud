@@ -54,12 +54,13 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  const codeLabel=spanish?'Código':'Code';
  const heading=`${body.displayName}\n\n${subject}\n`;
  if(body.class!=='email_change'&&'code' in body){
-  const label=pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code'):codeLabel;
+  const label=body.class==='invitation'?(spanish?'Contraseña temporal':'Temporary password')
+   :pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code'):codeLabel;
   const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
   if(body.class!=='invitation')return {subject,text};
   const directions=spanish
-   ?`Panel: ${origin.origin}\nElige «¿Tienes un código?»`
-   :`Dashboard: ${origin.origin}\nChoose “Have a code?”`;
+   ?`Panel: ${origin.origin}\nInicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.`
+   :`Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
   return {subject,text:`${text}\n${directions}\n`};
  }
  const link=new URL(body.class==='email_change'?'/':'/manage/account',origin);
