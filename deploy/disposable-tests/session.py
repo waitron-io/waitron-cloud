@@ -58,6 +58,16 @@ OPERATIONS = host.ROOT/'operations'
 RECIPE = Path(__file__).resolve().parent
 
 
+def valid_ci_job(ci):
+    if ci['workflowPath'] == '.github/workflows/mutation.yml':
+        return (ci['workflowId'] == 322140533 and ci['event'] in ['schedule', 'workflow_dispatch'] and
+                ci['attempt'] == 1 and ci['sourceSha'] == ci['workflowSha'] and
+                re.fullmatch(r'mutation-(?:ui-(?:[1-9]|[1-6][0-9]|7[0-5])|db-(?:[1-9]|1[0-9]|2[0-8])|ui-core-[1-6])', ci['jobKey']))
+    return (ci['workflowPath'] in ['.github/workflows/disposable-ci-canary.yml', '.github/workflows/ci.yml'] and
+            ci['event'] in ['workflow_dispatch', 'pull_request', 'push', 'schedule'] and
+            re.fullmatch(r'(?:typecheck(?:-1)?|test-dashboard-[1-6]|test-server-(?:[1-9]|1[0-9]|2[0-4])|test-heavy-[1-3]|test-till-[1-9]|test-ui-1|(?:server-probe|image-smoke|changes|ci|publish|server-queue-watchdog|mutation-shared-aggregate|test-server-stream|test-(?:server|heavy|fiscal-verifactu|till|dashboard|venue-service|provisioning)-merge|lint|root-guards|bundle-smoke|test-(?:setup|customer-menu|staffing|bookings|media|payments-stripe|payments-sumup|identity|workforce|light-a|light-b|adjustments))-1|test-fiscal-verifactu-[1-4]|test-venue-service-[1-4]|test-provisioning-[1-6]|mutation-shared-[1-7])', ci['jobKey']))
+
+
 def request_identity(value, resource, now=None):
     now = int(time.time()*1000) if now is None else now
     if not isinstance(value, dict) or set(value) not in ({'resourceId', 'snapshot', 'argv', 'deadline'},
@@ -80,9 +90,7 @@ def request_identity(value, resource, now=None):
                 'sourceSha', 'sourceTree', 'runId', 'attempt', 'jobId', 'jobKey']
         if (not isinstance(ci, dict) or set(ci) != set(keys) or
                 any(type(ci[k]) is not int or not 0 < ci[k] <= 9007199254740991 for k in ['repositoryId','workflowId','runId','attempt','jobId']) or
-                ci['workflowPath'] not in ['.github/workflows/disposable-ci-canary.yml', '.github/workflows/ci.yml'] or
-                ci['event'] not in ['workflow_dispatch', 'pull_request', 'push', 'schedule'] or not isinstance(ci['jobKey'],str) or
-                not re.fullmatch(r'(?:typecheck(?:-1)?|test-dashboard-[1-6]|test-server-(?:[1-9]|1[0-9]|2[0-4])|test-heavy-[1-3]|test-till-[1-9]|test-ui-1|(?:server-probe|image-smoke|changes|ci|publish|server-queue-watchdog|mutation-shared-aggregate|test-server-stream|test-(?:server|heavy|fiscal-verifactu|till|dashboard|venue-service|provisioning)-merge|lint|root-guards|bundle-smoke|test-(?:setup|customer-menu|staffing|bookings|media|payments-stripe|payments-sumup|identity|workforce|light-a|light-b|adjustments))-1|test-fiscal-verifactu-[1-4]|test-venue-service-[1-4]|test-provisioning-[1-6]|mutation-shared-[1-7])',ci['jobKey']) or
+                not isinstance(ci['jobKey'],str) or not valid_ci_job(ci) or
                 any(not isinstance(ci[k],str) or not re.fullmatch(r'[a-f0-9]{40}',ci[k]) for k in ['workflowSha','sourceSha','sourceTree']) or
                 not isinstance(ci['workflowDigest'],str) or not re.fullmatch(r'[a-f0-9]{64}',ci['workflowDigest'])):
             raise ValueError('Invalid CI identity')

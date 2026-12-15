@@ -2,8 +2,8 @@ import {withRequestCounts} from './github-app.mjs';
 import assert from 'node:assert/strict';
 import {createHash} from 'node:crypto';
 import {setTimeout as delay} from 'node:timers/promises';
-import {ciIdentity,routingLabel,jobName,ciJobKeyPattern} from './ci-identity.mjs';
-import {configuredSlots,memoryCapacity,ciGuestMemoryMiB} from './leases.mjs';
+import {ciIdentity,routingLabel,jobName,ciJobKeyPattern,mutationKey,mutationPath,mutationWorkflowId} from './ci-identity.mjs';
+import {configuredSlots,memoryCapacity,mutationCapacity,ciGuestMemoryMiB,MAX_TURN_MINUTES} from './leases.mjs';
 
 async function runInventory(api,path,signal){
  for(let attempt=1;attempt<=3;attempt++){
@@ -35,7 +35,16 @@ async function jobInventory(api,path,signal,limit=jobInventoryLimit,message='Inc
  assert.fail(message);
 }
 
+function mutationRun(policy,run){
+ const calls=run.referenced_workflows;
+ return run.path===mutationPath && run.workflow_id===mutationWorkflowId && run.run_attempt===1 &&
+  ['schedule','workflow_dispatch'].includes(run.event) && Array.isArray(calls) && calls.length===2 &&
+  ['mutation-sharded','mutation-shard'].every(name=>calls.some(call=>call.sha===run.head_sha &&
+   call.path===policy.repository+'/.github/workflows/'+name+'.yml@'+run.head_sha));
+}
 function ordinaryKey(name,labels){
+ const shard=/^(mutation-(?:ui|db|ui-core)) \/ mutation \(([1-9][0-9]*)\) \/ shard$/.exec(name);
+ if(shard)return shard[1]+'-'+shard[2];
  if(name==='image / smoke')return 'image-smoke-1';
  if(name==='typecheck')return Array.isArray(labels) && labels.some(label=>typeof label==='string' && label.endsWith('-typecheck-1'))?'typecheck-1':'typecheck';
  if(['server-probe','changes','ci','publish','server-queue-watchdog','mutation-shared-aggregate','test-server-stream','test-server-merge','test-heavy-merge','test-fiscal-verifactu-merge','test-till-merge','test-dashboard-merge','test-venue-service-merge','test-provisioning-merge','lint','root-guards','bundle-smoke','test-ui','test-setup','test-customer-menu','test-staffing','test-bookings','test-media','test-payments-stripe','test-payments-sumup','test-identity','test-workforce','test-light-a','test-light-b','test-adjustments'].includes(name))return name+'-1';
@@ -44,7 +53,7 @@ function ordinaryKey(name,labels){
 }
 
 export function admitOrdinary(policy,approvedHead,{repository,run,job,workflow,source,pull}){
- assert.equal(policy.workflowPath,'.github/workflows/ci.yml');
+ assert.ok(policy.workflowPath==='.github/workflows/ci.yml' || policy.workflowPath===mutationPath && mutationRun(policy,run),'Unapproved workflow');
  assert.ok(repository.id===policy.repositoryId && repository.full_name===policy.repository,'Foreign CI repository');
  assert.ok(run.repository?.id===policy.repositoryId && run.head_repository?.id===policy.repositoryId &&
   run.workflow_id===policy.workflowId && run.path===policy.workflowPath && ['pull_request','push','schedule','workflow_dispatch'].includes(run.event) &&
@@ -201,7 +210,7 @@ function startedWork(job){
  return job.runner_id>0 || job.status==='in_progress' || job.status==='completed'&&!['skipped','cancelled'].includes(job.conclusion);
 }
 const blocksRecovery=job=>job.name!=='ci' && startedWork(job);
-export async function publishCapacity({api,policy,state,snapshot,healthy=true,held=false,pending=[],signal,now=Date.now(),serverOccupancyObservedAt}){
+export async function publishCapacity({api,policy,state,snapshot,healthy=true,reachable=healthy,held=false,pending=[],signal,now=Date.now(),serverOccupancyObservedAt}){
  const available=memoryCapacity(state,healthy);
  const promises=state.memory
   ?pending.filter(({slot})=>healthy===true || Array.isArray(healthy)&&healthy.includes(slot))
@@ -212,13 +221,21 @@ export async function publishCapacity({api,policy,state,snapshot,healthy=true,he
   ...promises.map(p=>p.jobId)
  ]);
  const value={observedAt:now,slots:held?0:capacity.slots,serverSlots:capacity.slots,serverRunning:capacity.busy,serverWaiting:0,hostedRunning:0,hostedWaiting:0};
+ // Occupied places still count towards overall load when their host stops answering.
+ const share=mutationCapacity(state,reachable,promises);
+ value.mutationFree=held?0:share.remaining;
+ value.mutationAtLimit=!held && share.atLimit;
  value.serverOccupied=available.busy;
  value.serverPromised=capacity.busy-available.busy;
  value.serverOccupancyObservedAt=serverOccupancyObservedAt;
- for(const {jobs} of snapshot.values())for(const job of jobs){
+ for(const {run,jobs} of snapshot.values())for(const job of jobs){
   if(!job.labels.length)continue;
   const server=job.labels.includes('self-hosted');
-  if(['queued','pending','waiting','requested'].includes(job.status)&&!admitted.has(job.id))value[server?'serverWaiting':'hostedWaiting']++;
+  if(['queued','pending','waiting','requested'].includes(job.status)&&!admitted.has(job.id)){
+   if(server && run?.path===mutationPath && mutationKey.test(ordinaryKey(job.name,job.labels)))
+    value.mutationFree=Math.max(0,value.mutationFree-1);
+   else value[server?'serverWaiting':'hostedWaiting']++;
+  }
   if(!server&&job.status==='in_progress')value.hostedRunning++;
  }
  await writeRoutingVariable({api,policy,name:'DISPOSABLE_TESTS_CAPACITY',value:JSON.stringify(value),signal});
@@ -268,7 +285,7 @@ export async function overflowOrdinary({api,policy,ci,signal,snapshot,local}){
    if(!job.labels.length)continue;
    if(!['completed','in_progress'].includes(job.status) && !waiting(job))return;
    if(job.labels.includes('self-hosted')){
-    if(!pending && waiting(job) && !capacity.jobs?.has(job.id))serverWaiting++;
+    if(run.path!==mutationPath && !pending && waiting(job) && !capacity.jobs?.has(job.id))serverWaiting++;
    }else{
     if(job.status==='in_progress')hostedRunning++;
     if(!pending && waiting(job))hostedWaiting++;
@@ -482,6 +499,7 @@ export async function findOrdinary({api,policy,approvedHead,runId,jobId,automati
  assert.equal((await api.get(`/repos/${policy.repository}/actions/permissions/fork-pr-contributor-approval`,{signal})).approval_policy,
   'all_external_contributors','External contributor approval is not enabled');
  const base=`/repos/${policy.repository}`,run=await api.get(`${base}/actions/runs/${runId}`,{signal});
+ if(automatic && mutationRun(policy,run))policy={...policy,workflowId:mutationWorkflowId,workflowPath:mutationPath};
  assert.ok(run.id===runId && run.head_sha===approvedHead && Number.isSafeInteger(run.run_attempt) && run.run_attempt>0 && ['pull_request','push','schedule','workflow_dispatch'].includes(run.event) &&
   run.repository?.id===policy.repositoryId && run.head_repository?.id===policy.repositoryId && run.workflow_id===policy.workflowId &&
   run.path===policy.workflowPath && ['queued','in_progress'].includes(run.status),'Unapproved ordinary CI run');
@@ -510,7 +528,7 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
  const waitingJob=(run,job)=>{
   if(exclude.has(job.id) || job.status!=='queued' || job.runner_id || !ordinaryKey(job.name,job.labels) || job.labels?.length!==2 || !job.labels.includes('self-hosted'))return false;
   const key=ordinaryKey(job.name,job.labels);
-  return ciJobKeyPattern.test(key) && job.labels.includes(`dt-${policy.repositoryId}-${run.id}-${run.run_attempt}-${key}`);
+  return (run.path===mutationPath?mutationKey:ciJobKeyPattern).test(key) && job.labels.includes(`dt-${policy.repositoryId}-${run.id}-${run.run_attempt}-${key}`);
  };
  const upstream=api,reads=new Map(),readTimes=new Map();
  api={get:async(path,options)=>{if(!reads.has(path)){readTimes.set(path,Date.now());reads.set(path,upstream.get(path,options));}return reads.get(path);},
@@ -522,12 +540,13 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   for(const run of inventory.workflow_runs)runs.set(run.id,run);
  }
  if(!observed)await addRecentRuns({api:upstream,policy,signal,runs});
- pickup:for(const run of [...runs.values()].sort((a,b)=>(a.created_at??'').localeCompare(b.created_at??'') || a.id-b.id)){
+ pickup:for(const run of [...runs.values()].sort((a,b)=>Number(a.path===mutationPath)-Number(b.path===mutationPath) ||
+  (a.created_at??'').localeCompare(b.created_at??'') || a.id-b.id)){
   if(excludeRuns.has(run.id) || hosted[run.id]===run.run_attempt || hosted[run.id]===run.run_attempt+1)continue;
   let candidate;
   try{
   if(!['pull_request','push','schedule','workflow_dispatch'].includes(run.event) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt<1 || run.repository?.id!==policy.repositoryId || run.head_repository?.id!==policy.repositoryId ||
-   run.workflow_id!==policy.workflowId || run.path!==policy.workflowPath || !['queued','in_progress'].includes(run.status))continue;
+   (!(run.workflow_id===policy.workflowId && run.path===policy.workflowPath) && !mutationRun(policy,run)) || !['queued','in_progress'].includes(run.status))continue;
   let reason;
   if(run.event==='pull_request'){
    if(!run.pull_requests?.length)reason='pr-link-missing';
@@ -581,15 +600,18 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
  }
  return found;
 }
-export async function executeOrdinary({api,policy,leases,ci,lane,transport,signal,automatic=false,fallback}){
+export async function executeOrdinary({api,policy,leases,ci,lane,transport,signal,automatic=false,fallback,healthySlots}){
  assert.ok(!leases.inspect().ciInvocation && leases.inspect().slots.every(slot=>slot.state==='free'),'CI capacity is occupied');
  if(!automatic)assert.equal(await routingMode({api,policy,signal}),'server','Ordinary CI server admission is closed');
  assert.equal(await routingHead({api,policy,signal}),automatic?'':ci.sourceSha,'Ordinary CI selected head differs');
  const {randomBytes}=await import('node:crypto');
  const invocation={nonce:randomBytes(16).toString('hex'),sourceSha:ci.sourceSha,workflowSha:ci.workflowSha,
   route:'server',createdAt:Date.now(),runId:ci.runId,attempt:ci.attempt,jobId:ci.jobId,ordinaryStage:'admitted',
+  ...(ci.workflowPath===mutationPath?{mutation:true}:{}),
   ...(leases.inspect().memory?{guestMemoryMiB:ciGuestMemoryMiB(ci)}:{})};
- if(leases.setInvocation(invocation)===false)return {code:75,reason:'memory-capacity-busy'};
+ const recorded=leases.setInvocation(invocation,healthySlots);
+ if(recorded===false)return {code:75,reason:'memory-capacity-busy'};
+ if(recorded?.code===75)return recorded;
  let result;
  try{
   const health=signal?AbortSignal.any([signal,AbortSignal.timeout(7500)]):AbortSignal.timeout(7500);
@@ -718,7 +740,7 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
  const {runLocal}=await import('./local.mjs');
  ci=ciIdentity(ci);
  const owned=leases.inspect(),memory=owned.memory?{guestMemoryMiB:ciGuestMemoryMiB(ci)}:{};
- if(ci.workflowPath==='.github/workflows/ci.yml'){
+ if(ci.workflowPath==='.github/workflows/ci.yml' || ci.workflowPath===mutationPath){
   const pending=owned.ciInvocation;
   assert.ok(pending && pending.runId===ci.runId && pending.attempt===ci.attempt && pending.jobId===ci.jobId &&
    pending.sourceSha===ci.sourceSha && pending.workflowSha===ci.workflowSha,'Ordinary CI needs its recorded concrete Mac intent');
@@ -726,7 +748,9 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
  const base=`/repos/${repository}/actions`,name=runnerName(ci);
  const serverRefused=error=>Number.isInteger(error.status) && error.status>=500 && error.status<=599;
  let completion,admissionQuotaRetryAt,retryAdmission=false;
- let result=await runLocal({leases,request:ciRequest(lane,ci),signal,transport:{
+ const durationMs=ci.workflowPath===mutationPath && ci.jobKey.startsWith('mutation-ui-') && !ci.jobKey.startsWith('mutation-ui-core-')
+  ?MAX_TURN_MINUTES*60000:undefined;
+ let result=await runLocal({leases,request:ciRequest(lane,ci),durationMs,signal,transport:{
   healthy:options=>transport.healthy({...options,...memory}),transfer:(lease,options)=>transport.transfer(lease,options),
   prepare:(lease,options)=>transport.prepare(lease,options),
   execute:async(lease,options)=>{
@@ -736,6 +760,8 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
     ['queued','in_progress'].includes(run.status) && run.repository?.id===ci.repositoryId && run.head_repository?.id===ci.repositoryId &&
     job.name===jobName(ci) && job.id===ci.jobId && job.run_id===ci.runId && job.run_attempt===ci.attempt &&
     job.head_sha===ci.workflowSha && job.status==='queued' && !job.runner_id,'CI identity changed before registration');
+   if(ci.workflowPath===mutationPath)assert.ok(mutationRun({repository},run) && run.event===ci.event &&
+    job.labels?.length===2 && job.labels.includes('self-hosted') && job.labels.includes(routingLabel(ci)),'Mutation assignment changed');
    assert.equal((await namedRunners(api,repository,name,options.signal)).length,0,'CI runner name already registered; do not remint');
    }catch(error){
     if([403,429].includes(error.status) && Number.isSafeInteger(error.retryAt))admissionQuotaRetryAt=error.retryAt;
@@ -812,7 +838,7 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
     runner_id:registration.runner.id,runner_name:name,status:'completed',conclusion:'success'}};
    // A zero-exit listener’s final readback cannot justify cancelling siblings.
    // Retire fallback first; the lease and orphan runner still own cleanup.
-   if(code===0 && ci.workflowPath==='.github/workflows/ci.yml'){
+   if(code===0 && (ci.workflowPath==='.github/workflows/ci.yml' || ci.workflowPath===mutationPath)){
     const pending=leases.inspect().ciInvocation;
     assert.ok(pending && pending.runId===ci.runId && pending.attempt===ci.attempt && pending.jobId===ci.jobId,'Completion intent differs');
     assert.ok(leases.clearInvocation(pending.nonce),'Completion intent was not retired');

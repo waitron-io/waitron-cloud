@@ -566,7 +566,7 @@ with the 12 November self-hosted baseline.
 
 After selecting valid jobs, pickup logs eligible jobs skipped by its PR checks as `automatic-ci-skipped` on stderr, with the configured repository, run, attempt, job and first reason: `pr-link-missing`, `pr-link-ambiguous`, `pr-not-open`, `pr-head-mismatch`, `pr-head-repo-mismatch` or `pr-base-repo-mismatch`. A failed diagnostic inventory, including an API refusal, reports `jobs:"unavailable"` and continues. These reads use the remainder of the existing 60-second pickup budget; expiry logs “skip reasons not read: pass budget” and returns the selected jobs. Controller cancellation still stops the pass. PR-rejected runs can add up to nine cached 30-job page reads within the 256-job cap. Repeated passes can repeat records; other filters and runs beyond a filled limit stay silent.
 
-The published pool's existing `--once` entry recovers interrupted turns, checks host health when capacity is free, then picks up queued jobs from its configured repository's `ci.yml`. Enable `DISPOSABLE_TESTS_MODE=server` and remove `DISPOSABLE_TESTS_HEAD` to route new same-repository PR jobs to the server. Switching mode to `hosted` affects new workflow routing; automatic pickup still serves jobs already carrying server labels. Manual selected-head admission still requires server mode before and after its health check. The server-first Waitron workflow also admits main pushes, schedules, manual runs and later attempts; forks and other workflow paths remain outside this controller. The workflow removes the old family caps; the earlier six-slot operating pool enabled server, heavy, till, UI and dashboard after [six actual font-fixed PR jobs passed](https://github.com/clintongormley/waitron/actions/runs/42410518785). An unhealthy or unreachable host selects hosted mode before polling jobs or creating a guest; that health refusal alone requests no cancellation or rerun. A host-health refusal leaves existing server labels on their queue; full-pool forward overflow follows the rules below. A stopped queue raises the existing health alarm for intervention. After a host outage, existing labelled jobs resume when health returns; explicitly restore server mode only for new workflow routing. Hosted mode does not pause pickup. Stop the login agent for an agreed maintenance window only after its workers finish. A retained manual head selection keeps automatic pickup closed; in hosted mode it returns quietly, and in server mode it refuses the incompatible selection. Keep the routing, watchdog, final required summary and publishing jobs on GitHub so they can still run when server assignment stops.
+The published pool's existing `--once` entry recovers interrupted turns, checks host health when capacity is free, then picks up queued jobs from its configured repository's `ci.yml` and the Waitron mutation workflow described below. Enable `DISPOSABLE_TESTS_MODE=server` and remove `DISPOSABLE_TESTS_HEAD` to route new same-repository PR jobs to the server. Switching mode to `hosted` affects new workflow routing; automatic pickup still serves jobs already carrying server labels. Manual selected-head admission still requires server mode before and after its health check. The server-first Waitron workflow also admits main pushes, schedules, manual runs and later attempts; forks and other workflow paths outside these two remain excluded. The workflow removes the old family caps; the earlier six-slot operating pool enabled server, heavy, till, UI and dashboard after [six actual font-fixed PR jobs passed](https://github.com/clintongormley/waitron/actions/runs/42410518785). An unhealthy or unreachable host selects hosted mode before polling jobs or creating a guest; that health refusal alone requests no cancellation or rerun. A host-health refusal leaves existing server labels on their queue; full-pool forward overflow follows the rules below. A stopped queue raises the existing health alarm for intervention. After a host outage, existing labelled jobs resume when health returns; explicitly restore server mode only for new workflow routing. Hosted mode does not pause pickup. Stop the login agent for an agreed maintenance window only after its workers finish. A retained manual head selection keeps automatic pickup closed; in hosted mode it returns quietly, and in server mode it refuses the incompatible selection. Keep the routing, watchdog, final required summary and publishing jobs on GitHub so they can still run when server assignment stops.
 
 A status-filtered run list can report a complete count while omitting queued work.
 Pickup also reads the newest 100 repository runs without a status filter, adding only
@@ -595,9 +595,40 @@ Age uses the attempt's start, falling back to run creation. Known ignored attemp
 do not consume the existing 100-run allowance; listings can read their extra pages.
 A later attempt is checked separately. This does not delete a run from GitHub.
 
-The polling path publishes `DISPOSABLE_TESTS_CAPACITY` at most once per minute across pickup restarts using the pass’s run listing, job lists up to 60 seconds old and variable readback. It reports observed time, healthy usable capacity, occupied/manual/preparing slots and distinct server/hosted queues; with memory budgets, spare capacity uses the conservative 18 GiB calculation above. With or without host memory budgets, each job promised a usable slot counts once. A queued job counts as waiting if its promise is unusable or the worker returned before taking its slot, including during a retry pause. Quarantined slots and retained runners contribute no usable capacity. A failed existing free-capacity host check publishes zero slots; a pool without free identifiers retains ledger-only health publication. A memory-full
+### Nightly mutation jobs
+
+Pull requests can arrive while a long mutation shard runs. The controller picks ordinary
+work first. It counts only slots on reachable hosts with enough memory. Across all runs,
+new mutation starts may use at most half those slots, rounded down (owner, 15 December
+2026). With 12 usable slots, six can take shards. With only one usable slot, no new
+shard starts.
+Each shard gets a 16 GiB guest. UI shards get 65 minutes.
+The controller checks the share under the ledger lock when it records a start.
+A smaller pool limits new starts without evicting running jobs.
+
+Deploy both host recipes and the controller before routing shards. Only the first attempt
+of a schedule or manual run of Waitron's `mutation.yml` (workflow 322140533) qualifies.
+The run must name both local calls, `mutation-sharded.yml` and `mutation-shard.yml`, at
+its head commit. The controller and host accept UI 1–75, db 1–28 and UI-core 1–6.
+Shared mutation jobs still belong to `ci.yml`. Before rolling back, switch new
+placements to GitHub and let the current controller drain the jobs as in the
+[installation steps](#run-the-controller-from-the-ci-server). The older controller
+does not recognise a pending mutation start. Check with
+`node --test scripts/disposable-tests/ci-auto.test.mjs scripts/disposable-tests/ci-leases.test.mjs`
+and `python3 -B deploy/disposable-tests/ci-session.test.py` before the live check.
+
+### Reading capacity
+
+The polling path publishes `DISPOSABLE_TESTS_CAPACITY` at most once per minute across pickup restarts using the pass’s run listing, job lists up to 60 seconds old and variable readback. It reports observed time, healthy usable capacity, occupied/manual/preparing slots and distinct server/hosted queues; with memory budgets, spare capacity uses the conservative 18 GiB calculation above. With or without host memory budgets, each job promised a usable slot counts once. An ordinary queued job counts as waiting if its promise is unusable or the worker returned before taking its slot, including during a retry pause. Quarantined slots and retained runners contribute no usable capacity. A failed existing free-capacity host check publishes zero slots; a pool without free identifiers retains ledger-only health publication. A memory-full
 host now answers healthy, including without the optional memory configuration;
 after a host refusal, slot selection can try the other host. Authentication and rate-limit refusals stop the tick through its existing refusal or retry path; other capacity-publication errors are logged while pickup continues. Waitron compares queue pressure against its stipulated 20 hosted slots; this snapshot reserves nothing and variable delivery still needs live qualification before activation.
+
+A waiting server mutation shard reduces `mutationFree` instead of adding to
+`serverWaiting`. This leaves ordinary jobs eligible for the rest of the pool.
+Check `mutationAtLimit` to distinguish a share already taken by running or promised
+jobs from one that would fill when the queue starts. A quota hold offers zero
+mutation places and clears that flag. A pool too small to admit any shard also
+clears it, including when both hosts stop answering. Check total free capacity separately.
 
 For alert diagnosis, `serverOccupied` counts occupied usable slots and `serverPromised`
 counts usable slots promised to jobs before the ledger records their admission. Their

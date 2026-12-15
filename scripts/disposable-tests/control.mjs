@@ -3,9 +3,9 @@ import {readFileSync,readSync,realpathSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {setTimeout as delay} from 'node:timers/promises';
 import {GithubApp,withRequestCounts,withQuotaObserver} from './github-app.mjs';
-import {LocalLeases,configuredSlots,ciRetryReady,ciGuestMemoryMiB,memoryFits,memoryCapacity} from './leases.mjs';
+import {LocalLeases,configuredSlots,ciRetryReady,ciGuestMemoryMiB,memoryFits,memoryCapacity,mutationCapacity} from './leases.mjs';
 import {withKernelLock} from './kernel-lock.mjs';
-import {ciIdentity} from './ci-identity.mjs';
+import {ciIdentity,mutationPath} from './ci-identity.mjs';
 import {CITransport,protectOutputStreams,runProcess} from './transport.mjs';
 import {validateCIConfig,routingMode,setRoutingMode,routingHead,setRoutingHead,findOrdinary,executeOrdinary,qualifyOrdinaryHosted,findAutomatic,overflowInventory,overflowOrdinary,recoverHostedAttempts,hostedAttempts,publishCapacity,reconcileDeadRuns,readAutomaticPass} from './ci-canary.mjs';
 
@@ -39,13 +39,14 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   try{await Promise.race([...active.keys(),delay(30000,undefined,{signal:signal?AbortSignal.any([signal,wake.signal]):wake.signal})]);}
   finally{wake.abort();}
  };
- let served=0,healthy,lastCapacity=-Infinity;
+ let served=0,healthy,reachable,lastCapacity=-Infinity;
  const startingJobs=state=>{
   const recorded=new Set(state.slots.flatMap(slot=>[slot.ciInvocation?.jobId,slot.lease?.ci?.jobId,...(slot.orphanRunners??[]).map(runner=>runner.ci.jobId)]).filter(Boolean));
   return [...active.values()].filter(ci=>!recorded.has(ci.jobId));
  };
  const pendingMemory=(state,forPublication=false)=>startingJobs(state).filter(ci=>!forPublication||!ci.workerReturned)
-  .map(ci=>({slot:ci.memorySlot,jobId:ci.jobId,guestMemoryMiB:ciGuestMemoryMiB(ci)}));
+  .map(ci=>({slot:ci.memorySlot,jobId:ci.jobId,guestMemoryMiB:ciGuestMemoryMiB(ci),
+   ...(ci.workflowPath===mutationPath?{mutation:true}:{})}));
  const local=()=>{
   const state=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots}).inspect();
   const identities=state.slots.flatMap(slot=>[slot.ciInvocation,slot.lease?.ci,...(slot.orphanRunners??[]).map(runner=>runner.ci)]).filter(Boolean);
@@ -75,7 +76,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
    const serverOccupancyObservedAt=Date.now();
    held=(state.quotaHoldUntil??0)>serverOccupancyObservedAt;
    // A retry pause keeps the worker active after its slot promise has ended.
-   await publishCapacity({api,policy,state,snapshot,healthy:healthy??true,held,
+   await publishCapacity({api,policy,state,snapshot,healthy:healthy??true,reachable,held,
     pending:pendingMemory(state,true),signal,now:Math.min(pass.observedAt,...[...snapshot.values()].map(entry=>entry.observedAt)),serverOccupancyObservedAt});
    lastCapacity=Date.now();
   }catch(error){signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-capacity-pending',error:error.message}));
@@ -124,8 +125,8 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
  await read(()=>recoverHostedAttempts({api,policy,signal,excludeRuns:{has:id=>local().owned.has(id)},onError:pending}));
  if(config.slotHosts!==undefined){
   transport??=new CITransport(config);
-  healthy=await transport.healthySlots({signal});
-  healthy=[...new Set([...healthy,...state.slots.filter(slot=>slot.state!=='free'&&slot.state!=='quarantined'&&!slot.orphanRunners?.length).map(slot=>slot.id)])];
+  reachable=await transport.healthySlots({signal});
+  healthy=[...new Set([...reachable,...state.slots.filter(slot=>slot.state!=='free'&&slot.state!=='quarantined'&&!slot.orphanRunners?.length).map(slot=>slot.id)])];
   free=Math.max(0,state.slots.filter(slot=>healthy.includes(slot.id)&&slot.state==='free'&&!slot.ciInvocation).length-starting);
   if(!healthy.length){
    if(await read(()=>routingMode({api,policy,signal}))!=='hosted')await setRoutingMode({api,policy,mode:'hosted',signal});
@@ -174,15 +175,17 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
    if(!ci || Date.now()-checkedAt>60000)continue;
   }
   let memorySlot,priorStarts=[];
-  if(state.memory){
+  if(state.memory || ci.workflowPath===mutationPath){
    const current=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots}).inspect();
-   const pending=priorStarts=pendingMemory(current);
+   const pending=pendingMemory(current);
+   if(ci.workflowPath===mutationPath && !mutationCapacity(current,reachable??healthy,pending).remaining)break;
+   priorStarts=pending.map(({slot,jobId,guestMemoryMiB})=>({slot,jobId,guestMemoryMiB}));
    memorySlot=current.slots.find(slot=>slot.state==='free'&&!slot.ciInvocation&&!slot.orphanRunners?.length&&
     (!Array.isArray(healthy)||healthy.includes(slot.id))&&!pending.some(p=>p.slot===slot.id)&&
     memoryFits(current,slot.id,ciGuestMemoryMiB(ci),pending))?.id;
    if(memorySlot===undefined)break;
   }
-  const admission={ci,checkedAt,...(memorySlot===undefined?{}:{slot:memorySlot,pending:priorStarts})};
+  const admission={ci,checkedAt,...(!state.memory?{}:{slot:memorySlot,pending:priorStarts})};
   seen.add(ci.jobId);served++;
   const activeCi={...ci,memorySlot};
   const worker=(async()=>{
@@ -241,7 +244,8 @@ export async function automaticJob({config,api,runId,jobId,signal,admission}){
    p && Object.keys(p).sort().join(',')==='guestMemoryMiB,jobId,slot' && Number.isSafeInteger(p.slot) && p.slot>=0 && p.slot<configuredSlots(config) &&
    Number.isSafeInteger(p.jobId) && p.jobId>0 && Number.isSafeInteger(p.guestMemoryMiB) && p.guestMemoryMiB>=4096 && p.guestMemoryMiB<=16384 && p.guestMemoryMiB%1024===0),'Invalid pending memory reservations');
   ci=ciIdentity(admission.ci);
-  assert.ok(ci.repositoryId===policy.repositoryId && ci.workflowId===policy.workflowId && ci.workflowPath===policy.workflowPath &&
+  assert.ok(ci.repositoryId===policy.repositoryId &&
+   (ci.workflowPath===mutationPath || ci.workflowId===policy.workflowId && ci.workflowPath===policy.workflowPath) &&
    ci.runId===runId && ci.jobId===jobId,'Shared admission identity differs');
  }
  const refresh=async()=>{
@@ -255,7 +259,7 @@ export async function automaticJob({config,api,runId,jobId,signal,admission}){
   if(Date.now()-checkedAt>60000)ci=await refresh();
   if(!ci)return {code:75,reason:'job-no-longer-queued'};
   if(Date.now()-checkedAt>60000)return {code:75,reason:'admission-check-expired'};
-  return executeOrdinary({api,policy,leases:context.leases,ci,lane:'I',transport:new CITransport({...config,slot:context.slot}),signal,automatic:true});
+  return executeOrdinary({api,policy,leases:context.leases,ci,lane:'I',transport:new CITransport({...config,slot:context.slot}),signal,automatic:true,healthySlots});
  }),{signal,healthySlots,ci,preferredSlot:admission?.slot,pending:admission?.pending});
 }
 
