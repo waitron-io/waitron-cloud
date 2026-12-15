@@ -274,13 +274,14 @@ test('two runs racing for the last nightly place admit one and leave room for a 
   "import {LocalLeases} from "+JSON.stringify(new URL('./leases.mjs',import.meta.url).href),
   "const slot=Number(process.argv[2])",
   "const pool=new LocalLeases(process.argv[1],{hostGeneration:'bridge-1',slots:16,slot})",
-  "console.log(Boolean(pool.setInvocation(JSON.parse(process.argv[3]))))"
+  "const result=pool.setInvocation(JSON.parse(process.argv[3]));console.log(result.reason??result.jobId)"
  ].join(';');
  const starts=await Promise.all([8,9].map(slot=>promisify(execFile)(process.execPath,['--input-type=module','-e',program,p.leases.directory,String(slot),
   JSON.stringify({nonce:String(slot).repeat(32),sourceSha:ci.workflowSha,workflowSha:ci.workflowSha,route:'server',createdAt:Date.now(),
    runId:800+slot,attempt:1,jobId:1100+slot,ordinaryStage:'admitted',guestMemoryMiB:16384,mutation:true})])));
- assert.deepEqual(starts.map(r=>r.stdout.trim()).sort(),['false','true']);
- const winner=8+starts.findIndex(r=>r.stdout.trim()==='true');
+ const outcomes=starts.map(r=>r.stdout.trim());
+ const winner=8+outcomes.findIndex((value,i)=>value===String(1108+i));
+ assert.deepEqual(outcomes.sort(),[String(1100+winner),'mutation-share-full']);
  assert.equal(p.slot(winner).reserveLocal(ciRequest('I',{...nightly,runId:800+winner,jobId:1100+winner})).code,0);
  assert.equal(p.slot(10).reserveLocal(ciRequest('I',{...ci,workflowPath:'.github/workflows/ci.yml',event:'pull_request',jobKey:'changes-1'})).code,0);
 });

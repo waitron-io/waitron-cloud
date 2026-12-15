@@ -1318,13 +1318,17 @@ for(const [state,running,wave,wantCancel] of [
  ['no room',20,5,false],['exact room',15,5,true],['one short',16,5,true],
  ['large wave',0,21,true],['queued hosted',0,5,true],['unknown jobs',0,5,false],
  ['unknown runs',0,5,false],['wrong attempt',0,5,false],['duplicate runs',0,5,false],
- ['locally owned',0,5,false],['reserved retry',15,5,true],['balanced queue',0,5,false],['unrecognized status',0,5,false],...['waiting','pending','requested'].map(state=>[state,0,5,true])
+ ['locally owned',0,5,false],['reserved retry',15,5,true],['balanced queue',0,5,false],['mutation queue',0,5,false],['unrecognized status',0,5,false],...['waiting','pending','requested'].map(state=>[state,0,5,true])
 ])test(`overflow requires observed hosted room: ${state}`,async()=>{
  const f=fixture(),get=f.api.get,ci=(await controller.findAutomatic({api:f.api,policy,limit:1}))[0];
  const target=f.jobs[0];f.jobs.splice(0,f.jobs.length,...Array.from({length:wave},(_,i)=>({...target,id:901+i})));
  const other={...f.run,id:790},hosted=Array.from({length:running},(_,i)=>({...target,id:1000+i,run_id:790,status:'in_progress',runner_id:42,labels:['ubuntu-latest']}));
  if(state==='unrecognized status')hosted.push({...target,id:2000,run_id:790,status:'unrecognized',labels:['ubuntu-latest']});
- if(state==='balanced queue')hosted.push(...Array.from({length:17},(_,i)=>({...target,id:2000+i,run_id:790,labels:['ubuntu-latest']})));
+ if(state==='mutation queue'){
+  other.path='.github/workflows/mutation.yml';
+  hosted.push({...nightly().target,id:2017,run_id:790,labels:['self-hosted','dt-123-790-1-mutation-ui-75']});
+ }
+ if(state==='balanced queue' || state==='mutation queue')hosted.push(...Array.from({length:17},(_,i)=>({...target,id:2000+i,run_id:790,labels:['ubuntu-latest']})));
  if(state==='queued hosted')hosted.push({...target,id:2000,run_id:790,labels:['ubuntu-latest']});
  if(['waiting','pending','requested'].includes(state))hosted.push({...target,id:2000,run_id:790,status:state,labels:['ubuntu-latest']});
  if(state==='wrong attempt')hosted.push({...target,id:2000,run_id:790,run_attempt:2,labels:['ubuntu-latest']});
@@ -1568,6 +1572,27 @@ test('nightly promises and queued shards use only their share, leaving the ordin
  assert.equal(last.mutationAtLimit,true);assert.equal(last.serverWaiting,0);
  f.target.labels=['ubuntu-latest'];
  assert.equal((await publish(true)).mutationFree,5);
+ state.slots[0].ciInvocation={jobId:902,mutation:true};
+ pending.length=0;
+ for(const health of [false,[],[0]]){
+  const outage=await publish(health);
+  assert.equal(outage.mutationFree,0);assert.equal(outage.mutationAtLimit,false);
+ }
+});
+
+test('nightly pickup and publication exclude places on an unreachable host even while its guests run',async t=>{
+ const {automaticTick}=await import('./control.mjs'),{LocalLeases}=await import('./leases.mjs'),{ciRequest}=await import('./ci-identity.mjs');
+ const config=await refusalPool(t,memoryBudget),f=nightly(),get=f.api.get,starts=[];
+ const [ci]=await controller.findAutomatic({api:f.api,policy,limit:1});
+ for(const slot of [8,9,10])new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:16,slot})
+  .reserveLocal(ciRequest('I',{...ci,runId:800+slot,jobId:2000+slot}));
+ f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:get(path);
+ const api=routingVariables(f.api);
+ await automaticTick({config,api,transport:{healthySlots:async()=>[0,1,2,3,4,5,6,7]},
+  runWorker:async job=>{starts.push(job.jobId);return {code:0};}});
+ const capacity=JSON.parse((await api.get('/DISPOSABLE_TESTS_CAPACITY')).value);
+ assert.deepEqual({starts,atLimit:capacity.mutationAtLimit},{starts:[],atLimit:true});
+ assert.equal(capacity.serverRunning,3);
 });
 
 test('nightly pickup promises at most half the fitting places before workers record their starts',async t=>{
@@ -1607,7 +1632,27 @@ test('nightly pickup binds both local calls, event, attempt, workflow and the ex
  }
 });
 
-for(const mutation of [false,true])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mutation='+mutation,async t=>{
+test('a full nightly share refuses the worker before guest preparation and names the reason',async t=>{
+ const {LocalLeases}=await import('./leases.mjs'),{ciRequest}=await import('./ci-identity.mjs');
+ const config=await refusalPool(t),f=nightly(),get=f.api.get;
+ const [ci]=await controller.findAutomatic({api:f.api,policy,limit:1});
+ f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:get(path);
+ const pool=slot=>new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6,slot});
+ for(let i=0;i<3;i++)pool(i).reserveLocal(ciRequest('I',{...ci,runId:800+i,jobId:2000+i}));
+ const result=await controller.executeOrdinary({api:f.api,policy,ci,leases:pool(3),lane:'I',automatic:true});
+ assert.deepEqual(result,{code:75,reason:'mutation-share-full'});
+ assert.equal(pool(3).inspect().ciInvocation,undefined);
+});
+
+test('nightly workers refuse a changed event, attempt or commit in a shared admission',async()=>{
+ const {automaticJob}=await import('./control.mjs'),{api}=nightly();
+ const [ci]=await controller.findAutomatic({api,policy,limit:1});
+ for(const change of [{event:'push'},{attempt:2},{sourceSha:execution}])
+  await assert.rejects(automaticJob({api,config:{ci:policy},runId:789,jobId:901,
+   admission:{ci:{...ci,...change},checkedAt:Date.now()}}),/Invalid CI workflow identity/);
+});
+
+for(const mutation of [false,true,'relabelled'])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mutation='+mutation,async t=>{
  const {main}=await import('./control.mjs'),{GithubApp}=await import('./github-app.mjs'),{CITransport}=await import('./transport.mjs'),{LocalLeases}=await import('./leases.mjs'),{writeFileSync}=await import('node:fs');
  const config=await refusalPool(t),f=mutation?nightly():fixture(),get=f.api.get,events=[];let registered=false,completed=false;
  if(mutation)f.run.event='workflow_dispatch';
@@ -1618,7 +1663,8 @@ for(const mutation of [false,true])test('the real automatic job entry serves a l
   if(path.endsWith('DISPOSABLE_TESTS_MODE'))return {value:'hosted'};
   if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
   if(path.includes('/runners?'))return {total_count:registered?1:0,runners:registered?[{id:1001,name:'dt-123-789-1-901'}]:[]};
-  if(path.endsWith('/actions/jobs/901'))return {...f.jobs[0],status:completed?'completed':'queued',conclusion:completed?'success':null,runner_id:completed?1001:0,runner_name:completed?'dt-123-789-1-901':null};
+  if(path.endsWith('/actions/jobs/901'))return {...f.jobs[0],labels:mutation==='relabelled'?['ubuntu-latest']:f.jobs[0].labels,
+   status:completed?'completed':'queued',conclusion:completed?'success':null,runner_id:completed?1001:0,runner_name:completed?'dt-123-789-1-901':null};
   return get(path);
  });
  override(GithubApp.prototype,'post',async(path,body)=>{assert.ok(path.endsWith('/runners/generate-jitconfig'));assert.deepEqual(body.labels,['self-hosted',mutation?'dt-123-789-1-mutation-ui-75':'dt-123-789-1-test-server-24']);registered=true;events.push('register');return {runner:{id:1001,name:'dt-123-789-1-901'},encoded_jit_config:'synthetic'};});
@@ -1629,8 +1675,14 @@ for(const mutation of [false,true])test('the real automatic job entry serves a l
   if(method==='execute'){if(mutation)assert.equal(lease.deadline-lease.createdAt,65*60000);completed=true;return 0;}
   if(method==='inspect')return {resourceId:lease.resourceId,absent:true};
  });
- const result=await main([file,'job','789','901']);assert.equal(result.code,0);assert.equal(result.cleanup,'absent');
- assert.deepEqual(events,['transfer','prepare','register','execute','destroy','inspect','deregister']);
+ const result=await main([file,'job','789','901']);assert.equal(result.cleanup,'absent');
+ if(mutation==='relabelled'){
+  assert.equal(result.code,125);assert.match(result.error,/Mutation assignment changed/);
+  assert.deepEqual(events,['transfer','prepare','destroy','inspect']);
+ }else{
+  assert.equal(result.code,0);
+  assert.deepEqual(events,['transfer','prepare','register','execute','destroy','inspect','deregister']);
+ }
  assert.ok(new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6}).inspect().slots.every(slot=>slot.state==='free'&&!slot.ciInvocation));
 });
 

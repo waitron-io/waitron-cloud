@@ -39,7 +39,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   try{await Promise.race([...active.keys(),delay(30000,undefined,{signal:signal?AbortSignal.any([signal,wake.signal]):wake.signal})]);}
   finally{wake.abort();}
  };
- let served=0,healthy,lastCapacity=-Infinity;
+ let served=0,healthy,reachable,lastCapacity=-Infinity;
  const startingJobs=state=>{
   const recorded=new Set(state.slots.flatMap(slot=>[slot.ciInvocation?.jobId,slot.lease?.ci?.jobId,...(slot.orphanRunners??[]).map(runner=>runner.ci.jobId)]).filter(Boolean));
   return [...active.values()].filter(ci=>!recorded.has(ci.jobId));
@@ -76,7 +76,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
    const serverOccupancyObservedAt=Date.now();
    held=(state.quotaHoldUntil??0)>serverOccupancyObservedAt;
    // A retry pause keeps the worker active after its slot promise has ended.
-   await publishCapacity({api,policy,state,snapshot,healthy:healthy??true,held,
+   await publishCapacity({api,policy,state,snapshot,healthy:healthy??true,reachable,held,
     pending:pendingMemory(state,true),signal,now:Math.min(pass.observedAt,...[...snapshot.values()].map(entry=>entry.observedAt)),serverOccupancyObservedAt});
    lastCapacity=Date.now();
   }catch(error){signal?.throwIfAborted();console.error(JSON.stringify({event:'automatic-ci-capacity-pending',error:error.message}));
@@ -125,8 +125,8 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
  await read(()=>recoverHostedAttempts({api,policy,signal,excludeRuns:{has:id=>local().owned.has(id)},onError:pending}));
  if(config.slotHosts!==undefined){
   transport??=new CITransport(config);
-  healthy=await transport.healthySlots({signal});
-  healthy=[...new Set([...healthy,...state.slots.filter(slot=>slot.state!=='free'&&slot.state!=='quarantined'&&!slot.orphanRunners?.length).map(slot=>slot.id)])];
+  reachable=await transport.healthySlots({signal});
+  healthy=[...new Set([...reachable,...state.slots.filter(slot=>slot.state!=='free'&&slot.state!=='quarantined'&&!slot.orphanRunners?.length).map(slot=>slot.id)])];
   free=Math.max(0,state.slots.filter(slot=>healthy.includes(slot.id)&&slot.state==='free'&&!slot.ciInvocation).length-starting);
   if(!healthy.length){
    if(await read(()=>routingMode({api,policy,signal}))!=='hosted')await setRoutingMode({api,policy,mode:'hosted',signal});
@@ -178,7 +178,7 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
   if(state.memory || ci.workflowPath===mutationPath){
    const current=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots}).inspect();
    const pending=pendingMemory(current);
-   if(ci.workflowPath===mutationPath && !mutationCapacity(current,healthy,pending).remaining)break;
+   if(ci.workflowPath===mutationPath && !mutationCapacity(current,reachable??healthy,pending).remaining)break;
    priorStarts=pending.map(({slot,jobId,guestMemoryMiB})=>({slot,jobId,guestMemoryMiB}));
    memorySlot=current.slots.find(slot=>slot.state==='free'&&!slot.ciInvocation&&!slot.orphanRunners?.length&&
     (!Array.isArray(healthy)||healthy.includes(slot.id))&&!pending.some(p=>p.slot===slot.id)&&

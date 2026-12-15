@@ -600,7 +600,8 @@ A later attempt is checked separately. This does not delete a run from GitHub.
 Pull requests can arrive while a long mutation shard runs. The controller picks ordinary
 work first. Across all runs, new mutation starts may use at most half the healthy slots
 that fit in memory, rounded down (owner, 15 December 2026). With 12 usable slots, six
-can take shards. Each gets a 16 GiB guest. UI shards get 65 minutes.
+can take shards. With only one usable slot, no new shard starts.
+Each shard gets a 16 GiB guest. UI shards get 65 minutes.
 The controller checks the share under the ledger lock when it records a start.
 A smaller pool limits new starts without evicting running jobs.
 
@@ -608,7 +609,10 @@ Deploy both host recipes and the controller before routing shards. Only the firs
 of a schedule or manual run of Waitron's `mutation.yml` (workflow 322140533) qualifies.
 The run must name both local calls, `mutation-sharded.yml` and `mutation-shard.yml`, at
 its head commit. The controller and host accept UI 1–75, db 1–28 and UI-core 1–6.
-Shared mutation jobs still belong to `ci.yml`. Check with
+Shared mutation jobs still belong to `ci.yml`. Before rolling back, switch new
+placements to GitHub and let the current controller drain the jobs as in the
+[installation steps](#run-the-controller-from-the-ci-server). The older controller
+does not recognise a pending mutation start. Check with
 `node --test scripts/disposable-tests/ci-auto.test.mjs scripts/disposable-tests/ci-leases.test.mjs`
 and `python3 -B deploy/disposable-tests/ci-session.test.py` before the live check.
 
@@ -622,7 +626,8 @@ A waiting server mutation shard reduces `mutationFree` instead of adding to
 `serverWaiting`. This leaves ordinary jobs eligible for the rest of the pool.
 Check `mutationAtLimit` to distinguish a share already taken by running or promised
 jobs from one that would fill when the queue starts. A quota hold offers zero
-mutation places and clears that flag. Check total free capacity separately.
+mutation places and clears that flag. A pool too small to admit any shard also
+clears it, including when both hosts stop answering. Check total free capacity separately.
 
 For alert diagnosis, `serverOccupied` counts occupied usable slots and `serverPromised`
 counts usable slots promised to jobs before the ledger records their admission. Their

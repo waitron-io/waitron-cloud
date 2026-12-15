@@ -41,13 +41,13 @@ export function memoryFits(state,slot,guestMiB,pending=[]){
   pending.reduce((sum,p)=>sum+(state.memory.slotHosts[p.slot]===host?p.guestMemoryMiB+2048:0),0);
  return used+guestMiB+2048+16384<=state.memory.hostMiB[host];
 }
-// The owner's exception to filling idle slots keeps at least half the pool for pull requests.
+// The owner's half-pool limit gates new mutation starts. A shrinking pool never evicts a running shard.
 const mutationShare=0.5;
 export function mutationCapacity(state,healthy=true,pending=[]){
  const limit=Math.floor(memoryCapacity(state,healthy,pending).slots*mutationShare);
  const used=state.slots.filter(s=>s.ciInvocation?.mutation || s.lease?.ci?.workflowPath===mutationPath).length+
   pending.filter(p=>p.mutation).length;
- return {remaining:Math.max(0,limit-used),atLimit:used>0 && used>=limit};
+ return {remaining:Math.max(0,limit-used),atLimit:limit>0 && used>=limit};
 }
 export function memoryCapacity(state,healthy=true,pending=[]){
  const usable=healthy?state.slots.filter(s=>(!Array.isArray(healthy)||healthy.includes(s.id))&&s.state!=='quarantined'&&!s.orphanRunners?.length):[];
@@ -313,7 +313,7 @@ export class LocalLeases {
     ciInvocation(value);
     return this.transaction(state=>{
       // Competing workers must check the share and record the start under the same ledger lock.
-      if(value.mutation && !mutationCapacity(state,healthy).remaining)return false;
+      if(value.mutation && !mutationCapacity(state,healthy).remaining)return {code:75,reason:'mutation-share-full'};
       if(!memoryFits(state,this.slot??0,value.guestMemoryMiB??16384))return false;
       if(this.capacity>1 && value.jobId!==undefined)assert.ok(!state.slots.some(slot=>slot.id!==this.slot &&
         slot.ciInvocation?.runId===value.runId && slot.ciInvocation.attempt===value.attempt && slot.ciInvocation.jobId===value.jobId),

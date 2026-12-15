@@ -210,7 +210,7 @@ function startedWork(job){
  return job.runner_id>0 || job.status==='in_progress' || job.status==='completed'&&!['skipped','cancelled'].includes(job.conclusion);
 }
 const blocksRecovery=job=>job.name!=='ci' && startedWork(job);
-export async function publishCapacity({api,policy,state,snapshot,healthy=true,held=false,pending=[],signal,now=Date.now(),serverOccupancyObservedAt}){
+export async function publishCapacity({api,policy,state,snapshot,healthy=true,reachable=healthy,held=false,pending=[],signal,now=Date.now(),serverOccupancyObservedAt}){
  const available=memoryCapacity(state,healthy);
  const promises=state.memory
   ?pending.filter(({slot})=>healthy===true || Array.isArray(healthy)&&healthy.includes(slot))
@@ -221,7 +221,8 @@ export async function publishCapacity({api,policy,state,snapshot,healthy=true,he
   ...promises.map(p=>p.jobId)
  ]);
  const value={observedAt:now,slots:held?0:capacity.slots,serverSlots:capacity.slots,serverRunning:capacity.busy,serverWaiting:0,hostedRunning:0,hostedWaiting:0};
- const share=mutationCapacity(state,healthy,promises);
+ // Occupied places still count towards overall load when their host stops answering.
+ const share=mutationCapacity(state,reachable,promises);
  value.mutationFree=held?0:share.remaining;
  value.mutationAtLimit=!held && share.atLimit;
  value.serverOccupied=available.busy;
@@ -608,7 +609,9 @@ export async function executeOrdinary({api,policy,leases,ci,lane,transport,signa
   route:'server',createdAt:Date.now(),runId:ci.runId,attempt:ci.attempt,jobId:ci.jobId,ordinaryStage:'admitted',
   ...(ci.workflowPath===mutationPath?{mutation:true}:{}),
   ...(leases.inspect().memory?{guestMemoryMiB:ciGuestMemoryMiB(ci)}:{})};
- if(leases.setInvocation(invocation,healthySlots)===false)return {code:75,reason:'memory-capacity-busy'};
+ const recorded=leases.setInvocation(invocation,healthySlots);
+ if(recorded===false)return {code:75,reason:'memory-capacity-busy'};
+ if(recorded?.code===75)return recorded;
  let result;
  try{
   const health=signal?AbortSignal.any([signal,AbortSignal.timeout(7500)]):AbortSignal.timeout(7500);
