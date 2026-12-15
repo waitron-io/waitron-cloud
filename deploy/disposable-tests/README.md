@@ -617,6 +617,11 @@ does not recognise a pending mutation start. Check with
 `node --test scripts/disposable-tests/ci-auto.test.mjs scripts/disposable-tests/ci-leases.test.mjs`
 and `python3 -B deploy/disposable-tests/ci-session.test.py` before the live check.
 
+GitHub marked [a run pending](https://github.com/clintongormley/waitron/pull/6142#issuecomment-7735675954)
+while a shard was queued for the server. Automatic pickup also reads the pending
+list for workflow 322140533. Only a queued shard without a runner can start.
+Run `node --test scripts/disposable-tests/ci-auto.test.mjs` to check pickup and registration.
+
 ### Reading capacity
 
 The polling path publishes `DISPOSABLE_TESTS_CAPACITY` at most once per minute across pickup restarts using the pass’s run listing, job lists up to 60 seconds old and variable readback. It reports observed time, healthy usable capacity, occupied/manual/preparing slots and distinct server/hosted queues; with memory budgets, spare capacity uses the conservative 18 GiB calculation above. With or without host memory budgets, each job promised a usable slot counts once. An ordinary queued job counts as waiting if its promise is unusable or the worker returned before taking its slot, including during a retry pause. Quarantined slots and retained runners contribute no usable capacity. A failed existing free-capacity host check publishes zero slots; a pool without free identifiers retains ledger-only health publication. A memory-full

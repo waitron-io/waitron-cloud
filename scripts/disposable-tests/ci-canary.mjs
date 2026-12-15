@@ -42,6 +42,10 @@ function mutationRun(policy,run){
   ['mutation-sharded','mutation-shard'].every(name=>calls.some(call=>call.sha===run.head_sha &&
    call.path===policy.repository+'/.github/workflows/'+name+'.yml@'+run.head_sha));
 }
+// A concurrency group can leave the run pending while another shard is queued for a server.
+function activeRun(policy,run){
+ return ['queued','in_progress'].includes(run.status) || run.status==='pending' && mutationRun(policy,run);
+}
 function ordinaryKey(name,labels){
  const shard=/^(mutation-(?:ui|db|ui-core)) \/ mutation \(([1-9][0-9]*)\) \/ shard$/.exec(name);
  if(shard)return shard[1]+'-'+shard[2];
@@ -57,7 +61,7 @@ export function admitOrdinary(policy,approvedHead,{repository,run,job,workflow,s
  assert.ok(repository.id===policy.repositoryId && repository.full_name===policy.repository,'Foreign CI repository');
  assert.ok(run.repository?.id===policy.repositoryId && run.head_repository?.id===policy.repositoryId &&
   run.workflow_id===policy.workflowId && run.path===policy.workflowPath && ['pull_request','push','schedule','workflow_dispatch'].includes(run.event) &&
-  Number.isSafeInteger(run.run_attempt) && run.run_attempt>0 && run.head_sha===approvedHead && ['queued','in_progress'].includes(run.status),'Unapproved ordinary CI run');
+  Number.isSafeInteger(run.run_attempt) && run.run_attempt>0 && run.head_sha===approvedHead && activeRun(policy,run),'Unapproved ordinary CI run');
  if(run.event==='pull_request')assert.ok(run.pull_requests?.length===1 && run.pull_requests[0].number===pull.number && pull.state==='open' &&
   pull.head?.sha===approvedHead && pull.head.repo?.id===policy.repositoryId && pull.base?.repo?.id===policy.repositoryId,'Unapproved ordinary PR head');
  assert.equal(createHash('sha256').update(workflow).digest('hex'),policy.workflowDigest,'CI workflow definition changed');
@@ -105,17 +109,24 @@ async function markHostedAttempt({api,policy,ci,signal}){
  await writeRoutingVariable({api,policy,name:'DISPOSABLE_TESTS_HOSTED_ATTEMPTS',value:JSON.stringify(values),signal});
 }
 async function addRecentRuns({api,policy,signal,runs}){
- try{
-  const data=await runInventory(api,`/repos/${policy.repository}/actions/runs?per_page=100`,signal);
-  assert.ok(Number.isSafeInteger(data.total_count) && data.total_count>=0 && Array.isArray(data.workflow_runs) &&
-   data.workflow_runs.length===Math.min(100,data.total_count) &&
-   data.workflow_runs.every(run=>Number.isSafeInteger(run?.id)&&run.id>0) &&
-   new Set(data.workflow_runs.map(run=>run.id)).size===data.workflow_runs.length,'Invalid recent run inventory');
-  for(const run of data.workflow_runs)if(['queued','in_progress'].includes(run.status)&&!runs.has(run.id))runs.set(run.id,run);
- }catch(error){
-  signal?.throwIfAborted();
-  if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
-  console.error(JSON.stringify({event:'automatic-ci-recent-runs-pending',error:error.message}));
+ const base=`/repos/${policy.repository}/actions`;
+ for(const pending of [true,false]){
+  try{
+   const url=pending?`${base}/workflows/${mutationWorkflowId}/runs?status=pending&per_page=100`:`${base}/runs?per_page=100`;
+   const data=await runInventory(api,url,signal);
+   assert.ok(Number.isSafeInteger(data.total_count) && data.total_count>=0 && Array.isArray(data.workflow_runs) &&
+    data.workflow_runs.length===Math.min(100,data.total_count) &&
+    data.workflow_runs.every(run=>Number.isSafeInteger(run?.id)&&run.id>0) &&
+    new Set(data.workflow_runs.map(run=>run.id)).size===data.workflow_runs.length,'Invalid recent run inventory');
+   for(const run of data.workflow_runs){
+    if(pending && run.status!=='pending')continue;
+    if(activeRun(policy,run)&&!runs.has(run.id))runs.set(run.id,run);
+   }
+  }catch(error){
+   signal?.throwIfAborted();
+   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
+   console.error(JSON.stringify({event:'automatic-ci-recent-runs-pending',pending,error:error.message}));
+  }
  }
 }
 export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
@@ -502,7 +513,7 @@ export async function findOrdinary({api,policy,approvedHead,runId,jobId,automati
  if(automatic && mutationRun(policy,run))policy={...policy,workflowId:mutationWorkflowId,workflowPath:mutationPath};
  assert.ok(run.id===runId && run.head_sha===approvedHead && Number.isSafeInteger(run.run_attempt) && run.run_attempt>0 && ['pull_request','push','schedule','workflow_dispatch'].includes(run.event) &&
   run.repository?.id===policy.repositoryId && run.head_repository?.id===policy.repositoryId && run.workflow_id===policy.workflowId &&
-  run.path===policy.workflowPath && ['queued','in_progress'].includes(run.status),'Unapproved ordinary CI run');
+  run.path===policy.workflowPath && activeRun(policy,run),'Unapproved ordinary CI run');
  if(run.event==='pull_request')assert.equal(run.pull_requests?.length,1,'Ordinary run needs one PR');
  const inventory=await jobInventory(api,`${base}/actions/runs/${runId}/attempts/${run.run_attempt}/jobs`,signal);
  assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=jobInventoryLimit && inventory.jobs.length===inventory.total_count,
@@ -546,7 +557,7 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   let candidate;
   try{
   if(!['pull_request','push','schedule','workflow_dispatch'].includes(run.event) || !Number.isSafeInteger(run.run_attempt) || run.run_attempt<1 || run.repository?.id!==policy.repositoryId || run.head_repository?.id!==policy.repositoryId ||
-   (!(run.workflow_id===policy.workflowId && run.path===policy.workflowPath) && !mutationRun(policy,run)) || !['queued','in_progress'].includes(run.status))continue;
+   (!(run.workflow_id===policy.workflowId && run.path===policy.workflowPath) && !mutationRun(policy,run)) || !activeRun(policy,run))continue;
   let reason;
   if(run.event==='pull_request'){
    if(!run.pull_requests?.length)reason='pr-link-missing';
@@ -757,7 +768,7 @@ export async function runCI({leases,transport,api,repository,lane,ci,signal,wait
    try{
    const run=await api.get(`${base}/runs/${ci.runId}`,options),job=await api.get(`${base}/jobs/${ci.jobId}`,options);
    assert.ok(run.id===ci.runId && run.run_attempt===ci.attempt && run.workflow_id===ci.workflowId && run.head_sha===ci.workflowSha &&
-    ['queued','in_progress'].includes(run.status) && run.repository?.id===ci.repositoryId && run.head_repository?.id===ci.repositoryId &&
+    activeRun({repository},run) && run.repository?.id===ci.repositoryId && run.head_repository?.id===ci.repositoryId &&
     job.name===jobName(ci) && job.id===ci.jobId && job.run_id===ci.runId && job.run_attempt===ci.attempt &&
     job.head_sha===ci.workflowSha && job.status==='queued' && !job.runner_id,'CI identity changed before registration');
    if(ci.workflowPath===mutationPath)assert.ok(mutationRun({repository},run) && run.event===ci.event &&
