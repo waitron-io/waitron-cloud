@@ -584,6 +584,13 @@ order. Remote access matters most because Waitron's customer-facing features wai
      qualification and implementation remain open, and booking messages are outside it.
    - Billing cannot go live before the Waitron company exists to issue invoices, and that
      billing software needs its own declaración responsable.
+   - Remote-access traffic has no allowance yet. Amazon bills every byte that leaves its
+     network: replies to guests and staff, and requests forwarded down the WireGuard link to
+     the box ($0.09 per GB in Spain for the first 10 TB a month; incoming bytes are free). A bot
+     the public challenge stops costs only the challenge page, but staff passthrough traffic is
+     not inspected. The owner expects levels may need traffic limits (15 December 2026): once
+     the per-venue daily traffic unit has real figures, add traffic to §3's allowances and
+     decide what happens when a venue reaches its limit.
    - Joint Waitron qualification of the billing view; pre-connection public prices and the
      production billing calendar keep the owner questions raised by lane B.
    - Live-account enablement, production settlement timing and the live saved-card rate. The
