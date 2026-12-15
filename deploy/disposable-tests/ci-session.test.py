@@ -22,18 +22,6 @@ class CISession(unittest.TestCase):
      value={**request(self.resource),'ci':ci,
       'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
      self.assertEqual(session.request_identity(value,self.resource)['ci'],ci)
- def test_nightly_shards_are_bound_to_their_own_first_attempt(self):
-  base={**CI,'workflowPath':'.github/workflows/mutation.yml','workflowId':322140533,'sourceSha':CI['workflowSha'],'jobKey':'mutation-ui-75'}
-  def check(**changes):
-   ci={**base,**changes}
-   value={**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
-   return session.request_identity(value,self.resource)['ci']
-  for key in ['mutation-ui-75','mutation-db-28','mutation-ui-core-6']:
-   for event in ['schedule','workflow_dispatch']:
-    self.assertEqual(check(jobKey=key,event=event)['jobKey'],key)
-  for change in [{'workflowId':456},{'workflowPath':'.github/workflows/ci.yml'},{'event':'push'},{'attempt':2},
-                 {'sourceSha':'4'*40},*({'jobKey':k} for k in ['mutation-ui-76','mutation-db-29','mutation-ui-core-7','mutation-shared-1','mutation-ui-01'])]:
-   with self.assertRaises(ValueError):check(**change)
  def test_ci_request_is_preserved_and_identity_mismatch_refuses(self):
   value=request(self.resource)
   self.assertEqual(session.request_identity(value,self.resource),value)
@@ -214,6 +202,10 @@ class CISession(unittest.TestCase):
    ci={**CI,'workflowPath':'.github/workflows/ci.yml','jobKey':key}
    value={**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
    with self.assertRaises(ValueError):session.request_identity(value,self.resource)
+ def nightly_request(self,**changes):
+  ci={**CI,'workflowPath':'.github/workflows/mutation.yml','workflowId':322140533,
+      'sourceSha':CI['workflowSha'],'jobKey':'mutation-ui-75',**changes}
+  return {**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
  def test_new_routed_families_preserve_the_fixed_executor_and_request_identity(self):
   for key in ['lint-1','root-guards-1','bundle-smoke-1','typecheck-1','test-setup-1','test-staffing-1','test-bookings-1','test-media-1',
               'test-customer-menu-1','mutation-shared-7',
@@ -224,10 +216,20 @@ class CISession(unittest.TestCase):
     ci={**CI,'workflowPath':'.github/workflows/ci.yml','event':'pull_request','jobKey':key}
     value={**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
     self.assertEqual(session.request_identity(value,self.resource),value)
+  for key in ['mutation-ui-75','mutation-db-28','mutation-ui-core-6']:
+   for event in ['schedule','workflow_dispatch']:
+    with self.subTest(key=key,event=event):
+     value=self.nightly_request(jobKey=key,event=event)
+     self.assertEqual(session.request_identity(value,self.resource),value)
  def test_new_routed_families_refuse_extra_shards_and_malformed_keys(self):
   for key in ['server-probe-2','lint-2','typecheck-2','test-setup-2','test-customer-menu-2','test-fiscal-verifactu-5','test-provisioning-7','mutation-shared-8','test-venue-service-5','test-adjustments-2',
               'test-server-stream-2','mutation-shared-aggregate-2','test-server-merge-2','test-till-merge-2','test-dashboard-merge-2','test-light-a-01','test-bookings-1\n']:
    ci={**CI,'workflowPath':'.github/workflows/ci.yml','jobKey':key}
    value={**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
    with self.assertRaises(ValueError):session.request_identity(value,self.resource)
+  bad_keys=['mutation-ui-76','mutation-db-29','mutation-ui-core-7','mutation-shared-1','mutation-ui-01']
+  for change in [{'workflowId':456},{'workflowPath':'.github/workflows/ci.yml'},{'event':'push'},{'attempt':2},
+                 {'sourceSha':'4'*40},*({'jobKey':k} for k in bad_keys)]:
+   with self.subTest(change=change),self.assertRaises(ValueError):
+    session.request_identity(self.nightly_request(**change),self.resource)
 unittest.main(verbosity=2)
