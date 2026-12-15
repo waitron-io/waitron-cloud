@@ -11,9 +11,9 @@ for periodic benchmarks and practice, not as a quota fallback. The owner-approve
 including the 55-minute default and how to request up to 65 minutes for a manual turn.
 For A2069, keep each attempt within 256 jobs. Larger attempts can pause capacity
 reports and moves to GitHub while the controller still picks up other jobs.
-After installing both hosts and the controller, check real pull-request pickup before
-enabling Waitron's nightly route. Verify start times alongside the database and UI-core
-trial, then check UI pickup and all three scores on the first nightly run.
+After installing the controller, check real pull-request pickup and repeat the database
+and UI-core trial. Check server pickup during pending runs and pull-request start times,
+then verify UI pickup and all three scores on the first nightly run.
 Keep contributor approval and the accepted public-repository limits. D591's selection work
 stays separate.
 

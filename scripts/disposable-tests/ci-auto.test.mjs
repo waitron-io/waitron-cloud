@@ -1559,6 +1559,39 @@ function nightly(count=1){
  return f;
 }
 
+test('a pending nightly run outside the recent list still supplies its queued unassigned shard',async()=>{
+ const f=nightly(),get=f.api.get;
+ f.run.status='pending';
+ for(const [id,status,runner_id] of [[902,'queued',42],[903,'pending',null]]){
+  const number=id-900;
+  f.jobs.unshift({...f.target,id,status,runner_id,name:'mutation-db / mutation ('+number+') / shard',
+   labels:['self-hosted','dt-123-789-1-mutation-db-'+number]});
+ }
+ f.api.get=async path=>{
+  if(!path.includes('/runs?'))return get(path);
+  const runs=path.includes('/workflows/322140533/runs?status=pending')?[f.run]:[];
+  return {total_count:runs.length,workflow_runs:runs};
+ };
+ const {api,runs}=await controller.readAutomaticPass({api:f.api,policy});
+ const picked=await controller.findAutomatic({api,policy,runs,limit:3});
+ assert.deepEqual(picked.map(ci=>ci.jobId),[901]);
+});
+
+test('pending status does not admit a PR or a second mutation attempt',async()=>{
+ for(const f of [fixture(),nightly()]){
+  f.run.status='pending';
+  if(f.target){
+   f.run.run_attempt=f.target.run_attempt=2;
+   f.target.labels[1]='dt-123-789-2-mutation-ui-75';
+  }
+  assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[]);
+  const get=f.api.get;
+  f.api.get=async path=>path.includes('status=queued') || path.includes('status=in_progress')?{total_count:0,workflow_runs:[]}:get(path);
+  const {runs}=await controller.readAutomaticPass({api:f.api,policy});
+  assert.equal(runs.has(f.run.id),false);
+ }
+});
+
 test('nightly promises and queued shards use only their share, leaving the ordinary queue clear',async()=>{
  const f=nightly(),state={memory:memoryBudget,slots:Array.from({length:16},(_,id)=>({id,state:'free'}))};
  const snapshot=new Map([[789,{run:f.run,jobs:[f.target]}]]);
@@ -1652,10 +1685,11 @@ test('nightly workers refuse a changed event, attempt or commit in a shared admi
    admission:{ci:{...ci,...change},checkedAt:Date.now()}}),/Invalid CI workflow identity/);
 });
 
-for(const mutation of [false,true,'relabelled'])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mutation='+mutation,async t=>{
+for(const mutation of [false,true,'pending','relabelled'])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mutation='+mutation,async t=>{
  const {main}=await import('./control.mjs'),{GithubApp}=await import('./github-app.mjs'),{CITransport}=await import('./transport.mjs'),{LocalLeases}=await import('./leases.mjs'),{writeFileSync}=await import('node:fs');
  const config=await refusalPool(t),f=mutation?nightly():fixture(),get=f.api.get,events=[];let registered=false,completed=false;
  if(mutation)f.run.event='workflow_dispatch';
+ if(mutation==='pending')f.run.status='pending';
  Object.assign(config,{host:'fixture.invalid',recipe:'/opt/waitron-disposable-fixture',repository:config.state,ci:{...policy,appEnv:config.state+'/app.env',appKey:config.state+'/app.pem'}});
  const file=config.state+'/config.json';writeFileSync(file,JSON.stringify(config));
  const override=(object,key,value)=>{const old=object[key];object[key]=value;t.after(()=>{object[key]=old;});};
@@ -2078,7 +2112,7 @@ test('known ignored attempts do not consume the repository run allowance',async 
  const pages=[];
  f.api.get=async(path,options)=>{
   if(path.includes('/runs?')){
-   if(path.includes('status=in_progress'))return {total_count:0,workflow_runs:[]};
+   if(path.includes('status=in_progress') || path.includes('status=pending'))return {total_count:0,workflow_runs:[]};
    const page=Number(new URL('https://fixture.test'+path).searchParams.get('page')??1);if(path.includes('status='))pages.push(page);
    return {total_count:101,workflow_runs:runs.slice((page-1)*100,page*100)};
   }
@@ -2112,6 +2146,7 @@ for(const shared of [true,false])test(`complete-looking ten-row inventory recove
   if(path.includes('/runs?')){
    if(path.includes('status=queued'))return {total_count:10,workflow_runs:queued};
    if(path.includes('status=in_progress'))return {total_count:1,workflow_runs:[running]};
+   if(path.includes('status=pending'))return {total_count:0,workflow_runs:[]};
    assert.equal(path,'/repos/fixture/waitron/actions/runs?per_page=100');
    return {total_count:5000,workflow_runs:[completed,{...queued[0],status:'in_progress'},...queued.slice(1),running,f.run,
     ...Array.from({length:87},(_,i)=>({...completed,id:4000+i}))]};
@@ -2169,7 +2204,12 @@ test('one automatic pass shares run, PR and job observations across its readers'
  await controller.reconcileDeadRuns({api:f.api,policy,pass,hosted:{}});
  assert.equal((await controller.findAutomatic({api:pass.api,policy,limit:1,runs:pass.runs})).length,1);
  assert.equal((await controller.overflowInventory({api:pass.api,policy,runs:pass.runs,includeHosted:false})).size,1);
- assert.equal(reads.filter(path=>path.includes('/runs?')).length,3);
+ assert.deepEqual(reads.filter(path=>path.includes('/runs?')).sort(),[
+  '/repos/fixture/waitron/actions/runs?per_page=100',
+  '/repos/fixture/waitron/actions/runs?status=in_progress&per_page=100',
+  '/repos/fixture/waitron/actions/runs?status=queued&per_page=100',
+  '/repos/fixture/waitron/actions/workflows/322140533/runs?status=pending&per_page=100',
+ ]);
  assert.equal(reads.filter(path=>path.includes('/pulls?state=open')).length,1);
  assert.equal(reads.filter(path=>path.includes('/jobs?')).length,1);
  assert.equal(reads.filter(path=>path.endsWith('/runs/789')||path.endsWith('/pulls/12')).length,0);
