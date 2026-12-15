@@ -58,15 +58,18 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
    :pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code'):codeLabel;
   const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
   if(body.class==='password_reset'){
-   if(pinRecovery)return {subject,text};
-   const directions=spanish
-    ?'Usa estos seis dígitos en el Panel para restablecer tu contraseña.'
-    :'Use these six digits on the Dashboard to reset your password.';
+   const directions=pinRecovery
+    ?(spanish?'Usa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.'
+     :"Use these six digits in 'Forgot PIN?' on your till.")
+    :(spanish?'Usa estos seis dígitos en el Panel para restablecer tu contraseña.'
+     :'Use these six digits on the Dashboard to reset your password.');
    return {subject,text:`${text}\n${directions}\n`};
   }
   const directions=spanish
-   ?`Panel: ${origin.origin}\nInicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.`
-   :`Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
+   ?'Introduce estos seis dígitos en tu caja.\n\n'+
+    `Panel: ${origin.origin}\nInicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.`
+   :'Enter these six digits on your till.\n\n'+
+    `Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
   return {subject,text:`${text}\n${directions}\n`};
  }
  const link=new URL(body.class==='email_change'?'/':'/manage/account',origin);
