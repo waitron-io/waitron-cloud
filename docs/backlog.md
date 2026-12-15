@@ -584,13 +584,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
      qualification and implementation remain open, and booking messages are outside it.
    - Billing cannot go live before the Waitron company exists to issue invoices, and that
      billing software needs its own declaración responsable.
-   - Remote-access traffic has no allowance yet. Amazon bills every byte that leaves its
-     network: replies to guests and staff, and requests forwarded down the WireGuard link to
-     the box ($0.09 per GB in Spain for the first 10 TB a month; incoming bytes are free). A bot
-     the public challenge stops costs only the challenge page, but staff passthrough traffic is
-     not inspected. The owner expects levels may need traffic limits (15 December 2026): once
-     the per-venue daily traffic unit has real figures, add traffic to §3's allowances and
-     decide what happens when a venue reaches its limit.
+   - Remote-access traffic limits per level ([D733](#remote-access-traffic-limits-per-level-d733)).
    - Joint Waitron qualification of the billing view; pre-connection public prices and the
      production billing calendar keep the owner questions raised by lane B.
    - Live-account enablement, production settlement timing and the live saved-card rate. The
@@ -643,6 +637,23 @@ order. Remote access matters most because Waitron's customer-facing features wai
    Pending-action operator notices still need a production mail route.
 
 Production email (D102: bounces and complaints) is already tracked and is not repeated here.
+
+## Remote-access traffic limits per level (D733)
+
+The owner, 15 December 2026: "we should introduce the limits now so the customer knows about
+it and we can enforce it". Each paid level gets a monthly remote-access traffic limit. The
+price list and the terms (launch item 4) state it from launch, and Cloud enforces it. For
+traffic, this replaces the billing design's plan to set allowances only once venues are live
+(§3 and §11).
+
+Amazon bills every byte that leaves its network: replies to guests and staff, and requests
+forwarded down the WireGuard link to the box ($0.09 per GB in Spain for the first 10 TB a
+month; incoming bytes are free). A bot the public challenge stops costs only the challenge
+page, but staff passthrough traffic is not inspected.
+
+Still to design with the owner: the limit for each level, what a venue sees as it nears and
+reaches it, and what stops at the limit (public pages, staff access, or both). Reaching it
+never touches selling on the box (the billing design's first anti-goal).
 
 ## Isolated replay ownership fixture refusal (D294)
 
