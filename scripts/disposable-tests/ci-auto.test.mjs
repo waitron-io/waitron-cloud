@@ -1585,6 +1585,10 @@ test('pending status does not admit a PR or a second mutation attempt',async()=>
    f.target.labels[1]='dt-123-789-2-mutation-ui-75';
   }
   assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[]);
+  const get=f.api.get;
+  f.api.get=async path=>path.includes('status=queued') || path.includes('status=in_progress')?{total_count:0,workflow_runs:[]}:get(path);
+  const {runs}=await controller.readAutomaticPass({api:f.api,policy});
+  assert.equal(runs.has(f.run.id),false);
  }
 });
 
@@ -2108,7 +2112,7 @@ test('known ignored attempts do not consume the repository run allowance',async 
  const pages=[];
  f.api.get=async(path,options)=>{
   if(path.includes('/runs?')){
-   if(path.includes('status=in_progress'))return {total_count:0,workflow_runs:[]};
+   if(path.includes('status=in_progress') || path.includes('status=pending'))return {total_count:0,workflow_runs:[]};
    const page=Number(new URL('https://fixture.test'+path).searchParams.get('page')??1);if(path.includes('status='))pages.push(page);
    return {total_count:101,workflow_runs:runs.slice((page-1)*100,page*100)};
   }
