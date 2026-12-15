@@ -480,6 +480,16 @@ reach the guest gateway over trusted HTTPS and the live dish link and photo load
 Production recovery at the original address remains open.
 [Menu backlog](backlog/guest-menu.md)
 
+## EU Digital Services Act duties (D731)
+
+The Digital Services Act covers Cloud: backups and hosted or demo venues count as hosting, and
+public pages passing through Cloud count as caching. Before the first customer, Cloud needs
+published contact points for authorities and customers, content rules in its terms, a form
+anyone can use to report illegal content, a written reason sent with every block or suspension,
+and procedures for official orders and threats to life. Small providers are exempt from the
+yearly reports and the online-platform duties. The classification is our reading; the terms
+lawyer confirms it. [Detail](backlog/digital-services-act.md).
+
 ## Custom domains with one record, and names that follow the venue
 
 All eight slices of the [Cloud plan](superpowers/plans/2026-11-17-custom-domain-one-record.md)
@@ -609,7 +619,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    go out early. The [launch evidence](launch-evidence.md) requires "lawyer-reviewed terms",
    and the D101 design lists six open lawyer questions. Missing: terms of service, the data
    processing agreement with each venue, and the promises Cloud makes about how quickly a
-   venue is recovered, how much data a failure can lose, and uptime.
+   venue is recovered, how much data a failure can lose, and uptime. The terms must also
+   carry the content rules the EU Digital Services Act requires
+   ([D731](#eu-digital-services-act-duties-d731)).
 6. **Support and the operator console.** The [D609 approved design](superpowers/specs/2026-11-07-cloud-operator-console-support-design.md)
    covers paired-box reports, automatic sending, country feature lists and standard 24-hour
    support access. The owner approved the design on 8 November 2026, including omitting
