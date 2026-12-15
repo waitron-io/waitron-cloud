@@ -81,7 +81,7 @@ for(const healthy of [true,false])test(`capacity publication counts usable occup
   {state:'quarantined',lease:{ci:{jobId:902}}},{state:'free',ciInvocation:{jobId:903}},{state:'free',orphanRunners:[{}]}]};
  assert.equal(typeof controller.publishCapacity,'function');
  await controller.publishCapacity({api:f.api,policy,state,snapshot,healthy,now:123000,serverOccupancyObservedAt:124000});
- assert.deepEqual(JSON.parse(published),{observedAt:123000,slots:healthy?4:0,serverSlots:healthy?4:0,serverRunning:healthy?3:0,serverWaiting:2,hostedRunning:2,hostedWaiting:4,
+ assert.deepEqual(JSON.parse(published),{observedAt:123000,slots:healthy?4:0,serverSlots:healthy?4:0,mutationFree:healthy?2:0,mutationAtLimit:false,serverRunning:healthy?3:0,serverWaiting:2,hostedRunning:2,hostedWaiting:4,
   serverOccupied:healthy?3:0,serverPromised:0,serverOccupancyObservedAt:124000});
 });
 
@@ -138,9 +138,9 @@ test('a held publication offers no slots and reports the usable pool and its pro
   return JSON.parse(value);
  };
  const open=await publish(false),held=await publish(true);
- assert.deepEqual(held,{observedAt:123000,slots:0,serverSlots:14,serverRunning:14,serverWaiting:1,hostedRunning:0,hostedWaiting:0,
+ assert.deepEqual(held,{observedAt:123000,slots:0,serverSlots:14,mutationFree:0,mutationAtLimit:false,serverRunning:14,serverWaiting:1,hostedRunning:0,hostedWaiting:0,
   serverOccupied:13,serverPromised:1,serverOccupancyObservedAt:124000});
- assert.deepEqual({...held,slots:open.slots},open);
+ assert.deepEqual({...held,slots:open.slots,mutationFree:7},open);
 });
 for(const action of ['overflow','recover'])for(const [name,status,runner,blocked,conclusion,recovery] of [
  ['bundle-smoke','in_progress',7,true,undefined,'cancel'],['bundle-smoke','queued',7,true,undefined,'cancel'],
@@ -446,7 +446,7 @@ test('automatic pickup fills free slots while an independent manual test keeps i
  const published=await routingVariables(f.api).get('/repos/fixture/waitron/actions/variables/DISPOSABLE_TESTS_CAPACITY');
  assert.ok(published.value,'The controller must publish its capacity');
  const {observedAt,serverOccupancyObservedAt,serverOccupied,serverPromised,...counts}=JSON.parse(published.value);
- assert.deepEqual(counts,{slots:6,serverSlots:6,serverRunning:1,serverWaiting:5,hostedRunning:0,hostedWaiting:0});
+ assert.deepEqual(counts,{slots:6,serverSlots:6,mutationFree:3,mutationAtLimit:false,serverRunning:1,serverWaiting:5,hostedRunning:0,hostedWaiting:0});
  assert.equal(serverOccupied,1);assert.equal(serverPromised,0);
  assert.ok(Number.isSafeInteger(serverOccupancyObservedAt) && serverOccupancyObservedAt>=observedAt && serverOccupancyObservedAt<=Date.now());
  assert.equal(manual.inspect().slots[0].lease.resourceId,lease.resourceId);
@@ -1547,9 +1547,70 @@ test('a host outage does not rewrite an already hosted routing setting',async t=
  for(let i=0;i<2;i++)assert.deepEqual(await automaticTick({configuration:'/fixture/config',config,api:f.api,transport:{healthy:async()=>false},runWorker:async()=>assert.fail('No guest on a down host')}),{code:0,served:0,route:'hosted',reason:'host-unavailable'});
 });
 
-test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot',async t=>{
+function nightly(count=1){
+ const f=pagedJobFixture(undefined,count);
+ Object.assign(f.run,{workflow_id:322140533,path:'.github/workflows/mutation.yml',event:'schedule',pull_requests:[],
+  referenced_workflows:['mutation-sharded','mutation-shard'].map(name=>({path:'fixture/waitron/.github/workflows/'+name+'.yml@'+head,sha:head}))});
+ Object.assign(f.target,{name:'mutation-ui / mutation (75) / shard',labels:['self-hosted','dt-123-789-1-mutation-ui-75']});
+ return f;
+}
+
+test('nightly promises and queued shards use only their share, leaving the ordinary queue clear',async()=>{
+ const f=nightly(),state={memory:memoryBudget,slots:Array.from({length:16},(_,id)=>({id,state:'free'}))};
+ const snapshot=new Map([[789,{run:f.run,jobs:[f.target]}]]);
+ const pending=[{slot:0,jobId:902,guestMemoryMiB:16384,mutation:true}];
+ const publish=async healthy=>controller.publishCapacity({api:routingVariables(f.api),policy,state,snapshot,healthy,pending});
+ const full=await publish(true);
+ assert.equal(full.serverSlots,12);assert.equal(full.mutationFree,4);assert.equal(full.serverWaiting,0);
+ const reduced=await publish([0,1,2,3,4]);
+ assert.equal(reduced.mutationFree,0);assert.equal(reduced.mutationAtLimit,false);
+ const last=await publish([0,1,2]);
+ assert.equal(last.mutationAtLimit,true);assert.equal(last.serverWaiting,0);
+ f.target.labels=['ubuntu-latest'];
+ assert.equal((await publish(true)).mutationFree,5);
+});
+
+test('nightly pickup promises at most half the fitting places before workers record their starts',async t=>{
+ const {automaticTick}=await import('./control.mjs'),config=await refusalPool(t,memoryBudget);
+ const f=nightly(),get=f.api.get;
+ f.api.get=async path=>path.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:get(path);
+ for(let i=1;i<=7;i++)f.jobs.push({...f.target,id:901+i,name:'mutation-db / mutation ('+i+') / shard',labels:['self-hosted','dt-123-789-1-mutation-db-'+i]});
+ let active=0,peak=0;
+ const result=await automaticTick({config,api:routingVariables(f.api),transport:{healthySlots:async()=>memoryBudget.slotHosts.map((_,i)=>i)},
+  runWorker:async()=>{active++;peak=Math.max(peak,active);await new Promise(resolve=>setImmediate(resolve));active--;return {code:0};}});
+ assert.equal(result.served,8);assert.equal(peak,6);
+});
+
+test('a later pull request takes the first place before a nightly shard on page eight',async()=>{
+ const f=nightly(224),pr=fixture(),get=f.api.get;
+ Object.assign(pr.run,{id:790,created_at:new Date().toISOString()});
+ const job={...pr.jobs[0],id:902,run_id:790,labels:['self-hosted','dt-123-790-1-test-server-24']};
+ f.api.get=async path=>path.endsWith('/runs/790')?pr.run:path.includes('/runs/790/attempts/')?{total_count:1,jobs:[job]}:get(path);
+ const runs=new Map([[789,f.run],[790,pr.run]]);
+ const jobs=await controller.findAutomatic({api:f.api,policy,runs,limit:2});
+ assert.deepEqual(jobs.map(ci=>[ci.runId,ci.jobKey]),[[790,'test-server-24'],[789,'mutation-ui-75']]);
+ assert.equal(f.pages.at(-1),8);
+});
+
+test('nightly pickup binds both local calls, event, attempt, workflow and the exact shard label',async()=>{
+ for(const change of [
+  f=>f.run.referenced_workflows.pop(),f=>f.run.referenced_workflows[0].sha=execution,
+  f=>f.run.referenced_workflows[1].path='foreign/waitron/.github/workflows/mutation-shard.yml@'+head,
+  f=>f.run.event='push',f=>f.run.workflow_id=457,f=>f.run.head_repository={id:124},
+  f=>{f.run.run_attempt=f.target.run_attempt=2;f.target.labels[1]='dt-123-789-2-mutation-ui-75';},
+  f=>f.target.labels[1]='dt-123-789-1-mutation-ui-74',f=>f.target.name+=' extra',
+  f=>{f.target.name='mutation-db / mutation (29) / shard';f.target.labels[1]='dt-123-789-1-mutation-db-29';},
+  f=>Object.assign(f.target,fixture().jobs[0]),f=>Object.assign(f.run,fixture().run)
+ ]){
+  const f=nightly();change(f);
+  assert.deepEqual(await controller.findAutomatic({api:f.api,policy,limit:1}),[],String(change));
+ }
+});
+
+for(const mutation of [false,true])test('the real automatic job entry serves a labelled job in hosted mode and cleans its slot, mutation='+mutation,async t=>{
  const {main}=await import('./control.mjs'),{GithubApp}=await import('./github-app.mjs'),{CITransport}=await import('./transport.mjs'),{LocalLeases}=await import('./leases.mjs'),{writeFileSync}=await import('node:fs');
- const config=await refusalPool(t),f=fixture(),get=f.api.get,events=[];let registered=false,completed=false;
+ const config=await refusalPool(t),f=mutation?nightly():fixture(),get=f.api.get,events=[];let registered=false,completed=false;
+ if(mutation)f.run.event='workflow_dispatch';
  Object.assign(config,{host:'fixture.invalid',recipe:'/opt/waitron-disposable-fixture',repository:config.state,ci:{...policy,appEnv:config.state+'/app.env',appKey:config.state+'/app.pem'}});
  const file=config.state+'/config.json';writeFileSync(file,JSON.stringify(config));
  const override=(object,key,value)=>{const old=object[key];object[key]=value;t.after(()=>{object[key]=old;});};
@@ -1560,12 +1621,12 @@ test('the real automatic job entry serves a labelled job in hosted mode and clea
   if(path.endsWith('/actions/jobs/901'))return {...f.jobs[0],status:completed?'completed':'queued',conclusion:completed?'success':null,runner_id:completed?1001:0,runner_name:completed?'dt-123-789-1-901':null};
   return get(path);
  });
- override(GithubApp.prototype,'post',async(path,body)=>{assert.ok(path.endsWith('/runners/generate-jitconfig'));assert.deepEqual(body.labels,['self-hosted','dt-123-789-1-test-server-24']);registered=true;events.push('register');return {runner:{id:1001,name:'dt-123-789-1-901'},encoded_jit_config:'synthetic'};});
+ override(GithubApp.prototype,'post',async(path,body)=>{assert.ok(path.endsWith('/runners/generate-jitconfig'));assert.deepEqual(body.labels,['self-hosted',mutation?'dt-123-789-1-mutation-ui-75':'dt-123-789-1-test-server-24']);registered=true;events.push('register');return {runner:{id:1001,name:'dt-123-789-1-901'},encoded_jit_config:'synthetic'};});
  override(GithubApp.prototype,'delete',async path=>{assert.ok(path.endsWith('/runners/1001'));registered=false;events.push('deregister');});
  for(const method of ['healthy','transfer','prepare','execute','destroy','inspect'])override(CITransport.prototype,method,async lease=>{
   if(method==='healthy')return true;
   events.push(method);
-  if(method==='execute'){completed=true;return 0;}
+  if(method==='execute'){if(mutation)assert.equal(lease.deadline-lease.createdAt,65*60000);completed=true;return 0;}
   if(method==='inspect')return {resourceId:lease.resourceId,absent:true};
  });
  const result=await main([file,'job','789','901']);assert.equal(result.code,0);assert.equal(result.cleanup,'absent');

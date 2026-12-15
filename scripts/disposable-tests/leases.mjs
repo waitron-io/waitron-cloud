@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import {ciIdentity,ciRequest,runnerName,orphanRunner,ciInvocation} from './ci-identity.mjs';
+import {ciIdentity,ciRequest,runnerName,orphanRunner,ciInvocation,mutationPath} from './ci-identity.mjs';
 import {createHash, randomUUID} from 'node:crypto';
 import {constants, fstatSync, mkdirSync, lstatSync, readFileSync, openSync, writeFileSync, fsyncSync, closeSync, renameSync, unlinkSync, readdirSync} from 'node:fs';
 import {join, resolve} from 'node:path';
@@ -40,6 +40,14 @@ export function memoryFits(state,slot,guestMiB,pending=[]){
  const used=state.slots.reduce((sum,s)=>sum+(s.id!==slot && state.memory.slotHosts[s.id]===host?reservedMiB(s):0),0)+
   pending.reduce((sum,p)=>sum+(state.memory.slotHosts[p.slot]===host?p.guestMemoryMiB+2048:0),0);
  return used+guestMiB+2048+16384<=state.memory.hostMiB[host];
+}
+// The owner's exception to filling idle slots keeps at least half the pool for pull requests.
+const mutationShare=0.5;
+export function mutationCapacity(state,healthy=true,pending=[]){
+ const limit=Math.floor(memoryCapacity(state,healthy,pending).slots*mutationShare);
+ const used=state.slots.filter(s=>s.ciInvocation?.mutation || s.lease?.ci?.workflowPath===mutationPath).length+
+  pending.filter(p=>p.mutation).length;
+ return {remaining:Math.max(0,limit-used),atLimit:used>0 && used>=limit};
 }
 export function memoryCapacity(state,healthy=true,pending=[]){
  const usable=healthy?state.slots.filter(s=>(!Array.isArray(healthy)||healthy.includes(s.id))&&s.state!=='quarantined'&&!s.orphanRunners?.length):[];
@@ -248,7 +256,7 @@ export class LocalLeases {
   recordCIRetryFailure(result,reason) {
     const lease=result?.lease,quota=Number.isSafeInteger(reason) && reason>=0,registration=reason==='registration-5xx';
     if(result?.code!==125 || result.cleanup!=='absent' || !(quota || registration || /^CI runner assignment is busy elsewhere(?:\n|$)/.test(result.error??'')) ||
-      lease?.ci?.workflowPath!=='.github/workflows/ci.yml')return false;
+      !['.github/workflows/ci.yml',mutationPath].includes(lease?.ci?.workflowPath))return false;
     let identity;try{identity=requestIdentity(lease);}catch{return false;}
     return this.transaction((state,now)=>{
       const turn=state.turns[`${lease.lane}:${lease.turn}`];
@@ -300,10 +308,12 @@ export class LocalLeases {
     if(result)Object.assign(lease,result);
     return Boolean(result);
   }
-  setInvocation(value) {
+  setInvocation(value,healthy=true) {
     assert.ok(this.capacity===1 || this.slot!==undefined,'Concurrent CI intent requires a scoped slot');
     ciInvocation(value);
     return this.transaction(state=>{
+      // Competing workers must check the share and record the start under the same ledger lock.
+      if(value.mutation && !mutationCapacity(state,healthy).remaining)return false;
       if(!memoryFits(state,this.slot??0,value.guestMemoryMiB??16384))return false;
       if(this.capacity>1 && value.jobId!==undefined)assert.ok(!state.slots.some(slot=>slot.id!==this.slot &&
         slot.ciInvocation?.runId===value.runId && slot.ciInvocation.attempt===value.attempt && slot.ciInvocation.jobId===value.jobId),

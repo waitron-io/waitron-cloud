@@ -22,6 +22,18 @@ class CISession(unittest.TestCase):
      value={**request(self.resource),'ci':ci,
       'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
      self.assertEqual(session.request_identity(value,self.resource)['ci'],ci)
+ def test_nightly_shards_are_bound_to_their_own_first_attempt(self):
+  base={**CI,'workflowPath':'.github/workflows/mutation.yml','workflowId':322140533,'sourceSha':CI['workflowSha'],'jobKey':'mutation-ui-75'}
+  def check(**changes):
+   ci={**base,**changes}
+   value={**request(self.resource),'ci':ci,'snapshot':hashlib.sha256(json.dumps(ci,separators=(',',':')).encode()).hexdigest()}
+   return session.request_identity(value,self.resource)['ci']
+  for key in ['mutation-ui-75','mutation-db-28','mutation-ui-core-6']:
+   for event in ['schedule','workflow_dispatch']:
+    self.assertEqual(check(jobKey=key,event=event)['jobKey'],key)
+  for change in [{'workflowId':456},{'workflowPath':'.github/workflows/ci.yml'},{'event':'push'},{'attempt':2},
+                 {'sourceSha':'4'*40},*({'jobKey':k} for k in ['mutation-ui-76','mutation-db-29','mutation-ui-core-7','mutation-shared-1','mutation-ui-01'])]:
+   with self.assertRaises(ValueError):check(**change)
  def test_ci_request_is_preserved_and_identity_mismatch_refuses(self):
   value=request(self.resource)
   self.assertEqual(session.request_identity(value,self.resource),value)
