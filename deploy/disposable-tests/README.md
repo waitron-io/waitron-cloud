@@ -598,9 +598,10 @@ A later attempt is checked separately. This does not delete a run from GitHub.
 ### Nightly mutation jobs
 
 Pull requests can arrive while a long mutation shard runs. The controller picks ordinary
-work first. Across all runs, new mutation starts may use at most half the healthy slots
-that fit in memory, rounded down (owner, 15 December 2026). With 12 usable slots, six
-can take shards. With only one usable slot, no new shard starts.
+work first. It counts only slots on reachable hosts with enough memory. Across all runs,
+new mutation starts may use at most half those slots, rounded down (owner, 15 December
+2026). With 12 usable slots, six can take shards. With only one usable slot, no new
+shard starts.
 Each shard gets a 16 GiB guest. UI shards get 65 minutes.
 The controller checks the share under the ledger lock when it records a start.
 A smaller pool limits new starts without evicting running jobs.
