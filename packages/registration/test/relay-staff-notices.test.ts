@@ -24,29 +24,34 @@ const inviteCode = {version: 1, class: 'invitation', code: '014529'};
 const resetCode = {version: 1, class: 'password_reset', code: '014529'};
 const pinCode = {...resetCode, purpose: 'pin_recovery'};
 
-for (const [locale, subjects, labels, expiry, invitationDirections, resetDirections] of [
+for (const [locale, subjects, labels, expiry, invitationDirections, resetDirections, pinDirections] of [
   ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password', 'Reset your Waitron PIN'],
     ['Temporary password', 'Code', 'PIN recovery code'], 'Expires: 1 Jan 2026, 20:15',
-    '\nDashboard: https://manage.example.test\n' +
+    '\nEnter these six digits on your till.\n\n' +
+    'Dashboard: https://manage.example.test\n' +
     'Sign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.\n',
-    '\nUse these six digits on the Dashboard to reset your password.\n'],
+    '\nUse these six digits on the Dashboard to reset your password.\n',
+    "\nUse these six digits in 'Forgot PIN?' on your till.\n"],
   ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
     ['Contraseña temporal', 'Código', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026, 20:15',
-    '\nPanel: https://manage.example.test\n' +
+    '\nIntroduce estos seis dígitos en tu caja.\n\n' +
+    'Panel: https://manage.example.test\n' +
     'Inicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.\n',
-    '\nUsa estos seis dígitos en el Panel para restablecer tu contraseña.\n'],
+    '\nUsa estos seis dígitos en el Panel para restablecer tu contraseña.\n',
+    '\nUsa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.\n'],
 ] as const) {
-  test(`Cloud renders free account codes in ${locale} with Dashboard directions for invitations and password resets`, () => {
-    const directions = [invitationDirections, resetDirections, ''];
-    for (const [i, payload] of [inviteCode, resetCode, pinCode].entries()) {
+  const directions = [invitationDirections, resetDirections, pinDirections];
+  for (const [i, payload] of [inviteCode, resetCode, pinCode].entries()) {
+    const action = payload === pinCode ? 'PIN recovery' : payload.class;
+    test(`Cloud renders the free ${action} email in ${locale}`, () => {
       const body = relayBody(JSON.stringify({...common, locale, displayName: 'Bea', ...payload}), true);
       assert.equal(paidRelayMessage(body), false);
       const {subject, text, html} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
       assert.equal(subject, subjects[i]);
       assert.equal(text, `Bea\n\n${subject}\n${labels[i]}: 014529\n${expiry}\n${directions[i]}`);
       assert.equal(html, undefined);
-    }
-  });
+    });
+  }
 }
 
 for (const [locale, subject, sentence] of [

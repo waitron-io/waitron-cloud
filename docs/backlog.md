@@ -497,11 +497,10 @@ multi-gateway coordination remain production gates.
 ## Venue email from Cloud, sent as the venue's own domain
 
 The relay reports permanent recipient refusal in message status. Verify the
-protected report download and repeat the paired delivery checks. Once the Dashboard
-accepts temporary passwords ([Waitron #6040](https://github.com/clintongormley/waitron/pull/6040)),
-check that staff can sign in at the address in the Cloud invitation using the
-temporary password it contains, then choose their own password. Check that staff can
-also reset an existing password on the Dashboard using the digits from the Cloud email.
+protected report download and repeat the paired delivery checks. With Waitron A2010,
+check that staff can use the emailed invitation digits to choose a first PIN on a
+paired till or set a password on the Dashboard. Also check that digits from the two
+recovery emails work in **Forgot PIN?** on the till and in Dashboard password reset.
 Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs notice
 delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).
