@@ -564,7 +564,7 @@ with the 12 November self-hosted baseline.
 
 ## Pick up ordinary PR jobs automatically
 
-After selecting valid jobs, pickup logs eligible jobs skipped by its PR checks as `automatic-ci-skipped` on stderr, with the configured repository, run, attempt, job and first reason: `pr-link-missing`, `pr-link-ambiguous`, `pr-not-open`, `pr-head-mismatch`, `pr-head-repo-mismatch` or `pr-base-repo-mismatch`. A failed diagnostic inventory, including an API refusal, reports `jobs:"unavailable"` and continues. These reads use the remainder of the existing 60-second pickup budget; expiry logs “skip reasons not read: pass budget” and returns the selected jobs. Controller cancellation still stops the pass. PR-rejected runs can add up to four cached 30-job page reads within the existing 100-job cap. Repeated passes can repeat records; other filters and runs beyond a filled limit stay silent.
+After selecting valid jobs, pickup logs eligible jobs skipped by its PR checks as `automatic-ci-skipped` on stderr, with the configured repository, run, attempt, job and first reason: `pr-link-missing`, `pr-link-ambiguous`, `pr-not-open`, `pr-head-mismatch`, `pr-head-repo-mismatch` or `pr-base-repo-mismatch`. A failed diagnostic inventory, including an API refusal, reports `jobs:"unavailable"` and continues. These reads use the remainder of the existing 60-second pickup budget; expiry logs “skip reasons not read: pass budget” and returns the selected jobs. Controller cancellation still stops the pass. PR-rejected runs can add up to nine cached 30-job page reads within the 256-job cap. Repeated passes can repeat records; other filters and runs beyond a filled limit stay silent.
 
 The published pool's existing `--once` entry recovers interrupted turns, checks host health when capacity is free, then picks up queued jobs from its configured repository's `ci.yml`. Enable `DISPOSABLE_TESTS_MODE=server` and remove `DISPOSABLE_TESTS_HEAD` to route new same-repository PR jobs to the server. Switching mode to `hosted` affects new workflow routing; automatic pickup still serves jobs already carrying server labels. Manual selected-head admission still requires server mode before and after its health check. The server-first Waitron workflow also admits main pushes, schedules, manual runs and later attempts; forks and other workflow paths remain outside this controller. The workflow removes the old family caps; the earlier six-slot operating pool enabled server, heavy, till, UI and dashboard after [six actual font-fixed PR jobs passed](https://github.com/clintongormley/waitron/actions/runs/42410518785). An unhealthy or unreachable host selects hosted mode before polling jobs or creating a guest; that health refusal alone requests no cancellation or rerun. A host-health refusal leaves existing server labels on their queue; full-pool forward overflow follows the rules below. A stopped queue raises the existing health alarm for intervention. After a host outage, existing labelled jobs resume when health returns; explicitly restore server mode only for new workflow routing. Hosted mode does not pause pickup. Stop the login agent for an agreed maintenance window only after its workers finish. A retained manual head selection keeps automatic pickup closed; in hosted mode it returns quietly, and in server mode it refuses the incompatible selection. Keep the routing, watchdog, final required summary and publishing jobs on GitHub so they can still run when server assignment stops.
 
@@ -637,7 +637,15 @@ malformed answers and oversized counts keep their existing handling. Run these c
 `node --test scripts/disposable-tests/ci-auto.test.mjs`. They do not measure live retry frequency.
 
 Attempt-job reads use 30-record pages; run and runner lists keep 100-record pages. Ordinary
-job inventories retain their 100-job ceiling. Explicit manual cancellation tools retain their 1,000-job ceiling.
+job lists can contain up to 256 jobs. Explicit manual cancellation tools retain their 1,000-job ceiling.
+An attempt with more than 256 jobs can keep the last capacity report out of date.
+While the controller cannot count the whole queue, it publishes no new count and
+does not move untouched runs from a full pool to GitHub. It can still pick up other
+server jobs. The oversized attempt’s own server jobs stay out of automatic pickup
+and the move to GitHub. This applies to running and queued attempts. If a run has been queued
+for over an hour, the empty-run check logs `automatic-ci-job-limit` and skips it
+without cancelling it. Each pass checks again. See the boundary cases in
+`scripts/disposable-tests/ci-auto.test.mjs`.
 Changed counts, duplicate IDs and incomplete pages refuse the read before admission or cancellation.
 On 9 November, [the matching Waitron correction](https://github.com/clintongormley/waitron/pull/2626)
 followed repeated HTTP 502 responses for 100-record pages on 84/87-job attempts, while 30-record

@@ -1588,9 +1588,9 @@ for(const [label,conclusion,runner,late,wantCancel] of [
  assert.equal(posts,wantCancel?1:0);assert.equal(marker,wantCancel?'{"789":2}':'{}');
 });
 
-function pagedJobFixture(fault){
+function pagedJobFixture(fault,count=84){
  const f=fixture(),get=f.api.get,target=f.jobs[0],pages=[];
- f.jobs.splice(0,f.jobs.length,...Array.from({length:83},(_,index)=>({...target,id:1000+index,name:'completed job',status:'completed',runner_id:1,labels:['ubuntu-latest']})),target);
+ f.jobs.splice(0,f.jobs.length,...Array.from({length:count-1},(_,index)=>({...target,id:1000+index,name:'completed job',status:'completed',runner_id:1,labels:['ubuntu-latest']})),target);
  f.api.get=async(path,options)=>{
   if(!path.includes('/jobs?'))return get(path,options);
   const params=new URL('https://fixture.invalid'+path).searchParams,size=Number(params.get('per_page')),page=Number(params.get('page')??1);
@@ -1603,6 +1603,60 @@ function pagedJobFixture(fault){
  };
  return {...f,target,pages};
 }
+
+test('a long-queued 256-job run reaches capacity and pickup with its last job intact',async t=>{
+ const {LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=pagedJobFixture(undefined,256);
+ Object.assign(f.run,{status:'queued',created_at:new Date(Date.now()-7200000).toISOString()});
+ const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
+ const {api,runs}=await controller.readAutomaticPass({api:f.api,policy,leases});
+ const snapshot=await controller.overflowInventory({api,policy,runs});
+ assert.deepEqual(snapshot.get(f.run.id).jobs,f.jobs);
+ const admitted=await controller.findAutomatic({api,policy,runs,limit:1});
+ assert.deepEqual(admitted.map(ci=>[ci.runId,ci.jobId,ci.jobKey]),[[789,901,'test-server-24']]);
+ assert.deepEqual(f.pages,[1,2,3,4,5,6,7,8,9]);
+});
+
+test('capacity refuses a 257-job run without using a partial count',async()=>{
+ const f=pagedJobFixture(undefined,257);
+ await assert.rejects(controller.overflowInventory({api:f.api,policy}),/Incomplete job inventory/);
+});
+
+test('a queued run above the job limit leaves other work available and marks the count incomplete',async t=>{
+ const {LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
+ const large={...f.run,id:790,event:'schedule',workflow_id:999,path:'.github/workflows/mutation.yml',
+  status:'queued',pull_requests:[],created_at:new Date(Date.now()-7200000).toISOString()};
+ f.api.get=async(path,options)=>{
+  if(path.includes('/runs?status=queued'))return {total_count:1,workflow_runs:[large]};
+  if(path.includes('/runs/790/attempts/'))return {total_count:257,jobs:[{...f.jobs[0],run_id:790}]};
+  return get(path,options);
+ };
+ const posts=[];f.api.post=async path=>posts.push(path);
+ const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
+ const pass=await controller.readAutomaticPass({api:f.api,policy,leases});
+ assert.equal(pass.complete,false);
+ assert.deepEqual([...pass.runs.keys()],[789]);
+ const admitted=await controller.findAutomatic({api:pass.api,policy,runs:pass.runs,limit:1});
+ assert.deepEqual(admitted.map(ci=>ci.jobId),[901]);
+ assert.deepEqual(posts,[]);
+ assert.deepEqual(leases.inspect().ignoredEmptyRuns??[],[]);
+});
+
+test('a running attempt over 256 jobs leaves pickup open for other runs without publishing a partial count',async t=>{
+ const {automaticTick}=await import('./control.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get,served=[];
+ const large={...f.run,id:788,event:'workflow_dispatch',pull_requests:[]};
+ f.jobs.length=1;
+ f.api.get=async(path,options)=>{
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
+  if(path.includes('/runs?status=in_progress'))return {total_count:2,workflow_runs:[large,f.run]};
+  if(path.includes('/runs/788/attempts/'))return {total_count:257,jobs:[{...f.jobs[0],run_id:788}]};
+  return get(path,options);
+ };
+ const api=routingVariables(f.api);
+ await automaticTick({configuration:'/fixture/config',config,api,transport:{healthy:async()=>true},
+  runWorker:async ci=>{served.push(ci.jobId);return {code:0};}});
+ assert.deepEqual(served,[901]);
+ assert.equal((await api.get('/DISPOSABLE_TESTS_CAPACITY')).value,'');
+});
 
 test('automatic pickup admits a page-three job when 100-record job pages answer 502',async()=>{
  const f=pagedJobFixture();
@@ -1636,10 +1690,11 @@ for(const count of [1000,1001])test(`force cancellation preserves the ${count}-j
  else {await assert.rejects(work,/Incomplete cancellation job inventory/);assert.equal(posts,0);}
 });
 
-for(const assigned of [true,false])test(`overflow reads the page-three sibling before ${assigned?'preserving':'cancelling'} the run`,async()=>{
- const f=pagedJobFixture(),get=f.api.get,posts=[];
+for(const [count,pages] of [[84,[1,2,3]],[256,[1,2,3,4,5,6,7,8,9]]]){
+for(const assigned of [true,false])test(`overflow reads the last-page sibling among ${count} jobs before ${assigned?'preserving':'cancelling'} the run`,async()=>{
+ const f=pagedJobFixture(undefined,count),get=f.api.get,posts=[];
  for(const job of f.jobs)if(job!==f.target){job.conclusion='skipped';job.runner_id=0;}
- f.jobs[82]={...f.target,id:2000,status:assigned?'in_progress':'queued',runner_id:assigned?77:0};
+ f.jobs[count-2]={...f.target,id:2000,status:assigned?'in_progress':'queued',runner_id:assigned?77:0};
  f.api.get=async(path,options)=>path.endsWith('/actions/jobs/901')?f.target:get(path,options);
  f.api.post=async path=>{posts.push(path);f.run.status='completed';};
  const api=routingVariables(f.api),ci={repositoryId:123,workflowId:456,workflowSha:head,sourceSha:head,runId:789,attempt:1,jobId:901};
@@ -1648,28 +1703,29 @@ for(const assigned of [true,false])test(`overflow reads the page-three sibling b
  assert.deepEqual(await controller.hostedAttempts({api,policy}),assigned?{}:{789:2});
 });
 
-for(const assigned of [true,false])test(`hosted-attempt recovery reads the page-three sibling before ${assigned?'resending cancellation for':'forcing cancellation for'} the run`,async()=>{
- const f=pagedJobFixture(),posts=[];f.run.status='queued';
+for(const assigned of [true,false])test(`hosted-attempt recovery reads the last-page sibling among ${count} jobs before ${assigned?'resending cancellation for':'forcing cancellation for'} the run`,async()=>{
+ const f=pagedJobFixture(undefined,count),posts=[];f.run.status='queued';
  for(const job of f.jobs)if(job!==f.target){job.conclusion='skipped';job.runner_id=0;}
- f.jobs[82]={...f.target,id:2000,status:assigned?'in_progress':'queued',runner_id:assigned?77:0};
+ f.jobs[count-2]={...f.target,id:2000,status:assigned?'in_progress':'queued',runner_id:assigned?77:0};
  f.api.post=async path=>{posts.push(path);};
  const api=routingVariables(f.api);
  await api.patch('/repos/fixture/waitron/actions/variables/DISPOSABLE_TESTS_HOSTED_ATTEMPTS',{name:'DISPOSABLE_TESTS_HOSTED_ATTEMPTS',value:'{"789":2}'});
  assert.deepEqual(await controller.recoverHostedAttempts({api,policy}),{789:2});
  assert.deepEqual(posts,['/repos/fixture/waitron/actions/runs/789/'+(assigned?'cancel':'force-cancel')]);
- assert.deepEqual(f.pages,[1,2,3]);
+ assert.deepEqual(f.pages,pages);
 });
 
-for(const success of [true,false])test(`hosted-retry qualification checks the ${success?'successful':'failed'} summary on page three`,async()=>{
- const f=pagedJobFixture();Object.assign(f.run,{run_attempt:2,status:'completed',conclusion:'success'});
+for(const success of [true,false])test(`hosted-retry qualification checks the ${success?'successful':'failed'} summary on the last of ${pages.length} pages`,async()=>{
+ const f=pagedJobFixture(undefined,count);Object.assign(f.run,{run_attempt:2,status:'completed',conclusion:'success'});
  for(const job of f.jobs)Object.assign(job,{run_attempt:2,status:'completed',conclusion:'success',runner_id:42,labels:['ubuntu-latest']});
- f.jobs[0].name='typecheck';f.jobs[83].name='summary';f.jobs[83].conclusion=success?'success':'failure';
+ f.jobs[0].name='typecheck';f.jobs[count-1].name='summary';f.jobs[count-1].conclusion=success?'success':'failure';
  f.api.jobLog=async()=>`git log -1 --format=%H\n${head}`;
  const result=controller.qualifyOrdinaryHosted({api:f.api,policy,retry:{runId:789,sourceSha:head,previousAttempt:1}});
  if(success)assert.deepEqual(await result,{runId:789,attempt:2,sourceSha:head,sourceTree:'4'.repeat(40),route:'hosted',typecheck:1000,summary:901});
  else await assert.rejects(result,/Hosted retry summary did not qualify/);
- assert.deepEqual(f.pages,[1,2,3]);
+ assert.deepEqual(f.pages,pages);
 });
+}
 
 for(const abort of [false,true])test(`job pages ${abort?'stop after an abort':'all receive the caller signal'}`,async()=>{
  const f=pagedJobFixture(),get=f.api.get,stop=new AbortController(),signals=[];
