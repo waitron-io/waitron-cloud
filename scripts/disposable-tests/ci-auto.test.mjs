@@ -1588,9 +1588,9 @@ for(const [label,conclusion,runner,late,wantCancel] of [
  assert.equal(posts,wantCancel?1:0);assert.equal(marker,wantCancel?'{"789":2}':'{}');
 });
 
-function pagedJobFixture(fault){
+function pagedJobFixture(fault,count=84){
  const f=fixture(),get=f.api.get,target=f.jobs[0],pages=[];
- f.jobs.splice(0,f.jobs.length,...Array.from({length:83},(_,index)=>({...target,id:1000+index,name:'completed job',status:'completed',runner_id:1,labels:['ubuntu-latest']})),target);
+ f.jobs.splice(0,f.jobs.length,...Array.from({length:count-1},(_,index)=>({...target,id:1000+index,name:'completed job',status:'completed',runner_id:1,labels:['ubuntu-latest']})),target);
  f.api.get=async(path,options)=>{
   if(!path.includes('/jobs?'))return get(path,options);
   const params=new URL('https://fixture.invalid'+path).searchParams,size=Number(params.get('per_page')),page=Number(params.get('page')??1);
@@ -1603,6 +1603,43 @@ function pagedJobFixture(fault){
  };
  return {...f,target,pages};
 }
+
+test('a long-queued 256-job run reaches capacity and pickup with its last job intact',async t=>{
+ const {LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=pagedJobFixture(undefined,256);
+ Object.assign(f.run,{status:'queued',created_at:new Date(Date.now()-7200000).toISOString()});
+ const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
+ const {api,runs}=await controller.readAutomaticPass({api:f.api,policy,leases});
+ const snapshot=await controller.overflowInventory({api,policy,runs});
+ assert.deepEqual(snapshot.get(f.run.id).jobs,f.jobs);
+ const admitted=await controller.findAutomatic({api,policy,runs,limit:1});
+ assert.deepEqual(admitted.map(ci=>[ci.runId,ci.jobId,ci.jobKey]),[[789,901,'test-server-24']]);
+ assert.deepEqual(f.pages,[1,2,3,4,5,6,7,8,9]);
+});
+
+test('capacity refuses a 257-job run without using a partial count',async()=>{
+ const f=pagedJobFixture(undefined,257);
+ await assert.rejects(controller.overflowInventory({api:f.api,policy}),/Incomplete job inventory/);
+});
+
+test('a queued run above the job limit leaves other work available and marks the count incomplete',async t=>{
+ const {LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
+ const large={...f.run,id:790,event:'schedule',workflow_id:999,path:'.github/workflows/mutation.yml',
+  status:'queued',pull_requests:[],created_at:new Date(Date.now()-7200000).toISOString()};
+ f.api.get=async(path,options)=>{
+  if(path.includes('/runs?status=queued'))return {total_count:1,workflow_runs:[large]};
+  if(path.includes('/runs/790/attempts/'))return {total_count:257,jobs:[{...f.jobs[0],run_id:790}]};
+  return get(path,options);
+ };
+ const posts=[];f.api.post=async path=>posts.push(path);
+ const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
+ const pass=await controller.readAutomaticPass({api:f.api,policy,leases});
+ assert.equal(pass.complete,false);
+ assert.deepEqual([...pass.runs.keys()],[789]);
+ const admitted=await controller.findAutomatic({api:pass.api,policy,runs:pass.runs,limit:1});
+ assert.deepEqual(admitted.map(ci=>ci.jobId),[901]);
+ assert.deepEqual(posts,[]);
+ assert.deepEqual(leases.inspect().ignoredEmptyRuns??[],[]);
+});
 
 test('automatic pickup admits a page-three job when 100-record job pages answer 502',async()=>{
  const f=pagedJobFixture();

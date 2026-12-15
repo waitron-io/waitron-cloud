@@ -13,13 +13,16 @@ async function runInventory(api,path,signal){
  }
 }
 
+const jobInventoryLimit=256;
+const jobPage=(path,page)=>path+`?per_page=30&page=${page}`;
+
 // A list reused from jobLists can be a minute old; a cancellation re-reads its own run's jobs through a reader without jobLists.
-async function jobInventory(api,path,signal,limit=100,message='Incomplete job inventory'){
+async function jobInventory(api,path,signal,limit=jobInventoryLimit,message='Incomplete job inventory'){
  const cached=api.jobLists?.get(path);
  if(cached && Date.now()-cached.observedAt<60000)return cached;
  const jobs=[];let total,observedAt=Infinity;
  for(let page=1;page<=Math.ceil(limit/30);page++){
-  const pagePath=path+`?per_page=30&page=${page}`,requested=Date.now(),reply=api.get(pagePath,{signal});
+  const pagePath=jobPage(path,page),requested=Date.now(),reply=api.get(pagePath,{signal});
   observedAt=Math.min(observedAt,api.readAt?.(pagePath)??requested);
   const data=await reply;
   total??=data.total_count;
@@ -143,7 +146,15 @@ export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
     !Number.isSafeInteger(id) || id<=0 || !Number.isSafeInteger(run.run_attempt) || run.run_attempt<=0 ||
     run.status!=='queued' || !(age>3600000))continue;
    if(ignored.includes(key)){runs.delete(id);continue;}
-   const {jobs}=await jobInventory({get:shared.get},`${base}/actions/runs/${id}/attempts/${run.run_attempt}/jobs`,signal);
+   const path=`${base}/actions/runs/${id}/attempts/${run.run_attempt}/jobs`;
+   const first=await shared.get(jobPage(path,1),{signal});
+   if(Number.isSafeInteger(first.total_count) && first.total_count>jobInventoryLimit){
+    console.error(JSON.stringify({event:'automatic-ci-job-limit',runId:id,total:first.total_count}));
+    complete=false;
+    runs.delete(id);
+    continue;
+   }
+   const {jobs}=await jobInventory({get:shared.get},path,signal);
    if(jobs.length)continue;
    if(leases.ignoreEmptyRun(key)){
    const refusals=[];
@@ -226,7 +237,7 @@ export async function overflowOrdinary({api,policy,ci,signal,snapshot,local}){
  if(!Number.isFinite(queuedAt) || Date.now()-queuedAt<60000)return;
  const started=async()=>{
   const inventory=await jobInventory(api,base+`/attempts/${ci.attempt}/jobs`,signal);
-  assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=100 && inventory.jobs.length===inventory.total_count &&
+  assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=jobInventoryLimit && inventory.jobs.length===inventory.total_count &&
    inventory.jobs.some(job=>job.id===ci.jobId),'Incomplete overflow admission inventory');
   const busy=inventory.jobs.some(job=>job.run_id!==ci.runId || job.run_attempt!==ci.attempt || job.head_sha!==ci.workflowSha || startedWork(job) ||
    job.labels?.includes('self-hosted') && (job.runner_id || job.status!=='queued' &&
@@ -378,7 +389,7 @@ export async function recoverHostedAttempts({api,policy,signal,excludeRuns=new S
   }
   assert.equal((await api.get(`${base}/actions/permissions/fork-pr-contributor-approval`,{signal})).approval_policy,'all_external_contributors','External contributor approval is not enabled');
   const inventory=await jobInventory(api,path+`/attempts/${run.run_attempt}/jobs`,signal);
-  assert.ok(inventory.jobs.length===inventory.total_count && inventory.total_count<=100,'Incomplete overflow job inventory');
+  assert.ok(inventory.jobs.length===inventory.total_count && inventory.total_count<=jobInventoryLimit,'Incomplete overflow job inventory');
   assert.ok(inventory.jobs.every(job=>job.run_id===run.id && job.run_attempt===run.run_attempt && job.head_sha===run.head_sha),'Foreign overflow job inventory');
   const latest=await api.get(path,{signal});
   assert.ok(latest.id===run.id && latest.head_sha===run.head_sha && latest.repository?.id===policy.repositoryId &&
@@ -476,7 +487,7 @@ export async function findOrdinary({api,policy,approvedHead,runId,jobId,automati
   run.path===policy.workflowPath && ['queued','in_progress'].includes(run.status),'Unapproved ordinary CI run');
  if(run.event==='pull_request')assert.equal(run.pull_requests?.length,1,'Ordinary run needs one PR');
  const inventory=await jobInventory(api,`${base}/actions/runs/${runId}/attempts/${run.run_attempt}/jobs`,signal);
- assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=100 && inventory.jobs.length===inventory.total_count,
+ assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=jobInventoryLimit && inventory.jobs.length===inventory.total_count,
   'Incomplete ordinary CI job inventory');
  const candidates=inventory.jobs.filter(job=>jobId===undefined?job.name==='typecheck':job.id===jobId);
  assert.ok(candidates.length<=1,'Ambiguous ordinary typecheck job');
@@ -529,7 +540,7 @@ export async function findAutomatic({api,policy,limit,signal,budgetSignal,exclud
   }
   if(reason){diagnostics.push({run,reason});continue;}
   const inventory=await jobInventory(api,`${base}/actions/runs/${run.id}/attempts/${run.run_attempt}/jobs`,signal);
-  assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=100 && inventory.jobs.length===inventory.total_count,'Incomplete automatic job inventory');
+  assert.ok(Number.isSafeInteger(inventory.total_count) && inventory.total_count<=jobInventoryLimit && inventory.jobs.length===inventory.total_count,'Incomplete automatic job inventory');
   if(untouched && inventory.jobs.some(startedWork))continue;
   for(const job of [...inventory.jobs].sort((a,b)=>{
    const first=Date.parse(a.created_at??a.started_at),second=Date.parse(b.created_at??b.started_at);
@@ -606,7 +617,7 @@ export async function qualifyOrdinaryHosted({api,policy,retry,signal,wait=delay}
   if(run.run_attempt===retry.previousAttempt+1 && run.status==='completed'){
    assert.equal(run.conclusion,'success','Hosted retry failed');
    const inventory=await jobInventory(api,`${base}/actions/runs/${retry.runId}/attempts/${run.run_attempt}/jobs`,signal);
-   assert.ok(inventory.jobs.length===inventory.total_count && inventory.total_count<=100 && inventory.jobs.every(job=>
+   assert.ok(inventory.jobs.length===inventory.total_count && inventory.total_count<=jobInventoryLimit && inventory.jobs.every(job=>
     job.run_id===retry.runId && job.run_attempt===run.run_attempt && job.head_sha===retry.sourceSha && job.status==='completed'),'Hosted retry inventory is incomplete');
    const named=name=>{const jobs=inventory.jobs.filter(job=>job.name===name);assert.equal(jobs.length,1,`Hosted retry ${name} is missing or duplicated`);return jobs[0];};
    const job=named('typecheck'),summary=named('summary');
