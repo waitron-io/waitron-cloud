@@ -641,7 +641,8 @@ job lists can contain up to 256 jobs. Explicit manual cancellation tools retain 
 An attempt with more than 256 jobs can keep the last capacity report out of date.
 While the controller cannot count the whole queue, it publishes no new count and
 does not move untouched runs from a full pool to GitHub. It can still pick up other
-server jobs. This applies to running and queued attempts. If a run has been queued
+server jobs. The oversized attempt’s own server jobs stay out of automatic pickup
+and the move to GitHub. This applies to running and queued attempts. If a run has been queued
 for over an hour, the empty-run check logs `automatic-ci-job-limit` and skips it
 without cancelling it. Each pass checks again. See the boundary cases in
 `scripts/disposable-tests/ci-auto.test.mjs`.

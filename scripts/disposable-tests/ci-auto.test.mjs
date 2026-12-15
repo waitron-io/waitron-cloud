@@ -1641,6 +1641,23 @@ test('a queued run above the job limit leaves other work available and marks the
  assert.deepEqual(leases.inspect().ignoredEmptyRuns??[],[]);
 });
 
+test('a running attempt over 256 jobs leaves pickup open for other runs without publishing a partial count',async t=>{
+ const {automaticTick}=await import('./control.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get,served=[];
+ const large={...f.run,id:788,event:'workflow_dispatch',pull_requests:[]};
+ f.jobs.length=1;
+ f.api.get=async(path,options)=>{
+  if(path.endsWith('DISPOSABLE_TESTS_HEAD'))return {value:''};
+  if(path.includes('/runs?status=in_progress'))return {total_count:2,workflow_runs:[large,f.run]};
+  if(path.includes('/runs/788/attempts/'))return {total_count:257,jobs:[{...f.jobs[0],run_id:788}]};
+  return get(path,options);
+ };
+ const api=routingVariables(f.api);
+ await automaticTick({configuration:'/fixture/config',config,api,transport:{healthy:async()=>true},
+  runWorker:async ci=>{served.push(ci.jobId);return {code:0};}});
+ assert.deepEqual(served,[901]);
+ assert.equal((await api.get('/DISPOSABLE_TESTS_CAPACITY')).value,'');
+});
+
 test('automatic pickup admits a page-three job when 100-record job pages answer 502',async()=>{
  const f=pagedJobFixture();
  const admitted=await controller.findAutomatic({api:f.api,policy,limit:1});
