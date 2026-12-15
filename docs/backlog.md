@@ -9,8 +9,9 @@ for periodic benchmarks and practice, not as a quota fallback. The owner-approve
 [plan](superpowers/plans/2026-11-06-disposable-test-server.md) govern the bridge work; the
 [controller guide](../deploy/disposable-tests/README.md) owns behaviour and limits,
 including the 55-minute default and how to request up to 65 minutes for a manual turn.
-For A2069, the controller can read up to 256 jobs per attempt. Admitting the nightly
-mutation jobs and reserving room for pull requests remain open.
+For A2069, keep each attempt within 256 jobs. Larger attempts can pause capacity
+reports and moves to GitHub while the controller still picks up other jobs.
+Admitting the nightly mutation jobs and reserving room for pull requests remain open.
 Keep contributor approval and the accepted public-repository limits. D591's selection work
 stays separate.
 

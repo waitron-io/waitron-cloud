@@ -638,10 +638,13 @@ malformed answers and oversized counts keep their existing handling. Run these c
 
 Attempt-job reads use 30-record pages; run and runner lists keep 100-record pages. Ordinary
 job lists can contain up to 256 jobs. Explicit manual cancellation tools retain their 1,000-job ceiling.
-When checking whether a run queued for over an hour is empty, the controller skips that run
-for this pass if the first page reports more than 256 jobs. It logs `automatic-ci-job-limit`
-and continues looking for other work. It withholds capacity for that pass because the count
-would omit the skipped run. Run the boundary cases in `scripts/disposable-tests/ci-auto.test.mjs` to check both paths.
+An attempt with more than 256 jobs can keep the last capacity report out of date.
+While the controller cannot count the whole queue, it publishes no new count and
+does not move untouched runs from a full pool to GitHub. It can still pick up other
+server jobs. This applies to running and queued attempts. If a run has been queued
+for over an hour, the empty-run check logs `automatic-ci-job-limit` and skips it
+without cancelling it. Each pass checks again. See the boundary cases in
+`scripts/disposable-tests/ci-auto.test.mjs`.
 Changed counts, duplicate IDs and incomplete pages refuse the read before admission or cancellation.
 On 9 November, [the matching Waitron correction](https://github.com/clintongormley/waitron/pull/2626)
 followed repeated HTTP 502 responses for 100-record pages on 84/87-job attempts, while 30-record
