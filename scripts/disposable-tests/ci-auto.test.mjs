@@ -1773,6 +1773,7 @@ for(const fault of ['changed-count','duplicate','empty'])test(`other jobs remain
  const old={...f.run,id:790,status:'queued',created_at:new Date(Date.now()-5400000).toISOString()};
  const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
  const posts=[];f.api.post=async path=>posts.push(path);
+ const events=[];t.mock.method(console,'error',line=>events.push(JSON.parse(line)));
  let inventory=pagedJobFixture(fault);
  f.api.get=async(path,options)=>{
   if(path.includes('/runs?status=queued'))return {total_count:1,workflow_runs:[old]};
@@ -1781,6 +1782,7 @@ for(const fault of ['changed-count','duplicate','empty'])test(`other jobs remain
  };
  const scan=()=>controller.readAutomaticPass({api:f.api,policy,leases});
  const pass=await scan();
+ assert.deepEqual(events,[{event:'automatic-ci-job-inventory-incomplete',runId:790,attempt:old.run_attempt}]);
  assert.equal(pass.complete,false);
  assert.deepEqual([...pass.runs.keys()],[789]);
  const admitted=await controller.findAutomatic({api:pass.api,policy,runs:pass.runs,limit:1});

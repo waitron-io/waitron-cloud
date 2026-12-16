@@ -153,7 +153,9 @@ test('native summary survives slow large job pages without extending its publica
   assert.equal(time, 60_000);
   changing = false; time = 0;
   truncate = true;
+  const before = scans;
   await assert.rejects(run(), /Incomplete terminal page/);
+  assert.equal(scans, before + 1);
   truncate = false; unavailable = true; time = 0;
   await assert.rejects(run(), /Timed out waiting for native job records.*Controlled slow job page/);
   assert.equal(time, 60_000);
