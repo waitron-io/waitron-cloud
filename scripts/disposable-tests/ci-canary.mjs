@@ -174,7 +174,17 @@ export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
     runs.delete(id);
     continue;
    }
-   const {jobs}=await jobInventory({get:shared.get},path,signal);
+   const incomplete=new Error('Incomplete job inventory');
+   let jobs;
+   try{({jobs}=await jobInventory({get:shared.get},path,signal,jobInventoryLimit,incomplete));}
+   catch(error){
+    if(error!==incomplete)throw error;
+    signal?.throwIfAborted();
+    console.error(JSON.stringify({event:'automatic-ci-job-inventory-incomplete',runId:id,attempt:run.run_attempt}));
+    complete=false;
+    runs.delete(id);
+    continue;
+   }
    if(jobs.length)continue;
    if(leases.ignoreEmptyRun(key)){
    const refusals=[];

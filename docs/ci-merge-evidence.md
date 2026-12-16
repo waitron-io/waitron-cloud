@@ -87,6 +87,8 @@ source and readback readers use 30 jobs per page, a 500-record ceiling,
 Readback shares its request budget across main jobs, inherited jobs and source
 requalification, so it can refuse before reaching the record ceiling.
 Incomplete pages, duplicate IDs and changing totals refuse that evidence.
+When the total changes while a native summary reads the current jobs, it discards
+those pages and starts again from page one within the same deadline.
 Numeric links must match an independently read repository ID and name; requests
 keep using the named endpoint. The ordinary strict summary also requests
 30 jobs per page, through its existing reader and bounded retry sequence. Before

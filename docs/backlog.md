@@ -19,6 +19,14 @@ stays separate.
 
 **Open:**
 
+- A2087. In local checks, one long-queued run's changing job count no longer stops the
+  controller. Verify this after installation. Check the Cloud nightly summary on main.
+  Investigate the 18 GiB memory allowance per job next. After the restart on 16 December
+  the controller allowed only two of six free slots at 14:00 UTC and one of five at 14:12.
+  Capacity reports failed every 10 to 30 minutes with `Incomplete job inventory`, leaving
+  placement to read an older report. The separate standard summary still rejects a changed
+  job total on the first read (`scripts/ci-summary.test.mjs`).
+
 - For a replacement release, qualify a full busy hour below about 4,000 used requests in
   each returned quota series, and confirm automatic zero-capacity publication if it crosses
   that threshold. The App quota ran out again on 12 November; the later lower counts come

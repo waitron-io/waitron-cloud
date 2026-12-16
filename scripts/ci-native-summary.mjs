@@ -3,7 +3,7 @@ import {appendFileSync} from 'node:fs';
 import {pathToFileURL} from 'node:url';
 import {setTimeout} from 'node:timers/promises';
 import {expectedJobContract} from './ci-evidence.mjs';
-import {createCurrentJobReader} from './ci-reuse-api.mjs';
+import {createCurrentJobReader, ListTotalChanged} from './ci-reuse-api.mjs';
 import {assertCurrentReuse} from './ci-reuse.mjs';
 import {bindRuntimeWorkflow, completeMissingMainDecision, readRuntimeReuseContext, runtimeReuseDependencies} from './ci-reuse-runtime.mjs';
 import {hasFinishedSteps} from './ci-summary.mjs';
@@ -27,7 +27,7 @@ export async function waitForNativeSummary(path, plan, results, {readJobs, ident
     let jobs;
     try {jobs = readJobs(Math.ceil(deadline - now()));}
     catch (error) {
-      if (error.code !== 'ETIMEDOUT') throw error;
+      if (error.code !== 'ETIMEDOUT' && !(error instanceof ListTotalChanged)) throw error;
       lookupError = error;
       await sleep(Math.max(0, Math.min(2000, deadline - now())));
       continue;

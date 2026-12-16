@@ -10,6 +10,8 @@ const identity = value => assert.ok(positive(value), 'Invalid numeric identity')
 const pageIdentity = (value, pageSize) => assert.ok(positive(value) && value <= Math.ceil(500 / pageSize), 'Invalid page identity');
 const binaryLimit = 256 * 1024 + 2048;
 
+export class ListTotalChanged extends Error {}
+
 export function collectPages(readPage, pageSize = 100) {
   assert.ok(positive(pageSize) && pageSize <= 100, 'Invalid page size');
   const items = [], ids = new Set();
@@ -23,7 +25,7 @@ export function collectPages(readPage, pageSize = 100) {
       assert.ok(Number.isSafeInteger(page.total_count) && page.total_count >= 0 && page.total_count <= 500, 'Unsupported list total or search limit');
     }
     if (number === 1) total = page.total_count;
-    else assert.equal(page.total_count, total, 'List total changed between pages');
+    else if (page.total_count !== total) throw new ListTotalChanged('List total changed between pages');
     for (const item of page.items) {
       assert.ok(positive(item?.id) && !ids.has(item.id), 'Duplicate or invalid list identity');
       ids.add(item.id);
