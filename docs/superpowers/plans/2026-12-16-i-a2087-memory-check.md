@@ -1,53 +1,37 @@
 # A2087 part 2. Did memory keep the next job waiting?
 
-The [pickup fix](2026-12-16-i-a2087-queued-pickup.md) describes a likely cause of the 13:29 CET
-crash. After restart on 16 December, process 3596807 was running when status
-estimated room for 2 of 6 free slots at 14:00 UTC and 1 of 5 at 14:12 UTC.
-Keep [A2087](../../backlog.md#disposable-test-slots-and-repository-runners-d592) open.
-
 ## Reuse search
 
-- `rg -n 'A2087|18 GiB|pending starts' docs deploy/disposable-tests/README.md`
-  found the [memory plan](2026-11-13-a1454-memory-admission.md) and controller
-  guide. Reuse the guide’s sizing, mutation and status rules at lines 501–538, 598–615 and 719.
-- `rg -n 'memoryCapacity|memoryFits|findAutomatic|mutationCapacity|ciGuestMemoryMiB' scripts/disposable-tests`
-  found the functions below. Reuse the pending, oldest-job and nightly cases in
-  `scripts/disposable-tests/ci-auto.test.mjs` and reservation checks in
-  `scripts/disposable-tests/ci-leases.test.mjs`.
+- `rg -n '18 GiB|pending starts|five minutes' deploy/disposable-tests/README.md`
+  found the placement estimate and rollback rule at lines 533–548. Use both.
+- `rg -n 'memoryCapacity|memoryFits|publishCapacity' scripts/disposable-tests`
+  found the existing checks below. Reuse them without rebuilding the controller.
 
-## Check each scan against saved evidence
+## Check the two readings on 16 December
 
-- [ ] **Reproduce the estimate.** Match the installed release, `config.json` and
-  `ledger/state.json` by time and generation. On NEW and BENCH separately,
-  reserve 16 GiB for the host. Subtract each lease or recorded start once at
-  guest size plus 2 GiB. Count whole 18 GiB jobs up to each host’s free slots
-  (`deploy/disposable-tests/ci-status.py:163–180`). Flag any mismatch with
-  either reading. Check the published report’s age separately. An incomplete
-  job list can leave placement using an older report
-  (`scripts/disposable-tests/control.mjs:61–82`). Leave the quota hold unchanged.
-- [ ] **Recover the order.** Use `findAutomatic` in `scripts/disposable-tests/ci-canary.mjs:543–595`
-  with the scan’s run and job lists, approvals, labels, hosted attempts and
-  exclusions. Take queued, unassigned jobs from ordinary runs before mutation
-  runs, oldest run first, then oldest eligible job within it.
-- [ ] **Replay each start.** Follow `scripts/disposable-tests/control.mjs:43–49,105–186`
-  and `scripts/disposable-tests/leases.mjs:14–65`. Count each pending worker’s
-  slot and memory once by job ID until recorded. Stop new mutation jobs when
-  running and promised shards reach half the reachable capacity rounded down
-  (`mutationCapacity`). Use `ciGuestMemoryMiB` and `memoryFits` to reserve the
-  first healthy free slot that fits. Stop if neither host fits the next job,
-  even when a smaller job could run.
-- [ ] **Identify the first limit.** Compare starts with the ledger,
-  `recovery.stdout.log` and `recovery.stderr.log`. Count memory as the limit
-  only if the next job passes earlier checks, at least one slot is usable and
-  every usable slot lacks memory. One fit rules out that controller limit. Check locks,
-  retries and host refusals separately, including retained guests, CPU and disk
-  reserves (`deploy/disposable-tests/host.py:226–305`). If evidence of order,
-  pending starts, health, reservations or worker outcomes is missing, mark
-  the affected decision **unknown**.
+- [ ] Compare the watcher’s estimates at 14:00 and 14:12 UTC (two of six free
+  slots and one of five) with saved slot lists. Lane I’s `receipts/a2087/pickup-1513.txt`
+  lines 1–3 give the 14:12 host budgets and occupied slots. If the matching 14:00
+  snapshot is missing, leave that reading unverified. Never substitute today’s ledger.
+- [ ] Count whole 18 GiB jobs per host for status (`deploy/disposable-tests/ci-status.py:163–180`).
+  Compare the timestamp and serverSlots actually available to placement with
+  `publishCapacity` (`scripts/disposable-tests/ci-canary.mjs:235–244`), including
+  healthy slots and pending starts. Check for a stale report or quota hold before
+  attributing a hosted placement to this estimate.
+- [ ] Actual admission checks each job’s own size plus 2 GiB on a healthy free
+  slot (`scripts/disposable-tests/control.mjs:179–186`, `leases.mjs:37–63`).
+  As a control, assume both hosts healthy and no pending starts at 14:12.
+  Slots 1, 6 and 7 share 27,938 MiB spare. Slots 8 and 15 share 13,602 MiB.
+  That fits one 18 GiB job or three successive 12 GiB jobs (two then one).
+  Check the first eligible job only where order changes the answer.
+- [ ] Compare GitHub job labels and queue times with recorded controller starts.
+  Report a rollback trigger to the operator if five continuous minutes had room,
+  queued server work and no admission. Two snapshots alone cannot establish that.
+  Leave the cause unknown where health, pending starts or eligibility is missing.
+  If smaller waiting jobs fit but placement saw no room, investigate reporting.
+  If memory actually filled, check guest memory kills and host usage before
+  considering any change to reservations.
 
-**Control.** The supplied 14:12 replay assumed healthy hosts and no pending starts.
-`memoryCapacity` gave 12 slots, 11 busy. Separate trials fit one
-`test-ui` (18 GiB), one `test-server-1` (16 GiB) or three `test-bookings-1`
-(12 GiB each). These alternatives establish no live order.
-
-**Size.** One page, zero code lines and zero test lines. No new tools, product changes or deployment.
+Record the result in the existing A2087 backlog entry, distinguishing estimated
+room from actual starts. About five documentation lines, zero code and test lines.
+No change to the quota hold, deployment, rollback or new tooling.
