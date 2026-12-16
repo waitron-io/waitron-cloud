@@ -123,7 +123,7 @@ test('native summary survives slow large job pages without extending its publica
     'venue / changes', 'venue / service-receipts (venue)', 'venue / summary'];
   const jobs = names.map((name, i) => ({id: i + 1, name, run_id: 42, run_attempt: 1, head_sha: identity.headSha,
     status: 'completed', conclusion: 'success'}));
-  let time = 0, truncate = false, unavailable = false;
+  let time = 0, truncate = false, unavailable = false, scans = 0, changing = false;
   const readJobs = createCurrentJobReader({repository: 'waitron-io/waitron-cloud', runId: 42, attempt: 1,
     now: () => time, execute: (_command, args, options) => {
       const url = new URL(`https://api.github.com/${args.at(-1)}`);
@@ -132,12 +132,13 @@ test('native summary survives slow large job pages without extending its publica
         time += options.timeout;
         throw Object.assign(Error('Controlled slow job page'), {code: 'ETIMEDOUT'});
       }
+      if (page === 1) scans++;
       time += 1;
       const items = jobs.slice((page - 1) * size, page * size);
       const next = page * size < jobs.length && !truncate;
       url.searchParams.set('page', String(page + 1));
       return Buffer.from(`HTTP/2.0 200 OK\r\n${next ? `Link: <${url}>; rel="next"\r\n` : ''}\r\n` +
-        JSON.stringify({total_count: jobs.length, jobs: items}));
+        JSON.stringify({total_count: jobs.length + Number(page === 2 && (scans === 2 || changing)), jobs: items}));
     }});
   const run = () => waitForNativeSummary('.github/workflows/venue-services-proof.yml',
     {full: true, required: true, head: identity.headSha},
@@ -145,6 +146,12 @@ test('native summary survives slow large job pages without extending its publica
     {identity, prefix: 'venue / ', readJobs, now: () => time, sleep: async ms => {time += ms;}});
   await run();
   assert.ok(time < 60_000);
+  await run();
+  assert.equal(scans, 3);
+  changing = true; time = 0;
+  await assert.rejects(run(), /Timed out waiting for native job records.*List total changed/);
+  assert.equal(time, 60_000);
+  changing = false; time = 0;
   truncate = true;
   await assert.rejects(run(), /Incomplete terminal page/);
   truncate = false; unavailable = true; time = 0;

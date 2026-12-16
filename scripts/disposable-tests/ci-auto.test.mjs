@@ -1768,6 +1768,37 @@ test('capacity refuses a 257-job run without using a partial count',async()=>{
  await assert.rejects(controller.overflowInventory({api:f.api,policy}),/Incomplete job inventory/);
 });
 
+for(const fault of ['changed-count','duplicate','empty'])test(`other jobs remain available when a queued job page fails (${fault})`,async t=>{
+ const {LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
+ const old={...f.run,id:790,status:'queued',created_at:new Date(Date.now()-5400000).toISOString()};
+ const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:'test',slots:6});
+ const posts=[];f.api.post=async path=>posts.push(path);
+ let inventory=pagedJobFixture(fault);
+ f.api.get=async(path,options)=>{
+  if(path.includes('/runs?status=queued'))return {total_count:1,workflow_runs:[old]};
+  if(path.includes('/runs/790/attempts/'))return inventory.api.get(path,options);
+  return get(path,options);
+ };
+ const scan=()=>controller.readAutomaticPass({api:f.api,policy,leases});
+ const pass=await scan();
+ assert.equal(pass.complete,false);
+ assert.deepEqual([...pass.runs.keys()],[789]);
+ const admitted=await controller.findAutomatic({api:pass.api,policy,runs:pass.runs,limit:1});
+ assert.deepEqual(admitted.map(ci=>ci.jobId),[901]);
+ assert.deepEqual(posts,[]);
+ assert.deepEqual(leases.inspect().ignoredEmptyRuns??[],[]);
+ inventory=pagedJobFixture();
+ const stable=await scan();
+ assert.equal(stable.complete,true);
+ assert.deepEqual([...stable.runs.keys()].sort(),[789,790]);
+ const limited=Object.assign(new Error('rate limited'),{status:429}),read=inventory.api.get;
+ inventory.api.get=async(path,options)=>{
+  if(path.endsWith('page=2'))throw limited;
+  return read(path,options);
+ };
+ await assert.rejects(scan(),error=>error===limited);
+});
+
 test('a queued run above the job limit leaves other work available and marks the count incomplete',async t=>{
  const {LocalLeases}=await import('./leases.mjs'),config=await refusalPool(t),f=fixture(),get=f.api.get;
  const large={...f.run,id:790,event:'schedule',workflow_id:999,path:'.github/workflows/mutation.yml',
