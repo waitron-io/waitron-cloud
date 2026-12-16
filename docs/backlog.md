@@ -20,9 +20,15 @@ stays separate.
 **Open:**
 
 - A2087. In local checks, one long-queued run's changing job count no longer stops the
-  controller. Verify this after installation. Check the Cloud nightly summary on main.
-  Investigate the 18 GiB memory allowance per job next. After the restart on 16 December
-  the controller allowed only two of six free slots at 14:00 UTC and one of five at 14:12.
+  controller. Verify this after installation. Cloud nightly 49835452424 passed on main.
+  On 16 December the status page estimated room for two more 18 GiB jobs in six
+  free slots at 14:00 UTC and one in five at 14:12. The controller admitted 45 jobs
+  from 14:00 to 14:15 (recovery.stdout.log, lease creation times). No gap reached
+  five minutes. At 14:12 three 12 GiB reservations could fit assuming healthy hosts
+  and no pending starts. Across 13 Waitron PR runs, no planner ran
+  from 14:00 through 14:12 UTC (GitHub Actions job times, all attempts). That leaves
+  zero observed placements of smaller jobs on GitHub due to the estimate.
+  Keep the estimate and investigate stale reports next.
   Capacity reports failed every 10 to 30 minutes with `Incomplete job inventory`, leaving
   placement to read an older report. The separate standard summary still rejects a changed
   job total on the first read (`scripts/ci-summary.test.mjs`).
