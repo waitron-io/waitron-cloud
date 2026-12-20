@@ -2542,3 +2542,23 @@ test('a held zero-capacity snapshot gets a fresh timestamp each publishing minut
  now=150000;await tick();assert.equal(writes,1);
  now=181000;await tick();assert.equal(writes,2);assert.equal(JSON.parse(capacity).observedAt,181000);assert.equal(JSON.parse(capacity).slots,0);
 });
+
+test('a full ledger admits work after archiving only completed attempts',async t=>{
+ const {automaticTick}=await import('./control.mjs'),{LocalLeases}=await import('./leases.mjs'),fs=await import('node:fs');
+ const config=await refusalPool(t),leases=new LocalLeases(config.state+'/ledger',config),f=fixture(),get=f.api.get;
+ const history={slot:0,generation:1,fingerprint:'a'.repeat(64)};
+ leases.transaction(state=>{
+  state.slots[0].generation=1;
+  for(let i=1;i<=9998;i++)state.turns['I:ci-700-1-'+(10000+i)]=history;
+  state.turns['I:ci-700-2-9999']=state.turns['I:manual']=history;
+ });
+ f.api.get=async url=>url.endsWith('DISPOSABLE_TESTS_HEAD')?{value:''}:url.endsWith('/actions/runs?per_page=100')?
+  {total_count:1,workflow_runs:[{...f.run,id:700,status:'completed'}]}:get(url);
+ let result;
+ await automaticTick({config,api:routingVariables(f.api),transport:{healthy:async()=>true},runWorker:async()=>{
+  result??=leases.reserveLocal({lane:'I',turn:'next',snapshot:head.padEnd(64,'1'),argv:['true']});return {code:0};
+ }});
+ assert.equal(result?.created,true);
+ assert.deepEqual(Object.keys(leases.inspect().turns).sort(),['I:ci-700-2-9999','I:manual','I:next']);
+ assert.deepEqual(JSON.parse(fs.readFileSync(config.state+'/'+fs.readdirSync(config.state).find(n=>n.endsWith('.json')))),Object.fromEntries(Array.from({length:9998},(_,i)=>['I:ci-700-1-'+(10001+i),history])));
+});

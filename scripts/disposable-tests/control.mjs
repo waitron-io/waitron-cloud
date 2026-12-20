@@ -31,9 +31,41 @@ export async function withOrdinaryController({state,hostGeneration,api,policy,ap
 }
 
 // Each child owns one slot lock and its temporary directory through guest cleanup.
+async function archiveCompleted({leases,state,pass,active,jobLists,policy,signal,rotation}){
+ const busy=new Set([...pass.runs.keys(),...[...active.values()].map(ci=>ci.runId)]);
+ for(const path of jobLists.keys())busy.add(Number(/\/actions\/runs\/([0-9]+)\//.exec(path)?.[1]));
+ const attempts=new Map();
+ for(const [key,prior] of Object.entries(state.turns)){
+  const match=/^[A-K]:ci-([1-9][0-9]*)-([1-9][0-9]*)-[1-9][0-9]*$/.exec(key);
+  if(!match)continue;
+  const runId=Number(match[1]),attempt=Number(match[2]),id=match[1]+'-'+match[2];
+  if(!Number.isSafeInteger(runId)||!Number.isSafeInteger(attempt)||busy.has(runId))continue;
+  if(!attempts.has(id))attempts.set(id,{runId,attempt,entries:[]});
+  attempts.get(id).entries.push([key,{runId,prior}]);
+ }
+ const missing=[...attempts.keys()].filter(id=>!pass.completed.has(id));
+ const interval=Math.floor(Date.now()/30000);
+ if(missing.length && rotation.interval!==interval && !(leases.inspect().quotaHoldUntil>Date.now())){
+  rotation.interval=interval;
+  const id=missing[interval%missing.length],{runId,attempt}=attempts.get(id);
+  try{
+   const run=await pass.api.get(`/repos/${policy.repository}/actions/runs/${runId}/attempts/${attempt}`,{signal});
+   if(run?.repository?.id===policy.repositoryId && run.id===runId && run.run_attempt===attempt &&
+     run.status==='completed')pass.completed.add(id);
+  }catch(error){
+   signal?.throwIfAborted();
+   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
+   console.error(JSON.stringify({event:'automatic-ci-attempt-pending',runId,attempt,error:error.message}));
+  }
+ }
+ try{
+  leases.archiveTurns(new Map([...pass.completed].flatMap(id=>attempts.get(id)?.entries??[])));
+ }catch(error){console.error(JSON.stringify({event:'automatic-ci-archive-pending',error:error.message}));}
+}
+
 export async function automaticTick({configuration,config,api,signal,runWorker,transport,recover,wait=delay}){
  const policy=config.ci,slots=configuredSlots(config);
- const active=new Map(),seen=new Set(),jobLists=new Map();
+ const rotation={},active=new Map(),seen=new Set(),jobLists=new Map();
  const waitForWorker=async()=>{
   const wake=new AbortController();
   try{await Promise.race([...active.keys(),delay(30000,undefined,{signal:signal?AbortSignal.any([signal,wake.signal]):wake.signal})]);}
@@ -102,7 +134,8 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
  if(selectedHead && await read(()=>routingMode({api,policy,signal}))!=='server')return {code:0,served};
  assert.equal(selectedHead,'','Automatic CI requires unrestricted same-repository routing');
 
- const state=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots}).inspect();
+ const leases=new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots});
+ const state=leases.inspect();
  const recorded=new Set(state.slots.map(slot=>slot.ciInvocation?.jobId).filter(Boolean));
  for(const [turn,history] of Object.entries(state.turns)){
   const match=/^[A-K]:ci-[0-9]+-[0-9]+-([0-9]+)$/.exec(turn);if(!match)continue;
@@ -113,11 +146,12 @@ export async function automaticTick({configuration,config,api,signal,runWorker,t
  const starting=[...active.values()].filter(ci=>!recorded.has(ci.jobId)).length;
  let free=Math.max(0,state.slots.filter(slot=>slot.state==='free' && !slot.ciInvocation).length-starting);
  let pass;
- try{pass=await read(()=>readAutomaticPass({api,policy,signal,jobLists,leases:new LocalLeases(config.state+'/ledger',{hostGeneration:config.hostGeneration,slots})}));}
+ try{pass=await read(()=>readAutomaticPass({api,policy,signal,jobLists,leases}));}
  catch(error){
   if(error.code!=='CI_REPOSITORY_RUN_LIMIT')throw error;
   readFailed=false;console.error(JSON.stringify({event:'automatic-ci-wide-inventory-pending',error:error.message}));
  }
+ if(pass && slots>1)await read(()=>archiveCompleted({leases,state,pass,active,jobLists,policy,signal,rotation}));
  if(pass)await read(()=>reconcileDeadRuns({api,policy,signal,pass,hosted,onError:(error,runId)=>{
   console.error(JSON.stringify({event:'automatic-ci-dead-run-pending',runId,error:error.message}));
   if(error.status===401 || error.status===403 || Number.isFinite(error.retryAt))throw error;

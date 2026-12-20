@@ -741,3 +741,24 @@ and a timestamp for each read. A refused or timed-out read keeps its own error a
 the reads that finished. With valid arguments, setup or App sign-in failures print JSON
 and exit with status 1.
 Use the controller logs for earlier cached results and pickup decisions.
+
+## Job history
+
+The multi-slot controller checks recent GitHub runs before picking up jobs.
+It can also look up one older attempt per 30-second interval within a tick,
+unless the App quota hold applies. Only a completed run with matching repository
+ID, run ID and attempt qualifies. Missing evidence leaves the entries in place.
+Manual names outside the CI key format and legacy keys stay in the count.
+Reserve `LANE:ci-RUN-ATTEMPT-JOB` for CI.
+
+Look for `reconciled-*.json` in the configured state directory. Each file maps
+turn keys to their ledger values. The controller syncs the file and directory
+before removing the entries. An interruption can leave both copies. Cleanup
+removes archives older than 30 days. To restore a record, stop the controller
+and workers, check the host generation and slot, insert the missing key and
+value into `state.turns` inside `LocalLeases.transaction`, then restart.
+
+At rollout point the local `disposable-ci-status.py` launcher at this version
+of `ci-status.py` and the installed config. Check `turnCount` against the ledger.
+An unreadable ledger gives `unknown`. Enable the watcher's hourly warning at
+8,000 entries. At 10,000 the controller still refuses new turn keys.

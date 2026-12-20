@@ -2,6 +2,12 @@
 
 ## Disposable test slots and repository runners (D592)
 
+**A2167 rollout pending.** A local full-ledger run admitted a reservation after
+archiving 9,998 entries. Before rollout count manual and legacy keys on NEW.
+Install the controller, switch the local status launcher to its reader and config,
+and have the watcher enable the hourly warning at 8,000. Verify the count and
+the first archive on NEW. See [job history](../deploy/disposable-tests/README.md#job-history).
+
 The server controller on NEW owns the only ledger; the two-host pool is NEW and BENCH
 (A1479), and the Mac controller is off. OLD's CI startup is disabled; it stays available
 for periodic benchmarks and practice, not as a quota fallback. The owner-approved
