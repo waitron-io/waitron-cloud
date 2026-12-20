@@ -751,18 +751,21 @@ ID, run ID and attempt qualifies. Missing evidence leaves the entries in place.
 Manual names outside the CI key format and legacy keys stay in the count.
 Reserve `LANE:ci-RUN-ATTEMPT-JOB` for CI. A missing run alone does not prove
 completion. If you have independent evidence for the exact attempt, stop the
-controller and workers, archive the confirmed entries with `LocalLeases.archiveTurns`
-using a map from key to `{runId, prior}` with the original ledger value as `prior`,
-then restart. A rate limit can delay pickup while the controller waits to retry.
+controller and workers. With the installed configuration, create
+`new LocalLeases(config.state + '/ledger', config)` from `leases.mjs`.
+Call its `archiveTurns` with a map from each confirmed key to `{runId, prior}`.
+Use the numeric run ID and the original value from `inspect().turns[key]` as
+`prior`. Restart the controller.
+A rate limit can delay pickup while the controller waits to retry.
 
 Look for `reconciled-*.json` in the configured state directory. Each file maps
 turn keys to their ledger values. The controller syncs the file and directory
 before removing the entries. An interruption can leave both copies. Cleanup
-removes archives and their temporary files older than 30 days. To restore a record, stop the controller
-and workers, check the host generation and slot, insert the missing key and
-value into `state.turns` inside `LocalLeases.transaction`, then restart.
+removes archives and their temporary files older than 30 days. To restore a record,
+stop the controller and workers, check the host generation and slot, insert the
+missing key and value into `state.turns` inside `LocalLeases.transaction`, then restart.
 
 At rollout point the local `disposable-ci-status.py` launcher at this version
 of `ci-status.py` and the installed config. Check `turnCount` against the ledger.
-A missing or unparseable ledger gives `unknown`. Enable the watcher's hourly warning at
-8,000 entries. At 10,000 the controller still refuses new turn keys.
+A missing or unparseable ledger gives `unknown`. Enable the watcher's hourly
+warning at 8,000 entries. At 10,000 the controller still refuses new turn keys.
