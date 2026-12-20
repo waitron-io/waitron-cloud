@@ -120,7 +120,7 @@ async function addRecentRuns({api,policy,signal,runs,completed}){
     new Set(data.workflow_runs.map(run=>run.id)).size===data.workflow_runs.length,'Invalid recent run inventory');
    for(const run of data.workflow_runs){
     if(!pending && run.status==='completed' && run.repository?.id===policy.repositoryId &&
-      Number.isSafeInteger(run.run_attempt) && run.run_attempt>0)completed.add(run.id+'-'+run.run_attempt);
+      Number.isSafeInteger(run.run_attempt) && run.run_attempt>0)completed?.add(run.id+'-'+run.run_attempt);
     if(pending && run.status!=='pending')continue;
     if(activeRun(policy,run)&&!runs.has(run.id))runs.set(run.id,run);
    }

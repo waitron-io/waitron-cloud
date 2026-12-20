@@ -245,7 +245,7 @@ export class LocalLeases {
     });
     const cutoff=this.now()-30*86400000;
     for(const name of readdirSync(directory)){
-      if(!/^reconciled-[a-zA-Z0-9_-]+\.json$/.test(name))continue;
+      if(!/^reconciled-(?:[a-zA-Z0-9_-]+\.json|[a-f0-9-]{36}\.tmp)$/.test(name))continue;
       const file=join(directory,name),info=lstatSync(file);
       if(info.isFile() && info.uid===process.getuid() && info.mtimeMs<cutoff)unlinkSync(file);
     }

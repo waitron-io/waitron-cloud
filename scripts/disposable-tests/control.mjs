@@ -43,6 +43,7 @@ async function archiveCompleted({leases,state,pass,active,jobLists,policy,signal
   if(!attempts.has(id))attempts.set(id,{runId,attempt,entries:[]});
   attempts.get(id).entries.push([key,{runId,prior}]);
  }
+ let deferredError;
  const missing=[...attempts.keys()].filter(id=>!pass.completed.has(id));
  const interval=Math.floor(Date.now()/30000);
  if(missing.length && rotation.interval!==interval && !(leases.inspect().quotaHoldUntil>Date.now())){
@@ -54,13 +55,14 @@ async function archiveCompleted({leases,state,pass,active,jobLists,policy,signal
      run.status==='completed')pass.completed.add(id);
   }catch(error){
    signal?.throwIfAborted();
-   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))throw error;
-   console.error(JSON.stringify({event:'automatic-ci-attempt-pending',runId,attempt,error:error.message}));
+   if(error.status===401 || error.status===403 || error.status===429 || Number.isFinite(error.retryAt))deferredError=error;
+   else console.error(JSON.stringify({event:'automatic-ci-attempt-pending',runId,attempt,error:error.message}));
   }
  }
  try{
   leases.archiveTurns(new Map([...pass.completed].flatMap(id=>attempts.get(id)?.entries??[])));
  }catch(error){console.error(JSON.stringify({event:'automatic-ci-archive-pending',error:error.message}));}
+ if(deferredError)throw deferredError;
 }
 
 export async function automaticTick({configuration,config,api,signal,runWorker,transport,recover,wait=delay}){
