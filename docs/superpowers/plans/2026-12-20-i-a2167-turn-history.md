@@ -8,22 +8,22 @@
 
 ## Controller change
 
-Repeat lane I’s 20 December reconciliation (6,832 archived, 3,168 retained, `~/waitron-campaign-i/progress.log:230`). Keep the 10,000 guard at `leases.mjs:242`.
+Repeat Lane I’s 20 December reconciliation (6,832 archived, 3,168 retained, `~/waitron-campaign-i/progress.log:230`). The manual and legacy share is unknown. Count both before rollout. They still count toward the 10,000 guard at `leases.mjs:242`.
 
-1. At 6,000 entries and above, reconcile before `automaticTick` launches workers, even at 10,000. Return completed runs separately from pickup in `ci-canary.mjs:111–124`. Require GitHub status `completed` and exact repository ID, run ID and attempt. Keep conflicting or unconfirmed entries.
-2. Outside the lock, check older attempts in rotation with at most one extra App request per minute. Save position and next read time in the ledger across restarts. Respect GitHub retry times and skip extra reads during the 4,000-request quota hold.
-3. In `LocalLeases.transaction`, remove only unchanged `LANE:ci-RUN-ATTEMPT-JOB` entries. Keep manual and legacy keys. Exclude active or paused workers and recheck all slots for matching lease generations, quarantine, pending invocations and retained runners.
-4. **Archive first.** Reuse `leases.mjs:203–216` to write the exact keys and values privately beside the ledger directory. Sync the temporary file, rename to `reconciled-<uuid>.json` and sync its directory before deleting keys. A crash can leave two copies. On archive failure keep history, log and continue pickup.
-5. Expose the count in `ci-status.py`, unknown if unreadable. In the separate watcher script read status once per pass, even without a queue. Warn through `report_once` at 8,000/10,000 and reuse that reading for stalls. Document thresholds and archives in the guide, local results and pending installation under D592.
+1. On every successful multi-slot scan before launching workers, even at 10,000, collect completed runs separately from pickup at `ci-canary.mjs:111–124`. Require GitHub status `completed` and exact repository ID, run ID and attempt. Keep conflicting or unconfirmed entries. Skip cleanup without a pass.
+2. For attempts missing from recent results, including a failed recent list, check one exact attempt outside the lock. Rotate by the current 30-second interval modulo the candidate count, once per interval in memory. The timer waits 30 seconds between invocations (`waitron-disposable-controller.timer.in:6`). Up to 120 extra reads per hour of regular polling, with no ledger change. Respect retry times and the 4,000-request hold. Failed checks leave entries intact.
+3. Keep this pass’s exclusions. Pass in run IDs from `pass.runs`, cached job lists and active workers including paused and starting children. Skip those runs. Inside `LocalLeases.transaction` recheck unchanged `LANE:ci-RUN-ATTEMPT-JOB` entries against all slot leases and generations, quarantine, pending invocations and retained runners. Keep manual and legacy keys.
+4. For a nonempty batch use the private write pattern at `leases.mjs:203–216` inside that transaction. Sync `STATE/reconciled-<uuid>.tmp`, rename to matching `.json` and sync STATE before deleting exact keys. A crash may leave both copies. On failure log, keep history and continue pickup. Keep archives for inspection without expiry. No automatic replay or restore.
+5. Expose the count in `ci-status.py`, unknown if unreadable. Document thresholds and archive location in the guide, local results and pending installation under D592. At rollout Lane I updates the separate `~/waitron-campaign-shared/watch-stalls.sh` with watcher clearance. Reuse one SSH status read per pass (one extra when idle), keeping the five-minute stall rule. Warn at 8,000 via `report_once` with an hourly key, including after a dip if still high next hour.
 
 ## Focused verification
 
-Run `automaticTick` from `control.mjs` with a temporary ledger, simulated GitHub on localhost and local workers. Reproduce refusal at 10,000 first. Repeat and verify admission, exact retained and archived entries, and no loss on restart either side of the rename. Include a rerun, active slot, write failure, quota hold and lookup rotation. Run the status reader and scratch watcher with no queue at 7,999 and 8,000. Only the latter should warn. No live changes.
+Run `control.mjs`’s `automaticTick` with a temporary ledger, loopback GitHub and local workers. Reproduce refusal at 10,000 first. Repeat and verify admission, exact retained and archived entries and no loss on restart either side of rename. Include a stale queued job after completion (no relaunch), rerun, active slot, write failure, quota hold, missing inventory and rotation. Run status and a scratch watcher without a queue at 7,999 and 8,000. Only the latter should warn. No live changes during verification.
 
-Estimate 90–140 added Cloud product lines, zero test lines and 5–12 separate watcher lines.
+Estimate 100–160 added Cloud product lines, zero test lines and 5–12 separate watcher lines.
 
 Land-check:
-product: 90-140
+product: 100-160
 tests: 0-0
 files:
 - scripts/disposable-tests/control.mjs
