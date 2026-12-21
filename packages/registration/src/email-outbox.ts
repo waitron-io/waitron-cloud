@@ -310,8 +310,14 @@ export class EmailWorker {
       if(onTimeout)signal.removeEventListener('abort',onTimeout);
     }
     if(shutdown?.settlement){
-      await transaction(this.#pool,client=>this.#finish(claim,'sent',receipt,client),
+      const recordSent=()=>transaction(this.#pool,client=>this.#finish(claim,'sent',receipt,client),
         {...this.#transactionOptions,drain:shutdown.settlement});
+      try{await recordSent();}
+      catch(error){
+        if(shutdown.settlement.aborted)throw error;
+        // A lost COMMIT reply can hide success. The claim guard makes repeating just the update safe.
+        await recordSent();
+      }
     }else await this.#finish(claim,'sent',receipt);
     await bindSesProviderReceipt(this.#pool,admission,receipt?.providerReceipt,this.#transactionOptions);
     return true;
