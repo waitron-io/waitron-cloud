@@ -1,0 +1,177 @@
+{
+  "job": {
+    "version": 1,
+    "country": "ES",
+    "languages": {
+      "default": "en",
+      "enabled": [
+        "en"
+      ]
+    },
+    "houseStyle": [],
+    "items": [
+      {
+        "ref": "product:1",
+        "kind": "product",
+        "family": "product:1",
+        "category": null,
+        "staffName": "Tea",
+        "existing": {
+          "en": "Tea"
+        },
+        "missing": []
+      },
+      {
+        "ref": "variant:1",
+        "kind": "variant",
+        "family": "product:1",
+        "category": null,
+        "staffName": "Small",
+        "existing": {},
+        "missing": [
+          "en"
+        ]
+      },
+      {
+        "ref": "variant:2",
+        "kind": "variant",
+        "family": "product:1",
+        "category": null,
+        "staffName": "Medium",
+        "existing": {},
+        "missing": [
+          "en"
+        ]
+      },
+      {
+        "ref": "variant:3",
+        "kind": "variant",
+        "family": "product:1",
+        "category": null,
+        "staffName": "Large",
+        "existing": {},
+        "missing": [
+          "en"
+        ]
+      }
+    ]
+  },
+  "results": [
+    {
+      "ref": "variant:3",
+      "names": {},
+      "placeholder": true,
+      "corrections": []
+    },
+    {
+      "ref": "variant:1",
+      "names": {
+        "en": "Small €2"
+      },
+      "placeholder": false,
+      "corrections": []
+    }
+  ],
+  "failed": [
+    "variant:2"
+  ],
+  "cases": [
+    {
+      "limit": 287,
+      "cursor": 0,
+      "page": {
+        "version": 1,
+        "jobId": "00000000-0000-4000-8000-000000000001",
+        "state": "partly_done",
+        "results": [
+          {
+            "ref": "variant:1",
+            "names": {
+              "en": "Small €2"
+            },
+            "placeholder": false,
+            "corrections": []
+          },
+          {
+            "ref": "variant:3",
+            "names": {},
+            "placeholder": true,
+            "corrections": []
+          }
+        ],
+        "failed": [
+          "variant:2"
+        ],
+        "nextCursor": null
+      }
+    },
+    {
+      "limit": 286,
+      "cursor": 0,
+      "page": {
+        "version": 1,
+        "jobId": "00000000-0000-4000-8000-000000000001",
+        "state": "partly_done",
+        "results": [
+          {
+            "ref": "variant:1",
+            "names": {
+              "en": "Small €2"
+            },
+            "placeholder": false,
+            "corrections": []
+          }
+        ],
+        "failed": [
+          "variant:2"
+        ],
+        "nextCursor": 2
+      }
+    },
+    {
+      "limit": 286,
+      "cursor": 2,
+      "page": {
+        "version": 1,
+        "jobId": "00000000-0000-4000-8000-000000000001",
+        "state": "partly_done",
+        "results": [
+          {
+            "ref": "variant:3",
+            "names": {},
+            "placeholder": true,
+            "corrections": []
+          }
+        ],
+        "failed": [],
+        "nextCursor": null
+      }
+    },
+    {
+      "limit": 216,
+      "cursor": 0,
+      "page": {
+        "version": 1,
+        "jobId": "00000000-0000-4000-8000-000000000001",
+        "state": "partly_done",
+        "results": [
+          {
+            "ref": "variant:1",
+            "names": {
+              "en": "Small €2"
+            },
+            "placeholder": false,
+            "corrections": []
+          }
+        ],
+        "failed": [],
+        "nextCursor": 1
+      }
+    },
+    {
+      "limit": 205,
+      "cursor": 0,
+      "error": "translation_outcome_too_large"
+    }
+  ]
+}
