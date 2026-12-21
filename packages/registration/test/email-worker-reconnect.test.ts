@@ -167,7 +167,9 @@ test('the email worker refuses a changed migration ledger before a new connectio
   }
 });
 
-for(const interruptUpdate of [false,true])test(interruptUpdate
+for(const interruptions of [0,1,2])test(interruptions===2
+  ? 'the email worker records an accepted send after two consecutive disconnects during the sent update'
+  : interruptions
   ? 'the email worker records an accepted send even when disconnected during the sent update'
   : 'the email worker records an accepted send before refusing a new claim on an incompatible schema',async t=>{
   const recipients:string[]=[];
@@ -192,16 +194,25 @@ for(const interruptUpdate of [false,true])test(interruptUpdate
   const timer=setTimeout(()=>w.child.kill('SIGKILL'),6500);
   try{
     await withIncompatibleLedger(async()=>{
-      if(!interruptUpdate)await terminate(w);
+      if(!interruptions)await terminate(w);
       const second=await enqueue();
       t.after(async()=>{await pool.query('DELETE FROM email_outbox WHERE id=$1',[second.id]);});
-      if(interruptUpdate){
+      if(interruptions){
         await transaction(pool,async lock=>{
           await lock.query('SELECT id FROM email_outbox WHERE id=$1 FOR UPDATE',[first.id]);
           accept!();
-          await until(w,async()=>(await sessions(w)).some(row=>
-            row.wait_event_type==='Lock'&&row.query.startsWith('UPDATE email_outbox')),'blocked sent update');
-          await terminate(w);
+          let previous:number|undefined;
+          for(let i=0;i<interruptions;i++){
+            await until(w,async()=>{
+              const waiting=(await sessions(w)).find(row=>row.pid!==previous&&
+                row.wait_event_type==='Lock'&&row.query.startsWith('UPDATE email_outbox'));
+              if(!waiting)return false;
+              previous=waiting.pid;
+              return true;
+            },'blocked sent update');
+            if(i===0)await terminate(w);
+            else assert.equal((await admin.query('SELECT pg_terminate_backend($1) AS ended',[previous])).rows[0].ended,true);
+          }
         });
       }else accept!();
       const outcome=await w.exited;

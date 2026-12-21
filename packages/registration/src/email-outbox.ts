@@ -1,3 +1,4 @@
+import {setTimeout as delay} from 'node:timers/promises';
 import {ownerTransferMailLive} from './owner-transfer.ts';
 import {IDLE_TIMEOUT_MS} from '@waitron-cloud/identity';
 import type {EmailChangeMailer} from './account-security.ts';
@@ -312,11 +313,15 @@ export class EmailWorker {
     if(shutdown?.settlement){
       const recordSent=()=>transaction(this.#pool,client=>this.#finish(claim,'sent',receipt,client),
         {...this.#transactionOptions,drain:shutdown.settlement});
-      try{await recordSent();}
-      catch(error){
-        if(shutdown.settlement.aborted)throw error;
-        // A lost COMMIT reply can hide success. The claim guard makes repeating just the update safe.
-        await recordSent();
+      // A lost COMMIT reply can hide success. Repeat only the claim-guarded update.
+      const deadline=performance.now()+5000;
+      for(let wait=50;;wait*=2){
+        try{await recordSent();break;}
+        catch(error){
+          if(shutdown.stop.aborted||shutdown.settlement.aborted||performance.now()+wait>=deadline)throw error;
+          await delay(wait,undefined,{signal:shutdown.stop});
+          if(shutdown.stop.aborted||shutdown.settlement.aborted||performance.now()>=deadline)throw error;
+        }
       }
     }else await this.#finish(claim,'sent',receipt);
     await bindSesProviderReceipt(this.#pool,admission,receipt?.providerReceipt,this.#transactionOptions);
