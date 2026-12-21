@@ -167,7 +167,11 @@ test('the email worker refuses a changed migration ledger before a new connectio
   }
 });
 
-test('the email worker records an accepted send before refusing a new claim on an incompatible schema',async t=>{
+for(const interruptions of [0,1,2])test(interruptions===2
+  ? 'the email worker records an accepted send after two consecutive disconnects during the sent update'
+  : interruptions
+  ? 'the email worker records an accepted send even when disconnected during the sent update'
+  : 'the email worker records an accepted send before refusing a new claim on an incompatible schema',async t=>{
   const recipients:string[]=[];
   let accept:(()=>void)|undefined;
   const smtp=new SMTPServer({authOptional:true,disabledCommands:['AUTH','STARTTLS'],onData(stream,session,done){
@@ -183,22 +187,40 @@ test('the email worker records an accepted send before refusing a new claim on a
   t.after(()=>new Promise<void>(resolve=>smtp.close(resolve)));
   await waitIdle(w);
   const first=await enqueue();
+  t.after(async()=>{await pool.query('DELETE FROM email_outbox WHERE id=$1',[first.id]);});
   await until(w,async()=>Boolean(accept),'the SMTP server receiving the first message');
   assert.deepEqual(await row(first.id),{status:'processing',attempts:1});
   await waitIdle(w);
   const timer=setTimeout(()=>w.child.kill('SIGKILL'),6500);
   try{
     await withIncompatibleLedger(async()=>{
-      await terminate(w);
+      if(!interruptions)await terminate(w);
       const second=await enqueue();
-      accept!();
+      t.after(async()=>{await pool.query('DELETE FROM email_outbox WHERE id=$1',[second.id]);});
+      if(interruptions){
+        await transaction(pool,async lock=>{
+          await lock.query('SELECT id FROM email_outbox WHERE id=$1 FOR UPDATE',[first.id]);
+          accept!();
+          let previous:number|undefined;
+          for(let i=0;i<interruptions;i++){
+            await until(w,async()=>{
+              const waiting=(await sessions(w)).find(row=>row.pid!==previous&&
+                row.wait_event_type==='Lock'&&row.query.startsWith('UPDATE email_outbox'));
+              if(!waiting)return false;
+              previous=waiting.pid;
+              return true;
+            },'blocked sent update');
+            if(i===0)await terminate(w);
+            else assert.equal((await admin.query('SELECT pg_terminate_backend($1) AS ended',[previous])).rows[0].ended,true);
+          }
+        });
+      }else accept!();
       const outcome=await w.exited;
       assert.deepEqual(await row(first.id),{status:'sent',attempts:1});
       assert.deepEqual(await row(second.id),{status:'pending',attempts:0});
       assert.deepEqual(recipients,[first.email]);
       assert.deepEqual(outcome,[1,null]);
       assert.match(w.stderr(),/^Email worker refused: schema_incompatible$/m);
-      await pool.query('DELETE FROM email_outbox WHERE id=$1',[second.id]);
     });
   }finally{clearTimeout(timer);}
 });

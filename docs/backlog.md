@@ -831,6 +831,7 @@ implementation or production evidence.
   | First storage PUT after stop | A held initial upload can arrive after stop. | Retain the boundary work in [#1016](https://github.com/waitron-io/waitron-cloud/pull/1016). |
   | Archive-header cancellation timer | Two timers share one event loop. | Controlled ordering is delivered in [#1072](https://github.com/waitron-io/waitron-cloud/pull/1072). |
   | Native storage listener/admin | Address-in-use observed; competing socket owner unknown. | Preserve ownership and cleanup assertions. |
+  | Accepted email during reconnect (D740) | [Job 157003397949](https://github.com/waitron-io/waitron-cloud/actions/runs/50866863722/job/157003397949) disconnected before mail acceptance. The worker can pick up a broken connection when it records acceptance. | The local reconnect test interrupts up to two writes and checks one delivery. If recording still fails, a later send can duplicate the email. |
   | Missing reset/close email | Natural cause unknown. | [#1024](https://github.com/waitron-io/waitron-cloud/pull/1024) bounds diagnostic acquisition, not the email cause. |
   | Browser reconnect and panels | Natural causes unknown. | Preserve the original waits. |
   | Paced replay cleanup and early wake | Natural causes unknown. | Preserve existing completion checks. |
