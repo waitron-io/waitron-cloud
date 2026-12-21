@@ -1776,9 +1776,15 @@ routes are switched off; recording consent does not enable them.
 
 ### Shared test vectors
 
+#### Collect pages
+
 For collect paging, see the [shared byte limits and replies](../packages/translation/test/collect-vectors.json).
+`limit` is a test budget in bytes. The last example records the internal error from
+`collectPage` (`translation_outcome_too_large`). It describes no HTTP response.
 Regenerate them from `packages/translation` with `node test/make-collect-vectors.ts > test/collect-vectors.json`.
 Copy the output unchanged to Waitron’s `apps/server/test/cloud-collect-vectors.json`.
+
+#### Submit signatures
 
 The first implementation task on each side adds the signing test vectors to this section, generated
 from fixed keys:

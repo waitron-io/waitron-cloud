@@ -1,4 +1,5 @@
-import {collectPage,type CollectPage} from '../src/collect-page.ts';
+import assert from 'node:assert/strict';
+import {collectPage,type CollectPage,type ItemResult} from '../src/collect-page.ts';
 import {parseJob} from '../src/job-body.ts';
 
 const jobId='00000000-0000-4000-8000-000000000001',state='partly_done';
@@ -10,8 +11,8 @@ const job={version:1,country:'ES',languages:{default:'en',enabled:['en']},houseS
   })),
 ]};
 const {items}=parseJob(JSON.stringify(job));
-const results=[
-  {ref:'variant:3',names:{en:'Large'},placeholder:true,corrections:[]},
+const results:ItemResult[]=[
+  {ref:'variant:3',names:{},placeholder:true,corrections:[]},
   {ref:'variant:1',names:{en:'Small €2'},placeholder:false,corrections:[]},
 ];
 const failed=['variant:2'];
@@ -24,6 +25,7 @@ const cases=[
   {limit:limit-1,cursor:2,page:page(2,limit-1)},
   {limit:bytes(pair)-1,cursor:0,page:first},
 ];
+assert.deepEqual(cases.map(({page})=>page.nextCursor),[null,2,null,1]);
 const tooSmall=bytes(first)-1;
 function refusal(){
   try{page(0,tooSmall);}
