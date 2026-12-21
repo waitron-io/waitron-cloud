@@ -1,3 +1,5 @@
+import {execFileSync} from 'node:child_process';
+import {readFileSync} from 'node:fs';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {collectPage,maxCollectBytes,type ItemResult} from '../src/collect-page.ts';
@@ -124,4 +126,10 @@ test('the final null continuation is included in an exact-limit singleton',()=>{
  assert.equal(Buffer.byteLength(JSON.stringify(page(items,batches))),16777216);
  assert.equal(page(items,batches).nextCursor,null);
  value.names.padding+='a';assert.throws(()=>page(items,batches),/translation_outcome_too_large/);
+});
+
+test('collectPage matches the shared byte boundaries',()=>{
+ const file=new URL('./collect-vectors.json',import.meta.url);
+ const printed=execFileSync(process.execPath,[new URL('./make-collect-vectors.ts',import.meta.url).pathname]);
+ assert.deepEqual(printed,readFileSync(file));
 });

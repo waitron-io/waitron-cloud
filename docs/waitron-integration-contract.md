@@ -1776,6 +1776,10 @@ routes are switched off; recording consent does not enable them.
 
 ### Shared test vectors
 
+For collect paging, see the [shared byte limits and replies](../packages/translation/test/collect-vectors.json).
+Regenerate them from `packages/translation` with `node test/make-collect-vectors.ts > test/collect-vectors.json`.
+Copy the output unchanged to Waitron’s `apps/server/test/cloud-collect-vectors.json`.
+
 The first implementation task on each side adds the signing test vectors to this section, generated
 from fixed keys:
 
