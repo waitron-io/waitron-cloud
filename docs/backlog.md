@@ -1090,6 +1090,10 @@ are unqualified.
 
 ## Storage test socket attribution and live progress (D575)
 
+In [the 21 December nightly](https://github.com/waitron-io/waitron-cloud/actions/runs/50782211927/job/156711374717),
+the exhausted-port check passed (test 1258). The nested bucket refusal was deliberate
+and its cleanup check passed (test 1265).
+
 Reservation-control binds report their phase, port and owner before cleanup.
 The loopback check passed with its chosen HTTP port held by a named local
 listener after switching to saved options. The holders of CI ports 16352

@@ -7,10 +7,10 @@ import {promisify} from 'node:util';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {backupVerificationRequestDigest} from '../packages/backups/src/verification-protocol.ts';
+import {verifyBackupVerifierProof as verify} from './verify-backup-verifier-proof.mjs';
+import {readJointProofRun as parseRun} from './backup-verifier-proof.mjs';
 const target=JSON.parse(await readFile(new URL('../deploy/backup-verifier/target.json',import.meta.url),'utf8'));
 const vector=JSON.parse(await readFile(new URL('../packages/backups/test/fixtures/verification-vector.json',import.meta.url),'utf8'));
-const implementation=await import('./verify-backup-verifier-proof.mjs').catch(error=>{if(error.code!=='ERR_MODULE_NOT_FOUND')throw error;return {};});
-const verify=(...args)=>{assert.equal(typeof implementation.verifyBackupVerifierProof,'function','complete joint-proof validator is missing');return implementation.verifyBackupVerifierProof(...args);};
 export function jointReceipt(){
  const request={...vector,target,archive:{...vector.archive,modules:Object.fromEntries(target.modules.map(m=>[m.name,m.schema]))},verifierImage:'local.waitron-verifier@sha256:'+'2'.repeat(64)};
  const requestDigest=backupVerificationRequestDigest(request);
@@ -89,8 +89,6 @@ test('records not-run placement and recovery without borrowing old success',()=>
  const r=jointReceipt();for(const name of ['placement','recovery']){const p=r.phases.find(p=>p.name===name);p.state='not-run';p.checks=[];p.reason='separate-authority-unavailable';}r.recovery.placement='not-run';r.recovery.ordinaryRestore='not-run';
  assert.equal(verify(r,{requireComplete:false}),r);assert.throws(()=>verify(r),/incomplete/);
 });
-const producer=await import('./backup-verifier-proof.mjs').catch(()=>({}));
-const parseRun=(...args)=>{assert.equal(typeof producer.readJointProofRun,'function','same-run proof producer is missing');return producer.readJointProofRun(...args);};
 const transcript=(receipt,summary={tests:1,pass:1,fail:0,cancelled:0,skipped:0})=>'# CLOUD_BACKUP_JOINT='+JSON.stringify(receipt)+'\n'+Object.entries(summary).map(([name,value])=>'# '+name+' '+value).join('\n')+'\n';
 test('proof producer preserves incomplete fiscal evidence without certifying recovery',()=>{
  const r=jointReceipt();r.phases.find(p=>p.name==='recovery').state='unavailable';r.phases.find(p=>p.name==='recovery').checks=['no-activation','no-route-movement'];r.phases.find(p=>p.name==='recovery').reason='FISCAL_RESTORE';r.recovery.ordinaryRestore='FISCAL_RESTORE';
