@@ -96,6 +96,22 @@ export function configuredSlots(config) {
   return config.slots;
 }
 
+function writeDurably(directory,temporary,path,serialized){
+    let fd;
+    try {
+      fd = openSync(temporary, 'wx', 0o600);
+      writeFileSync(fd, serialized + '\n');
+      fsyncSync(fd);
+      closeSync(fd); fd = undefined;
+      renameSync(temporary, path);
+      const directoryFd = openSync(directory, 'r');
+      try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
+    } finally {
+      if (fd !== undefined) closeSync(fd);
+      try { unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
+    }
+}
+
 // Multi-slot writers hold the short ledger lock only during durable updates.
 // Only independently observed guest absence can free capacity.
 export class LocalLeases {
@@ -201,20 +217,38 @@ export class LocalLeases {
     const serialized=JSON.stringify(state);
     if(before===serialized) return structuredClone(result);
     const temporary = join(this.directory, `state-${randomUUID()}.tmp`);
-    let fd;
-    try {
-      fd = openSync(temporary, 'wx', 0o600);
-      writeFileSync(fd, serialized + '\n');
-      fsyncSync(fd);
-      closeSync(fd); fd = undefined;
-      renameSync(temporary, path);
-      const directoryFd = openSync(this.directory, 'r');
-      try { fsyncSync(directoryFd); } finally { closeSync(directoryFd); }
-    } finally {
-      if (fd !== undefined) closeSync(fd);
-      try { unlinkSync(temporary); } catch (error) { if (error.code !== 'ENOENT') throw error; }
-    }
+    writeDurably(this.directory,temporary,path,serialized);
     return structuredClone(result);
+  }
+
+  archiveTurns(candidates) {
+    const directory=resolve(this.directory,'..');
+    if(candidates.size)this.transaction(state=>{
+      const busy=new Set();
+      for(const slot of state.slots){
+        busy.add(slot.lease?.ci?.runId);
+        busy.add(slot.ciInvocation?.runId);
+        for(const runner of slot.orphanRunners??[])busy.add(runner.ci.runId);
+      }
+      const batch={};
+      for(const [key,{runId,prior}] of candidates){
+        const current=state.turns[key],slot=state.slots[prior.slot];
+        if(busy.has(runId) || JSON.stringify(current)!==JSON.stringify(prior))continue;
+        if(slot.state!=='free' && slot.generation===prior.generation)continue;
+        batch[key]=current;
+      }
+      if(!Object.keys(batch).length)return;
+      // The archive must survive a restart before the ledger can forget these jobs.
+      const base=join(directory,`reconciled-${randomUUID()}`);
+      writeDurably(directory,base+'.tmp',base+'.json',JSON.stringify(batch));
+      for(const key of Object.keys(batch))delete state.turns[key];
+    });
+    const cutoff=this.now()-30*86400000;
+    for(const name of readdirSync(directory)){
+      if(!/^reconciled-(?:[a-zA-Z0-9_-]+\.json|[a-f0-9-]{36}\.tmp)$/.test(name))continue;
+      const file=join(directory,name),info=lstatSync(file);
+      if(info.isFile() && info.uid===process.getuid() && info.mtimeMs<cutoff)unlinkSync(file);
+    }
   }
 
   reserveLocal(request, {healthy = true, durationMs = DEFAULT_TURN_MINUTES * 60_000} = {}) {

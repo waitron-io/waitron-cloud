@@ -84,7 +84,7 @@ def host_status(request):
 
 def empty_status(now=None):
     now=int(time.time()*1000) if now is None else now
-    return dict(observedAt=now, slots=dict(total=UNKNOWN, busy=UNKNOWN, free=UNKNOWN), jobs=[], lastAdmission=UNKNOWN,
+    return dict(observedAt=now, turnCount=UNKNOWN, slots=dict(total=UNKNOWN, busy=UNKNOWN, free=UNKNOWN), jobs=[], lastAdmission=UNKNOWN,
                   host=UNKNOWN, controller=dict(registered=UNKNOWN, state=UNKNOWN, pid=UNKNOWN, lastExit=UNKNOWN, version=UNKNOWN, recipe=UNKNOWN), errors=UNKNOWN, errorsWrittenAt=UNKNOWN)
 
 
@@ -133,6 +133,8 @@ def collect(home=None,configuration=None,budget=4.5):
     try:
         ledger = json.loads((Path(config['state'])/'ledger/state.json').read_text())
         assert ledger['version'] == 1 and ledger['hostGeneration'] == config['hostGeneration'] and len(ledger['slots']) == total
+        if isinstance(ledger.get("turns"), dict):
+            result["turnCount"] = len(ledger["turns"])
         jobs = []
         for index, slot in enumerate(ledger['slots']):
             assert type(slot['generation']) is int and slot['generation'] >= 0

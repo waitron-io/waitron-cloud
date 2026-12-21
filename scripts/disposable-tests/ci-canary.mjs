@@ -108,7 +108,7 @@ async function markHostedAttempt({api,policy,ci,signal}){
  values[String(ci.runId)]=ci.attempt+1;
  await writeRoutingVariable({api,policy,name:'DISPOSABLE_TESTS_HOSTED_ATTEMPTS',value:JSON.stringify(values),signal});
 }
-async function addRecentRuns({api,policy,signal,runs}){
+async function addRecentRuns({api,policy,signal,runs,completed}){
  const base=`/repos/${policy.repository}/actions`;
  for(const pending of [true,false]){
   try{
@@ -119,6 +119,8 @@ async function addRecentRuns({api,policy,signal,runs}){
     data.workflow_runs.every(run=>Number.isSafeInteger(run?.id)&&run.id>0) &&
     new Set(data.workflow_runs.map(run=>run.id)).size===data.workflow_runs.length,'Invalid recent run inventory');
    for(const run of data.workflow_runs){
+    if(!pending && run.status==='completed' && run.repository?.id===policy.repositoryId &&
+      Number.isSafeInteger(run.run_attempt) && run.run_attempt>0)completed?.add(run.id+'-'+run.run_attempt);
     if(pending && run.status!=='pending')continue;
     if(activeRun(policy,run)&&!runs.has(run.id))runs.set(run.id,run);
    }
@@ -158,7 +160,8 @@ export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
   }
   for(const run of listed)runs.set(run.id,run);
  }
- await addRecentRuns({api,policy,signal,runs});
+ const completed=new Set();
+ await addRecentRuns({api,policy,signal,runs,completed});
  if(leases){
   for(const [id,run] of runs){
    const age=observedAt-Date.parse(run.run_started_at??run.created_at),key=id+':'+run.run_attempt;
@@ -201,7 +204,7 @@ export async function readAutomaticPass({api,policy,signal,leases,jobLists}){
  assert.ok(Array.isArray(pulls) && pulls.length<100,'Incomplete open PR inventory');
  for(const run of runs.values())reads.set(`${base}/actions/runs/${run.id}`,Promise.resolve(run));
  for(const pull of pulls)reads.set(`${base}/pulls/${pull.number}`,Promise.resolve(pull));
- return {observedAt,runs,pulls,api:shared,complete};
+ return {observedAt,runs,pulls,api:shared,complete,completed};
 }
 export async function overflowInventory({api,policy,signal,includeHosted=true,runs:observed}){
  const marked=includeHosted?await hostedAttempts({api,policy,signal}):{},runs=new Map(observed),snapshot=new Map();
