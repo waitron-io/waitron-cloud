@@ -150,7 +150,7 @@ hand-over](../deploy/one-host/README.md#hand-each-certificate-to-the-portal) wit
 Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended
 since the backup, unexpired sign-up and reset links, and business transfers cancelled since. **Before
-opening traffic**, end them all, along with remembered browsers:
+opening traffic**, end them all, along with remembered browsers, and raise every box's settings number:
 
 ```bash
 target_cloud exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
@@ -164,8 +164,15 @@ UPDATE password_reset_requests SET consumed_at = clock_timestamp() WHERE consume
 UPDATE cloud_webauthn_ceremonies SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE signup_requests SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE owner_transfers SET state = 'cancelled' WHERE state = 'pending';
+UPDATE installations SET configuration_revision = configuration_revision + 1000;
 SQL
 ```
+
+The last line matters when a box's settings changed after the backup, for example because its owner
+changed an address in the portal. The box refuses any reply with a lower settings number than it holds,
+so it would show Cloud as unavailable and could not renew its access, which lasts an hour. Run it before
+any box can reach the new machine, because Cloud repeats a reply it has already given. If you restore the
+same backup again, add 2000 instead.
 
 Also before opening traffic, ask each business owner which boxes they removed since the backup, because
 the restored data does not say. Those boxes can renew again until the business owner signs in and
