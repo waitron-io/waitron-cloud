@@ -22,6 +22,18 @@ test('the portal validates the venue and live sharing state',()=>{
  assert.equal(validRemoteView(view),true);
  for(const patch of [{venueId:'wrong'},{live:false},{state:'current'},{state:'unknown'},{revision:-1}])assert.equal(validRemoteView({...view,guestMenu:{...menu,...patch}}),false);
 });
+test("the portal accepts Waitron's block and refuses a malformed one",()=>{
+ const waitronBlock={ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',reportLed:true,scope:null,challenge:null,since:'2026-12-22T10:00:00.000Z'};
+ const valid=(patch:object)=>validRemoteView({...view,guestMenu:{...menu,state:'blocked',waitronBlock,...patch}});
+ const order={...waitronBlock,ground:'order',scope:'Spain',challenge:'Appeal to the synthetic court.'};
+ for(const block of [waitronBlock,{...waitronBlock,ground:'terms',reportLed:false},order])assert.equal(valid({waitronBlock:block}),true);
+ assert.equal(valid({state:'off'}),false,'a block with sharing allowed contradicts itself');
+ for(const wrong of [null,'text',[],{}])assert.equal(valid({waitronBlock:wrong}),false);
+ for(const patch of [{ground:'other'},{rule:''},{rule:'x'.repeat(1001)},{facts:' '},{facts:'x'.repeat(4001)},{explanation:''},{explanation:'x'.repeat(4001)},{scope:'Spain'},{scope:undefined},{challenge:'Appeal.'},
+  {reportLed:'yes'},{since:'yesterday'},{since:undefined}])assert.equal(valid({waitronBlock:{...waitronBlock,...patch}}),false,JSON.stringify(patch).slice(0,40));
+ for(const patch of [{scope:null},{scope:7},{scope:'x'.repeat(501)},{challenge:null},{challenge:' '},{challenge:'x'.repeat(1001)}])
+  assert.equal(valid({waitronBlock:{...order,...patch}}),false,JSON.stringify(patch).slice(0,40));
+});
 test('sharing actions bind the venue and discard a reply after the account changes',async()=>{
  const calls:{path:string;body?:Record<string,unknown>}[]=[];
  let finish:((result:ApiResult<unknown>)=>void)|undefined,hold=false;

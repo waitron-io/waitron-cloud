@@ -1,9 +1,10 @@
 import {validEmail} from './email.ts';
 import type {RemoteDnsRecord} from '../../../packages/remote-access/src/certificates.ts';
+import type {MenuBlockView} from '../../../packages/remote-access/src/menu-block.ts';
 export type RemoteKind='staff'|'public';
 export type ForwardCause='upstream_non_200'|'upstream_timeout'|'upstream_response_limit'|'upstream_transport'|'forward_internal';
 export interface PublicForwardView {category:ForwardCause|null;observedAt:string;expiresAt:string}
-export interface GuestMenuView {version:1;venueId:string;live:true;revision:number;state:'off'|'blocked';}
+export interface GuestMenuView {version:1;venueId:string;live:true;revision:number;state:'off'|'blocked';waitronBlock?:MenuBlockView;}
 interface RemoteName {assigned:string;current:string;recordMoved?:boolean;}
 export interface VenueDnsAlias {type:'CNAME';name:string;value:string;status?:'verified'|'unverified'|'unknown'}
 export interface VenueEmailSettings {
@@ -16,8 +17,15 @@ const object=(v:unknown):v is Record<string,unknown>=>!!v&&typeof v==='object'&&
 const id=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(v);
 export const remoteHostname=(v:unknown):v is string=>typeof v==='string'&&v.length<=237&&v.includes('.')&&v.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))&&!/^\d+(\.\d+){3}$/.test(v);
 const iso=(v:unknown):v is string=>typeof v==='string'&&Number.isFinite(Date.parse(v))&&new Date(v).toISOString()===v;
+function validMenuBlock(v:unknown):v is MenuBlockView{
+ const text=(value:unknown,limit:number)=>typeof value==='string'&&!!value.trim()&&[...value].length<=limit;
+ return object(v)&&(v.ground==='law'||v.ground==='terms'||v.ground==='order')&&text(v.rule,1000)&&text(v.facts,4000)&&text(v.explanation,4000)
+  &&(v.ground==='order'?text(v.scope,500)&&text(v.challenge,1000):v.scope===null&&v.challenge===null)
+  &&typeof v.reportLed==='boolean'&&iso(v.since);
+}
 export function validGuestMenuView(v:unknown):v is GuestMenuView{
- return object(v)&&v.version===1&&id(v.venueId)&&v.live===true&&Number.isSafeInteger(v.revision)&&Number(v.revision)>=0&&(v.state==='off'||v.state==='blocked');
+ return object(v)&&v.version===1&&id(v.venueId)&&v.live===true&&Number.isSafeInteger(v.revision)&&Number(v.revision)>=0&&(v.state==='off'||v.state==='blocked')
+  &&(v.waitronBlock===undefined||v.state==='blocked'&&validMenuBlock(v.waitronBlock));
 }
 function validForward(v:unknown):boolean{
  if(v===null||v===undefined)return true;
