@@ -199,7 +199,10 @@ sign-in with that key.
 
 Use the signed `waitron-cloud-pair-demo-v1` marker from `@waitron-io/contract`
 0.2.158 with the `test` environment for start, redeem, status and complete. The
-start request supplies the exact HTTPS `/cloud/pairing/callback` address. Cloud
+start request supplies the exact HTTPS `/cloud/pairing/callback` address, with an
+optional port. Its host must be a `.local` name or a private IPv4 address
+(`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`). Cloud refuses any other
+address with `401 invalid_proof` and saves no request. Cloud
 binds the signed intent, request ID and box key to the same attempt. The account
 uses the existing signup and fresh sign-in flow. Redeem returns `account_bound`
 without a provisional venue. Complete sends `[countryCode, venueName, address,
@@ -224,7 +227,7 @@ closed pending the matching Waitron release.
 
 With `CLOUD_PREPARATION_PAIRING=true`, Waitron uses the existing signed v5 setup
 requests for Prepare boxes in the `test` environment. Use the same HTTPS callback
-path and the verified account sign-in. Redeem returns `account_bound`. Complete
+path, address rule and verified account sign-in as Demo. Redeem returns `account_bound`. Complete
 creates a venue labelled `preparation` and returns its registration. Retry
 complete with the same signed details, or read signed status to recover the result.
 Cloud binds the pairing attempt to the enabled customer setup path. The installed

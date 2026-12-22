@@ -318,6 +318,7 @@ export {pairingCodeKeysFromEnv,upgradePairingCodes,type PairingCodeKeys} from '.
 
 export {RelayMessages,type RelayAdmissionConfig,type RelayAction} from './relay-messages.ts';
 export {RelayMessageError,RelayKeys,relayDetachedField} from './relay-payload.ts';
+export {privateManagementOrigin} from './test-relay-origin.ts';
 export {RelayError,RelayGrantStore,setupEmailConsentBody,type RelayAfterSetupConsent} from './relay-grants.ts';
 export {RelayControl, type RelayControlStatus} from './relay-control.ts';
 

@@ -13,7 +13,7 @@ test('a demo box returns to setup after portal signup and a fresh passkey sign-i
   try {
     const keys = generateKeyPairSync('ed25519');
     const publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
-    const redirect = 'https://box.example.test/cloud/pairing/callback';
+    const redirect = 'https://waitron.local/cloud/pairing/callback';
     const requestId = randomUUID(), state = randomBytes(32).toString('base64url');
     const verifier = randomBytes(32).toString('base64url');
     const challenge = createHash('sha256').update(verifier).digest('base64url');
