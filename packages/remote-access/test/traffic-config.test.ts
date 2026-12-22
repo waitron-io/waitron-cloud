@@ -24,8 +24,8 @@ test('traffic rendering isolates both user channels from trusted operational ori
  assert.match(value,/accept-proxy ssl crt \/run\/public-certs strict-sni/);
  assert.match(value,/set-header X-Waitron-Client-IP %\[src\]/);assert.match(value,/set-header X-Waitron-SNI %\[ssl_fc_sni\]/);
  assert.match(value,/del-header Forwarded/);assert.match(value,/del-header X-Forwarded-For/);
- assert.match(value,/tcp-request connection reject if \{ sc0_conn_cur gt 32 \}/);
- assert.match(value,/tcp-request connection reject if \{ sc0_conn_rate gt 60 \}/);
+ assert.match(value,/tcp-request connection reject if \{ sc0_conn_cur gt 200 \}/);
+ assert.match(value,/tcp-request connection reject if \{ sc0_conn_rate gt 400 \}/);
  assert.match(value,/default_backend denied/);assert.match(value,/default_backend public_gate/);
  assert.doesNotMatch(value,/req\.hdr.*traffic|url.*traffic|stats uri/);
 });

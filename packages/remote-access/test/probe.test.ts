@@ -51,6 +51,29 @@ test('guest menu readiness checks uncached HTML with HEAD and follows one menu r
  assert.deepEqual(requests,['HEAD / text/html','HEAD /lunch/en text/html']);
 });
 
+test('guest readiness stays healthy through the gate when the main address leads to the collection page',async t=>{
+ const box=target(),material=await certificate(box.publicHostname),staff=await certificate(box.staffHostname);
+ const requests:string[]=[];
+ let location='/_order/collect';
+ const venue=await listenHttps(staff,(req,res)=>{
+  requests.push(req.method+' '+req.url);
+  res.writeHead(req.url==='/'?302:200,req.url==='/'?{location}:{'content-type':'text/html'}).end();
+ });
+ t.after(()=>venue.close());
+ const gate=createPublicGate({key:randomBytes(32),ca:staff.cert,routes:()=>[{...box,address:'127.0.0.1',port:venue.port}],
+  menu:{port:venue.port,match:path=>path==='/'?'page':undefined,authorize:async()=>true}});
+ const edge=await listenHttps(material,(req,res)=>{
+  req.headers['x-waitron-client-ip']='192.0.2.2';req.headers['x-waitron-sni']=box.publicHostname;
+  gate.handle(req,res);
+ });
+ t.after(()=>edge.close());
+ const check=()=>probeGuestMenu(box,{ca:material.cert,connect:connect(edge.port)});
+ assert.equal((await check())?.status,'healthy');
+ assert.deepEqual(requests,['HEAD /','HEAD /_order/collect']);
+ location='/_order/back/50000000-0000-4000-8000-000000000012';
+ assert.equal((await check())?.status,'failed');
+});
+
 test('guest menu readiness skips busy replies and refuses unavailable menus, unsafe redirects and untrusted TLS',async t=>{
  const box=target(),material=await certificate(box.publicHostname);
  let status=429,location='/lunch/en',type='text/html',hits=0;

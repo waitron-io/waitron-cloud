@@ -3,6 +3,7 @@ import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
 import {isHostname,isUuid} from './manifest.ts';
+import {matchOrderPath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
 import {request} from 'node:https';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -81,7 +82,7 @@ function matchGuestMenu(target:string):MenuKind|undefined{
 }
 const productionReservedPaths=new Set([
  'api','management-api','setup-api','setup-assets','recovery-api','locked-api','print-api','webhooks','health','help',
- 'legal','media','public','handover','carry-on','restore-clock','setup','pos','till','assets',
+ 'legal','media','public','handover','carry-on','restore-clock','setup','app','pos','till','assets',
 ]);
 function matchProductionGuestMenu(target:string):MenuKind|undefined{
  const first=target.split(/[/?]/,2)[1]??'';
@@ -119,7 +120,13 @@ interface CachedMenu<R> {
  startedAt:number;age:number;expiresAt:number;
 }
 interface MenuSlots {active:number;box:number}
-function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=true):Record<string,string>{
+/** Menus and ordering each count their own places, so neither can use up the other's. */
+interface Lane {
+ boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
+ counters:{forwarded:number;rejected:number;hits:number};
+}
+const newLane=(boxPlaces:number):Lane=>({boxPlaces,active:0,byHost:new Map(),buckets:new Map(),counters:{forwarded:0,rejected:0,hits:0}});
+function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=true,shareSeconds=kind==='asset'?31536000:60):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
  for(const name of includeBodyHeaders?['content-type','content-language','content-encoding','content-length','vary']:['vary']){
   const value=response.headers[name];
@@ -127,8 +134,8 @@ function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=t
  }
  const cache=publicMenuCache.exec(response.headers['cache-control']??'');
  const age=response.headers.age;
- if(cache&&(age===undefined||/^\d+$/.test(age))){
-  const maxAge=Math.min(Number(cache[1]),kind==='asset'?31536000:60);
+ if(cache&&shareSeconds&&(age===undefined||/^\d+$/.test(age))){
+  const maxAge=Math.min(Number(cache[1]),shareSeconds);
   headers['Cache-Control']=`public, max-age=${maxAge}${kind==='asset'&&cache[2]?', immutable':''}`;
   if(age!==undefined)headers.Age=age;
  }
@@ -140,12 +147,12 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const difficulty=options.difficulty??16;if(!Number.isInteger(difficulty)||difficulty<8||difficulty>22)throw new Error('invalid_difficulty');
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
- const buckets=new Map<string,{count:number;until:number}>(),menuBuckets=new Map<string,{count:number;until:number}>();
- const menuByHost=new Map<string,MenuSlots>();
+ const buckets=new Map<string,{count:number;until:number}>();
+ const menuLane=newLane(4),orderLane=newLane(2);
  const menuCache=new Map<string,CachedMenu<R>>();
  let menuCacheBytes=0;
- let active=0,menuActive=0;
- const counters={challenged:0,rejected:0,forwarded:0,unavailable:0},menuCounters={forwarded:0,rejected:0,hits:0};
+ let active=0;
+ const counters={challenged:0,rejected:0,forwarded:0,unavailable:0};
  function removeCachedMenu(key:string){
   const entry=menuCache.get(key);
   if(entry){menuCacheBytes-=entry.body.length;menuCache.delete(key);}
@@ -168,7 +175,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }
   return ++bucket.count<=limit;
  }
- async function forwardMenu(menu:MenuForward<R>,route:R,path:string,kind:MenuKind,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
+ async function forwardMenu(menu:MenuForward<R>,lane:Lane,order:OrderPath|undefined,route:R,path:string,kind:MenuKind,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname;
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
@@ -189,10 +196,10 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   let slots:MenuSlots|undefined,boxReserved=false,upstream:IncomingMessage|undefined;
   try{
    const deadline=performance.now()+(kind==='asset'?5000:1000);
-   const boxAvailable=()=>(menuByHost.get(host)?.box??0)<4;
+   const boxAvailable=()=>(lane.byHost.get(host)?.box??0)<lane.boxPlaces;
    let cached:CachedMenu<R>|undefined;
    while(true){
-    if(menuActive<16&&(menuByHost.get(host)?.active??0)<8){
+    if(lane.active<16&&(lane.byHost.get(host)?.active??0)<8){
      const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
      if(candidate&&candidate.expiresAt>cacheNow()&&isDeepStrictEqual(candidate.route,route)){cached=candidate;break;}
      if(boxAvailable())break;
@@ -200,15 +207,15 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     if(performance.now()>=deadline){refuse(429);return;}
     await wait(20,undefined,{signal});
    }
-   slots=menuByHost.get(host)??{active:0,box:0};
-   menuByHost.set(host,slots);
-   menuActive++;slots.active++;
+   slots=lane.byHost.get(host)??{active:0,box:0};
+   lane.byHost.set(host,slots);
+   lane.active++;slots.active++;
    if(cached){
     if(!current()||!await authorized()||!current()){refuse(404);return;}
     signal.throwIfAborted();
     const time=cacheNow();
     if(cached.expiresAt>time){
-     menuCounters.hits++;
+     lane.counters.hits++;
      const age=cached.age+Math.floor(Math.max(0,time-cached.startedAt)/1000);
      res.writeHead(cached.status,{...cached.headers,Age:String(age)});
      await pipeline([cached.body],res,{signal});
@@ -222,12 +229,13 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    }
    slots.box++;boxReserved=true;
    if(!current()||!await authorized()||!current()){refuse(404);return;}
-   menuCounters.forwarded++;
+   lane.counters.forwarded++;
    const startedAt=cacheNow();
    upstream=await new Promise<IncomingMessage>((resolve,reject)=>{
     const headers:Record<string,string>={host:route.staffHostname};
     if(req.headers.accept)headers.accept=req.headers.accept;
     if(req.headers['accept-language'])headers['accept-language']=req.headers['accept-language'];
+    if(order?.sendsPass&&req.headers.authorization)headers.authorization=req.headers.authorization;
     const outbound=request({host:route.address,port:menu.port,servername:route.staffHostname,ca:options.ca,
      method:req.method,path,headers,timeout:5000,signal,agent:false},response=>{
       // The body stays paused during the second authority read.
@@ -240,16 +248,22 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     outbound.end();
    });
    if(!await authorized()||!current()){refuse(404);return;}
-   if(upstream.statusCode===404||upstream.statusCode===429){refuse(upstream.statusCode);return;}
-   const headers=menuHeaders(upstream,kind,upstream.statusCode!==302);
+   const status=upstream.statusCode??0;
+   const boxRefusal=order!==undefined&&status>=400&&status<500&&/^application\/json(?:\s*;|$)/i.test(upstream.headers['content-type']??'');
+   if(!boxRefusal&&(status===404||status===429)){refuse(status);return;}
+   const headers=menuHeaders(upstream,kind,status!==302,boxRefusal?0:order?.shareSeconds);
+   if(order&&!order.api)headers['Content-Security-Policy']=String(upstream.headers['content-security-policy']||orderPagePolicy);
+   const retryAfter=upstream.headers['retry-after'];
+   if(boxRefusal&&retryAfter)headers['Retry-After']=retryAfter;
    const maxAge=publicMenuCache.exec(headers['Cache-Control']!);
    const age=Number(headers.Age??0);
    const expiresAt=startedAt+1000*(Math.min(60,Number(maxAge?.[1]??0))-age);
    const canStore=cacheKey!==undefined&&expiresAt>cacheNow()&&upstream.headers.vary===undefined&&upstream.headers['set-cookie']===undefined;
-   if(upstream.statusCode===302&&kind==='page'){
+   if(status===302&&kind==='page'&&!order){
     const location=upstream.headers.location;
-    if(location&&(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)||matchesDishPage(location))
-     &&!availabilityPaths.includes(location)&&menu.match(location)==='page'){
+    const toCollection=location==='/_order/collect'&&path.split('?',1)[0]==='/';
+    if(location&&(toCollection||(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)||matchesDishPage(location))
+     &&!availabilityPaths.includes(location)&&menu.match(location)==='page')){
      signal.throwIfAborted();
      headers.Location=location;
      res.writeHead(302,headers);
@@ -259,19 +273,27 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      return;
     }
    }
-   if(upstream.destroyed||upstream.statusCode!==200||Number(upstream.headers['content-length']??0)>menuBytes){refuse(503);return;}
+   if(upstream.destroyed||(status!==200&&!boxRefusal)||Number(upstream.headers['content-length']??0)>menuBytes){refuse(503);return;}
    signal.throwIfAborted();
-   res.writeHead(200,headers);
    const chunksToStore:Buffer[]=[];
-   await pipeline(upstream,async function*(chunks:AsyncIterable<Buffer>){
+   async function* bounded(chunks:AsyncIterable<Buffer>){
     let bytes=0;
     for await(const chunk of chunks){
      bytes+=chunk.length;
      if(bytes>menuBytes)throw new Error('menu_response_limit');
-     if(canStore)chunksToStore.push(chunk);
+     if(canStore||order)chunksToStore.push(chunk);
      yield chunk;
     }
-   },res,{signal});
+   }
+   if(order){
+    // A cut-off or oversized reply must become a refusal, so the phone gets nothing until the whole reply is here.
+    for await(const _chunk of bounded(upstream));
+    res.writeHead(status,headers);
+    await pipeline([Buffer.concat(chunksToStore)],res,{signal});
+   }else{
+    res.writeHead(200,headers);
+    await pipeline(upstream,bounded,res,{signal});
+   }
    if(canStore&&current())
     storeMenu(cacheKey,{route,status:200,headers,body:Buffer.concat(chunksToStore),startedAt,age,expiresAt});
   }catch{
@@ -281,8 +303,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    upstream?.destroy();res.off('close',close);
    if(slots){
     if(boxReserved)slots.box--;
-    menuActive--;
-    if(--slots.active===0)menuByHost.delete(host);
+    lane.active--;
+    if(--slots.active===0)lane.byHost.delete(host);
    }
   }
  }
@@ -302,7 +324,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     body=`<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark"><title>Unable to open page / No se pudo abrir la página</title></head><body><main><h1>Unable to open page / <span lang="es">No se pudo abrir la página</span></h1><p>${en}</p><p><span lang="es">${es}</span></p>${menu||status===421?'':'<a href="/public/availability">Open public page / <span lang="es">Abrir página pública</span></a>'}</main></body></html>`;
     type='text/html; charset=utf-8';
    }
-   const policy=menu?"default-src 'none'; base-uri 'none'":
+   const policy=menu?`default-src 'none'; ${req.url?.startsWith('/_order/')?"frame-ancestors 'none'; ":''}base-uri 'none'`:
     "default-src 'none'; script-src 'self'; worker-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'";
    res.writeHead(status,{'Content-Type':type,'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Content-Security-Policy':policy,...headers});res.end(body);
   };
@@ -311,15 +333,24 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(typeof ip!=='string'||!isIP(ip)||typeof sni!=='string'||host!==sni||![sni,sni+':443'].includes(req.headers.host??'')){counters.rejected++;reply(421);return;}
    const route=options.routes().find(r=>r.publicHostname===host);if(!route){counters.rejected++;reply(421);return;}
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
+   const order=menu&&matchOrderPath(path);
    // A query must never turn a Cloud endpoint into a menu route.
-   const menuKind=menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
+   const menuKind=order?'page':menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
    const source=sourceBucket(ip);
    if(menu&&menuKind){
-    const refuse=(status:number)=>{menuCounters.rejected++;reply(status,undefined,undefined,status===503?{'Retry-After':'1'}:{},true);};
-    if(!admits(menuBuckets,source,160)){refuse(429);return;}
-    if(req.method!=='GET'&&req.method!=='HEAD'){refuse(405);return;}
+    const lane=order?orderLane:menuLane;
+    const refuse=(status:number,retryAfter=1)=>{
+     lane.counters.rejected++;
+     const headers:Record<string,string>=status===503||(order&&status===429)?{'Retry-After':String(retryAfter)}:{};
+     if(order?.api)reply(status,JSON.stringify({error:{code:orderRefusals[status],params:{}}}),'application/json',headers);
+     else reply(status,undefined,undefined,headers,true);
+    };
+    if(!admits(lane.buckets,source,order?1200:160)){
+     refuse(429,Math.ceil(((lane.buckets.get(source)?.until??now()+60000)-now())/1000));return;
+    }
+    if(req.method!=='GET'&&(req.method!=='HEAD'||order?.api)){refuse(405);return;}
     if(req.headers.upgrade||req.headers['transfer-encoding']||Number(req.headers['content-length']??0)!==0){refuse(413);return;}
-    await forwardMenu(menu,route,path,menuKind,req,res,refuse);return;
+    await forwardMenu(menu,lane,order,route,order?.path??path,menuKind,req,res,refuse);return;
    }
    if(options.production){counters.rejected++;reply(404,undefined,undefined,{},true);return;}
    if(!admits(buckets,source,120)){counters.rejected++;reply(429);return;}
@@ -365,5 +396,6 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    finally{active--;}
   }catch{if(!res.headersSent)reply(400);else res.destroy();}
  }
- return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:{...menuCounters,active:menuActive,buckets:menuBuckets.size}}:{})})};
+ const laneStats=(lane:Lane)=>({...lane.counters,active:lane.active,buckets:lane.buckets.size});
+ return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:laneStats(menuLane),order:laneStats(orderLane)}:{})})};
 }

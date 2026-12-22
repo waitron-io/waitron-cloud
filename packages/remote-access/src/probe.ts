@@ -218,7 +218,7 @@ export async function probeGuestMenu(target:Pick<RemoteProbeTarget,'publicHostna
   // HEAD bypasses the gateway cache so readiness follows the current box.
   let response=await https(hostname,connection,'/','HEAD',scoped);
   const location=response.headers.location;
-  if(response.status===302&&location&&/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i.test(location))
+  if(response.status===302&&location&&(location==='/_order/collect'||/^\/[a-z0-9-]+(?:\/[a-z0-9-]+)?$/i.test(location)))
    response=await https(hostname,connection,location,'HEAD',scoped);
   if(response.status===429)return null;
   if(response.status!==200||!contentType(response,'text/html'))throw new ProbeError('http');

@@ -2,6 +2,7 @@ import {isHostedStaffRoute,type HostedStaffRoute,isAddress,isHostname,isPeerKey,
 import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
+export const guestConnections=400;
 export const guestMenuAuthority={host:'10.79.0.3',port:3445};
 interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;hostedStaff?:HostedStaffRoute}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
@@ -64,8 +65,9 @@ backend ${name(r,kind,'public')}
   tcp-request content reject if { sc1_conn_cur gt 32 } { req.ssl_sni -m str ${r.staffHostname} }
   tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${r.publicHostname} }
   tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${r.publicHostname} }`).join('\n')+'\n':'';
+ // Every guest connection counts twice, at ingress and at public_https; the other 300 are for staff.
  return `global
-  maxconn 512
+  maxconn ${2*guestConnections+300}
   hard-stop-after 5s
   log stdout format raw local0
 ${o.traffic?`  stats socket ${o.traffic.socket} mode 600 level operator\n`:''}defaults
@@ -77,8 +79,8 @@ frontend ingress
   bind :${o.port}
   stick-table type ip size 10000 expire 1m store conn_cur,conn_rate(10s)
 ${o.proxySource?`  tcp-request connection expect-proxy layer4 if { src ${o.proxySource} }\n`:''}  tcp-request ${sourcePhase} track-sc0 src
-  tcp-request ${sourcePhase} reject if { sc0_conn_cur gt 32 }
-  tcp-request ${sourcePhase} reject if { sc0_conn_rate gt 60 }
+  tcp-request ${sourcePhase} reject if { sc0_conn_cur gt 200 }
+  tcp-request ${sourcePhase} reject if { sc0_conn_rate gt 400 }
   tcp-request inspect-delay 5s
 ${limits}  tcp-request content accept if { req.ssl_hello_type 1 }
 ${o.traffic?`  acl traffic_operational src ${o.traffic.operationalSources.join(' ')}\n`:''}  use_backend acme_alpn if { req.ssl_alpn -m str acme-tls/1 }
@@ -90,7 +92,7 @@ backend acme_alpn
   timeout server 3s
   server alpn 127.0.0.1:${alpnPort} maxconn 16
 backend public_tls
-  server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn 128
+  server edge 127.0.0.1:${o.publicTlsPort} send-proxy-v2 maxconn ${guestConnections}
 frontend public_https
   bind 127.0.0.1:${o.publicTlsPort} accept-proxy ssl crt ${o.certificateDirectory} strict-sni
   mode http
@@ -103,7 +105,7 @@ frontend public_https
   default_backend public_gate
 backend public_gate
   mode http
-  server gate 127.0.0.1:${o.gatePort} maxconn 128
+  server gate 127.0.0.1:${o.gatePort} maxconn ${guestConnections}
 ${backends}
 ${hosted?`backend hosted_staff\n  server till ${hosted.address}:${hosted.port} maxconn 32\n`:``}${o.traffic?'backend traffic_connection_limits\n  stick-table type string len 64 size 128 store conn_cur\n':''}`;
 }
