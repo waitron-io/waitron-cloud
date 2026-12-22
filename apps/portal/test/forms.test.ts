@@ -85,7 +85,7 @@ test('a confirmed screening outage tells both languages to retry instead of clai
         await page.goto(`${f.origin}/reset-password#token=${'a'.repeat(43)}&lang=${locale}`);
         await page.locator('input[name=password]').fill('an acceptable café password');
         await page.getByRole('button',{name:locale==='en'?'Save new password':'Guardar nueva contraseña',exact:true}).click();
-        await page.getByText(locale==='en'?'This service is temporarily unavailable. Try again.':'El servicio no está disponible temporalmente. Vuelve a intentarlo.',{exact:true}).waitFor();
+        await page.getByText(locale==='en'?'This service is temporarily unavailable.':'El servicio no está disponible temporalmente.',{exact:true}).waitFor();
         assert.equal(await page.getByText(locale==='en'?'We could not confirm the result. You can try signing in with the password you chose, or deliberately retry this form.':'No hemos podido confirmar el resultado. Puedes intentar iniciar sesión con la contraseña que has elegido o volver a enviar este formulario.',{exact:true}).count(),0);
       } finally {await page.close();}
     }
@@ -102,7 +102,7 @@ test('an unrecognised gateway failure leaves a completion result uncertain', asy
       await page.locator('input[name=password]').fill('an acceptable café password');
       await page.getByRole('button',{name:'Create account',exact:true}).click();
       await page.getByText('We could not confirm the result. You can try signing in with the password you chose, or deliberately retry this form.',{exact:true}).waitFor();
-      assert.equal(await page.getByText('This service is temporarily unavailable. Try again.',{exact:true}).count(),0);
+      assert.equal(await page.getByText('This service is temporarily unavailable.',{exact:true}).count(),0);
     } finally {await page.close();}
   } finally {await f.close();}
 });

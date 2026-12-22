@@ -8,8 +8,8 @@ import {translations} from '../src/locale.ts';
 const bundle = await build({stdin: {contents: `import {applyTokens} from '@waitron-io/ui-core/tokens'; import {PortalApp} from './src/app.ts'; applyTokens(document.body); window.guidanceApp = new PortalApp(document.querySelector('#portal'));`, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const guidance = {
-  en: 'Passkeys are unavailable. You can try again. Password sign-in remains available.',
-  es: 'Las llaves de acceso no están disponibles. Puedes volver a intentarlo. Puedes seguir entrando con tu contraseña.',
+  en: 'Passkeys are unavailable.',
+  es: 'Las llaves de acceso no están disponibles.',
 };
 
 const bodyGuidance = {

@@ -124,9 +124,8 @@ policy are unchanged (`passkey-controller.ts`, `passkey-screen.ts`). Run
 status/code boundaries; the two passkey guidance browser files exercise the
 English/Spanish actions with synthetic responses.
 
-Generic passkey failures say “Passkeys are unavailable. You can try again.
-Password sign-in remains available.” / “Las llaves de acceso no están disponibles.
-Puedes volver a intentarlo. Puedes seguir entrando con tu contraseña.” The shared
+Generic passkey failures say “Passkeys are unavailable.” / “Las llaves de acceso no
+están disponibles.” The shared
 message covers failed list/options requests, other refused sign-in or management
 requests, and browser prompt errors; it cannot establish a temporary cause. Password sign-in remains on the sign-in screen. On Account, a failed list
 read retains Retry and does not claim that your list is empty. Browser checks use

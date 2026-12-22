@@ -70,7 +70,7 @@ for (const handler of ['normal', 'delayed', 'missing'] as const) {
       }
       await waitForHandler();
       const checking = locale === 'en' ? 'Checking your session…' : 'Comprobando tu sesión…';
-      const unavailable = locale === 'en' ? 'We could not check your session. Try again.' : 'No hemos podido comprobar tu sesión. Vuelve a intentarlo.';
+      const unavailable = locale === 'en' ? 'We could not check your session.' : 'No hemos podido comprobar tu sesión.';
       const retry = page.getByRole('button', {name: locale === 'en' ? 'Try again' : 'Volver a intentar', exact: true});
       assert.equal(await page.getByRole('status').textContent(), checking);
       assert.equal(requests, 1);

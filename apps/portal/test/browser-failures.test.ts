@@ -61,7 +61,7 @@ test('a lost login response cannot be mistaken for the already signed-in account
     await Promise.all([page.waitForResponse('**/api/account/session'),page.goto(`${f.origin}/login`)]);
     await page.getByLabel('Email').fill('another@example.test'); await page.locator('input[name=password]').fill('another long password');
     await page.getByRole('button',{name:'Sign in',exact:true}).click();
-    await page.getByText('This service is temporarily unavailable. Try again.').waitFor();
+    await page.getByText('This service is temporarily unavailable.', {exact: true}).waitFor();
     assert.ok(await page.getByRole('heading',{name:'Sign in',exact:true}).isVisible());
   } finally { await f.close(); }
 });
@@ -70,7 +70,7 @@ test('session unavailability honors Retry-After and remains distinct from signed
   try {
     const page=await f.browser.newPage();page.setDefaultTimeout(3000);await page.clock.install();let reads=0;
     await page.route('**/api/account/session',route=>{reads++;return route.fulfill({status:503,headers:{'Retry-After':'60'},json:{error:'temporarily_unavailable'}});});
-    await page.goto(`${f.origin}/account`);await page.getByText('We could not check your session. Try again.').waitFor();
+    await page.goto(`${f.origin}/account`);await page.getByText('We could not check your session.', {exact: true}).waitFor();
     assert.ok(await page.getByRole('button',{name:'Try again',exact:true}).isDisabled());
     assert.equal(new URL(page.url()).pathname,'/account');
     await page.clock.runFor(61_000);assert.equal(reads,1);
@@ -139,7 +139,7 @@ test('logout failures remain visible until a successful retry confirms sign-out'
     const signOut=page.getByRole('button',{name:'Sign out',exact:true});
     const [failedLogout]=await Promise.all([page.waitForResponse('**/api/account/logout'),signOut.click()]);
     assert.equal(failedLogout.status(),503);
-    await page.getByText('We could not sign you out. Try again.').waitFor();
+    await page.getByText('We could not sign you out.', {exact: true}).waitFor();
     assert.equal(await page.getByText('You have signed out.').count(),0);assert.equal(attempts,1);
     const [successfulLogout]=await Promise.all([page.waitForResponse('**/api/account/logout'),signOut.click()]);
     assert.equal(successfulLogout.status(),204);

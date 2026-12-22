@@ -44,8 +44,8 @@ test('both forms recover from a blocked check and send only a fresh proof', asyn
       const email = page.getByLabel(c.email);
       await email.fill('venue@example.test');
       const submit = page.getByRole('button', {name: signUp ? c.continue : c.sendReset, exact: true});
-      const copy = locale === 'en' ? 'The browser check failed. Try again or use another browser.'
-        : 'No se pudo comprobar tu navegador. Vuelve a intentarlo o usa otro navegador.';
+      const copy = locale === 'en' ? 'The browser check failed.'
+        : 'No se pudo comprobar tu navegador.';
       const alert = page.getByRole('alert').filter({hasText: copy});
       await alert.waitFor();
       assert.equal((await alert.textContent())!.trim(), copy);
