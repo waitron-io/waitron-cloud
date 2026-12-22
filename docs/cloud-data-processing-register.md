@@ -195,7 +195,6 @@ audit/deduplication, retained keys and backup copies for both email purposes.
 Its synthetic policy validation is implementation evidence only. Keep
 `ev-ses-account-mail-v1` and `ev-ses-venue-mail-v1` unqualified until their exact
 supplier/entity/contract, access/transit/recipient boundaries and retention/deletion
-schedules are accepted. The [one pilot owner](production-email-implementation.md#what-the-owner-allowed)
-is the only exception. It chooses no retention duration or cleanup policy and
+schedules are accepted. It chooses no retention duration or cleanup policy and
 grants no second-country sharing or movement of Spain venue keys. Historical
 Paris-only and calendar-based wording does not expand the current authority.

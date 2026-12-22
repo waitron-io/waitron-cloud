@@ -9,7 +9,7 @@ entities, processing/access locations, retention and tracking controls. D565
 authorises local feedback code/tests and [offline policy validation](../ses-feedback-qualification.md);
 provider resources, credentials and live delivery need separate owner authority. On
 22 December 2026 the owner allowed live account email for
-[one pilot owner](../production-email-implementation.md#what-the-owner-allowed). This selection does not prove setup
+[one pilot owner](../production-email-implementation.md#what-the-owner-allowed). Selecting SES does not prove setup
 or delivery, and does not move venue databases, logs or keys out of Spain.
 
 ## Requirements and remaining work

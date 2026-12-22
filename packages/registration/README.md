@@ -522,10 +522,11 @@ Missing retained relay keys leave queued ciphertext and its original expiry inta
 with no SMTP handoff or attempt. The worker releases the slot when it refuses
 the handoff. The message can retry when its 60-second lease would have ended, or expire
 sooner. Account configuration failures use the existing bounded retry policy, which
-still needs qualification before production wiring. A revoked retained key also
+still needs qualification before a second customer. A revoked retained key also
 rolls back a trusted manual block and its mappings together. The owner allowed account
 email for [one pilot owner](../../docs/production-email-implementation.md#what-the-owner-allowed)
-first. Anyone else, and all relay mail, needs the approved key-retirement and recovery design.
+first. In production, anyone else and all relay mail still need an approved key-retirement
+and recovery design.
 
 Run the handoff and migration races against disposable PostgreSQL:
 

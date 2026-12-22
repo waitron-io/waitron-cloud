@@ -226,7 +226,7 @@ SES selection reconciled 2026-10-22; transport source retained from the 2026-09-
 
 ## Check feedback configuration locally
 
-Before any future SES handoff, you need separately qualified evidence for each
+Before anyone beyond the pilot owner gets SES mail, you need separately qualified evidence for each
 mail purpose. Run the synthetic validator and parser checks without a provider
 connection:
 
