@@ -48,9 +48,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
     ...(serviceEnded?{exitRecovery:{effectiveEndAt,deadlineAt,expired}}:{}),...(expired?{}:{exitDownloadAvailable:true})}});
   };
   const checkDates=async()=>{
-   for(const [label,instant] of [[endedLabel,effectiveEndAt],[deadlineLabel,deadlineAt]] as const){
+   for(const [label,instant,shown] of [[endedLabel,effectiveEndAt,locale==='en'?'1 Jan 2026 12:00':'1 ene 2026 12:00'],[deadlineLabel,deadlineAt,locale==='en'?'1 Apr 2026 12:00':'1 abr 2026 12:00']] as const){
     await page.getByText(label,{exact:true}).waitFor();
-    assert.match(await page.locator(`time[datetime="${instant}"]`).innerText(),/\b12:00:00\b/);
+    assert.equal(await page.locator(`time[datetime="${instant}"]`).innerText(),shown);
    }
   };
   const captureWindow=async(state:string)=>{

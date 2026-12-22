@@ -52,27 +52,28 @@ export function screen(app: PortalApp) {
     </wt-input>`;
   const password = () => field('password', app.completion ? 'newPassword' : 'password', app.reveal ? 'text' : 'password', app.completion ? 'new-password' : 'current-password');
   const refusal = app.error ?? (app.path === '/login' ? (app.authenticator.requiredField ? undefined : app.authenticator.error) ?? app.passkeys.error : undefined)
-    ?? (app.path === '/connect' && !app.pairing.codeError && app.pairing.error !== 'pairChoice' ? app.pairing.error : undefined);
+    ?? (app.path === '/connect' && !app.pairing.codeError && app.pairing.error !== 'pairChoice' ? app.pairing.error : undefined)
+    ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
   const refusalText = refusal ? c[refusal] as string : '';
   let refusalShown = false;
   // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
   const redLine = () => { refusalShown = true; return refusalText; };
-  const action = (label: string, fn = () => {void app.submit();}) => html`<wt-form-actions .error=${redLine()}><wt-button variant="primary" id="submit" .disabled=${!!app.waiting || app.pending||app.authenticator.pending || (app.requiresTurnstile && !app.turnstileToken) || (app.path === '/login' && app.passkeys.pending)}
+  const browserCheckFailed = refusal === 'browserCheckFailed';
+  const retryBrowserCheck = () => html`<button type="button" slot=${browserCheckFailed ? 'start' : nothing} class="text-button" @click=${() => app.retryTurnstile()}>${c.retry}</button>`;
+  const action = (label: string, fn = () => {void app.submit();}) => html`<wt-form-actions .error=${redLine()}>${browserCheckFailed ? retryBrowserCheck() : nothing}<wt-button variant="primary" id="submit" .disabled=${!!app.waiting || app.pending||app.authenticator.pending || (app.requiresTurnstile && !app.turnstileToken) || (app.path === '/login' && app.passkeys.pending)}
     .loading=${app.pending} @click=${fn}>${app.pending ? c.wait : label}</wt-button></wt-form-actions>`;
-  const retryBrowserCheck = () => html`<button type="button" class="text-button" @click=${() => app.retryTurnstile()}>${c.retry}</button>`;
-  const browserCheckFailed = app.error === 'browserCheckFailed';
   const browserCheck = () => {
-    const showCheck = app.showTurnstile;
-    if (!showCheck && !browserCheckFailed) return nothing;
+    if (!app.showTurnstile) return nothing;
     let control;
-    if (browserCheckFailed || app.turnstileUnavailable || !app.turnstileSiteKey) control = retryBrowserCheck();
+    if (browserCheckFailed) control = nothing;
+    else if (app.turnstileUnavailable || !app.turnstileSiteKey) control = retryBrowserCheck();
     else control = html`${keyed(app.locale, html`<turnstile-widget tabindex="-1" role="group" aria-label=${c.browserCheckLabel}
         .siteKey=${app.turnstileSiteKey} .locale=${app.locale}
         .action=${app.path === '/signup' ? 'signup' : 'password_reset'}
         @check-result=${(event: CustomEvent<string | null>) => app.checkResult(event.detail)}></turnstile-widget>`)}
       ${app.turnstileToken ? nothing : html`<p class="help" role="status">${c.browserChecking}</p>`}`;
     return html`
-      ${showCheck ? html`<p class="help">${c.browserCheckNotice} <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">${c.browserCheckPrivacy}</a></p>` : nothing}
+      <p class="help">${c.browserCheckNotice} <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">${c.browserCheckPrivacy}</a></p>
       ${control}`;
   };
   const retryLink = app.path === '/signup' ? '/signup' : '/forgot-password';
