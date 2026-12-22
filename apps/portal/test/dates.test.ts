@@ -46,10 +46,10 @@ test('a redraw reuses the formatters it already built', t => {
 });
 
 test('no other portal file formats a date by hand', async () => {
- const source = new URL('../src/', import.meta.url), byHand: string[] = [];
- for (const name of await readdir(source)) {
+ const byHand: string[] = [];
+ for (const name of await readdir(new URL('../src/', import.meta.url))) {
   if (name === 'dates.ts' || !name.endsWith('.ts')) continue;
-  if (/DateTimeFormat|toLocale(?:Date|Time)?String/.test(await readFile(new URL(name, source), 'utf8'))) byHand.push(name);
+  if (/DateTimeFormat|toLocale(?:Date|Time)?String/.test(await readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))) byHand.push(name);
  }
  assert.deepEqual(byHand, []);
 });
