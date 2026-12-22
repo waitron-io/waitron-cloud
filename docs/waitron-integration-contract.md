@@ -3302,7 +3302,7 @@ page and table orders, and A2278 the payment.
   answer. Same id, same body: the first answer again, and nothing happens twice. Same id, different
   body: `409 submission.id_reused`. After a `503`, or no answer, the phone does not know what
   happened: it keeps the order as it was and sends the same id again. It never makes a new id for a
-  press that has no answer.
+  press that has no answer. A refusal changed nothing and is not kept, so the next press gets a new id.
 
 ### Live reads
 
