@@ -25,7 +25,8 @@ up the same restaurant again as a new venue, block the new one too.
 
 Run the command inside the account container of the
 [one-host stack](../deploy/one-host/README.md), which already holds the database address and the email
-keys. The first and last settings below must also reach that container.
+keys. The one-host compose file does not pass the first and last settings below yet, so the command
+refuses to block there.
 
 | Setting | What it is for |
 | --- | --- |
@@ -36,9 +37,10 @@ keys. The first and last settings below must also reach that container.
 If a required setting is missing, the command names it and blocks nothing.
 
 The owner's email needs the email worker. After an update, check that the worker runs the same version
-before you block a menu: an older worker cannot read this email, and gives up on it after eight tries.
+before you block a menu: an older worker cannot read this email, gives up on it after eight tries and
+alerts nobody.
 
-The commands below use this shell function:
+The commands below run from the repository root and use this shell function:
 
 ```sh
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
@@ -64,11 +66,13 @@ example is invented:
 compose exec -T account node packages/remote-access/src/menu-block-cli.ts block < block.json
 ```
 
+If `block` or `lift` fails, run `list` before you try again: a lost connection can hide a success.
+
 - `ground` is `law` for illegal content or `terms` for a breach of Waitron's terms. For `terms`,
   `rule` is the section number alone.
 - `rule` continues a sentence: "illegal content, under …". In Spanish: «contenido ilegal, según …».
 - `reportLed` is `true` if Waitron had received a report about this content before the block. The owner
-  is told either way.
+  is told either way, except for an official order.
 
 Keep the file: [restoring the database](database-recovery.md) can lose a block, and you would have to
 repeat it.
