@@ -486,7 +486,8 @@ test('warm menu replies require a current signed route and sharing permission',a
  t.after(()=>f.close());
  assert.equal(await (await f.send(menuPath)).text(),'1');
  allowed=false;
- assert.equal((await f.send(menuPath)).status,404);
+ const refused=await f.send(menuPath,{accept:'text/html'});
+ assert.equal(refused.status,404);assert.match(await refused.text(),/<p>This menu is unavailable\.<\/p><p><span lang="es">Esta carta no está disponible\.<\/span><\/p>/);
  allowed=true;replaceDuringRead=true;
  assert.equal((await f.send(menuPath)).status,404);
  replaceDuringRead=false;

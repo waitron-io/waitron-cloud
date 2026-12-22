@@ -15,3 +15,8 @@ for(const locale of ['en','es'] as const)test(`${locale}: size and format messag
   for(const [context,action] of [['factor','factorRefresh'],['installations','refreshStatus'],['translationConsent','translationConsentRefresh']] as const)
     for(const cause of ['Size','Format'] as const)assert.equal(c[`${context}Request${cause}`],`${c[`requestBody${cause}`]} ${c[action]}.`);
 });
+
+test('Spanish calls the menu a carta, because a menú is a set meal', () => {
+  assert.deepEqual(Object.values(translations.es).filter(text=>/men[uú]s?\b/i.test(text)),[]);
+  assert.equal(translations.es.guestMenuTitle,'Carta para clientes');
+});
