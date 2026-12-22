@@ -164,6 +164,13 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 
 ## Remaining paid delivery checks
 
+- Add Catalan (`ca-ES`), Valencian (`ca-ES-valencia`), Galician (`gl-ES`) and Basque (`eu-ES`)
+  to invoice emails. Cloud accepts English and Spanish codes (`packages/registration/src/relay-payload.ts:323`).
+  Accept each new code and translate the subject, message, duplicate label and privacy notice
+  (`packages/registration/src/relay-paid-templates.ts:53–64`). Once each template is ready,
+  have the Waitron box request the invoice’s own language instead of Spanish. Check that the
+  guest receives the translated email with the original PDF.
+
 - Use the pinned test venue, box and sender to check a direct invitation to the
   approved inbox and read the feedback. The first forwarded invitation kept
   the venue signature and reached spam. [Stockholm trial](../superpowers/plans/2026-11-28-paid-venue-email-stockholm-trial.md).
