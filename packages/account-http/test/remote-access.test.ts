@@ -356,7 +356,10 @@ for(const customerGuestMenu of [true,false])test(`an owner's own staff address $
  const artifacts:ReconcilerArtifacts={readPublicCertificate:async()=>undefined,publishPublicCertificate:async()=>{throw Error('unused');},publishManifest:async(_cell,envelope)=>{published=envelope;}};
  const worker=new RemoteConfigurationReconciler(db.pool,{customerGuestMenu,artifacts,signingKeyForCell:async()=>signingKey});
  for(const [chosen,expected,revision] of [[hostname,customerGuestMenu?assigned:hostname,2],[assigned,assigned,3]] as const){
-  const reply=await request('apply',{kind:'staff',hostname:chosen,expectedRevision:String(revision-1)});
+  // The portal refuses a new one with customer menu cells, but a venue can hold one saved before.
+  const saved=customerGuestMenu&&chosen===hostname;
+  if(saved)await new RemoteAccessStore(db.pool,'existing',undefined,true).setHostname(venue.installationId,'staff',chosen,1,resolve);
+  const reply=await (saved?request('status'):request('apply',{kind:'staff',hostname:chosen,expectedRevision:String(revision-1)}));
   assert.equal(reply.status,200,await reply.clone().text());
   assert.deepEqual((await reply.json()).names.staff,{assigned,current:chosen,recordMoved:false});
   const box=await transaction(db.pool,client=>installationView(client,venue.installationId));
@@ -369,4 +372,42 @@ for(const customerGuestMenu of [true,false])test(`an owner's own staff address $
   const {routes}=JSON.parse(Buffer.from(JSON.parse(published).payload,'base64url').toString());
   assert.deepEqual(routes.map((route:{staffHostname:string})=>route.staffHostname),[expected]);
  }
+});
+
+for(const customerGuestMenu of [true,false])test(`an owner ${customerGuestMenu?'can only change the public address with':'can change both addresses without'} customer menu cells`,async()=>{
+ const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ if(customerGuestMenu)app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:randomUUID()}}});
+ const status=async()=>(await request('status')).json(),first=await status();
+ assert.deepEqual(first.changeable,customerGuestMenu?['public']:undefined);
+ const own={kind:'staff',hostname:'staff.cafe.example'};let lookups=0;
+ resolve=async()=>{lookups++;return [assigned];};
+ for(const reply of [await request('dns',own),await request('apply',{...own,expectedRevision:'1'})]){
+  assert.equal(reply.status,customerGuestMenu?403:200);
+  if(customerGuestMenu)assert.deepEqual(await reply.json(),{error:'forbidden'});
+ }
+ assert.equal((await status()).names.staff.current,customerGuestMenu?assigned:own.hostname);
+ if(!customerGuestMenu)return;
+ assert.equal(lookups,0,'the refusal needs no DNS lookup');
+ await new RemoteAccessStore(db.pool,'existing',undefined,true).setHostname(venue.installationId,'staff',own.hostname,1,resolve);
+ await db.pool.query("UPDATE remote_hostnames SET record_moved_at=now() WHERE kind='staff'");
+ assert.deepEqual((await status()).names.staff,{assigned,current:own.hostname,recordMoved:false},'nothing answers at this name, so its DNS record does not matter');
+ const back=await request('apply',{kind:'staff',hostname:assigned,expectedRevision:'2'});
+ assert.equal(back.status,200);assert.equal((await back.json()).names.staff.current,assigned);
+ resolve=async()=>[first.names.public.assigned];
+ const shared={kind:'public',hostname:'menu.cafe.example'};
+ assert.equal((await request('dns',shared)).status,200);
+ const saved=await request('apply',{...shared,expectedRevision:'3'});
+ assert.equal(saved.status,200);assert.equal((await saved.json()).names.public.current,shared.hostname);
+});
+
+for(const [condition,status,error] of [['revoked',403,'revoked'],['unplaced',409,'remote_not_placed']] as const)test(`with customer menu cells, an own staff name on a box that is ${condition} is refused as ${error}`,async()=>{
+ const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:randomUUID()}}});
+ if(condition==='revoked')await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp()');
+ else{await db.pool.query('DELETE FROM remote_hostnames');await db.pool.query('DELETE FROM remote_placements');}
+ let lookups=0;resolve=async()=>{lookups++;return [assigned];};
+ const own={kind:'staff',hostname:'staff.cafe.example'},refusals=[];
+ for(const reply of [await request('dns',own),await request('apply',{...own,expectedRevision:'1'})])refusals.push({status:reply.status,body:await reply.json()});
+ assert.deepEqual(refusals,[{status,body:{error}},{status,body:{error}}]);
+ assert.equal(lookups,0,'the refusal needs no DNS lookup');
 });

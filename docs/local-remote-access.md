@@ -126,9 +126,12 @@ and retry. **Use assigned name** lets you review a switch back without custom re
 A concurrent configuration change requires refreshing and reviewing again. If the save
 reply is lost, the portal reads the current settings instead of resending the change.
 
-With `CLOUD_CUSTOMER_MENU_CELLS` set, an owner's own staff name shows in the portal only:
-the box and the gateway keep the assigned one, and Cloud issues no certificate for the
-owner's name.
+With `CLOUD_CUSTOMER_MENU_CELLS` set, the panel lets an owner change only the public
+address, and Cloud refuses a new staff name of their own. One saved while the setting was
+on shows in the portal only: the box and the gateway keep the assigned one, and Cloud
+issues no certificate for the owner's name. One saved before that still reaches the box and
+closes the guest menu until either address is next saved. **Use assigned name** clears
+either.
 
 Changing a name returns the service to setup pending and can interrupt access until its
 certificate and venue settings are updated. The local reconciler below can publish the
@@ -141,9 +144,11 @@ That confirmation expires with the observation or connection lease, even on an o
 The existing screen's **Use the staff address on your local network** guidance
 describes an optional registered-name DNS override, not the `.local` device default.
 Cloud cannot configure your router or prove that a device uses its local DNS resolver.
+The screen leaves this guidance out when `CLOUD_CUSTOMER_MENU_CELLS` is set.
 The staff hostname must match the installed certificate and the local override.
 
-The account API exposes only names, configuration revision and service status. It checks
+The account API exposes names, which of them the owner may change, configuration
+revision and service status. It checks
 current ownership again after DNS verification and records the account, selected name
 and revision with the change. Customer requests cannot choose a gateway cell, tunnel key,
 private network address or certificate provider.
