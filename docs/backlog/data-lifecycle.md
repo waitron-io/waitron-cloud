@@ -18,7 +18,7 @@ hosted target with an external application-vault key: that stays blocked on
 owner. Restore verification stays separate from upload freshness, and completion reports from
 activation.
 
-**Open:**
+## Open
 
 - **Year-sized backups.** Keep the test Cloud's 512 MiB limit until a genuine year-sized backup
   passes capture, retained verification, preview and staging. Use Lane M's trimmed 3.31 GB
@@ -50,7 +50,9 @@ activation.
   ingress and request-reissue decision, not a reason to raise the allowance. Planned final-write
   handover comes before activation. Define the external-key format extension.
 
-**Unexplained failures.** Keep every assertion, ownership rule, removal policy and deadline.
+## Unexplained failures
+
+Keep every assertion, ownership rule, removal policy and deadline.
 
 - Process-verifier CPU case: `backup.verifier_timeout` instead of `backup.verifier_resource` in a
   full local run (21 October). Capture child CPU, resource-signal delivery and close timing.
@@ -62,3 +64,13 @@ activation.
 - The heap-refusal crash-collection (run 39111146785), container start and image-build timings
   behind older CI failures are unproved. Shared-daemon loss during cleanup, host crashes and production recovery
   timings are unmeasured.
+
+## Cloud backup box identity (D451)
+
+Current-Waitron runtime compatibility, production time sources, published-image
+qualification and deployment remain unqualified. The [existing joint and paired proofs](../test-cloud.md#backup-verifier-boundary)
+record historical local verification and separately authorised recovery; they do not
+exercise a module's `needs_authority` outcome. The [legacy local runner](../local-backups.md#run-the-proof)
+still reaches ordinary fiscal restore's deliberate refusal without allocation authority.
+That refusal is not missing D79 verification work. Keep snapshots unavailable and
+deployment enforcement off until the remaining integration and release gates pass.
