@@ -466,7 +466,8 @@ These two paths need the exact portal `Origin` and no session. They read no cook
 
 An address can have 2,000 characters, a name 200, and an explanation or message 5,000. An address,
 name or email with a line break is refused. Each form accepts 10 requests in 15 minutes from one
-connection and 10 a day for one email address. The [menu block guide](../../docs/menu-blocks.md#reports-and-contact-messages)
+connection. One mailbox gets 10 receipts a day, ignoring anything from `+` to `@` in its address. A later
+report is accepted without a receipt. The [menu block guide](../../docs/menu-blocks.md#reports-and-contact-messages)
 says how the emails arrive and what happens when one cannot be delivered.
 
 ### Turnstile for account email requests

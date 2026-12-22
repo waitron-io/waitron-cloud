@@ -88,20 +88,35 @@ test('each form answers only where its settings allow it',async()=>{
  assert.deepEqual(await status({production:true,company}),[202,202]);
 });
 
-for(const [path,body] of [['/api/report',report],['/api/contact',contact]] as const)test(`${path} limits each connection and each email address`,async()=>{
- const codes=async(count:number,next:(index:number)=>Promise<Response>|Response)=>{const found:number[]=[];for(let i=0;i<count;i++)found.push((await next(i)).status);return found;};
- const allowed=Array<number>(10).fill(202);
- assert.deepEqual(await codes(11,index=>post(path,{...body,email:`guest-${index}@example.test`})),[...allowed,429]);
- assert.deepEqual(await codes(11,index=>post(path,body,{peer:`198.51.100.${index}`})),[...allowed,429]);
- const refused=await post(path,body,{peer:'198.51.100.99'});
+const codes=async(count:number,next:(index:number)=>Promise<Response>|Response)=>{const found:number[]=[];for(let i=0;i<count;i++)found.push((await next(i)).status);return found;};
+const accepted=(count:number)=>Array<number>(count).fill(202);
+
+for(const [path,body] of [['/api/report',report],['/api/contact',contact]] as const)test(`${path} limits each connection`,async()=>{
+ assert.deepEqual(await codes(10,index=>post(path,{...body,email:`guest-${index}@example.test`})),accepted(10));
+ const refused=await post(path,body);
  assert.deepEqual(await answer(refused),[429,{error:'rate_limited'}]);assert.ok(Number(refused.headers.get('retry-after'))>0);
+});
+
+test('contact messages naming one email address are all accepted',async()=>{
+ assert.deepEqual(await codes(11,index=>post('/api/contact',contact,{peer:`198.51.100.${index}`})),accepted(11));
+});
+
+test('a mailbox gets ten receipts a day, and its later reports are still accepted',async()=>{
+ await codes(10,()=>post('/api/report',{...report,email:'other@example.test'}));
+ assert.equal((await post('/api/report',report)).status,429,'a refused connection leaves the receipts of this mailbox alone');
+ await db.pool.query('DELETE FROM email_outbox');
+ assert.deepEqual(await codes(11,index=>post('/api/report',{...report,email:`guest+${index}@example.test`},{peer:`198.51.100.${index}`})),accepted(11));
+ const mails=await queued() as unknown as {kind:string;email:string;from?:string}[],typed=Array.from({length:11},(_,index)=>`guest+${index}@example.test`);
+ assert.deepEqual(mails.filter(mail=>mail.kind==='contact_message').map(mail=>mail.from).sort(),[...typed].sort());
+ assert.deepEqual(mails.filter(mail=>mail.kind==='report_receipt').map(mail=>mail.email).sort(),typed.slice(0,10).sort());
 });
 
 test('the human check runs for each form under its own name',async()=>{
  let action='signup';
  const app=create({turnstile:{siteKey:'test-site',secretKey:'test-secret'}},{turnstileFetch:async()=>Response.json({success:true,hostname:'cloud.example.test',action})});
  for(const [path,body,name,other] of [['/api/report',report,'report','contact'],['/api/contact',contact,'contact','report']] as const){
-  assert.deepEqual(await answer(await post(path,body,{app})),[400,{error:'browser_check_failed'}]);
+  // As many as the connection may send, so a refused check must not have spent any of them.
+  for(let i=0;i<10;i++)assert.deepEqual(await answer(await post(path,body,{app})),[400,{error:'browser_check_failed'}]);
   action=other;assert.deepEqual(await answer(await post(path,{...body,turnstileToken:`${name}-wrong`},{app})),[400,{error:'browser_check_failed'}]);
   assert.deepEqual(await queued(),[]);
   action=name;assert.equal((await post(path,{...body,turnstileToken:`${name}-right`},{app})).status,202);

@@ -4,7 +4,7 @@ import {publicMenuUrl} from '@waitron-cloud/remote-access/guest-menu';
 import {normaliseEmail, transaction, validContactMessage, validLocale, type ContactMessage, type EmailOutbox} from '@waitron-cloud/registration';
 import {servedForms, type AccountHttpConfig} from './config.ts';
 import {AccountHttpError} from './errors.ts';
-import type {RateRule} from './rate-limit.ts';
+import type {AccountRateLimiter, RateRule} from './rate-limit.ts';
 import {readBoundedJsonObject} from './request.ts';
 import type {createTurnstileGuard} from './turnstile.ts';
 
@@ -23,9 +23,9 @@ function typed(value: unknown): string | null {
 /** Both forms are for anyone, so no session or cookie is read. */
 export async function contactFormResponse(c: Context, options: {
   pool: Pool; outbox: EmailOutbox; config: Pick<AccountHttpConfig, 'portalOrigin' | 'production' | 'contactEmail' | 'company'>; operatorAccountId?: string; ip: string;
-  consume(rules: RateRule[]): Promise<void>; verifyBrowser?: ReturnType<typeof createTurnstileGuard>;
+  consume(rules: RateRule[]): Promise<void>; limiter: AccountRateLimiter; verifyBrowser?: ReturnType<typeof createTurnstileGuard>;
 }): Promise<Response> {
-  const {pool, outbox, config, ip, consume, verifyBrowser} = options;
+  const {pool, outbox, config, ip, consume, limiter, verifyBrowser} = options;
   const form = c.req.path === '/api/report' ? 'report' : 'contact';
   if (!servedForms(config)[form]) throw new AccountHttpError(404, 'not_found');
   if (c.req.method !== 'POST') throw new AccountHttpError(405, 'method_not_allowed');
@@ -40,13 +40,13 @@ export async function contactFormResponse(c: Context, options: {
   if (required.some(field => !(field in body)) || Object.keys(body).some(field => !allowed.includes(field))
     || !validLocale(locale) || report && body.goodFaith !== true || !validContactMessage(message)) throw new AccountHttpError(400, 'invalid_input');
   await verifyBrowser?.(ip, form, token ?? undefined);
-  // A refused connection must not spend another person's shared email allowance.
   await consume([{scope: `${form}-ip`, subject: ip, limit: 10, windowSeconds: 900}]);
-  if (message.from) await consume([{scope: `${form}-email`, subject: message.from, limit: 10, windowSeconds: 86400}]);
+  // Anyone can type another person's address, so a spent allowance leaves out the receipt and never refuses the report.
+  const receipt = report && message.from && (await limiter.consume([{scope: 'report-receipt', subject: message.from.replace(/\+.*@/, '@'), limit: 10, windowSeconds: 86400}])).allowed;
   const menuUrl = await transaction(pool, async client => {
     await outbox.enqueueContactMessage(client, message, options.operatorAccountId || undefined);
     if (!report) return;
-    if (message.from) await outbox.enqueue(client, 'report_receipt', {email: message.from, sentAt: message.sentAt, locale: message.locale});
+    if (receipt) await outbox.enqueue(client, 'report_receipt', {email: message.from!, sentAt: message.sentAt, locale: message.locale});
     return publicMenuUrl(client, message.address!);
   });
   return c.json({status: 'accepted', ...(menuUrl && {menuUrl})}, 202);
