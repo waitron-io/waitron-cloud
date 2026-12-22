@@ -5,7 +5,8 @@ for venues running Waitron, including remote access, backups, recovery, hosted
 instances, bookings and reporting.
 
 Registration, account identity, email delivery and a bilingual account portal are implemented;
-no Cloud service is deployed. Start with the [product and platform discussion](docs/product-and-platform.md),
+the Spain account portal is the only deployed service, with signup closed and no customers.
+Start with the [product and platform discussion](docs/product-and-platform.md),
 then the [launch evidence boundary](docs/launch-evidence.md) and the
 [cloud backlog](docs/backlog.md). The [documentation ownership map](docs/documentation-ownership.md)
 records the material moved from Waitron and the shared designs that remain there.
@@ -46,7 +47,7 @@ your account. The [account HTTP API](packages/account-http/README.md)
 exposes signup, sessions and
 recovery with shared request limits. Run it with `pnpm account:serve` after configuring
 the database, keys and origin and applying migrations. Local venue pairing and
-service adapters are implemented; live provider setup and deployment remain open.
+service adapters are implemented; live provider setup and deployment of the other services remain open.
 
 ## Run the account portal
 
@@ -110,7 +111,7 @@ The preview command remains independent of the database.
 For an approved production relay, select `CLOUD_MAIL_TRANSPORT=smtp` and configure
 TLS, authentication and your sender using the [production email guide](docs/production-email-implementation.md).
 Spain is the preferred email-processing location. The adapter is implemented and tested
-against a local TLS server; no live provider account or sender is configured.
+against a local TLS server; no live relay is configured for account mail.
 
 ## Local remote access
 

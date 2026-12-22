@@ -33,7 +33,11 @@ Keep the retained email, rate, factor, pairing and issuer keys in `TARGET_ENV`.
 PostgreSQL does not recreate those keys from the dump. If both projects use the
 same host and one-host network, take the source project down before starting the
 replacement. Run `source_cloud down` to release the port and network and keep
-the source volume for investigation.
+the source volume for investigation. If the source runs the email worker, use
+`source_cloud --profile email down`, because a plain `down` leaves the worker and
+the network running. Leave the profile off the replacement until it takes live
+traffic: a worker there would send any unexpired email still waiting in the
+restored queue, including email the source sent after the backup.
 
 ```bash
 (cd "$(dirname "$dump")" && sha256sum --check "$(basename "$dump").sha256") &&

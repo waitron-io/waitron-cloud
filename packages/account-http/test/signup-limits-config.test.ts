@@ -24,3 +24,12 @@ test('invalid limits fail startup instead of silently weakening sign-up admissio
     assert.throws(() => accountHttpConfig({...environment,CLOUD_SIGNUP_LIMITS: setting}), /Invalid sign-up limits/);
   }
 });
+
+test('the invited sign-up address is absent by default, normalised when set and refused without echoing a bad value', () => {
+  assert.equal('signupEmail' in accountHttpConfig(environment), false);
+  assert.equal(accountHttpConfig({...environment, CLOUD_SIGNUP_EMAIL: ' Owner@Example.TEST '}).signupEmail, 'owner@example.test');
+  for (const setting of ['', ' ', 'owner', 'owner@localhost', 'owner@example.test,second@example.test']) {
+    assert.throws(() => accountHttpConfig({...environment, CLOUD_SIGNUP_EMAIL: setting}),
+      {message: 'Invalid account HTTP configuration'}, setting);
+  }
+});

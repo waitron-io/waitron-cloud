@@ -66,6 +66,13 @@ Certificate trust uses Node's certificate store; custom deployments can add a tr
 CA through `NODE_EXTRA_CA_CERTS`. The adapter always verifies the relay certificate and completes authentication
 before sending message data; a trusted certificate alone is not enough.
 
+On one host, the [email worker profile](../deploy/one-host/README.md#invite-one-owner)
+runs this worker, and its `CLOUD_SMTP_CA_FILE` setting supplies a private CA. Set
+`CLOUD_SIGNUP_EMAIL` on the account service to send signup links to one address only.
+Any other address gets the same reply and no email. Without the setting, the account
+service accepts any address; an empty or invalid value stops it at start.
+Of the deployment stacks, only one-host passes that setting on.
+
 Run `pnpm mail:worker` continuously or `pnpm mail:worker --once` for one due message.
 `pnpm mail:status` reads queue counts using only `DATABASE_URL`. Provider failures
 are saved with fixed diagnostic codes; `--once` exits successfully after recording
@@ -84,6 +91,48 @@ A permanent SMTP rejection stops retries. Temporary responses, connection failur
 and authentication/certificate errors retry within the queue's existing limits.
 Correct configuration before the attempts or token lifetime run out. Terminal
 messages cannot be replayed after their encrypted payload has been erased.
+
+## What the live step needs
+
+Each item needs the owner's approval first. The commands shown only read, except
+`create-email-identity` in item 4. Run the Amazon ones signed in to the Production account.
+The commands that create the Amazon resources come with the Paris change.
+
+1. **Sign-in policy.** Check and set `CLOUD_FACTOR_POLICY` on the live account service before
+   the first signup. Without it, a correct password in a new browser gets a 503. This prints
+   whether it is set; if it is not, copy the line from the
+   [sample settings](../deploy/one-host/.env.example) and run the one-host `up` command again.
+
+   ```sh
+   docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml \
+     exec account node -p 'process.env.CLOUD_FACTOR_POLICY ? "set" : "not set"'
+   ```
+
+2. **Paris sending in the code.** Spain's trusted policy has no qualified email flow, so
+   Cloud refuses Amazon SES today. The Paris entry is a separate change. Production is also
+   blocked on a key-retirement and recovery design ([backlog](backlog.md), D102): the owner
+   must approve one, or accept the gap for one address.
+3. **Sender.** On 7 December 2026 the owner verified the `es.waitron.io` domain and one
+   mailbox in Paris, and an alert arrived with SPF, DKIM and DMARC passing. A sender at
+   that domain should need no new DNS record. Check that the domain still reads as verified:
+
+   ```sh
+   aws sesv2 get-email-identity --region eu-west-3 --email-identity es.waitron.io \
+     --query '{verified: VerifiedForSendingStatus, dkim: DkimAttributes.Status, mailFrom: MailFromAttributes}'
+   ```
+
+4. **Sending limit.** Amazon's restricted mode sends only to verified addresses. The invited
+   owner must first click a link in an email from Amazon. Leaving restricted mode is a
+   separate request, needed before a second customer. The first command shows the current mode
+   and limits; the second sends the owner Amazon's email.
+
+   ```sh
+   aws sesv2 get-account --region eu-west-3 --query '{production: ProductionAccessEnabled, quota: SendQuota}'
+   aws sesv2 create-email-identity --region eu-west-3 --email-identity owner@example.test
+   ```
+
+5. **Amazon resources.** A configuration set, a notification topic, two queues with a key and
+   their permissions, and a sending user of its own. Price them before asking.
 
 ## Before enabling live delivery
 
@@ -114,8 +163,7 @@ the qualified account/provider. Obtain separate owner authority for each hands-o
 account, sender/domain or live-testing action; a date grants no authority.
 The transport implementation does not pretend those operational pieces are deployed.
 There is no automatic cross-country or provider fallback. D102 must qualify the
-selected EU SES path before enabling it. The public portal routes are still a
-separate implementation.
+selected EU SES path before enabling it.
 
 SES selection reconciled 2026-10-22; transport source retained from the 2026-09-22 implementation:
 

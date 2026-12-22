@@ -411,6 +411,10 @@ warning. The hosted SES pilot keeps it in the local inbox. Test Cloud supplies t
 operator account in its action demo. Further sign-ups remain subject to their
 usual connection and domain limits.
 
+Set `CLOUD_SIGNUP_EMAIL` to accept sign-ups from one address only. Any other address gets
+the same `202` and no email, and a link already sent to one is refused as invalid. An empty
+or malformed value stops the service at start.
+
 Set `CLOUD_SIGNUP_LIMITS` as a JSON object to override limits for a synthetic fixture.
 The JSON below shows the default for each key.
 

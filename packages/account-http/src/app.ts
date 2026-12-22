@@ -309,6 +309,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
         if (path === '/signup/request') {
           const decision = await limiter.consume([{scope: 'signup-request-hour-ip', subject: ip, limit: config.signupLimits.requestsPerHour, windowSeconds: 3600}]);
           if (!decision.allowed) throw new AccountHttpError(429, 'signup_rate_limited', decision.retryAfterSeconds);
+          if (config.signupEmail && email !== config.signupEmail) return c.json({status: 'accepted'}, 202);
           return c.json(await signup.request(email!, locale, config.signupLimits), 202);
         }
         await consume([{scope: `${path}-ip`, subject: ip, limit: 10, windowSeconds: 900}]);
@@ -320,6 +321,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
         if (path === '/signup/complete') {
           let warningDay: string | undefined;
           const account = await signup.completeAccount(body.token!, {password: body.password!}, async (client, address) => {
+            if (config.signupEmail && address !== config.signupEmail) throw new SignupError('verification_unavailable');
             warningDay = await admitSignup(client, limiter, config.signupLimits, ip, address);
           });
           if (warningDay) await warnAboutSignupVolume(pool, outbox, options.operatorAccountId, warningDay, config.signupLimits.operatorWarningThreshold);

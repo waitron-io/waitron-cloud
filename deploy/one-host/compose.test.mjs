@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
+import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import test from 'node:test';
+import {factorConfigFromEnv} from '../../packages/account-http/src/config.ts';
 import {guestMenuAuthority} from '../../packages/remote-access/src/config.ts';
 
 const inputs = {
@@ -20,8 +24,8 @@ const inputs = {
   CLOUD_INSTALLATION_ISSUER_KEY: 'sample-issuer',
 };
 
-function render(overrides = {}) {
-  const args = ['compose', '--env-file', '/dev/null', '-f', 'deploy/one-host/compose.yaml', 'config', '--format', 'json'];
+function render(overrides = {}, {envFile = '/dev/null', profiles = []} = {}) {
+  const args = ['compose', ...profiles.flatMap(profile => ['--profile', profile]), '--env-file', envFile, '-f', 'deploy/one-host/compose.yaml', 'config', '--format', 'json'];
   const env = {...process.env};
   for (const key of Object.keys(env)) {
     if (key.startsWith('CLOUD_') || key.startsWith('COMPOSE_')) delete env[key];
@@ -29,8 +33,8 @@ function render(overrides = {}) {
   return spawnSync('docker', args, {encoding: 'utf8', env: {...env, ...inputs, ...overrides}});
 }
 
-function deployment() {
-  const result = render({CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID: 'ambient-shell-value'});
+function deployment(overrides = {}, options) {
+  const result = render({CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID: 'ambient-shell-value', ...overrides}, options);
   assert.ifError(result.error);
   assert.equal(result.status, 0, result.stderr);
   return JSON.parse(result.stdout);
@@ -56,7 +60,7 @@ test('one-host publishes HTTPS and keeps the production account and database pri
 });
 
 test('one-host confines credentials and leaves the menu disabled', () => {
-  const {services} = deployment();
+  const {services} = deployment({}, {profiles: ['email']});
   for (const [name, service] of Object.entries(services)) {
     const env = service.environment ?? {};
     assert.equal(env.CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID, undefined, name);
@@ -65,7 +69,8 @@ test('one-host confines credentials and leaves the menu disabled', () => {
     assert.equal(service.privileged, undefined, name);
     assert.ok(!(service.volumes ?? []).some(volume => volume.source === '/var/run/docker.sock'), name);
     for (const key of ['CLOUD_EMAIL_KEYS', 'CLOUD_FACTOR_KEYS', 'CLOUD_PAIRING_KEYS', 'CLOUD_HTTP_RATE_KEY', 'CLOUD_INSTALLATION_ISSUER_KEY']) {
-      assert.equal(env[key], name === 'account' ? inputs[key] : undefined, `${name}: ${key}`);
+      const holders = key === 'CLOUD_EMAIL_KEYS' ? ['account', 'email-worker'] : ['account'];
+      assert.equal(env[key], holders.includes(name) ? inputs[key] : undefined, `${name}: ${key}`);
     }
   }
   assert.equal(services.proxy.environment.DATABASE_URL, undefined);
@@ -85,6 +90,67 @@ test('one-host opens demo signup at the account and proxy only for an explicit r
     assert.equal(services.account.environment.CLOUD_DEMO_PAIRING, expected);
     assert.equal(services.proxy.environment.CLOUD_DEMO_PAIRING, expected);
   }
+});
+
+test('one-host runs the email worker only when its profile is on', () => {
+  const smtp = {CLOUD_SMTP_HOST: 'relay.example.test', CLOUD_SMTP_PORT: '2465', CLOUD_SMTP_USER: 'sample-user',
+    CLOUD_SMTP_PASSWORD: 'sample-smtp-password', CLOUD_MAIL_FROM: 'accounts@example.test'};
+  const {services} = deployment(smtp, {profiles: ['email']});
+  assert.deepEqual(Object.keys(services).sort(), ['account', 'email-worker', 'migrate', 'postgres', 'proxy']);
+  const {'email-worker': worker, account} = services;
+  assert.deepEqual(worker.command, ['node', 'packages/registration/src/email-worker-cli.ts']);
+  assert.deepEqual(worker.environment, {...smtp, NODE_ENV: 'production', CLOUD_MAIL_TRANSPORT: 'smtp',
+    DATABASE_URL: account.environment.DATABASE_URL, CLOUD_PORTAL_ORIGIN: account.environment.CLOUD_PORTAL_ORIGIN,
+    CLOUD_EMAIL_ACTIVE_KEY_ID: inputs.CLOUD_EMAIL_ACTIVE_KEY_ID, CLOUD_EMAIL_KEYS: inputs.CLOUD_EMAIL_KEYS,
+    NODE_EXTRA_CA_CERTS: '/run/one-host/relay-ca.pem'});
+  for (const [overrides, source] of [[{}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: ''}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: '/sample/relay-ca.pem'}, '/sample/relay-ca.pem']]) {
+    const {volumes} = deployment(overrides, {profiles: ['email']}).services['email-worker'];
+    assert.deepEqual(volumes.map(({type, source, target, read_only}) => ({type, source, target, read_only})),
+      [{type: 'bind', source, target: '/run/one-host/relay-ca.pem', read_only: true}]);
+    assert.equal(volumes[0].bind.create_host_path ?? false, false);
+  }
+  assert.equal(worker.ports, undefined);
+  assert.equal(worker.read_only, true);
+  assert.equal(worker.restart, 'unless-stopped');
+  assert.equal(worker.depends_on.migrate.condition, 'service_completed_successfully');
+  for (const [name, service] of Object.entries(services)) {
+    if (name !== 'email-worker') assert.equal(service.environment.CLOUD_SMTP_PASSWORD, undefined, name);
+  }
+  assert.equal(deployment({}, {profiles: ['email']}).services['email-worker'].environment.CLOUD_SMTP_PORT, '465');
+});
+
+test('one-host gives the invited address to the account and only a flag to the proxy', () => {
+  for (const [overrides, flag] of [[{}, ''], [{CLOUD_SIGNUP_EMAIL: ''}, ''], [{CLOUD_SIGNUP_EMAIL: 'owner@example.test'}, 'true']]) {
+    const {services} = deployment(overrides, {profiles: ['email']});
+    // Compose renders an unset bare key as null and leaves it out of the container.
+    assert.equal(services.account.environment.CLOUD_SIGNUP_EMAIL ?? undefined, overrides.CLOUD_SIGNUP_EMAIL);
+    assert.equal(services.proxy.environment.CLOUD_INVITED_SIGNUP, flag);
+    for (const [name, service] of Object.entries(services)) {
+      if (name === 'account') continue;
+      assert.equal('CLOUD_SIGNUP_EMAIL' in service.environment, false, name);
+      assert.doesNotMatch(JSON.stringify(service), /owner@example\.test/, name);
+    }
+  }
+});
+
+test('the one-host sample settings keep sign-up closed and carry the Spain sign-in policy', t => {
+  const sample = 'deploy/one-host/.env.example';
+  const {account, proxy} = deployment({}, {envFile: sample}).services;
+  assert.equal(account.environment.CLOUD_SIGNUP_EMAIL ?? undefined, undefined);
+  assert.equal(proxy.environment.CLOUD_INVITED_SIGNUP, '');
+  const perAccount = {limit: 30, windowSeconds: 900}, perAddress = {limit: 30, windowSeconds: 60};
+  assert.deepEqual({...factorConfigFromEnv(account.environment).policy}, {
+    loginLifetimeMs: 300000, pendingLifetimeMs: 300000, challengeAttempts: 10, enrolmentAttempts: 10,
+    loginAccount: perAccount, completeIp: perAddress, completeAccount: perAccount,
+    completeChallenge: {limit: 10, windowSeconds: 300}, manageIp: perAddress, manageAccount: perAccount,
+  });
+  const directory = mkdtempSync(join(tmpdir(), 'one-host-env-'));
+  t.after(() => rmSync(directory, {recursive: true}));
+  const envFile = join(directory, '.env');
+  writeFileSync(envFile, `${readFileSync(sample, 'utf8')}\nCLOUD_SIGNUP_EMAIL=owner@example.test\n`);
+  const invited = deployment({}, {envFile}).services;
+  assert.equal(invited.account.environment.CLOUD_SIGNUP_EMAIL, 'owner@example.test');
+  assert.equal(invited.proxy.environment.CLOUD_INVITED_SIGNUP, 'true');
 });
 
 test('one-host refuses to render without its required settings', () => {

@@ -270,11 +270,12 @@ release checks. See [the remaining consent qualifications](backlog/translation.m
 
 Accounts, sign-in and recovery, pairing, remote access, backups with verified restores,
 monitoring, email, guest menus, translation, handover and the test-only billing pages are
-built and exercised by local or test-Cloud checks only. The portal has Account, Venues, Remote
-access and, for eligible accounts, Billing. **No public Cloud service is deployed;** live
-providers, senders and public deployment remain open. This file owns Cloud product and
-platform work; Waitron's backlog owns the on-prem application and its side of the
-integration. Start with the [product discussion](product-and-platform.md); the
+built and exercised by local or test-Cloud checks. The portal has Account, Venues, Remote
+access and, for eligible accounts, Billing. **Only the Spain account portal is deployed:** it has
+been publicly reachable at `es.waitron.io` since 7 December 2026, with signup closed and no
+customers. Live providers, account email and the other public services remain open. This
+file owns Cloud product and platform work; Waitron's backlog owns the on-prem application
+and its side of the integration. Start with the [product discussion](product-and-platform.md); the
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
@@ -548,9 +549,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    (A1018) and D608's owner checks. P7 recovers a self-contained
    country without P3 permits; P2 and legal/provider gates remain. The
    [Spain outside checker](../deploy/outside-monitor/README.md) covers portal readiness
-   and one operator email per outage. It still needs host enrolment, a controlled
-   delivery check and an independent check of the checker. Neither answer grants
-   live/provider authority.
+   and one operator email per outage. It has run on its host
+   since 7 December 2026, when the owner received one controlled alert. It still needs an
+   independent check of the checker. Neither answer grants live/provider authority.
    Cloud agrees the [revised A1018 direction](waitron-integration-contract.md#handover-between-local-and-hosted-machines-a1018)
    at Waitron `d9252ac34f2b7e946e1154dd5af1a443c2c39ad4`, including the owner’s
    15:37 correction: after controlled or emergency takeover M2 alone handles AEAT.
@@ -940,12 +941,15 @@ implementation or production evidence.
   portal outage, including credential expiry and revocation.
 - **Independent countries and the worldwide admin console (P3 / D112-S).** The
   [Replacement P3](superpowers/plans/2026-10-22-cloud-global-country-split.md)
-  leaves public hosting, DNS/certificate delivery and provider qualification open.
+  leaves public hosting beyond the Spain account portal, DNS/certificate delivery and
+  provider qualification open.
   The [one-host account setup](../deploy/one-host/README.md) covers local
-  HTTPS and signed pairing. The Spain pilot still needs owner onboarding and
-  email delivery, the guest-only tunnel and menu switch qualified on the Spain deployment,
-  a public guest check on the production setup, encrypted off-host backup recovery,
-  live qualification of the [outside email alert](../deploy/outside-monitor/README.md)
+  HTTPS and signed pairing, an email worker, and signup limited to one invited
+  address. On 22 December 2026 an invited owner signed up, paired a Waitron
+  server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
+  still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
+  the guest-only tunnel and menu switch qualified on the Spain deployment,
+  a public guest check on the production setup, encrypted off-host backup recovery
   and sizing of the complete workload.
   D713 makes one named preproduction box available for the gateway check with
   [temporary settings](waitron-integration-contract.md#box-tunnel-key-submission).

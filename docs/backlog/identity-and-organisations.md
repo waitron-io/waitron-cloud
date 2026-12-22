@@ -20,8 +20,8 @@ checked locally, in English and Spanish. The package guides and tests describe t
   reconciliation and delivery alerts before public use ([SMTP adapter](../production-email-implementation.md)).
   A timeout or crash after provider acceptance may duplicate an email.
 - **Keys.** Choose and operate the production email and factor key stores; retain each database
-  backup's matching key set. No production factor policy or key configuration is selected
-  ([operator guide](../authenticator-app.md)). Session cleanup keeps factor-referenced rows until
+  backup's matching key set. Spain's sign-in policy is chosen
+  ([operator guide](../authenticator-app.md)); no production key configuration is selected. Session cleanup keeps factor-referenced rows until
   a separate retention policy is approved. Password reset keeps the factor, and factor changes
   end every session (approved policy).
 - **Recovery for legacy accounts.** Define it separately for unverified and passwordless

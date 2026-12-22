@@ -1,7 +1,9 @@
 # Decide what you can claim before launch
 
-Waitron Cloud has completed its first milestone with local fixtures. It has not
-deployed a public cloud service. Use this page to keep those two facts separate.
+Waitron Cloud has completed its first milestone with local fixtures. Its only public
+service is the Spain account portal, reachable at `es.waitron.io` since 7 December 2026
+with signup closed and no customers. Use this page to keep local proof and public
+service separate.
 
 The local evidence proves that the Cloud and Waitron contracts compose under the
 tested conditions. Provider documentation proves that suitable services exist in
