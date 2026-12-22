@@ -251,7 +251,26 @@ compose rm --stop --force gateway menu-worker
 
 Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
 
-To [block a venue's guest menu](../../docs/menu-blocks.md), set `CLOUD_CONTACT_EMAIL` and, for an alert when the owner's email fails, `CLOUD_OPERATOR_ACCOUNT_ID`, then run `compose up -d account`.
+Update every email worker, and check that no old one still runs, before you set `CLOUD_CONTACT_EMAIL` or
+update the account service. `docker ps --filter label=com.docker.compose.service=email-worker` lists the
+ones on this machine, including those of another Compose project.
+A worker left from the previous version can give up on a report after about 45 minutes, with no alert. Set
+`CLOUD_IMAGE` to the new image, then run:
+
+```sh
+compose --profile email up -d --wait --wait-timeout 90 email-worker
+```
+
+To [block a venue's guest menu](../../docs/menu-blocks.md), set `CLOUD_CONTACT_EMAIL` and, for an alert when the owner's email, a report or a contact message cannot be delivered, `CLOUD_OPERATOR_ACCOUNT_ID`, then run `compose up -d account`.
+
+`CLOUD_CONTACT_EMAIL` also turns on the public `/report` page. The `/contact` page needs the four
+`CLOUD_COMPANY_` settings too. Set all four or none: a partial set stops the account service, and its
+log names the setting. Reports and messages are emailed, so the `email` profile must be running.
+
+Do not set `CLOUD_CONTACT_EMAIL` on the live machine until the owner allows email to people other than the
+[pilot's owner](../../docs/production-email-implementation.md#what-the-owner-allowed): `/report` sends a
+receipt to any address a visitor types. Before any menu goes public, open `/report` and `/contact` on the
+portal's address and check that both answer.
 
 After a database restore, [Open traffic](../../docs/database-recovery.md#open-traffic) starts the menu. That guide uses a new Compose project name, which gives the gateway an empty volume. If you kept the old name instead, stop the menu and delete the lists of boxes that the gateway saved before you follow it. Otherwise the gateway refuses the new lists and closes every menu within ten minutes. Each volume name starts with the project name and ends with the cell name. Leave out a volume that does not exist.
 

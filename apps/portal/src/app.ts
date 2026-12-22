@@ -23,7 +23,6 @@ import {BillingController} from './billing-controller.ts';
 import {DiagnosticController} from './diagnostic-controller.ts';
 import { render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
-import type {WtFormActions} from '@waitron-io/ui-core/components/wt-form-actions';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
 import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
@@ -31,6 +30,7 @@ import { chooseLocale, translations, type Copy, type Locale } from './locale.ts'
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
 import { accountPages, screen } from './screens.ts';
+import { focusRedLine } from './page-parts.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
 import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
@@ -560,14 +560,7 @@ export class PortalApp {
       if (field) field.focus(); else this.#focusRefusal();
     });
   }
-  #focusRefusal() {
-    queueMicrotask(async () => {
-      const row = [...this.root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
-      await row?.updateComplete;
-      const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
-      if (line) { line.tabIndex = -1; line.focus(); }
-    });
-  }
+  #focusRefusal() { focusRedLine(this.root); }
   async loadPairingBusinesses() {
     const route = this.#route;
     this.error = undefined;

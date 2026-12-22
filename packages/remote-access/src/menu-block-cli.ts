@@ -24,7 +24,7 @@ const failed='Menu block failed; check the command, its input, the current block
 try{
  const [mode,venueId,...extra]=process.argv.slice(2);
  if(extra.length||(venueId!==undefined&&!isUuid(venueId))
-  ||!(mode==='block'?venueId===undefined:mode==='lift'?venueId!==undefined:mode==='list'))throw new Error();
+  ||!(mode==='block'?venueId===undefined:mode==='lift'?venueId!==undefined:mode==='reports'?venueId===undefined:mode==='list'))throw new Error();
  const settings=mode==='block'?blockSettings(process.env):undefined;
  const connection=new URL(process.env.DATABASE_URL??'');
  if(!['postgres:','postgresql:'].includes(connection.protocol)||!connection.hostname)throw new Error();
@@ -50,6 +50,8 @@ try{
   const [placed]=await transaction(pool,async client=>withEmails(client,[await blockMenuAndEmailOwner(client,outbox,input,options)]));
   result=placed!.ownerEmail?placed:{...placed,warning:'The menu is blocked, but the venue has no owner to email. Send the reasons another way.'};
  }else if(mode==='lift')[result]=await transaction(pool,async client=>withEmails(client,[await liftMenuBlock(client,venueId!)]));
+ else if(mode==='reports')result=(await pool.query(`SELECT m.form,e.created_at AS "sentAt",CASE WHEN e.status IN ('pending','processing') THEN 'waiting' ELSE 'failed' END AS outcome
+  FROM contact_messages m JOIN email_outbox e ON e.id=m.outbox_id WHERE e.status<>'sent' ORDER BY e.created_at,e.id`)).rows;
  else{
   const blocks=await withEmails(pool,await listMenuBlocks(pool,venueId));
   result={current:blocks.filter(block=>!block.liftedAt),past:blocks.filter(block=>block.liftedAt)};

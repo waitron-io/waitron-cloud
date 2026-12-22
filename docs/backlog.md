@@ -202,8 +202,11 @@ lawyer confirms it. [Detail](backlog/digital-services-act.md).
 
 The command that blocks a venue's menus is built and tested locally, but not deployed. It records the
 reasons and emails them to the owner, and the portal shows them. [Its guide](menu-blocks.md) covers
-official orders and danger to life. Still open: the report form, the contact page, the choice of
-`CLOUD_CONTACT_EMAIL`, and a deployed worker to send the emails (D747).
+official orders and danger to life. The report and contact pages and their server are built and
+tested locally: what was typed is emailed to the contact address, and the person who reported gets a
+receipt. Still open: the links to the report page on the box's menus, the choice of `CLOUD_CONTACT_EMAIL`,
+the company's details, permission to send real email to people other than the pilot's owner, and a
+deployed worker to send the emails (D747).
 
 ## Custom domains with one record, and names that follow the venue
 
@@ -317,7 +320,7 @@ movement and outage behaviour against the [requirements and deliberate limits](b
 
 ## Cloud signup and business moves
 
-Qualify and enable Turnstile for public sign-up and password-reset email. The account
+Qualify and enable Turnstile for public sign-up and password-reset email, reports and contact messages. The account
 service and both test launchers support opt-in configuration. Deployments continue
 to use the existing email confirmation and connection, mailbox and domain limits
 until keys are set. Qualify the live widget with the portal's content security and

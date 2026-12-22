@@ -88,6 +88,10 @@ function matchProductionGuestMenu(target:string):MenuKind|undefined{
  const first=target.split(/[/?]/,2)[1]??'';
  if(!productionReservedPaths.has(first))return matchGuestMenu(target);
 }
+/** The menu page a public path belongs to, without the dish. Undefined when the path is not a menu's. */
+export function menuPagePath(path:string):string|undefined{
+ return matchProductionGuestMenu(path)==='page'?dishPage.exec(path)?.[1]??path:undefined;
+}
 async function authorizeGuestMenu(path:string,signal:AbortSignal):Promise<boolean>{
  const response=await fetch(`http://${guestMenuAuthority.host}:${guestMenuAuthority.port}/guest-menu/${path}`,{
   method:'GET',redirect:'error',signal:AbortSignal.any([signal,AbortSignal.timeout(2000)]),

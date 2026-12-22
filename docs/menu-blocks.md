@@ -11,6 +11,52 @@ Waitron's block, and lifting it leaves the owner's own block in place.
 A block belongs to one venue. A preparation venue that goes live keeps its block. If the owner sets
 up the same restaurant again as a new venue, block the new one too.
 
+## Reports and contact messages
+
+Anyone can report illegal content at `/report` or write to Waitron at `/contact`. Both pages are built
+and tested locally, but not deployed. The portal links to the ones that are on from the foot of every page.
+In production, `/contact` also needs the four `CLOUD_COMPANY_` settings.
+
+Each report or message is an email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in. Cloud
+erases its text once the email is sent or given up. A database backup made before then still holds the
+text, encrypted.
+
+A report gives the web address, the explanation, whether it involves sexual abuse of children, and the
+person's name and email. A report about sexual abuse of children can leave out both.
+
+- **The receipt is automatic.** A person who gave an email address is told that the report arrived and
+  that a person will read it. One mailbox gets at most ten receipts a day. Reports after that still
+  arrive, but send no receipt.
+- **Send your decision yourself.** Reply to the email: the reply goes to the person who reported. Say
+  what you decided and how they can challenge it
+  ([Digital Services Act](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32022R2065),
+  Article 16(5)). The email of an anonymous report has no reply address.
+- **The report's text is a stranger's.** The web address may not be a menu, or not the one described.
+  Open it with care.
+
+Cloud keeps trying for seven days when the mail service does not accept a report or a message for
+Waitron, so a mailbox corrected in that time still gets it. Each one keeps the address it was queued
+for: changing `CLOUD_CONTACT_EMAIL` moves only later ones. If Cloud gives up, the operator account,
+if one is set and verified, gets one alert, without any of the text.
+
+**Accepted is not delivered.** If the contact mailbox returns an email after the mail service accepted
+it, Cloud has already erased the text, sends no alert and does not list it. Test the mailbox before you
+turn the pages on. Once Cloud processes returned mail, which the pilot does not, a permanent return also
+blocks the address. Later reports then wait, and are given up after seven days unless the block is removed.
+
+A receipt is tried for seven days too, but a refused one is given up at once. A lost receipt alerts
+nobody.
+
+To see which reports and messages the mail service has not accepted, using the shell function under
+[Settings](#settings):
+
+```sh
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts reports
+```
+
+It prints the form, the time and `waiting` or `failed` for each one. A failed one cannot be recovered,
+because Cloud erases the text of an email it gives up.
+
 ## Before you block
 
 - Decide yourself. No software may choose the content or make the decision, because the email says
@@ -29,21 +75,35 @@ keys. Set the first and last settings below in its `.env` file.
 
 | Setting | What it is for |
 | --- | --- |
-| `CLOUD_CONTACT_EMAIL` | The address the owner writes to, in the email and in the portal. Required to block |
+| `CLOUD_CONTACT_EMAIL` | The address the owner writes to, in the email and in the portal. It also receives reports and contact messages. Required to block |
 | `CLOUD_EMAIL_KEYS`, `CLOUD_EMAIL_ACTIVE_KEY_ID` | The keys that encrypt queued email. Required to block |
-| `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email cannot be delivered. It needs a verified email address |
+| `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email, a report or a contact message cannot be delivered. It needs a verified email address |
 
 If a required setting is missing, the command names it and blocks nothing.
 
-The owner's email needs the email worker. After an update, check that the worker runs the same version
-before you block a menu: an older worker cannot read this email, gives up on it after eight tries and
-alerts nobody.
+**`CLOUD_CONTACT_EMAIL` also opens `/report`, which sends a receipt to any address a visitor types.** Do
+not set it on the live machine until the owner allows email to people other than the
+[pilot's owner](production-email-implementation.md#what-the-owner-allowed).
 
-The commands below run from the repository root and use this shell function:
+The commands on this page run from the repository root and use this shell function:
 
 ```sh
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 ```
+
+**Update every email worker first, and check that no old one still runs.** Do it before you set `CLOUD_CONTACT_EMAIL`, before you
+update the account service and before you block a menu. Set `CLOUD_IMAGE` to the new image, then run:
+
+```sh
+compose --profile email up -d --wait --wait-timeout 90 email-worker
+```
+
+This also applies the database migrations, so update the account service straight afterwards.
+
+A worker still running the previous version cannot read these emails. It gives up on each after eight
+tries, about 45 minutes, and alerts nobody, so the report is lost. If that worker restarts, or
+opens a new database connection, after the migrations, it stops with `schema_incompatible`, and email
+waits until you update it.
 
 ## Block
 
@@ -136,7 +196,7 @@ happened to the owner's email:
 | `cancelled` | The person stopped being the venue's verified owner, or changed address, before it was sent. Write to the current owner yourself |
 | `null` | The venue had no verified owner when it was blocked |
 
-When the email fails, the operator account gets one alert email that names the venue. If no operator
+When the email fails, the operator account gets one alert email that gives the venue's ID. If no operator
 account is set, or the alert fails too, only `list` shows it. Cloud erases the text of the email once
 it is sent or given up, but keeps its outcome with the block.
 

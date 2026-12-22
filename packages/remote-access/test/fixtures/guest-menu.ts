@@ -24,3 +24,10 @@ export async function startGuestMenuTrial(pool:Pool,{organisationId,legalBusines
  const {day}=(await pool.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0];
  await billing.transition(scope,event(),{type:'start_trial',venueId,level:'connected',on:day});
 }
+
+export async function publicMenuHost(pool:Pool,{venueId,installationId}:{venueId:string;installationId:string},hostname:string){
+ const cell=randomUUID();
+ await pool.query("INSERT INTO remote_cells(id,country,provider,environment,suffix,subnet,public_key,endpoint) VALUES($1,'ES','aws','test','menu.example.test',7,'fixture-key','gateway.example.test:51820')",[cell]);
+ await pool.query("INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port) VALUES($1,$2,$3,'10.77.7.2','fixture-peer',443)",[venueId,installationId,cell]);
+ await pool.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'public',$1),('staff-'||$1,$2,'staff','staff-'||$1)",[hostname,venueId]);
+}

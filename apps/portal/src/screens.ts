@@ -1,6 +1,4 @@
-import {keyed} from 'lit/directives/keyed.js';
-import './turnstile-widget.ts';
-import {cloudLogo} from './cloud-logo.ts';
+import {browserCheck, cooldown, footLinks, pageHeader, retryBrowserCheck} from './page-parts.ts';
 import {accountBusinessesScreen} from './account-businesses-screen.ts';
 import {ownerRecoveryScreen} from './owner-recovery-screen.ts';
 import {ownerTransferScreen} from './owner-transfer-screen.ts';
@@ -22,7 +20,7 @@ import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-spinner';
 import type {PortalApp, Fields} from './app.ts';
-import type { Copy, Locale } from './locale.ts';
+import type { Copy } from './locale.ts';
 // ISO 3166-1 alpha-2 codes; Intl also names regions that are not countries.
 const countryCodes = 'AD AE AF AG AI AL AM AO AQ AR AS AT AU AW AX AZ BA BB BD BE BF BG BH BI BJ BL BM BN BO BQ BR BS BT BV BW BY BZ CA CC CD CF CG CH CI CK CL CM CN CO CR CU CV CW CX CY CZ DE DJ DK DM DO DZ EC EE EG EH ER ES ET FI FJ FK FM FO FR GA GB GD GE GF GG GH GI GL GM GN GP GQ GR GS GT GU GW GY HK HM HN HR HT HU ID IE IL IM IN IO IQ IR IS IT JE JM JO JP KE KG KH KI KM KN KP KR KW KY KZ LA LB LC LI LK LR LS LT LU LV LY MA MC MD ME MF MG MH MK ML MM MN MO MP MQ MR MS MT MU MV MW MX MY MZ NA NC NE NF NG NI NL NO NP NR NU NZ OM PA PE PF PG PH PK PL PM PN PR PS PT PW PY QA RE RO RS RU RW SA SB SC SD SE SG SH SI SJ SK SL SM SN SO SR SS ST SV SX SY SZ TC TD TF TG TH TJ TK TL TM TN TO TR TT TV TW TZ UA UG UM US UY UZ VA VC VE VG VI VN VU WF WS YE YT ZA ZM ZW'.split(' ');
 import {staffEmailScreen} from './staff-email-screen.ts';
@@ -63,23 +61,9 @@ export function screen(app: PortalApp) {
   // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
   const redLine = () => { refusalShown = true; return refusalText; };
   const browserCheckFailed = refusal === 'browserCheckFailed';
-  const retryBrowserCheck = () => html`<button type="button" slot=${browserCheckFailed ? 'start' : nothing} class="text-button" @click=${() => app.retryTurnstile()}>${c.retry}</button>`;
-  const action = (label: string, fn = () => {void app.submit();}) => html`<wt-form-actions .error=${redLine()}>${browserCheckFailed ? retryBrowserCheck() : nothing}<wt-button variant="primary" id="submit" .disabled=${!!app.waiting || app.pending||app.authenticator.pending || (app.requiresTurnstile && !app.turnstileToken) || (app.path === '/login' && app.passkeys.pending)}
+  const action = (label: string, fn = () => {void app.submit();}) => html`<wt-form-actions .error=${redLine()}>${browserCheckFailed ? retryBrowserCheck(app, true) : nothing}<wt-button variant="primary" id="submit" .disabled=${!!app.waiting || app.pending||app.authenticator.pending || (app.requiresTurnstile && !app.turnstileToken) || (app.path === '/login' && app.passkeys.pending)}
     .loading=${app.pending} @click=${fn}>${app.pending ? c.wait : label}</wt-button></wt-form-actions>`;
-  const browserCheck = () => {
-    if (!app.showTurnstile) return nothing;
-    let control;
-    if (browserCheckFailed) control = nothing;
-    else if (app.turnstileUnavailable || !app.turnstileSiteKey) control = retryBrowserCheck();
-    else control = html`${keyed(app.locale, html`<turnstile-widget tabindex="-1" role="group" aria-label=${c.browserCheckLabel}
-        .siteKey=${app.turnstileSiteKey} .locale=${app.locale}
-        .action=${app.path === '/signup' ? 'signup' : 'password_reset'}
-        @check-result=${(event: CustomEvent<string | null>) => app.checkResult(event.detail)}></turnstile-widget>`)}
-      ${app.turnstileToken ? nothing : html`<p class="help" role="status">${c.browserChecking}</p>`}`;
-    return html`
-      <p class="help">${c.browserCheckNotice} <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">${c.browserCheckPrivacy}</a></p>
-      ${control}`;
-  };
+  const check = () => browserCheck(app, app.path === '/signup' ? 'signup' : 'password_reset', browserCheckFailed);
   const retryLink = app.path === '/signup' ? '/signup' : '/forgot-password';
   const accountPage = app.accountPage;
   const state = app.session.state;
@@ -127,7 +111,7 @@ export function screen(app: PortalApp) {
     content = html`<p>${app.link.invalid ? c.linkUnavailable : c.missingLink}</p><nav>${link(retryLink, c.requestLink)} ${link('/login', c.login)}</nav>`;
   } else if (app.requested) {
     content = html`<p role="status">${c.emailSent}</p>
-      ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>` : nothing}${app.setupPairing ? html`<p>${c.pairSetupEmail}</p>` : nothing}${browserCheck()}${action(c.resend)}
+      ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>` : nothing}${app.setupPairing ? html`<p>${c.pairSetupEmail}</p>` : nothing}${check()}${action(c.resend)}
       <button class="text-button" type="button" ?disabled=${app.pending} @click=${() => {app.requested = false; app.error = undefined; app.draw(); app.focusHeading();}}>${c.changeEmail}</button>
       ${app.setupPairing ? html`<p>${link('/login', c.login)}</p>` : nothing}`;
   } else if (app.path === '/login') {
@@ -138,13 +122,9 @@ export function screen(app: PortalApp) {
     content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.create)}`;
   } else if (app.path === '/reset-password') content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.savePassword)}<button type="button" class="text-button" ?disabled=${app.ownerRecovery.pending} @click=${()=>{void app.beginOwnerRecovery();}}>${c.ownerRecoveryLost}</button>`;
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
-    ${browserCheck()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
+    ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
-  const waiting = app.waiting;
-  const minutes = app.waitingForSignupEmail && waiting >= 60 ? Math.ceil(waiting / 60) : 0;
-  return html`<header><a class="brand" href="/" @click=${(event: MouseEvent) => app.follow(event, '/')}>${cloudLogo}</a>
-    <label class="language">${c.language}<select aria-label=${c.language} .value=${app.locale}
-      @change=${(event: Event) => app.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label></header>
+  return html`${pageHeader(app, event => app.follow(event, '/'))}
     ${accountNav}<main><wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
@@ -159,6 +139,6 @@ export function screen(app: PortalApp) {
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}
-        ${waiting ? html`<p class="help" role="status">${c.cooldown} ${minutes ? `${minutes} ${minutes === 1 ? c.minute : c.minutes}` : `${waiting} ${waiting === 1 ? c.second : c.seconds}`}</p>` : nothing}
-      </form>`}</wt-card></main>`;
+        ${cooldown(c, app.waiting, app.waitingForSignupEmail)}
+      </form>`}</wt-card></main>${footLinks(app)}`;
 }

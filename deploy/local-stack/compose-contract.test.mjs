@@ -104,8 +104,9 @@ test('translation is optional and receives provider settings without exposing th
  assert.equal(base.services['translation-worker'],undefined);
 });
 
-test('Compose passes the Turnstile keys and the contact address only to the account service in both stacks', () => {
- const keys = {CLOUD_TURNSTILE_SITE_KEY: 'test-site', CLOUD_TURNSTILE_SECRET_KEY: 'test-secret', CLOUD_CONTACT_EMAIL: 'contact@example.test'};
+test('Compose passes the Turnstile keys and the contact and company details only to the account service in both stacks', () => {
+ const keys = {CLOUD_TURNSTILE_SITE_KEY: 'test-site', CLOUD_TURNSTILE_SECRET_KEY: 'test-secret', CLOUD_CONTACT_EMAIL: 'contact@example.test',
+  CLOUD_COMPANY_NAME: 'Synthetic SL', CLOUD_COMPANY_ADDRESS: '1 Synthetic Street', CLOUD_COMPANY_TAX_NUMBER: 'B00000000', CLOUD_COMPANY_REGISTER_ENTRY: 'Synthetic register'};
  for (const files of [[], ['-f', 'deploy/test-cloud/compose.yaml']]) {
   const args = ['compose', '--env-file', '/dev/null', '-f', 'compose.yaml', ...files, 'config', '--format', 'json'];
   const {services} = JSON.parse(execFileSync('docker', args, {encoding: 'utf8', env: {...process.env, ...keys}}));

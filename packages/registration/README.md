@@ -77,7 +77,7 @@ for these PostgreSQL checks.
 `signup_invalid` identifies malformed input. `verification_unavailable` covers an
 unknown, expired or used token and an email that already has an account.
 Delivery failures are recorded by the worker. Temporary failures retry automatically;
-permanent rejections stop retrying. Database or
+permanent rejections stop retrying, except for a report or contact message. Database or
 queue failures still reject the request and roll back both records. The worker uses
 fixed error codes and never persists a provider's error message. See
 [reliable account email](../../docs/email-delivery-implementation.md) for the key

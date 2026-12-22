@@ -365,14 +365,17 @@ test('demoModeOffByDefault: only an explicit LAN demo passes the operator to the
  assert.throws(()=>testRuntimeEnvironment('account',config,{...enabled,NODE_ENV:'production'}),/demo/);
 });
 
-test('the contact address reaches only the account process, with no demo',async t=>{
+test('the contact address and company details reach only the account process, with no demo',async t=>{
  const {testRuntimeEnvironment}=await import('./runtime.mjs');
  const dir=await mkdtemp(join(tmpdir(),'cloud-contact-env-'));t.after(()=>rm(dir,{recursive:true,force:true}));const config=await bootstrap(dir);
- const settings={CLOUD_CONTACT_EMAIL:'contact@example.test'};
- assert.equal(testRuntimeEnvironment('account',config,settings).CLOUD_CONTACT_EMAIL,settings.CLOUD_CONTACT_EMAIL);
- assert.equal(testRuntimeEnvironment('account',config,{}).CLOUD_CONTACT_EMAIL,undefined);
- for(const role of ['migrate','email','monitor','usage','probe','backup','gateway','manifest','reconcile','storage','translation'])
-  assert.equal(testRuntimeEnvironment(role,config,settings).CLOUD_CONTACT_EMAIL,undefined,role);
+ const settings={CLOUD_CONTACT_EMAIL:'contact@example.test',
+  CLOUD_COMPANY_NAME:'Synthetic SL',CLOUD_COMPANY_ADDRESS:'1 Synthetic Street',CLOUD_COMPANY_TAX_NUMBER:'B00000000',CLOUD_COMPANY_REGISTER_ENTRY:'Synthetic register'};
+ for(const [name,value] of Object.entries(settings)){
+  assert.equal(testRuntimeEnvironment('account',config,settings)[name],value);
+  assert.equal(testRuntimeEnvironment('account',config,{})[name],undefined);
+  for(const role of ['migrate','email','monitor','usage','probe','backup','gateway','manifest','reconcile','storage','translation'])
+   assert.equal(testRuntimeEnvironment(role,config,settings)[name],undefined,role);
+ }
 });
 
 test('public remote settings persist a separate private ACME account and pass only to the Amazon worker',async t=>{

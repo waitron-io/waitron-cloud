@@ -6,7 +6,7 @@ import { translations } from '../src/locale.ts';
 declare global { interface Window {axe: typeof axe;} }
 for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dark'] as const)
   test(`${locale} ${colorScheme} account screens fit a phone and pass accessibility checks`,async()=>{
-    const f=await startPortalFixture();
+    const f=await startPortalFixture(undefined,undefined,undefined,undefined,false,undefined,undefined,undefined,undefined,undefined,undefined,'contact@example.test');
     try {
       const page=await f.browser.newPage({locale,colorScheme,viewport:{width:375,height:812}});page.setDefaultTimeout(5000);
       await page.route('**/api/account/session',route=>route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+600_000).toISOString(),billingTrialAvailable:true}}));
@@ -18,7 +18,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       const headings: Record<string, string> = {
         '/account': c.account, '/account/venues': c.venues, '/account/remote-access': c.remoteAccess, '/account/billing': c.billing,
       };
-      for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password',...Object.keys(headings)]) {
+      for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
         await page.goto(f.origin+route);await page.locator('wt-card').waitFor();
         if (route === '/receive-business') await page.getByRole('link', {name: c.accountLink, exact: true}).waitFor();
         if (route in headings) {
@@ -60,6 +60,9 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await page.setViewportSize({width: 375, height: 812});
         }
       }
+      await page.goto(`${f.origin}/report`);await page.getByRole('button',{name:translations[locale].send,exact:true}).click();
+      await page.locator('input[name=goodFaith][aria-invalid=true]').waitFor();
+      await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>await window.axe.run(document))).violations,[]);
       await page.goto(`${f.origin}/login`);await page.getByRole('button',{name:translations[locale].login,exact:true}).click();
       await page.locator('input[name=email][aria-invalid=true]').waitFor();
       await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>await window.axe.run(document))).violations,[]);

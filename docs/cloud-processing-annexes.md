@@ -87,12 +87,13 @@ AWS and EU SES selection, the actual OpenAI adapter, and candidate Anthropic and
 
 **English.** Waitron Cloud is the controller responsible for how your data is used
 for the browser check. We use Cloudflare Turnstile to protect sign-up and
-password-reset email requests from automated abuse. Our legal basis is our
+password-reset email requests, the form for reporting illegal content and the contact form
+from automated abuse. Our legal basis is our
 legitimate interest in protecting these services. Turnstile receives browser signals
 including your IP address, a fingerprint of how your browser sets up an encrypted
 connection (TLS), and your browser's user-agent header. The check includes a code
-identifying this site, its web address, the widget language and whether you are
-signing up or resetting your password.
+identifying this site, its web address, the widget language and which of these
+forms you are using.
 Waitron Cloud does not send the information you enter in the form to Turnstile.
 Waitron Cloud keeps records derived from your IP address and the check proof
 to limit repeat requests and prevent reuse of the same proof.
@@ -112,13 +113,14 @@ also complain to your data protection authority.
 
 **Español.** Waitron Cloud es responsable del tratamiento de tus datos para la
 comprobación del navegador. Usamos Cloudflare Turnstile para proteger las solicitudes
-de correo de registro y de restablecimiento de contraseña frente a abusos automatizados.
+de correo de registro y de restablecimiento de contraseña, el formulario para denunciar contenido
+ilegal y el de contacto frente a abusos automatizados.
 La base jurídica es nuestro interés legítimo en proteger estos servicios.
 Turnstile recibe señales del navegador, como tu dirección IP, una huella de cómo
 tu navegador establece una conexión cifrada (TLS) y la cabecera de agente de usuario
 del navegador. La comprobación incluye un código que identifica este sitio, su
-dirección web, el idioma del control y si te estás registrando o restableciendo
-tu contraseña. Waitron Cloud no envía a Turnstile los datos que introduces en
+dirección web, el idioma del control y cuál de estos formularios
+estás usando. Waitron Cloud no envía a Turnstile los datos que introduces en
 el formulario.
 Waitron Cloud conserva registros derivados de tu dirección IP y de la prueba de
 comprobación para limitar las solicitudes repetidas e impedir que se reutilice la
@@ -145,7 +147,7 @@ contact and retention separately.
 
 | Account surface | Supplier evidence | Open qualification |
 | --- | --- | --- |
-| Sign-up and password-reset email browser checks | `cloudflare-turnstile`, `ev-cloudflare-turnstile-v1` | Cloudflare processes browser signals to provide the check and acts as controller for detection improvement. The check is for Cloud account security. Public enablement awaits the supplier, transfer and cookie evidence. |
+| Browser checks for sign-up and password-reset email, reports and contact messages | `cloudflare-turnstile`, `ev-cloudflare-turnstile-v1` | Cloudflare processes browser signals to provide the check and acts as controller for detection improvement. The check protects Cloud accounts and its public forms. Public enablement awaits the supplier, transfer and cookie evidence. |
 
 The proposed authorisation process is **general written authorisation with 30 days'
 advance supplier-change notice**, subject to lawyer question 3. Thirty days is a

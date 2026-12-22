@@ -14,7 +14,7 @@ export { SignupStore, SignupError, defaultSignupMailLimits, type SignupEmail, ty
 export { PasswordRecoveryStore, PasswordRecoveryError, type PasswordRecoveryMailer } from './password-recovery.ts';
 export {AccountSecurityStore,AccountSecurityError,type EmailChangeMailer} from './account-security.ts';
 export { EmailOutbox, EmailWorker, emailDeliveryStatus, type EmailKind, type EmailDeliveryStatus } from './email-outbox.ts';
-export type { AccountEmail, AccountSignInCheck, MenuBlockReasons } from './account-input.ts';
+export type { AccountEmail, AccountSignInCheck, ContactMessage, MenuBlockReasons } from './account-input.ts';
 export { createSmtpAccountMailer, type SmtpAccountMailConfig } from './smtp-mailer.ts';
 export { EmailDeliveryError, type EmailDeliveryContext, type EmailDeliveryReceipt } from './email-delivery.ts';
 export { createLocalAccountMailer } from './local-mailer.ts';
@@ -295,7 +295,7 @@ export class RegistrationStore {
 
 export { transaction } from './transaction.ts';
 export {assertBillingTransaction} from './billing-transaction-guard.ts';
-export { normaliseEmail, validCalendarDay } from './account-input.ts';
+export { normaliseEmail, validCalendarDay, validContactMessage, validLocale } from './account-input.ts';
 export { PasskeyError, PasskeyStore } from './passkeys.ts';
 export type { PasskeyAuthenticationOptions, PasskeyCeremonyAdapter, PasskeyRegistrationOptions, PasskeySummary } from './passkeys.ts';
 export type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';

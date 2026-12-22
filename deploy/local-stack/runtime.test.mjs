@@ -17,12 +17,15 @@ test('operatorSettingReachesAccountOnly',async()=>{
   assert.equal(runtimeEnvironment(role,config,settings).CLOUD_OPERATOR_ACCOUNT_ID,undefined);
 });
 
-test('the contact address reaches only the account runtime',async()=>{
- const {config}=await configured(),settings={CLOUD_CONTACT_EMAIL:'contact@example.test'};
- assert.equal(runtimeEnvironment('account',config,settings).CLOUD_CONTACT_EMAIL,settings.CLOUD_CONTACT_EMAIL);
- assert.equal(runtimeEnvironment('account',config).CLOUD_CONTACT_EMAIL,undefined);
- for(const role of ['migrate','email','monitor','usage','probe','backup','gateway','manifest','reconcile','translation'])
-  assert.equal(runtimeEnvironment(role,config,settings).CLOUD_CONTACT_EMAIL,undefined);
+test('the contact address and company details reach only the account runtime',async()=>{
+ const {config}=await configured(),settings={CLOUD_CONTACT_EMAIL:'contact@example.test',
+  CLOUD_COMPANY_NAME:'Synthetic SL',CLOUD_COMPANY_ADDRESS:'1 Synthetic Street',CLOUD_COMPANY_TAX_NUMBER:'B00000000',CLOUD_COMPANY_REGISTER_ENTRY:'Synthetic register'};
+ for(const [name,value] of Object.entries(settings)){
+  assert.equal(runtimeEnvironment('account',config,settings)[name],value);
+  assert.equal(runtimeEnvironment('account',config)[name],undefined);
+  for(const role of ['migrate','email','monitor','usage','probe','backup','gateway','manifest','reconcile','translation'])
+   assert.equal(runtimeEnvironment(role,config,settings)[name],undefined,role);
+ }
 });
 
 test('sign-up limits reach only the account runtime', async () => {

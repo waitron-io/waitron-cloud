@@ -5,7 +5,7 @@ import { isIP } from 'node:net';
 import { connect, type TLSSocket } from 'node:tls';
 import nodemailer from 'nodemailer';
 import { EmailDeliveryError, type EmailDeliveryContext, type EmailDeliveryReceipt } from './email-delivery.ts';
-import { normaliseEmail, validMenuBlockedNotice, validOperatorWarning, type AccountEmail, type AccountNotification, type AccountSignInCheck, type OwnerTransferMail } from './account-input.ts';
+import { normaliseEmail, validContactMessage, validMenuBlockedNotice, validOperatorWarning, validReportReceipt, type AccountEmail, type AccountNotification, type AccountSignInCheck, type OwnerTransferMail } from './account-input.ts';
 import { accountMail, type AccountMailKind } from './account-mail.ts';
 import {sesSmtpHeaders,sesProviderReceipt} from './ses-smtp-metadata.ts';
 import {isValidatedSesFeedbackConfig,matchesVenueSesIdentity,type SesFeedbackConfig,type MailPurpose} from './ses-feedback-config.ts';
@@ -43,7 +43,7 @@ export function createSmtpDelivery(config:SmtpAccountMailConfig,trust:{ca?:strin
   // Capture configuration so a caller cannot change the destination or credential during a send.
   const {host, user, password, from} = config;
   const ca = Buffer.isBuffer(trust.ca) ? Buffer.from(trust.ca) : trust.ca;
-  return async (recipient:string,render:()=>{subject:string;text:string;html?:string},messageId:string,context?:EmailDeliveryContext,sender?:RelaySender):Promise<EmailDeliveryReceipt>=>{
+  return async (recipient:string,render:()=>{subject:string;text:string;html?:string;replyTo?:string},messageId:string,context?:EmailDeliveryContext,sender?:RelaySender):Promise<EmailDeliveryReceipt>=>{
     if(normaliseEmail(recipient)!==recipient)throw new EmailDeliveryError('delivery_rejected');
     const headers=ses?sesSmtpHeaders(ses,context?.ses):undefined;
     if(!ses&&context?.ses)throw new EmailDeliveryError('delivery_configuration');
@@ -79,7 +79,7 @@ export function createSmtpDelivery(config:SmtpAccountMailConfig,trust:{ca?:strin
       timer = setTimeout(abort, timeout);
       const rendered=render();
       const result = await Promise.race([abortPromise, transport.sendMail({from: {name: sender?.name ?? 'Waitron Cloud', address: venueFrom??from},
-        replyTo: sender && {name: '', address: sender.replyTo},
+        replyTo: sender ? {name: '', address: sender.replyTo} : rendered.replyTo,
         to: {address: recipient, name: ''}, subject: rendered.subject, text: rendered.text, html: rendered.html, messageId,headers})]);
       if (result.rejected.length || result.accepted.length !== 1) throw new EmailDeliveryError('delivery_rejected');
       const providerReceipt=ses?sesProviderReceipt(result.response):undefined;
@@ -101,12 +101,15 @@ export function createSmtpAccountMailer(config:SmtpAccountMailConfig,trust:{ca?:
   if(!message||typeof message.email!=='string'||normaliseEmail(message.email)!==message.email
    ||(kind==='operator_notice'&&!validOperatorWarning(message))
    ||(kind==='menu_blocked'&&!validMenuBlockedNotice(message))
-   ||(kind!=='menu_blocked'&&kind!=='operator_notice'&&kind!=='owner_transfer'&&kind!=='password_changed'&&kind!=='email_changed'&&kind!=='service_alert'&&(!('token' in message)||!/^[A-Za-z0-9_-]{43}$/.test(message.token)||!Number.isFinite(Date.parse(message.expiresAt)))))throw new EmailDeliveryError('delivery_rejected');
+   ||(kind==='contact_message'&&!validContactMessage(message))||(kind==='report_receipt'&&!validReportReceipt(message))
+   ||(kind!=='contact_message'&&kind!=='report_receipt'&&kind!=='menu_blocked'&&kind!=='operator_notice'&&kind!=='owner_transfer'&&kind!=='password_changed'&&kind!=='email_changed'&&kind!=='service_alert'&&(!('token' in message)||!/^[A-Za-z0-9_-]{43}$/.test(message.token)||!Number.isFinite(Date.parse(message.expiresAt)))))throw new EmailDeliveryError('delivery_rejected');
   const deliveryId=context?.deliveryId??randomUUID();
   if(!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(deliveryId))throw new EmailDeliveryError('delivery_rejected');
   return deliver(message.email,()=>accountMail(origin,kind,message),`<${deliveryId}@${domain}>`,context);
  };
   return {
+    sendContactMessage: (message: AccountNotification, context?: EmailDeliveryContext) => send('contact_message', message, context),
+    sendReportReceipt: (message: AccountNotification, context?: EmailDeliveryContext) => send('report_receipt', message, context),
     sendMenuBlocked: (message: AccountNotification, context?: EmailDeliveryContext) => send('menu_blocked', message, context),
     sendOperatorNotice: (message: AccountNotification, context?: EmailDeliveryContext) => send('operator_notice', message, context),
     sendOwnerTransfer: (message:OwnerTransferMail,context?:import('./email-delivery.ts').EmailDeliveryContext) => send('owner_transfer',message,context),

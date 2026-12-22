@@ -1,8 +1,8 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
-export type AccountMailKind = 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+export type AccountMailKind = 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
     cloud_month:'Cloud monthly cap',cloud_day:'Cloud daily cap',free_month:'Shared monthly cap for free accounts',free_day:'Shared daily cap for free accounts'},
@@ -68,7 +68,21 @@ function menuBlockedMail(origin:URL,message:MenuBlockedNotice,locale:AccountLoca
     `Open Remote access: ${link.href}`,
   ].join('\n\n')};
 }
-export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder): {subject: string; text: string} {
+/** What someone typed in the report or contact form. The free text comes last, so it cannot pass for one of our own lines. */
+function contactMessageMail({form,text,from,name,address,childAbuse,sentAt}:ContactMessage,locale:AccountLocale){
+  const es=locale==='es',when=mailDateTime(sentAt,locale),replyTo=from===null?{}:{replyTo:from};
+  if(form==='contact'){
+    const subject=es?'Mensaje de la página de contacto':'Message from the contact page';
+    return {subject,...replyTo,text:es?`${subject}, enviado el ${when}.\n\nCorreo electrónico: ${from}\n\nMensaje:\n${text}`
+      :`${subject}, sent on ${when}.\n\nEmail: ${from}\n\nMessage:\n${text}`};
+  }
+  const subject=es?'Denuncia de contenido ilegal':'Report of illegal content';
+  return {subject,...replyTo,text:(es?[`${subject}, enviada el ${when}.`,'',`Dirección web: ${address}`,`Abuso sexual de menores: ${childAbuse?'Sí':'No'}`,
+    `Nombre: ${name??'No indicado'}`,`Correo electrónico: ${from??'No indicado'}`,'','¿Qué es ilegal y por qué?',text]
+    :[`${subject}, sent on ${when}.`,'',`Web address: ${address}`,`Sexual abuse of children: ${childAbuse?'Yes':'No'}`,
+    `Name: ${name??'Not given'}`,`Email: ${from??'Not given'}`,'','What is illegal, and why?',text]).join('\n')};
+}
+export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder): {subject: string; text: string; replyTo?: string} {
   if (message.locale !== undefined && !validLocale(message.locale)) throw new Error('Invalid account email');
   const locale = message.locale ?? 'en';
   const text = copy[locale];
@@ -91,6 +105,17 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
       'Test Cloud collects no payment. Saving a payment method changes neither the trial end nor any scheduled backup cutoff.',
       `Open Billing: ${link.href}`,
     ].join('\n')};
+  }
+  if(kind==='contact_message'){
+    if(!validContactMessage(message))throw new Error('Invalid account email');
+    return contactMessageMail(message,locale);
+  }
+  if(kind==='report_receipt'){
+    if(!validReportReceipt(message))throw new Error('Invalid account email');
+    const when=mailDateTime(message.sentAt,locale);
+    return locale==='es'
+      ?{subject:'Hemos recibido tu denuncia',text:`Waitron recibió tu denuncia de contenido ilegal el ${when}.\n\nLa leerá una persona. Te enviaremos nuestra decisión por correo.`}
+      :{subject:'We received your report',text:`Waitron received your report of illegal content on ${when}.\n\nA person will read it. We will email you our decision.`};
   }
   if(kind==='menu_blocked'){
     if(!validMenuBlockedNotice(message))throw new Error('Invalid account email');
@@ -147,8 +172,14 @@ ${link.href}`};
       return {subject,text:detail+venue};
     }
     if(validMenuBlockMailFailedNotice(message))return locale==='es'
-      ?{subject:'Waitron Cloud: no se entregó el correo sobre un bloqueo',text:`Un titular de este local no recibió el correo que explica por qué Waitron bloqueó la carta.\nID del local: ${message.venueId}`}
+      ?{subject:'Waitron Cloud: no se entregó el correo sobre el bloqueo de una carta',text:`Un titular de este local no recibió el correo que explica por qué Waitron bloqueó la carta.\nID del local: ${message.venueId}`}
       :{subject:'Waitron Cloud: menu block email not delivered',text:`An owner of this venue did not get the email saying why Waitron blocked the menu.\nVenue ID: ${message.venueId}`};
+    if(validContactMessageFailedNotice(message)){
+      const report=message.form==='report',when=mailDateTime(message.sentAt,locale);
+      return locale==='es'
+        ?{subject:`Waitron Cloud: no se entregó ${report?'una denuncia':'un mensaje de contacto'}`,text:`${report?'Una denuncia de contenido ilegal enviada':'Un mensaje de la página de contacto enviado'} el ${when} no llegó a la dirección de contacto.`}
+        :{subject:`Waitron Cloud: ${report?'report':'contact message'} not delivered`,text:`${report?'A report of illegal content':'A message from the contact page'} sent on ${when} did not reach the contact address.`};
+    }
     if (validSignupVolumeNotice(message)) {
       const subject = locale === 'es' ? 'Waitron Cloud: volumen de registros' : 'Waitron Cloud: sign-up volume';
       const day = mailDay(message.day, locale, 'UTC');

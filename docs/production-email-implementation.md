@@ -22,7 +22,7 @@ the provider; SES selection does not establish configured delivery.
   Default adapter deadline: 15 seconds; worker deadline: 20 seconds; queue lease: 60.
   Destroying a socket cannot retract mail a provider has already accepted.
 - Keep retries in PostgreSQL. Retry connection failures and temporary SMTP responses;
-  stop retrying an unchanged message after a permanent rejection. Authentication and
+  stop retrying an unchanged message after a permanent rejection (except a report or contact message to Waitron's own mailbox). Authentication and
   TLS configuration failures retain a fixed diagnostic and use the bounded retry policy.
   Never persist or log raw SMTP responses, credentials, recipients or token contents.
 - Pass the queue ID and cancellation signal to delivery adapters. Use a stable Message-ID
@@ -87,7 +87,7 @@ The worker supplies the queue ID and an abort signal to the adapter. It saves th
 SMTP Message-ID on acceptance, then removes the encrypted recipient and token.
 A successful adapter response with malformed optional receipt metadata still
 finishes the message as sent, discarding the receipt to avoid a duplicate send.
-A permanent SMTP rejection stops retries. Temporary responses, connection failures
+A permanent SMTP rejection stops retries, except for a report or contact message. Temporary responses, connection failures
 and authentication/certificate errors retry within the queue's existing limits.
 Correct configuration before the attempts or token lifetime run out. Terminal
 messages cannot be replayed after their encrypted payload has been erased.

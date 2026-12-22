@@ -3,7 +3,7 @@ import { after, before, test } from 'node:test';
 import { request, type ClientRequest } from 'node:http';
 import { setTimeout as delay } from 'node:timers/promises';
 import { startAccountServer } from '../src/server.ts';
-import {portalErrorResponse} from '../src/portal.ts';
+import {contactPortalAssets,portalErrorResponse} from '../src/portal.ts';
 import { database } from './fixtures.ts';
 let db: Awaited<ReturnType<typeof database>>;
 before(async () => { db = await database(); });
@@ -138,4 +138,61 @@ test('the Turnstile key and policy are added only to email request documents', a
       assert.doesNotMatch(String(res.headers['content-security-policy']), /cloudflare/);
     }
   } finally {await running.close();}
+});
+
+const company = {name: 'Synthetic "A&B" $& SL', address: '1 <Synthetic> Street', taxNumber: 'B00000000', registerEntry: 'Synthetic register'};
+async function contactPortal(config: Partial<Parameters<typeof startAccountServer>[0]['config']>, check: (get: (path: string, method?: string) => ReturnType<typeof send>['result']) => Promise<void>) {
+  const running = await startAccountServer({pool: db.pool, outbox: db.outbox, portalAssets: assets, port: 0,
+    config: {portalOrigin: 'http://localhost', production: false, rateKey: db.rateKey, trustedProxyIps: [], ...config}});
+  const address = running.server.address(); assert.ok(address && typeof address !== 'string');
+  try {await check((path, method) => send(address.port, path, method).result);}
+  finally {await running.close();}
+}
+const pageTags = (body: string) => [body.includes('<meta name="report-page" content="true">'), body.includes('<meta name="contact-page" content="true">')];
+const contactDetails = (body: string) => {
+  const content = /<meta name="contact-details" content="([^"]*)">/.exec(body)?.[1];
+  assert.ok(content === undefined || !/[<>]/.test(content));
+  return content && JSON.parse(content.replace(/&#(\d+);/g, (_, code) => String.fromCharCode(code)));
+};
+
+test('the report and contact pages are served, linked and described only as their settings allow', async () => {
+  const contactEmail = 'contact@example.test';
+  const production = {production: true, portalOrigin: 'https://localhost'};
+  for (const [config, report, contact, details] of [
+    [{}, false, false, undefined], [{company}, false, false, undefined],
+    [{contactEmail}, true, true, {email: contactEmail}], [{contactEmail, company}, true, true, {email: contactEmail, company}],
+  ] as const) await contactPortal(config, async get => {
+    for (const path of ['/', '/account']) {
+      const page = await get(path);
+      assert.deepEqual(pageTags(page.body), [report, contact]); assert.equal(contactDetails(page.body), undefined);
+    }
+    const reportPage = await get('/report'), contactPage = await get('/contact');
+    assert.deepEqual([reportPage.status, contactPage.status], [report ? 200 : 404, contact ? 200 : 404]);
+    assert.equal(contactDetails(reportPage.body), undefined); assert.deepEqual(contactDetails(contactPage.body), details);
+    if (!contact) return;
+    for (const path of ['/report', '/contact']) {
+      const page = await get(path);
+      assert.deepEqual(pageTags(page.body), [report, contact]);
+      assert.match(String(page.headers['content-security-policy']), /frame-ancestors 'none'/);
+      assert.doesNotMatch(String(page.headers['content-security-policy']), /cloudflare/);
+      assert.equal((await get(path + '?menu=x')).status, 400);
+    }
+  });
+  const served = contactPortalAssets(assets, {...production, contactEmail});
+  assert.deepEqual([...served.forms.keys()], ['/report']);
+  assert.deepEqual(pageTags(Buffer.from(served.assets.get('/index.html')!.body).toString()), [true, false]);
+  assert.deepEqual([...contactPortalAssets(assets, {...production, contactEmail, company}).forms.keys()], ['/report', '/contact']);
+});
+
+test('the human check is on both forms, and nowhere new', async () => {
+  await contactPortal({contactEmail: 'contact@example.test', turnstile: {siteKey: 'test-site', secretKey: 'test-secret'}}, async get => {
+    for (const path of ['/report', '/contact', '/signup']) {
+      const page = await get(path);
+      assert.match(page.body, /<meta name="turnstile-site-key" content="test-site">/);
+      assert.deepEqual(pageTags(page.body), [true, true]);
+      assert.match(String(page.headers['content-security-policy']), /script-src 'self' https:\/\/challenges\.cloudflare\.com;/);
+      assert.match(String(page.headers['content-security-policy']), /frame-ancestors 'none'/);
+    }
+    assert.ok(contactDetails((await get('/contact')).body)); assert.doesNotMatch((await get('/login')).body, /turnstile-site-key/);
+  });
 });
