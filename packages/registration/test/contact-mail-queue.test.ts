@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {after,afterEach,before,test} from 'node:test';
-import {EmailWorker,createLocalAccountMailer,createSmtpAccountMailer,transaction} from '../src/index.ts';
+import {EmailWorker,HistoryCleanup,createLocalAccountMailer,createSmtpAccountMailer,parseHistoryCleanupPolicy,transaction} from '../src/index.ts';
 import {EmailDeliveryError,type EmailDeliveryFailure} from '../src/email-delivery.ts';
 import {database} from '../../account-http/test/fixtures.ts';
 import {captured} from './fixtures/captured-mail.ts';
@@ -66,6 +66,15 @@ test('the alert reaches the operator and repeats nothing typed',async()=>{
  await drain(new EmailWorker(db.pool,db.outbox,mailpit()));
  const mail=await captured(inbox,'Waitron Cloud: report not delivered',operatorEmail);
  assert.equal(mail.Text.includes(typed),false);
+});
+
+test('history cleanup removes a finished message with its form, and keeps a pending one',async()=>{
+ await queueMessage();await db.pool.query("UPDATE email_outbox SET status='sent',key_id=NULL,payload=NULL,finished_at=clock_timestamp()");
+ await queueMessage({...report,form:'contact',name:null,address:null});
+ await db.pool.query("UPDATE email_outbox SET created_at='2020-01-01',expires_at='2020-01-08',finished_at=CASE status WHEN 'sent' THEN '2020-01-02'::timestamptz END");
+ await new HistoryCleanup(db.pool).run(parseHistoryCleanupPolicy({cutoffs:{emailDeliveries:'2025-01-01T00:00:00.000Z'}}),{apply:true});
+ assert.deepEqual((await rows('contact_message')).map(row=>row.status),['pending']);
+ assert.deepEqual((await db.pool.query('SELECT form FROM contact_messages')).rows,[{form:'contact'}]);
 });
 
 test('without a usable operator account a lost message alerts nobody',async()=>{
