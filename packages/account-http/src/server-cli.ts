@@ -3,7 +3,7 @@ import {sweepTranslationJobs} from '@waitron-cloud/translation';
 import {captureRuntime} from '@waitron-cloud/backups/capture-config';
 import { Pool } from 'pg';
 import { EmailOutbox, LifecycleStore, createLeaseIssuer, createLeaseTrust, migrationNames, parsePlanMode, allowanceOptionsFromEnv, pruneAddressLookupCalls } from '@waitron-cloud/registration';
-import { billingAccountOptionsFromEnv, accountHttpConfig, passwordScreeningFromEnv, factorConfigFromEnv } from './config.ts';
+import { billingAccountOptionsFromEnv, accountHttpConfig, companySettingNames, passwordScreeningFromEnv, factorConfigFromEnv } from './config.ts';
 import { AccountRateLimiter } from './rate-limit.ts';
 import { loadPortalAssets } from './portal.ts';
 import { startAccountServer } from './server.ts';
@@ -68,6 +68,7 @@ try {
   const localMetrics=metricsFlag==='1'?{host:'0.0.0.0',port:9092}:undefined;
   const config = accountHttpConfig(process.env);
   if (config.production && !config.turnstile) console.warn('Turnstile is disabled for account email requests');
+  if (config.production && !config.company) console.warn(`The contact page is off; these settings are empty: ${companySettingNames}`);
   const billingMethods=billingMethodsOptionsFromEnv(process.env,planMode,billingAccount,config.portalOrigin);
   const factor = factorConfigFromEnv(process.env);
   const passwordScreening = await passwordScreeningFromEnv(process.env);
@@ -145,6 +146,8 @@ try {
     ?`Account server could not bind the private guest menu reader${bindDetail}`
     :reason==='backup.installation_issuer_required'
     ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY when backup capture is configured'
+    :reason.startsWith('CLOUD_COMPANY_')
+    ?reason
     :'Account server failed; check database, migrations and configuration'); process.exitCode = 1;
 } finally {
   stop();

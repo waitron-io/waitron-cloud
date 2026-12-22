@@ -43,3 +43,14 @@ test('the public contact address is optional, normalised when set and refused wi
       {message: 'Invalid account HTTP configuration'}, setting);
   }
 });
+
+test('the company details are all set or all empty, and a refusal names the setting',() => {
+  const settings = {CLOUD_COMPANY_NAME: 'Synthetic SL', CLOUD_COMPANY_ADDRESS: '1 Synthetic Street', CLOUD_COMPANY_TAX_NUMBER: 'B00000000', CLOUD_COMPANY_REGISTER_ENTRY: 'Synthetic register'};
+  assert.equal('company' in accountHttpConfig({...environment, ...Object.fromEntries(Object.keys(settings).map(key => [key, '']))}), false);
+  assert.deepEqual(accountHttpConfig({...environment, ...settings}).company,
+    {name: 'Synthetic SL', address: '1 Synthetic Street', taxNumber: 'B00000000', registerEntry: 'Synthetic register'});
+  for (const key of Object.keys(settings)) {
+    assert.throws(() => accountHttpConfig({...environment, ...settings, [key]: ''}), {message: `${key} is empty but other company settings are set`});
+    for (const value of ['[NIF]', 'NIF]']) assert.throws(() => accountHttpConfig({...environment, ...settings, [key]: value}), {message: `${key} still holds a placeholder`});
+  }
+});

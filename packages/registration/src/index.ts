@@ -295,7 +295,7 @@ export class RegistrationStore {
 
 export { transaction } from './transaction.ts';
 export {assertBillingTransaction} from './billing-transaction-guard.ts';
-export { normaliseEmail, validCalendarDay, validContactMessage } from './account-input.ts';
+export { normaliseEmail, validCalendarDay, validContactMessage, validLocale } from './account-input.ts';
 export { PasskeyError, PasskeyStore } from './passkeys.ts';
 export type { PasskeyAuthenticationOptions, PasskeyCeremonyAdapter, PasskeyRegistrationOptions, PasskeySummary } from './passkeys.ts';
 export type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';

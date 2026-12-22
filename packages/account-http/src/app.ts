@@ -72,6 +72,7 @@ import { MalformedAccountJsonError, readAccountBody } from './request.ts';
 import { readSessionCookie, writeSessionCookies, readBrowserCookie } from './cookies.ts';
 import { AccountHttpError } from './errors.ts';
 import {createTurnstileGuard, turnstileAction} from './turnstile.ts';
+import {contactFormResponse} from './contact-forms.ts';
 const paths: Record<string, readonly string[]> = {
   '/signup/request': ['email'], '/signup/complete': ['token', 'password'],
   '/login': ['email', 'password'], '/session/activity': [], '/logout': [],
@@ -217,6 +218,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     }
     const rangeRead=exitDownloads?.exitRangesEnabled&&c.req.method==='POST'&&c.req.path==='/api/account/backups/download-range/read';
     await consume([{scope:rangeRead?'backup-exit-range-ip':'all-ip',subject:ip,limit:rangeRead?240:120,windowSeconds:60}]);
+    if (c.req.path === '/api/report' || c.req.path === '/api/contact')
+      return contactFormResponse(c, {pool, outbox, config, operatorAccountId, ip, consume, verifyBrowser});
     if(c.req.path.startsWith('/api/account/owner-recovery/')||['/api/installations/owner-recovery-read','/api/installations/owner-recovery-approve','/api/installations/owner-recovery-refuse'].includes(c.req.path))return ownerRecoveryResponse(c,{store:ownerRecovery,origin:config.portalOrigin,secure,ip,consume});
     if(relay&&['/v1/installations/email/submit','/v1/installations/email/status','/v1/installations/email/cancel'].includes(c.req.path))return relayMessageResponse(c,{relay,ip,consume});
     if(['/api/account/staff-email/preview','/api/account/staff-email/approve'].includes(c.req.path))return staffEmailResponse(c,{pool,origin:config.portalOrigin,consume,grants:staffEmailGrants});

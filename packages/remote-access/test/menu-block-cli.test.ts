@@ -3,6 +3,7 @@ import {spawn} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {fileURLToPath} from 'node:url';
 import {after,before,test} from 'node:test';
+import {transaction} from '@waitron-cloud/registration';
 import {guestMenuFixture,registerGuestMenuInstallation} from './fixtures/guest-menu.ts';
 
 const failure='Menu block failed; check the command, its input, the current blocks, the database and migrations\n';
@@ -64,6 +65,22 @@ test('the block, its email and the operator to alert are saved together, and lis
  assert.ok('contactEmail' in message&&message.contactEmail==='contact@example.test');
  await f.db.pool.query("UPDATE email_outbox SET status='failed',payload=NULL,key_id=NULL,finished_at=clock_timestamp() WHERE id=$1",[mail.id]);
  assert.equal(JSON.parse((await run(['list',venueId])).stdout).current[0].ownerEmail,'failed');
+});
+
+test('reports lists what has not reached us, without the text, and needs no email settings',async()=>{
+ const message={email:'contact@example.test',form:'report',address:`https://${secret}.example.test/`,text:secret,childAbuse:false,name:secret,from:'guest@example.test',sentAt:new Date().toISOString()} as const;
+ const ids:string[]=[];
+ for(const form of ['report','contact','report'] as const){
+  await transaction(f.db.pool,client=>f.db.outbox.enqueueContactMessage(client,form==='report'?message:{...message,form,address:null,name:null}));
+  ids.push((await f.db.pool.query('SELECT outbox_id FROM contact_messages WHERE outbox_id<>ALL($1::uuid[])',[ids])).rows[0].outbox_id);
+ }
+ const settle=(id:string,status:string)=>f.db.pool.query('UPDATE email_outbox SET status=$2,payload=NULL,key_id=NULL,finished_at=clock_timestamp() WHERE id=$1',[id,status]);
+ await settle(ids[1]!,'expired');await settle(ids[2]!,'sent');
+ const {code,stdout,stderr}=await run(['reports'],'',{CLOUD_CONTACT_EMAIL:undefined,CLOUD_EMAIL_KEYS:undefined});
+ assert.equal(code,0,stderr);
+ const list=JSON.parse(stdout) as {sentAt:string}[];
+ assert.deepEqual(list,[{form:'report',sentAt:list[0]!.sentAt,outcome:'waiting'},{form:'contact',sentAt:list[1]!.sentAt,outcome:'failed'}]);
+ assert.deepEqual(await run(['reports',f.venueId]),refused());
 });
 
 test('a venue without an owner is blocked, and the output says nobody was emailed',async()=>{

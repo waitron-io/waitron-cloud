@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { servedForms, type AccountHttpConfig } from './config.ts';
 export type PortalAssets = ReadonlyMap<string, {body: Uint8Array; contentType: string}>;
 export const securityHeaders = {
   'Cache-Control': 'no-store', 'Referrer-Policy': 'no-referrer', 'X-Content-Type-Options': 'nosniff',
@@ -15,13 +16,30 @@ export function portalSecurityHeaders(testBillingMethods=false, turnstile=false)
   return {...headers, 'Content-Security-Policy': policy};
 }
 
+function withTags(page: ReturnType<PortalAssets['get']>, tags: string) {
+  const html = page && Buffer.from(page.body).toString('utf8');
+  if (!html || !/<\/head>/i.test(html)) throw new Error('Invalid portal build');
+  return {...page, body: Buffer.from(html.replace(/<\/head>/i, () => `${tags}</head>`))};
+}
+const meta = (name: string, content: string) =>
+  `<meta name="${name}" content="${content.replace(/[&"<>]/g, character => `&#${character.charCodeAt(0)};`)}">`;
+
+/** The portal's document says which of the two public forms are served. Each served form has its own document. */
+export function contactPortalAssets(assets: PortalAssets, config: Pick<AccountHttpConfig, 'contactEmail' | 'company' | 'production' | 'turnstile'>) {
+  const served = servedForms(config), forms = new Map<string, ReturnType<typeof withTags>>();
+  if (!served.report) return {assets, forms};
+  const index = withTags(assets.get('/index.html'), meta('report-page', 'true') + (served.contact ? meta('contact-page', 'true') : ''));
+  const tagged = new Map(assets).set('/index.html', index);
+  const page = config.turnstile ? turnstilePortalAssets(tagged, config.turnstile.siteKey).request : index;
+  forms.set('/report', page);
+  if (served.contact) forms.set('/contact', withTags(page, meta('contact-details', JSON.stringify({email: config.contactEmail, company: config.company}))));
+  return {assets: tagged, forms};
+}
+
 export function turnstilePortalAssets(assets: PortalAssets, siteKey: string) {
   const index = assets.get('/index.html');
-  if (!index) throw new Error('Invalid portal build');
-  const html = Buffer.from(index.body).toString('utf8');
-  if (!/<\/head>/i.test(html)) throw new Error('Invalid portal build');
   const enabled = '<meta name="turnstile-enabled" content="true">';
-  const document = (tags: string) => ({...index, body: Buffer.from(html.replace(/<\/head>/i, `${tags}</head>`))});
+  const document = (tags: string) => withTags(index, tags);
   return {standard: document(enabled), request: document(`${enabled}<meta name="turnstile-site-key" content="${siteKey}">`)};
 }
 
@@ -74,7 +92,7 @@ export function portalErrorResponse(request: Request, status: 400 | 404 | 405 | 
     ...(status === 503 ? {'Retry-After': '1'} : {}),
   }});
 }
-export function portalResponse(request: Request, assets: PortalAssets, testBillingMethods=false, setupPairing=false, turnstile?: ReturnType<typeof turnstilePortalAssets>,operatorVenues=false): Response {
+export function portalResponse(request: Request, assets: PortalAssets, testBillingMethods=false, setupPairing=false, turnstile?: ReturnType<typeof turnstilePortalAssets>,operatorVenues=false, forms?: ReturnType<typeof contactPortalAssets>['forms']): Response {
   const url = new URL(request.url);
   const failure = (status: 400 | 404 | 405) => portalErrorResponse(request, status, testBillingMethods);
   const pairingLink = setupPairing && url.pathname === '/login' && url.searchParams.size === 4
@@ -82,12 +100,13 @@ export function portalResponse(request: Request, assets: PortalAssets, testBilli
     && url.searchParams.get('code_challenge_method') === 'S256';
   if (url.search && !pairingLink && !['/signup', '/reset-password'].includes(url.pathname)) return failure(400);
   if (!['GET', 'HEAD'].includes(request.method)) return failure(405);
+  const form = forms?.get(url.pathname);
   const document=documents.has(url.pathname)||operatorVenues&&url.pathname==='/operator/venues';
   const worker = url.pathname === '/backup-download-worker.js';
   const key = document ? '/index.html' : worker || ['/app.js', '/app.css', '/venue-dns-pdf.js'].includes(url.pathname) ? url.pathname : '';
-  const showTurnstile = !!turnstile && (url.pathname === '/forgot-password' ||
+  const showTurnstile = !!turnstile && (!!form || url.pathname === '/forgot-password' ||
     url.pathname === '/signup' && !url.searchParams.has('token'));
-  const asset = key === '/index.html' && turnstile ? (showTurnstile ? turnstile.request : turnstile.standard) : assets.get(key);
+  const asset = form ?? (key === '/index.html' && turnstile ? (showTurnstile ? turnstile.request : turnstile.standard) : assets.get(key));
   if (!asset) return failure(404);
   // Stream shared bytes to avoid materializing a separate body for each connection.
   const body = request.method === 'HEAD' ? null : new ReadableStream<Uint8Array>({

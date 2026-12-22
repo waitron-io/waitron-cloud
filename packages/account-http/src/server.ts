@@ -14,7 +14,7 @@ import { getPath } from 'hono/utils/url';
 import type { Pool } from 'pg';
 import type { RelayAdmissionConfig, EmailOutbox, LeaseIssuer, PasswordScreeningProvider } from '@waitron-cloud/registration';
 import { validateConfig, type AccountHttpConfig, type FactorConfig } from './config.ts';
-import { portalErrorResponse, portalResponse, portalSecurityHeaders, securityHeaders, turnstilePortalAssets, type PortalAssets } from './portal.ts';
+import { contactPortalAssets, portalErrorResponse, portalResponse, portalSecurityHeaders, securityHeaders, turnstilePortalAssets, type PortalAssets } from './portal.ts';
 import { createAccountApp } from './app.ts';
 import { clientAddress } from './client-address.ts';
 import { submitPath, submitRequestMs, submitSlots } from './translation.ts';
@@ -39,8 +39,9 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
   if(options.localMetrics&&config.production)throw Error('Local metrics are unavailable in production');
   const app = createAccountApp({...options, config});
   let active = 0;let readinessActive=0; let stopping = false; let closing: Promise<void> | undefined;
-  const turnstileAssets = options.portalAssets && config.turnstile
-    ? turnstilePortalAssets(options.portalAssets, config.turnstile.siteKey) : undefined;
+  const portal = options.portalAssets && contactPortalAssets(options.portalAssets, config);
+  const turnstileAssets = portal && config.turnstile
+    ? turnstilePortalAssets(portal.assets, config.turnstile.siteKey) : undefined;
   let submitting = 0; const submitters = new Set<string>();
   const listener = getRequestListener(async (request, bindings) => {
     const url = new URL(request.url);
@@ -51,7 +52,7 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
         return new Response(null, {status: 403, headers: portalSecurityHeaders(!!options.billingMethods)});
     }
     if (stopping) return unavailable(request, portalRequest,!!options.billingMethods);
-    if (portalRequest) return portalResponse(request, options.portalAssets!, !!options.billingMethods, !!config.setupPairing || config.demoPairing || config.preparationPairing, turnstileAssets,options.operatorVenues===true);
+    if (portalRequest) return portalResponse(request, portal!.assets, !!options.billingMethods, !!config.setupPairing || config.demoPairing || config.preparationPairing, turnstileAssets,options.operatorVenues===true,portal!.forms);
     if (url.pathname === '/api/health/live') return app.fetch(request, bindings);
     // Encoded aliases must use the same admission as the router's decoded submit path.
     if (options.translation && getPath(request) === submitPath) {

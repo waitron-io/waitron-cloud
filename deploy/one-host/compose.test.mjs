@@ -159,8 +159,9 @@ test('one-host gives the invited address to the account and only a flag to the p
   }
 });
 
-test('one-host gives the contact address and operator account to the account only, and starts without them', () => {
-  const settings = {CLOUD_CONTACT_EMAIL: 'contact@example.test', CLOUD_OPERATOR_ACCOUNT_ID: '11111111-1111-4111-8111-111111111111'};
+test('one-host gives the contact address, company details and operator account to the account only, and starts without them', () => {
+  const company = {CLOUD_COMPANY_NAME: 'Synthetic SL', CLOUD_COMPANY_ADDRESS: '1 Synthetic Street', CLOUD_COMPANY_TAX_NUMBER: 'B00000000', CLOUD_COMPANY_REGISTER_ENTRY: 'Synthetic register'};
+  const settings = {...company, CLOUD_CONTACT_EMAIL: 'contact@example.test', CLOUD_OPERATOR_ACCOUNT_ID: '11111111-1111-4111-8111-111111111111'};
   for (const [overrides, options] of [[{}], [{}, {envFile: 'deploy/one-host/.env.example'}], [settings]]) {
     const {services} = deployment(overrides, {...options, profiles: ['email', 'menu']});
     const {environment} = services.account;
@@ -168,9 +169,10 @@ test('one-host gives the contact address and operator account to the account onl
     // The account's own readers, which refuse a malformed value at start. Compose renders the unset bare sign-up key as null.
     const config = accountHttpConfig({...environment, CLOUD_SIGNUP_EMAIL: environment.CLOUD_SIGNUP_EMAIL ?? undefined});
     assert.equal(config.contactEmail, overrides.CLOUD_CONTACT_EMAIL);
+    assert.equal(config.company?.name, overrides.CLOUD_COMPANY_NAME);
     assert.doesNotThrow(() => new CloudActions(undefined, environment.CLOUD_OPERATOR_ACCOUNT_ID));
     for (const [name, service] of Object.entries(services)) {
-      if (name !== 'account') assert.doesNotMatch(JSON.stringify(service), /CLOUD_CONTACT_|CLOUD_OPERATOR_|contact@example\.test|11111111-1111/, name);
+      if (name !== 'account') assert.doesNotMatch(JSON.stringify(service), /CLOUD_CONTACT_|CLOUD_COMPANY_|CLOUD_OPERATOR_|contact@example\.test|11111111-1111/, name);
     }
   }
 });

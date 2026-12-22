@@ -1,6 +1,7 @@
 import {createServer} from 'node:http';
 import {isHostname,isUuid} from './manifest.ts';
 import {currentMenuBlock,waitronBlockedSql,type MenuBlockView} from './menu-block.ts';
+import {menuPagePath} from './public-gate.ts';
 import {Pool,type PoolClient,type PoolConfig} from 'pg';
 import {effectiveVenueLevel,type BillingLevel,type TrialView} from '@waitron-cloud/registration';
 export {guestMenuAuthority} from './config.ts';
@@ -23,6 +24,14 @@ export async function setGuestMenuBlocked(client:PoolClient,venueId:string,block
   ON CONFLICT(venue_id) DO UPDATE SET revision=guest_menus.revision+1,state='blocked' WHERE guest_menus.state<>'blocked'`,[venueId]);
  else await client.query("UPDATE guest_menus SET revision=revision+1,state='off' WHERE venue_id=$1 AND state='blocked'",[venueId]);
  return guestMenuStatus(client,venueId,contactEmail);
+}
+
+/** The menu a typed address shows, built from our own records. Undefined when Cloud serves no such menu. */
+export async function publicMenuUrl(client:Pick<Pool,'query'>,address:string):Promise<string|undefined>{
+ const url=URL.parse(address),path=url?.protocol==='https:'?menuPagePath(url.pathname):undefined;
+ if(!path)return;
+ const {rows:[host]}=await client.query<{hostname:string}>("SELECT hostname FROM remote_hostnames WHERE kind='public' AND hostname=$1",[url!.hostname]);
+ return host&&`https://${host.hostname}${path}`;
 }
 
 type GuestMenuRelease={revision:string|null;state:GuestMenuView['state']|null;waitronBlocked:boolean;eligible:boolean};
