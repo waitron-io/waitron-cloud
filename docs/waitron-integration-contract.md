@@ -1302,8 +1302,10 @@ JSON body (the envelope carries its JSON encoding as a string):
 Take hostname from the `remote_access` service’s `configuration.staffHostname` and
 revision from the current signed installation configuration reply. The stored
 assigned name stays the same across cell moves; a custom name is returned once
-selected, except with the ordinary customer menu settings, which always return the
-assigned staff name. Generate the
+selected. With the ordinary customer menu settings, Cloud saves the assigned staff
+name instead. A custom name saved before those settings were on is still returned, and
+that venue's guest menu stays closed, until the owner saves a staff name in the portal
+again. Generate the
 CSR with Waitron's `waitron-cloud-certificate csr STATE_DIR HOSTNAME FILE` command. Its
 signature, RSA key size and single exact hostname must pass the existing Cloud CSR
 checks. Keep the full submit body and operation ID until you know the result. After
