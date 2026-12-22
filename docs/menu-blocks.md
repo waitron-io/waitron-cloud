@@ -14,8 +14,9 @@ up the same restaurant again as a new venue, block the new one too.
 ## Reports and contact messages
 
 Anyone can report illegal content at `/report` or write to Waitron at `/contact`. Both pages are built
-and tested locally, but not deployed. The portal links to them from the foot of every page. Cloud
-keeps no list of reports. Each one is an email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in.
+and tested locally, but not deployed. The portal links to the ones that are on from the foot of every page.
+In production, `/contact` also needs the four `CLOUD_COMPANY_` settings. Cloud keeps no copy of a report's
+text once its email is sent or given up. Each one is an email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in.
 
 A report gives the web address, the explanation, whether it involves sexual abuse of children, and the
 person's name and email. A report about sexual abuse of children can leave out both.
@@ -30,10 +31,20 @@ person's name and email. A report about sexual abuse of children can leave out b
 - **The report's text is a stranger's.** The web address may not be a menu, or not the one described.
   Open it with care.
 
-Cloud keeps trying to deliver a report or a message to Waitron for seven days, even when the contact
-mailbox refuses it, so a mailbox corrected in that time still gets it. If Cloud then gives up, the
-operator account gets one alert, without any of the text. A receipt is tried for seven days too, but a
-refused one is given up at once. A lost receipt alerts nobody. To see what has not arrived:
+Cloud keeps trying for seven days when the mail service does not accept a report or a message for
+Waitron, so a mailbox corrected in that time still gets it. Each one keeps the address it was queued
+for: changing `CLOUD_CONTACT_EMAIL` moves only later ones. If Cloud gives up, the operator account gets
+one alert, without any of the text.
+
+**Accepted is not delivered.** If the contact mailbox returns an email after the mail service accepted
+it, Cloud has already erased the text, sends no alert and does not list it. Test the mailbox before you
+turn the pages on.
+
+A receipt is tried for seven days too, but a refused one is given up at once. A lost receipt alerts
+nobody.
+
+To see which reports and messages the mail service has not accepted, using the shell function under
+[Settings](#settings):
 
 ```sh
 compose exec -T account node packages/remote-access/src/menu-block-cli.ts reports
@@ -66,13 +77,17 @@ keys. Set the first and last settings below in its `.env` file.
 
 If a required setting is missing, the command names it and blocks nothing.
 
+**`CLOUD_CONTACT_EMAIL` also opens `/report`, which sends a receipt to any address a visitor types.** Do
+not set it on the live machine until the owner allows email to people other than the
+[pilot's owner](production-email-implementation.md#what-the-owner-allowed).
+
 The commands on this page run from the repository root and use this shell function:
 
 ```sh
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 ```
 
-**Update and restart the email worker first.** Do it before you set `CLOUD_CONTACT_EMAIL`, before you
+**Update every email worker first, and check that no old one still runs.** Do it before you set `CLOUD_CONTACT_EMAIL`, before you
 update the account service and before you block a menu. Set `CLOUD_IMAGE` to the new image, then run:
 
 ```sh
@@ -82,8 +97,9 @@ compose --profile email up -d --wait --wait-timeout 90 email-worker
 This also applies the database migrations, so update the account service straight afterwards.
 
 A worker still running the previous version cannot read these emails. It gives up on each after eight
-tries, about 45 minutes, and alerts nobody, so the report is lost. If that worker restarts after the
-migrations, it refuses to start with `schema_incompatible`, and email waits until you update it.
+tries, about 45 minutes, and alerts nobody, so the report is lost. If that worker restarts, or
+opens a new database connection, after the migrations, it stops with `schema_incompatible`, and email
+waits until you update it.
 
 ## Block
 

@@ -45,8 +45,8 @@ the average number of monthly users when they ask for it.
    is made in good faith. Cloud confirms receipt and then tells the reporter its decision and how
    to challenge it. Link to it from every public page Cloud serves and from the portal. The box
    draws the link on every online menu (D747). The page, its server, its emails and the receipt are
-   built and tested locally, not deployed. The portal links to the page. The box's links are not
-   built. The operator sends the decision [by reply](../menu-blocks.md#reports-and-contact-messages).
+   built and tested locally, not deployed. The portal links to the page. The box's links wait
+   for this page. The operator sends the decision [by reply](../menu-blocks.md#reports-and-contact-messages).
 5. **A written reason with every restriction (Article 17).** When Cloud removes or blocks a
    venue's content, suspends its service or account, or holds its payments because the content is
    illegal or breaks the terms, it sends the venue a message. The message says what was done and

@@ -23,7 +23,7 @@ Save password-change notifications with the password and session changes too.
   tried until it expires after seven days, with waits that double up to four hours, and an
   operator is alerted if it fails ([menu blocks](menu-blocks.md)). Reports, contact messages and
   receipts for reports follow the same schedule. A permanent rejection ends any other email at once, but a
-  report or contact message keeps trying, because its recipient is Waitron's own mailbox. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
+  report or contact message keeps trying, because its recipient is Waitron's own mailbox. This covers a refusal while sending, not a message returned later. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
   days. Check request consumption, account eligibility and credential generation
   immediately before delivery. Expired or invalidated links are discarded.
 - Delivery is at least once within the retry/expiry limits. A provider accepting mail
@@ -84,7 +84,7 @@ encryption keys or delivery credentials. If PostgreSQL becomes unavailable durin
 continuous delivery, the worker logs a fixed diagnostic and retries. An incompatible
 migration ledger stops the worker when a new connection first tries to claim mail.
 The one-shot commands exit nonzero on database failure. Temporary provider failures
-are saved for retry. Permanent rejections finish as failed. Apply migrations
+are saved for retry. Permanent rejections finish as failed, except for a report or contact message, which is tried again. Apply migrations
 separately before you start the worker.
 
 An empty queue produces:
