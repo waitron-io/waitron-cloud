@@ -22,6 +22,7 @@ import {RequestMetrics,requestGroup} from './request-metrics.ts';
 import type {Duplex} from 'node:stream';
 import {guestMenuAuthority,startGuestMenuAuthority} from '@waitron-cloud/remote-access/guest-menu';
 import {checkGuestReadiness} from '@waitron-cloud/remote-access/guest-readiness';
+import {guestProbeScopes,type GuestReadinessScope} from '@waitron-cloud/remote-access/probe-targets';
 
 interface GuestReadinessDependencies {
   checkGuestReadiness?:typeof checkGuestReadiness;
@@ -119,12 +120,19 @@ export async function startAccountServer(options: {operatorAccountId?:string;ope
   }
   const stopGuestReadiness=new AbortController(),signal=stopGuestReadiness.signal;
   const pilot=options.tunnelProvision;
-  const guestReadiness=pilot?.mode==='production'? (async()=>{
+  const readinessScopes=pilot?.mode==='production'?async():Promise<GuestReadinessScope[]>=>[pilot]
+    :pilot?.mode==='customer'?()=>guestProbeScopes(options.pool,pilot.cells):undefined;
+  const guestReadiness=readinessScopes? (async()=>{
     const check=dependencies.checkGuestReadiness??checkGuestReadiness;
     const wait=dependencies.wait??((ms,signal)=>delay(ms,undefined,{signal,ref:false}));
+    const failed=()=>{if(!signal.aborted)console.error('Guest menu readiness check failed');};
     while(!signal.aborted){
-      try{await check(options.pool,pilot,signal);}
-      catch{if(!signal.aborted)console.error('Guest menu readiness check failed');}
+      try{
+        for(const scope of await readinessScopes()){
+          if(signal.aborted)break;
+          try{await check(options.pool,scope,signal);}catch{failed();}
+        }
+      }catch{failed();}
       if(!signal.aborted)await wait(60000,signal);
     }
   })().catch(()=>{if(!signal.aborted)console.error('Guest menu readiness loop stopped');}):undefined;

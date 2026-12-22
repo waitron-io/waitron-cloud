@@ -539,6 +539,7 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
  }finally{if(off.child.exitCode===null)await off.stop();}
  const pilot={CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:randomUUID()},cell={CLOUD_PRODUCTION_TUNNEL_CELL_ID:randomUUID()};
  const namedBox={CLOUD_NAMED_TEST_BOX_INSTALLATION_ID:randomUUID()};
+ const sameCell=randomUUID(),customer={CLOUD_CUSTOMER_MENU_CELLS:`${randomUUID()},${randomUUID()}`};
  for(const [overrides,diagnostic] of [
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'invalid'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*UUID/],
   [{...production,...pilot,CLOUD_PRODUCTION_TUNNEL_CELL_ID:'BBBBBBBB-BBBB-4BBB-8BBB-BBBBBBBBBBBB'},/CLOUD_PRODUCTION_TUNNEL_CELL_ID.*lowercase UUID/],
@@ -553,6 +554,11 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...production,...namedBox,...cell,...pilot,CLOUD_TEST_SERVICE_PLANS:'1'},/CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID.*production with existing plans/],
   [{...production,...namedBox,...cell,...pilot},/CLOUD_INSTALLATION_ISSUER_KEY.*production tunnel/],
   [{...production,CLOUD_CUSTOMER_MENU_CELLS:'invalid'},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
+  [{...production,...customer,...pilot},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
+  [{...production,...customer,...cell},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
+  [{...production,...customer,...namedBox},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID/],
+  [{...production,...customer,...pilot,...cell,...namedBox},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
+  [{...production,CLOUD_CUSTOMER_MENU_CELLS:`${sameCell},${sameCell}`},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
  ] as const){
   const running=cli(overrides);
   try{
@@ -690,6 +696,80 @@ test('ordinary production account starts its private customer menu reader',async
  assert.ok(running.guestMenuAuthorityPort);
  const url=`http://127.0.0.1:${running.guestMenuAuthorityPort}/guest-menu/${box.venueId}/${box.installationId}/${production}/${placement.publicHostname}`;
  assert.equal((await fetch(url)).status,204);
+});
+
+async function customerMenus(productionSubnet:number){
+ const key=()=>randomBytes(32).toString('base64');
+ const remote=new RemoteAccessStore(db.pool),cells={production:randomUUID(),preparation:randomUUID()};
+ for(const [id,environment,subnet] of [[cells.production,'production',productionSubnet],[cells.preparation,'test',productionSubnet+1]] as const)
+  await remote.createCell({id,country:'ES',provider:'aws',environment,suffix:`ready-${subnet}.example.test`,
+   subnet,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ const place=async(environment:'production'|'test',kind:'preparation'|null=null)=>{
+  const box=await guestMenuFixture(db,environment);
+  await db.pool.query('UPDATE venues SET venue_kind=$2 WHERE id=$1',[box.venueId,kind]);
+  await remote.provision(box.installationId,environment==='production'?cells.production:cells.preparation,key());
+  return box;
+ };
+ const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ return {cells,place,options:{pool:db.pool,outbox:db.outbox,config:{...config(),portalOrigin:'https://example.invalid',production:true},
+  leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer' as const,cells},
+  guestMenuAuthorityBind:{host:'127.0.0.1',port:0},port:0}};
+}
+
+test('ordinary menu settings check venues in both cells, and one failure does not stop the next',{timeout:20000},async t=>{
+ const {cells,place,options}=await customerMenus(60);
+ const live=await place('production'),preparation=await place('test','preparation');
+ await place('test');
+ const revoked=await place('production'),replaced=await place('production');
+ await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[revoked.installationId]);
+ await db.pool.query('UPDATE installations SET superseded_by=$2,revoked_at=now() WHERE id=$1',[replaced.installationId,live.installationId]);
+ const logged=t.mock.method(console,'error',()=>{});
+ const passes:string[][]=[[]],waits:number[]=[];
+ let nextPass!:()=>void;
+ let active=0;
+ const running=await startAccountServer(options,{
+  checkGuestReadiness:async(_pool,{venueId,cellId,environment})=>{
+   assert.equal(++active,1);
+   await delay(1);
+   active--;
+   const pass=passes.at(-1)!;
+   pass.push(`${venueId} ${cellId} ${environment}`);
+   if(passes.length===1&&pass.length===1)throw Error(venueId);
+  },
+  wait:(ms,signal)=>new Promise<void>(resolve=>{
+   waits.push(ms);
+   nextPass=()=>{passes.push([]);resolve();};
+   signal.addEventListener('abort',()=>resolve(),{once:true});
+  }),
+ });
+ t.after(()=>running.close());
+ const expected=[`${live.venueId} ${cells.production} production`,`${preparation.venueId} ${cells.preparation} test`];
+ await until(async()=>waits.length===1);
+ assert.deepEqual(passes[0]!.toSorted(),expected.toSorted());
+ assert.deepEqual(logged.mock.calls.map(call=>call.arguments),[['Guest menu readiness check failed']]);
+
+ const later=await place('test','preparation');
+ nextPass();
+ await until(async()=>waits.length===2);
+ assert.deepEqual(passes[1]!.toSorted(),[...expected,`${later.venueId} ${cells.preparation} test`].toSorted());
+ assert.deepEqual(waits,[60000,60000]);
+ assert.equal(logged.mock.callCount(),1);
+});
+
+test('closing the server stops the ordinary menu checks between venues',{timeout:20000},async t=>{
+ const {place,options}=await customerMenus(62);
+ await place('production');await place('test','preparation');
+ const logged=t.mock.method(console,'error',()=>{});
+ let calls=0;
+ const running=await startAccountServer(options,{checkGuestReadiness:async(_pool,_scope,signal)=>{
+  calls++;
+  if(!signal.aborted)await once(signal,'abort');
+ }});
+ t.after(()=>running.close());
+ await until(async()=>calls===1);
+ await running.close();
+ assert.equal(calls,1);
+ assert.equal(logged.mock.callCount(),0);
 });
 
 test('production account startup fails when its private guest menu bind is occupied',async t=>{
