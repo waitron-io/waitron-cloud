@@ -3,6 +3,7 @@ import {readFile} from 'node:fs/promises';
 import {after, before, test} from 'node:test';
 import {build} from 'esbuild';
 import {chromium, type Browser, type BrowserContext, type Page} from 'playwright';
+import {addVirtualAuthenticator} from './fixtures.ts';
 import {translations, type Copy, type Locale} from '../src/locale.ts';
 
 const bundle = await build({stdin: {contents: `
@@ -24,6 +25,8 @@ after(() => browser.close());
 async function open(path: string, locale: Locale, replies: Replies = {}, width = 390, context?: BrowserContext) {
   const page = await (context ? context.newPage() : browser.newPage({locale, viewport: {width, height: 844}}));
   page.setDefaultTimeout(4000);
+  // Linux offers no passkeys of its own, and the page asks once as it loads.
+  if (context) await addVirtualAuthenticator(context, page);
   await page.route('https://portal.test/**', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**', async route => {
     const endpoint = new URL(route.request().url()).pathname.replace('/api/account', '');
@@ -279,9 +282,6 @@ for (const locale of ['en', 'es'] as const) {
     try {
       if (passkeyFirst) await context.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
       const page = await open('/login', locale, {}, 390, context);
-      const cdp = await context.newCDPSession(page);
-      await cdp.send('WebAuthn.enable');
-      await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
       await page.locator('input[name=email]').fill('owner@example.test');
       await page.locator('input[name=password]').fill('a long password');
       if (passkeyFirst) {
