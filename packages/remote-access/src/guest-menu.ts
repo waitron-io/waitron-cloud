@@ -26,11 +26,13 @@ export async function setGuestMenuBlocked(client:PoolClient,venueId:string,block
  return guestMenuStatus(client,venueId,contactEmail);
 }
 
-/** The menu address inside a typed one. Undefined unless the host is a public one in our records and the path has a menu's shape; the menu itself is not looked up. */
+/** The menu address inside a typed one. Undefined unless the host is a public one in our records, neither the owner nor Waitron blocked its menu, and the path has a menu's shape; whether that menu exists is not checked. */
 export async function publicMenuUrl(client:Pick<Pool,'query'>,address:string):Promise<string|undefined>{
  const url=URL.parse(address),path=url?.protocol==='https:'?menuPagePath(url.pathname):undefined;
  if(!path)return;
- const {rows:[host]}=await client.query<{hostname:string}>("SELECT hostname FROM remote_hostnames WHERE kind='public' AND hostname=$1",[url!.hostname]);
+ const {rows:[host]}=await client.query<{hostname:string}>(`SELECT h.hostname FROM remote_hostnames h
+  JOIN venues v ON v.id=h.venue_id LEFT JOIN guest_menus m ON m.venue_id=v.id
+  WHERE h.kind='public' AND h.hostname=$1 AND m.state IS DISTINCT FROM 'blocked' AND NOT ${waitronBlockedSql}`,[url!.hostname]);
  return host&&`https://${host.hostname}${path}`;
 }
 

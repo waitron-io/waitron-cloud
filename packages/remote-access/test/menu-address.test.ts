@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {after,before,test} from 'node:test';
-import {publicMenuUrl} from '../src/guest-menu.ts';
+import {transaction} from '@waitron-cloud/registration';
+import {publicMenuUrl,setGuestMenuBlocked} from '../src/guest-menu.ts';
+import {blockMenu,liftMenuBlock} from '../src/menu-block.ts';
 import {guestMenuFixture,publicMenuHost} from './fixtures/guest-menu.ts';
 
 const host='sol.menu.example.test';
@@ -20,4 +22,14 @@ test('an address that is not a menu Cloud serves gives nothing',async()=>{
  for(const address of ['','lunch',`http://${host}/`,`javascript://${host}/`,'https://other.example.test/',`https://staff-${host}/`,`https://${host}.other.test/`,
   `https://${host}/bar/lunch/dish/croquettes`,`https://${host}/bar/lunch/more`,`https://${host}/api`,`https://${host}/public/availability`,`https://${host}/_customer-menu/favicon.ico`,`https://${host}/<b>`])
   assert.equal(await publicMenuUrl(f.db.pool,address),undefined,address);
+});
+
+test('a menu blocked by its owner or by Waitron gives nothing until the block is lifted',async()=>{
+ const address=`https://${host}/bar`,{venueId}=f,own=(blocked:boolean)=>transaction(f.db.pool,client=>setGuestMenuBlocked(client,venueId,blocked));
+ const law={venueId,ground:'law',rule:'the Synthetic Property Act',facts:'A synthetic photo.',explanation:'Only its author can allow its use.',reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null} as const;
+ for(const [name,block,lift] of [['owner',()=>own(true),()=>own(false)],
+  ['Waitron',()=>transaction(f.db.pool,client=>blockMenu(client,law)),()=>transaction(f.db.pool,client=>liftMenuBlock(client,venueId))]] as const){
+  await block();assert.equal(await publicMenuUrl(f.db.pool,address),undefined,name);
+  await lift();assert.equal(await publicMenuUrl(f.db.pool,address),address,name);
+ }
 });
