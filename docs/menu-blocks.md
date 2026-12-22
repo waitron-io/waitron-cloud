@@ -13,9 +13,9 @@ up the same restaurant again as a new venue, block the new one too.
 
 ## Reports and contact messages
 
-Anyone can report illegal content at `/report` or write to Waitron at `/contact`. The server behind
-both is built and tested locally, but not deployed. Cloud keeps no list of reports. Each one is an
-email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in.
+Anyone can report illegal content at `/report` or write to Waitron at `/contact`. Both pages are built
+and tested locally, but not deployed. The portal links to them from the foot of every page. Cloud
+keeps no list of reports. Each one is an email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in.
 
 A report gives the web address, the explanation, whether it involves sexual abuse of children, and the
 person's name and email. A report about sexual abuse of children can leave out both.

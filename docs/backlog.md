@@ -202,9 +202,9 @@ lawyer confirms it. [Detail](backlog/digital-services-act.md).
 
 The command that blocks a venue's menus is built and tested locally, but not deployed. It records the
 reasons and emails them to the owner, and the portal shows them. [Its guide](menu-blocks.md) covers
-official orders and danger to life. The server for the report and contact forms is built and tested
-locally: it emails what was typed to the contact address and a receipt to the person who reported.
-Still open: the two pages, the links to them on the box's menus, the choice of `CLOUD_CONTACT_EMAIL`,
+official orders and danger to life. The report and contact pages and their server are built and
+tested locally: what was typed is emailed to the contact address, and the person who reported gets a
+receipt. Still open: the links to the report page on the box's menus, the choice of `CLOUD_CONTACT_EMAIL`,
 the company's details, permission to send real email to people other than the pilot's owner, and a
 deployed worker to send the emails (D747).
 
