@@ -20,9 +20,12 @@ services:
     healthcheck:
       # TCP is available only after the init process hands off to the final server.
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, cloud, -d, cloud]
-      interval: 2s
+      # Each check starts a program, so look often only while starting.
+      interval: 30s
       timeout: 2s
-      retries: 30
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
     networks: [private]
     volumes:
       - postgres-data:/var/lib/postgresql
@@ -81,9 +84,12 @@ services:
         condition: service_completed_successfully
     healthcheck:
       test: [CMD-SHELL, 'curl --fail --silent --header "Host: $${CLOUD_PORTAL_ORIGIN#https://}" http://127.0.0.1:3000/api/health/ready']
-      interval: 2s
+      # Each check starts a program, so look often only while starting.
+      interval: 30s
       timeout: 2s
-      retries: 30
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
     networks:
       private:
         ipv4_address: 10.79.0.3
@@ -181,9 +187,12 @@ services:
       GATEWAY_WIREGUARD_KEY: /keys/wireguard.key
     healthcheck:
       test: [CMD, node, deploy/test-cloud/gateway-health.mjs]
-      interval: 2s
+      # Each check starts a program, so look often only while starting.
+      interval: 30s
       timeout: 2s
-      retries: 30
+      retries: 3
+      start_period: 90s
+      start_interval: 2s
     networks:
       private:
         ipv4_address: 10.79.0.4
