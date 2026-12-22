@@ -1,0 +1,17 @@
+[Unit]
+Description=Back up the Cloud database to Madrid and Paris
+Wants=network-online.target
+After=network-online.target docker.service
+
+[Service]
+Type=oneshot
+StateDirectory=waitron-cloud-backup
+StateDirectoryMode=0700
+EnvironmentFile=/etc/waitron-cloud-backup/settings
+ExecStart=/opt/waitron-cloud-backup/backup.sh
+TimeoutStartSec=30min
+UMask=0077
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
