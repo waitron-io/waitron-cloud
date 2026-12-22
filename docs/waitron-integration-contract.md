@@ -2797,7 +2797,7 @@ at the code page and before confirmation. No emergency code is saved here.
 
 ### Fetch the code only when someone asks
 
-Contract `0.2.110` refuses signed requests for `emergency-hosting-code`. To use
+Contract `0.2.158` refuses signed requests for `emergency-hosting-code`. To use
 this action, Cloud needs a signing-package release that accepts it.
 
 Proposed POST `/api/installations/emergency-hosting-code` uses the same machine
