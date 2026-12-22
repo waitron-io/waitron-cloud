@@ -201,8 +201,9 @@ Use the signed `waitron-cloud-pair-demo-v1` marker from `@waitron-io/contract`
 0.2.158 with the `test` environment for start, redeem, status and complete. The
 start request supplies the exact HTTPS `/cloud/pairing/callback` address, with an
 optional port. Its host must be a `.local` name or a private IPv4 address
-(`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`). Cloud refuses any other
-address with `401 invalid_proof` and saves no request. Cloud
+(`10.0.0.0/8`, `172.16.0.0/12` or `192.168.0.0/16`), and the address before the
+path must be at most 253 characters. Cloud refuses any other address with
+`401 invalid_proof` and saves no request. Cloud
 binds the signed intent, request ID and box key to the same attempt. The account
 uses the existing signup and fresh sign-in flow. Redeem returns `account_bound`
 without a provisional venue. Complete sends `[countryCode, venueName, address,

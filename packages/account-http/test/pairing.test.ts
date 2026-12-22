@@ -179,7 +179,7 @@ test('signed Prepare setup registers a preparation venue in normal Cloud mode', 
 });
 
 for (const kind of ['demo', 'preparation'] as const) {
-  test(`${kind} setup starts only with a return address on the venue's own network`, async () => {
+  test(`${kind} setup starts only with a .local or private IPv4 return address`, async () => {
     const {target, signed, state, challenge} = setupBox(kind);
     const start = (address: string) => request('/api/pairing/start',
       signed('start', [address + '/cloud/pairing/callback', state, challenge], undefined, undefined, randomUUID()), {}, target);

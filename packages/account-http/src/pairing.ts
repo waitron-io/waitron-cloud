@@ -104,6 +104,7 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
           throw error;
         }
         await consumeKey(claims.publicKey);
+        // Starting needs no account, so a public return address would let a stranger's box join whoever signs in.
         if ('publicKey' in setup
           ? claims.publicKey !== setup.publicKey || (claims.action === 'start' && claims.args[0] !== setup.redirectUri)
           : claims.action === 'start' && !(isSetupPairingCallback(claims.args[0])

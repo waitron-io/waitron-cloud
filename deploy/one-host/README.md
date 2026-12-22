@@ -65,9 +65,9 @@ Keep `CLOUD_FACTOR_POLICY` from the sample file, which holds the [Spain sign-in 
 
 ## Rehearse demo and preparation venues
 
-For a local demo signup rehearsal, set `CLOUD_DEMO_PAIRING=true` in the Compose settings file and keep the HTTPS listener on loopback. This opens the existing signup pages and accepts the signed demo setup request. The browser test in `apps/portal/test/pairing-browser.test.ts` supplies a local Mailpit inbox for signup and sign-in codes. The account service checks for expired demos every minute, including when signup is closed. Keep the setting unset on the real Cloud until the matching Waitron release is ready.
+For a local demo signup rehearsal, set `CLOUD_DEMO_PAIRING=true` in the Compose settings file and keep the HTTPS listener on loopback. This opens the existing signup pages and accepts the signed demo setup request. The box's return address must use a `.local` name or a private IPv4 address. Cloud refuses `localhost` and `127.0.0.1`. The browser test in `apps/portal/test/pairing-browser.test.ts` supplies a local Mailpit inbox for signup and sign-in codes. The account service checks for expired demos every minute, including when signup is closed. Keep the setting unset on the real Cloud until the matching Waitron release is ready.
 
-Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign in with a verified account. When you save setup, Cloud creates a preparation venue. The registered box can then renew its lease in the `test` environment. To rehearse preparation snapshots and recovery, run the [local capture adapter and worker](../../docs/authenticated-captures.md#enable-the-local-adapter) with their storage, verifier and recovery code settings.
+Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign in with a verified account. The same return address rule applies. When you save setup, Cloud creates a preparation venue. The registered box can then renew its lease in the `test` environment. To rehearse preparation snapshots and recovery, run the [local capture adapter and worker](../../docs/authenticated-captures.md#enable-the-local-adapter) with their storage, verifier and recovery code settings.
 
 ## Add the guest menu
 
