@@ -230,9 +230,8 @@ sign-up and transfer statements were added. A script standing in for the paired 
 before the backup. Allow far longer for a real restore. A later rehearsal that day, with a real Waitron
 box and local stand-ins for Amazon, brought a guest menu back at its printed address, but only after the
 steps in [Open traffic](#open-traffic). Still untested are Amazon's encryption and
-permissions, the alarm, the download from Amazon, the copy to the machine, signing in with an emailed
-code after a restore. A copy in Paris does not protect
-against losing the whole Amazon account.
+permissions, the alarm, the download from Amazon, the copy to the machine and signing in with an
+emailed code after a restore. A copy in Paris does not protect against losing the whole Amazon account.
 
 ### Rehearse with synthetic pairings and a local observer
 
