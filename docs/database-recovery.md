@@ -189,6 +189,11 @@ chooses **Remove venue** for each one, so have them do that as soon as they can 
 owner without an authenticator app or passkey needs an emailed code, so the email worker must be
 running by then.
 
+A menu block that Waitron placed since the backup is lost too, and one lifted since comes back. Also
+before opening traffic, run the [menu block command's](menu-blocks.md) `list`, with `target_cloud` in
+place of that guide's `compose`. Repeat each block placed since the backup and lift each one lifted
+since. Repeating a block emails the owner again once the email worker is on.
+
 Account, password and pairing changes since the backup are lost, so a replaced password, a used
 recovery code or a removed passkey works again. A business transferred since then belongs to its
 previous owner again. Sales, menus and invoices stay on the box. **Do not

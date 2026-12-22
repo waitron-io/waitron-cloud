@@ -70,6 +70,44 @@ export function validPaidMailPauseNotice(message:AccountNotification):message is
     &&(fields.venueName===null||typeof fields.venueName==='string'&&fields.venueName.length<=320);
 }
 
+export interface MenuBlockReasons {
+  ground:'law'|'terms'|'order';
+  /** The legal or contract ground; null for an order. */
+  rule:string|null;
+  /** What we found; null for an order, whose notice gives only the authority's reason. */
+  facts:string|null;
+  /** Why the content breaks the rule; for an order, the authority's stated reason. */
+  explanation:string;
+  reportLed:boolean;
+  /** The order; null for our own blocks, as are the two fields after it. The date is YYYY-MM-DD. */
+  authority:string|null;
+  orderReference:string|null;
+  orderDate:string|null;
+  /** The places an order is limited to; null if it names no limit, and for our own blocks. */
+  scope:string|null;
+  /** How an order says it can be challenged; null otherwise, because that notice has fixed words. */
+  challenge:string|null;
+}
+export interface MenuBlockedNotice extends AccountNotification,MenuBlockReasons {
+  accountId:string;organisationId:string;venueId:string;blockId:string;venueName:string|null;blockedAt:string;contactEmail:string;
+}
+/** A real calendar day written YYYY-MM-DD. */
+export const validCalendarDay=(value:unknown):value is string=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)
+  &&Number.isFinite(Date.parse(value))&&new Date(value).toISOString().slice(0,10)===value;
+export function validMenuBlockedNotice(message:AccountNotification):message is MenuBlockedNotice {
+  const fields=message as Partial<MenuBlockedNotice>,order=fields.ground==='order';
+  const text=(value:unknown)=>typeof value==='string'&&value.trim()!=='';
+  return [fields.accountId,fields.organisationId,fields.venueId,fields.blockId].every(id=>typeof id==='string'&&noticeId.test(id))
+    &&(order||fields.ground==='law'||fields.ground==='terms')&&text(fields.explanation)
+    &&(order?fields.rule===null&&fields.facts===null&&validCalendarDay(fields.orderDate)
+        &&[fields.authority,fields.orderReference,fields.challenge].every(text)&&(fields.scope===null||text(fields.scope))
+      :text(fields.rule)&&text(fields.facts)
+        &&[fields.authority,fields.orderReference,fields.orderDate,fields.scope,fields.challenge].every(value=>value===null))
+    &&typeof fields.reportLed==='boolean'&&(fields.venueName===null||text(fields.venueName))
+    &&typeof fields.blockedAt==='string'&&Number.isFinite(Date.parse(fields.blockedAt))
+    &&typeof fields.contactEmail==='string'&&normaliseEmail(fields.contactEmail)===fields.contactEmail;
+}
+
 export interface VenueSigningNotice extends AccountNotification {accountId:string;organisationId:string;venueId:string;domain:string}
 export function validVenueSigningNotice(message:AccountNotification):message is VenueSigningNotice {
  return 'accountId' in message&&typeof message.accountId==='string'&&noticeId.test(message.accountId)
@@ -114,6 +152,14 @@ export function validAddressCapNotice(message:AccountNotification):message is Ad
   }
 }
 
-export function validOperatorWarning(message:AccountNotification):message is SignupVolumeNotice|AddressCapNotice {
-  return validSignupVolumeNotice(message)||validAddressCapNotice(message);
+export interface MenuBlockMailFailedNotice extends AccountNotification {event:'menu_block_mail_failed';accountId:string;venueId:string}
+export function validMenuBlockMailFailedNotice(message:AccountNotification):message is MenuBlockMailFailedNotice {
+  const fields=message as Partial<MenuBlockMailFailedNotice>;
+  return fields.event==='menu_block_mail_failed'
+    &&[fields.accountId,fields.venueId].every(id=>typeof id==='string'&&noticeId.test(id));
+}
+
+export type OperatorWarning=SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice;
+export function validOperatorWarning(message:AccountNotification):message is OperatorWarning {
+  return validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message);
 }

@@ -4,6 +4,7 @@ import {test,type TestContext} from 'node:test';
 import {transaction} from '@waitron-cloud/registration';
 import {guestMenuFixture,registerGuestMenuInstallation} from './fixtures/guest-menu.ts';
 import {setGuestMenuBlocked} from '../src/guest-menu.ts';
+import {blockMenu,liftMenuBlock} from '../src/menu-block.ts';
 import {RemoteAccessStore} from '../src/placement.ts';
 import {checkGuestReadiness} from '../src/guest-readiness.ts';
 import {guestProbeScopes} from '../src/probe-targets.ts';
@@ -107,6 +108,17 @@ test('guest readiness marks a preparation venue ready',async t=>{
  assert.equal(await f.state(),'provisioning');
  assert.equal(await f.check({cellId:f.preparation,environment:'test'}),1);
  assert.equal(await f.state(),'ready');
+});
+
+test("a preparation venue that Waitron blocked stays listed, is not probed and is not ready",async t=>{
+ const f=await preparationMenu(t),scope={cellId:f.preparation,environment:'test'} as const;
+ assert.equal(await f.check(scope),1);assert.equal(await f.state(),'ready');
+ await transaction(f.pool,client=>blockMenu(client,{venueId:f.venueId,ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',
+  reportLed:false,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null}));
+ assert.deepEqual(await guestProbeScopes(f.pool,f),[{venueId:f.venueId,...scope}]);
+ assert.equal(await f.check(scope),0);assert.equal(await f.state(),'provisioning');
+ await transaction(f.pool,client=>liftMenuBlock(client,f.venueId));
+ assert.equal(await f.check(scope),1);assert.equal(await f.state(),'ready');
 });
 
 test('guest readiness refuses a venue outside its cell environment and an expired demo',async t=>{

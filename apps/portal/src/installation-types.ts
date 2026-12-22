@@ -3,7 +3,7 @@ export interface RemoteCheck {status:'healthy'|'failed';checkedAt:string;certifi
 export interface AccountInstallation {
  installationId:string;venueId:string;organisationId:string;legalBusinessId:string;environment:string;revision:number;
  revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;canRevoke?:boolean;portalRemovedAt?:string|null;
- countryFeatureRequestsAvailable?:true;paidMailConsent?:true;
+ countryFeatureRequestsAvailable?:true;paidMailConsent?:true;menuBlockedByWaitron?:true;
  overview?:{venueName?:string;organisationName:string;businessName:string;countryCode:string|null;latestSnapshotAt:string|null;verifiedSnapshotAt:string|null};
  monitoring?:{enabled:boolean;fresh:boolean;checkedAt:string|null;incidents:{kind:MonitoringIncidentKind;openedAt:string;changedAt:string}[];remoteChecks?:{public:RemoteCheck|null;staff:RemoteCheck|null}|null};
  services:{service:'continuous_backup'|'remote_access'|'retained_snapshots';state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';failure:string|null;observedAt:string|null}[];
@@ -14,6 +14,7 @@ export function validInstallation(value:unknown):value is AccountInstallation {
  const date=(s:unknown)=>s===null||(typeof s==='string'&&Number.isFinite(Date.parse(s)));
  return ['installationId','venueId','organisationId','legalBusinessId'].every(k=>id(v[k]))&&['test','production'].includes(String(v.environment))&&Number.isSafeInteger(v.revision)&&Number(v.revision)>=0
   &&(v.countryFeatureRequestsAvailable===undefined||v.countryFeatureRequestsAvailable===true)
+  &&(v.menuBlockedByWaitron===undefined||v.menuBlockedByWaitron===true)
   &&(v.paidMailConsent===undefined||v.paidMailConsent===true&&v.environment==='test'&&typeof v.revokedAt==='string')
   &&(v.portalRemovedAt===undefined||date(v.portalRemovedAt)&&(v.portalRemovedAt===null||!!v.revokedAt))
   &&['revokedAt','lastContactAt','leaseExpiresAt'].every(k=>date(v[k]))&&(v.canRevoke===undefined||typeof v.canRevoke==='boolean')&&(v.overview===undefined||validOverview(v.overview))&&(v.monitoring===undefined||validMonitoring(v.monitoring))&&Array.isArray(v.services)&&v.services.length===3

@@ -4,7 +4,8 @@ import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
-import {factorConfigFromEnv} from '../../packages/account-http/src/config.ts';
+import {accountHttpConfig, factorConfigFromEnv} from '../../packages/account-http/src/config.ts';
+import {CloudActions} from '../../packages/registration/src/cloud-actions.ts';
 import {guestMenuAuthority} from '../../packages/remote-access/src/config.ts';
 
 const inputs = {
@@ -154,6 +155,22 @@ test('one-host gives the invited address to the account and only a flag to the p
       if (name === 'account') continue;
       assert.equal('CLOUD_SIGNUP_EMAIL' in service.environment, false, name);
       assert.doesNotMatch(JSON.stringify(service), /owner@example\.test/, name);
+    }
+  }
+});
+
+test('one-host gives the contact address and operator account to the account only, and starts without them', () => {
+  const settings = {CLOUD_CONTACT_EMAIL: 'contact@example.test', CLOUD_OPERATOR_ACCOUNT_ID: '11111111-1111-4111-8111-111111111111'};
+  for (const [overrides, options] of [[{}], [{}, {envFile: 'deploy/one-host/.env.example'}], [settings]]) {
+    const {services} = deployment(overrides, {...options, profiles: ['email', 'menu']});
+    const {environment} = services.account;
+    for (const key of Object.keys(settings)) assert.equal(environment[key], overrides[key] ?? '', key);
+    // The account's own readers, which refuse a malformed value at start. Compose renders the unset bare sign-up key as null.
+    const config = accountHttpConfig({...environment, CLOUD_SIGNUP_EMAIL: environment.CLOUD_SIGNUP_EMAIL ?? undefined});
+    assert.equal(config.contactEmail, overrides.CLOUD_CONTACT_EMAIL);
+    assert.doesNotThrow(() => new CloudActions(undefined, environment.CLOUD_OPERATOR_ACCOUNT_ID));
+    for (const [name, service] of Object.entries(services)) {
+      if (name !== 'account') assert.doesNotMatch(JSON.stringify(service), /CLOUD_CONTACT_|CLOUD_OPERATOR_|contact@example\.test|11111111-1111/, name);
     }
   }
 });

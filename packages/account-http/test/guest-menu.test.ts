@@ -8,6 +8,7 @@ import {guestMenuFixture,registerGuestMenuInstallation} from '../../remote-acces
 import {createLeaseIssuer,transaction} from '@waitron-cloud/registration';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import {startGuestMenuAuthority} from '@waitron-cloud/remote-access/guest-menu';
+import {blockMenu,liftMenuBlock} from '@waitron-cloud/remote-access/menu-block';
 import {createAccountApp} from '../src/app.ts';
 import {completeEmailProof,emailLoginPolicy} from './fixtures.ts';
 
@@ -157,6 +158,65 @@ test('ordinary Cloud owners can stop and re-enable their menu at the gateway',as
  assert.equal((await post('guest-menu/enable',other,stranger)).status,200);
  await f.db.pool.query("UPDATE venues SET demo_expires_at=now()-interval '1 second' WHERE id=$1",[other.venueId]);
  assert.equal((await post(stop,other,stranger)).status,403);
+});
+
+test("an owner's Allow leaves Waitron's block in place and shows its reasons",async t=>{
+ const f=await guestMenuFixture(undefined,'production'),origin='https://cloud.example.test';
+ t.after(()=>f.db.close());
+ const session=await transaction(f.db.pool,c=>createSession(c,f.owner.accountId));
+ const cells={production:randomUUID(),preparation:randomUUID()},key=()=>randomBytes(32).toString('base64'),store=new RemoteAccessStore(f.db.pool);
+ await store.createCell({id:cells.production,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',
+  subnet:29,publicKey:key(),endpoint:'gateway.example.test:51820'});
+ const route=await store.provision(f.installationId,cells.production,key());
+ const authority=await startGuestMenuAuthority(f.db.pool.options,'127.0.0.1',0,cells);t.after(()=>authority.close());
+ const issuer=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ const app=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,leaseIssuer:createLeaseIssuer(issuer),
+  config:{portalOrigin:origin,production:true,rateKey:f.db.rateKey,trustedProxyIps:[]},tunnelProvision:{mode:'customer',cells}});
+ const post=async(path:string,body:object)=>{
+  const response=await app.request(origin+'/api/account/'+path,{method:'POST',headers:{origin,'content-type':'application/json',
+   cookie:'__Host-cloud_session='+session.token,'x-csrf-token':session.csrfToken},body:JSON.stringify(body)},
+   {incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings);
+  assert.equal(response.status,200);return response.json();
+ };
+ const served=async()=>(await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}/${f.installationId}/${cells.production}/${route.publicHostname}`)).status;
+ const venue={venueId:f.venueId},reasons={ground:'terms',rule:'Synthetic terms, section 4',facts:'A synthetic fact.',explanation:'Section 4 forbids it.',reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null} as const;
+ const {createdAt}=await transaction(f.db.pool,c=>blockMenu(c,{...venue,...reasons}));
+ const blocked={version:1,...venue,live:true,revision:0,state:'blocked',waitronBlock:{...reasons,since:createdAt,ownerBlocked:false}};
+ const listed=async()=>(await (await app.request(origin+'/api/account/installations',{headers:{cookie:'__Host-cloud_session='+session.token}},
+  {incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings)).json()).installations.map((i:{menuBlockedByWaitron?:true})=>i.menuBlockedByWaitron);
+ assert.deepEqual(await listed(),[true]);
+ await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');
+ assert.deepEqual(await listed(),[undefined],'only the owner is told');
+ await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');
+ assert.deepEqual(await post('guest-menu/enable',venue),blocked);
+ assert.equal(await served(),404);
+ assert.deepEqual((await post('remote-access/status',{installationId:f.installationId})).guestMenu,blocked);
+ assert.deepEqual(await post('guest-menu/takedown',venue),{...blocked,revision:1,waitronBlock:{...blocked.waitronBlock,ownerBlocked:true}});
+ assert.deepEqual(await post('guest-menu/enable',venue),{...blocked,revision:2});
+ assert.equal(await served(),404);
+ await transaction(f.db.pool,c=>liftMenuBlock(c,f.venueId));
+ assert.deepEqual(await listed(),[undefined]);
+ assert.equal(await served(),204);
+ assert.deepEqual((await post('remote-access/status',{installationId:f.installationId})).guestMenu,{version:1,...venue,live:true,revision:2,state:'off'});
+});
+
+test("Waitron's block carries the public contact address in every reply that shows it",async t=>{
+ const f=await guestMenuFixture();t.after(()=>f.db.close());
+ const session=await transaction(f.db.pool,c=>createSession(c,f.owner.accountId));
+ const app=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,liveGuestMenu:true,planMode:'test-venue-levels',
+  config:{portalOrigin:'http://localhost',production:false,rateKey:f.db.rateKey,trustedProxyIps:[],contactEmail:'contact@example.test'}});
+ const post=async(path:string,body:object)=>{
+  const response=await app.request('http://localhost/api/account/'+path,{method:'POST',headers:{origin:'http://localhost','content-type':'application/json',
+   cookie:'cloud_session='+session.token,'x-csrf-token':session.csrfToken},body:JSON.stringify(body)},
+   {incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings);
+  assert.equal(response.status,200);return response.json();
+ };
+ const venue={venueId:f.venueId},status=async()=>(await post('remote-access/status',{installationId:f.installationId})).guestMenu;
+ assert.equal(JSON.stringify(await status()).includes('contact@example.test'),false);
+ await transaction(f.db.pool,c=>blockMenu(c,{...venue,ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',reportLed:false,
+  authority:null,orderReference:null,orderDate:null,scope:null,challenge:null}));
+ for(const menu of [await status(),await post('guest-menu/takedown',venue),await post('guest-menu/enable',venue)])
+  assert.equal(menu.waitronBlock.contactEmail,'contact@example.test');
 });
 
 test('the production menu setting requires a production account in existing plan mode',()=>{

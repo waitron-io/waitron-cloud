@@ -10,9 +10,9 @@ const venueId = '10000000-0000-4000-8000-000000000002';
 const business = {organisationId: '20000000-0000-4000-8000-000000000001',
   legalBusinessId: '30000000-0000-4000-8000-000000000001', organisationName: 'Café Sol',
   legalBusinessName: 'Sol SL', countryCode: 'ES'};
-const guidance = {
-  en: 'Sign out, then sign in with the account that owns the business.',
-  es: 'Cierra sesión e inicia sesión con la cuenta propietaria del negocio.',
+const noBusinesses = {
+  en: 'This account has no businesses that you can connect venues to.',
+  es: 'Esta cuenta no tiene negocios para los que puedas conectar locales.',
 };
 const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
@@ -57,13 +57,13 @@ async function start(page: Page, eligible = false, registration: 'fresh' | 'staf
 }
 
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
-  test(`${locale} ${theme} ${width}: no eligible business explains a working account-switch path`, async () => {
+  test(`${locale} ${theme} ${width}: no eligible business is stated and signing out switches account`, async () => {
     const browser = await chromium.launch({headless: true});
     try {
       const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 900}}); page.setDefaultTimeout(4000);
       const c = translations[locale], api = await start(page);
       await page.getByText(c.pairNoBusinesses, {exact: true}).waitFor();
-      assert.ok((await page.locator('main').innerText()).includes(guidance[locale]), 'the empty-business message explains how to use the owning account');
+      assert.equal(await page.getByText(noBusinesses[locale], {exact: true}).count(), 1, 'the message says only what failed');
       const register = page.getByRole('link', {name: locale === 'en' ? 'Register a business' : 'Registrar un negocio', exact: true});
       assert.equal(await register.getAttribute('href'), '/account');
       assert.ok((await page.locator('main').innerText()).includes(locale === 'en'

@@ -1,0 +1,153 @@
+# Block a venue's guest menu
+
+Waitron can turn off a venue's online menus when their content is illegal, breaks Waitron's terms
+or is the subject of an official order. This page is for the Waitron operator. The command is built
+and tested locally, but not deployed.
+
+A block covers every online menu of the venue, in every country. It cannot cover a single dish. The
+venue keeps selling, and nothing else in Waitron is blocked. The venue's owner cannot remove
+Waitron's block, and lifting it leaves the owner's own block in place.
+
+A block belongs to one venue. A preparation venue that goes live keeps its block. If the owner sets
+up the same restaurant again as a new venue, block the new one too.
+
+## Before you block
+
+- Decide yourself. No software may choose the content or make the decision, because the email says
+  that a person decided.
+- Read the menu and write down what you found. The owner reads your words, so write them in the
+  language the owner uses.
+- **Never name the person who reported the content**, or anything that would identify them.
+- If the content suggests that someone's life or safety is in danger, tell the police promptly.
+  Blocking the menu does not replace that.
+
+## Settings
+
+Run the command inside the account container of the
+[one-host stack](../deploy/one-host/README.md), which already holds the database address and the email
+keys. Set the first and last settings below in its `.env` file.
+
+| Setting | What it is for |
+| --- | --- |
+| `CLOUD_CONTACT_EMAIL` | The address the owner writes to, in the email and in the portal. Required to block |
+| `CLOUD_EMAIL_KEYS`, `CLOUD_EMAIL_ACTIVE_KEY_ID` | The keys that encrypt queued email. Required to block |
+| `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email cannot be delivered. It needs a verified email address |
+
+If a required setting is missing, the command names it and blocks nothing.
+
+The owner's email needs the email worker. After an update, check that the worker runs the same version
+before you block a menu: an older worker cannot read this email, gives up on it after eight tries and
+alerts nobody.
+
+The commands below run from the repository root and use this shell function:
+
+```sh
+compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
+```
+
+## Block
+
+Put the reasons in a file, not on the command line, so they stay out of the shell's history. This
+example is invented:
+
+```json
+{
+  "venueId": "11111111-2222-4333-8444-555555555555",
+  "ground": "law",
+  "rule": "the Example Property Act, article 17",
+  "facts": "The photo of the “Example croquettes” dish is used without its author's permission.",
+  "explanation": "Only a photo's author can allow its use, and the author did not.",
+  "reportLed": true
+}
+```
+
+```sh
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts block < block.json
+```
+
+If `block` or `lift` fails, run `list` before you try again: a lost connection can hide a success.
+
+- `ground` is `law` for illegal content or `terms` for a breach of Waitron's terms. For `terms`,
+  `rule` is the section number alone.
+- `rule` continues a sentence: "illegal content, under …". In Spanish: «contenido ilegal, según …».
+  Include the article, such as "the" or «la». The portal shows the rule on its own line, so for `law`
+  it drops a leading article and starts with a capital.
+- `reportLed` is `true` if Waitron had received a report about this content before the block. The owner
+  is told either way, except for an official order.
+
+Keep the file: [restoring the database](database-recovery.md) can lose a block, and you would have to
+repeat it.
+
+The menus stop at the next request. A phone may keep a page it has already opened for 60 seconds,
+and photos for longer.
+
+The same step queues an email to the owner with all the reasons, how to challenge them and the
+contact address. The portal's **Remote access** page shows the owner the same reasons until the block
+is lifted, except `explanation` for `law` and `terms`, which only the email carries. The command prints the block with `"ownerEmail": "waiting"`. If the venue has no
+verified owner, the menu is still blocked, `ownerEmail` is `null` and a `warning` says so. Send the
+reasons another way.
+
+## Carry out an official order
+
+Use the ground `order`. Leave out `rule` and `facts`: the owner is given only the authority's own
+reason. This example is invented:
+
+```json
+{
+  "venueId": "11111111-2222-4333-8444-555555555555",
+  "ground": "order",
+  "authority": "The Example Authority",
+  "orderReference": "1/2026",
+  "orderDate": "2026-12-21",
+  "explanation": "The menu offers a product that may not be sold",
+  "reportLed": false,
+  "scope": "Spain",
+  "challenge": "Appeal to the Example Court within one month"
+}
+```
+
+`scope` is the places the order is limited to. Leave it out if the order names no limit. `challenge`
+is how the order says it can be challenged.
+
+1. Check that the order is genuine and note its number, date and reach.
+2. Block the menu.
+3. Tell the authority what was done and when, without undue delay
+   ([Digital Services Act](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32022R2065),
+   Article 9(1)).
+4. Keep the order and your reply. The block itself is recorded by the command.
+
+Waitron cannot limit a block to certain places. If the order is limited to some, ask the lawyer. The
+email and the portal then tell the owner both the order's limit and that Waitron cannot apply it.
+
+## Check the block and its email
+
+```sh
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts list
+```
+
+`list` prints current and past blocks. Add a venue ID to see one venue. `ownerEmail` says what
+happened to the owner's email:
+
+| Value | Meaning |
+| --- | --- |
+| `waiting` | Not accepted for delivery yet. Cloud keeps trying for seven days, quickly at first and then every four hours |
+| `sent` | The mail service accepted it. That does not prove it was read. If a reply from the service was lost, the owner may get the same email twice |
+| `failed` | It was refused, or seven days passed. Write to the owner yourself |
+| `cancelled` | The person stopped being the venue's verified owner, or changed address, before it was sent. Write to the current owner yourself |
+| `null` | The venue had no verified owner when it was blocked |
+
+When the email fails, the operator account gets one alert email that names the venue. If no operator
+account is set, or the alert fails too, only `list` shows it. Cloud erases the text of the email once
+it is sent or given up, but keeps its outcome with the block.
+
+## Lift
+
+```sh
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts lift 11111111-2222-4333-8444-555555555555
+```
+
+Lifting sends no email. Answer the owner from the contact mailbox. If the email with the reasons is
+still waiting, it is sent anyway, because the owner is owed them.
+
+The record stays after a block is lifted. The records of a free demo venue are deleted with the demo,
+and an email still waiting is then cancelled.

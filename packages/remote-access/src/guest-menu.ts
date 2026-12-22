@@ -1,29 +1,35 @@
 import {createServer} from 'node:http';
 import {isHostname,isUuid} from './manifest.ts';
+import {currentMenuBlock,waitronBlockedSql,type MenuBlockView} from './menu-block.ts';
 import {Pool,type PoolClient,type PoolConfig} from 'pg';
 import {effectiveVenueLevel,type BillingLevel,type TrialView} from '@waitron-cloud/registration';
 export {guestMenuAuthority} from './config.ts';
 export interface GuestMenuView {
  version:1;revision:number;state:'off'|'blocked';
+ /** Present while Waitron's own block stands, whatever the owner chose. */
+ waitronBlock?:MenuBlockView;
 }
-export async function guestMenuStatus(client:PoolClient,venueId:string):Promise<GuestMenuView>{
+export async function guestMenuStatus(client:PoolClient,venueId:string,contactEmail?:string):Promise<GuestMenuView>{
  const row=(await client.query('SELECT revision,state FROM guest_menus WHERE venue_id=$1',[venueId])).rows[0];
- return {version:1,revision:Number(row?.revision??0),state:row?.state??'off'};
+ const view={version:1,revision:Number(row?.revision??0)} as const,block=await currentMenuBlock(client,venueId);
+ if(!block)return {...view,state:row?.state??'off'};
+ const {id:_,venueId:__,liftedAt:___,createdAt,...reasons}=block;
+ return {...view,state:'blocked',waitronBlock:{...reasons,since:createdAt,ownerBlocked:row?.state==='blocked',...(contactEmail?{contactEmail}:{})}};
 }
-export async function setGuestMenuBlocked(client:PoolClient,venueId:string,blocked:boolean):Promise<GuestMenuView>{
+export async function setGuestMenuBlocked(client:PoolClient,venueId:string,blocked:boolean,contactEmail?:string):Promise<GuestMenuView>{
  // The parent lock serialises the first block with a concurrent enable on an absent row.
  await client.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[venueId]);
  if(blocked)await client.query(`INSERT INTO guest_menus(venue_id,revision,state) VALUES($1,1,'blocked')
   ON CONFLICT(venue_id) DO UPDATE SET revision=guest_menus.revision+1,state='blocked' WHERE guest_menus.state<>'blocked'`,[venueId]);
  else await client.query("UPDATE guest_menus SET revision=revision+1,state='off' WHERE venue_id=$1 AND state='blocked'",[venueId]);
- return guestMenuStatus(client,venueId);
+ return guestMenuStatus(client,venueId,contactEmail);
 }
 
-type GuestMenuRelease={revision:string|null;state:GuestMenuView['state']|null;eligible:boolean};
+type GuestMenuRelease={revision:string|null;state:GuestMenuView['state']|null;waitronBlocked:boolean;eligible:boolean};
 async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Promise<GuestMenuRelease|undefined>{
  // Older billing rows grant access only after the venue enrolls in this billing mode.
  const row=(await client.query<Omit<GuestMenuRelease,'eligible'>&{environment:string;level:BillingLevel;trials:TrialView[];today:string}>(`
-  SELECT m.revision,m.state,v.environment,COALESCE(b.level,'registered') AS level,
+  SELECT m.revision,m.state,v.environment,${waitronBlockedSql} AS "waitronBlocked",COALESCE(b.level,'registered') AS level,
    (statement_timestamp() AT TIME ZONE 'UTC')::date::text AS today,
    COALESCE((SELECT jsonb_agg(jsonb_build_object('level',t.level,'startedOn',t.started_on::text,'endsOn',t.ends_on::text,
      'extended',t.extended,'state',t.state)) FROM billing_trials t
@@ -34,8 +40,8 @@ async function readGuestMenuRelease(client:Pick<Pool,'query'>,venueId:string):Pr
   LEFT JOIN guest_menus m ON m.venue_id=v.id
   WHERE v.id=$1`,[venueId])).rows[0];
  if(!row)return undefined;
- const {revision,state,environment,level,trials,today}=row;
- return {revision,state,eligible:environment==='test'&&effectiveVenueLevel(level,trials,today)!=='registered'};
+ const {revision,state,waitronBlocked,environment,level,trials,today}=row;
+ return {revision,state,waitronBlocked,eligible:environment==='test'&&effectiveVenueLevel(level,trials,today)!=='registered'};
 }
 
 type NamedTestBox={installationId:string;cellId:string};
@@ -55,7 +61,7 @@ async function productionMenuAllowed(pool:Pool,venueId:string,installationId:str
    AND ($4::uuid IS NULL OR c.id=$4)
    AND ($5::text IS NULL OR EXISTS (SELECT 1 FROM remote_hostnames h WHERE h.venue_id=v.id AND h.kind='public' AND h.hostname=$5))
    AND (NOT $6::boolean OR ${customerGuestMenuVenueSql})
-   AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked'`,[venueId,installationId,environment,cellId??null,hostname??null,customer]);
+   AND i.revoked_at IS NULL AND m.state IS DISTINCT FROM 'blocked' AND NOT ${waitronBlockedSql}`,[venueId,installationId,environment,cellId??null,hostname??null,customer]);
  return rowCount===1;
 }
 
@@ -71,7 +77,7 @@ export async function startGuestMenuAuthority(database:PoolConfig,host:string,po
    try{
     if(production===undefined&&installationId===undefined){
      const current=await readGuestMenuRelease(pool,id);
-     if(current?.eligible&&current.state!=='blocked')status=204;
+     if(current?.eligible&&current.state!=='blocked'&&!current.waitronBlocked)status=204;
     }else if(isUuid(installationId)&&(cellId===undefined||(isUuid(cellId)&&isHostname(hostname)))){
      if(typeof production==='object'&&isUuid(cellId)&&isHostname(hostname)){
       const environment=cellId===production.production?'production':cellId===production.preparation?'test':undefined;

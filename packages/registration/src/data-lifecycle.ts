@@ -103,6 +103,7 @@ export class LifecycleStore {
     WHERE venue_id=$1 ORDER BY id FOR UPDATE`,[venueId]);
    const installationIds=installations.map(installation=>installation.id);
    await client.query('DELETE FROM guest_menus WHERE venue_id=$1',[venueId]);
+   await client.query('DELETE FROM menu_blocks WHERE venue_id=$1',[venueId]);
    await client.query('DELETE FROM remote_hostnames WHERE venue_id=$1',[venueId]);
    await client.query('DELETE FROM remote_placements WHERE venue_id=$1',[venueId]);
    for(const table of ['installation_observations','installation_operations','installation_revocations',

@@ -48,7 +48,7 @@ export async function admitMailAttempt(client:PoolClient,input:AttemptInput):Pro
  if(!claim||!config.purposes.includes(claim.purpose))return fail('mail_configuration_unavailable');
  if(senderIdentityArn!==undefined&&(claim.purpose!=='venue-email'||!matchesVenueSesIdentity(config,senderIdentityArn,input.senderFrom)))
   return fail('mail_configuration_unavailable');
- if(!uuid(claim.claimId)||!Number.isInteger(claim.attempt)||claim.attempt<1||claim.attempt>8)return fail('mail_claim_unavailable');
+ if(!uuid(claim.claimId)||!Number.isInteger(claim.attempt)||claim.attempt<1||claim.attempt>(claim.purpose==='cloud-account-email'?100:8))return fail('mail_claim_unavailable');
  const queueId=claim.purpose==='cloud-account-email'?claim.outboxId:claim.messageId;
  const installation=claim.purpose==='cloud-account-email'?accountInstallation:claim.installationId;
  if(!uuid(queueId)||!uuid(installation)||(claim.purpose==='venue-email'&&installation===accountInstallation))return fail('mail_claim_unavailable');

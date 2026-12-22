@@ -51,7 +51,7 @@ test('email recovery warns through Mailpit, confirms cancellation and finishes w
   assert.equal((await f.db.pool.query("SELECT consumed_at FROM password_reset_requests WHERE purpose='email_recovery'")).rows[0].consumed_at,null);
   await confirmation.click();await page.getByText('Recovery cancelled.',{exact:true}).waitFor();
   await page.goto(f.origin+'/reset-password#cancel='+cancel);await confirmation.click();
-  await page.getByRole('alert').filter({hasText:'This cancellation link is unavailable.'}).waitFor();
+  await page.getByRole('alert').filter({hasText:/^\s*This cancellation link is unavailable\.\s*$/}).waitFor();
   await page.getByRole('link',{name:c.requestLink,exact:true}).waitFor();
   assert.equal(await confirmation.count(),0);await look('cancel-unavailable');
   await allowNextLink();await open();await start.click();
@@ -175,7 +175,7 @@ test('the verified recovery chooser explains the existing A restriction in Engli
    await page.getByRole('button',{name:locale==='en'?'Lost your sign-in method?':'¿Has perdido tu método de acceso?',exact:true}).click();await page.locator('#owner-recovery-venue').selectOption(box.installationId);
    await setRecoveryScope(f.db.pool,box.accountId);
    await page.getByRole('button',{name:locale==='en'?'Request box approval':'Solicitar aprobación del equipo',exact:true}).click();
-   await page.getByText(locale==='en'?'This account is limited to another business. Use a paired box from that business to recover access.':'Esta cuenta está limitada a otro negocio. Usa un equipo vinculado de ese negocio para recuperar el acceso.',{exact:true}).waitFor();
+   await page.getByText(locale==='en'?'This account is limited to another business.':'Esta cuenta está limitada a otro negocio.',{exact:true}).waitFor();
   }finally{await context.close();}
  }}finally{await f.close();}
 });

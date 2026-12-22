@@ -91,6 +91,9 @@ summary { cursor: pointer; }
 .alert-choice input { flex: none; width: auto; margin-top: .25rem; }
 
 .remote-setup { overflow-wrap: anywhere; margin-block: 1rem; }
+.remote-closed { display: flex; align-items: center; gap: .75rem; }
+.remote-closed wt-button { flex: none; }
+.remote-closed strong { display: inline-block; }
 .remote-setup details { margin-block: 1rem; }
 .venue-email-options { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: 1rem; }
 .venue-email-options h6 { font-size: 1rem; margin-block: .5rem; }
