@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { after, before, beforeEach, test } from 'node:test';
+import { after, before, beforeEach, test, type TestContext } from 'node:test';
 import { request, type ClientRequest } from 'node:http';
 import { connect, createServer, type Socket } from 'node:net';
 import { spawn } from 'node:child_process';
@@ -7,7 +7,7 @@ import { once } from 'node:events';
 import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import { generateKeyPairSync,randomBytes,randomUUID } from 'node:crypto';
+import { generateKeyPairSync,randomBytes,randomUUID,sign } from 'node:crypto';
 import {createSession,encryptFactorSecret,hashSecret} from '@waitron-cloud/identity';
 import {recoveryCodeHash} from '../../registration/src/password-login.ts';
 import { setTimeout as delay } from 'node:timers/promises';
@@ -559,6 +559,9 @@ test('production tunnel CLI requires explicit pilot, cell and issuer',async t=>{
   [{...production,...customer,...namedBox},/CLOUD_NAMED_TEST_BOX_INSTALLATION_ID.*CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID/],
   [{...production,...customer,...pilot,...cell,...namedBox},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
   [{...production,CLOUD_CUSTOMER_MENU_CELLS:`${sameCell},${sameCell}`},/CLOUD_CUSTOMER_MENU_CELLS.*production.*preparation/],
+  [{...production,CLOUD_PREPARATION_GO_LIVE:'true'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
+  [{...production,...pilot,...cell,CLOUD_PREPARATION_GO_LIVE:'true'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
+  [{...production,...customer,CLOUD_PREPARATION_GO_LIVE:'yes'},/CLOUD_PREPARATION_GO_LIVE.*CLOUD_CUSTOMER_MENU_CELLS/],
  ] as const){
   const running=cli(overrides);
   try{
@@ -646,9 +649,8 @@ test('a tunnel pin alone leaves the test menu off on a production account',async
  assert.equal(response.status,404);
 });
 
-test('production tunnel CLI serves the named test menu only when the explicit setting is present',async t=>{
- const {box,cellId,issuerKey}=await placeNamedTestMenu(25);
- const directory=await mkdtemp(join(tmpdir(),'cloud-named-box-cli-'));t.after(()=>rm(directory,{recursive:true}));
+async function productionCli(t:TestContext){
+ const directory=await mkdtemp(join(tmpdir(),'cloud-production-cli-'));t.after(()=>rm(directory,{recursive:true}));
  const corpus=join(directory,'passwords.sha256'),portFile=join(directory,'reader-port');
  await writeFile(corpus,'33'.repeat(32)+'\n');
  // The private address belongs to the deployment network. Use a disposable loopback socket here.
@@ -665,8 +667,14 @@ test('production tunnel CLI serves the named test menu only when the explicit se
   };
  `).toString('base64');
  const nodeOptions=[process.env.NODE_OPTIONS,`--import=data:text/javascript;base64,${bindLoopback}`].filter(Boolean).join(' ');
- const settings={NODE_ENV:'production',NODE_OPTIONS:nodeOptions,
-  CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus,
+ return {portFile,production:{NODE_ENV:'production',NODE_OPTIONS:nodeOptions,
+  CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus}};
+}
+
+test('production tunnel CLI serves the named test menu only when the explicit setting is present',async t=>{
+ const {box,cellId,issuerKey}=await placeNamedTestMenu(25);
+ const {portFile,production}=await productionCli(t);
+ const settings={...production,
   CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID:box.venueId,CLOUD_PRODUCTION_TUNNEL_CELL_ID:cellId,
   CLOUD_INSTALLATION_ISSUER_KEY:issuerKey};
  for(const [installationId,status] of [[undefined,404],[box.installationId,204]] as const){
@@ -676,6 +684,31 @@ test('production tunnel CLI serves the named test menu only when the explicit se
    const port=Number(await readFile(portFile,'utf8'));
    const response=await fetch(`http://127.0.0.1:${port}/guest-menu/${box.venueId}/${box.installationId}`);
    assert.equal(response.status,status);
+  }finally{if(running.child.exitCode===null)await running.stop();}
+ }
+});
+
+test('the account CLI accepts a signed go-live start only when the setting is true',{timeout:30000},async t=>{
+ const box=await guestMenuFixture(db);
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[box.venueId]);
+ const {production}=await productionCli(t);
+ const settings={...production,CLOUD_CUSTOMER_MENU_CELLS:`${randomUUID()},${randomUUID()}`,
+  CLOUD_INSTALLATION_ISSUER_KEY:generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')};
+ for(const [setting,status] of [[undefined,401],['false',401],['true',200]] as const){
+  const running=cli({...settings,CLOUD_PREPARATION_GO_LIVE:setting});
+  try{
+   const port=await running.ready(),keys=generateKeyPairSync('ed25519');
+   const bytes=Buffer.from(JSON.stringify(['waitron-cloud-pair-go-live-v1',production.CLOUD_PORTAL_ORIGIN,'start',randomUUID(),
+    keys.publicKey.export({type:'spki',format:'der'}).toString('base64url'),'production',Date.now(),box.venueId,box.installationId,
+    randomUUID(),randomBytes(32).toString('base64'),['78432165','Real box']]));
+   const response=await new Promise<{status:number;body:string}>((resolve,reject)=>{
+    const req=request({host:'127.0.0.1',port,path:'/api/pairing/start',method:'POST',
+     headers:{host:'example.invalid','content-type':'application/json'}},res=>{
+     let body='';res.on('data',chunk=>body+=chunk);res.on('error',reject);res.on('end',()=>resolve({status:res.statusCode!,body}));
+    });req.on('error',reject);
+    req.end(JSON.stringify({payload:bytes.toString('base64url'),signature:sign(null,bytes,keys.privateKey).toString('base64url')}));
+   });
+   assert.equal(response.status,status,`${setting}: ${response.body}`);
   }finally{if(running.child.exitCode===null)await running.stop();}
  }
 });

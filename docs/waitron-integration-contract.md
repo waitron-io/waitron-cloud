@@ -232,6 +232,10 @@ engineer test-box setup uses its own binding.
 
 ### Take a preparation venue live in local checks
 
+Set `CLOUD_PREPARATION_GO_LIVE=true` on the account service to accept these
+requests. It is `false` by default and needs both cells in
+`CLOUD_CUSTOMER_MENU_CELLS`.
+
 Reuse the pairing code routes and the existing signed `{payload, signature}`
 transport. The fresh box signs this compact JSON array with its Cloud Ed25519 key.
 
@@ -265,10 +269,12 @@ retry `complete` if the venue is still waiting for the box. Cloud returns the sa
 registration while its successor remains current.
 
 When an existing snapshot location is present, the switch assigns it to the real
-box and rotates its recovery key. Cloud closes the preparation recoveries and
-retires their snapshot points. The deployed switch stays closed pending the
-paired Waitron check for setup import, fresh sales history, the menu at its
-original HTTPS address, and real snapshot upload and restore.
+box and rotates its recovery key. This needs the account's backup settings:
+without them, `complete` returns `400` and the preparation box stays current.
+Cloud closes the preparation recoveries and
+retires their snapshot points. Keep the setting off on a deployed Cloud until the
+paired Waitron check has passed for setup import, fresh sales history, the menu
+at its original HTTPS address, and real snapshot upload and restore.
 
 After the switch, the route worker publishes the new gateway route, updates DNS
 and issues the menu certificate. Run `node scripts/test-postgres.mjs exec node
