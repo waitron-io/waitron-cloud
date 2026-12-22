@@ -274,7 +274,12 @@ without them, `complete` returns `400` and the preparation box stays current.
 Cloud closes the preparation recoveries and
 retires their snapshot points. Keep the setting off on a deployed Cloud until the
 paired Waitron check has passed for setup import, fresh sales history, the menu
-at its original HTTPS address, and real snapshot upload and restore.
+at its original HTTPS address, and real snapshot upload and restore. On
+22 December 2026 the setup import and the menu passed on the one-host stack, with
+stand-ins for the tax agency check, the Waitron release, AWS and Let's Encrypt.
+Fresh sales history was not checked against a preparation box with sales. The
+snapshot part cannot be tried there yet, because that stack gives the account no
+backup settings.
 
 After the switch, the route worker publishes the new gateway route, updates DNS
 and issues the menu certificate. Run `node scripts/test-postgres.mjs exec node
@@ -604,11 +609,13 @@ its own assigned hostname in its configured production cell.
 Run the production menu gateway in each configured cell. Its private permission
 request carries the venue, installation, cell and exact public hostname. The
 account checks those against the current placement on every menu read. Venue
-owners can stop and re-enable sharing from the existing account controls. Keep
-the pilot settings for the temporary gateway check below and switch to the
-ordinary settings once the equivalent check has passed.
+owners can stop and re-enable sharing from the existing account controls. The
+[live gateway check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest)
+uses these ordinary settings with a box paired through Prepare. The three pilot
+settings stay until that check passes, then go together. The account refuses to
+start with pilot and ordinary settings combined.
 
-For the temporary preproduction gateway check, set `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID`,
+To check one named preproduction box with the pilot settings instead, set `CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID`,
 `CLOUD_NAMED_TEST_BOX_INSTALLATION_ID` and `CLOUD_PRODUCTION_TUNNEL_CELL_ID` to the
 lowercase UUIDs of the paired test venue, its installation and its Spanish test cell.
 Keep the box’s Cloud connection in `test` and retain the existing plan mode and
@@ -3240,7 +3247,7 @@ published to the host. The test gateway reads `GET /guest-menu/<venueId>`.
 The production gateway reads `GET /guest-menu/<venueId>/<installationId>` using
 the two IDs from its signed route. The reader grants access only when the pilot
 has that placement in a Spanish production cell, the installation belongs to
-the venue and is unrevoked, and sharing is allowed. During the temporary check,
+the venue and is unrevoked, and sharing is allowed. With the named test box set,
 the reader applies those checks to the configured test venue, exact installation
 and Spanish test cell. A `204` permits forwarding, a `404` refuses it and a `503`
 means the reader could not make the decision.

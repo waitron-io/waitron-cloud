@@ -949,15 +949,18 @@ implementation or production evidence.
   address. On 22 December 2026 an invited owner signed up, paired a Waitron
   server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
   still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
-  a rehearsal of the [optional menu gateway and certificate worker](../deploy/one-host/README.md#add-the-guest-menu)
-  with a real box, including [taking a preparation venue live](../deploy/one-host/README.md#take-a-preparation-venue-live)
-  with `CLOUD_PREPARATION_GO_LIVE` on before anyone prints its QR code,
+  Waitron A2269 so that an ordinary box can connect during Prepare,
+  a real snapshot upload and restore across [go-live](../deploy/one-host/README.md#take-a-preparation-venue-live)
+  before `CLOUD_PREPARATION_GO_LIVE` is turned on,
+  a menu request limit that suits a venue's shared Wi-Fi,
   the guest-only tunnel and menu switch qualified on the Spain deployment,
   a public guest check on the production setup, the open backup steps below
   and sizing of the complete workload.
-  D713 makes one named preproduction box available for the gateway check with
-  [temporary settings](waitron-integration-contract.md#box-tunnel-key-submission).
-  The deployed-account check and withdrawal of the exception remain open.
+  On 22 December 2026 the [menu gateway and certificate worker](../deploy/one-host/README.md#add-the-guest-menu)
+  served real Waitron boxes in a local rehearsal, and one venue kept its menu address
+  at go-live. It used stand-ins for AWS, Let's Encrypt, the tax agency check and the Waitron release.
+  The [deployed check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest) uses the ordinary
+  settings. The D713 named-box exception goes, with the other pilot settings, once it passes.
   [D716](superpowers/plans/2026-12-11-d716-one-cloud-venues.md) still needs
   the matching Waitron release that reads the Cloud demo expiry before opening
   demo signup.
@@ -967,7 +970,8 @@ implementation or production evidence.
   owner-approved pairing, recovery of a lost completion reply and the first real
   backup reservation. Go-live keeps the printed menu address and assigns the
   new staff address in the production zone in the local rehearsal. The deployed
-  gateway check and the paired Waitron go-live, upload and restore remain open.
+  gateway check, a go-live with an unmodified Waitron release, and a paired snapshot
+  upload and restore remain open.
   Before opening demo menus, reuse tunnel addresses freed by expired demos and
   retire their public DNS records. Keep ordinary customer admission off while
   the gateway and demo onboarding checks are open.
@@ -976,8 +980,7 @@ implementation or production evidence.
   its Paris copy passed a local rehearsal on 22 December 2026, with a local folder in place of
   Amazon. Still open: switch-on, one real restore from Paris, one night skipped on purpose to
   see the alert, a tested repair for a box paired after the backup, a list of deletions kept
-  outside the database to repeat after a restore, and opening a guest menu after a restore,
-  which needs D742's gateway.
+  outside the database to repeat after a restore, and opening a guest menu after a restore.
   [Automatic renewal of the portal's certificate](../deploy/one-host/README.md#renew-the-certificate)
   passed a local rehearsal on 22 December 2026. Switch-on is open, so the live certificate still
   ends on 7 March 2027. The [outside monitor](../deploy/outside-monitor/README.md) can email the
