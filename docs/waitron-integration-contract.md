@@ -3329,7 +3329,8 @@ page and table orders, and A2278 the payment.
 **`GET /_order/api/live/<place>`**: public, no pass. `<place>` is `collect`, or the id of a seating area, which a
 table visit returns as `place`. The box answers `Cache-Control: public, max-age=5` and Cloud shares that copy
 between phones, so the box is asked about once every five seconds for each area however many phones are
-looking. The page asks every 10 seconds while it is visible (**Proposed**).
+looking. While it is visible, the page asks for `live`, the order or the table every 10 seconds, and once more straight after
+each press and when the guest comes back from paying (watcher, 22 December 2026).
 
 ```ts
 interface Live {
@@ -3371,7 +3372,7 @@ list `listId`, its items' `productId`, and how many may be chosen; set menu `set
 `courseId`s and choices with `menuItemId`, `productId`, `variantId` and surcharge. Dishes only staff may order are absent.
 
 **`GET /_order/api/order`**: an order's key. It is never stored by Cloud (`no-store`), nor are the
-next two. The page asks every 5 seconds while visible.
+next two. The page asks every 10 seconds while visible, as for `live`.
 
 ```ts
 interface OrderView {
@@ -3743,8 +3744,9 @@ first order or payment.
 
 - The page keeps the pass in the browser's own storage and tries it before opening another visit, so a reload stays
   on the same bill. A page that is open when its visit ends says so, and does not open another by itself.
-- **Open, with the owner**: whether a table's link kept from an earlier visit may open a later party's bill. As designed
-  it does: it opens a new visit, exactly as scanning the code does, because the codes are fixed. Build it so.
+- **A table's link kept from an earlier visit may open a later party's bill.** It opens a new visit, exactly as scanning the
+  code does, because the codes are fixed. The owner accepted this on 22 December 2026, to look at again after the first venue's
+  first weeks.
 - **Make new codes…** stops the printed codes at once. A visit whose party is already seated carries on until the table is
   finished.
 - A table code is at least 128 random bits, 22 to 43 characters of `A–Z a–z 0–9 _ -`. A pass is 16 to 512 characters of the
@@ -3775,9 +3777,9 @@ settled by the load test.
 
 | Where | What | Number | Why |
 | --- | --- | --- | --- |
-| Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 12 private reads a minute make 1,080 |
+| Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 6 private reads a minute make 720. The rest is for opening pages and for the read after each press |
 | Cloud | Ordering `POST`s, from one address | 120 a minute | Two for each phone in the same minute |
-| Cloud | Menu pages, photos and files, from one address | 160 becomes 1,200 a minute when Cloud can send orders; 160 until then | The ordering page loads the same photos. At 160, about six guests a minute can open it |
+| Cloud | Menu pages, photos and files, from one address | 160 becomes 1,200 a minute, in a change of its own (D746); 160 until then | The ordering page loads the same photos. At 160, about six guests a minute can open it |
 | Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
 | Cloud | Open connections from one address | 32, and 60 new in 10 seconds, become 200 and 400 | 60 phones need one each |
@@ -3788,6 +3790,10 @@ settled by the load test.
 | Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286 |
 | Cloud | Notification body | 4,096 bytes read, then no more; all dropped, and the call is still passed on | |
 | Both | Reply | 2 MiB, as the menu | |
+
+**Known limit, accepted for the pilot with one venue** (watcher, 22 December 2026): one outsider who stays inside the 1,200 a minute
+can keep a venue's two ordering read places busy, so that its guests' pages stop updating. Cloud cannot tell, because only the box
+can judge a pass. It does not touch the tills. Settle it before a second customer.
 
 A `429 limit.reached` carries `Retry-After` in seconds, and the page repeats the same request by itself. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
