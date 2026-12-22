@@ -107,7 +107,8 @@ database does not contain these items, so save them at switch-on and after every
 - the settings file, with its email, sign-in, pairing and box-licence keys, `CLOUD_FACTOR_POLICY`
   and mail login, and the mail relay's CA file if `CLOUD_SMTP_CA_FILE` is set;
 - the password-hash file, the certificate and its private key, and the exact Cloud version;
-- the guest gateway's own DNS and certificate keys.
+- the guest gateway's own DNS and certificate keys;
+- the backup's own `/etc/waitron-cloud-backup/settings`.
 
 Keep an old key for as long as any backup that used it. On the owner's computer, set `BACKUP_DIR` to
 a private folder and `BACKUP_PARIS_BUCKET` to the bucket, then fetch and check the newest copy:
@@ -149,21 +150,24 @@ Also before opening traffic, ask each business owner which boxes they removed si
 the restored data does not say. Those boxes can renew again until the business owner signs in and
 chooses **Remove venue** for each one, so have them do that as soon as they can reach the portal. An
 owner without an authenticator app or passkey needs an emailed code, so the email worker must be
-running by then. It will also send any unexpired email in the restored queue.
+running by then.
 
 Account, password and pairing changes since the backup are lost, so a replaced password, a used
-recovery code or a removed passkey works again. Sales, menus and invoices stay on the box. **Do not
+recovery code or a removed passkey works again. A business transferred since then belongs to its
+previous owner again. Sales, menus and invoices stay on the box. **Do not
 open traffic on a restore if any customer's data was deleted since the backup:** the
-[privacy rules](superpowers/specs/2026-11-24-d101-privacy-answers.md#5-backups-key-waiting-and-the-deletion-promise)
+[provisional privacy answers](superpowers/specs/2026-11-24-d101-privacy-answers.md#5-backups-key-waiting-and-the-deletion-promise)
 say those deletions must be repeated first, and the list of deletions kept outside the database that
 this needs is not built.
 
 Then install the nightly backup on the new machine with `BACKUP_COMPOSE_PROJECT` set to the new project
-name, and run it once by hand.
+name, and run it once by hand. Once the restore is accepted, delete the dump, its checksum and any
+`.partial` file from both computers.
 
 On 22 December 2026 a local rehearsal took 14 seconds from stopping the source to signing in with
 password and app code, with the commands run as one script on a Mac, a 16 MB database and a local
-folder in place of Amazon. A script standing in for the paired box was accepted on the lease it held
+folder in place of Amazon. It ran before the download commands were rewritten and before the passkey,
+sign-up and transfer statements were added. A script standing in for the paired box was accepted on the lease it held
 before the backup. Allow far longer for a real restore. Still untested are Amazon's encryption and
 permissions, the alarm, the download from Amazon, the copy to the machine, signing in with an emailed
 code after a restore, a real Waitron box and opening a guest menu. A copy in Paris does not protect
