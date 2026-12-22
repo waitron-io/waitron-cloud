@@ -604,7 +604,9 @@ uses its own production setting to select the menu-only listener on port 8443.
 Verify that listener refuses staff paths in the paired Spain check.
 
 For ordinary customer menus, set `CLOUD_CUSTOMER_MENU_CELLS` to the production
-and preparation cell UUIDs in that order, separated by a comma. Keep the
+and preparation cell UUIDs in that order, separated by a comma. Set the same
+value on the certificate worker and the operator command: without it they use an
+owner's own staff name, which closes that venue's guest menu. Keep the
 installation issuer and existing plan mode. The same signed request sends a
 demo or preparation box to the preparation cell and a real box to the
 production cell. A new customer menu gets its address from the production DNS
@@ -1300,7 +1302,8 @@ JSON body (the envelope carries its JSON encoding as a string):
 Take hostname from the `remote_access` service’s `configuration.staffHostname` and
 revision from the current signed installation configuration reply. The stored
 assigned name stays the same across cell moves; a custom name is returned once
-selected. Generate the
+selected, except with the ordinary customer menu settings, which always return the
+assigned staff name. Generate the
 CSR with Waitron's `waitron-cloud-certificate csr STATE_DIR HOSTNAME FILE` command. Its
 signature, RSA key size and single exact hostname must pass the existing Cloud CSR
 checks. Keep the full submit body and operation ID until you know the result. After
