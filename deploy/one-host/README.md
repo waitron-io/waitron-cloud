@@ -1,6 +1,6 @@
 # Run the Spain account portal on one host
 
-Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup stays closed by default. You can [invite one owner](#invite-one-owner), who then receives account email through the optional email worker. The [guest menu](#add-the-guest-menu) is optional. It was rehearsed with real boxes on 22 December 2026, with stand-ins for AWS and Let's Encrypt, and [live email has its own list](../../docs/production-email-implementation.md#what-the-live-step-needs).
+Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup stays closed by default. You can [invite one owner](#invite-one-owner), who then receives account email through the optional email worker. The [guest menu](#add-the-guest-menu) is optional. It was rehearsed locally on 22 December 2026 with Waitron's published box image and stand-ins for AWS and Let's Encrypt, and [live email has its own list](../../docs/production-email-implementation.md#what-the-live-step-needs).
 
 ## Start a local rehearsal
 
@@ -75,7 +75,7 @@ The [customer menu settings](../../docs/waitron-integration-contract.md#box-tunn
 
 Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `menu-worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once. The gateway refuses more than 160 menu requests a minute from one address, and guests on the venue's Wi-Fi share one. Reading a menu with 19 photos took 24 requests, so about six guests a minute can open it there.
 
-**Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has worked in a rehearsal, with stand-ins for the tax agency check and the Waitron release. Moving a venue's Cloud backups at go-live has not been tried here. Leave `CLOUD_DEMO_PAIRING` off.
+**Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has worked in a rehearsal, with stand-ins for the tax agency check and the Waitron release. This stack cannot move a venue's Cloud backups at go-live. Leave `CLOUD_DEMO_PAIRING` off.
 
 A *cell* is one gateway with its own range of box addresses. Create both cells, `production` for real venues and `preparation` for preparation venues. Run one gateway at a time, because each needs UDP port 51820 on its own public address. A second venue of the other kind needs a second public address first (about 3.65 US dollars a month) and a second gateway, which this stack does not run.
 
@@ -107,7 +107,7 @@ cp deploy/one-host/worker.example.json "$remote/worker/worker.json"
 touch "$remote/worker.env"
 ```
 
-Run `uuidgen | tr A-Z a-z` twice for the two cell ids. In `worker/worker.json`, replace the two sample `cellId` values and the sample email address. The certificate authority sends its notices to that address. Use Let's Encrypt's practice directory only with a throwaway venue: phones and Cloud's own check refuse its certificates, so the box shows no link, and the worker keeps a practice certificate until it is due for renewal. The worker tries to publish every cell in the database, so the [status check](#check-that-it-works) counts a cell missing from this file under `retrying`, then under `failed`.
+Run `uuidgen | tr A-Z a-z` twice for the two cell ids. In `worker/worker.json`, replace the two sample `cellId` values and the sample email address. The certificate authority sends its notices to that address. Use Let's Encrypt's staging directory (`acme.directoryUrl`), which issues practice certificates, only with a throwaway venue: phones and Cloud's own check refuse its certificates, so the box shows no link, and the worker keeps a practice certificate until it is due for renewal. The worker tries to publish every cell in the database, so the [status check](#check-that-it-works) counts a cell missing from this file under `retrying`, then under `failed`.
 
 Fill in `worker.env`. Only the menu worker receives it. `docker compose config` prints it, so do not share that output. If both names live in one hosted zone, repeat its id.
 
@@ -164,7 +164,7 @@ In these patterns `*` also matches dots, so they cover the `prep.es.waitron.io` 
 
 ### Create the cells and start
 
-Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair. The box must connect while you set it up through Prepare. Until Waitron A2269 lands, that needs its first Cloud key written by hand; otherwise setup says "Cloud sign-in is unavailable on this box."
+Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair. The box must connect while you set it up through Prepare, with `WAITRON_CLOUD_ORIGIN=https://<portal name>` in its own settings. Until Waitron A2269 lands, it also needs `WAITRON_TEST_CLOUD_SIGN_IN_CALLBACK=https://<box name>/cloud/pairing/callback` and a [first Cloud key written by hand](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/plans/2026-11-20-setup-cloud-sign-in.md#connect-an-installed-test-box). Without them, setup says "Cloud sign-in is unavailable on this box."
 
 ```dotenv
 COMPOSE_PROFILES=menu
@@ -226,7 +226,7 @@ This stack gives the account no backup settings. A venue whose backup location i
 
 Do not edit an imported menu on the real box until it is connected: Waitron refuses with "<menu> has changed since import." until the menu is put back exactly as it was.
 
-The new real box asks to go live and the venue's owner approves it in the portal. There is no way back to preparation. Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step. The venue's menu is down until you do, the new box has connected and the menu worker has got a new certificate. The rehearsal took 64 seconds, without real DNS or certificate waits. If it stays down, check the box's connection and [the worker's jobs](#check-that-it-works). Only one gateway runs, so the menus of all other preparation venues close when you switch. Then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
+The new real box asks to go live and the venue's owner approves it in the portal. There is no way back to preparation. Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step. The venue's menu is down until you do, the new box has connected and the menu worker has got a new certificate. In the rehearsal it was down for 64 seconds, without real DNS or certificate waits. If it stays down, check the box's connection and [the worker's jobs](#check-that-it-works). Only one gateway runs, so the menus of all other preparation venues close when you switch. Then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
 ### Change cell, turn the menu off or restore the database
 

@@ -970,7 +970,8 @@ implementation or production evidence.
   owner-approved pairing, recovery of a lost completion reply and the first real
   backup reservation. Go-live keeps the printed menu address and assigns the
   new staff address in the production zone in the local rehearsal. The deployed
-  gateway check and the paired Waitron go-live, upload and restore remain open.
+  gateway check, a go-live with an unmodified Waitron release, and a paired snapshot
+  upload and restore remain open.
   Before opening demo menus, reuse tunnel addresses freed by expired demos and
   retire their public DNS records. Keep ordinary customer admission off while
   the gateway and demo onboarding checks are open.
@@ -979,8 +980,7 @@ implementation or production evidence.
   its Paris copy passed a local rehearsal on 22 December 2026, with a local folder in place of
   Amazon. Still open: switch-on, one real restore from Paris, one night skipped on purpose to
   see the alert, a tested repair for a box paired after the backup, a list of deletions kept
-  outside the database to repeat after a restore, and opening a guest menu after a restore,
-  which needs D742's gateway.
+  outside the database to repeat after a restore, and opening a guest menu after a restore.
   [Automatic renewal of the portal's certificate](../deploy/one-host/README.md#renew-the-certificate)
   passed a local rehearsal on 22 December 2026. Switch-on is open, so the live certificate still
   ends on 7 March 2027. The [outside monitor](../deploy/outside-monitor/README.md) can email the
