@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
-import {mailDateTime} from '../src/mail-dates.ts';
+import {mailDateTime, mailDay, mailDayTime} from '../src/mail-dates.ts';
 
 // Day and time match Waitron’s formatAbsoluteTime; the installed packages do not export it.
 for (const [value, en, es] of [
@@ -15,4 +15,23 @@ for (const [value, en, es] of [
     assert.equal(mailDateTime(input, 'en'), en);
     assert.equal(mailDateTime(input, 'es'), es);
   }
+});
+
+const months = {
+  en: ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'],
+  es: ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic'],
+};
+test('emails write every month in three letters', () => {
+  for (const locale of ['en', 'es'] as const) months[locale].forEach((month, index) =>
+    assert.equal(mailDay(new Date(Date.UTC(2026, index, 5)), locale, 'UTC'), `5 ${month} 2026`));
+});
+
+test('venue emails write the time in the zone or offset they are given', () => {
+  const value = '2026-12-22T23:04:59.000Z';
+  for (const [locale, zone, expected] of [
+    ['en-US', 'Europe/Madrid', '23 Dec 2026 00:04'],
+    ['es-MX', 'Europe/Madrid', '23 dic 2026 00:04'],
+    ['es', '-04:00', '22 dic 2026 19:04'],
+    ['ca-ES', '+05:30', '23 Dec 2026 04:34'],
+  ] as const) assert.equal(mailDayTime(value, locale, zone), expected);
 });

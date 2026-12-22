@@ -1,6 +1,7 @@
 import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
+import {mailDayTime} from './mail-dates.ts';
 import {relayBody,relayDailyReportLink,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
 import {relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
@@ -49,7 +50,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   :body.class==='password_reset'?(spanish?'Restablece tu contraseña de Waitron':'Reset your Waitron password')
   :(spanish?'Confirma tu correo en Waitron':'Confirm your Waitron email');
  const expiryDate=body.class==='email_change'?body.codeExpiresAt:body.expiresAt;
- const expiry=new Intl.DateTimeFormat(body.locale,{dateStyle:'medium',timeStyle:'short',timeZone:body.timeZone}).format(new Date(expiryDate));
+ const expiry=mailDayTime(expiryDate,body.locale,body.timeZone);
  const expiryLine=`${spanish?'Caduca':'Expires'}: ${expiry}\n`;
  const codeLabel=spanish?'Código':'Code';
  const heading=`${body.displayName}\n\n${subject}\n`;

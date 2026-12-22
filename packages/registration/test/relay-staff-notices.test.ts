@@ -26,14 +26,14 @@ const pinCode = {...resetCode, purpose: 'pin_recovery'};
 
 for (const [locale, subjects, labels, expiry, invitationDirections, resetDirections, pinDirections] of [
   ['en-GB', ['Your Waitron invitation', 'Reset your Waitron password', 'Reset your Waitron PIN'],
-    ['Temporary password', 'Code', 'PIN recovery code'], 'Expires: 1 Jan 2026, 20:15',
+    ['Temporary password', 'Code', 'PIN recovery code'], 'Expires: 1 Jan 2026 20:15',
     '\nEnter these six digits on your till.\n\n' +
     'Dashboard: https://manage.example.test\n' +
     'Sign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.\n',
     '\nUse these six digits on the Dashboard to reset your password.\n',
     "\nUse these six digits in 'Forgot PIN?' on your till.\n"],
   ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
-    ['Contraseña temporal', 'Código', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026, 20:15',
+    ['Contraseña temporal', 'Código', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026 20:15',
     '\nIntroduce estos seis dígitos en tu caja.\n\n' +
     'Panel: https://manage.example.test\n' +
     'Inicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.\n',
@@ -55,8 +55,8 @@ for (const [locale, subjects, labels, expiry, invitationDirections, resetDirecti
 }
 
 for (const [locale, subject, sentence] of [
-  ['en-GB', 'Your Waitron PIN was changed', 'Ana <admin> has changed your PIN at Cafe Norte on 1 Jan 2026, 19:15.'],
-  ['es-ES', 'Se cambió tu PIN de Waitron', 'Ana <admin> ha cambiado tu PIN en Cafe Norte el 1 ene 2026, 19:15.'],
+  ['en-GB', 'Your Waitron PIN was changed', 'Ana <admin> has changed your PIN at Cafe Norte on 1 Jan 2026 19:15.'],
+  ['es-ES', 'Se cambió tu PIN de Waitron', 'Ana <admin> ha cambiado tu PIN en Cafe Norte el 1 ene 2026 19:15.'],
 ] as const) {
   test(`Cloud names the manager in the free PIN change notice in ${locale}`, () => {
     const body = relayBody(JSON.stringify({...common, locale, ...managerPin}), true);
@@ -101,8 +101,8 @@ test('account codes and the manager notice refuse additional content and misshap
 });
 
 for (const [locale, emailSubject, securityText, roleText, date] of [
-  ['en-GB', 'Your sign-in email was changed', /passkey was removed/, /Ana added you to Manager/, /1 Jan 2026, 19:15/],
-  ['es-ES', 'Se cambió tu correo de acceso', /Se eliminó una llave de acceso/, /Ana te añadió al rol Encargado/, /1 ene 2026, 19:15/],
+  ['en-GB', 'Your sign-in email was changed', /passkey was removed/, /Ana added you to Manager/, /1 Jan 2026 19:15/],
+  ['es-ES', 'Se cambió tu correo de acceso', /Se eliminó una llave de acceso/, /Ana te añadió al rol Encargado/, /1 ene 2026 19:15/],
 ] as const) {
   test(`Cloud renders the three account notices in ${locale} with venue-local time`, () => {
     const cases = [
@@ -127,7 +127,7 @@ test('email change prints the code deadline when it differs from the message dea
   const body = relayBody(JSON.stringify({...common, locale: 'en-GB', version: 1,
     class: 'email_change', code: '014529', codeExpiresAt: at}), true);
   const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
-  assert.match(rendered.text, /Expires: 1 Jan 2026, 19:15\n$/);
+  assert.match(rendered.text, /Expires: 1 Jan 2026 19:15\n$/);
 });
 
 test('a custom role is named in the body of a removal, with a fixed subject', () => {
@@ -252,7 +252,7 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
     assert.ok(html?.includes('Ana &amp; Bea'));
     assert.ok(html?.includes('Till &lt;2&gt;'));
     assert.match(text, english ? /moved back 2 minutes/ : /atrasó 2 minutos/);
-    assert.match(text, /1 (Jan|ene) 2026, 23:00.*2 (Jan|ene) 2026, 0?4:05/);
+    assert.match(text, english ? /from 1 Jan 2026 23:00 to 2 Jan 2026 04:05\./ : /de 1 ene 2026 23:00 a 2 ene 2026 04:05\./);
     const {person, device, ...anonymous} = clock;
     assert.match(render({...anonymous, unverified: true}).text,
       english ? /Check the box's clock/ : /Comprueba la hora/);
@@ -315,13 +315,13 @@ const hours = {class: 'monthly_hours_reminder', facts: {
 }};
 const paidAlerts = [
   [{code: 'start.unplanned_stop', lastRunningAt: '2026-01-02T00:15:00Z', lastRunningOffsetMinutes: 60},
-    /unexpectedly.*2 Jan 2026, 01:15/s, /inesperada.*2 ene 2026, 1:15/s],
+    /unexpectedly.*2 Jan 2026 01:15/s, /inesperada.*2 ene 2026 01:15/s],
   [{code: 'start.shutdown_paused', errorCode: 'backup.destination_timed_out'}, /backup.destination_timed_out/, /backup.destination_timed_out/],
   [{code: 'start.shutdown_upload_stalled'}, /upload/i, /subida/i],
   [{code: 'start.selling_unconfirmed'}, /could not confirm.*main box/s, /no pudo confirmar.*seguía siendo el principal/s],
   [{code: 'venue.bank_account_changed', editorName: 'Ana <admin>', previousAccount: null,
     newAccount: 'ES91 •••• •••• •••• •••• 1234 (A & B)', changedAt: '2026-01-02T00:15:00Z', changedAtOffset: -240},
-    /Ana <admin>.*1 Jan 2026, 20:15.*ES91/s, /Ana <admin>.*1 ene 2026, 20:15.*ES91/s],
+    /Ana <admin>.*1 Jan 2026 20:15.*ES91/s, /Ana <admin>.*1 ene 2026 20:15.*ES91/s],
 ] as const;
 
 function renderPaid(notice: {class: string; facts: unknown}, locale = 'en-GB') {
@@ -337,6 +337,7 @@ test('paid notices render their declared facts in both languages', () => {
       en ? /Cafe Norte.*2 Jan 2026.*clock-in.*clock-out/s : /Cafe Norte.*2 ene 2026.*entrada.*salida/s);
     const renderedHours = renderPaid(hours, locale);
     assert.match(renderedHours.text, en ? /2.*1 Jan 2026/s : /2.*1 ene 2026/s);
+    assert.match(renderedHours.text, en ? /due to close on 1 Jan 2026 19:15\./ : /previsto para el 1 ene 2026 19:15\./);
     assert.ok(renderedHours.html?.includes('href="https://manage.example.test/hours"'));
     for (const [facts, english, spanish] of paidAlerts) {
       const rendered = renderPaid({class: 'box_alert', facts}, locale);

@@ -1,3 +1,4 @@
+import {mailDay, mailDayTime} from './mail-dates.ts';
 import type {RelayStaffNotice} from './relay-payload.ts';
 
 export const securityChanges = {
@@ -23,7 +24,7 @@ export function relayStaffNotice(body: RelayStaffNotice) {
   const language = body.locale.startsWith('es') ? 'es' : 'en';
   if (body.class === 'box_alert' || body.class === 'certificate_reminder') return relayBoxNotice(body);
   if (body.class === 'attendance_question') {
-    const day = noticeDay(body.locale, body.facts.businessDay);
+    const day = mailDay(body.facts.businessDay, body.locale, 'UTC');
     const missing = {
       in: {en: 'a clock-in', es: 'el fichaje de entrada'},
       out: {en: 'a clock-out', es: 'el fichaje de salida'},
@@ -35,14 +36,14 @@ export function relayStaffNotice(body: RelayStaffNotice) {
   }
   if (body.class === 'monthly_hours_reminder') {
     const {periodStart, scheduledCloseAt, count} = body.facts;
-    const day = noticeDay(body.locale, periodStart);
-    const closes = noticeTime(body.locale, body.timeZone, scheduledCloseAt);
+    const day = mailDay(periodStart, body.locale, 'UTC');
+    const closes = mailDayTime(scheduledCloseAt, body.locale, body.timeZone);
     const number = new Intl.NumberFormat(body.locale).format(count);
     return language === 'es'
       ? {subject: 'Revisa las horas del mes', text: `${body.displayName}\n\nFichajes pendientes de revisar: ${number}. Periodo desde el ${day}. El cierre está previsto para el ${closes}.\n`}
       : {subject: 'Review the month’s hours', text: `${body.displayName}\n\nClock entries to review: ${number}. The period started on ${day}. It is due to close on ${closes}.\n`};
   }
-  const at = noticeTime(body.locale, body.timeZone, body.facts.at);
+  const at = mailDayTime(body.facts.at, body.locale, body.timeZone);
   const venue = body.displayName;
   switch (body.class) {
     case 'email_changed': {
@@ -89,20 +90,11 @@ export function relayStaffNotice(body: RelayStaffNotice) {
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert' | 'certificate_reminder'}>;
 type ClockFacts = Extract<Extract<BoxNotice, {class: 'box_alert'}>['facts'], {code: 'clock.corrected'}>;
 
-function noticeTime(locale: string, timeZone: string, timestamp: string): string {
-  return new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'short', timeZone})
-    .format(new Date(timestamp));
-}
-
-function noticeDay(locale: string, date: string): string {
-  return new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeZone: 'UTC'}).format(new Date(date + 'T00:00:00.000Z'));
-}
-
 function observedTime(locale: string, timestamp: string, offset: number): string {
   const minutes = Math.abs(offset);
   const hours = String(Math.floor(minutes / 60)).padStart(2, '0');
   const remainder = String(minutes % 60).padStart(2, '0');
-  return noticeTime(locale, `${offset < 0 ? '-' : '+'}${hours}:${remainder}`, timestamp);
+  return mailDayTime(timestamp, locale, `${offset < 0 ? '-' : '+'}${hours}:${remainder}`);
 }
 
 function duration(locale: string, milliseconds: number): string {
@@ -161,7 +153,7 @@ function clockNotice(locale: string, spanish: boolean, facts: ClockFacts): [stri
 
 function relayBoxNotice(body: BoxNotice) {
   const spanish = body.locale.startsWith('es');
-  const day = (date: string) => noticeDay(body.locale, date);
+  const day = (date: string) => mailDay(date, body.locale, 'UTC');
   const render = (subject: string, message: string) => ({subject, text: `${body.displayName}\n\n${message}\n`});
   if (body.class === 'certificate_reminder') {
     const {facts} = body;

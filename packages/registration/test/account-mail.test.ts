@@ -127,6 +127,20 @@ test('a LAN demo cap email links to the venue while older notices keep the fallb
  assert.match(fallback.text,new RegExp(venueId));
 });
 
+for (const [locale, day, month, accounts] of [
+ ['en', 'Cloud daily cap · 22 Dec 2026 (Pacific time)', 'Cloud monthly cap · Sep 2026 (Pacific time)',
+  'More than 10 accounts were created on 22 Dec 2026 (UTC).'],
+ ['es', 'Límite diario de Cloud · 22 dic 2026 (hora del Pacífico)', 'Límite mensual de Cloud · sep 2026 (hora del Pacífico)',
+  'Se crearon más de 10 cuentas el 22 dic 2026 (UTC).'],
+] as const) test(`operator notices write their day or month as a short date in ${locale}`, () => {
+ const operator = {email: 'operator@example.test', locale, accountId: '22222222-3333-4444-8555-666666666666'};
+ const render = (notice: {event: 'address_cap'; bucket: 'cloud_day' | 'cloud_month'; period: string} | {event: 'signup_volume'; day: string; threshold: number}) =>
+  accountMail(new URL('https://cloud.example.test'), 'operator_notice', {...operator, ...notice}).text;
+ assert.equal(render({event: 'address_cap', bucket: 'cloud_day', period: '2026-12-22'}), day);
+ assert.equal(render({event: 'address_cap', bucket: 'cloud_month', period: '2026-09'}), month);
+ assert.equal(render({event: 'signup_volume', day: '2026-12-22', threshold: 10}), accounts);
+});
+
 test('handover invitations link to the public explanation in both languages',()=>{
  for(const locale of ['en','es'] as const){
   const message={email:'recipient@example.test',locale,offerId:'11111111-2222-4333-8444-555555555555',event:'invitation' as const};

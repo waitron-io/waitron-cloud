@@ -1,6 +1,5 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
-import {mailDateTime} from './mail-dates.ts';
-import {mailDay} from './mail-day.ts';
+import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
 import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
@@ -89,7 +88,7 @@ ${link.href}`};
   if(kind==='operator_notice'){
     if(validAddressCapNotice(message)){
       const subject=locale==='es'?'Waitron Cloud: límite de búsqueda de direcciones':'Waitron Cloud: address lookup cap';
-      const detail=`${addressCapLabels[locale][message.bucket]} · ${message.period} (${locale==='es'?'hora del Pacífico':'Pacific time'})`;
+      const detail=`${addressCapLabels[locale][message.bucket]} · ${mailPeriod(message.period,locale)} (${locale==='es'?'hora del Pacífico':'Pacific time'})`;
       if(message.operatorVenueLink&&message.venueId){
         const link=new URL('/operator/venues',origin);
         link.hash=new URLSearchParams({venue:message.venueId,lang:locale}).toString();
@@ -100,8 +99,9 @@ ${link.href}`};
     }
     if (validSignupVolumeNotice(message)) {
       const subject = locale === 'es' ? 'Waitron Cloud: volumen de registros' : 'Waitron Cloud: sign-up volume';
-      const detail = locale === 'es' ? `Se crearon más de ${message.threshold} cuentas el ${message.day} (UTC).`
-        : `More than ${message.threshold} accounts were created on ${message.day} (UTC).`;
+      const day = mailDay(message.day, locale, 'UTC');
+      const detail = locale === 'es' ? `Se crearon más de ${message.threshold} cuentas el ${day} (UTC).`
+        : `More than ${message.threshold} accounts were created on ${day} (UTC).`;
       return {subject, text: detail};
     }
     const subject=locale==='es'?'Waitron Cloud: acción para revisar':'Waitron Cloud: action to review';
