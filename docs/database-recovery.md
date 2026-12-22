@@ -53,6 +53,91 @@ fresh project name. Use the one-host guide's trusted HTTPS readiness check for
 the replacement. Keep any decision to route live traffic separate from this
 procedure.
 
+### Nightly backup to Madrid and Paris
+
+Losing the machine would lose the only copy of the accounts and pairings, so a
+[nightly job](../deploy/one-host/backup/backup.sh) stores a checked copy in Madrid and in Paris.
+**It is not installed on the live machine, and nothing here has run against Amazon.**
+
+At 03:30 UTC the job dumps the running database, reads the whole dump back and uploads it to each
+region under that region's own key. It deletes the local copy and reports success only after both
+uploads. To install it, run these commands from the Cloud checkout. The machine also needs the
+`aws` command and a role that may only add backups and report to the one monitoring namespace.
+
+```bash
+sudo install -d -m 755 /opt/waitron-cloud-backup
+sudo install -m 755 deploy/one-host/backup/backup.sh /opt/waitron-cloud-backup/
+sudo install -m 644 deploy/one-host/backup/waitron-cloud-backup.{service,timer} /etc/systemd/system/
+sudo install -d -m 700 /etc/waitron-cloud-backup
+sudo install -m 600 /dev/null /etc/waitron-cloud-backup/settings
+sudoedit /etc/waitron-cloud-backup/settings
+sudo systemctl daemon-reload
+sudo systemctl start waitron-cloud-backup.service; sudo journalctl -u waitron-cloud-backup.service -o cat -n 10
+sudo systemctl enable --now waitron-cloud-backup.timer
+```
+
+The second-last command runs the job by hand and should print `Cloud backup: done`. The settings are
+`BACKUP_COMPOSE_PROJECT`, `BACKUP_MADRID_BUCKET`, `BACKUP_MADRID_KEY`, `BACKUP_PARIS_BUCKET` and
+`BACKUP_PARIS_KEY`. Give each key's full address (ARN), because the job compares it with Amazon's
+reply and an alias would not match. **Run the job by hand after each pairing or go-live, and before
+menu codes are printed.** A box paired after the backup is unknown to the restored Cloud and needs
+repair by hand, for which there is no tested procedure.
+
+The planned alarm in Paris emails the operator when `BackupDone` in `Waitron/CloudBackup` has an
+hourly sum below 1 for 26 of 26 hours, with missing data counted as failure. A missed 03:30 run
+should email at about 06:00 UTC. It sends one email, so treat it as open until the "resumed" email.
+
+#### Restore the Paris copy
+
+The owner does this with their own Amazon sign-in, because the machine cannot read its backups. The
+database does not contain these items, so save them at switch-on and after every key change:
+
+- the settings file, with its email, sign-in, pairing and box-licence keys, `CLOUD_FACTOR_POLICY`
+  and mail login;
+- the password-hash file, the certificate and its private key, and the exact Cloud version;
+- the guest gateway's own DNS and certificate keys.
+
+Keep an old key for as long as any backup that used it. On the owner's computer, set `BACKUP_DIR` to
+a private folder and `BACKUP_PARIS_BUCKET` to the bucket, then fetch and check the newest copy:
+
+```bash
+key=$(aws s3api list-objects-v2 --region eu-west-3 --bucket "$BACKUP_PARIS_BUCKET" \
+  --query 'sort_by(Contents, &LastModified)[-1].Key' --output text)
+dump="$BACKUP_DIR/$key"
+stored=$(aws s3api get-object --region eu-west-3 --bucket "$BACKUP_PARIS_BUCKET" --key "$key" \
+  --checksum-mode ENABLED --query ChecksumSHA256 --output text "$dump") &&
+  [ "$(openssl dgst -sha256 -binary "$dump" | base64)" = "$stored" ] &&
+  (cd "$BACKUP_DIR" && sha256sum "$key" > "$key.sha256")
+```
+
+Copy both files to the empty machine with `scp` and follow the [restore commands
+above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended
+since the backup and reset links that have not expired. **Before opening traffic**, end them all,
+along with remembered browsers:
+
+```bash
+target_cloud exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+UPDATE cloud_sessions SET ended_at = clock_timestamp() WHERE ended_at IS NULL;
+DELETE FROM cloud_recognised_browsers;
+UPDATE cloud_factor_login_challenges SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE cloud_factor_enrolments SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE cloud_sign_in_checks SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE cloud_email_changes SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE password_reset_requests SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+SQL
+```
+
+Ask the owner which boxes they removed since the backup, because the restored data does not say and
+those boxes can renew again. The owner signs in and chooses **Remove venue** for each one. Account,
+password and pairing changes since the backup are lost. Sales, menus and invoices stay on the box.
+
+On 22 December 2026 a local rehearsal took 14 seconds from stopping the source to signing in with
+password and app code, with the commands run as one script on a Mac, a 16 MB database and a local
+folder in place of Amazon. The paired box was accepted on the lease it held before the backup. Allow
+far longer for a real restore. Still untested are Amazon's encryption and permissions, the alarm,
+the download, the copy to the machine and opening a guest menu. A copy in Paris does not protect
+against losing the whole Amazon account.
+
 ### Rehearse with synthetic pairings and a local observer
 
 On the authorised test box, take the shared lock as described in the private
