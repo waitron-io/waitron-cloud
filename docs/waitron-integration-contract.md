@@ -381,6 +381,9 @@ separate public interface for customer menus, bookings, online orders and table-
 ordering. The design below is unapproved. No implementation or provider work starts
 before owner design approval and bilateral acceptance of a pinned contract.
 
+**22 December 2026.** The owner approved online ordering, and its paths, passes, limits and notification are in
+[Online ordering, version 1](#online-ordering-version-1). For ordering, read that section instead of this one.
+
 **A951 is the named Waitron dependency** for the lasting box tunnel/certificate
 client. No accepted implementation or landing revision is established here. Cloud must obtain that dependency's accepted
 scope and source pin before integration. This document does not change Waitron.
@@ -3276,13 +3279,14 @@ The Cloud signing reader uses Contract `0.2.158`. It refuses
 open. This section replaces the older [public access proposal](#public-access-and-a951-proposed)
 for ordering only.
 
-Still to come in this draft: changing and cancelling, payments, the visitor's pass, limits, the page
-shown when the box is unreachable, and the full path table.
+Today the gateway forwards only reads and the box accepts only reads. In Waitron, A2275 and A2276 build the
+page and table orders, and A2278 the payment.
 
 ### Rules for every ordering request
 
 - Everything is under `/_order/` on the venue's public hostname. A menu address cannot start with an
-  underscore, so no menu can collide with it. A path never has a query.
+  underscore, so no menu can collide with it. An `/_order/api/` path never has a query. A page opened with one
+  (email tools and SumUp may add it) is redirected to the same address without it, as menu pages are today.
 - **Cloud passes requests to the box and keeps no order.** The box decides everything: prices,
   totals, times, what may change. If the box cannot be reached, nothing is taken and nothing is kept
   for later. The till never waits for Cloud.
@@ -3390,7 +3394,7 @@ interface BillView {
 }
 interface DishView {
   lineId: string; name: string; choices: string[];
-  quantity: number; price: string;
+  quantity: number; price: string;  // for the whole row; a surcharge inside a set menu
   state: "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
   mine: boolean;                    // sent from this phone
   canChange: boolean;
@@ -3495,6 +3499,285 @@ Example, a table's second round:
  "dishes":[{"key":"a1","kind":"dish","menuItemId":"91d2…","variantId":null,"quantity":1,"options":[],"extras":[]}],
  "table":{"bill":{"billId":"7f3a…"},"party":null}}
 ```
+
+### Changing and cancelling
+
+**`POST /_order/api/dishes/<lineId>`**, table visit. Reply `{ table: TableView }` with the bill.
+
+```ts
+interface DishChange {
+  submissionId: string; billId: string;
+  change:
+    | { kind: "cancel" }
+    | { kind: "edit"; options: OptionSelection[]; extras: ExtraSelection[];
+        quantity: number;           // the same or fewer; more is a new order (Proposed)
+        courseId: string | null;    // "Bring it with"; null leaves it where it is
+        expectedPrice: string };
+}
+```
+
+The box checks the dish again in the same step: `409 dish.started {state}` (being prepared, or `sent` in a
+kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`, `409 course.sent`,
+`409 order.changed` with a `Quote`. A guest never sends a held course.
+
+**`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill" }`. Reply `{ table: TableView }`.
+Asking twice changes nothing, so it has no `submissionId`. `bill` is today's **Bill requested**.
+
+**`POST /_order/api/cancel`**, an order's key, body `{ submissionId }`. It cancels a paid collection order
+and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` fills in once SumUp has
+confirmed. `409 order.cannot_cancel {state}` once preparation is due to start. An unpaid order is given up by
+stopping its payment.
+
+### Paying
+
+**`POST /_order/api/payments`** starts a payment. Reply `{ payment: PaymentView }`.
+
+```ts
+interface PayBody {
+  submissionId: string;
+  collection?: { expectedTotal: string };          // with an order's key
+  table?: {                                        // with a table visit
+    billId: string;
+    what:
+      | { kind: "everything" }
+      | { kind: "dishes"; lines: { lineId: string; quantity: number }[] }
+      | { kind: "share"; people: number }
+      | { kind: "amount" };
+    toBill: string;                                // what comes off the bill
+    tip: string;                                   // on top; "0.00" for none
+    receipt: { kind: "none" } | { kind: "printed" }
+           | { kind: "email"; email: string; language: string };
+  };
+}
+interface PaymentView {
+  paymentId: string;
+  state: "starting" | "waiting" | "paid" | "stopped" | "refunded";
+  declined: boolean;                // the last card was refused; the same page can still be paid
+  payUrl: string | null;            // SumUp's page, while waiting
+  amount: string; toBill: string; tip: string;    // amount = toBill + tip
+  stopsAt: string | null;           // when the box will ask SumUp to cancel it
+}
+```
+
+The card is charged `toBill` + `tip`, and only `toBill` comes off the bill. The box works out its own `toBill` and
+refuses a different one with `409 payment.amount_changed {toBill, owed}`:
+
+| `what` | `toBill` must be |
+| --- | --- |
+| `everything` | What is owed at that moment |
+| `dishes` | The price of those dishes, which move to a bill of their own |
+| `share` | The share for `people`, or less, and then `tip` must be `"0.00"` |
+| `amount` | At most what is owed |
+
+So "Pay €50.00" on a €30.00 share is `toBill: "30.00", tip: "20.00"`, and the table owes €30.00 less. "The
+amount left to pay only goes down by 30€" (owner, spec section 6). Paying €20.00 on that share is `"20.00"`
+and `"0.00"`: the person counts as paid and the €10.00 stays on the bill.
+
+Other refusals: `409 payment.in_progress {paymentId}` (this phone's last payment has no answer yet, or the sum
+is already being paid), `409 payment.dishes_taken {lineIds}`, `409 payment.receipt_needed` (`none` for chosen dishes or
+for the last part), `409 payment.not_offered` (no online payment account), `409 bill.closed`.
+
+The box records the payment before it asks SumUp to create the checkout. If SumUp has not answered in about
+three seconds the reply says `starting` with no `payUrl`; the page reads the order or bill until it has one.
+
+**`POST /_order/api/split`**, table visit, starts an equal split or corrects it (**Change**). Reply `{ table: TableView }`.
+
+```ts
+interface SplitBody {
+  submissionId: string; billId: string;
+  set:
+    | { kind: "start"; people: number; tip: { percent: number } | { amount: string } | null }
+    | { kind: "change"; people: number };          // everyone still to pay
+}
+interface SplitView {
+  left: number;                     // people nobody has paid or is paying for
+  shares: string[];                 // one for each of them, in the till's own rounding
+  tips: string[];                   // the tip each screen starts with; never owed
+}
+```
+
+Paying for two people is the first two `shares` added together. If two phones start a split at once, the second gets
+`409 split.exists`, and the page reads the bill again.
+
+**`POST /_order/api/payments/<paymentId>/stop`**, the pass that started it, body `{}`. The page sends it when the
+guest comes back without having paid. The box asks SumUp for the result first and cancels only if there is
+none. Reply `{ payment: PaymentView }`: `stopped`, `paid`, or still `waiting` when SumUp refuses to
+cancel because the guest is at their bank's check. Sending it twice is harmless.
+
+What the states mean, from the [trial](https://github.com/clintongormley/waitron/blob/56328f651d/docs/research/2026-12-22-sumup-hosted-checkout-trial.md):
+
+| SumUp says | `state` | Released? |
+| --- | --- | --- |
+| `PENDING` | `waiting` | No |
+| `FAILED` | `waiting`, `declined: true`: another card on the same page still became `PAID` | No |
+| `PAID` | `paid` | It is a sale |
+| Cancellation answered 200, or `EXPIRED` | `stopped` | Yes |
+| Cancellation answered 409 | Ask again: `paid`, or still `waiting` | No |
+| `PAID` after the time or bill was released | `refunded` | It was already |
+
+#### The return
+
+SumUp sends nobody back: the button on its last page opens our `redirect_url`. That is
+`https://<public host>/_order/back/<paymentId>`, so that no table code or order link is given to SumUp (**Proposed**).
+The phone remembers which order or table the payment belongs to and goes there. In another browser, which
+remembers nothing, the page only says whether it was paid, from
+**`GET /_order/api/payments/<paymentId>`**: public, `{ "version": 1, "state": "…", "declined": false }`, no amount, name or
+bill. An unknown id is `404 payment.unknown`. The return proves nothing about the money.
+
+#### SumUp's notification
+
+**`POST /_order/sumup/<paymentId>`** is the checkout's `return_url`. SumUp calls Cloud, and Cloud passes the call to the
+venue's box with an empty body.
+
+- **It is never proof.** SumUp's page describes the call as `{"event_type":"CHECKOUT_STATUS_CHANGED","id":"…"}`, names no
+  signature, and says "your application must **always** verify if the event really took place"
+  ([webhooks](https://developer.sumup.com/online-payments/webhooks/), read 22 December 2026). So the box treats it as "ask
+  SumUp about this payment now", with its own key, and believes only that answer. A forged call can make it ask, at
+  most once every two seconds for a payment. SumUp lists the
+  [addresses](https://developer.sumup.com/tools/authorization/ips/) it calls from; Cloud does not check them, because nothing depends on it.
+- **It never comes.** The box finds the result by itself anyway: it asks SumUp until the answer is final. Nothing
+  waits for a notification.
+- **It comes twice, or late.** The box asks again and finds what it already knows.
+- **Replies.** The box answers `204` for any well-formed id, known or not. Cloud answers `503` when the box cannot be reached;
+  SumUp says it then tries again after 1 minute, 5 minutes, 20 minutes and 2 hours.
+- **Not proved.** The trial had no public address and saw no notification. Payment must be complete and tested without it.
+
+### The visitor's pass
+
+| | Table visit | Order's key |
+| --- | --- | --- |
+| Opened by | `POST /_order/api/visits` with the code from the table's link | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
+| Can see | That table, the list of its bills, and any bill opened from it | That order |
+| Can do | Order, change, call, split and pay there | Pay, stop paying, cancel |
+| Follows | The party, when it moves, joins or its bill merges | Nothing |
+| Ends | When the table is finished, or after 12 hours (**Proposed**) | 24 hours after the time to collect (**Proposed**) |
+| Then | `410 visit.ended`; scanning again opens a new visit | `410 order.closed` |
+
+Neither can reach another table, another order, or anything staff can do. A pass for one kind of request on the
+other kind is `401 pass.invalid`.
+
+**`POST /_order/api/visits`**, body `{ "tableCode": "…" }`. Reply `{ "pass": "…", "endsAt": "…", "table": TableView }`.
+`404 table.code_unknown` for a code that was replaced or never existed. **It writes nothing**: scanning changes nothing in the venue, and
+a flood of scans must not take the box's write lock. So the pass is a string the box signs and only the box reads,
+holding the table, the party if there is one, and a random id for this phone. That id is what "ordered from
+this phone" means, and it is stored only with a first order or payment.
+
+- The page keeps the pass in the browser's own storage and tries it before opening another visit, so a reload stays
+  on the same bill.
+- **Make new codes…** stops the printed codes at once. A visit whose party is already seated carries on until the table is
+  finished (**Proposed**).
+- A table code is at least 128 random bits, 22 to 43 characters of `A–Z a–z 0–9 _ -`. A pass is 16 to 512 characters of the
+  same set and `.`.
+- Codes, keys and passes are never written to a log at either end. Pages send `Referrer-Policy: no-referrer`.
+
+### Another website cannot act for a guest
+
+1. The pass travels in a header the page adds itself. A browser never adds it for another site, as it would a cookie.
+2. Every `POST` from a page must carry `Origin: https://<public host>`. Cloud refuses any other, or none, with
+   `403 request.foreign`, and passes the header on so the box checks it too. SumUp's notification is the one exception.
+3. `Content-Type` must be `application/json`, and nothing answers `OPTIONS` or sends CORS headers, so a browser stops another
+   site's request before it is sent.
+4. Pages under `/_order/` carry `Content-Security-Policy: default-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
+   (lane I may add style, image or font sources; never a script source) and cannot be framed. The read-only menu still can.
+
+Run on 22 December in headless Chromium, from a page on another origin: the requests with a pass or with JSON got no
+further than `OPTIONS`; a `text/plain` request did arrive, with the other site's `Origin`, and from a sandboxed frame with
+`Origin: null`. Check 2 is what stops those, and a collection order needs no pass, so all of them are needed.
+
+### Limits
+
+Guests in a restaurant share one internet address. The menu's limit is 160 requests a minute from one address, and one
+guest opening a menu with 19 photos used 24 ([one-host guide](../deploy/one-host/README.md#add-the-guest-menu)). The target
+is **60 phones at one address**, which is a guess at a full dining room; every number below is **Proposed** and is
+settled by the load test.
+
+| Where | What | Number | Why |
+| --- | --- | --- | --- |
+| Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 12 private reads a minute make 1,080 |
+| Cloud | Ordering `POST`s, from one address | 120 a minute | Two for each phone in the same minute |
+| Cloud | Menu pages, photos and files, from one address | 160 becomes 1,200 a minute | The ordering page loads the same photos. At 160, about six guests a minute can open it |
+| Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
+| Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
+| Cloud | Open connections from one address | 32, and 60 new in 10 seconds, become 200 and 400 | 60 phones need one each |
+| Cloud | Open guest connections, all venues | 128 becomes 400 | The proxy in front already allows 400 |
+| Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |
+| Box | One pass | 30 reads and 20 `POST`s a minute | One phone cannot use up the room's allowance |
+| Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286 |
+| Cloud | Notification body | 4,096 bytes, read and dropped | |
+| Both | Reply | 2 MiB, as the menu | |
+
+A `429 limit.reached` carries `Retry-After` in seconds, and the page repeats the same request by itself. A `POST` waits up to 5
+seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
+
+### When the box cannot be reached
+
+A page under `/_order/`, or the venue's main address, then shows Cloud's own plain page, status 503: the venue's name, "We can't take
+online orders right now", and a **Call** link with the phone number. It is in English and Spanish, as Cloud's other pages.
+A request from an open page gets `503 venue.unavailable`, and that page shows the same words with the number it already
+has. Read-only menu pages keep "Try again shortly."
+
+- **Where the number comes from.** Cloud has no phone number for a venue today, and Waitron has none for the venue as a whole, only one on
+  each department's receipt. The box sends it in `live` as `venue.phone`: the number of the department that collection orders go to, or of the
+  table's department when there is no collection (**Proposed**).
+- **What Cloud stores.** `venue.name` and `venue.phone` from the last good `live` reply for that hostname, `collect` before a table's, in the
+  gateway's own state folder so that a gateway restart keeps them. Each reply replaces them, and they go when the
+  venue leaves the gateway's signed list. Nothing else from any ordering request or reply is stored, apart from the shared public
+  copies of `live` and `menu` in memory. Names, emails and allergies pass through and are never logged.
+- With no number known, the page has no **Call**.
+
+### The paths
+
+Cloud answers a path that is not here with today's 404. "Visit" and "Key" are the two passes.
+
+| Method and path | Who | Request | Reply | Cloud |
+| --- | --- | --- | --- | --- |
+| `GET /_order/collect` | Anyone | – | Page | Passes on; may share for 60 s |
+| `GET /_order/t/<tableCode>` | Anyone | – | Page, the same for every code | Passes on |
+| `GET /_order/o/<orderKey>` | Anyone | – | Page, the same for every key | Passes on |
+| `GET /_order/back/<paymentId>` | Anyone | – | Page | Passes on |
+| `GET /_order/api/live/<place>` | Anyone | – | `Live` | Passes on; shares for 5 s |
+| `GET /_order/api/menu/<menuVersionId>/<language>` | Anyone | – | `CustomerMenuSnapshot` | Passes on; shares for 60 s |
+| `GET /_order/api/order` | Key | – | `OrderView` | Passes on |
+| `GET /_order/api/table` | Visit | – | `TableView` | Passes on |
+| `GET /_order/api/table/<billId>` | Visit | – | `TableView` with `bill` | Passes on |
+| `GET /_order/api/payments/<paymentId>` | Anyone with the id | – | `{version, state, declined}` | Passes on |
+| `POST /_order/api/visits` | Anyone with a code | `{tableCode}` | `{pass, endsAt, table}` | Passes on |
+| `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
+| `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent` | Passes on |
+| `POST /_order/api/dishes/<lineId>` | Visit | `DishChange` | `{table}` | Passes on |
+| `POST /_order/api/call` | Visit | `{what}` | `{table}` | Passes on |
+| `POST /_order/api/cancel` | Key | `{submissionId}` | `OrderView` | Passes on |
+| `POST /_order/api/split` | Visit | `SplitBody` | `{table}` | Passes on |
+| `POST /_order/api/payments` | Key or Visit | `PayBody` | `{payment}` | Passes on |
+| `POST /_order/api/payments/<paymentId>/stop` | The pass that started it | `{}` | `{payment}` | Passes on |
+| `POST /_order/sumup/<paymentId>` | SumUp | Not read | `204`, empty | Passes on without the body |
+
+Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
+`/_order/collect` with a 302, which Cloud must accept as it does a menu address.
+
+Every `/_order/api/` path can also answer, besides the codes named above:
+
+| Status | Code | From |
+| --- | --- | --- |
+| 400 | `request.invalid` `{field}` | Either |
+| 401 | `pass.invalid` | Box |
+| 403 | `request.foreign` | Either |
+| 404 | `ordering.not_offered`: a box that has no ordering, or sharing is stopped | Cloud |
+| 405, 413 | `request.method`, `request.too_large` | Either |
+| 410 | `visit.ended`, `order.closed` | Box |
+| 421 | Today's page for an unknown hostname | Cloud |
+| 429 | `limit.reached`, `Retry-After` | Either |
+| 503 | `venue.unavailable`, `Retry-After`: what happened is unknown | Either |
+
+**What Cloud checks, in order:** the hostname and its signed route (today's check); the path; the address's allowance; the
+method; for a `POST`, `Origin`, `Content-Type`, a `Content-Length` within the limit and no chunked body or upgrade; a place at the
+box; and that sharing is allowed for the venue. It passes on only `Accept`, `Accept-Language`, `Authorization`, `Content-Type`,
+`Content-Length` and `Origin`, never a cookie or the guest's address. It does not judge a pass: only the box can.
+
+**After a `POST` has reached the box, its reply is always passed back.** Today Cloud checks sharing again before it
+releases a reply; for a `POST` that would tell a guest "no" about an order the kitchen already has. Reads keep the second check.
+Cloud passes back the box's own 4xx when it is JSON, replaces an empty 404 with `ordering.not_offered`, and turns any 5xx into
+`503 venue.unavailable`.
 
 ## Planned handover on Test Cloud
 
