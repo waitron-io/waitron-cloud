@@ -978,9 +978,15 @@ implementation or production evidence.
   The billing slice will add free promotions for preparation and real venues.
   The [nightly backup](database-recovery.md#nightly-backup-to-madrid-and-paris) and a restore of
   its Paris copy passed a local rehearsal on 22 December 2026, with a local folder in place of
-  Amazon. Still open: switch-on, one real restore from Paris, one night skipped on purpose to
-  see the alert, a tested repair for a box paired after the backup, a list of deletions kept
-  outside the database to repeat after a restore, and opening a guest menu after a restore.
+  Amazon. A second rehearsal that day reopened a paired box's guest menu at its printed address, with
+  the machine's public address kept. If that address changes, each venue must restart its box, because
+  Waitron looks up the gateway's name only when it sets up the tunnel. Still open: switch-on, one
+  real restore from Paris, one night skipped on purpose to see the alert, a tested repair for a box
+  paired after the backup, a list of deletions kept outside the database to repeat after a restore,
+  and moving the machine's Amazon address.
+  On the one-host stack, an owner who chooses their own staff address in the portal closes their
+  guest menu until they choose the assigned name again (seen in the same day's rehearsal). The gateway
+  reaches the box under that name, and Cloud refuses this stack a certificate for it.
   [Automatic renewal of the portal's certificate](../deploy/one-host/README.md#renew-the-certificate)
   passed a local rehearsal on 22 December 2026. Switch-on is open, so the live certificate still
   ends on 7 March 2027. The [outside monitor](../deploy/outside-monitor/README.md) can email the

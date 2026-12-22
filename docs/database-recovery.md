@@ -43,12 +43,10 @@ restored queue, including email the source sent after the backup. The menu worke
 would write live DNS records.
 
 If the source runs the guest menu, also keep its
-[private folder](../deploy/one-host/README.md#create-the-private-folder). Before you
-turn the menu on for the replacement, delete `out/production/manifest.json` and
-`out/preparation/manifest.json` from that folder, or the gateway can load the list
-from before the restore. The replacement's new project name already gives its
-gateway an empty volume. Start it with `target_cloud`, not the one-host guide's
-`compose` command, which acts on the source project.
+[private folder](../deploy/one-host/README.md#create-the-private-folder), and turn
+the menu on for the replacement only as [Open traffic](#open-traffic) describes. Use
+`target_cloud`, not the one-host guide's `compose` command, which acts on the source
+project.
 
 ```bash
 (cd "$(dirname "$dump")" && sha256sum --check "$(basename "$dump").sha256") &&
@@ -121,7 +119,9 @@ database does not contain these items, so save them at switch-on and after every
 - the password-hash file and the exact Cloud version;
 - the certificate and its private key, only until [automatic renewal](../deploy/one-host/README.md#renew-the-certificate)
   is switched on, because each renewal then makes a new key;
-- the guest gateway's own DNS and certificate keys;
+- the guest menu's whole [private folder](../deploy/one-host/README.md#create-the-private-folder),
+  copied as root after the cells were created. A copy made before a box was paired also works, because
+  the menu worker gets a missing certificate again once the restore below raises the settings numbers;
 - the backup's own `/etc/waitron-cloud-backup/settings`.
 
 Keep an old key for as long as any backup that used it. On the owner's computer, set `BACKUP_DIR` to
@@ -150,7 +150,10 @@ hand-over](../deploy/one-host/README.md#hand-each-certificate-to-the-portal) wit
 Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended
 since the backup, unexpired sign-up and reset links, and business transfers cancelled since. **Before
-opening traffic**, end them all, along with remembered browsers:
+opening traffic**, end them all, along with remembered browsers and unfinished moves between cells, and
+raise every box's settings number. First run `date -u` on the new machine and check it against another
+clock. The settings number comes from this clock. If it is wrong, boxes can refuse this restore or a
+later one.
 
 ```bash
 target_cloud exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
@@ -164,8 +167,19 @@ UPDATE password_reset_requests SET consumed_at = clock_timestamp() WHERE consume
 UPDATE cloud_webauthn_ceremonies SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE signup_requests SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE owner_transfers SET state = 'cancelled' WHERE state = 'pending';
+UPDATE remote_cell_moves SET state = 'cancelled', cancelled_at = clock_timestamp() WHERE state IN ('staged', 'ready');
+UPDATE installations SET configuration_revision =
+  GREATEST(configuration_revision + 1, floor(extract(epoch FROM clock_timestamp()) / 60)::integer);
 SQL
 ```
+
+If the command fails, nothing is changed: keep traffic closed until it succeeds. The last statement
+matters when a box's settings changed after the backup, for example because its owner changed an address
+in the portal. The box refuses any reply with a lower settings number than it holds, so it would show
+Cloud as unavailable and could not renew its access, which lasts an hour. The new number is the current
+time in minutes, so each later restore gives a higher one. Run this before any box can reach the new
+machine, because Cloud repeats a reply it has already given. After boxes have connected to the restored
+Cloud, do not put the old machine back into service: they would refuse its lower numbers.
 
 Also before opening traffic, ask each business owner which boxes they removed since the backup, because
 the restored data does not say. Those boxes can renew again until the business owner signs in and
@@ -181,6 +195,48 @@ open traffic on a restore if any customer's data was deleted since the backup:**
 say those deletions must be repeated first, and the list of deletions kept outside the database that
 this needs is not built.
 
+#### Open traffic
+
+First finish every "before opening traffic" step above, whichever copy you restored. Raising the settings
+numbers after a box has connected does not work by itself. If a box has already connected, take the new
+project down and restore the backup again from the start under another unused project name.
+
+If the new machine is in the same Amazon account and region, move the old machine's fixed public address
+to it. The DNS records then stay as they are, and paired boxes reconnect by themselves. This was rehearsed by
+reusing an address on a local network. Moving an Amazon address was not tried.
+
+Only if you cannot use that address, because the region or the Amazon account is lost, change the DNS
+records of the portal and of each cell's endpoint. Wait until the old records have expired and the names
+give the new address. Then ask each venue to restart its box, or to turn remote access off and on under
+**Cloud services** in its dashboard. A box restarted too early keeps the old address. Until this is done,
+its guests see "Try again shortly."
+
+Set `CLOUD_HTTPS_BIND` and any `CLOUD_GATEWAY_UDP_BIND` in `TARGET_ENV` to the address and port the new
+machine listens on. Allow TCP 443 to the new machine and, for the guest menu, UDP 51820.
+
+If the source did not run the guest menu, skip to setting `COMPOSE_PROFILES` below. If it did, put the
+copy of its private folder where `CLOUD_REMOTE_DIR` points. Copy as root, and check that the account that runs Compose can still read
+`worker.env` in it. Set `REMOTE_DIR` to that path and delete the lists of boxes made before the restore,
+because a gateway that loads one refuses the new lists:
+
+```bash
+sudo test -d "${REMOTE_DIR:?}/out" &&
+  sudo rm -f "${REMOTE_DIR:?}"/out/{production,preparation}/manifest.json
+```
+
+Stop if this fails.
+
+Then set `COMPOSE_PROFILES` in `TARGET_ENV` to the source's value, such as `menu,email`, and run
+`target_cloud up -d --wait --wait-timeout 90`. If the backup is less than five minutes old, the gateway
+can stay unhealthy until those five minutes pass, when the menu worker writes a new list. Then run the
+same command again.
+
+Sign in to the portal in a fresh browser. If the source ran the guest menu, open a printed menu address
+on a phone that is not on the venue's network. On the box's dashboard, check that Cloud is connected and
+Cloud access is active. Allow a few minutes. The expiry time shown there can be in the past until the box
+next renews. Healthy
+services and `--status` are not enough: in the rehearsal both looked fine while a menu was closed.
+
 Then install the nightly backup on the new machine with `BACKUP_COMPOSE_PROJECT` set to the new project
 name, and run it once by hand. Once the restore is accepted, delete the dump, its checksum and any
 `.partial` file from both computers.
@@ -189,10 +245,14 @@ On 22 December 2026 a local rehearsal took 14 seconds from stopping the source t
 password and app code, with the commands run as one script on a Mac, a 16 MB database and a local
 folder in place of Amazon. It ran before the download commands were rewritten and before the passkey,
 sign-up and transfer statements were added. A script standing in for the paired box was accepted on the lease it held
-before the backup. Allow far longer for a real restore. Still untested are Amazon's encryption and
-permissions, the alarm, the download from Amazon, the copy to the machine, signing in with an emailed
-code after a restore, a real Waitron box and opening a guest menu. A copy in Paris does not protect
-against losing the whole Amazon account.
+before the backup. Allow far longer for a real restore. A later rehearsal that day, with a real Waitron
+box and local stand-ins for Amazon, brought a guest menu back at its printed address within seconds of
+starting the menu, but only after the steps in [Open traffic](#open-traffic). It added 1000 to the
+settings number, then 2000 for a second restore, and had the certificates checked by a separate command.
+Using the time as the number, cancelling moves, and relying on the new number alone to replace a missing
+certificate were tried only against a test database, without a box. Still untested are Amazon's encryption and
+permissions, the alarm, the download from Amazon, the copy to the machine and signing in with an
+emailed code after a restore. A copy in Paris does not protect against losing the whole Amazon account.
 
 ### Rehearse with synthetic pairings and a local observer
 
