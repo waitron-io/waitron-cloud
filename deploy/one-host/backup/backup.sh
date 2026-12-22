@@ -49,6 +49,7 @@ upload() {
   local place=$1 region=$2 bucket=$3 key=$4 reply encryption used_key stored
   reply=$(aws s3api put-object --region "$region" --bucket "$bucket" --key "$object" --body "$dump" \
     --checksum-sha256 "$checksum" --server-side-encryption aws:kms --ssekms-key-id "$key" \
+    --if-none-match '*' \
     --query '[ServerSideEncryption,SSEKMSKeyId,ChecksumSHA256]' --output text 2>"$work/error") ||
     fail "the $place upload failed$(amazon_code)"
   read -r encryption used_key stored <<<"$reply"

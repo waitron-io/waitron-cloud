@@ -111,8 +111,8 @@ for (const {title, fault = '', leftovers, empty, calls = [], says} of cases) {
     const copies = ['eu-south-2', 'eu-west-3'].map(region => readFileSync(join(scratch, region)));
     assert.deepEqual(copies[0], copies[1]);
     const digest = createHash('sha256').update(copies[0]).digest('base64');
-    assert.deepEqual(sent.slice(0, 2).map(args => ['--bucket', '--ssekms-key-id', '--server-side-encryption', '--checksum-sha256'].map(key => option(args, key))),
-      ['MADRID', 'PARIS'].map(place => [settings[`BACKUP_${place}_BUCKET`], settings[`BACKUP_${place}_KEY`], 'aws:kms', digest]));
+    assert.deepEqual(sent.slice(0, 2).map(args => ['--bucket', '--ssekms-key-id', '--server-side-encryption', '--checksum-sha256', '--if-none-match'].map(key => option(args, key))),
+      ['MADRID', 'PARIS'].map(place => [settings[`BACKUP_${place}_BUCKET`], settings[`BACKUP_${place}_KEY`], 'aws:kms', digest, '*']));
     assert.match(option(sent[0], '--key'), /^cloud-\d{8}T\d{6}Z\.dump$/);
     assert.equal(option(sent[1], '--key'), option(sent[0], '--key'));
     assert.deepEqual(sent[2].slice(-6), ['--namespace', 'Waitron/CloudBackup', '--metric-name', 'BackupDone', '--value', '1']);

@@ -62,7 +62,10 @@ Losing the machine would lose the only copy of the accounts and pairings, so a
 At 03:30 UTC the job dumps the running database, reads the whole dump back and uploads it to each
 region under that region's own key. It deletes the local copy and reports success only after both
 uploads. To install it, run these commands from the Cloud checkout. The machine also needs the
-`aws` command and a role that may only add backups and report to the one monitoring namespace.
+`aws` command and a role that may only add backups and report to the one monitoring namespace. The
+role must also be refused an upload that replaces an existing backup: allow `s3:PutObject` only with
+the condition `"Null": {"s3:if-none-match": "false"}`. The job sends the matching
+`--if-none-match '*'`, so Amazon refuses an upload whose name is already taken.
 
 ```bash
 sudo install -d -m 755 /opt/waitron-cloud-backup
@@ -84,8 +87,13 @@ menu codes are printed.** A box paired after the backup is unknown to the restor
 repair by hand, for which there is no tested procedure.
 
 The planned alarm in Paris emails the operator when `BackupDone` in `Waitron/CloudBackup` has an
-hourly sum below 1 for 26 of 26 hours, with missing data counted as failure. A missed 03:30 run
-should email at about 06:00 UTC. It sends one email, so treat it as open until the "resumed" email.
+hourly sum below 1 for 26 of 26 hours, with missing data counted as failure. Create it with
+`--evaluation-window 'WallClockWindow={Timezone=UTC}'` so it counts whole UTC clock hours. With the
+default window Amazon [looks further back](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarms-and-missing-data.html)
+when data is missing, finds the last good backup and warns late. Amazon checks an alarm spanning more
+than a day [once an hour](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-evaluation.html),
+so a missed 03:30 run should email between about 06:00 and 07:00 UTC. It sends one email, so treat it
+as open until the "resumed" email.
 
 #### Restore the Paris copy
 
