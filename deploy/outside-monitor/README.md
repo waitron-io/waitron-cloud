@@ -15,7 +15,8 @@ outcomes and times. The email identifies the public portal.
 When the portal answers ready, the checker also reads the end date of its HTTPS
 certificate. At 21 days or fewer left, it sends one email with that date. There
 is no reminder. It retries a refused send on the next ready check, and can warn
-again once more than 21 days remain. This runs after the outage check has saved
+again once more than 21 days remain. A check stopped just after the relay accepts
+the email can send it twice. This runs after the outage check has saved
 its result and keeps its own marker file, so it does not change outage alerts.
 On a host that is already enrolled, run the installer below again to get it.
 

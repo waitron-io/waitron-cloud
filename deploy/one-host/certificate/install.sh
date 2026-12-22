@@ -16,20 +16,18 @@ proxy=$(docker ps --quiet --filter label=com.docker.compose.service=proxy \
 [[ $proxy =~ ^[0-9a-f]+$ ]] || fail 'one running proxy container was not found'
 
 in_proxy() { docker exec --env "NAME=$CERTIFICATE_NAME" --env NEW=/run/one-host/new.pem "$proxy" sh -c "$1" 2>/dev/null; }
-serving() {
-  in_proxy 'openssl s_client -connect 127.0.0.1:443 -servername "$NAME" </dev/null |
-    openssl x509 -noout -fingerprint -sha256' || true
-}
+certificates() { sed -n '/^-----BEGIN CERTIFICATE-----$/,/^-----END CERTIFICATE-----$/p' | sha256sum; }
+serving() { in_proxy 'openssl s_client -showcerts -connect 127.0.0.1:443 -servername "$NAME" </dev/null' | certificates || true; }
 
 rm -f -- "$new"
 cat "$CERTIFICATE_ISSUED_DIR/fullchain.pem" "$CERTIFICATE_ISSUED_DIR/privkey.pem" >"$new"
-wanted=$(in_proxy 'openssl x509 -in "$NEW" -noout -fingerprint -sha256') || fail 'the new file holds no certificate'
-if cmp -s "$new" "$served" && [[ $(serving) == "$wanted" ]]; then exit 0; fi
-
-in_proxy 'openssl verify -verify_hostname "$NAME" -untrusted "$NEW" "$NEW"' >/dev/null ||
+in_proxy 'openssl verify -purpose sslserver -verify_hostname "$NAME" -untrusted "$NEW" "$NEW"' >/dev/null ||
   fail 'the new certificate is not trusted for the portal name'
 in_proxy 'printf "defaults\n mode http\n timeout connect 1s\n timeout client 1s\n timeout server 1s\nfrontend check\n bind 127.0.0.1:1 ssl crt %s\n" "$NEW" |
   haproxy -c -f /dev/stdin' >/dev/null || fail 'HAProxy cannot use the new certificate and key'
+
+wanted=$(certificates <"$new")
+if cmp -s "$new" "$served" && [[ $(serving) == "$wanted" ]]; then exit 0; fi
 
 # After a power cut, a rename without this could leave an empty file, and HAProxy would not start.
 sync -- "$new"

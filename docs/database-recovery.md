@@ -73,8 +73,9 @@ Losing the machine would lose the only copy of the accounts and pairings, so a
 At 03:30 UTC the job dumps the running database, reads the whole dump back and uploads it to each
 region under that region's own key. It deletes the local copy even when a step fails, and reports
 success only after both uploads and that deletion. To install it, run these commands from the Cloud checkout. The machine also needs the
-`aws` command and a role that may only add backups and report to the one monitoring namespace. The
-role must also be refused an upload that replaces an existing backup: allow `s3:PutObject` only with
+`aws` command and a role whose backup permissions only add backups and report to the one monitoring
+namespace. [Certificate renewal](../deploy/one-host/README.md#give-the-machine-permission) adds its DNS
+permissions to the same role. The role must also be refused an upload that replaces an existing backup: allow `s3:PutObject` only with
 the condition `"Null": {"s3:if-none-match": "false"}`. The job sends the matching
 `--if-none-match '*'`, so Amazon refuses an upload whose name is already taken.
 
@@ -142,7 +143,9 @@ keys=$(aws s3api list-objects-v2 --region eu-west-3 --bucket "$BACKUP_PARIS_BUCK
 If automatic renewal was switched on, give the empty machine its Amazon role and [get a fresh
 certificate](../deploy/one-host/README.md#get-the-first-certificate) into its `CLOUD_TLS_DIR` folder
 before the proxy starts. The check uses DNS, so this should work before the portal's address moves to the new
-machine. Hand-over to the running portal comes after the restore.
+machine. After the restore, [set up the
+hand-over](../deploy/one-host/README.md#hand-each-certificate-to-the-portal) with
+`CERTIFICATE_COMPOSE_PROJECT` set to the new project name.
 
 Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended

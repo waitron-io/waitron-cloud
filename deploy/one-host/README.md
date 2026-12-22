@@ -15,7 +15,7 @@ install -m 600 deploy/one-host/.env.example "$HOME/.config/waitron-one-host/.env
 
 Keep the `.env` file and your TLS private key outside the repository so the image build cannot copy them. Use a URL-safe database password such as the output of `openssl rand -hex 32`. Generate independent 32-byte hexadecimal values for `CLOUD_HTTP_RATE_KEY` and for each of the email, factor and pairing key sets. Enter each key set as a JSON object such as `{"local":"<generated-hex-key>"}`. The object key must match the corresponding active key ID. For `CLOUD_INSTALLATION_ISSUER_KEY`, generate an Ed25519 private key and encode its PKCS#8 DER bytes as base64url.
 
-Run Compose from a shell without exported `CLOUD_*` variables, since Compose gives shell values precedence over the settings file. Set `CLOUD_HTTPS_HOST` to the hostname and, for a port other than 443, the port that clients use. Use an explicit listening IP and port in `CLOUD_HTTPS_BIND`. The sample binds to loopback. Set `CLOUD_TLS_DIR` to the absolute path of a folder that holds `proxy.pem`, the certificate chain followed by its private key. Keep only that file there, because the proxy container can read the whole folder. Compose refuses to start the proxy if the folder is missing. Set `CLOUD_PASSWORD_CORPUS` to the absolute path of a file of SHA-256 password hashes, one hexadecimal digest per line. The private network uses `10.79.0.0/24`, so run it on a Docker host where that subnet is free.
+Run Compose from a shell without exported `CLOUD_*` variables, since Compose gives shell values precedence over the settings file. Set `CLOUD_HTTPS_HOST` to the hostname and, for a port other than 443, the port that clients use. Use an explicit listening IP and port in `CLOUD_HTTPS_BIND`. The sample binds to loopback. Set `CLOUD_TLS_DIR` to the absolute path of a folder that holds `proxy.pem`, the certificate chain followed by its private key. Keep only that file there, because the proxy container can read the whole folder. Compose refuses to start the proxy if the folder is missing. If `proxy.pem` is missing or damaged, the proxy keeps restarting, and `logs proxy` shows why. Set `CLOUD_PASSWORD_CORPUS` to the absolute path of a file of SHA-256 password hashes, one hexadecimal digest per line. The private network uses `10.79.0.0/24`, so run it on a Docker host where that subnet is free.
 
 ```sh
 docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
@@ -249,7 +249,7 @@ compose up -d --wait --wait-timeout 90
 
 ## Renew the certificate
 
-[certbot](https://certbot.eff.org/) can renew the portal's certificate on an Amazon Linux 2023 machine. It proves that you own the name with a temporary DNS record in Route 53, so port 80 stays closed. After each certbot run that succeeds, whether or not it renewed, [`install.sh`](certificate/install.sh) checks the newest certificate and hands it to the proxy without dropping requests. If a check fails, the portal keeps serving the old one, the run is marked failed, and the next run tries again.
+[certbot](https://certbot.eff.org/) can renew the portal's certificate on an Amazon Linux 2023 machine. It proves that you own the name with a temporary DNS record in Route 53, so port 80 stays closed. After each successful run of certbot's own service, whether or not it renewed, [`install.sh`](certificate/install.sh) checks the newest certificate and hands it to the proxy without dropping requests. If a check fails, the portal keeps serving the old one, the run is marked failed, and the next run tries again.
 
 **This is not switched on for the live machine.** certbot has not run there, and nothing here has run against Amazon or Let's Encrypt.
 
@@ -335,22 +335,30 @@ CERTIFICATE_SERVED_DIR=<absolute path of the CLOUD_TLS_DIR folder>
 CERTIFICATE_COMPOSE_PROJECT=one-host
 ```
 
-Run it once by hand, then turn on certbot's timer, which runs twice a day:
+Run it once by hand before you turn on certbot's timer, which runs twice a day:
 
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl start certbot-renew.service; sudo journalctl -u certbot-renew.service -o cat -n 20
+sudo systemctl start certbot-renew.service && echo worked || echo FAILED
+sudo journalctl -u certbot-renew.service -o cat -n 20
+```
+
+If it failed, fix the cause and run it again. Once it has worked, turn on the timer:
+
+```sh
 sudo systemctl enable --now certbot-renew.timer
 ```
 
-The first run should print `Portal certificate: the portal serves the new certificate`. Later runs print nothing from the script unless the certificate changed. Check the end date the portal serves and the next run:
+The first run should print `Portal certificate: the portal serves the new certificate`. The script prints nothing when the portal already serves this certificate, such as one you put in the folder by hand. Check the end date the portal serves and the next run:
 
 ```sh
 openssl s_client -connect es.waitron.io:443 -servername es.waitron.io </dev/null 2>/dev/null | openssl x509 -noout -enddate
 systemctl list-timers certbot-renew.timer
 ```
 
-Nothing on this machine reports a failed run. `systemctl status certbot-renew.service` shows the last result.
+Nothing on this machine reports a failed run. `systemctl status certbot-renew.service` shows the last result. The [outside monitor](../outside-monitor/README.md) emails the operator once when 21 days or fewer are left, after its installer has been run again.
+
+A certbot command typed by hand does not hand the certificate over. Start `certbot-renew.service` afterwards.
 
 ### Undo it
 
@@ -371,7 +379,7 @@ docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
 
 ### What was tried
 
-On 22 December 2026 this ran on a Mac, in an Amazon Linux 2023 container with certbot 2.6.0, certbot's own service, the proxy from the Cloud image, a local test certificate authority, and local stand-ins for the account service, Route 53 and the machine role. A certificate that was due was replaced while 919 requests all succeeded. The old one stayed when the authority was unreachable, when the DNS change was refused, and when the new certificate was untrusted, for another name, cut in half or paired with the wrong key. The proxy came back with the new certificate after a crash, a Docker restart and a restart of the container.
+On 22 December 2026 this ran on a Mac, in an Amazon Linux 2023 container with certbot 2.6.0, certbot's own service, the proxy from the Cloud image, a local test certificate authority, and local stand-ins for the account service, Route 53 and the machine role. A certificate that was due was replaced while requests were running, and none failed. The old one stayed when the authority was unreachable, when the DNS change was refused, and when the new certificate was untrusted, for another name, cut in half or paired with the wrong key. The proxy came back with the new certificate after a crash, a Docker restart and a restart of the container.
 
 Still untried are Amazon's side of the permission, Let's Encrypt itself and the live machine.
 
