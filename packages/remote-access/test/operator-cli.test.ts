@@ -28,9 +28,9 @@ async function installation(){
  const registration=new RegistrationStore(db.pool);await registration.start(binding);await registration.approveCloud(binding,owner.accountId);await registration.approveLocal(binding,randomUUID());return registration.complete(binding);
 }
 
-async function operator(command:string,value:unknown,planFlag?:string){
+async function operator(command:string,value:unknown,planFlag?:string,menuCells=''){
  const file=join(root,randomUUID()+'.json');await writeFile(file,JSON.stringify(value),{mode:0o600});
- return spawnSync(process.execPath,['src/operator-cli.ts',command,file],{cwd:new URL('..',import.meta.url),encoding:'utf8',env:cliEnvironment({DATABASE_URL:databaseUrl,...(planFlag===undefined?{}:{CLOUD_TEST_SERVICE_PLANS:planFlag})})});
+ return spawnSync(process.execPath,['src/operator-cli.ts',command,file],{cwd:new URL('..',import.meta.url),encoding:'utf8',env:cliEnvironment({DATABASE_URL:databaseUrl,CLOUD_CUSTOMER_MENU_CELLS:menuCells,...(planFlag===undefined?{}:{CLOUD_TEST_SERVICE_PLANS:planFlag})})});
 }
 
 test('trusted commands fail closed and replay the durable completed move after a lost reply',async()=>{
@@ -52,6 +52,16 @@ test('operator forwards explicit test mode and rejects malformed mode before cha
  for(const flag of ['1','true','2','']){const refused=await operator('provision',input,flag);assert.equal(refused.status,1);assert.equal(refused.stdout,'');}
  assert.equal((await db.pool.query('SELECT count(*)::integer AS n FROM remote_placements WHERE installation_id=$1',[installed.installationId])).rows[0].n,0);
  assert.equal((await operator('provision',input,'0')).status,0);
+});
+
+test('the customer menu cells setting keeps the assigned staff name in an operator placement',async()=>{
+ const installed=await installation(),cellId=randomUUID();await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'test',suffix:'menu-operator.example.test',subnet:34,publicKey:peerKey(),endpoint:'gateway.example.test:51820'});
+ const placed=await store.provision(installed.installationId,cellId,peerKey()),input={installationId:installed.installationId,cellId,peerPublicKey:placed.peerPublicKey};
+ await db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example' WHERE venue_id=$1 AND kind='staff'",[installed.venueId]);
+ for(const [cells,expected] of [['','staff.cafe.example'],[`${randomUUID()},${cellId}`,placed.staffHostname]] as const){
+  const reply=await operator('provision',input,undefined,cells);assert.equal(reply.status,0,reply.stderr);
+  assert.equal(JSON.parse(reply.stdout).staffHostname,expected);
+ }
 });
 
 test('the cell command refuses a cell file without zone',async()=>{

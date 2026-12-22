@@ -44,6 +44,8 @@ export class StaffCertificateExchange {
    const claims=verifyMachine(envelope,row.public_key,this.#origin,action);
    if(row.revoked_at)throw new InstallationError('revoked');
    const scope=this.#productionScope;
+   // An ordinary customer's box keeps its assigned name, whatever the owner shows in the portal.
+   if(scope&&'production' in scope)row.hostname=row.assigned_hostname;
    const assigned=row.placement_venue_id===row.venue_id&&row.hostname===row.assigned_hostname;
    const allowed=scope&&'production' in scope
     ?row.customer_menu&&assigned&&row.cell_id===scope[row.environment==='production'?'production':'preparation']

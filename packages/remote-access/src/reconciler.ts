@@ -3,7 +3,7 @@ import {createHash,createPrivateKey,randomUUID,X509Certificate,type KeyObject} f
 import type {Pool,PoolClient} from 'pg';
 import {transaction,type PlanMode} from '@waitron-cloud/registration';
 import {eligibleRemoteInstallations,legacyRemoteExclusion,lockLegacyRemoteScope} from './plan-permissions.ts';
-import {RemoteAccessStore,type CertificateAuthorization,type TrafficCoverageJournal} from './placement.ts';
+import {RemoteAccessStore,staffNameColumn,type CertificateAuthorization,type TrafficCoverageJournal} from './placement.ts';
 import {certificateNeedsRenewal} from './renewal.ts';
 import {crypto as acmeCrypto} from 'acme-client';
 import {matchesCname,validateCsr,type CertificateValidation} from './certificates.ts';
@@ -38,6 +38,7 @@ interface HostedTill {cellId:string;entry:HostedStaffRoute}
 interface ReconcilerOptions {
  hostedTill?:HostedTill;
  planMode?:PlanMode;
+ guestOnly?:boolean;
  forwardReports?:boolean;
  trafficCoverage?:TrafficCoverageJournal;
  execute?:(job:RemoteConfigurationJob,context:ExecuteContext)=>Promise<void>;
@@ -65,7 +66,7 @@ async function readNameScope<T>(client:PoolClient,read:()=>Promise<T>):Promise<T
  try{return await read();}finally{await client.query('ROLLBACK');}
 }
 
-async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boolean,scope?:Pick<RemoteConfigurationJob,'kind'|'targetId'>,hostedTill?:HostedTill):Promise<DesiredTarget[]>{
+async function desiredTargets(client:PoolClient,mode:PlanMode,guestOnly:boolean,forwardReports:boolean,scope?:Pick<RemoteConfigurationJob,'kind'|'targetId'>,hostedTill?:HostedTill):Promise<DesiredTarget[]>{
  const cellId=scope?.kind==='route'?scope.targetId:null,installationId=scope&&scope.kind!=='route'?scope.targetId:null;
  let eligibleIds:string[]|undefined;
  if(mode==='test-venue-levels'){
@@ -93,13 +94,13 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boo
   LEFT JOIN remote_forward_reporters r ON r.cell_id=c.id WHERE ($1::uuid IS NULL OR c.id=$1) ORDER BY c.id`:'SELECT id,environment,suffix FROM remote_cells WHERE ($1::uuid IS NULL OR id=$1) ORDER BY id',[cellId])).rows;
  const targets:DesiredTarget[]=[];
  const active=installationId?[]:(await client.query(`SELECT p.cell_id,p.installation_id,p.venue_id,host(p.address) AS address,p.port,p.peer_public_key,
-    s.hostname AS staff_hostname,u.hostname AS public_hostname,i.configuration_revision
+    ${staffNameColumn(guestOnly)} AS staff_hostname,u.hostname AS public_hostname,i.configuration_revision
    FROM remote_placements p JOIN installations i ON i.id=p.installation_id
    JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
    JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
    WHERE i.revoked_at IS NULL AND ($1::uuid IS NULL OR p.cell_id=$1) ORDER BY p.cell_id,p.venue_id`,[cellId])).rows;
  const staged=installationId?[]:(await client.query(`SELECT m.target_cell_id AS cell_id,m.installation_id,m.venue_id,host(m.target_address) AS address,m.target_port AS port,m.target_peer_public_key AS peer_public_key,
-    s.hostname AS staff_hostname,u.hostname AS public_hostname,i.configuration_revision
+    ${staffNameColumn(guestOnly)} AS staff_hostname,u.hostname AS public_hostname,i.configuration_revision
    FROM remote_cell_moves m JOIN installations i ON i.id=m.installation_id
    JOIN remote_hostnames s ON s.venue_id=m.venue_id AND s.kind='staff'
    JOIN remote_hostnames u ON u.venue_id=m.venue_id AND u.kind='public'
@@ -118,7 +119,7 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boo
   targets.push({kind:'route',targetId:cell.id,digest:entry?digest({routesDigest,hostedStaff:entry}):routesDigest});
  }
  const cellsByInstallation=new Map<string,Set<string>>();for(const row of [...active,...staged]){let ids=cellsByInstallation.get(row.installation_id);if(!ids){ids=new Set();cellsByInstallation.set(row.installation_id,ids);}ids.add(row.cell_id);}
- const certificates=cellId?[]:(await client.query(`SELECT i.id,i.configuration_revision,p.venue_id,s.hostname AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned,c.endpoint
+ const certificates=cellId?[]:(await client.query(`SELECT i.id,i.configuration_revision,p.venue_id,${staffNameColumn(guestOnly)} AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned,c.endpoint
   FROM installations i JOIN remote_placements p ON p.installation_id=i.id JOIN remote_cells c ON c.id=p.cell_id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
   JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
@@ -138,20 +139,20 @@ async function desiredTargets(client:PoolClient,mode:PlanMode,forwardReports:boo
 }
 
 export class RemoteConfigurationReconciler {
- readonly #forwardReports:boolean;readonly #planMode:PlanMode;readonly #pool:Pool;readonly #execute:ReconcilerOptions['execute'];readonly #artifacts:ReconcilerArtifacts|undefined;
+ readonly #guestOnly:boolean;readonly #forwardReports:boolean;readonly #planMode:PlanMode;readonly #pool:Pool;readonly #execute:ReconcilerOptions['execute'];readonly #artifacts:ReconcilerArtifacts|undefined;
  readonly #issueCertificate:ReconcilerOptions['issueCertificate'];readonly #signingKeyForCell:ReconcilerOptions['signingKeyForCell'];readonly #pointName:ReconcilerOptions['pointName'];readonly #now:()=>number;readonly #store:RemoteAccessStore;
  readonly #hostedTill:HostedTill|undefined;
  readonly #gatewayStatus:GatewayChallengeStatus|undefined;readonly #resolveCname:ResolveCname|undefined;
  constructor(pool:Pool,options:ReconcilerOptions={}){
   if(options.trafficCoverage&&(!options.forwardReports||options.execute))throw new Error('invalid_traffic_options');
-  this.#forwardReports=options.forwardReports??false;this.#planMode=options.planMode??'existing';this.#pool=pool;this.#store=new RemoteAccessStore(pool,this.#planMode,options.trafficCoverage);this.#execute=options.execute;this.#artifacts=options.artifacts;this.#issueCertificate=options.issueCertificate;this.#signingKeyForCell=options.signingKeyForCell;this.#pointName=options.pointName;this.#now=options.now??Date.now;
+  this.#guestOnly=options.guestOnly??false;this.#forwardReports=options.forwardReports??false;this.#planMode=options.planMode??'existing';this.#pool=pool;this.#store=new RemoteAccessStore(pool,this.#planMode,options.trafficCoverage,this.#guestOnly);this.#execute=options.execute;this.#artifacts=options.artifacts;this.#issueCertificate=options.issueCertificate;this.#signingKeyForCell=options.signingKeyForCell;this.#pointName=options.pointName;this.#now=options.now??Date.now;
   if(options.hostedTill&&(this.#planMode!=='test-venue-levels'||this.#forwardReports||!isUuid(options.hostedTill.cellId)||!isHostedStaffRoute(options.hostedTill.entry)))throw new Error('invalid_hosted_staff_cell');
   this.#hostedTill=options.hostedTill;
   this.#gatewayStatus=options.gatewayStatus;this.#resolveCname=options.resolveCname;
  }
  async schedule():Promise<number>{return transaction(this.#pool,async client=>{
   await client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('remote_configuration_schedule'))");
-  const desired=await desiredTargets(client,this.#planMode,this.#forwardReports,undefined,this.#hostedTill),keys=new Set(desired.map(target=>`${target.kind}:${target.targetId}`));let changed=0;
+  const desired=await desiredTargets(client,this.#planMode,this.#guestOnly,this.#forwardReports,undefined,this.#hostedTill),keys=new Set(desired.map(target=>`${target.kind}:${target.targetId}`));let changed=0;
   const existing=(await client.query('SELECT kind,target_id FROM remote_configuration_jobs WHERE enabled')).rows;
   for(const row of existing)if(!keys.has(`${row.kind}:${row.target_id}`)){
    const result=await client.query(`UPDATE remote_configuration_jobs SET enabled=false,status='pending',claim_id=NULL,lease_until=NULL,attempts=0,last_error=NULL,updated_at=clock_timestamp()
@@ -174,7 +175,7 @@ export class RemoteConfigurationReconciler {
   return changed;
  });}
  async #eligible(job:RemoteConfigurationJob,client:PoolClient):Promise<boolean>{
-  return this.#planMode==='existing'&&!this.#forwardReports||(await desiredTargets(client,this.#planMode,this.#forwardReports,job,this.#hostedTill)).some(t=>t.kind===job.kind&&t.targetId===job.targetId&&t.digest===job.desiredDigest);
+  return this.#planMode==='existing'&&!this.#forwardReports||(await desiredTargets(client,this.#planMode,this.#guestOnly,this.#forwardReports,job,this.#hostedTill)).some(t=>t.kind===job.kind&&t.targetId===job.targetId&&t.digest===job.desiredDigest);
  }
  async #current(job:RemoteConfigurationJob,client?:PoolClient):Promise<boolean>{
   if(!client)return transaction(this.#pool,c=>this.#current(job,c));
@@ -230,7 +231,7 @@ export class RemoteConfigurationReconciler {
    locked=(await client.query('SELECT pg_try_advisory_lock($1) AS locked',[key])).rows[0].locked;
    discard=false;
    if(!locked)return false;
-   const desired=await readNameScope(client,()=>desiredTargets(client,this.#planMode,this.#forwardReports,job));
+   const desired=await readNameScope(client,()=>desiredTargets(client,this.#planMode,this.#guestOnly,this.#forwardReports,job));
    const names=desired.find(t=>t.kind==='name'&&t.digest===job.desiredDigest)?.names;
    if(!names)throw new Error('stale_configuration');
    for(const name of [names.staff,names.public]){

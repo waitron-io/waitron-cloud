@@ -10,6 +10,7 @@ import {crypto as acmeCrypto} from 'acme-client';
 import {database} from '../../account-http/test/fixtures.ts';
 import {RemoteAccessStore} from '../src/placement.ts';
 import {verifyManifest} from '../src/manifest.ts';
+import {guestMenuFixture} from './fixtures/guest-menu.ts';
 import {cliEnvironment} from './fixtures/cli-environment.ts';
 
 let db:Awaited<ReturnType<typeof database>>,root:string,databaseUrl:string,subnet=50;
@@ -25,7 +26,8 @@ async function fixture(){
  const configFile=join(root,`${cellId}.config.json`);await writeFile(configFile,JSON.stringify({routes:[{cellId,output,signingKeyFile,publicCertificates:root}],keyDirectory:join(root,'keys'),acme:{directoryUrl:'https://acme.example.test/directory',email:'local@example.test',accountKeyFile,dnsModule}}),{mode:0o600});
  return {cellId,signing,output,configFile};
 }
-function run(...args:string[]){return spawnSync(process.execPath,['src/reconciler-cli.ts',...args],{cwd:new URL('..',import.meta.url),encoding:'utf8',env:cliEnvironment({DATABASE_URL:databaseUrl})});}
+const runWith=(env:NodeJS.ProcessEnv,...args:string[])=>spawnSync(process.execPath,['src/reconciler-cli.ts',...args],{cwd:new URL('..',import.meta.url),encoding:'utf8',env:cliEnvironment({DATABASE_URL:databaseUrl,...env})});
+const run=(...args:string[])=>runWith({},...args);
 
 test('trusted CLI arguments, once and status are strict and redact configuration failures',async()=>{
  const missing=run();assert.equal(missing.status,1);assert.equal(missing.stdout,'');assert.equal(missing.stderr,'Remote configuration reconciler failed; check its trusted configuration and database migrations\n');
@@ -97,4 +99,18 @@ test('a gateway mapping requires both absolute certificate-check and status path
  }
  await writeFile(value.configFile,JSON.stringify({...config,routes:[{...route,challenges,statusDirectory},{...route,cellId:randomUUID()}]}));
  assert.equal(run(value.configFile,'--status').status,1,'staged rollouts cannot mix certificate renewal modes');
+});
+
+test('the customer menu cells setting keeps the assigned staff name in the gateway list',async()=>{
+ const {cellId,signing,output,configFile}=await fixture();
+ const box=await guestMenuFixture(db),{staffHostname}=await new RemoteAccessStore(db.pool).provision(box.installationId,cellId,peerKey());
+ await db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example' WHERE venue_id=$1 AND kind='staff'",[box.venueId]);
+ for(const [cells,expected] of [['','staff.cafe.example'],[`${randomUUID()},${cellId}`,staffHostname]] as const){
+  const once=()=>{const result=runWith({CLOUD_CUSTOMER_MENU_CELLS:cells},configFile,'--once');assert.equal(result.status,0,result.stderr);};
+  // The first pass may take any new job. The second has only the gateway list left.
+  once();
+  await db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE target_id<>$1",[cellId]);
+  once();
+  assert.deepEqual(verifyManifest(JSON.parse(await readFile(output,'utf8')),signing.publicKey,cellId).routes.map(route=>route.staffHostname),[expected]);
+ }
 });

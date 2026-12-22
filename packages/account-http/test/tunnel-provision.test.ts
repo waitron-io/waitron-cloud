@@ -10,7 +10,7 @@ import {join} from 'node:path';
 import {setTimeout as delay} from 'node:timers/promises';
 import {test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
-import {BillingStore,createLeaseIssuer,encodeMachine,insertVenueInstallation,InstallationStore,OrganisationPlanStore,transaction,type PlanMode} from '@waitron-cloud/registration';
+import {BillingStore,createLeaseIssuer,encodeMachine,insertVenueInstallation,InstallationStore,OrganisationPlanStore,RegistrationStore,transaction,type PlanMode} from '@waitron-cloud/registration';
 import {event} from '../../registration/test/fixtures/venue-service.ts';
 import {startGuestMenuTrial} from '../../remote-access/test/fixtures/guest-menu.ts';
 import {createPublicGate,type PublicGateRoute} from '../../remote-access/src/public-gate.ts';
@@ -372,6 +372,24 @@ test('a preparation box gets its public menu name from the production DNS zone',
  assert.equal(configuration.cellId,f.cellId);
  assert.deepEqual((await f.db.pool.query("SELECT hostname,assigned_hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='public'",[f.v.venueId])).rows,
   [{hostname:menuName,assigned_hostname:menuName}]);
+});
+
+test('a replacement preparation box is told its assigned staff name while the portal shows the owner\'s own',async t=>{
+ const f=await fixture();t.after(()=>f.db.close());
+ await f.db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.v.venueId]);
+ const prior=await f.store.provision(f.v.installationId,f.cellId,f.key);
+ await f.db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example' WHERE venue_id=$1 AND kind='staff'",[f.v.venueId]);
+ await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[f.v.installationId]);
+ const key=generateKeyPairSync('ed25519'),installationKey=key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),registration=new RegistrationStore(f.db.pool);
+ const binding={operationId:randomUUID(),installationKey,venueId:f.v.venueId,environment:'test',organisationId:f.v.organisationId,legalBusinessId:f.v.legalBusinessId};
+ await registration.start(binding);await registration.approveCloud(binding,f.v.accountId);await registration.approveLocal(binding,randomUUID());
+ const {installationId}=await registration.complete(binding),now=Date.now();
+ const lease=f.issuer.issue({origin,leaseId:randomUUID(),installationId,venueId:f.v.venueId,environment:'test',publicKey:installationKey,issuedAt:now,expiresAt:now+60000});
+ const payload=encodeMachine({origin,action:'tunnel-provision',installationId,operationId:randomUUID(),issuedAt:now,lease:JSON.stringify(lease),body:JSON.stringify({peerPublicKey:peer()})});
+ const app=createAccountApp({...f.options,tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:f.cellId}}});
+ const response=await f.request({payload:payload.toString('base64url'),signature:sign(null,payload,key.privateKey).toString('base64url')},app);
+ assert.equal(response.status,200,await response.clone().text());
+ assert.equal((await response.json()).services[1].configuration.staffHostname,prior.staffHostname);
 });
 
 test('a pinned preparation box still provisions in a test deployment without a production DNS zone',async t=>{

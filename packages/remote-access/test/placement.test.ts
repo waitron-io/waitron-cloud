@@ -87,6 +87,11 @@ test('replacement reclaims its venue route with a new peer, retaining address an
  }
  await assert.rejects(store.provision(current.installationId,cell,oldPeer),/placement_conflict/);
  const peer=publicKey();await assert.rejects(store.provision(current.installationId,cell,peer,8443),/placement_conflict/);
+ const guestOnly=new RemoteAccessStore(db.pool,'existing',undefined,true),undo=new Error('undo');
+ await assert.rejects(transaction(db.pool,async client=>{
+  const kept=await guestOnly.provisionInTransaction(client,current.installationId,cell,peer);
+  assert.equal(kept.staffHostname,prior.staffHostname);throw undo;
+ }),undo);
  const result=await store.provision(current.installationId,cell,peer);
  assert.deepEqual(result,{...prior,installationId:current.installationId,peerPublicKey:peer,staffHostname:custom});
  const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[current.installationId])).rows[0].configuration_revision;
