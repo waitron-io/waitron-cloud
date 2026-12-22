@@ -34,6 +34,17 @@ test('a named time zone sets the day and the hour, and midnight is 00', () => {
  assert.equal(formatDateTime('2026-12-31T23:00:00.000Z', 'es', 'UTC'), '31 dic 2026 23:00');
 });
 
+test('a redraw reuses the formatters it already built', t => {
+ formatDateTime('2026-12-22T11:04:59Z', 'en', 'Europe/Paris');
+ const Format = Intl.DateTimeFormat;
+ let built = 0;
+ t.mock.method(Intl, 'DateTimeFormat', function (...args: ConstructorParameters<typeof Format>) { built++; return new Format(...args); });
+ assert.equal(formatDateTime('2026-09-05T12:00:00Z', 'en', 'Europe/Paris'), '5 Sep 2026 14:00');
+ assert.equal(built, 0);
+ assert.equal(formatDateTime('2026-09-05T12:00:00Z', 'es', 'Europe/London'), '5 sep 2026 13:00');
+ assert.ok(built > 0, 'another language or time zone builds its own');
+});
+
 test('no other portal file formats a date by hand', async () => {
  const source = new URL('../src/', import.meta.url), byHand: string[] = [];
  for (const name of await readdir(source)) {

@@ -22,22 +22,26 @@ export function validOwnerRecoveryResult(path:string,value:unknown):boolean {
 export class OwnerRecoveryController {
  stage:'idle'|State|'cancel'|'cancelled'|'email-waiting'|'email-ready'='idle';venues:NonNullable<OwnerRecoveryView['venues']>=[];installationId='';password='';pending=false;error:keyof Copy|undefined;
  emailRecovery?:EmailRecovery;
+ /** The last step sent, so its refusal shows beside the button that sent it. */
+ action?:Action;
  #token='';#accountId='';#generation=0;#retryUntil=0;
  readonly changed:()=>void;readonly completed:(accountId:string)=>Promise<boolean>;readonly request:typeof accountRequest;
  constructor(changed:()=>void,completed:(accountId:string)=>Promise<boolean>,request:typeof accountRequest=accountRequest){this.changed=changed;this.completed=completed;this.request=request;}
+ /** What is wrong with the new password itself, shown under its field. */
+ get passwordError(){return this.error==='passwordHelp'||this.error==='passwordLong'||this.error==='passwordCompromised'?this.error:undefined;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  open(token?:string,cancel?:string){this.#generation++;this.#token=cancel??token??'';this.#accountId='';this.stage=cancel?'cancel':'idle';this.venues=[];this.installationId='';this.password='';this.pending=false;this.error=undefined;this.emailRecovery=undefined;}
  async act(action:Action,locale:Locale='en'){
   if(!this.#token||this.pending||this.waiting)return;
   if(action==='select'&&!this.installationId)return;
   const completing=action==='complete'||action==='email-complete';
-  if(completing&&([...this.password].length<15||new TextEncoder().encode(this.password).length>1024)){this.error='passwordHelp';this.changed();return;}
+  if(completing&&([...this.password].length<15||new TextEncoder().encode(this.password).length>1024)){this.error=new TextEncoder().encode(this.password).length>1024?'passwordLong':'passwordHelp';this.changed();return;}
   const generation=this.#generation,body:Record<string,unknown>={token:this.#token};
   if(action==='select')body.installationId=this.installationId;
   if(completing)body.password=this.password;
   if(completing||action==='email-start')body.locale=locale;
   if(action==='begin')this.stage='choose';
-  this.pending=true;this.error=undefined;this.changed();
+  this.action=action;this.pending=true;this.error=undefined;this.changed();
   const result=await this.request<OwnerRecoveryView&{accountId?:string;readyAt?:string}>(`/owner-recovery/${action}`,body);
   if(generation!==this.#generation)return;
   if(completing){

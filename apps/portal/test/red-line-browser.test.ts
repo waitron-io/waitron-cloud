@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {after, before, test} from 'node:test';
 import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from 'playwright';
+import {chromium, type Browser, type BrowserContext, type Page} from 'playwright';
 import {translations, type Copy, type Locale} from '../src/locale.ts';
 
 const bundle = await build({stdin: {contents: `
@@ -20,13 +20,13 @@ let browser: Browser;
 before(async () => { browser = await chromium.launch({headless: true}); });
 after(() => browser.close());
 
-async function open(path: string, locale: Locale, replies: Record<string, Reply> = {}, width = 390) {
-  const page = await browser.newPage({locale, viewport: {width, height: 844}});
+async function open(path: string, locale: Locale, replies: Record<string, Reply> = {}, width = 390, context?: BrowserContext) {
+  const page = await (context ? context.newPage() : browser.newPage({locale, viewport: {width, height: 844}}));
   page.setDefaultTimeout(4000);
   await page.route('https://portal.test/**', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**', route => {
     const endpoint = new URL(route.request().url()).pathname.replace('/api/account', '');
-    return route.fulfill(endpoint === '/session' ? {status: 401, json: {error: 'credentials_invalid'}} : replies[endpoint] ?? unavailable);
+    return route.fulfill(replies[endpoint] ?? (endpoint === '/session' ? {status: 401, json: {error: 'credentials_invalid'}} : unavailable));
   });
   await page.goto('https://portal.test' + path);
   await page.addStyleTag({content: styles});
@@ -38,9 +38,11 @@ const focused = (page: Page) => page.evaluate(() => {
   while (element?.shadowRoot?.activeElement) element = element.shadowRoot.activeElement;
   return element?.getAttribute('name') ?? element?.className ?? null;
 });
-async function assertRedLine(page: Page, message: string) {
+async function assertRedLine(page: Page, message: string, button?: string) {
   const line = page.locator('.form-message');
-  await line.waitFor();
+  await line.filter({hasText: message}).waitFor();
+  if (button) assert.equal(await page.locator('wt-form-actions').filter({has: page.locator('.form-message')})
+    .getByRole('button', {name: button, exact: true}).count(), 1, 'the refusal sits in the row of the button that was pressed');
   assert.deepEqual((await line.allTextContents()).map(text => text.trim()), [message]);
   assert.equal(await page.getByRole('alert').count(), 1);
   assert.equal(await line.locator('svg').count(), 1, 'the warning sign stands beside the sentence');
@@ -109,8 +111,7 @@ for (const locale of ['en', 'es'] as const) {
       assert.equal(await page.locator('.form-message').count(), 0);
       await page.locator('input[name=factorProof]').fill('123456');
       await page.getByRole('button', {name: c.factorVerify, exact: true}).click();
-      await page.locator('.form-message').waitFor();
-      assert.equal(await page.locator('.form-message').count(), 1);
+      await assertRedLine(page, c.factorLoginUncertain, c.login);
     } finally { await page.close(); }
   });
 
@@ -120,8 +121,180 @@ for (const locale of ['en', 'es'] as const) {
       await page.getByRole('button', {name: c.ownerRecoveryLost, exact: true}).click();
       const line = page.locator('.form-message');
       await line.waitFor();
-      assert.equal(await line.count(), 1);
+      assert.deepEqual((await line.allTextContents()).map(text => text.trim()), [c.ownerRecoveryUnavailable]);
       assert.equal(await page.getByRole('alert').count(), 1);
+      assert.equal(await focused(page), 'form-message');
     } finally { await page.close(); }
+  });
+}
+
+const id = '10000000-0000-4000-8000-000000000001', later = '2099-01-01T00:00:00.000Z';
+const ok = (json: unknown): Reply => ({status: 200, json});
+const signedIn = () => ({'/session': ok({accountId: 'owner', expiresAt: later}), '/session/activity': ok({accountId: 'owner', expiresAt: later})});
+const business = {organisationId: id, legalBusinessId: id, organisationName: 'Bar Luna', legalBusinessName: 'Luna SL', countryCode: 'ES'};
+const other = {...business, legalBusinessId: '10000000-0000-4000-8000-000000000002', legalBusinessName: 'Sol SL'};
+const boxRequest = {requestId: id, venueId: id, environment: 'test', expiresAt: later, state: 'awaiting_cloud'};
+const press = (page: Page, name: string) => page.getByRole('button', {name, exact: true}).click();
+async function assertFieldError(page: Page, name: string, message: string) {
+  const field = page.locator(`wt-input[name=${name}]`);
+  await field.locator('[data-error]').getByText(message, {exact: true}).waitFor();
+  assert.equal(await field.locator('input').getAttribute('aria-invalid'), 'true');
+  assert.equal(await focused(page), name);
+  assert.equal(await page.locator('.form-message').count(), 0, 'a field fault has no red line');
+}
+
+for (const locale of ['en', 'es'] as const) {
+  const c = translations[locale];
+
+  test(`${locale}: a refused recovery password is marked under its field`, async () => {
+    const replies: Record<string, Reply> = {'/owner-recovery/begin': ok({requestId: id, state: 'choose', venues: [], emailRecovery: {state: 'ready', readyAt: later}})};
+    const page = await open('/reset-password#token=' + token, locale, replies);
+    try {
+      await press(page, c.ownerRecoveryLost);
+      const input = page.locator('input[name=ownerRecoveryPassword]');
+      await input.waitFor();
+      await press(page, c.ownerRecoveryComplete);
+      await assertFieldError(page, 'ownerRecoveryPassword', c.passwordHelp);
+      await input.fill('a'.repeat(1025));
+      assert.equal(await input.getAttribute('aria-invalid'), 'false');
+      await press(page, c.ownerRecoveryComplete);
+      await assertFieldError(page, 'ownerRecoveryPassword', c.passwordLong);
+      replies['/owner-recovery/email-complete'] = {status: 400, json: {error: 'password_compromised'}};
+      await input.fill('a long owner password');
+      await press(page, c.ownerRecoveryComplete);
+      await assertFieldError(page, 'ownerRecoveryPassword', c.passwordCompromised);
+      delete replies['/owner-recovery/email-complete'];
+      await input.fill('another long owner password');
+      await press(page, c.ownerRecoveryComplete);
+      await assertRedLine(page, c.ownerRecoveryUnavailable, c.ownerRecoveryComplete);
+    } finally { await page.close(); }
+  });
+
+  test(`${locale}: a refused password save leaves no line behind when account recovery starts`, async () => {
+    const page = await open('/reset-password#token=' + token, locale);
+    try {
+      await page.locator('input[name=password]').fill('a long owner password');
+      await press(page, c.savePassword);
+      await assertRedLine(page, c.unavailable, c.savePassword);
+      await press(page, c.ownerRecoveryLost);
+      await page.locator('.form-message').filter({hasText: c.ownerRecoveryUnavailable}).waitFor();
+      assert.deepEqual((await page.locator('.form-message').allTextContents()).map(text => text.trim()), [c.ownerRecoveryUnavailable]);
+      assert.equal(await focused(page), 'form-message');
+    } finally { await page.close(); }
+  });
+
+  test(`${locale}: box approval and email recovery each show their own refusal`, async () => {
+    const page = await open('/reset-password#token=' + token, locale, {'/owner-recovery/begin': ok({requestId: id, state: 'choose',
+      venues: [{installationId: id, venueId: id, organisationName: 'Bar Luna', businessName: 'Luna SL'}], emailRecovery: {state: 'available'}})});
+    try {
+      await press(page, c.ownerRecoveryLost);
+      for (const button of [c.emailRecoveryStart, c.ownerRecoverySelect, c.emailRecoveryStart]) {
+        await press(page, button);
+        await page.waitForFunction(() => !document.querySelector('wt-button[loading]'));
+        await assertRedLine(page, c.ownerRecoveryUnavailable, button);
+      }
+    } finally { await page.close(); }
+  });
+
+  for (const [path, field] of [['/connect', 'pairingCode'], ['/recover', 'recoveryCode']] as const)
+    test(`${locale}: a refused sign-out on ${path} takes the focus from a code that is still wrong`, async () => {
+      const page = await open(`${path}#request=${id}`, locale, {...signedIn(), '/pairing/businesses': ok({businesses: [business]}), '/installations': ok({installations: []})});
+      try {
+        await press(page, c.pairInspect);
+        await assertFieldError(page, field, c.pairCodeError);
+        await press(page, c.signout);
+        await assertRedLine(page, c.logoutFailed, c.signout);
+        await page.locator(`input[name=${field}]`).fill('12345678');
+        await press(page, c.pairInspect);
+        await assertRedLine(page, c.unavailable, c.pairInspect);
+        await press(page, c.signout);
+        await assertRedLine(page, c.logoutFailed, c.signout);
+      } finally { await page.close(); }
+    });
+
+  test(`${locale}: a business list that fails to load shows its refusal beside Try again`, async () => {
+    const page = await open('/connect#request=' + id, locale, signedIn());
+    try {
+      await page.locator('.form-message').filter({hasText: c.unavailable}).waitFor();
+      await press(page, c.signout);
+      await assertRedLine(page, c.logoutFailed, c.signout);
+      await press(page, c.retry);
+      await assertRedLine(page, c.unavailable, c.retry);
+    } finally { await page.close(); }
+  });
+
+  for (const state of ['no businesses', 'approved'] as const) test(`${locale}: a refused sign-out with ${state} stays beside Sign out`, async () => {
+    const page = await open('/connect#request=' + id, locale, {...signedIn(), '/pairing/businesses': ok({businesses: state === 'approved' ? [business] : []}),
+      '/pairing/inspect': ok({...boxRequest, ...business, state: 'awaiting_local'})});
+    try {
+      if (state === 'approved') {
+        await page.locator('input[name=pairingCode]').fill('12345678');
+        await press(page, c.pairInspect);
+      }
+      await page.getByText(state === 'approved' ? c.pairApproved : c.pairNoBusinesses, {exact: true}).waitFor();
+      await press(page, c.signout);
+      await assertRedLine(page, c.logoutFailed, c.signout);
+    } finally { await page.close(); }
+  });
+
+  test(`${locale}: an approval that needs a sign-in method takes the focus`, async () => {
+    const page = await open('/connect#request=' + id, locale, {...signedIn(), '/pairing/businesses': ok({businesses: [business]}),
+      '/pairing/inspect': ok(boxRequest), '/action-proof': ok({methods: ['email'], freshUntil: null})});
+    try {
+      await page.locator('input[name=pairingCode]').fill('12345678');
+      await press(page, c.pairInspect);
+      await press(page, c.pairApprove);
+      await assertRedLine(page, c.pairEnrollment, c.pairApprove);
+    } finally { await page.close(); }
+  });
+
+  test(`${locale}: a missing business choice has the red line of an invalid field`, async () => {
+    const page = await open('/connect#request=' + id, locale, {...signedIn(), '/pairing/businesses': ok({businesses: [business, other]}), '/pairing/inspect': ok(boxRequest)});
+    try {
+      await page.locator('input[name=pairingCode]').fill('12345678');
+      await press(page, c.pairInspect);
+      const choice = page.locator('select[name=legalBusinessId]');
+      const look = () => choice.evaluate(element => {
+        const danger = document.body.appendChild(document.createElement('i'));
+        danger.style.color = 'var(--wt-color-danger)';
+        const style = getComputedStyle(element), red = getComputedStyle(danger).color;
+        danger.remove();
+        return {red: style.borderBottomColor === red, width: style.borderBottomWidth, height: element.getBoundingClientRect().height};
+      });
+      await choice.waitFor();
+      const before = await look();
+      assert.equal(before.red, false);
+      await press(page, c.pairApprove);
+      await page.locator('#business-error').getByText(c.pairChoice, {exact: true}).waitFor();
+      assert.deepEqual(await look(), {red: true, width: '2px', height: before.height});
+      assert.equal(await focused(page), 'legalBusinessId');
+      await choice.selectOption(other.legalBusinessId);
+      assert.deepEqual(await look(), before);
+    } finally { await page.close(); }
+  });
+
+  for (const passkeyFirst of [false, true]) test(`${locale}: password and passkey refusals each sit in their own row, passkey ${passkeyFirst ? 'first' : 'second'}`, async () => {
+    const context = await browser.newContext({locale, viewport: {width: 390, height: 844}});
+    try {
+      if (passkeyFirst) await context.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
+      const page = await open('/login', locale, {}, 390, context);
+      const cdp = await context.newCDPSession(page);
+      await cdp.send('WebAuthn.enable');
+      await cdp.send('WebAuthn.addVirtualAuthenticator', {options: {protocol: 'ctap2', transport: 'internal', hasResidentKey: true, hasUserVerification: true, isUserVerified: true, automaticPresenceSimulation: true}});
+      await page.locator('input[name=email]').fill('owner@example.test');
+      await page.locator('input[name=password]').fill('a long password');
+      if (passkeyFirst) {
+        await page.locator('.form-message').filter({hasText: c.passkeyUnavailable}).waitFor();
+        assert.equal(await focused(page), 'password', 'the attempt the page makes by itself leaves the focus alone');
+      }
+      await press(page, c.passkeySignIn);
+      await assertRedLine(page, c.passkeyUnavailable, c.passkeySignIn);
+      await press(page, c.login);
+      await assertRedLine(page, c.unavailable, c.login);
+      await press(page, c.passkeySignIn);
+      await assertRedLine(page, c.passkeyUnavailable, c.passkeySignIn);
+      assert.equal(await page.locator('.passkey-signin wt-button').evaluate(button => button.getBoundingClientRect().width
+        === button.closest('.passkey-signin')!.getBoundingClientRect().width), true, 'the button keeps its full width');
+    } finally { await context.close(); }
   });
 }

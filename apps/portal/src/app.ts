@@ -22,6 +22,7 @@ import {UsageController} from './usage-controller.ts';
 import {BillingController} from './billing-controller.ts';
 import {DiagnosticController} from './diagnostic-controller.ts';
 import { render } from 'lit';
+import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import type {WtFormActions} from '@waitron-io/ui-core/components/wt-form-actions';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
@@ -364,7 +365,7 @@ export class PortalApp {
       this.error = 'browserCheckFailed';
     }
     this.draw();
-    if (focusWasInCheck) this.#focusErrors();
+    if (focusWasInCheck) this.#focusRefusal();
   }
   retryTurnstile() {
     if (!this.turnstileSiteKey) {
@@ -539,18 +540,38 @@ export class PortalApp {
     this.draw();
   }
   focusHeading() { this.root.querySelector<HTMLElement>('h1')?.focus(); }
+  /** Starting another attempt clears the last refusal. A field that is still wrong keeps its message. */
+  #clearRefusal() {
+    this.error = undefined;
+    if (this.path === '/login' && !this.enrollmentPage) {
+      this.passkeys.error = undefined;
+      if (!this.authenticator.requiredField) this.authenticator.error = undefined;
+    }
+    if (this.path === '/connect' && this.pairing.error !== 'pairCodeError' && this.pairing.error !== 'pairChoice') this.pairing.error = undefined;
+    if (this.path === '/recover' && !this.recovery.view && this.recovery.error !== 'pairCodeError') this.recovery.error = undefined;
+  }
+  /** After an attempt: the first field it marked, or else the red line. */
   #focusErrors() {
+    queueMicrotask(() => {
+      const field = [...this.root.querySelectorAll<WtInput | HTMLSelectElement>('wt-input, select')]
+        .find(control => control instanceof HTMLSelectElement ? control.matches('[aria-invalid=true]') : control.error);
+      if (field) field.focus(); else this.#focusRefusal();
+    });
+  }
+  #focusRefusal() {
     queueMicrotask(async () => {
-      const field = Object.keys(this.errors)[0] ?? (this.authenticator.requiredField === 'proof' ? 'factorProof'
-        : this.path === '/connect' && this.pairing.codeError ? 'pairingCode'
-        : this.path === '/recover' && this.recovery.error === 'pairCodeError' ? 'recoveryCode' : undefined);
-      if (field) { this.root.querySelector<HTMLElement>(`wt-input[name="${field}"]`)?.focus(); return; }
-      if (this.path === '/connect' && this.pairing.error === 'pairChoice') { this.root.querySelector<HTMLElement>('select[name="legalBusinessId"]')?.focus(); return; }
       const row = [...this.root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
       await row?.updateComplete;
       const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
       if (line) { line.tabIndex = -1; line.focus(); }
     });
+  }
+  async loadPairingBusinesses() {
+    const route = this.#route;
+    this.error = undefined;
+    await this.pairing.load();
+    if (route !== this.#route) return;
+    if (this.pairing.error) this.#focusErrors(); else this.focusHeading();
   }
   async submitPairing() {
     this.readFields();
@@ -558,7 +579,7 @@ export class PortalApp {
     if(this.pairing.view?.state==='awaiting_cloud'&&this.pairing.businesses.some(b=>b.legalBusinessId===this.pairing.selected)){
       if(this.pairing.error==='pairEnrollment')this.pairing.error=undefined;
       const proved=await this.#requireActionProof();
-      if(this.actionProof.status?.methods.every(m=>m==='email')){this.pairing.error='pairEnrollment';this.draw();return;}
+      if(this.actionProof.status?.methods.every(m=>m==='email')){this.pairing.error='pairEnrollment';this.draw();this.#focusRefusal();return;}
       if(!proved)return;
     }
     if (this.pairing.view) await this.pairing.approve(); else await this.pairing.inspect();
@@ -566,8 +587,9 @@ export class PortalApp {
   }
   async inspectRecovery() {
     this.readFields();
+    this.error = undefined;
     await this.recovery.inspect();
-    if (this.recovery.error === 'pairCodeError') this.#focusErrors();
+    if (this.recovery.error && (!this.recovery.view || this.recovery.error === 'pairCodeError')) this.#focusErrors();
   }
   async approveRecovery(){
     const recovery=this.recovery,view=recovery.view;
@@ -619,15 +641,16 @@ export class PortalApp {
     else {await remote.apply();return;}
     this.draw();
   }
-  async beginOwnerRecovery(){this.link.token=undefined;await this.ownerRecovery.act('begin',this.locale);this.draw();this.focusHeading();}
-  async startEmailRecovery(){await this.ownerRecovery.act('email-start',this.locale);this.draw();this.focusHeading();}
+  async beginOwnerRecovery(){this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery();}
+  async startEmailRecovery(){await this.ownerRecovery.act('email-start',this.locale);this.#showOwnerRecovery();}
+  #showOwnerRecovery(){this.draw();if(this.ownerRecovery.error)this.#focusErrors();else this.focusHeading();}
   #openOwnerRecovery(){
     const link=this.path==='/reset-password'&&!this.link.invalid?this.link:undefined;
     this.ownerRecovery.open(link?.token,link?.cancelRecoveryToken);
     this.link.cancelRecoveryToken=undefined;
   }
   async submit() {
-    if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){this.readFields();await this.ownerRecovery.submit(this.locale);this.draw();this.focusHeading();return;}
+    if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){this.readFields();await this.ownerRecovery.submit(this.locale);this.#showOwnerRecovery();return;}
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
     if(this.path==='/login' && this.factorCodes.length)return;
@@ -697,7 +720,7 @@ export class PortalApp {
     const link = this.setupPairing;
     if (!link || this.pending) return;
     const route = this.#route;
-    if (!resume) this.error = undefined;
+    if (!resume) this.#clearRefusal();
     this.pending = true;
     this.draw();
     const {requestId, state} = link;
@@ -719,7 +742,7 @@ export class PortalApp {
     this.pending = false;
     if (!resume) this.error = 'pairUnavailable';
     this.draw();
-    if (!resume) this.#focusErrors();
+    if (!resume) this.#focusRefusal();
   }
   async #factorLoginResult(result:'authenticated'|'factor'|'reconcile'|false,route:number,previouslyAnonymous:boolean,bindsSetup=false) {
     if (this.setupPairing && (result === 'authenticated' || result === 'reconcile')) {
@@ -779,12 +802,13 @@ export class PortalApp {
     if (!autofill) this.error = undefined;
     this.authenticator.fence();this.factorCodes=[];
     const result = await this.passkeys.signIn(autofill, false, this.setupPairing);
-    if (route !== this.#route || !result) return;
+    if (route !== this.#route) return;
+    if (!result) { if (!autofill && this.passkeys.error) this.#focusRefusal(); return; }
     if (this.setupPairing) { await this.returnToSetup(); return; }
     this.session.dispose(); this.session = this.#session();
     if (result === 'authenticated') { this.navigate(this.#signedInPath()); return; }
     await this.session.check();
-    if (route === this.#route && this.session.state.kind !== 'authenticated') this.draw();
+    if (route === this.#route && this.session.state.kind !== 'authenticated') { this.draw(); if (!autofill) this.#focusRefusal(); }
   }
   async proposeCloudAction(){if(await this.#requireActionProof())await this.cloudActions.propose();}
   async decideCloudAction(request:CloudActionRequest,decision:'approved'|'rejected'){if(await this.#requireActionProof())await this.cloudActions.decide(request,decision);}
@@ -950,7 +974,8 @@ export class PortalApp {
     this.staffHistory.clear();
     this.countryFeatureRequests.close();
     this.#passkeyAddRequest = undefined;
-    this.pending = true; this.error = undefined; this.draw();
+    this.#clearRefusal();
+    this.pending = true; this.draw();
     const route = this.#route;
     const success = await this.session.logout();
     // Failed sign-out feedback belongs to the view that started it.
@@ -967,6 +992,6 @@ export class PortalApp {
     }
     else this.error = this.session.logoutCause ? `logoutRequest${this.session.logoutCause}` : 'logoutFailed';
     this.pending = false; this.draw();
-    if (!success && this.error) this.#focusErrors();
+    if (!success) this.#focusRefusal();
   }
 }

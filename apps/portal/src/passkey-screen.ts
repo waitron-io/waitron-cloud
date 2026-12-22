@@ -5,7 +5,7 @@ import '@waitron-io/ui-core/components/wt-form-actions';
 import type {PortalApp} from './app.ts';
 import {formatDate, formatDateTime} from './dates.ts';
 
-export function passkeySignInScreen(app: PortalApp) {
+export function passkeySignInScreen(app: PortalApp, refusal: string) {
   const c = app.copy;
   return html`<div class="passkey-signin">
     <p class="separator"><span>${c.passkeys}</span></p>
@@ -14,8 +14,8 @@ export function passkeySignInScreen(app: PortalApp) {
         app.readFields(); app.passkeys.fence(); app.passkeys.setRemember((event.target as HTMLInputElement).checked); app.draw();
       }}> ${c.passkeyRemember}</label>
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}
-    <wt-button .disabled=${app.pending || app.passkeys.pending || !!app.passkeys.waiting} .loading=${app.passkeys.pending}
-      @click=${() => {void app.signInWithPasskey();}}>${app.passkeys.pending ? c.wait : c.passkeySignIn}</wt-button>
+    <wt-form-actions class="in-place" stacked .error=${refusal}><wt-button .disabled=${app.pending || app.passkeys.pending || !!app.passkeys.waiting} .loading=${app.passkeys.pending}
+      @click=${() => {void app.signInWithPasskey();}}>${app.passkeys.pending ? c.wait : c.passkeySignIn}</wt-button></wt-form-actions>
   </div>`;
 }
 

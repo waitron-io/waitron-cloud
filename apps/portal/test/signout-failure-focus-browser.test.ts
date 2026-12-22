@@ -57,7 +57,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await signOut.isDisabled(),true,'sign-out remains disabled while pending');assert.equal(attempts,1);
    release();assert.equal((await response).status(),status);
    const summary=page.locator('.form-message');await summary.getByText(message,{exact:true}).waitFor();
-   const box=await summary.boundingBox();assert.ok(box);assert.equal(box.y>=0&&box.y+box.height<=900,true,'the failure summary is visible without manual scrolling');
+   const box=await summary.boundingBox();assert.ok(box);assert.equal(box.y>=0&&box.y+box.height<=900,true,'the red line is visible without manual scrolling');
    assert.equal(await page.evaluate(()=>document.activeElement?.shadowRoot?.activeElement?.matches('.form-message')),true);
    assert.equal(await signOut.isEnabled(),true);assert.equal(attempts,1);
    assert.equal(await page.getByText(c.signedOut,{exact:true}).count(),0);

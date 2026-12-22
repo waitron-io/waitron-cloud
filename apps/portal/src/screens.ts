@@ -51,9 +51,12 @@ export function screen(app: PortalApp) {
         @click=${() => {app.readFields(); app.reveal = !app.reveal; app.draw();}}>${app.reveal ? c.hide : c.show}</button>` : nothing}
     </wt-input>`;
   const password = () => field('password', app.completion ? 'newPassword' : 'password', app.reveal ? 'text' : 'password', app.completion ? 'new-password' : 'current-password');
-  const refusal = app.error ?? (app.path === '/login' ? (app.authenticator.requiredField ? undefined : app.authenticator.error) ?? app.passkeys.error : undefined)
+  const signingIn = app.path === '/login' && !app.enrollmentPage;
+  const refusal = app.error ?? (signingIn && !app.authenticator.requiredField ? app.authenticator.error : undefined)
+    ?? (app.path === '/reset-password' && !app.ownerRecovery.passwordError ? app.ownerRecovery.error : undefined)
     ?? (app.path === '/connect' && !app.pairing.codeError && app.pairing.error !== 'pairChoice' ? app.pairing.error : undefined)
     ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
+  const passkeyRefusal = signingIn && !refusal && app.passkeys.error ? c[app.passkeys.error] as string : '';
   const refusalText = refusal ? c[refusal] as string : '';
   let refusalShown = false;
   // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
@@ -118,7 +121,7 @@ export function screen(app: PortalApp) {
       ? accountContent()
       : html`<p role="status">${state.kind === 'unavailable' ? c.sessionUnavailable : c.checking}</p>
           ${state.kind === 'unavailable' ? html`<wt-button .disabled=${!!app.waiting} @click=${() => {void app.session.check();}}>${c.retry}</wt-button>` : html`<wt-spinner .label=${c.checking}></wt-spinner>`}`;
-  } else if(app.path==='/reset-password'&&app.ownerRecovery.stage!=='idle')content=ownerRecoveryScreen(app);
+  } else if(app.path==='/reset-password'&&app.ownerRecovery.stage!=='idle')content=ownerRecoveryScreen(app,redLine);
   else if (app.link.invalid || (app.path === '/reset-password' && !app.link.token)) {
     content = html`<p>${app.link.invalid ? c.linkUnavailable : c.missingLink}</p><nav>${link(retryLink, c.requestLink)} ${link('/login', c.login)}</nav>`;
   } else if (app.requested) {
@@ -127,9 +130,9 @@ export function screen(app: PortalApp) {
       <button class="text-button" type="button" ?disabled=${app.pending} @click=${() => {app.requested = false; app.error = undefined; app.draw(); app.focusHeading();}}>${c.changeEmail}</button>
       ${app.setupPairing ? html`<p>${link('/login', c.login)}</p>` : nothing}`;
   } else if (app.path === '/login') {
-    content = html`${app.notice ? html`<p role="status">${c[app.notice]}</p>` : nothing}${app.passkeyFirst ? passkeySignInScreen(app) : nothing}${field('email', 'email', 'email', 'username webauthn')}${password()}
+    content = html`${app.notice ? html`<p role="status">${c[app.notice]}</p>` : nothing}${app.passkeyFirst ? passkeySignInScreen(app, passkeyRefusal) : nothing}${field('email', 'email', 'email', 'username webauthn')}${password()}
       ${app.passkeys.notice && app.passkeys.notice !== 'passkeyUnsupported' ? html`<p role="status">${c[app.passkeys.notice]}</p>` : nothing}
-      ${action(c.login)}${app.passkeyFirst ? nothing : passkeySignInScreen(app)}<nav>${link('/forgot-password', c.forgot)}<span>${c.signupLink} ${link('/signup', c.signup)}</span></nav>`;
+      ${action(c.login)}${app.passkeyFirst ? nothing : passkeySignInScreen(app, passkeyRefusal)}<nav>${link('/forgot-password', c.forgot)}<span>${c.signupLink} ${link('/signup', c.signup)}</span></nav>`;
   } else if (app.path === '/signup' && app.link.token) {
     content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.create)}`;
   } else if (app.path === '/reset-password') content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.savePassword)}<button type="button" class="text-button" ?disabled=${app.ownerRecovery.pending} @click=${()=>{void app.beginOwnerRecovery();}}>${c.ownerRecoveryLost}</button>`;
@@ -150,7 +153,7 @@ export function screen(app: PortalApp) {
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
         ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
         ${content}
-        ${refusalText && !refusalShown ? html`<wt-form-actions class="refusal" .error=${refusalText}></wt-form-actions>` : nothing}
+        ${refusalText && !refusalShown ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
         ${app.setupPairing ? html`<button type="button" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}

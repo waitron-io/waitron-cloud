@@ -9,7 +9,8 @@ select { font: inherit; color: var(--wt-color-text); background: var(--wt-color-
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1.5rem; }
 h1:focus { outline: none; }
 wt-input { margin: 1rem 0; }
-.refusal { --wt-form-actions-in-place: true; position: static; }
+/* A row between other parts of a form stays where it is; two held rows would cover each other. */
+.in-place { --wt-form-actions-in-place: true; position: static; margin-block-start: var(--wt-space-2); }
 turnstile-widget { display: block; min-height: 65px; }
 .help { color: var(--wt-color-text-muted); font-size: .9rem; }
 nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
@@ -33,6 +34,10 @@ button:disabled { cursor: default; opacity: .6; }
 .pairing-details dd { margin: 0 0 .5rem; overflow-wrap: anywhere; }
 .business-choice { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--wt-space-2); }
 .business-choice select { max-width: 100%; min-height: 2.75rem; }
+.business-choice select[aria-invalid="true"] {
+  border-block-end: var(--wt-field-line-width-active) solid var(--wt-color-danger);
+  padding-block-end: calc(.35rem + var(--wt-field-line-width) - var(--wt-field-line-width-active));
+}
 #business-error { color: var(--wt-color-danger); font-size: var(--wt-font-size-sm); margin-block: var(--wt-space-1) 0; }
 #account-businesses .business-choice { margin-block: 1rem; }
 #account-businesses .business-choice input:not([type="hidden"]), #release-sha {

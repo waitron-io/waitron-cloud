@@ -120,6 +120,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const before: number = api.writes.length;
       await choice.selectOption(businesses[1]!.legalBusinessId);
       assert.equal(await page.getByRole('alert').count(), 0);
+      assert.equal(await page.locator('#business-error').textContent(), '');
       assert.equal(api.writes.length, before);
       api.fail(undefined); await approve.click(); await page.getByText(c.pairApproved, {exact: true}).waitFor();
       assert.deepEqual(api.writes.at(-1), {path: '/pairing/approve', body: {requestId, code: '12345678', organisationId: businesses[1]!.organisationId, legalBusinessId: businesses[1]!.legalBusinessId}});

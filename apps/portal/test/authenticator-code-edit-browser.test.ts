@@ -60,7 +60,7 @@ async function open(flow: Flow, locale: Locale, theme: 'light'|'dark', width: nu
  return {page, c, field, input, submit, feedback, formatFeedback, message, writes, errors, enter};
 }
 
-// Omitting either code field's format clearing leaves both its marker and old summary visible.
+// Omitting either code field's format clearing leaves its marker and old message visible.
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
  for (const flow of (['login','activate'] as ('login'|'remove'|'activate')[])) test(`${locale} ${theme} ${width}: ${flow} code edits clear only local format feedback`, async () => {
   const {page, c, field, input, submit, formatFeedback, message, writes, errors, enter} = await open(flow, locale, theme, width);
