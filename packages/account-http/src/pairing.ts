@@ -1,7 +1,7 @@
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {PairingError,PairingStore,RelayError,SetupPairingStore,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
+import {PairingError,PairingStore,RelayError,SetupPairingStore,privateManagementOrigin,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
 import type {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import type {CustomerMenuCells} from '@waitron-cloud/remote-access/guest-menu';
@@ -104,9 +104,11 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
           throw error;
         }
         await consumeKey(claims.publicKey);
+        // Starting needs no account, so a public return address would let a stranger's box join whoever signs in.
         if ('publicKey' in setup
           ? claims.publicKey !== setup.publicKey || (claims.action === 'start' && claims.args[0] !== setup.redirectUri)
-          : claims.action === 'start' && !isSetupPairingCallback(claims.args[0]))
+          : claims.action === 'start' && !(isSetupPairingCallback(claims.args[0])
+            && privateManagementOrigin(new URL(claims.args[0]).origin)))
           throw new PairingError('invalid_proof');
         const attempts = new SetupPairingStore(pool);
         if (claims.action === 'start') return c.json(await attempts.start(claims));

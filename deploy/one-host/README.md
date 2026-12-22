@@ -65,9 +65,9 @@ Keep `CLOUD_FACTOR_POLICY` from the sample file, which holds the [Spain sign-in 
 
 ## Rehearse demo and preparation venues
 
-For a local demo signup rehearsal, set `CLOUD_DEMO_PAIRING=true` in the Compose settings file and keep the HTTPS listener on loopback. This opens the existing signup pages and accepts the signed demo setup request. The browser test in `apps/portal/test/pairing-browser.test.ts` supplies a local Mailpit inbox for signup and sign-in codes. The account service checks for expired demos every minute, including when signup is closed. Keep the setting unset on the real Cloud until the matching Waitron release is ready.
+For a local demo signup rehearsal, set `CLOUD_DEMO_PAIRING=true` in the Compose settings file and keep the HTTPS listener on loopback. This opens the existing signup pages and accepts the signed demo setup request. The box's return address must use a `.local` name or a private IPv4 address. Cloud refuses `localhost` and `127.0.0.1`. The browser test in `apps/portal/test/pairing-browser.test.ts` supplies a local Mailpit inbox for signup and sign-in codes. The account service checks for expired demos every minute, including when signup is closed. Keep the setting unset on the real Cloud until the matching Waitron release is ready.
 
-Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign in with a verified account. When you save setup, Cloud creates a preparation venue. The registered box can then renew its lease in the `test` environment. To rehearse preparation snapshots and recovery, run the [local capture adapter and worker](../../docs/authenticated-captures.md#enable-the-local-adapter) with their storage, verifier and recovery code settings.
+Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign in with a verified account. The same return address rule applies. When you save setup, Cloud creates a preparation venue. The registered box can then renew its lease in the `test` environment. To rehearse preparation snapshots and recovery, run the [local capture adapter and worker](../../docs/authenticated-captures.md#enable-the-local-adapter) with their storage, verifier and recovery code settings.
 
 ## Add the guest menu
 
@@ -164,7 +164,7 @@ In these patterns `*` also matches dots, so they cover the `prep.es.waitron.io` 
 
 ### Create the cells and start
 
-Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair. The box must connect while you set it up through Prepare, with `WAITRON_CLOUD_ORIGIN=https://<portal name>` in its own settings. Until Waitron A2269 lands, it also needs `WAITRON_TEST_CLOUD_SIGN_IN_CALLBACK=https://<box name>/cloud/pairing/callback` and a [first Cloud key written by hand](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/plans/2026-11-20-setup-cloud-sign-in.md#connect-an-installed-test-box). Without them, setup says "Cloud sign-in is unavailable on this box."
+Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair. The box must connect while you set it up through Prepare, with `WAITRON_CLOUD_ORIGIN=https://<portal name>` in its own settings. The box's return address must use a `.local` name or a private IPv4 address, or Cloud refuses the sign-in. Until Waitron A2269 lands, it also needs `WAITRON_TEST_CLOUD_SIGN_IN_CALLBACK=https://<box name>/cloud/pairing/callback` and a [first Cloud key written by hand](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/plans/2026-11-20-setup-cloud-sign-in.md#connect-an-installed-test-box). Without them, setup says "Cloud sign-in is unavailable on this box."
 
 ```dotenv
 COMPOSE_PROFILES=menu

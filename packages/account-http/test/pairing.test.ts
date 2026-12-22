@@ -43,13 +43,13 @@ beforeEach(async()=>{
 function setupBox(version: 4 | 5 | 'demo' | 'preparation' = 4) {
   const keys = generateKeyPairSync('ed25519');
   const publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
-  const redirectUri = 'https://box.example.test/cloud/pairing/callback';
+  const customerSetup = typeof version === 'string';
+  const redirectUri = `https://${customerSetup ? 'waitron.local' : 'box.example.test'}/cloud/pairing/callback`;
   const requestId = randomUUID();
   const state = randomBytes(32).toString('base64url');
   const verifier = randomBytes(32).toString('base64url');
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const keysForAuthenticator = {activeKeyId: 'fixture', keys: {fixture: '13'.repeat(32)}};
-  const customerSetup = typeof version === 'string';
   const format = version === 'demo' ? 'waitron-cloud-pair-demo-v1' : `waitron-cloud-pair-v${version === 'preparation' ? 5 : version}`;
   function signed(action: string, args: readonly unknown[], privateKey = keys.privateKey, key = publicKey, id = requestId) {
     const bytes = Buffer.from(JSON.stringify([
@@ -177,6 +177,53 @@ test('signed Prepare setup registers a preparation venue in normal Cloud mode', 
   assert.equal(renewed.status, 200);
   assert.equal(Object.hasOwn(await renewed.json(), 'demoExpiresAt'), false);
 });
+
+for (const kind of ['demo', 'preparation'] as const) {
+  test(`${kind} setup starts only with a .local or private IPv4 return address`, async () => {
+    const {target, signed, state, challenge} = setupBox(kind);
+    const start = (address: string) => request('/api/pairing/start',
+      signed('start', [address + '/cloud/pairing/callback', state, challenge], undefined, undefined, randomUUID()), {}, target);
+    for (const address of ['https://box.example.test', 'https://203.0.113.7', 'https://waitron.local.example.test']) {
+      const refused = await start(address);
+      assert.equal(refused.status, 401, address);
+      assert.deepEqual(await refused.json(), {error: 'invalid_proof'});
+    }
+    assert.equal((await db.pool.query('SELECT count(*) FROM setup_pairing_attempts')).rows[0].count, '0');
+    for (const address of ['https://waitron.local', 'https://waitron.local:3000', 'https://192.168.1.20']) {
+      const accepted = await start(address);
+      assert.equal(accepted.status, 200, address);
+      assert.equal((await accepted.json()).state, 'awaiting_cloud');
+    }
+  });
+
+  test(`a ${kind} box that never receives the return code cannot join the signed-in account`, async () => {
+    const box = setupBox(kind);
+    const {target, signed, requestId, redirectUri, state, challenge, verifier} = box;
+    const post = (action: string, args: readonly unknown[]) => request('/api/pairing/' + action, signed(action, args), {}, target);
+    assert.equal((await request('/api/pairing/start', box.start, {}, target)).status, 200);
+    const pairing = {requestId, state, codeChallenge: challenge};
+    const headers = await signInForSetup(target, box.keysForAuthenticator, pairing);
+    const authorized = await request('/api/account/pairing/authorize', pairing, {origin, ...headers}, target);
+    const callback = new URL((await authorized.json()).returnUrl);
+    assert.equal(callback.origin + callback.pathname, redirectUri);
+    assert.ok(callback.searchParams.get('code'));
+
+    const waiting = await (await post('status', [])).json();
+    assert.deepEqual(Object.keys(waiting).sort(), ['expiresAt', 'requestId', 'state']);
+    assert.equal(waiting.state, 'awaiting_cloud');
+    const moved = await post('start', ['https://192.168.1.20/cloud/pairing/callback', state, challenge]);
+    assert.deepEqual(await moved.json(), {error: 'binding_conflict'});
+    const details = kind === 'demo' ? demoDetails : ['ES', 'Café Sol', demoDetails[2], 'B12345678', 'Café Sol SL'];
+    for (const reply of [await post('redeem', [randomBytes(32).toString('base64url'), verifier]), await post('complete', details)]) {
+      assert.equal(reply.status, 400);
+      assert.deepEqual(await reply.json(), {error: 'pairing_unavailable'});
+    }
+    const cancelled = await request('/api/account/pairing/cancel', {requestId, state}, {origin}, target);
+    assert.equal(new URL((await cancelled.json()).returnUrl).searchParams.has('code'), false);
+    assert.equal((await db.pool.query('SELECT count(*) FROM installations')).rows[0].count, '0');
+    assert.equal((await db.pool.query('SELECT count(*) FROM venues')).rows[0].count, '0');
+  });
+}
 
 test('switching Prepare setup off refuses browser approval of a pending preparation attempt', async () => {
   const box = setupBox('preparation');
