@@ -209,7 +209,8 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   t.after(() => rmSync(remote, {recursive: true}));
   writeFileSync(join(remote, 'worker.env'), 'AWS_SECRET_ACCESS_KEY=sample-aws-key\nCLOUD_DNS_SUFFIX=menus.example.test\n');
   const settings = {CLOUD_REMOTE_DIR: remote, CLOUD_GATEWAY_CELL: 'preparation', CLOUD_GATEWAY_SUBNET: '7',
-    CLOUD_GATEWAY_CELL_ID: '22222222-2222-4222-8222-222222222222', CLOUD_GATEWAY_UDP_BIND: '192.0.2.10:51820'};
+    CLOUD_GATEWAY_CELL_ID: '22222222-2222-4222-8222-222222222222', CLOUD_GATEWAY_UDP_BIND: '192.0.2.10:51820',
+    CLOUD_CUSTOMER_MENU_CELLS: '11111111-1111-4111-8111-111111111111,22222222-2222-4222-8222-222222222222'};
   assert.deepEqual(Object.keys(deployment(settings).services).sort(), ['account', 'migrate', 'postgres', 'proxy']);
   const {services, volumes} = deployment({...settings, COMPOSE_PROFILES: 'menu'});
   assert.deepEqual(Object.keys(services).sort(), ['account', 'gateway', 'menu-worker', 'migrate', 'postgres', 'proxy']);
@@ -241,6 +242,8 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
     [['one-host_gateway-state-preparation', '/state']]);
 
   assert.equal(worker.environment.DATABASE_URL, account.environment.DATABASE_URL);
+  assert.equal(account.environment.CLOUD_CUSTOMER_MENU_CELLS, settings.CLOUD_CUSTOMER_MENU_CELLS);
+  assert.equal(worker.environment.CLOUD_CUSTOMER_MENU_CELLS, settings.CLOUD_CUSTOMER_MENU_CELLS);
   for (const [name, service] of Object.entries(services)) {
     assert.equal(JSON.stringify(service).includes('sample-aws-key'), name === 'menu-worker', name);
   }

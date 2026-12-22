@@ -5,6 +5,8 @@ import {after,before,test} from 'node:test';
 import {RegistrationStore,SignupStore} from '@waitron-cloud/registration';
 import {database} from '../../account-http/test/fixtures.ts';
 import {RemoteAccessStore} from '../src/placement.ts';
+import {verifyManifest} from '../src/manifest.ts';
+import {RemoteConfigurationReconciler,type ReconcilerArtifacts} from '../src/reconciler.ts';
 import {crypto as acmeCrypto} from 'acme-client';
 
 const peerKey=()=>randomBytes(32).toString('base64');
@@ -48,6 +50,29 @@ test('a tested destination route cuts over once and preserves customer-facing na
  assert.deepEqual(await store.hostnameInstructions(installed.installationId,'staff','staff.cafe.example.test'),instructions);
  const row=(await db.pool.query("SELECT i.configuration_revision,s.state,s.configuration FROM installations i JOIN installation_services s ON s.installation_id=i.id AND s.service='remote_access' WHERE i.id=$1",[installed.installationId])).rows[0];
  assert.equal(row.configuration_revision,2);assert.equal(row.state,'provisioning');assert.equal(row.configuration.cellId,target.id);assert.equal(row.configuration.staffHostname,active.staffHostname);
+});
+
+for(const customerGuestMenu of [true,false])test(`a move ${customerGuestMenu?'with customer menu cells keeps the assigned staff name':"without customer menu cells carries the owner's staff name"} in its replies, the target list and the box settings`,async()=>{
+ const stem=`menu-move-${customerGuestMenu}`,custom=`staff.${stem}.example`,subnet=customerGuestMenu?36:38,remote=new RemoteAccessStore(db.pool,'existing',undefined,customerGuestMenu);
+ const [source,target]=[subnet,subnet+1].map(subnet=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix:`${stem}-${subnet}.example.test`,subnet,publicKey:peerKey(),endpoint:'gateway.example.test:51820'})) as [Parameters<typeof store.createCell>[0],Parameters<typeof store.createCell>[0]];
+ await remote.createCell(source);await remote.createCell(target);
+ const installed=await installation(`${stem}@example.test`),active=await remote.provision(installed.installationId,source.id,peerKey()),expected=customerGuestMenu?active.staffHostname:custom;
+ await db.pool.query("UPDATE remote_hostnames SET hostname=$2 WHERE venue_id=$1 AND kind='staff'",[installed.venueId,custom]);
+ const operationId=randomUUID(),staged=await remote.stageMove({operationId,installationId:installed.installationId,targetCellId:target.id,targetPeerPublicKey:active.peerPublicKey,expectedRevision:1});
+ assert.deepEqual([staged.source.staffHostname,staged.target.staffHostname],[expected,expected]);
+ const signing=generateKeyPairSync('ed25519');let published='';
+ const artifacts:ReconcilerArtifacts={readPublicCertificate:async()=>undefined,publishPublicCertificate:async()=>{throw Error('unused');},publishManifest:async(_cell,envelope)=>{published=envelope;}};
+ const worker=new RemoteConfigurationReconciler(db.pool,{customerGuestMenu,artifacts,signingKeyForCell:async()=>signing.privateKey});
+ await worker.schedule();await db.pool.query("UPDATE remote_configuration_jobs SET available_at=clock_timestamp()+CASE target_id WHEN $1 THEN interval '0' ELSE interval '1 day' END",[target.id]);
+ await worker.runOnce();
+ assert.equal((await db.pool.query('SELECT last_error FROM remote_configuration_jobs WHERE target_id=$1',[target.id])).rows[0].last_error,null);
+ const list=verifyManifest(JSON.parse(published),signing.publicKey,target.id);
+ assert.deepEqual(list.routes.map(route=>route.staffHostname),[expected]);
+ const ready=await remote.markMoveReady(operationId,1,list.sequence);assert.equal(ready.target.staffHostname,expected);
+ await recordPublicCopy(db.pool,operationId);const completed=await remote.completeMove(operationId,1);
+ assert.deepEqual([completed.source.staffHostname,completed.target.staffHostname],[expected,expected]);
+ const saved=(await db.pool.query("SELECT configuration FROM installation_services WHERE installation_id=$1 AND service='remote_access'",[installed.installationId])).rows[0].configuration;
+ assert.equal(saved.cellId,target.id);assert.equal(saved.staffHostname,expected);
 });
 
 test('readiness evidence must come from a manifest exported after staging',async()=>{

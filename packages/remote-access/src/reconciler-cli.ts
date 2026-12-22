@@ -44,7 +44,7 @@ try{
   const directory=statusDirectories.get(cellId);
   return directory?[answerableNames(await readFile(join(directory,'status.json'),'utf8'))]:[];
  }}:undefined;
- const worker=new RemoteConfigurationReconciler(pool,{planMode,forwardReports:config.forwardReports,artifacts,gatewayStatus,pointName:(name,target,signal)=>dns.point(name,target,signal),signingKeyForCell:async cellId=>{const key=keys.get(cellId);if(!key)throw new Error('route_mapping_missing');return key;},
+ const worker=new RemoteConfigurationReconciler(pool,{planMode,customerGuestMenu:!!process.env.CLOUD_CUSTOMER_MENU_CELLS,forwardReports:config.forwardReports,artifacts,gatewayStatus,pointName:(name,target,signal)=>dns.point(name,target,signal),signingKeyForCell:async cellId=>{const key=keys.get(cellId);if(!key)throw new Error('route_mapping_missing');return key;},
   issueCertificate:target=>issueCertificate({directoryUrl:config.acme.directoryUrl,accountKey,email:config.acme.email,csr:target.csr,hostname:target.hostname,validation:target.validation.type==='dns-01'?{...target.validation,dns}:target.validation,signal:target.signal})});
  if(mode==='--status')console.log(JSON.stringify(await remoteConfigurationStatus(pool)));
  else if(mode==='--once'){await worker.schedule();await worker.runOnce(stop.signal);console.log(JSON.stringify(await remoteConfigurationStatus(pool)));}

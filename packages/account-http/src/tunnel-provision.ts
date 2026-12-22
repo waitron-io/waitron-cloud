@@ -26,7 +26,7 @@ export class TunnelProvisionMachine{
     options?.mode==='automatic'?planMode==='test-venue-levels':isUuid(options?.installationId);
    if(!validScope||!isUuid(options.cellId))throw Error('invalid_tunnel_provision_configuration');
   }
-  this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#options={...options};this.#store=new RemoteAccessStore(pool,planMode);
+  this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#options={...options};this.#store=new RemoteAccessStore(pool,planMode,undefined,options.mode==='customer');
  }
  async authenticate(envelope:SignedEnvelope){
   const claims=await new InstallationStore(this.#pool,this.#issuer,this.#origin,this.#trusted).authenticate('tunnel-provision',envelope);

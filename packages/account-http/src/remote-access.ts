@@ -82,7 +82,7 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
  });
  try{
   if(action==='status')return c.json(await status());
-  const store=new RemoteAccessStore(pool,options.planMode),kind=body.kind as 'staff'|'public';
+  const store=new RemoteAccessStore(pool,options.planMode,undefined,options.customerGuestMenu),kind=body.kind as 'staff'|'public';
   if(action==='dns'){
    const records=await store.hostnameInstructions(id,kind,body.hostname!);await transaction(pool,authorize);
    return c.json({installationId:id,kind,hostname:body.hostname!,records});

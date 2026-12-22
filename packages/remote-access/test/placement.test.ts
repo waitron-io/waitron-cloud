@@ -120,6 +120,16 @@ test('replacement tunnel reclaim refuses production setup',async()=>{
  assert.deepEqual((await db.pool.query('SELECT installation_id FROM remote_placements WHERE venue_id=$1',[old.venueId])).rows,[{installation_id:prior.installationId}]);
 });
 
+test('with customer menu cells a replacement reclaims its placement under the assigned staff name',async()=>{
+ const old=await guestMenuFixture(db),cell=randomUUID(),menu=new RemoteAccessStore(db.pool,'existing',undefined,true);
+ await store.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'menu-replacement.example.test',subnet:67,publicKey:publicKey(),endpoint:'menu-replacement.example.test:51820'});
+ const prior=await store.provision(old.installationId,cell,publicKey());
+ await db.pool.query("UPDATE remote_hostnames SET hostname='staff.menu-replacement.example' WHERE venue_id=$1 AND kind='staff'",[old.venueId]);
+ const current=await transaction(db.pool,client=>insertVenueInstallation(client,old.venueId,publicKey(),old.installationId));
+ const kept=await menu.provision(current.id,cell,publicKey());
+ assert.equal(kept.staffHostname,prior.staffHostname);
+});
+
 const zoneCell=(suffix:string,subnet=200)=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix,subnet,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
 test('preparation placement refuses a pending cell move and a historical peer',async()=>{
  const source=await guestMenuFixture(db),cells={preparation:randomUUID(),production:randomUUID()},stagedCell=randomUUID();

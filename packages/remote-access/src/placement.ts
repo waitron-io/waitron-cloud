@@ -42,24 +42,27 @@ async function isRetiredPredecessor(client:PoolClient,venueId:string,currentId:s
  ) SELECT 1 FROM retired WHERE id=$3`,[currentId,venueId,priorId]);
  return !!result.rowCount;
 }
-async function placement(client:PoolClient,id:string):Promise<Placement|undefined>{
+// With the ordinary customer menu settings the gateway serves no staff pages. The owner's own staff name stays in the portal,
+// and the box, its certificate and the gateway keep the assigned one.
+export const staffNameColumn=(customerGuestMenu:boolean)=>customerGuestMenu?'s.assigned_hostname':'s.hostname';
+async function placement(client:PoolClient,id:string,customerGuestMenu=false):Promise<Placement|undefined>{
  const {rows}=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",p.cell_id AS "cellId",
   host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",c.public_key AS "gatewayPublicKey",c.endpoint,
-  s.hostname AS "staffHostname",u.hostname AS "publicHostname"
+  ${staffNameColumn(customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname"
   FROM remote_placements p JOIN remote_cells c ON c.id=p.cell_id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
   JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public' WHERE p.installation_id=$1`,[id]);return rows[0];
 }
 export {placement as readRemotePlacement};
-async function saveProvisioning(client:PoolClient,installationId:string):Promise<Placement>{
- const result=(await placement(client,installationId))!;
+async function saveProvisioning(client:PoolClient,installationId:string,customerGuestMenu:boolean):Promise<Placement>{
+ const result=(await placement(client,installationId,customerGuestMenu))!;
  await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[installationId,{version:1,...result}]);
  await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[installationId]);
  return result;
 }
-async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'|'public',csr:string,lock:'share'|'update',mode:PlanMode):Promise<CertificateAuthorization>{
+async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'|'public',csr:string,lock:'share'|'update',mode:PlanMode,customerGuestMenu:boolean):Promise<CertificateAuthorization>{
  await requireRemotePlan(client,id,mode);
- const row=(await client.query(`SELECT i.revoked_at,i.configuration_revision,i.venue_id AS installation_venue_id,i.public_key,p.venue_id,s.hostname AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned
+ const row=(await client.query(`SELECT i.revoked_at,i.configuration_revision,i.venue_id AS installation_venue_id,i.public_key,p.venue_id,${staffNameColumn(customerGuestMenu)} AS staff_hostname,u.hostname AS public_hostname,s.assigned_hostname AS staff_assigned,u.assigned_hostname AS public_assigned
   FROM installations i JOIN remote_placements p ON p.installation_id=i.id
   JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff' JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
   WHERE i.id=$1 FOR ${lock==='update'?'UPDATE':'SHARE'} OF i`,[id])).rows[0];
@@ -67,13 +70,13 @@ async function certificateAuthorization(client:PoolClient,id:string,kind:'staff'
  return {hostname,assigned,dnsName:'_acme-challenge.'+assigned,revision:Number(row.configuration_revision),
   ...(mode==='test-venue-levels'?{binding:{venueId:row.installation_venue_id,publicKey:row.public_key}}:{})};
 }
-async function move(client:PoolClient,id:string,lock=false):Promise<CellMove|undefined>{
+async function move(client:PoolClient,id:string,customerGuestMenu:boolean,lock=false):Promise<CellMove|undefined>{
  const {rows}=await client.query(`SELECT m.id AS "operationId",m.installation_id AS "installationId",m.venue_id AS "venueId",
   m.expected_revision AS "expectedRevision",m.state,m.readiness_sequence AS "readinessSequence",m.completed_revision AS revision,
   m.source_cell_id AS "sourceCellId",host(m.source_address) AS "sourceAddress",m.source_peer_public_key AS "sourcePeerPublicKey",m.source_port AS "sourcePort",
   sc.public_key AS "sourceGatewayPublicKey",sc.endpoint AS "sourceEndpoint",
   m.target_cell_id AS "targetCellId",host(m.target_address) AS "targetAddress",m.target_peer_public_key AS "targetPeerPublicKey",m.target_port AS "targetPort",
-  tc.public_key AS "targetGatewayPublicKey",tc.endpoint AS "targetEndpoint",s.hostname AS "staffHostname",u.hostname AS "publicHostname"
+  tc.public_key AS "targetGatewayPublicKey",tc.endpoint AS "targetEndpoint",${staffNameColumn(customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname"
   FROM remote_cell_moves m JOIN remote_cells sc ON sc.id=m.source_cell_id JOIN remote_cells tc ON tc.id=m.target_cell_id
   JOIN remote_hostnames s ON s.venue_id=m.venue_id AND s.kind='staff' JOIN remote_hostnames u ON u.venue_id=m.venue_id AND u.kind='public'
   WHERE m.id=$1${lock?' FOR UPDATE OF m':''}`,[id]);
@@ -86,10 +89,10 @@ async function move(client:PoolClient,id:string,lock=false):Promise<CellMove|und
 }
 /** Cells and addresses stay operator-selected; configured test boxes submit only their peer key. */
 export class RemoteAccessStore {
- readonly #pool:Pool;readonly #planMode:PlanMode;readonly #trafficCoverage:TrafficCoverageJournal|undefined;
- constructor(pool:Pool,planMode:PlanMode='existing',trafficCoverage?:TrafficCoverageJournal){
+ readonly #pool:Pool;readonly #planMode:PlanMode;readonly #trafficCoverage:TrafficCoverageJournal|undefined;readonly #customerGuestMenu:boolean;
+ constructor(pool:Pool,planMode:PlanMode='existing',trafficCoverage?:TrafficCoverageJournal,customerGuestMenu=false){
   if(trafficCoverage&&planMode!=='test-venue-levels')fail('invalid_traffic_options');
-  this.#pool=pool;this.#planMode=planMode;this.#trafficCoverage=trafficCoverage;
+  this.#pool=pool;this.#planMode=planMode;this.#trafficCoverage=trafficCoverage;this.#customerGuestMenu=customerGuestMenu;
  }
  async createCell(c:CellInput){
   const endpoint=c.endpoint.split(':');
@@ -116,7 +119,7 @@ export class RemoteAccessStore {
    if(!cell||cell.environment!==environment)fail('cell_unavailable');
    const zone=(await client.query('SELECT suffix FROM remote_country_zones WHERE country=$1 AND environment=$2',[cell.country,cell.environment])).rows[0];
    if(!zone)fail('zone_unavailable');
-   const prior=await placement(client,installationId);
+   const prior=await placement(client,installationId,this.#customerGuestMenu);
    if(prior){if(prior.cellId!==cellId||prior.peerPublicKey!==peerPublicKey||prior.port!==port)fail('placement_conflict');
     if(this.#planMode==='test-free-paid'||this.#planMode==='test-venue-levels'){
      // An operator stop retains the peer key. Billing withdrawal clears it.
@@ -146,7 +149,7 @@ export class RemoteAccessStore {
     await client.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES($1,$2,'staff',$1),($3,$2,'public',$3)",[`staff-${stem}.${zone.suffix}`,install.venue_id,`${stem}.${publicZone.suffix}`]);
     await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[cellId]);
    }
-   return await saveProvisioning(client,installationId);
+   return await saveProvisioning(client,installationId,this.#customerGuestMenu);
   }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
  }
  /** The switch holds the venue and source installation locks and has already installed the successor. */
@@ -176,7 +179,7 @@ export class RemoteAccessStore {
    await client.query(`UPDATE remote_hostnames SET hostname=$2,assigned_hostname=$2,record_moved_at=NULL WHERE venue_id=$1 AND kind='staff'`,
     [venueId,`staff-v-${venueId}.${cell.suffix}`]);
    await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[cell.id]);
-   await saveProvisioning(client,installationId);
+   await saveProvisioning(client,installationId,this.#customerGuestMenu);
   }catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('placement_conflict');throw error;}
  }
  async stageMove(input:StageMoveInput):Promise<CellMove>{
@@ -186,7 +189,7 @@ export class RemoteAccessStore {
    await requireRemotePlan(client,input.installationId,this.#planMode);
    const install=(await client.query('SELECT i.*,v.environment FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1 FOR UPDATE OF i',[input.installationId])).rows[0];
    if(!install)fail('installation_unavailable');
-   const prior=await move(client,input.operationId,true);
+   const prior=await move(client,input.operationId,this.#customerGuestMenu,true);
    if(prior){if(prior.installationId!==input.installationId||prior.target.cellId!==input.targetCellId||prior.target.peerPublicKey!==input.targetPeerPublicKey||prior.target.port!==port||prior.expectedRevision!==input.expectedRevision)fail('move_conflict');return prior;}
    if(install.revoked_at)fail('revoked');if(install.configuration_revision!==input.expectedRevision)fail('revision_conflict');
    const source=await placement(client,input.installationId);if(!source)fail('installation_unavailable');if(source.cellId===input.targetCellId)fail('move_conflict');
@@ -201,7 +204,7 @@ export class RemoteAccessStore {
    await client.query(`INSERT INTO remote_cell_moves(id,installation_id,venue_id,expected_revision,source_cell_id,source_address,source_peer_public_key,source_port,
     target_cell_id,target_address,target_peer_public_key,target_port,minimum_target_sequence,state)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'staged')`,[input.operationId,input.installationId,source.venueId,input.expectedRevision,source.cellId,source.address,source.peerPublicKey,source.port,input.targetCellId,address,input.targetPeerPublicKey,port,Number(cell.sequence)+1]);
-   await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[input.targetCellId]);return (await move(client,input.operationId))!;
+   await client.query('UPDATE remote_cells SET next_address=next_address+1 WHERE id=$1',[input.targetCellId]);return (await move(client,input.operationId,this.#customerGuestMenu))!;
   });}catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('move_conflict');throw error;}
  }
  async markMoveReady(operationId:string,expectedRevision:number,sequence:number):Promise<CellMove>{
@@ -209,14 +212,14 @@ export class RemoteAccessStore {
   return transaction(this.#pool,async client=>{
    const found=(await client.query('SELECT installation_id FROM remote_cell_moves WHERE id=$1',[operationId])).rows[0];if(!found)fail('move_unavailable');
    await requireRemotePlan(client,found.installation_id,this.#planMode);
-   const install=(await client.query('SELECT * FROM installations WHERE id=$1 FOR UPDATE',[found.installation_id])).rows[0],current=(await move(client,operationId,true))!;
+   const install=(await client.query('SELECT * FROM installations WHERE id=$1 FOR UPDATE',[found.installation_id])).rows[0],current=(await move(client,operationId,this.#customerGuestMenu,true))!;
    if(current.expectedRevision!==expectedRevision)fail('move_conflict');if(current.state==='completed')return current;if(current.state==='cancelled')fail('move_conflict');
    if(install.revoked_at)fail('revoked');if(install.configuration_revision!==expectedRevision)fail('revision_conflict');
    if(current.state==='ready'){if(current.readinessSequence!==sequence)fail('move_conflict');return current;}
    const cell=(await client.query('SELECT sequence FROM remote_cells WHERE id=$1 FOR SHARE',[current.target.cellId])).rows[0];
    const minimum=(await client.query('SELECT minimum_target_sequence FROM remote_cell_moves WHERE id=$1',[operationId])).rows[0].minimum_target_sequence;
    if(sequence<Number(minimum)||sequence>Number(cell.sequence))fail('move_not_exported');
-   await client.query("UPDATE remote_cell_moves SET state='ready',readiness_sequence=$2,ready_at=clock_timestamp() WHERE id=$1",[operationId,sequence]);return (await move(client,operationId))!;
+   await client.query("UPDATE remote_cell_moves SET state='ready',readiness_sequence=$2,ready_at=clock_timestamp() WHERE id=$1",[operationId,sequence]);return (await move(client,operationId,this.#customerGuestMenu))!;
   });
  }
  async completeMove(operationId:string,expectedRevision:number):Promise<CellMove>{
@@ -224,7 +227,7 @@ export class RemoteAccessStore {
   try{return await transaction(this.#pool,async client=>{
    const found=(await client.query('SELECT installation_id FROM remote_cell_moves WHERE id=$1',[operationId])).rows[0];if(!found)fail('move_unavailable');
    await requireRemotePlan(client,found.installation_id,this.#planMode);
-   const install=(await client.query('SELECT * FROM installations WHERE id=$1 FOR UPDATE',[found.installation_id])).rows[0],current=(await move(client,operationId,true))!;
+   const install=(await client.query('SELECT * FROM installations WHERE id=$1 FOR UPDATE',[found.installation_id])).rows[0],current=(await move(client,operationId,this.#customerGuestMenu,true))!;
    if(current.expectedRevision!==expectedRevision)fail('move_conflict');if(current.state==='completed')return current;if(current.state==='cancelled')fail('move_conflict');if(current.state!=='ready')fail('move_not_ready');
    if(install.revoked_at)fail('revoked');if(install.configuration_revision!==expectedRevision)fail('revision_conflict');
    const publicName=(await client.query("SELECT hostname,assigned_hostname FROM remote_hostnames WHERE venue_id=$1 AND kind='public'",[current.venueId])).rows[0];
@@ -234,19 +237,19 @@ export class RemoteAccessStore {
    const copied=(await client.query("SELECT 1 FROM remote_configuration_jobs WHERE kind='certificate_public' AND target_id=$1 AND enabled AND applied_digest IN ($2,$3)",[current.installationId,expected,destination])).rowCount;
    if(!copied)fail('move_destination_incomplete');
    await client.query('UPDATE remote_placements SET cell_id=$2,address=$3,peer_public_key=$4,port=$5 WHERE installation_id=$1',[current.installationId,current.target.cellId,current.target.address,current.target.peerPublicKey,current.target.port]);
-   const result=(await placement(client,current.installationId))!;
+   const result=(await placement(client,current.installationId,this.#customerGuestMenu))!;
    await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[current.installationId,{version:1,...result}]);
    await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[current.installationId]);
-   await client.query("UPDATE remote_cell_moves SET state='completed',completed_revision=$2,completed_at=clock_timestamp() WHERE id=$1",[operationId,expectedRevision+1]);return (await move(client,operationId))!;
+   await client.query("UPDATE remote_cell_moves SET state='completed',completed_revision=$2,completed_at=clock_timestamp() WHERE id=$1",[operationId,expectedRevision+1]);return (await move(client,operationId,this.#customerGuestMenu))!;
   });}catch(error){if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')return fail('move_conflict');throw error;}
  }
  async cancelMove(operationId:string,expectedRevision:number):Promise<CellMove>{
   if(!isUuid(operationId)||!Number.isSafeInteger(expectedRevision)||expectedRevision<0)fail('invalid_move');
   return transaction(this.#pool,async client=>{
    const found=(await client.query('SELECT installation_id FROM remote_cell_moves WHERE id=$1',[operationId])).rows[0];if(!found)fail('move_unavailable');
-   await client.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[found.installation_id]);const current=(await move(client,operationId,true))!;
+   await client.query('SELECT id FROM installations WHERE id=$1 FOR UPDATE',[found.installation_id]);const current=(await move(client,operationId,this.#customerGuestMenu,true))!;
    if(current.expectedRevision!==expectedRevision)fail('move_conflict');if(current.state==='cancelled')return current;if(current.state==='completed')fail('move_conflict');
-   await client.query("UPDATE remote_cell_moves SET state='cancelled',cancelled_at=clock_timestamp() WHERE id=$1",[operationId]);return (await move(client,operationId))!;
+   await client.query("UPDATE remote_cell_moves SET state='cancelled',cancelled_at=clock_timestamp() WHERE id=$1",[operationId]);return (await move(client,operationId,this.#customerGuestMenu))!;
   });
  }
  async #assigned(id:string,kind:'staff'|'public'){
@@ -279,7 +282,7 @@ export class RemoteAccessStore {
    const reserved=(await client.query(`SELECT venue_id FROM remote_hostnames WHERE assigned_hostname=$1 AND venue_id<>$2`,[custom,row.venue_id])).rowCount;
    if(reserved)fail('hostname_conflict');
    await client.query('UPDATE remote_hostnames SET hostname=$3,record_moved_at=NULL WHERE venue_id=$1 AND kind=$2',[row.venue_id,kind,custom]);
-   const result=(await placement(client,id))!;
+   const result=(await placement(client,id,this.#customerGuestMenu))!;
    await client.query("UPDATE installation_services SET state='provisioning',configuration=$2 WHERE installation_id=$1 AND service='remote_access'",[id,{version:1,...result}]);
    await client.query('UPDATE installations SET configuration_revision=configuration_revision+1 WHERE id=$1',[id]);
    // Customer changes record the authenticated actor; operator calls have no customer session.
@@ -319,11 +322,11 @@ export class RemoteAccessStore {
  }
  async authorizeCertificate(id:string,kind:'staff'|'public',csr:string){
   if(!isUuid(id)||!['staff','public'].includes(kind))fail('invalid_placement');
-  return transaction(this.#pool,client=>certificateAuthorization(client,id,kind,csr,'share',this.#planMode));
+  return transaction(this.#pool,client=>certificateAuthorization(client,id,kind,csr,'share',this.#planMode,this.#customerGuestMenu));
  }
  async publishAuthorizedCertificate(client:PoolClient,id:string,kind:'staff'|'public',csr:string,expected:CertificateAuthorization,publish:()=>Promise<void>){
   if(!isUuid(id)||!['staff','public'].includes(kind))fail('invalid_placement');
-  const current=await certificateAuthorization(client,id,kind,csr,'update',this.#planMode);
+  const current=await certificateAuthorization(client,id,kind,csr,'update',this.#planMode,this.#customerGuestMenu);
   if(JSON.stringify(current)!==JSON.stringify(expected))fail('placement_changed');await publish();return current;
  }
  async manifest(cellId:string,now=Date.now()):Promise<GatewayManifest>{
@@ -379,7 +382,7 @@ export class RemoteAccessStore {
    const eligible=eligibleIds===undefined?undefined:new Set(eligibleIds);
    const cell=(await client.query('UPDATE remote_cells SET sequence=sequence+1 WHERE id=$1 RETURNING sequence',[cellId])).rows[0];if(!cell)fail('cell_unavailable');
    const active=await client.query(`SELECT p.installation_id AS "installationId",p.venue_id AS "venueId",host(p.address) AS address,p.port,p.peer_public_key AS "peerPublicKey",
-    s.hostname AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision
+    ${staffNameColumn(this.#customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision
     FROM remote_placements p JOIN installations i ON i.id=p.installation_id
     LEFT JOIN remote_hostnames s ON s.venue_id=p.venue_id AND s.kind='staff'
     LEFT JOIN remote_hostnames u ON u.venue_id=p.venue_id AND u.kind='public'
@@ -387,7 +390,7 @@ export class RemoteAccessStore {
    const routes:GatewayRoute[]=[];
    for(const row of active.rows){if(eligible&&!eligible.has(row.installationId)||reportingIds&&!reportingIds.includes(row.installationId))continue;if(!row.staffHostname||!row.publicHostname)fail('installation_unavailable');routes.push(reportingIds?{...route(row),revision:Number(row.revision)} as ReportingGatewayRoute:route(row));}
    const moves=await client.query(`SELECT m.installation_id AS "installationId",m.venue_id AS "venueId",host(m.target_address) AS address,m.target_port AS port,m.target_peer_public_key AS "peerPublicKey",
-    s.hostname AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision
+    ${staffNameColumn(this.#customerGuestMenu)} AS "staffHostname",u.hostname AS "publicHostname",i.configuration_revision AS revision
     FROM remote_cell_moves m JOIN installations i ON i.id=m.installation_id
     LEFT JOIN remote_hostnames s ON s.venue_id=m.venue_id AND s.kind='staff'
     LEFT JOIN remote_hostnames u ON u.venue_id=m.venue_id AND u.kind='public'

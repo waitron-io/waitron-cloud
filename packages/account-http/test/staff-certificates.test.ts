@@ -146,13 +146,18 @@ test('ordinary Cloud issues only the currently placed real box its own assigned 
  const request=(body:unknown)=>f.request(submit,box.proof(submit,body),{},target);
  const accepted=await request(body);
  assert.equal(accepted.status,200,await accepted.clone().text());
- assert.equal((await accepted.json()).hostname,body.hostname);
+ assert.equal((await accepted.clone().json()).hostname,body.hostname);
  assert.equal((await request({...body,hostname:otherCertificate.hostname})).status,409);
  await f.db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[otherCell,box.venueId]);
  assert.equal((await request(body)).status,403);
  await f.db.pool.query('UPDATE remote_placements SET cell_id=$1 WHERE venue_id=$2',[production,box.venueId]);
  await f.db.pool.query("UPDATE remote_hostnames SET hostname='custom.example.test' WHERE venue_id=$1 AND kind='staff'",[box.venueId]);
- assert.equal((await request(body)).status,403);
+ // The box keeps its assigned name while the portal shows the owner's own, and gets no certificate for that one.
+ const current=(await accepted.json()).requestId;
+ const kept=await request({...body,previousRequestId:current});
+ assert.equal(kept.status,200,await kept.clone().text());
+ assert.equal((await kept.json()).hostname,body.hostname);
+ assert.equal((await request({...body,hostname:'custom.example.test'})).status,409);
  await f.db.pool.query("UPDATE remote_hostnames SET hostname=assigned_hostname WHERE venue_id=$1 AND kind='staff'",[box.venueId]);
  await f.db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[box.installationId]);
  assert.equal((await request(body)).status,403);

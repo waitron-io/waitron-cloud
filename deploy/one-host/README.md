@@ -229,8 +229,6 @@ compose exec menu-worker node packages/remote-access/src/reconciler-cli.ts /work
 
 Cloud opens each venue's menu in turn through its public name, then waits a minute before the next round. The box shows the menu link and QR code only after that works, so this machine must be able to reach its own public address.
 
-If an owner chooses their own staff address in the portal, their guest menu closes until they choose **Use assigned name**.
-
 ### Take a preparation venue live
 
 `CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs both cells in `CLOUD_CUSTOMER_MENU_CELLS`. Leave it off on the live machine until the [paired check](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) has passed. To turn it on, add it to the `.env` file and run `compose up -d account`.

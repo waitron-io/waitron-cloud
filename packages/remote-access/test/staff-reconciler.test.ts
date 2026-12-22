@@ -21,6 +21,14 @@ test('database staff worker issues once, survives restart, and renews without ch
  await f.db.pool.query('UPDATE staff_certificate_exchange SET certificate=$2 WHERE installation_id=$1',[a.installationId,chain(a,0.001)]);
  await select(restarted,a.installationId);await restarted.runOnce();assert.equal(issues,2);assert.equal((await(await read(a,id)).json()).certificate,initial);
 });
+test('a customer-menu worker orders the assigned staff name while the owner shows another',async()=>{
+ const {a,id}=await setup(),issued=chain(a),ordered:unknown[]=[];
+ await f.db.pool.query("UPDATE remote_hostnames SET hostname='staff.cafe.example' WHERE venue_id=$1 AND kind='staff'",[a.venueId]);
+ const worker=new RemoteConfigurationReconciler(f.db.pool,{customerGuestMenu:true,issueCertificate:async({hostname,validation})=>{ordered.push([hostname,validation.type]);return issued;}});
+ await select(worker,a.installationId);await worker.runOnce();
+ assert.deepEqual(ordered,[[a.body.hostname,'dns-01']]);
+ assert.deepEqual((await f.db.pool.query('SELECT certificate,certificate_request_id FROM staff_certificate_exchange WHERE installation_id=$1',[a.installationId])).rows,[{certificate:issued,certificate_request_id:id}]);
+});
 test('failed or wrong-key issuance keeps the stored chain and never returns it for a replacement request',async()=>{
  const {a,id}=await setup(),b=await f.venue(),initial=chain(a),worker=new RemoteConfigurationReconciler(f.db.pool,{issueCertificate:async()=>initial});
  await select(worker,a.installationId);await worker.runOnce();assert.equal((await(await read(a,id)).json()).state,'ready');

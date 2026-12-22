@@ -17,14 +17,14 @@ function recoveryDestination(access:RecoveryAccess){
   ?[access.source,access.stream.venueId,access.stream.location,access.stream.prefix,access.stream.readerReference,access.stream.pointerSignerPublicKey,access.stream.streamId,access.stream.generation]
   :[access.source,access.point.venueId,access.location,access.point.objectKey,access.point.keyVersion,access.point.digest]);
 }
-export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:RecoveryCodeKeys|null;pool:Pool;origin:string;ip:string;captures?:CaptureOptions;consume:(rules:RateRule[])=>Promise<void>}){
+export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:RecoveryCodeKeys|null;pool:Pool;origin:string;ip:string;captures?:CaptureOptions;customerGuestMenu?:boolean;consume:(rules:RateRule[])=>Promise<void>}){
  const {pool,origin,captures,consume}=options;
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(!captures)throw new AccountHttpError(503,'temporarily_unavailable');
  const owner=c.req.path.startsWith('/api/account/'),action=c.req.path.split('/').at(-1)!;
  if(!(owner?['inspect','approve','close','replace']:['start','status','info','read','restored','points','select']).includes(action))throw new AccountHttpError(404,'not_found');
  if(owner?c.req.header('origin')!==origin:c.req.header('origin')!==undefined)throw new AccountHttpError(403,'forbidden');
- const replacements=new ReplacementStore(pool,captures.vault,origin,captures.planMode,captures.customerSnapshotsOnly);
+ const replacements=new ReplacementStore(pool,captures.vault,origin,captures.planMode,captures.customerSnapshotsOnly,options.customerGuestMenu);
  const requests=new RecoveryRequests(pool,captures.vault,origin,options.recoveryCodeKeys,captures.planMode,captures.customerSnapshotsOnly),recovery=new BackupRecovery(pool,captures.vault,origin,undefined,captures.planMode,captures.customerSnapshotsOnly);
  try{
   if(owner){

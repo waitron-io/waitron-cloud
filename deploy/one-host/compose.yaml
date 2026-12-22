@@ -221,6 +221,7 @@ services:
     environment:
       NODE_ENV: production
       DATABASE_URL: *database-url
+      CLOUD_CUSTOMER_MENU_CELLS: ${CLOUD_CUSTOMER_MENU_CELLS:-}
     depends_on:
       migrate:
         condition: service_completed_successfully

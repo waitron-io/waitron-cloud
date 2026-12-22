@@ -124,6 +124,10 @@ and retry. **Use assigned name** lets you review a switch back without custom re
 A concurrent configuration change requires refreshing and reviewing again. If the save
 reply is lost, the portal reads the current settings instead of resending the change.
 
+With `CLOUD_CUSTOMER_MENU_CELLS` set, an owner's own staff name shows in the portal only:
+the box and the gateway keep the assigned one, and Cloud issues no certificate for the
+owner's name.
+
 Changing a name returns the service to setup pending and can interrupt access until its
 certificate and venue settings are updated. The local reconciler below can publish the
 updated gateway route and issue a matching certificate after an operator changes the
@@ -390,7 +394,8 @@ Compose account service); the default is disabled and returns 503. This opt-in
 requires the installation issuer. Production requires the configured pilot's
 current placement in its assigned cell and its Cloud-assigned staff hostname. With
 `CLOUD_CUSTOMER_MENU_CELLS` set, each installation instead needs a venue allowed a
-customer menu, placed in the matching cell under its assigned staff hostname.
+customer menu, placed in the matching cell. Its certificate is for the assigned staff
+hostname, also while the portal shows the owner's own.
 The reconciler always uses this exchange for staff certificates. Signed requests
 arrive through the installation API and the worker reads and writes their bounded
 PostgreSQL rows. Without a current request, no staff certificate job is queued.
@@ -500,7 +505,8 @@ Your CNAME must resolve to the venue's assigned name. Custom names cannot claim
 any country-zone or cell suffix, including names reserved for venues not yet provisioned. The command refuses an already
 claimed name or stale revision, changes the active hostname and returns the placement
 to provisioning. Leave the configured worker running so it can publish the route and
-order the matching certificate. Update Waitron's management origin to the new name. This initial operator flow selects one active
+order the matching certificate. Update Waitron's management origin to the new name. With
+`CLOUD_CUSTOMER_MENU_CELLS` set, a custom staff name [shows in the portal only](#set-up-your-venue-in-the-account-portal). This initial operator flow selects one active
 staff and one active public name; it does not serve both custom and assigned aliases.
 
 ## Keep LAN access independent

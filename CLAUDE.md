@@ -51,7 +51,9 @@ it. "Nothing enforces this" means only people reading the change will catch a mi
 - **No production deployment.** Local receipts "do not qualify a production deployment"
   ([launch-evidence.md](docs/launch-evidence.md)). Nothing enforces this beyond the rule above.
 - **No real email.** Use Mailpit, the local test inbox. `CLOUD_MAIL_TRANSPORT=smtp` is for an approved
-  relay, and none is configured for account mail. Nothing enforces this.
+  relay. The pilot exception (owner, 2026-12-22, 17:51, "Yes, for this owner (Recommended)"): account
+  email to the pilot's one owner [through Amazon Paris](docs/production-email-implementation.md#what-the-owner-allowed),
+  and to nobody else. Nothing is sent until the owner switches it on. Nothing enforces this.
 - **No real data in the repository, tests, fixtures, logs or pull request text: no customer data, and
   no real account IDs.** Use synthetic data. The one exception is the cost measurement in
   [its design](docs/superpowers/specs/2026-10-14-cloud-cost-model-design.md), which runs in an isolated
