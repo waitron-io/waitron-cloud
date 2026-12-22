@@ -960,12 +960,12 @@ test('a photo still returns 429 when a box slot stays busy for five seconds',{ti
  }finally{clearInterval(heartbeat);}
 });
 
-test('four guest browsers share a 160-request menu allowance separate from availability',async t=>{
+test('four guest browsers share a 1,200-request menu allowance separate from availability',async t=>{
  const f=await fixture(undefined,{respond:(_req,res)=>{
   res.writeHead(200,{'cache-control':'public, max-age=60'}).end('menu');
  }});
  t.after(()=>f.close());
- for(let attempt=1;attempt<=160;attempt++)assert.equal((await f.send(menuPath)).status,200,`request ${attempt}`);
+ for(let attempt=1;attempt<=1200;attempt++)assert.equal((await f.send(menuPath)).status,200,`request ${attempt}`);
  assert.equal((await f.send(menuPath)).status,429);
  for(let attempt=1;attempt<=120;attempt++)assert.equal((await f.send('/_cloud/challenge')).status,200);
  assert.equal((await f.send('/_cloud/challenge')).status,429);
@@ -1422,7 +1422,7 @@ test('ordering has its own allowance of 1,200 requests a minute for one address'
  assert.equal((await f.send(orderLive,{'x-waitron-client-ip':'192.0.2.3'})).status,200);
  assert.equal((await f.send(menuPath)).status,200);
  f.advance(40_000);
- for(let attempt=1;attempt<=160;attempt++)await f.send(menuPath);
+ for(let attempt=1;attempt<=1200;attempt++)await f.send(menuPath);
  assert.equal((await f.send(menuPath)).status,429);
  assert.equal((await f.send(orderLive)).status,200);
 });

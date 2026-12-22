@@ -153,7 +153,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
  const buckets=new Map<string,{count:number;until:number}>();
- const menuLane=newLane(160,4),orderLane=newLane(1200,2);
+ const menuLane=newLane(1200,4),orderLane=newLane(1200,2);
  const menuCache=new Map<string,CachedMenu<R>>();
  const orderFetches=new Set<string>();
  let menuCacheBytes=0;
