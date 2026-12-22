@@ -1,0 +1,59 @@
+import {html, nothing} from 'lit';
+import {keyed} from 'lit/directives/keyed.js';
+import type {WtFormActions} from '@waitron-io/ui-core/components/wt-form-actions';
+import './turnstile-widget.ts';
+import {cloudLogo} from './cloud-logo.ts';
+import type {Copy, Locale} from './locale.ts';
+
+export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void) {
+  const c = page.copy;
+  return html`<header><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
+    <label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
+      @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label></header>`;
+}
+
+const publicForms = {report: 'reportTitle', contact: 'contactTitle'} as const;
+export type PublicForm = keyof typeof publicForms;
+/** The server marks each document with the public forms it serves. */
+export function footLinks({copy, locale}: {copy: Copy; locale: Locale}, current?: PublicForm) {
+  const served = (Object.keys(publicForms) as PublicForm[]).filter(form => form !== current && document.querySelector(`meta[name="${form}-page"]`));
+  return served.length ? html`<footer>${served.map(form => html`<a href=${`/${form}#lang=${locale}`}>${copy[publicForms[form]]}</a>`)}</footer>` : nothing;
+}
+
+export interface CheckedPage {
+  copy: Copy; locale: Locale; showTurnstile: boolean; turnstileUnavailable: boolean; turnstileSiteKey?: string; turnstileToken: string;
+  checkResult(token: string | null): void; retryTurnstile(): void;
+}
+export function retryBrowserCheck(page: CheckedPage, failed: boolean) {
+  return html`<button type="button" slot=${failed ? 'start' : nothing} class="text-button" @click=${() => page.retryTurnstile()}>${page.copy.retry}</button>`;
+}
+/** When the red line reports the failed check, the button to try again stands in its row instead. */
+export function browserCheck(page: CheckedPage, action: string, failed: boolean) {
+  if (!page.showTurnstile) return nothing;
+  const c = page.copy;
+  let control;
+  if (failed) control = nothing;
+  else if (page.turnstileUnavailable || !page.turnstileSiteKey) control = retryBrowserCheck(page, failed);
+  else control = html`${keyed(page.locale, html`<turnstile-widget tabindex="-1" role="group" aria-label=${c.browserCheckLabel}
+      .siteKey=${page.turnstileSiteKey} .locale=${page.locale} .action=${action}
+      @check-result=${(event: CustomEvent<string | null>) => page.checkResult(event.detail)}></turnstile-widget>`)}
+    ${page.turnstileToken ? nothing : html`<p class="help" role="status">${c.browserChecking}</p>`}`;
+  return html`
+    <p class="help">${c.browserCheckNotice} <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">${c.browserCheckPrivacy}</a></p>
+    ${control}`;
+}
+
+export function cooldown(c: Copy, seconds: number, inMinutes: boolean) {
+  if (!seconds) return nothing;
+  const minutes = inMinutes && seconds >= 60 ? Math.ceil(seconds / 60) : 0;
+  return html`<p class="help" role="status">${c.cooldown} ${minutes ? `${minutes} ${minutes === 1 ? c.minute : c.minutes}` : `${seconds} ${seconds === 1 ? c.second : c.seconds}`}</p>`;
+}
+
+export function focusRedLine(root: HTMLElement) {
+  queueMicrotask(async () => {
+    const row = [...root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
+    await row?.updateComplete;
+    const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
+    if (line) { line.tabIndex = -1; line.focus(); }
+  });
+}
