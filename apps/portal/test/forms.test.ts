@@ -75,7 +75,7 @@ test('compromised password responses identify the password field in both languag
   } finally {await f.close();}
 });
 
-test('a confirmed screening outage tells both languages to retry instead of claiming an uncertain write', async () => {
+test('a confirmed screening outage says the service is unavailable in both languages instead of claiming an uncertain write', async () => {
   const f=await startPortalFixture();
   try {
     for(const locale of ['en','es'] as const){

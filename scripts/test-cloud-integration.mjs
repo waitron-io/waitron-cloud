@@ -1587,7 +1587,7 @@ export function createObserverLogin({api, mailbox, readMail, email, password, co
     };
     let message = await readMatchingMail();
     // Two challenges can have the same printed expiry. Only the endpoint can confirm a code, and a
-    // wrong one leaves the challenge open until its attempts run out: five in this file's sign-in policy.
+    // wrong one leaves the challenge open for another. At most five are tried here.
     for (let attempt = 1; ; attempt++) {
       const code = /^\d{6}$/m.exec(message.Text)?.[0]; assert.ok(code, 'p1.signin_mail');
       const messageId = /^<?([a-f0-9-]{36}@[A-Za-z0-9.-]{1,253})>?$/.exec(message.MessageID)?.[1];
@@ -1598,7 +1598,10 @@ export function createObserverLogin({api, mailbox, readMail, email, password, co
       if (reply.status !== 401 || reply.body?.error !== 'credentials_invalid' || attempt === 5) return reply;
       challenge.seen.add(message.ID);
       // Report the refusal, rather than the wait, when no other matching email arrives.
-      try {message = await readMatchingMail();} catch {return reply;}
+      try {message = await readMatchingMail();} catch (error) {
+        if (error?.message === 'integration.mail_missing' || signal?.aborted) return reply;
+        throw error;
+      }
     }
   };
 }

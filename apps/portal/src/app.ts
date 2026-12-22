@@ -48,6 +48,8 @@ export class PortalApp {
   fields: Fields = {email: '', password: ''};
   errors: Partial<Record<keyof Fields, keyof Copy>> = {};
   error: keyof Copy | undefined;
+  /** The row that holds a refused return to the box, when it is not the main one. */
+  returnRow: 'passkey' | 'back' | undefined;
   notice: keyof Copy | undefined;
   requested = false;
   reveal = false;
@@ -548,7 +550,7 @@ export class PortalApp {
       if (!this.authenticator.requiredField) this.authenticator.error = undefined;
     }
     if (this.path === '/connect' && this.pairing.error !== 'pairCodeError' && this.pairing.error !== 'pairChoice') this.pairing.error = undefined;
-    if (this.path === '/recover' && !this.recovery.view && this.recovery.error !== 'pairCodeError') this.recovery.error = undefined;
+    if (this.path === '/recover' && this.recovery.error !== 'pairCodeError') this.recovery.error = undefined;
   }
   /** After an attempt: the first field it marked, or else the red line. */
   #focusErrors() {
@@ -574,26 +576,28 @@ export class PortalApp {
     if (this.pairing.error) this.#focusErrors(); else this.focusHeading();
   }
   async submitPairing() {
+    const route = this.#route;
     this.readFields();
-    this.error = undefined;
+    this.#clearRefusal();
     if(this.pairing.view?.state==='awaiting_cloud'&&this.pairing.businesses.some(b=>b.legalBusinessId===this.pairing.selected)){
-      if(this.pairing.error==='pairEnrollment')this.pairing.error=undefined;
       const proved=await this.#requireActionProof();
       if(this.actionProof.status?.methods.every(m=>m==='email')){this.pairing.error='pairEnrollment';this.draw();this.#focusRefusal();return;}
       if(!proved)return;
     }
     if (this.pairing.view) await this.pairing.approve(); else await this.pairing.inspect();
+    if (route !== this.#route) return;
     if (this.pairing.error) this.#focusErrors(); else this.focusHeading();
   }
   async inspectRecovery() {
     this.readFields();
     this.error = undefined;
     await this.recovery.inspect();
-    if (this.recovery.error && (!this.recovery.view || this.recovery.error === 'pairCodeError')) this.#focusErrors();
+    if (this.recovery.error) this.#focusErrors();
   }
   async approveRecovery(){
     const recovery=this.recovery,view=recovery.view;
     if(!view||(view.state!=='awaiting_owner'&&view.operation?.status!=='pending')||recovery.pending||recovery.waiting)return;
+    this.error=undefined;recovery.action='approve';
     const proved=await this.#requireActionProof();
     if(recovery.view!==view)return;
     if(this.actionProof.status?.methods.every(m=>m==='email'))recovery.error='pairEnrollment';
@@ -641,16 +645,16 @@ export class PortalApp {
     else {await remote.apply();return;}
     this.draw();
   }
-  async beginOwnerRecovery(){this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery();}
-  async startEmailRecovery(){await this.ownerRecovery.act('email-start',this.locale);this.#showOwnerRecovery();}
-  #showOwnerRecovery(){this.draw();if(this.ownerRecovery.error)this.#focusErrors();else this.focusHeading();}
+  async beginOwnerRecovery(){const route=this.#route;this.link.token=undefined;this.error=undefined;await this.ownerRecovery.act('begin',this.locale);this.#showOwnerRecovery(route);}
+  async startEmailRecovery(){const route=this.#route;await this.ownerRecovery.act('email-start',this.locale);this.#showOwnerRecovery(route);}
+  #showOwnerRecovery(route:number){if(route!==this.#route)return;this.draw();if(this.ownerRecovery.error)this.#focusErrors();else this.focusHeading();}
   #openOwnerRecovery(){
     const link=this.path==='/reset-password'&&!this.link.invalid?this.link:undefined;
     this.ownerRecovery.open(link?.token,link?.cancelRecoveryToken);
     this.link.cancelRecoveryToken=undefined;
   }
   async submit() {
-    if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){this.readFields();await this.ownerRecovery.submit(this.locale);this.#showOwnerRecovery();return;}
+    if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){const route=this.#route;this.readFields();await this.ownerRecovery.submit(this.locale);this.#showOwnerRecovery(route);return;}
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
     if(this.path==='/login' && this.factorCodes.length)return;
@@ -716,7 +720,7 @@ export class PortalApp {
     this.draw(); if (this.error || Object.keys(this.errors).length) this.#focusErrors(); else this.focusHeading();
   }
   #signedInPath(){return this.#operatorSignin?.path??(this.#staffEmailSignin?staffEmailPath:undefined)??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
-  async returnToSetup(cancel = false, resume = false) {
+  async returnToSetup(cancel = false, resume = false, passkey = false) {
     const link = this.setupPairing;
     if (!link || this.pending) return;
     const route = this.#route;
@@ -740,7 +744,7 @@ export class PortalApp {
       }
     }
     this.pending = false;
-    if (!resume) this.error = 'pairUnavailable';
+    if (!resume) { this.error = 'pairUnavailable'; this.returnRow = cancel ? 'back' : passkey ? 'passkey' : undefined; }
     this.draw();
     if (!resume) this.#focusRefusal();
   }
@@ -803,13 +807,15 @@ export class PortalApp {
     this.authenticator.fence();this.factorCodes=[];
     const result = await this.passkeys.signIn(autofill, false, this.setupPairing);
     if (route !== this.#route) return;
-    if (!result) { if (!autofill && this.passkeys.error) this.#focusRefusal(); return; }
-    if (this.setupPairing) { await this.returnToSetup(); return; }
+    if (!result) { if (!autofill && this.passkeys.error) this.#focusUnlessTyping(); return; }
+    if (this.setupPairing) { await this.returnToSetup(false, false, true); return; }
     this.session.dispose(); this.session = this.#session();
     if (result === 'authenticated') { this.navigate(this.#signedInPath()); return; }
     await this.session.check();
-    if (route === this.#route && this.session.state.kind !== 'authenticated') { this.draw(); if (!autofill) this.#focusRefusal(); }
+    if (route === this.#route && this.session.state.kind !== 'authenticated') { this.draw(); if (!autofill) this.#focusUnlessTyping(); }
   }
+  // The fields stay open while a passkey is checked, so someone can already be typing a password.
+  #focusUnlessTyping() { if (!this.root.querySelector('wt-input:focus-within')) this.#focusRefusal(); }
   async proposeCloudAction(){if(await this.#requireActionProof())await this.cloudActions.propose();}
   async decideCloudAction(request:CloudActionRequest,decision:'approved'|'rejected'){if(await this.#requireActionProof())await this.cloudActions.decide(request,decision);}
   async loadOperatorVenues(){

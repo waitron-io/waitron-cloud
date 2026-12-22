@@ -14,7 +14,7 @@ export function ownerRecoveryScreen(app:PortalApp,redLine:()=>string){
  return html`<section>
   ${r.stage==='choose'?html`${r.venues.length?html`<p>${c.ownerRecoveryChoose}</p>
    <div class="business-choice"><label for="owner-recovery-venue">${c.ownerRecoveryBox}</label><select id="owner-recovery-venue" name="ownerRecoveryVenue" .value=${r.installationId} ?disabled=${busy}
-    @change=${(e:Event)=>{r.installationId=(e.target as HTMLSelectElement).value;app.draw();}}>${r.venues.map(v=>html`<option value=${v.installationId}>${v.organisationName || c.unnamedOrganisation} · ${v.businessName || c.unnamedBusiness} · ${v.venueId}</option>`)}</select></div>${button(c.ownerRecoverySelect)}`:!email&&!r.error&&!r.pending?html`<p>${c.ownerRecoveryUnavailable}</p>`:nothing}
+    @change=${(e:Event)=>{r.installationId=(e.target as HTMLSelectElement).value;app.draw();}}>${r.venues.map(v=>html`<option value=${v.installationId}>${v.organisationName || c.unnamedOrganisation} · ${v.businessName || c.unnamedBusiness} · ${v.venueId}</option>`)}</select></div>${button(c.ownerRecoverySelect)}`:(!email||email.state==='box_required')&&!r.error&&!r.pending?html`<p>${c.ownerRecoveryUnavailable}</p><p>${requestLink}</p>`:nothing}
    ${email?.state==='waiting'?waiting:nothing}
    ${email?.state==='available'||email?.state==='failed'?html`
     <p>${email.state==='failed'?c.emailRecoveryFailed:c.emailRecoveryIntro}</p>

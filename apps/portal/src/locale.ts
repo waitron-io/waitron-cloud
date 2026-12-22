@@ -427,7 +427,7 @@ const enBase = {
   pairMissing:'Open Cloud services in your Waitron dashboard and use its Open Cloud link.',
   pairUnavailable:'This request is unavailable. Check the code, or start again from Cloud services in Waitron.',
   pairPermission:'You cannot approve this request with this account and business. Check your account or start again from Waitron.',
-  pairSession:'Your session has ended.', pairUncertain:'We could not confirm the approval. Try again to check or recover it, then return to Waitron.',
+  pairSession:'Your session has ended. Sign in again to continue.', pairUncertain:'We could not confirm the approval.',
   pairRestart:'Then start Connect again on your box.',
   pairNoBusinesses:'This account has no businesses that you can connect venues to. Sign out, then sign in with the account that owns the business.', pairLoading:'Loading your businesses…',
 
@@ -490,6 +490,7 @@ const enBase = {
   passkeyRequestSizeSignIn:"This passkey request’s size wasn’t accepted. Retrying may not help. Try password sign-in instead.",
   passkeyRequestFormat:"This passkey request arrived in an unsupported format. Check passkeys before another change.",
   passkeyRequestFormatSignIn:"This passkey request arrived in an unsupported format. Try password sign-in instead.",
+  passkeyNotAccepted:'This passkey was not accepted.',
   passkeySignInUncertain:'We could not confirm the passkey sign-in. We will check your session before you retry.',
   passkeyChangeUncertain:'We could not confirm the passkey change. Review the refreshed list before trying again.',
   accountSecurity:'Account security',
@@ -904,7 +905,7 @@ const esBase: typeof enBase = {
   pairMissing:'Abre Servicios Cloud en tu panel de Waitron y utiliza su enlace Abrir Cloud.',
   pairUnavailable:'Esta solicitud no está disponible. Comprueba el código o empieza de nuevo desde Servicios Cloud en Waitron.',
   pairPermission:'No puedes aprobar esta solicitud con esta cuenta y este negocio. Comprueba tu cuenta o empieza de nuevo desde Waitron.',
-  pairSession:'Tu sesión ha terminado.', pairUncertain:'No hemos podido confirmar la aprobación. Vuelve a intentarlo para comprobarla o recuperarla y vuelve a Waitron.',
+  pairSession:'Tu sesión ha terminado. Inicia sesión de nuevo para continuar.', pairUncertain:'No hemos podido confirmar la aprobación.',
   pairRestart:'Después, vuelve a iniciar la conexión en tu equipo.',
   pairNoBusinesses:'Esta cuenta no tiene negocios para los que puedas conectar locales. Cierra sesión e inicia sesión con la cuenta propietaria del negocio.', pairLoading:'Cargando tus negocios…',
 
@@ -967,6 +968,7 @@ const esBase: typeof enBase = {
   passkeyRequestSizeSignIn:"No se ha aceptado el tamaño de esta petición de llave de acceso. Puede que reintentarlo no sirva. Prueba a entrar con tu contraseña.",
   passkeyRequestFormat:"Esta petición de llave de acceso ha llegado en un formato no admitido. Comprueba tus llaves de acceso antes de otro cambio.",
   passkeyRequestFormatSignIn:"Esta petición de llave de acceso ha llegado en un formato no admitido. Prueba a entrar con tu contraseña.",
+  passkeyNotAccepted:'No se ha aceptado esta llave de acceso.',
   passkeySignInUncertain:'No hemos podido confirmar el inicio con la llave de acceso. Comprobaremos tu sesión antes de que vuelvas a intentarlo.',
   passkeyChangeUncertain:'No hemos podido confirmar el cambio. Revisa la lista actualizada antes de volver a intentarlo.',
   accountSecurity:'Seguridad de la cuenta',

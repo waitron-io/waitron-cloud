@@ -56,6 +56,12 @@ test('a sign-in refusal does not receive account management guidance', async () 
   assert.equal(await c.signIn(), false); assert.equal(c.error, 'passkeyUnavailable');
 });
 
+test('a sign-in the server refuses says so, while an account read keeps its ended-session message', async () => {
+  const c = new PasskeyController(() => {}, async <T>(): Promise<ApiResult<T>> => ({ok: false, status: 401, code: 'credentials_invalid', retryAfterMs: 0}), browser);
+  assert.equal(await c.signIn(), false); assert.equal(c.error, 'passkeyNotAccepted');
+  c.account('owner'); await c.load(); assert.equal(c.error, 'pairSession');
+});
+
 test('checking passkeys clears the old password and reads the current list without a change', async () => {
   const {c, calls} = fixture('verify');
   assert.equal(typeof c.refresh, 'function', 'offer an explicit read-only passkey check');

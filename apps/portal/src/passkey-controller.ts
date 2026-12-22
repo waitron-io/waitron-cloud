@@ -107,7 +107,7 @@ export class PasskeyController {
       : undefined;
     this.error = result.code==='proof_required'||password && result.code === 'credentials_invalid' ? 'actionProofUnavailable'
       : result.status === 429 ? 'limited'
-      : result.status === 401 ? 'pairSession'
+      : result.status === 401 ? refusal === 'signIn' ? 'passkeyNotAccepted' : 'pairSession'
       : result.status === 403 ? 'forbidden'
       : body ? refusal === 'signIn' ? `${body}SignIn` : body
       : result.status === 400 && result.code === 'invalid_input' && refusal && refusal !== 'signIn' ? refusal

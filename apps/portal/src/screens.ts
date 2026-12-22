@@ -52,11 +52,12 @@ export function screen(app: PortalApp) {
     </wt-input>`;
   const password = () => field('password', app.completion ? 'newPassword' : 'password', app.reveal ? 'text' : 'password', app.completion ? 'new-password' : 'current-password');
   const signingIn = app.path === '/login' && !app.enrollmentPage;
-  const refusal = app.error ?? (signingIn && !app.authenticator.requiredField ? app.authenticator.error : undefined)
+  const returnRow = app.error === 'pairUnavailable' ? app.returnRow : undefined;
+  const refusal = returnRow ? undefined : app.error ?? (signingIn && !app.authenticator.requiredField ? app.authenticator.error : undefined)
     ?? (app.path === '/reset-password' && !app.ownerRecovery.passwordError ? app.ownerRecovery.error : undefined)
     ?? (app.path === '/connect' && !app.pairing.codeError && app.pairing.error !== 'pairChoice' ? app.pairing.error : undefined)
     ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
-  const passkeyRefusal = signingIn && !refusal && app.passkeys.error ? c[app.passkeys.error] as string : '';
+  const passkeyRefusal = returnRow === 'passkey' ? c.pairUnavailable : signingIn && !returnRow && !refusal && app.passkeys.error ? c[app.passkeys.error] as string : '';
   const refusalText = refusal ? c[refusal] as string : '';
   let refusalShown = false;
   // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
@@ -154,8 +155,8 @@ export function screen(app: PortalApp) {
         ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
         ${content}
         ${refusalText && !refusalShown ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
-        ${app.setupPairing ? html`<button type="button" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
-          @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button>` : nothing}
+        ${app.setupPairing ? html`<wt-form-actions class="in-place" .error=${returnRow === 'back' ? c.pairUnavailable : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
+          @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${waiting ? html`<p class="help" role="status">${c.cooldown} ${minutes ? `${minutes} ${minutes === 1 ? c.minute : c.minutes}` : `${waiting} ${waiting === 1 ? c.second : c.seconds}`}</p>` : nothing}

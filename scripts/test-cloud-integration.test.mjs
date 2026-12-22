@@ -52,9 +52,8 @@ test('one failed owned cleanup cannot leave other removable resources behind', a
   } finally {await rm(root, {recursive: true, force: true});}
 });
 
-// Removing signup, either real client, lease/configuration exchange or exact cleanup breaks this journey.
 const wrongCode = {status: 401, body: {error: 'credentials_invalid'}};
-async function signInWith({codes, replies}) {
+async function signInWith({codes, replies, noMail = Error('integration.mail_missing'), signal}) {
   const {createObserverLogin} = await load();
   const inbox = codes.map((code, index) => ({ID: 'mail-' + index, MessageID: '<' + String(index).repeat(36) + '@example.test>',
     Text: 'Code\n' + code + '\nThis single-use code expires on 22 Dec 2026 at 12:04 (Central European Time).'}));
@@ -63,7 +62,7 @@ async function signInWith({codes, replies}) {
   const login = createObserverLogin({email: 'observer@example.test', password: 'synthetic', mailbox: async () => ({messages: []}),
     async readMail(_email, seen) {
       const message = inbox.find(({ID}) => !seen.has(ID));
-      if (!message) throw Error('integration.mail_missing');
+      if (!message) throw noMail;
       return message;
     },
     async api(path, body) {
@@ -72,7 +71,7 @@ async function signInWith({codes, replies}) {
       sent.push([body.challengeToken, body.code]);
       return replies[body.code] ?? wrongCode;
     }});
-  return {reply: await login(), sent};
+  return {reply: await login(signal), sent};
 }
 
 test('observer sign-in reads past a delayed code from the same minute', async () => {
@@ -86,6 +85,17 @@ test('observer sign-in returns the last refusal when no other email arrives', as
   const {reply, sent} = await signInWith({codes: ['111111'], replies: {}});
   assert.equal(reply, wrongCode);
   assert.equal(sent.length, 1);
+});
+
+test('observer sign-in reports a mailbox fault instead of the refusal before it', async () => {
+  const noMail = new TypeError('mailbox failed');
+  await assert.rejects(signInWith({codes: ['111111'], replies: {}, noMail}), error => error === noMail);
+});
+
+test('observer sign-in returns the refusal when its time runs out waiting for another email', async () => {
+  const signal = AbortSignal.abort();
+  const {reply} = await signInWith({codes: ['111111'], replies: {}, noMail: signal.reason, signal});
+  assert.equal(reply, wrongCode);
 });
 
 test('observer sign-in stops after five refused codes', async () => {
@@ -103,6 +113,7 @@ test('observer sign-in returns any other refusal without trying another email', 
   }
 });
 
+// Removing signup, either real client, lease/configuration exchange or exact cleanup breaks this journey.
 test('two demo Waitron venues pair free and paid signup accounts through trusted HTTPS', {
   skip: !process.env.TEST_CLOUD_INTEGRATION_IMAGE || !process.env.TEST_CLOUD_INTEGRATION_WAITRON_IMAGE,
   timeout: 300000,

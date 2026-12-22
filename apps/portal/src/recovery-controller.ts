@@ -7,6 +7,8 @@ export class RecoveryController {
  requestId:string|undefined;code='';view:RecoveryView|undefined;venueId:string|undefined;source:'continuous'|'snapshot'|undefined;
  stopped=false;acceptLoss=false;uncertain=false;pending=false;error:keyof Copy|undefined;
  recoveryExpiresAt:string|undefined;
+ /** What the owner last asked for, so its refusal shows beside the button that sent it. */
+ action:RecoveryExchange|undefined;
  snapshotCheck:SnapshotCheck|{venueId:string;status:'pending'}|undefined;
  #confirmedReplacement:string|undefined;
  #account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
@@ -58,7 +60,7 @@ export class RecoveryController {
  set confirmReplacement(value:boolean){this.#confirmedReplacement=value?this.#proposal():undefined;}
  #proposal(){const r=this.view?.replacement;return r?.state==='awaiting_owner'?JSON.stringify(r):undefined;}
  replace(){return this.#exchange('replace');}
- async #exchange(action:RecoveryExchange){
+ async #exchange(action:RecoveryExchange,asked=action){
   if(!this.#account||!this.requestId||this.pending||this.waiting)return;
   this.code=this.code.trim();
   if(!/^\d{8}$/.test(this.code)){this.error='pairCodeError';this.#changed();return;}
@@ -69,7 +71,7 @@ export class RecoveryController {
   if(action==='replace'&&(this.uncertain||!this.confirmReplacement||!replacement||replacement.state!=='awaiting_owner'||this.view?.operation?.status!=='restored'||Date.parse(replacement.expiresAt)<=Date.now()||Date.parse(this.view.operation.expiresAt)<=Date.now()))return;
   const body:Record<string,string>={requestId:this.requestId,code:this.code};if(action==='approve')Object.assign(body,approvalPoint?{source:'snapshot',pointId:approvalPoint}:{source:approvalSource,venueId:approvalVenue},{oldServerUnavailable:'true',acceptDataLoss:'true'});
   if(action==='replace')Object.assign(body,{oldInstallationId:replacement!.oldInstallationId,oldServerUnavailable:'true',confirmReplacement:'true'});
-  const generation=this.#generation,point=approvalPoint,venue=approvalVenue,source=approvalSource,proposal=this.#proposal();this.pending=true;this.error=undefined;this.#changed();
+  const generation=this.#generation,point=approvalPoint,venue=approvalVenue,source=approvalSource,proposal=this.#proposal();this.action=asked;this.pending=true;this.error=undefined;this.#changed();
   const result=action==='inspect'?await this.#inspectRequest(body):await this.#request<RecoveryView>('/recovery/'+action,body);
   if(generation!==this.#generation)return;this.pending=false;
   this.recoveryExpiresAt=result.ok?undefined:result.recoveryExpiresAt;
@@ -80,7 +82,7 @@ export class RecoveryController {
   else{
    if(!result.ok)this.#refuse(action,result);
    else this.error='unavailable';
-   if(action!=='inspect'&&(result.ok||result.status===0||result.status>=500||result.code==='unexpected_response')){if(action==='approve'){this.stopped=false;this.acceptLoss=false;}this.#confirmedReplacement=undefined;this.uncertain=true;this.error='recoveryUncertain';this.#changed();await this.inspect();}
+   if(action!=='inspect'&&(result.ok||result.status===0||result.status>=500||result.code==='unexpected_response')){if(action==='approve'){this.stopped=false;this.acceptLoss=false;}this.#confirmedReplacement=undefined;this.uncertain=true;this.error='recoveryUncertain';this.#changed();await this.#exchange('inspect',action);}
   }
   this.#changed();
  }

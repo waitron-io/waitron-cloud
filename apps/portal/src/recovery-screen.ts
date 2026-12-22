@@ -25,14 +25,14 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
  const errorMessage=r.error==='recoveryActive'&&r.recoveryExpiresAt
   ?c.recoveryActiveUntil.replace('{deadline}',formatDateTime(r.recoveryExpiresAt,app.locale))
   :r.error?c[r.error] as string:'';
- // Until the request is found, a refusal answers "Check code".
- const checkRefusal=!r.view&&r.error!=='pairCodeError'?errorMessage:'';
+ // Without a found request, checking the code is the only step left.
+ const checkRow=!r.view||r.action==='inspect',checkRefusal=checkRow&&r.error!=='pairCodeError'?errorMessage:'';
  const approvalDisabled=op?disabled:sourceDisabled,approval=html`
       <label class="disclosure"><input type="checkbox" .checked=${r.stopped} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.stopped=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryStopped}</label>
       <label class="disclosure"><input type="checkbox" .checked=${r.acceptLoss} ?disabled=${approvalDisabled||r.uncertain} @change=${(e:Event)=>{r.acceptLoss=(e.target as HTMLInputElement).checked;app.draw();}}> ${selectingSnapshot?c.recoveryAcceptSnapshotLoss:op?c.recoveryAcceptExistingLoss:c.recoveryAcceptLoss}</label>
       <wt-button variant="primary" .disabled=${approvalDisabled||r.uncertain||!r.stopped||!r.acceptLoss} @click=${()=>{void app.approveRecovery();}}>${c.recoveryApprove}</wt-button>`;
  return html`<p>${c.recoveryIntro}</p><p>${c.recoveryLocal}</p>
-  ${r.view&&r.error&&r.error!=='pairCodeError'?html`<p role=${r.error==='recoveryProofRequired'||r.error==='pairEnrollment'?'status':'alert'}>${errorMessage}</p>`:nothing}
+  ${!checkRow&&r.error&&r.error!=='pairCodeError'?html`<p role=${r.error==='recoveryProofRequired'||r.error==='pairEnrollment'?'status':'alert'}>${errorMessage}</p>`:nothing}
   <wt-input name="recoveryCode" .label=${c.pairCode} .value=${r.code} .error=${r.error==='pairCodeError'?c.pairCodeError:''} .required=${true} .disabled=${disabled||!!r.view} autocomplete="off" @wt-change=${(e:CustomEvent<{value:string}>)=>{r.code=e.detail.value;if(r.error==='pairCodeError')r.error=undefined;app.draw();}}></wt-input>
   <wt-form-actions class="in-place" .error=${checkRefusal}><wt-button id="submit" .disabled=${disabled} @click=${()=>{void app.inspectRecovery();}}>${r.view?(r.error?c.recoveryCheckRequest:c.retry):c.pairInspect}</wt-button></wt-form-actions>
   ${r.view?html`<p>${c.recoveryExpires} <time datetime=${op?.expiresAt??r.view.expiresAt}>${formatDateTime(op?.expiresAt??r.view.expiresAt,app.locale)}</time></p>`:nothing}
@@ -42,7 +42,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
     <dl>${op.source.kind==='continuous'?html`<dt>${c.recoveryRecoverable}</dt><dd><time datetime=${op.source.recoverableAt}>${formatDateTime(op.source.recoverableAt,app.locale)}</time></dd>`:op.pointId?html`<dt>${c.snapshotIdentifier}</dt><dd>${op.pointId}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd>${op.venueId}</dd></dl>
     ${op.status==='pending'&&!expired&&selectingSnapshot?html`<p>${c.recoverySnapshotLoss}</p>`:nothing}
     ${op.status==='pending'&&!expired?html`<p>${c.recoveryReauthoriseHelp}</p>${approval}`:nothing}
-    ${op.status!=='closed'&&!expired?html`<p>${c.recoveryCancelHelp}</p><wt-button .disabled=${disabled} @click=${()=>{void r.close();}}>${c.recoveryCancel}</wt-button>`:nothing}`:nothing}
+    ${op.status!=='closed'&&!expired?html`<p>${c.recoveryCancelHelp}</p><wt-button .disabled=${disabled} @click=${()=>{app.error=undefined;void r.close();}}>${c.recoveryCancel}</wt-button>`:nothing}`:nothing}
   ${op&&!replacement&&op.status==='restored'&&!expired?html`<p role="status">${c.recoveryReplacementWaiting}</p>`:nothing}
   ${replacement?html`<section aria-label=${c.recoveryReplacementTitle}>
     <h2>${c.recoveryReplacementTitle}</h2>
@@ -50,7 +50,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
     <dl style="min-width:0;overflow-wrap:anywhere"><dt>${c.recoveryOrganisation}</dt><dd>${replacement.organisationName}</dd><dt>${c.recoveryBusiness}</dt><dd>${replacement.legalBusinessName}</dd><dt>${c.pairVenue}</dt><dd>${replacement.venueId}</dd><dt>${c.recoveryOldInstallation}</dt><dd>${replacement.oldInstallationId}</dd><dt>${complete?c.recoveryNewInstallation:c.recoveryNewPublicKey}</dt><dd>${complete?replacement.registration?.installationId:replacement.publicKey}</dd></dl>
     ${complete?html`<p>${c.recoveryReplacementCheck}</p><p>${c.recoveryReplacementStopAccess}</p>`:!expired&&op?.status==='restored'&&replacement.state==='awaiting_owner'?html`
       <label class="disclosure"><input type="checkbox" .checked=${r.confirmReplacement} ?disabled=${disabled||r.uncertain} @change=${(e:Event)=>{r.confirmReplacement=(e.target as HTMLInputElement).checked;app.draw();}}> ${c.recoveryReplacementConfirm}</label>
-      <wt-button variant="primary" .disabled=${disabled||r.uncertain||!r.confirmReplacement} @click=${()=>{void r.replace();}}>${c.recoveryReplacementApprove}</wt-button>`:nothing}
+      <wt-button variant="primary" .disabled=${disabled||r.uncertain||!r.confirmReplacement} @click=${()=>{app.error=undefined;void r.replace();}}>${c.recoveryReplacementApprove}</wt-button>`:nothing}
    </section>`:nothing}
   ${r.view&&!op&&!expired?html`
     ${installations.error?html`<p role="alert">${c[installations.error]}</p>`:nothing}
