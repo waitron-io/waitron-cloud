@@ -405,9 +405,9 @@ test('paid report renders only the five signed totals and the verified dated dow
  const managementOrigin = 'https://manage.example.test';
  const link = managementOrigin + '/sales/daily-report/2026-11-29';
  const rendered = relayTemplate({...body, facts: {...body.facts, salesUrl: link}, managementOrigin});
- assert.equal(rendered.subject, 'Sales & takings · 2026-11-29');
+ assert.equal(rendered.subject, 'Sales & takings · 29 Nov 2026');
  assert.equal(rendered.text.trim(), [
-  'Cafe Norte', 'Sales & takings · 2026-11-29', '',
+  'Cafe Norte', 'Sales & takings · 29 Nov 2026', '',
   'Payments received  €10.00', 'Deferred payments  €1.00', 'Tips  €0.25',
   'Bills closed  3 · €12.00', 'Total including VAT  €12.10', '',
   'Download full report ' + link,
@@ -421,7 +421,7 @@ test('Spanish report requires the verified origin and business day', () => {
  const path = '/sales/daily-report/2026-11-29';
  const render = (salesUrl: string) => relayTemplate({...body, facts: {...body.facts, salesUrl}, managementOrigin});
  const rendered = render(managementOrigin + path);
- assert.equal(rendered.subject, 'Ventas y cobros · 2026-11-29');
+ assert.equal(rendered.subject, 'Ventas y cobros · 29 nov 2026');
  assert.match(rendered.text, /Pagos recibidos  10,00/);
  assert.match(rendered.text, /Cuentas cerradas  3 · 12,00/);
  assert.match(rendered.text, /Descargar informe completo https:/);

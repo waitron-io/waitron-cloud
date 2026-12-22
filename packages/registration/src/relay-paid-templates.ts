@@ -1,3 +1,4 @@
+import {mailDay} from './mail-dates.ts';
 import type {RelayDailyReport, RelayInvoice} from './relay-payload.ts';
 
 const reportCopy = {
@@ -16,7 +17,7 @@ export function relayDailyReport(body: RelayDailyReport) {
  const {businessDay, totals} = body.facts;
  const format = new Intl.NumberFormat(body.locale, {style: 'currency', currency: 'EUR'});
  const money = (value: string) => format.format(value as `${number}`);
- const subject = `${copy.title} · ${businessDay}`;
+ const subject = `${copy.title} · ${mailDay(businessDay, body.locale, 'UTC')}`;
  // Keep the venue label on one line even when it contains a Unicode line separator.
  const venue = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
  const lines = [
