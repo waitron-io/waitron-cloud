@@ -253,6 +253,8 @@ compose rm --stop --force gateway menu-worker
 
 Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
 
+To [block a venue's guest menu](../../docs/menu-blocks.md), set `CLOUD_CONTACT_EMAIL` and, for an alert when the owner's email fails, `CLOUD_OPERATOR_ACCOUNT_ID`, then run `compose up -d account`.
+
 After a database restore, [Open traffic](../../docs/database-recovery.md#open-traffic) starts the menu. That guide uses a new Compose project name, which gives the gateway an empty volume. If you kept the old name instead, stop the menu and delete the lists of boxes that the gateway saved before you follow it. Otherwise the gateway refuses the new lists and closes every menu within ten minutes. Each volume name starts with the project name and ends with the cell name. Leave out a volume that does not exist.
 
 ```sh

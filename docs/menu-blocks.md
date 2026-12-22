@@ -25,8 +25,7 @@ up the same restaurant again as a new venue, block the new one too.
 
 Run the command inside the account container of the
 [one-host stack](../deploy/one-host/README.md), which already holds the database address and the email
-keys. The one-host compose file does not pass the first and last settings below yet, so the command
-refuses to block there.
+keys. Set the first and last settings below in its `.env` file.
 
 | Setting | What it is for |
 | --- | --- |
@@ -71,6 +70,8 @@ If `block` or `lift` fails, run `list` before you try again: a lost connection c
 - `ground` is `law` for illegal content or `terms` for a breach of Waitron's terms. For `terms`,
   `rule` is the section number alone.
 - `rule` continues a sentence: "illegal content, under …". In Spanish: «contenido ilegal, según …».
+  Include the article, such as "the" or «la». The portal shows the rule on its own line, so for `law`
+  it drops a leading article and starts with a capital.
 - `reportLed` is `true` if Waitron had received a report about this content before the block. The owner
   is told either way, except for an official order.
 

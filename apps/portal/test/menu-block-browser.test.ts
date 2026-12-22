@@ -4,6 +4,8 @@ import {after,test} from 'node:test';
 import axe from 'axe-core';
 import {build} from 'esbuild';
 import {chromium} from 'playwright';
+import type {MenuBlockedNotice} from '../../../packages/registration/src/account-input.ts';
+import {accountMail} from '../../../packages/registration/src/account-mail.ts';
 import {translations,type Locale} from '../src/locale.ts';
 
 const bundle=await build({stdin:{contents:`
@@ -126,6 +128,40 @@ for(const locale of ['en','es'] as const){
  });
 }
 
+/** One stored rule, as the operator enters it, and how the notice shows it. The email prints the entry unchanged. */
+const rules=[
+ ['the Intellectual Property Act (Spain), article 17','Intellectual Property Act (Spain), article 17'],
+ ['la Ley de Propiedad Intelectual, artículo 17','Ley de Propiedad Intelectual, artículo 17'],
+ ['The Synthetic Act, article 1','Synthetic Act, article 1'],
+ ['el Código Penal, artículo 1','Código Penal, artículo 1'],
+ ['LOS Reglamentos Sintéticos','Reglamentos Sintéticos'],
+ ['las normas sintéticas','Normas sintéticas'],
+ ['los estatutos: la norma 1','Estatutos: la norma 1'],
+ ['article 1 of the Synthetic Act','Article 1 of the Synthetic Act'],
+ ['Theft Act 1968','Theft Act 1968'],
+ ['Elecciones Sintéticas, artículo 1','Elecciones Sintéticas, artículo 1'],
+ ['Laboral, artículo 1','Laboral, artículo 1'],
+] as const;
+for(const locale of ['en','es'] as const)test(`one stored rule reads right in both the email and the notice, whatever its language: ${locale}`,async()=>{
+ for(const [rule,shown] of rules){
+  const notice:MenuBlockedNotice={email:'owner@example.test',locale,accountId:id,organisationId:id,venueId:id,blockId:id,venueName:'Synthetic Bar',
+   ground:'law',rule,facts:law.facts,explanation:law.explanation,reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null,blockedAt:law.since,contactEmail};
+  const {text}=accountMail(new URL('https://portal.test'),'menu_blocked',notice);
+  assert.ok(text.includes(`\n${locale==='en'?'Reason: illegal content, under':'Motivo: contenido ilegal, según'} ${rule}. ${law.explanation}\n`),text);
+  const p=await portal({...law,rule},{locale});
+  try{
+   await p.open();
+   assert.deepEqual((await p.rows())[4],[locale==='en'?'Rule':'Norma',shown]);
+  }finally{await p.context.close();}
+ }
+});
+test("a section of Waitron's terms is shown as it was entered",async()=>{
+ const p=await portal({...law,ground:'terms',rule:'the fourth'});
+ try{
+  await p.open();
+  assert.deepEqual((await p.rows())[4],['Rule','Section the fourth']);
+ }finally{await p.context.close();}
+});
 test('an order with no limit of place says nothing about places',async()=>{
  const p=await portal({...order,scope:null});
  try{

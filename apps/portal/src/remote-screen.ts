@@ -7,6 +7,8 @@ import {remoteReady,type GuestMenuView,type RemoteKind,type ForwardCause} from '
 import {venueEmailScreen} from './venue-email-screen.ts';
 import {formatDate,formatDateTime} from './dates.ts';
 const forwardCopy:Record<ForwardCause,'forwardNon200'|'forwardTimeout'|'forwardLimit'|'forwardTransport'|'forwardInternal'>={upstream_non_200:'forwardNon200',upstream_timeout:'forwardTimeout',upstream_response_limit:'forwardLimit',upstream_transport:'forwardTransport',forward_internal:'forwardInternal'};
+/** The stored rule continues the email's sentence, so it may open with an article in either language. */
+const ruleAlone=(rule:string)=>{const name=rule.replace(/^(?:the|el|la|los|las) +/i,'');return name.charAt(0).toUpperCase()+name.slice(1);};
 function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronBlock']>){
  const c=app.copy,{contactEmail}=block,[beforeAddress,afterAddress]=c.menuBlockWrite.split('{email}');
  const row=(term:string,detail:unknown)=>html`<dt>${term}</dt><dd>${detail}</dd>`;
@@ -20,7 +22,7 @@ function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronB
    ${row(c.menuBlockAuthorityReason,block.explanation)}
    ${block.scope===null?nothing:row(c.menuBlockScope,`${block.scope.trim().replace(/\.$/,'')}. ${c.menuBlockNoPlaces}`)}
    ${row(c.menuBlockChallengeOrder,block.challenge)}${address?row(c.menuBlockQuestions,address):nothing}`
-   :html`${row(c.menuBlockRule,block.ground==='terms'?`${c.menuBlockSection} ${block.rule}`:block.rule)}${row(c.menuBlockFacts,block.facts)}
+   :html`${row(c.menuBlockRule,block.ground==='terms'?`${c.menuBlockSection} ${block.rule}`:ruleAlone(block.rule!))}${row(c.menuBlockFacts,block.facts)}
    ${row(c.menuBlockReport,block.reportLed?c.menuBlockReported:c.menuBlockNotReported)}${row(c.menuBlockWho,c.menuBlockPerson)}
    ${address?row(c.menuBlockChallenge,html`${beforeAddress}${address}${afterAddress}`):nothing}`}
   </dl>${block.ownerBlocked?html`<p>${c.menuBlockOwnerToo}</p>`:nothing}`;
