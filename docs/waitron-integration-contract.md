@@ -1260,7 +1260,9 @@ belong to the configured guest-menu pilot and hold its current placement in the
 configured production tunnel cell. With the ordinary customer menu settings, each
 installation instead needs a venue allowed a customer menu, placed in the matching
 cell. The exchange accepts only the staff hostname
-Cloud assigned to that placement. Before rollout, configure the cell's worker
+Cloud assigned to that placement. With the ordinary customer menu settings, an
+owner's own staff address shows in the portal only: the box, its certificate and
+the gateway keep the assigned one. Before rollout, configure the cell's worker
 with ACME and DNS authorization for that name and qualify the gateway's trust
 of public roots with the paired box check.
 

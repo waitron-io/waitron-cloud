@@ -390,7 +390,8 @@ Compose account service); the default is disabled and returns 503. This opt-in
 requires the installation issuer. Production requires the configured pilot's
 current placement in its assigned cell and its Cloud-assigned staff hostname. With
 `CLOUD_CUSTOMER_MENU_CELLS` set, each installation instead needs a venue allowed a
-customer menu, placed in the matching cell under its assigned staff hostname.
+customer menu, placed in the matching cell. Its certificate is for the assigned staff
+hostname, also while the portal shows the owner's own.
 The reconciler always uses this exchange for staff certificates. Signed requests
 arrive through the installation API and the worker reads and writes their bounded
 PostgreSQL rows. Without a current request, no staff certificate job is queued.
