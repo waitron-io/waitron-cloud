@@ -33,6 +33,8 @@ the average number of monthly users when they ask for it.
    It names the languages it accepts, at least one of them Spanish.
 2. **A contact point for customers (Article 12).** A fast electronic channel that "shall not solely
    rely on automated tools". A monitored email address meets this; no support desk is needed.
+   For both contact points, the server for a `/contact` page is built and tested locally; the page is
+   not built.
 3. **Content rules in the terms of service (Article 14).** In plain language: what a venue may not
    upload, how Cloud checks and removes content, whether a person or software decides, and how a
    venue complains. The terms are published openly, and significant changes are announced to
@@ -42,7 +44,9 @@ the average number of monthly users when they ask for it.
    illegal, its exact web address, the reporter's name and email, and a statement that the report
    is made in good faith. Cloud confirms receipt and then tells the reporter its decision and how
    to challenge it. Link to it from every public page Cloud serves and from the portal. The box
-   draws the link on every online menu (D747, not built).
+   draws the link on every online menu (D747). The server, its emails and the receipt are built and
+   tested locally, not deployed. The page and the box's links are not built. The operator sends the
+   decision [by reply](../menu-blocks.md#reports-and-contact-messages).
 5. **A written reason with every restriction (Article 17).** When Cloud removes or blocks a
    venue's content, suspends its service or account, or holds its payments because the content is
    illegal or breaks the terms, it sends the venue a message. The message says what was done and

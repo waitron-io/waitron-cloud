@@ -253,6 +253,10 @@ Leave the account's menu settings in place until each box stops showing its menu
 
 To [block a venue's guest menu](../../docs/menu-blocks.md), set `CLOUD_CONTACT_EMAIL` and, for an alert when the owner's email fails, `CLOUD_OPERATOR_ACCOUNT_ID`, then run `compose up -d account`.
 
+`CLOUD_CONTACT_EMAIL` also turns on the public `/report` page. The `/contact` page needs the four
+`CLOUD_COMPANY_` settings too. Set all four or none: a partial set stops the account service, and its
+log names the setting. Reports and messages are emailed, so the `email` profile must be running.
+
 After a database restore, [Open traffic](../../docs/database-recovery.md#open-traffic) starts the menu. That guide uses a new Compose project name, which gives the gateway an empty volume. If you kept the old name instead, stop the menu and delete the lists of boxes that the gateway saved before you follow it. Otherwise the gateway refuses the new lists and closes every menu within ten minutes. Each volume name starts with the project name and ends with the cell name. Leave out a volume that does not exist.
 
 ```sh

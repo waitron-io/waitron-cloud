@@ -21,7 +21,8 @@ Save password-change notifications with the password and session changes too.
 - Try at most eight times, delaying retries by 30 seconds, then doubling up to 15
   minutes. The email that tells an owner why Waitron blocked their menu must not be lost: it is
   tried until it expires after seven days, with waits that double up to four hours, and an
-  operator is alerted if it fails ([menu blocks](menu-blocks.md)). Link messages expire with their tokens; notifications expire after seven
+  operator is alerted if it fails ([menu blocks](menu-blocks.md)). Reports, contact messages and
+  receipts for reports follow the same schedule. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
   days. Check request consumption, account eligibility and credential generation
   immediately before delivery. Expired or invalidated links are discarded.
 - Delivery is at least once within the retry/expiry limits. A provider accepting mail
@@ -105,7 +106,7 @@ also finishes without a retry. Generic SMTP records `delivery_rejected`. An SES
 worker outside the capture pilot records `delivery_configuration` before creating
 a provider attempt. `payload_unavailable` records a missing key or failed payload
 validation. The worker uses `attempts_exhausted` when reclaiming an abandoned eighth
-attempt (the hundredth for a menu block email). After a normal eighth failure, `last_error` retains the observed failure
+attempt (the hundredth for an email about a menu block, a report or a contact message). After a normal eighth failure, `last_error` retains the observed failure
 instead. Use `status = 'failed'` to find exhausted retries and permanent rejections. Terminal rows retain metadata
 but erase the recipient and token ciphertext. Accepted production sends also retain
 `transport` and a stable `message_id` for investigation. A repeated ID does not

@@ -421,6 +421,13 @@ malformed value stops the service at start. The [menu block command](../../docs/
 run in the account container, refuses to block without it. The same command uses
 `CLOUD_OPERATOR_ACCOUNT_ID` to choose who is told when an owner's email cannot be delivered.
 
+`CLOUD_CONTACT_EMAIL` also turns on the public `/report` and `/contact` pages and receives what is
+sent through them. Without it, both pages and their API paths return 404. The contact page shows
+`CLOUD_COMPANY_NAME`, `CLOUD_COMPANY_ADDRESS`, `CLOUD_COMPANY_TAX_NUMBER` and
+`CLOUD_COMPANY_REGISTER_ENTRY`. Set all four or none. A partial set, or a value with `[` or `]`, stops
+the service at start and names the setting. In production without them, `/contact` and
+`POST /api/contact` return 404 and the start log warns once.
+
 Set `CLOUD_SIGNUP_LIMITS` as a JSON object to override limits for a synthetic fixture.
 The JSON below shows the default for each key.
 
@@ -448,11 +455,25 @@ new allowances immediately; coordinate changes across instances and do not treat
 rotation as seamless counter preservation. The CLI deletes up to 1,000 expired
 counters each minute without overlapping cleanup runs.
 
+### Report and contact forms
+
+These two paths need the exact portal `Origin` and no session. They read no cookie.
+
+| Request | JSON body | Successful response |
+| --- | --- | --- |
+| POST `/api/report` | `address`, `explanation`, `childAbuse` (boolean), `goodFaith` (`true`), `locale`, and `name` and `email` unless `childAbuse` is true | 202 `{"status":"accepted"}`, with `menuUrl` when the address is a menu on a public host in Cloud's records |
+| POST `/api/contact` | `message`, `email`, `locale` | 202 `{"status":"accepted"}` |
+
+An address can have 2,000 characters, a name 200, and an explanation or message 5,000. An address,
+name or email with a line break is refused. Each form accepts 10 requests in 15 minutes from one
+connection and 10 a day for one email address. The [menu block guide](../../docs/menu-blocks.md#reports-and-contact-messages)
+says how the emails arrive and what happens when one cannot be delivered.
+
 ### Turnstile for account email requests
 
 Set `CLOUD_TURNSTILE_SITE_KEY` and `CLOUD_TURNSTILE_SECRET_KEY` together for the
 account service to require a browser check for sign-up and password-reset emails,
-including resends. Local Stack and Test Cloud pass these settings to the account
+including resends, and for the report and contact forms. Local Stack and Test Cloud pass these settings to the account
 service. With neither set, Cloud keeps its existing limits. One key alone prevents
 startup.
 
@@ -468,7 +489,7 @@ A busy account process can return the same error with HTTP 503. These failures
 spend no mail allowance or resend wait. The 300 ms response floor still applies
 after successful verification.
 
-If Cloudflare is down or blocked, sign-up and reset email requests stop until the
+If Cloudflare is down or blocked, sign-up and reset email requests, reports and contact messages stop until the
 browser check works again. Existing links and sign-in still work. See the
 [Turnstile plan](../../docs/superpowers/plans/2026-11-25-signup-turnstile.md) for
 the widget settings and checks to complete before public enablement.

@@ -11,6 +11,35 @@ Waitron's block, and lifting it leaves the owner's own block in place.
 A block belongs to one venue. A preparation venue that goes live keeps its block. If the owner sets
 up the same restaurant again as a new venue, block the new one too.
 
+## Reports and contact messages
+
+Anyone can report illegal content at `/report` or write to Waitron at `/contact`. The server behind
+both is built and tested locally, but not deployed. Cloud keeps no list of reports. Each one is an
+email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in.
+
+A report gives the web address, the explanation, whether it involves sexual abuse of children, and the
+person's name and email. A report about sexual abuse of children can leave out both.
+
+- **The receipt is automatic.** A person who gave an email address is told that the report arrived and
+  that a person will read it.
+- **Send your decision yourself.** Reply to the email: the reply goes to the person who reported. Say
+  what you decided and how they can challenge it
+  ([Digital Services Act](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32022R2065),
+  Article 16(5)). The email of an anonymous report has no reply address.
+- **The report's text is a stranger's.** The web address may not be a menu, or not the one described.
+  Open it with care.
+
+Cloud keeps trying to deliver a report, a message or a receipt for seven days. If a report or a
+message to Waitron is given up, the operator account gets one alert, without any of its text. A lost
+receipt alerts nobody. To see what has not arrived:
+
+```sh
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts reports
+```
+
+It prints the form, the time and `waiting` or `failed` for each one. A failed one cannot be recovered,
+because Cloud erases the text of an email it gives up.
+
 ## Before you block
 
 - Decide yourself. No software may choose the content or make the decision, because the email says
@@ -29,14 +58,14 @@ keys. Set the first and last settings below in its `.env` file.
 
 | Setting | What it is for |
 | --- | --- |
-| `CLOUD_CONTACT_EMAIL` | The address the owner writes to, in the email and in the portal. Required to block |
+| `CLOUD_CONTACT_EMAIL` | The address the owner writes to, in the email and in the portal. It also receives reports and contact messages. Required to block |
 | `CLOUD_EMAIL_KEYS`, `CLOUD_EMAIL_ACTIVE_KEY_ID` | The keys that encrypt queued email. Required to block |
-| `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email cannot be delivered. It needs a verified email address |
+| `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email, a report or a contact message cannot be delivered. It needs a verified email address |
 
 If a required setting is missing, the command names it and blocks nothing.
 
-The owner's email needs the email worker. After an update, check that the worker runs the same version
-before you block a menu: an older worker cannot read this email, gives up on it after eight tries and
+The emails need the email worker. After an update, check that the worker runs the same version
+before you block a menu: an older worker cannot read these emails, gives up on each after eight tries and
 alerts nobody.
 
 The commands below run from the repository root and use this shell function:
@@ -136,7 +165,7 @@ happened to the owner's email:
 | `cancelled` | The person stopped being the venue's verified owner, or changed address, before it was sent. Write to the current owner yourself |
 | `null` | The venue had no verified owner when it was blocked |
 
-When the email fails, the operator account gets one alert email that names the venue. If no operator
+When the email fails, the operator account gets one alert email that gives the venue's ID. If no operator
 account is set, or the alert fails too, only `list` shows it. Cloud erases the text of the email once
 it is sent or given up, but keeps its outcome with the block.
 
