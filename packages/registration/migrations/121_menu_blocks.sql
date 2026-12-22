@@ -14,7 +14,7 @@ CREATE TABLE menu_blocks (
   created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   lifted_at timestamptz CHECK (lifted_at >= created_at),
   CHECK (CASE WHEN ground = 'order'
-    THEN num_nonnulls(rule, facts) = 0 AND num_nulls(authority, order_reference, order_date, scope, challenge) = 0
+    THEN num_nonnulls(rule, facts) = 0 AND num_nulls(authority, order_reference, order_date, challenge) = 0
     ELSE num_nulls(rule, facts) = 0 AND num_nonnulls(authority, order_reference, order_date, scope, challenge) = 0 END)
 );
 CREATE UNIQUE INDEX menu_blocks_current ON menu_blocks(venue_id) WHERE lifted_at IS NULL;

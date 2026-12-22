@@ -83,7 +83,8 @@ reason. This example is invented:
 }
 ```
 
-`scope` is where the order applies, and `challenge` is how the order says it can be challenged.
+`scope` is the places the order is limited to. Leave it out if the order names no limit. `challenge`
+is how the order says it can be challenged.
 
 1. Check that the order is genuine and note its number, date and reach.
 2. Block the menu.
@@ -92,7 +93,8 @@ reason. This example is invented:
    Article 9(1)).
 4. Keep the order and your reply. The block itself is recorded by the command.
 
-A block always applies everywhere. If the order covers fewer places, ask the lawyer.
+Waitron cannot limit a block to certain places. If the order is limited to some, ask the lawyer. The
+email then tells the owner both the order's limit and that Waitron cannot apply it.
 
 ## Check the block and its email
 

@@ -67,7 +67,7 @@ What is blocked: all your online menus. Nothing else in Waitron is blocked.
 Where: in every country.
 How long: until Waitron lifts its block.
 
-Reason: an official order. The Synthetic Authority sent Waitron order 1/2026 on 21 Dec 2026. Its reason: “The menu offers synthetic goods”. The order applies in Spain. Waitron can only block a menu everywhere.
+Reason: an official order. The Synthetic Authority sent Waitron order 1/2026 on 21 Dec 2026. Its reason: “The menu offers synthetic goods”. The order applies in Spain. Waitron cannot limit a block to certain places.
 
 How to challenge the order: Appeal to the synthetic court within one month.
 
@@ -83,7 +83,7 @@ Qué se ha bloqueado: todas tus cartas en internet. No se ha bloqueado nada más
 Dónde: en todos los países.
 Cuánto tiempo: hasta que Waitron retire su bloqueo.
 
-Motivo: una orden oficial. La Autoridad Sintética envió a Waitron la orden 1/2026 el 21 dic 2026. Su motivo: «La carta ofrece productos sintéticos». La orden se aplica en España. Waitron solo puede bloquear una carta en todas partes.
+Motivo: una orden oficial. La Autoridad Sintética envió a Waitron la orden 1/2026 el 21 dic 2026. Su motivo: «La carta ofrece productos sintéticos». La orden se aplica en España. Waitron no puede limitar un bloqueo a determinados lugares.
 
 Cómo impugnar la orden: Recurso ante el tribunal sintético.
 
@@ -92,12 +92,21 @@ Preguntas: contact@example.test
 Abrir Acceso remoto: https://cloud.example.test/account/remote-access#lang=es`});
 });
 
+test('an order with no limit of place says nothing about places',()=>{
+ for(const [locale,sentences] of [['en',' The order applies in Spain. Waitron cannot limit a block to certain places.'],
+  ['es',' La orden se aplica en Spain. Waitron no puede limitar un bloqueo a determinados lugares.']] as const){
+  const limited=render({...order,locale}).text;
+  assert.ok(limited.includes(sentences));
+  assert.equal(render({...order,locale,scope:null}).text,limited.replace(sentences,''));
+ }
+});
+
 test('an incomplete or contradictory notice is refused',()=>{
  for(const patch of [{accountId:'x'},{blockId:undefined},{ground:'other'},{rule:' '},{facts:null},{explanation:7},{reportLed:'yes'},{scope:'Spain'},{challenge:'Appeal.'},{authority:'An authority'},{orderReference:'1/2026'},{orderDate:'2026-12-21'},
   {blockedAt:'yesterday'},{contactEmail:'nobody'},{venueName:7}])
   assert.throws(()=>render({...law,...patch} as MenuBlockedNotice),/Invalid account email/,JSON.stringify(patch));
- for(const patch of [{rule:'A law'},{facts:'Our own facts.'},{scope:null},{challenge:' '},{authority:null},{orderReference:''},{orderDate:'2026-02-30'},{orderDate:null}])
-  assert.throws(()=>render({...order,...patch}),/Invalid account email/,JSON.stringify(patch));
+ for(const patch of [{rule:'A law'},{facts:'Our own facts.'},{scope:' '},{scope:undefined},{challenge:' '},{authority:null},{orderReference:''},{orderDate:'2026-02-30'},{orderDate:null}])
+  assert.throws(()=>render({...order,...patch} as MenuBlockedNotice),/Invalid account email/,JSON.stringify(patch));
 });
 
 test('the operator learns which venue missed its email, in English and Spanish',()=>{

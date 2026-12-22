@@ -83,7 +83,7 @@ export interface MenuBlockReasons {
   authority:string|null;
   orderReference:string|null;
   orderDate:string|null;
-  /** Where an order applies; null for our own blocks, which cover the whole menu everywhere. */
+  /** The places an order is limited to; null if it names no limit, and for our own blocks. */
   scope:string|null;
   /** How an order says it can be challenged; null otherwise, because that notice has fixed words. */
   challenge:string|null;
@@ -100,7 +100,7 @@ export function validMenuBlockedNotice(message:AccountNotification):message is M
   return [fields.accountId,fields.organisationId,fields.venueId,fields.blockId].every(id=>typeof id==='string'&&noticeId.test(id))
     &&(order||fields.ground==='law'||fields.ground==='terms')&&text(fields.explanation)
     &&(order?fields.rule===null&&fields.facts===null&&validCalendarDay(fields.orderDate)
-        &&[fields.authority,fields.orderReference,fields.scope,fields.challenge].every(text)
+        &&[fields.authority,fields.orderReference,fields.challenge].every(text)&&(fields.scope===null||text(fields.scope))
       :text(fields.rule)&&text(fields.facts)
         &&[fields.authority,fields.orderReference,fields.orderDate,fields.scope,fields.challenge].every(value=>value===null))
     &&typeof fields.reportLed==='boolean'&&(fields.venueName===null||text(fields.venueName))

@@ -62,11 +62,12 @@ test('the database refuses empty, overlong or unknown reasons and a second curre
  const {venueId}=await registerGuestMenuInstallation(db.pool,f.owner,'production');
  for(const patch of [{ground:'other'},{rule:' \n'},{facts:''},{explanation:' '},{rule:'x'.repeat(1001)},{facts:'x'.repeat(4001)},{explanation:'x'.repeat(4001)},
   {scope:'Spain'},{challenge:'Appeal.'},{authority:'An authority'},{orderReference:'1'},{orderDate:'2026-12-21'},{rule:null},{facts:null},
-  {...order,rule:'x'},{...order,facts:'x'},{...order,authority:null},{...order,orderReference:' '},{...order,orderDate:null},{...order,authority:'x'.repeat(501)},{...order,orderReference:'x'.repeat(201)},{...order,scope:null},{...order,challenge:null},{...order,scope:'\t'},{...order,challenge:''},
+  {...order,rule:'x'},{...order,facts:'x'},{...order,authority:null},{...order,orderReference:' '},{...order,orderDate:null},{...order,authority:'x'.repeat(501)},{...order,orderReference:'x'.repeat(201)},{...order,challenge:null},{...order,scope:'\t'},{...order,challenge:''},
   {...order,scope:'x'.repeat(501)},{...order,challenge:'x'.repeat(1001)},{...order,ground:'terms'}])
   await assert.rejects(block(venueId,patch),{code:'23514'},JSON.stringify(patch).slice(0,40));
  await block(venueId,{ground:'law',rule:'x'.repeat(1000),facts:'x'.repeat(4000)});await lift(venueId);
  await block(venueId,{...order,authority:'x'.repeat(500),orderReference:'x'.repeat(200),explanation:'x'.repeat(4000),scope:'x'.repeat(500),challenge:'x'.repeat(1000)});
+ await lift(venueId);assert.equal((await block(venueId,{...order,scope:null})).scope,null);
  await assert.rejects(db.pool.query(`INSERT INTO menu_blocks(id,venue_id,ground,rule,facts,explanation,report_led)
   VALUES($1,$2,'law','r','f','e',false)`,[randomUUID(),venueId]),{code:'23505'});
 });
@@ -78,11 +79,12 @@ test('the operator input needs every reason its ground calls for and nothing els
  assert.deepEqual(parseMenuBlock({...law,ground:'terms'}),{venueId,...reasons,ground:'terms'});
  assert.deepEqual(parseMenuBlock(ordered),{venueId,...reasons,...order});
  const without=(input:object,name:string)=>Object.fromEntries(Object.entries(input).filter(([key])=>key!==name));
- for(const name of Object.keys(ordered))assert.throws(()=>parseMenuBlock(without(ordered,name)),/invalid_menu_block/,name);
+ assert.deepEqual(parseMenuBlock(without(ordered,'scope')),{venueId,...reasons,...order,scope:null});
+ for(const name of Object.keys(ordered).filter(name=>name!=='scope'))assert.throws(()=>parseMenuBlock(without(ordered,name)),/invalid_menu_block/,name);
  for(const wrong of [null,[],'text',{...law,extra:1},{...law,venueId:'v'},{...law,ground:'other'},{...law,rule:' '},{...law,facts:7},{...law,reportLed:'yes'},
   {...law,rule:'x'.repeat(1001)},{...law,facts:'x'.repeat(4001)},{...law,explanation:'x'.repeat(4001)},
   {...law,scope:'Spain'},{...law,challenge:'Appeal.'},{...ordered,ground:'terms'},{...ordered,facts:'Our own facts.'},{...ordered,facts:null},{...ordered,rule:'A law.'},{...ordered,authority:' '},{...ordered,authority:'x'.repeat(501)},{...ordered,orderReference:'x'.repeat(201)},
-  {...ordered,orderDate:'2026-02-30'},{...ordered,orderDate:'21 Dec 2026'},{...ordered,orderDate:20261221},{...ordered,scope:null},{...ordered,challenge:' '},
+  {...ordered,orderDate:'2026-02-30'},{...ordered,orderDate:'21 Dec 2026'},{...ordered,orderDate:20261221},{...ordered,scope:null},{...ordered,scope:' '},{...ordered,challenge:' '},
   {...ordered,scope:'x'.repeat(501)},{...ordered,challenge:'x'.repeat(1001)}])
   assert.throws(()=>parseMenuBlock(wrong),/invalid_menu_block/);
 });

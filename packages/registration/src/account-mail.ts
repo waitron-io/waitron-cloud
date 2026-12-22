@@ -42,7 +42,7 @@ function menuBlockedMail(origin:URL,message:MenuBlockedNotice,locale:AccountLoca
   link.hash=new URLSearchParams({lang:locale}).toString();
   if(locale==='es'){
     const reason=ground==='order'
-      ?`una orden oficial. ${authority} envió a Waitron la orden ${orderReference} el ${orderDay}. Su motivo: «${unended(explanation)}». La orden se aplica en ${unended(scope!)}. Waitron solo puede bloquear una carta en todas partes.`
+      ?`una orden oficial. ${authority} envió a Waitron la orden ${orderReference} el ${orderDay}. Su motivo: «${unended(explanation)}».${scope===null?'':` La orden se aplica en ${unended(scope)}. Waitron no puede limitar un bloqueo a determinados lugares.`}`
       :`${ground==='law'?'contenido ilegal, según':'contrario a las condiciones de Waitron, apartado'} ${unended(rule!)}. ${sentence(explanation)}`;
     return {subject:'Waitron ha bloqueado tu carta para clientes',text:[
       message.venueName??`ID del local: ${message.venueId}`,
@@ -59,7 +59,7 @@ function menuBlockedMail(origin:URL,message:MenuBlockedNotice,locale:AccountLoca
     ].join('\n\n')};
   }
   const reason=ground==='order'
-    ?`an official order. ${authority} sent Waitron order ${orderReference} on ${orderDay}. Its reason: “${unended(explanation)}”. The order applies in ${unended(scope!)}. Waitron can only block a menu everywhere.`
+    ?`an official order. ${authority} sent Waitron order ${orderReference} on ${orderDay}. Its reason: “${unended(explanation)}”.${scope===null?'':` The order applies in ${unended(scope)}. Waitron cannot limit a block to certain places.`}`
     :`${ground==='law'?'illegal content, under':'against Waitron’s terms, section'} ${unended(rule!)}. ${sentence(explanation)}`;
   return {subject:'Waitron blocked your guest menu',text:[
     message.venueName??`Venue ID: ${message.venueId}`,

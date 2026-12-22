@@ -27,13 +27,13 @@ export function parseMenuBlock(value:unknown):MenuBlockReasons&{venueId:string}{
   if(!trimmed||[...trimmed].length>limits[name])throw new Error('invalid_menu_block');
   return trimmed;
  };
- const {venueId,ground,reportLed,orderDate}=input,order=ground==='order';
- const names=['explanation','ground','reportLed','venueId',...(order?['authority','challenge','orderDate','orderReference','scope']:['facts','rule'])].sort();
+ const {venueId,ground,reportLed,orderDate}=input,order=ground==='order',limited=order&&'scope' in input;
+ const names=['explanation','ground','reportLed','venueId',...(order?['authority','challenge','orderDate','orderReference',...(limited?['scope']:[])]:['facts','rule'])].sort();
  if(Object.keys(input).sort().join()!==names.join()||!isUuid(venueId)
   ||!grounds.includes(ground)||typeof reportLed!=='boolean'||(order&&!validCalendarDay(orderDate)))throw new Error('invalid_menu_block');
  return {venueId,ground:ground as MenuBlockReasons['ground'],rule:order?null:text('rule'),facts:order?null:text('facts'),explanation:text('explanation'),reportLed,
   authority:order?text('authority'):null,orderReference:order?text('orderReference'):null,orderDate:order?orderDate as string:null,
-  scope:order?text('scope'):null,challenge:order?text('challenge'):null};
+  scope:limited?text('scope'):null,challenge:order?text('challenge'):null};
 }
 
 async function lockVenue(client:PoolClient,venueId:string):Promise<void>{

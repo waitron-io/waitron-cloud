@@ -31,9 +31,11 @@ async function run(args:string[],input='',env:Record<string,string|undefined>={}
  return {code,stdout,stderr};
 }
 const refused=(stderr=failure)=>({code:1,stdout:'',stderr});
+const {scope:_scope,...unlimited}=reasons;
 const rows=async()=>(await f.db.pool.query('SELECT id FROM menu_blocks')).rowCount;
 
-for(const [name,given,empty] of [['a production venue',law,{authority:null,orderReference:null,orderDate:null,scope:null,challenge:null}],['a demo',reasons,{rule:null,facts:null}]] as const)
+for(const [name,given,empty] of [['a production venue',law,{authority:null,orderReference:null,orderDate:null,scope:null,challenge:null}],['a demo',reasons,{rule:null,facts:null}],
+ ['a venue under an order with no limit of place',unlimited,{rule:null,facts:null,scope:null}]] as const)
  test(`the operator blocks, lists and lifts ${name}`,async()=>{
   const {venueId}=await registerGuestMenuInstallation(f.db.pool,f.owner,name==='a demo'?'test':'production');
   if(name==='a demo')await f.db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=now()+interval '1 month' WHERE id=$1",[venueId,f.owner.accountId]);
@@ -93,7 +95,7 @@ test('a block without a valid contact address is refused by name and records not
 });
 
 test('malformed commands and input fail with one fixed line and record nothing',async()=>{
- const count=await rows(),input={venueId:f.venueId,...reasons},{scope:_,...incomplete}=input;
+ const count=await rows(),input={venueId:f.venueId,...reasons},{challenge:_,...incomplete}=input;
  const texts=['',secret,'null',JSON.stringify(incomplete),JSON.stringify({...input,authority:' '}),JSON.stringify({...input,extra:secret}),JSON.stringify({...input,venueId:randomUUID()}),JSON.stringify({...input,ground:'terms'}),JSON.stringify({...input,facts:law.facts}),JSON.stringify({...input,rule:law.rule}),JSON.stringify({...input,orderDate:'2026-02-30'})];
  await Promise.all(texts.map(async text=>assert.deepEqual(await run(['block'],text),refused(),text)));
  const commands=[[],['stop'],['block',f.venueId],['lift'],['lift',secret],['lift',f.venueId,'extra'],['list',secret],['list',f.venueId,'extra']];

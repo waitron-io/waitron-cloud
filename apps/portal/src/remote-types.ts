@@ -21,7 +21,7 @@ function validMenuBlock(v:unknown):v is MenuBlockView{
  const text=(value:unknown,limit:number)=>typeof value==='string'&&!!value.trim()&&[...value].length<=limit;
  const day=(value:unknown)=>typeof value==='string'&&/^\d{4}-\d{2}-\d{2}$/.test(value)&&iso(value+'T00:00:00.000Z');
  return object(v)&&(v.ground==='law'||v.ground==='terms'||v.ground==='order')&&text(v.explanation,4000)
-  &&(v.ground==='order'?v.rule===null&&v.facts===null&&text(v.authority,500)&&text(v.orderReference,200)&&day(v.orderDate)&&text(v.scope,500)&&text(v.challenge,1000)
+  &&(v.ground==='order'?v.rule===null&&v.facts===null&&text(v.authority,500)&&text(v.orderReference,200)&&day(v.orderDate)&&(v.scope===null||text(v.scope,500))&&text(v.challenge,1000)
    :text(v.rule,1000)&&text(v.facts,4000)&&['authority','orderReference','orderDate','scope','challenge'].every(key=>v[key]===null))
   &&typeof v.reportLed==='boolean'&&typeof v.ownerBlocked==='boolean'&&iso(v.since);
 }
