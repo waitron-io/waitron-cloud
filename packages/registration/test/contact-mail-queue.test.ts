@@ -5,8 +5,11 @@ import {EmailWorker,createLocalAccountMailer,createSmtpAccountMailer,transaction
 import {EmailDeliveryError,type EmailDeliveryFailure} from '../src/email-delivery.ts';
 import {database} from '../../account-http/test/fixtures.ts';
 import {captured} from './fixtures/captured-mail.ts';
-import {config as sesConfig,keys as recipientKeys} from './fixtures/mail-attempt.ts';
+import {config as sesConfig,fixture as mailFixture,keys as recipientKeys} from './fixtures/mail-attempt.ts';
 import {smtpConfig,tlsSmtp} from './fixtures/ses-smtp.ts';
+import {feedbackEnvelope,feedbackEvent} from './fixtures/ses-feedback.ts';
+import {applySesFeedback} from '../src/ses-feedback-store.ts';
+import {parseSesFeedback} from '../src/ses-feedback-event.ts';
 
 const sentAt='2026-12-22T11:04:00.000Z',typed='private-typed-sentinel',inbox=process.env.MAILPIT_TEST_URL!;
 const report={email:'contact@example.test',form:'report',address:`https://${typed}.example.test/`,text:typed,childAbuse:false,name:typed,from:'guest@example.test',sentAt} as const;
@@ -44,10 +47,16 @@ for(const [kind,queue] of [['contact_message',()=>queueMessage()],['report_recei
   assert.deepEqual(waits.slice(0,11),[30,60,120,240,480,960,1920,3840,7680,14400,14400]);
  });
 
-test('a lost message alerts the operator once, a lost receipt alerts nobody, and the text is erased',async()=>{
+test('a refused message to us waits and is lost only at expiry, which alerts the operator once; a refused receipt is lost at once',async()=>{
  await queueMessage();await queueReceipt();
  await drain(failing('delivery_rejected'));
- assert.deepEqual([...await rows('contact_message'),...await rows('report_receipt')].map(row=>[row.status,row.payload]),[['failed',null],['failed',null]]);
+ const [message]=await rows('contact_message'),[receipt]=await rows('report_receipt');
+ assert.deepEqual([message.status,message.last_error,message.payload===null],['pending','delivery_rejected',false]);
+ assert.deepEqual([receipt.status,receipt.payload],['failed',null]);
+ assert.equal((await rows('operator_notice')).length,0);
+ await db.pool.query("UPDATE email_outbox SET expires_at=clock_timestamp() WHERE kind='contact_message'");
+ await drain(failing('delivery_rejected'));
+ assert.deepEqual((await rows('contact_message')).map(row=>[row.status,row.payload]),[['expired',null]]);
  assert.equal((await rows('operator_notice')).length,1);
 });
 
@@ -60,9 +69,14 @@ test('the alert reaches the operator and repeats nothing typed',async()=>{
 });
 
 test('without a usable operator account a lost message alerts nobody',async()=>{
- for(const account of [null,randomUUID()])await queueMessage(report,account);
+ const disabled=randomUUID(),unverified=randomUUID();
+ await db.pool.query('INSERT INTO cloud_accounts(id,disabled_at) VALUES($1,clock_timestamp()),($2,NULL)',[disabled,unverified]);
+ await db.pool.query("INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,$2,'synthetic',clock_timestamp()),($3,$4,'synthetic',NULL)",
+  [disabled,`disabled-${disabled}@example.test`,unverified,`unverified-${unverified}@example.test`]);
+ for(const account of [null,randomUUID(),disabled,unverified])await queueMessage(report,account);
+ await db.pool.query('UPDATE email_outbox SET expires_at=clock_timestamp()');
  await drain(failing('delivery_rejected'));
- assert.equal((await rows('contact_message')).length,2);assert.equal((await rows('operator_notice')).length,0);
+ assert.deepEqual((await rows('contact_message')).map(row=>row.status),Array(4).fill('expired'));assert.equal((await rows('operator_notice')).length,0);
 });
 
 test('both reach Mailpit, and only the message to us answers to the guest',async()=>{
@@ -86,4 +100,26 @@ test('the real provider path sends both, even after many tries, with the reply a
    ['guest@example.test','We received your report',undefined]]);
   assert.match(smtp.captured[0]!.raw,/^From: "?Waitron Cloud"? </m);
  }finally{await smtp.close();}
+});
+
+test('on the real provider path a message to us survives a refusal and a suppressed address, and arrives once both are corrected',async()=>{
+ const {pool,close}=await mailFixture(),config=sesConfig();let refuse=true;
+ await transaction(pool,client=>db.outbox.enqueueContactMessage(client,report));
+ const smtp=await tlsSmtp({onRcptTo:(_address,_session,done)=>done(refuse?Object.assign(new Error('refused'),{responseCode:554}):null)});
+ try{
+  const worker=new EmailWorker(pool,db.outbox,createSmtpAccountMailer({...smtpConfig,port:smtp.port},{ca:smtp.cert},config),{ses:{config,recipientKeys}});
+  const attempt=async()=>{
+   await pool.query('UPDATE email_outbox SET available_at=clock_timestamp()');await worker.runOnce();
+   const {rows:[row]}=await pool.query('SELECT * FROM email_outbox');
+   const {rows:attempts}=await pool.query('SELECT attempt,attempt_tag FROM mail_attempts WHERE queue_id=$1 ORDER BY attempt',[row.id]);
+   return {tag:attempts[0].attempt_tag,seen:[row.status,row.last_error,attempts.map(found=>found.attempt)]};
+  };
+  const first=await attempt();assert.deepEqual(first.seen,['pending','delivery_rejected',[1]]);
+  const bounce=feedbackEvent();bounce.mail.tags['waitron-attempt']=[first.tag];bounce.mail.messageId='ses-bounce-1';bounce.mail.destination=[report.email];bounce.bounce.bouncedRecipients=[{emailAddress:report.email}];
+  assert.equal(await applySesFeedback(pool,config,recipientKeys,parseSesFeedback(JSON.stringify(feedbackEnvelope(bounce)),config)),'applied');
+  refuse=false;
+  assert.deepEqual((await attempt()).seen,['pending','delivery_rejected',[1]]);assert.equal(smtp.captured.length,0);
+  await pool.query('DELETE FROM mail_suppressions');
+  assert.deepEqual((await attempt()).seen,['sent','delivery_rejected',[1,3]]);assert.equal(smtp.captured.length,1);
+ }finally{await smtp.close();await close();}
 });

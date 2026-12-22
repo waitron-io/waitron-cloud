@@ -22,7 +22,8 @@ Save password-change notifications with the password and session changes too.
   minutes. The email that tells an owner why Waitron blocked their menu must not be lost: it is
   tried until it expires after seven days, with waits that double up to four hours, and an
   operator is alerted if it fails ([menu blocks](menu-blocks.md)). Reports, contact messages and
-  receipts for reports follow the same schedule. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
+  receipts for reports follow the same schedule. A permanent rejection ends any other email at once, but a
+  report or contact message keeps trying, because its recipient is Waitron's own mailbox. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
   days. Check request consumption, account eligibility and credential generation
   immediately before delivery. Expired or invalidated links are discarded.
 - Delivery is at least once within the retry/expiry limits. A provider accepting mail

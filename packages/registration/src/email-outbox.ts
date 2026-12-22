@@ -612,8 +612,8 @@ export class EmailWorker {
       const now: Date = (await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
       // Choose one outcome under the claim lock so state and payload removal agree at expiry.
       const {attempts,longestWaitSeconds}=retriesFor(row.kind);
-      // Wrong settings can be corrected within the days a persistent email has.
-      const again=retryable||failure==='delivery_configuration'&&row.kind in persistentRetries;
+      // Wrong settings, or a refusal by our own contact mailbox, can be corrected within the days a persistent email has.
+      const again=retryable||failure==='delivery_configuration'&&row.kind in persistentRetries||failure==='delivery_rejected'&&row.kind==='contact_message';
       const status = current.expires_at <= now ? 'expired' : !again || current.attempts >= attempts ? 'failed' : 'pending';
       const seconds = Math.min(longestWaitSeconds, 30 * 2 ** (current.attempts - 1));
       await client.query(`UPDATE email_outbox SET failures = failures + 1, last_error = $4, status = $3,
