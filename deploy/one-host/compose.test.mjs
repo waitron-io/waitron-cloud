@@ -92,6 +92,12 @@ test('one-host opens demo signup at the account and proxy only for an explicit r
   }
 });
 
+test('one-host lets a preparation venue go live only when the setting is on', () => {
+  for (const [overrides, expected] of [[{}, 'false'], [{CLOUD_PREPARATION_GO_LIVE: 'true'}, 'true']]) {
+    assert.equal(deployment(overrides).services.account.environment.CLOUD_PREPARATION_GO_LIVE, expected);
+  }
+});
+
 test('one-host runs the email worker only when its profile is on', () => {
   const smtp = {CLOUD_SMTP_HOST: 'relay.example.test', CLOUD_SMTP_PORT: '2465', CLOUD_SMTP_USER: 'sample-user',
     CLOUD_SMTP_PASSWORD: 'sample-smtp-password', CLOUD_MAIL_FROM: 'accounts@example.test'};

@@ -75,7 +75,7 @@ The [customer menu settings](../../docs/waitron-integration-contract.md#box-tunn
 
 Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `menu-worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once.
 
-**Do not print a QR code from a preparation venue yet.** This stack cannot turn a preparation venue into the real one, so its menu address would be lost. Leave `CLOUD_DEMO_PAIRING` off.
+**Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has not been tried with a real box on this stack. Leave `CLOUD_DEMO_PAIRING` off.
 
 A *cell* is one gateway with its own range of box addresses. Create both cells, `production` for real venues and `preparation` for preparation venues. Run one gateway at a time, because each needs UDP port 51820 on its own public address. A second venue of the other kind needs a second public address first (about 3.65 US dollars a month) and a second gateway, which this stack does not run.
 
@@ -218,9 +218,15 @@ compose exec menu-worker node packages/remote-access/src/reconciler-cli.ts /work
 
 Cloud opens each venue's menu in turn through its public name, then waits a minute before the next round. The box shows the menu link and QR code only after that works, so this machine must be able to reach its own public address.
 
+### Take a preparation venue live
+
+With `CLOUD_PREPARATION_GO_LIVE=true`, a preparation venue keeps its printed menu address when it goes live. The setting is off by default and needs both cells in `CLOUD_CUSTOMER_MENU_CELLS`. To turn it on, add it to the `.env` file and run `compose up -d account`.
+
+Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step: the venue's menu is down until you do. Only one gateway runs, so the menus of all other preparation venues close when you switch.
+
 ### Change cell, turn the menu off or restore the database
 
-To serve the other cell, change `CLOUD_GATEWAY_CELL`, `CLOUD_GATEWAY_CELL_ID` and `CLOUD_GATEWAY_SUBNET`, then run `compose up -d gateway`. The first cell's menus close at once. Once this stack can take a preparation venue live, that venue will move to the production cell. Switch the gateway in the same step: the menu is down until you do.
+To serve the other cell, change `CLOUD_GATEWAY_CELL`, `CLOUD_GATEWAY_CELL_ID` and `CLOUD_GATEWAY_SUBNET`, then run `compose up -d gateway`. The first cell's menus close at once. Do this in the same step as [taking a preparation venue live](#take-a-preparation-venue-live).
 
 To turn the menu off, remove both containers. Deleting `COMPOSE_PROFILES` alone leaves them running.
 
@@ -228,7 +234,7 @@ To turn the menu off, remove both containers. Deleting `COMPOSE_PROFILES` alone 
 compose rm --stop --force gateway menu-worker
 ```
 
-Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
+Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
 
 After a database restore, delete the old lists of boxes before you start the gateway: the ones the worker wrote and the ones the gateway saved. Otherwise the gateway refuses the new lists. It serves the old one until that expires, within ten minutes, then closes every menu. Each volume name starts with the Compose project name and ends with the cell name. Leave out a volume that does not exist. If the backup is less than five minutes old, the gateway can stay unhealthy until those five minutes pass, when the worker writes a new list.
 

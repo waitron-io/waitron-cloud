@@ -949,7 +949,8 @@ implementation or production evidence.
   server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
   still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
   a rehearsal of the [optional menu gateway and certificate worker](../deploy/one-host/README.md#add-the-guest-menu)
-  with a real box, a setting that opens go-live for a preparation venue before anyone prints its QR code,
+  with a real box, including [taking a preparation venue live](../deploy/one-host/README.md#take-a-preparation-venue-live)
+  with `CLOUD_PREPARATION_GO_LIVE` on before anyone prints its QR code,
   the guest-only tunnel and menu switch qualified on the Spain deployment,
   a public guest check on the production setup, the open backup steps below
   and sizing of the complete workload.

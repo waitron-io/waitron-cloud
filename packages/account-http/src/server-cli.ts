@@ -39,6 +39,9 @@ try {
   if(namedTestBoxInstallationId!==undefined&&
     (!isUuid(namedTestBoxInstallationId)||productionGuestMenuVenueId===undefined||!isUuid(productionCellId)))
     throw new Error('named_test_box_invalid');
+  const goLiveFlag=process.env.CLOUD_PREPARATION_GO_LIVE??'false';
+  if(!['true','false'].includes(goLiveFlag)||goLiveFlag==='true'&&!customerMenuCells)throw Error('preparation_go_live_invalid');
+  const preparationGoLive=goLiveFlag==='true';
   let tunnelProvision:TunnelProvisionOptions|undefined;
   if(customerMenuCells){
     const [production,preparation,...extra]=customerMenuCells.split(',');
@@ -85,7 +88,7 @@ try {
     captures=captureRuntime(process.env);
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
-    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
@@ -134,6 +137,8 @@ try {
     ?'CLOUD_PRODUCTION_TUNNEL_CELL_ID requires a lowercase UUID and CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID in production with existing plans'
     :reason==='customer_menu_cells_invalid'
     ?'CLOUD_CUSTOMER_MENU_CELLS requires production and preparation UUIDs in that order, in production with existing plans and without a pilot'
+    :reason==='preparation_go_live_invalid'
+    ?'CLOUD_PREPARATION_GO_LIVE must be true or false, and true requires CLOUD_CUSTOMER_MENU_CELLS'
     :reason==='production_tunnel_issuer_required'
     ?'Account server requires CLOUD_INSTALLATION_ISSUER_KEY for the production tunnel'
     :reason==='production_guest_menu_bind_failed'
