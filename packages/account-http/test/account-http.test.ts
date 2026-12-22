@@ -460,6 +460,30 @@ test('configuration fails closed and database failure returns a secret-free 503'
   assert.equal((await db.pool.query('SELECT count(*) FROM email_outbox')).rows[0].count, '0');
   } finally {await db.pool.query('ALTER TABLE hidden_rate_limits RENAME TO account_rate_limits');}
 });
+test('an invited address limits sign-up mail without telling other people apart', async () => {
+  const existing = await account();
+  const invited = createAccountApp({factor:{keys:null,policy:emailLoginPolicy},pool: db.pool, outbox: db.outbox,
+    config: {...config(), signupEmail: 'Invited@Example.test'}});
+  const answers = [];
+  for (const [email, queued] of [['invited@example.test', 1], ['INVITED@EXAMPLE.TEST', 1], ['stranger@example.test', 0], [existing.email, 0]] as const) {
+    await db.pool.query('DELETE FROM signup_requests'); await db.pool.query('DELETE FROM email_outbox');
+    const started = performance.now();
+    const response = await request('/signup/request', {email}, {target: invited});
+    assert.ok(performance.now() - started >= 285, `${email} must wait as long as the others`);
+    const headers = Object.fromEntries(response.headers); delete headers.date;
+    answers.push({status: response.status, body: await response.text(), headers});
+    const rows = (await db.pool.query('SELECT * FROM email_outbox')).rows;
+    assert.equal(rows.length, queued, `${email} queued mail`);
+    if (queued) assert.equal(db.outbox.open(rows[0]).email, 'invited@example.test');
+  }
+  assert.equal(answers[0]!.status, 202); assert.equal(answers[0]!.body, '{"status":"accepted"}');
+  for (const answer of answers) assert.deepEqual(answer, answers[0]);
+  assert.equal((await request('/signup/request', {email: 'not-an-address'}, {target: invited})).status, 400);
+  assert.equal((await request('/signup/request', {email: 'stranger@example.test'}, {target: invited})).status, 202);
+  assert.equal((await request('/signup/request', {email: 'stranger@example.test'}, {target: invited})).status, 429);
+  assert.equal((await request('/signup/request', {email: 'stranger@example.test'}, {peer: '192.0.2.5'})).status, 202);
+  assert.equal((await db.pool.query('SELECT count(*) FROM email_outbox')).rows[0].count, '1');
+});
 test('completion attempts share token limits across IPs and IP limits across tokens', async () => {
   const token = 'a'.repeat(43);
   for (const path of ['/signup/complete', '/password-reset/complete']) {
