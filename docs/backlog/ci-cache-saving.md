@@ -31,3 +31,13 @@ Two native cases also remain unexplained. The pnpm setup check once counted
 two descendant attempts instead of three, and the unavailable-mirror download
 check counted two commands instead of one. Keep both assertions.
 [Healthy-run method and controls](https://github.com/waitron-io/waitron-cloud/pull/1004)
+
+## Portal shard job budget (D546 qualification)
+
+Open. Six complete file partitions reduce work per job. Keep every assertion,
+120-second case limit and eight-minute job cap. Earlier jobs passed every
+case and then timed out. Compare setup, tests and cleanup against the five-minute job target.
+Of the nine scheduled nightlies from 13 to 22 December 2026 that ran package jobs, the slowest
+portal job took over 300 seconds in six (up to 340) and the slowest registration job in seven
+(up to 324). Runtime variance and the historical upload stall remain open.
+[Partition change and controls](https://github.com/waitron-io/waitron-cloud/pull/820)

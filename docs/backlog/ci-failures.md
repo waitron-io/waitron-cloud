@@ -5,7 +5,7 @@ the original assertions, limits and cleanup checks preserved. A passing rerun ex
 Longer investigations have their own files, linked from the
 [backlog](../backlog.md#ci-and-test-failures-without-a-known-cause).
 
-## Seen once
+## No recurrence found, 31 October to 6 November
 
 The 31 October to 6 November retained failure-history review found no matching
 recurrence of these three; that explains no cause.
@@ -29,6 +29,7 @@ recurrence of these three; that explains no cause.
 - Retain complete TAP, test name, child error/signal and output if the unnamed null child-status assertion recurs; its cause is unknown.
 - Keep the schema-upgrade lifecycle checkout cause unattributed; retain its fixed release/operation labels and bounded exit facts.
 - Extend the existing backup-image acquisition helper only if another fixture fails acquisition.
+- The source of the historical between-run backup slowdown (D563) is unexplained: [partition 2](https://github.com/waitron-io/waitron-cloud/actions/runs/41492546716/job/125439174573) passed all 569 tests, then exceeded the eight-minute job limit. Seven partitions do not identify its cause.
 - The isolated replay early wake (D583) is open; preserve the existing completion checks.
 - The natural cause of the usage-worker termination failure is unknown; keep the existing termination diagnostics.
 - The cause of the provider startup failure in AWS nightly 43495535547 (no initial plugin response) is unknown.

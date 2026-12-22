@@ -23,9 +23,12 @@ server has stopped.
 
 Qualify the combined continuous-recovery journey through its final source restart and refresh;
 preserve its existing checks and keep that service unavailable. The next slice starts with an
-isolated restart/refresh diagnostic. On 14 November 2026
+isolated restart/refresh diagnostic. On 14 November 2026,
+with the pinned native candidate and both image variables set,
 `node --test scripts/test-cloud-paid-continuous-recovery.test.mjs` failed at
 `integration.command_failed:client-refresh` after 259 seconds, which does not establish a cause.
+If `TEST_CLOUD_INTEGRATION_IMAGE` or `TEST_CLOUD_INTEGRATION_WAITRON_IMAGE` is unset,
+that test skips itself.
 
 ## Remote hostname save
 

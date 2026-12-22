@@ -267,7 +267,7 @@ order. Remote access matters most because Waitron's customer-facing features wai
    ([D731](#eu-digital-services-act-duties-d731)).
 6. **Support and the operator console.** The owner approved the
    [D609 design](superpowers/specs/2026-11-07-cloud-operator-console-support-design.md) on 8 November 2026.
-   Test venues can send reports, vote and comment. Open: Waitron's feature form, production automatic
+   Local rehearsals cover sending reports, voting and anonymous comments. Open: Waitron's feature form, production automatic
    receipts and private bug status, operator access, privacy, retention and erasure rules, and a mail
    route for operator notices. Settle comment retention and erasure before enabling comments beyond the
    disposable demo. [Detail](backlog/operator-console.md).
@@ -476,7 +476,8 @@ fixtures still do not check.
   becomes necessary.
 - **Job time budgets.** Qualify package and whole-run duration against the
   [owner's targets](#ci-policy), and [healthy cache-miss runs](backlog/ci-cache-saving.md#cache-miss-job-budget-qualification-d507)
-  for the definitions sampled only on hits (D507). For a recurring account HTTP slowdown, check the
+  for the definitions sampled only on hits (D507). Portal and registration jobs still pass
+  [five minutes](backlog/ci-cache-saving.md#portal-shard-job-budget-d546-qualification) (D546). For a recurring account HTTP slowdown, check the
   [measured allocation](ci-package-selection.md#keep-slow-files-apart).
 - **Browser setup.** Hosted browser qualification still owns removal of the retained
   apt-only setup. Qualify changed [browser sources and Linux supervision](backlog/linux-download-supervision.md#browser-source-qualification-still-open),

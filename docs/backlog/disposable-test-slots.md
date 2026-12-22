@@ -18,9 +18,9 @@ stays separate.
   from different workloads and prove no saving. On 7 December the App passed 4,000 at 10:38Z
   (4,725 by 10:50Z), and Waitron's Server health read fresh zero-slot capacity at 10:40Z and
   10:41Z with zero running, though the controller was still admitting jobs. The controller
-  installed on 21 December 2026 (Cloud `2a7982dae`) carries the fixes for both: A1910 reports real
-  occupancy during a hold, and A1923 asks GitHub for job lists and runner state less often.
-  Measure the hour on it.
+  installed on 21 December 2026 (Cloud `2a7982dae`) carries A1910, which reports real
+  occupancy during a hold, and A1923, which asks GitHub for job lists and runner state less often.
+  A1923's saving is unmeasured; measure the hour on this controller.
 - Qualify the hosted-routing publication window on the next matched release, including
   draining existing server-labelled work, native qualification and restoring the saved mode.
 - Qualify dashboard shards 5–6 (Waitron A1398-2), changed guest dependencies with the

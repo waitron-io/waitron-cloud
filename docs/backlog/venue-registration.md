@@ -15,6 +15,8 @@ attempt limits and binding.
   recovery rules. Cloud revocation alone, or the owner's confirmation that the old server is
   unavailable, does not prove that an offline server has stopped trading. Recovery approval also
   requires acceptance of data loss, and replacement its own explicit confirmation.
+- Replacement uses fresh keys and has separate local-manager and Cloud-owner confirmation.
+- Local business confirmation stays required.
 - Keep pairing, machine-proof and access-lease formats in Waitron's published
   `@waitron-io/contract`; Cloud keeps its configured trust and fixed wire vectors.
 - Five wrong codes against a known request UUID close that request. That known-ID denial remains a
@@ -30,6 +32,8 @@ attempt limits and binding.
   lookup, and test relay use during setup remain open. The
   [setup pairing plan](../superpowers/plans/2026-11-20-cloud-setup-pairing.md)
   tracks that slice.
+- Test that restoring data alone does not grant primary authority and that a returning
+  old server follows Waitron's recovery rules.
 - Add the final-backup handover after stopping writes during a planned move.
 - Qualify production activation, route-switch interruption checks, production service setup and
   replacement self-service. Expand diagnostics and planned-handover support before production rollout.
@@ -39,6 +43,8 @@ attempt limits and binding.
 - Before public exposure, choose exact retention cutoffs for installation operation
   results and pairing requests, and define revocation-audit retention separately. The cleanup command
   enables no category automatically.
+- Choose audit retention for the immutable customer audit events of pairing approvals, credential
+  renewals and revocations.
 - Rehearse the coordinated issuer key rotation in the selected deployment
   ([outage drill](../control-plane-outages.md)).
 - Measure per-IP denial-of-service behavior for venues sharing NAT and known request IDs.
