@@ -944,8 +944,9 @@ implementation or production evidence.
   leaves public hosting, DNS/certificate delivery and provider qualification open.
   The [one-host account setup](../deploy/one-host/README.md) covers local
   HTTPS and signed pairing, an email worker, and signup limited to one invited
-  address. Local tests cover each piece. The Spain pilot still needs the full
-  owner journey rehearsed, the [live email step](production-email-implementation.md#what-the-live-step-needs),
+  address. On 22 December 2026 an invited owner signed up, paired a test box and reset
+  a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
+  still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
   the guest-only tunnel and menu switch qualified on the Spain deployment,
   a public guest check on the production setup, encrypted off-host backup recovery,
   live qualification of the [outside email alert](../deploy/outside-monitor/README.md)
