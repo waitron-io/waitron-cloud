@@ -293,12 +293,13 @@ Start with the venue’s public menu address. Use trusted HTTPS and a browser
 session with no sign-in. For Spain’s production pilot, use the production box
 configured for the venue and Spanish cell. [Production settings](waitron-integration-contract.md#live-guest-menu-controls)
 
-For the temporary account-to-gateway check, use one paired preproduction box
-and the [named test-box settings](waitron-integration-contract.md#box-tunnel-key-submission).
-From the account host, check trusted HTTPS to the gateway, the public menu and
-photo, and HTTP 404 on a staff path. Check that the public staff hostname refuses
-TLS. Revoke the test installation and restore the original account and gateway
-settings after the check, including on failure.
+For the first check on Spain's one-host Cloud, pair a spare box through Prepare.
+Use the ordinary menu settings with the gateway on the preparation cell
+([guide](../deploy/one-host/README.md#add-the-guest-menu)). From the account host,
+check trusted HTTPS to the gateway, the public menu and photo, and HTTP 404 on a
+staff path. Check that the public staff hostname refuses TLS and that the portal
+still opens. Then follow the steps below. After the check, including on failure,
+revoke the test installation and set the gateway back to the cell it served before.
 
 In a paired Test Cloud rehearsal, use the existing
 [menu switch instructions](test-cloud.md#rehearse-the-synthetic-venues-live-menu).

@@ -949,15 +949,18 @@ implementation or production evidence.
   address. On 22 December 2026 an invited owner signed up, paired a Waitron
   server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
   still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
-  a rehearsal of the [optional menu gateway and certificate worker](../deploy/one-host/README.md#add-the-guest-menu)
-  with a real box, including [taking a preparation venue live](../deploy/one-host/README.md#take-a-preparation-venue-live)
-  with `CLOUD_PREPARATION_GO_LIVE` on before anyone prints its QR code,
+  Waitron A2269 so that an ordinary box can connect during Prepare,
+  a real snapshot upload and restore across [go-live](../deploy/one-host/README.md#take-a-preparation-venue-live)
+  before `CLOUD_PREPARATION_GO_LIVE` is turned on,
+  a menu request limit that suits a venue's shared Wi-Fi,
   the guest-only tunnel and menu switch qualified on the Spain deployment,
   a public guest check on the production setup, the open backup steps below
   and sizing of the complete workload.
-  D713 makes one named preproduction box available for the gateway check with
-  [temporary settings](waitron-integration-contract.md#box-tunnel-key-submission).
-  The deployed-account check and withdrawal of the exception remain open.
+  On 22 December 2026 the [menu gateway and certificate worker](../deploy/one-host/README.md#add-the-guest-menu)
+  served real Waitron boxes in a local rehearsal, and one venue kept its menu address
+  at go-live. It used stand-ins for AWS, Let's Encrypt, the tax agency check and the Waitron release.
+  The [deployed check](test-cloud-service-controls.md#check-the-public-menu-as-a-guest) uses the ordinary
+  settings. The D713 named-box exception goes, with the other pilot settings, once it passes.
   [D716](superpowers/plans/2026-12-11-d716-one-cloud-venues.md) still needs
   the matching Waitron release that reads the Cloud demo expiry before opening
   demo signup.

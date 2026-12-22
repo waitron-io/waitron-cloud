@@ -1,6 +1,6 @@
 # Run the Spain account portal on one host
 
-Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup stays closed by default. You can [invite one owner](#invite-one-owner), who then receives account email through the optional email worker. The [guest menu](#add-the-guest-menu) is optional and has not been tried with a real box, and [live email has its own list](../../docs/production-email-implementation.md#what-the-live-step-needs).
+Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup stays closed by default. You can [invite one owner](#invite-one-owner), who then receives account email through the optional email worker. The [guest menu](#add-the-guest-menu) is optional. It was rehearsed with real boxes on 22 December 2026, with stand-ins for AWS and Let's Encrypt, and [live email has its own list](../../docs/production-email-implementation.md#what-the-live-step-needs).
 
 ## Start a local rehearsal
 
@@ -13,7 +13,7 @@ install -d -m 700 "$HOME/.config/waitron-one-host"
 install -m 600 deploy/one-host/.env.example "$HOME/.config/waitron-one-host/.env"
 ```
 
-Keep the `.env` file and your TLS private key outside the repository so the image build cannot copy them. Use a URL-safe database password such as the output of `openssl rand -hex 32`. Generate independent 32-byte hexadecimal values for `CLOUD_HTTP_RATE_KEY` and for each of the email, factor and pairing key sets. Enter each key set as a JSON object such as `{"local":"<generated-hex-key>"}`. The object key must match the corresponding active key ID. For `CLOUD_INSTALLATION_ISSUER_KEY`, generate an Ed25519 private key and encode its PKCS#8 DER bytes as base64url.
+Keep the `.env` file and your TLS private key outside the repository so the image build cannot copy them. Use a URL-safe database password such as the output of `openssl rand -hex 32`. Generate independent 32-byte hexadecimal values for `CLOUD_HTTP_RATE_KEY` and for each of the email, factor and pairing key sets. Enter each key set as a JSON object such as `{"local":"<generated-hex-key>"}`. The object key must match the corresponding active key ID. For `CLOUD_INSTALLATION_ISSUER_KEY`, generate an Ed25519 private key and encode its PKCS#8 DER bytes as base64url: `openssl genpkey -algorithm ed25519 -outform DER | base64 | tr '+/' '-_' | tr -d '=\n'`.
 
 Run Compose from a shell without exported `CLOUD_*` variables, since Compose gives shell values precedence over the settings file. Set `CLOUD_HTTPS_HOST` to the hostname and, for a port other than 443, the port that clients use. Use an explicit listening IP and port in `CLOUD_HTTPS_BIND`. The sample binds to loopback. Set `CLOUD_TLS_DIR` to the absolute path of a folder that holds `proxy.pem`, the certificate chain followed by its private key. Keep only that file there, because the proxy container can read the whole folder. Compose refuses to start the proxy if the folder is missing. If `proxy.pem` is missing or damaged, the proxy keeps restarting, and `logs proxy` shows why. Set `CLOUD_PASSWORD_CORPUS` to the absolute path of a file of SHA-256 password hashes, one hexadecimal digest per line. The private network uses `10.79.0.0/24`, so run it on a Docker host where that subnet is free.
 
@@ -73,9 +73,9 @@ Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign i
 
 The [customer menu settings](../../docs/waitron-integration-contract.md#box-tunnel-key-submission) describe what the account, gateway and box check.
 
-Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `menu-worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once.
+Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `menu-worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once. The gateway refuses more than 160 menu requests a minute from one address, and guests on the venue's Wi-Fi share one. Reading a menu with 19 photos took 24 requests, so about six guests a minute can open it there.
 
-**Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has not been tried with a real box on this stack. Leave `CLOUD_DEMO_PAIRING` off.
+**Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has worked in a rehearsal, with stand-ins for the tax agency check and the Waitron release. Moving a venue's Cloud backups at go-live has not been tried here. Leave `CLOUD_DEMO_PAIRING` off.
 
 A *cell* is one gateway with its own range of box addresses. Create both cells, `production` for real venues and `preparation` for preparation venues. Run one gateway at a time, because each needs UDP port 51820 on its own public address. A second venue of the other kind needs a second public address first (about 3.65 US dollars a month) and a second gateway, which this stack does not run.
 
@@ -107,7 +107,7 @@ cp deploy/one-host/worker.example.json "$remote/worker/worker.json"
 touch "$remote/worker.env"
 ```
 
-Run `uuidgen | tr A-Z a-z` twice for the two cell ids. In `worker/worker.json`, replace the two sample `cellId` values and the sample email address. The certificate authority sends its notices to that address. The worker tries to publish every cell in the database, so the [status check](#check-that-it-works) counts a cell missing from this file under `retrying`, then under `failed`.
+Run `uuidgen | tr A-Z a-z` twice for the two cell ids. In `worker/worker.json`, replace the two sample `cellId` values and the sample email address. The certificate authority sends its notices to that address. Use Let's Encrypt's practice directory only with a throwaway venue: phones and Cloud's own check refuse its certificates, so the box shows no link, and the worker keeps a practice certificate until it is due for renewal. The worker tries to publish every cell in the database, so the [status check](#check-that-it-works) counts a cell missing from this file under `retrying`, then under `failed`.
 
 Fill in `worker.env`. Only the menu worker receives it. `docker compose config` prints it, so do not share that output. If both names live in one hosted zone, repeat its id.
 
@@ -164,7 +164,7 @@ In these patterns `*` also matches dots, so they cover the `prep.es.waitron.io` 
 
 ### Create the cells and start
 
-Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair.
+Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair. The box must connect while you set it up through Prepare. Until Waitron A2269 lands, that needs its first Cloud key written by hand; otherwise setup says "Cloud sign-in is unavailable on this box."
 
 ```dotenv
 COMPOSE_PROFILES=menu
@@ -204,7 +204,7 @@ done
 compose up -d --wait --wait-timeout 90
 ```
 
-The portal does not depend on the gateway, so this command can fail while the portal works. Run `compose ps` to see which service is unhealthy.
+Create each cell once. For a cell that already exists, the command prints only `remote.command_failed` and changes nothing. The portal does not depend on the gateway, so `up` can fail while the portal works. Run `compose ps` to see which service is unhealthy.
 
 ### Check that it works
 
@@ -214,7 +214,7 @@ The gateway turns unhealthy within about ten minutes of the worker stopping, and
 compose exec menu-worker node packages/remote-access/src/reconciler-cli.ts /worker/worker.json --status
 ```
 
-`retrying` counts jobs that failed and will run again. Faults with DNS names and menu certificates stay here, because those jobs never stop trying. `failed` counts gateway list and staff certificate jobs that stopped after eight tries. Both should be 0.
+`retrying` counts jobs that failed and will run again. Faults with DNS names and menu certificates stay here, because those jobs never stop trying. `failed` counts gateway list and staff certificate jobs that stopped after eight tries. Both should be 0. Do not replace the menu worker while it is getting a certificate: in the rehearsal, the next try came ten minutes later.
 
 Cloud opens each venue's menu in turn through its public name, then waits a minute before the next round. The box shows the menu link and QR code only after that works, so this machine must be able to reach its own public address.
 
@@ -224,7 +224,9 @@ Cloud opens each venue's menu in turn through its public name, then waits a minu
 
 This stack gives the account no backup settings. A venue whose backup location is already saved in Cloud cannot finish going live here: Cloud refuses the last step and the preparation box stays current.
 
-The new real box asks to go live and the venue's owner approves it in the portal. There is no way back to preparation. Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step. The venue's menu is down until you do, the new box has connected and the menu worker has got a new certificate. If it stays down, check the box's connection and [the worker's jobs](#check-that-it-works). Only one gateway runs, so the menus of all other preparation venues close when you switch. Then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
+Do not edit an imported menu on the real box until it is connected: Waitron refuses with "<menu> has changed since import." until the menu is put back exactly as it was.
+
+The new real box asks to go live and the venue's owner approves it in the portal. There is no way back to preparation. Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step. The venue's menu is down until you do, the new box has connected and the menu worker has got a new certificate. The rehearsal took 64 seconds, without real DNS or certificate waits. If it stays down, check the box's connection and [the worker's jobs](#check-that-it-works). Only one gateway runs, so the menus of all other preparation venues close when you switch. Then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
 ### Change cell, turn the menu off or restore the database
 
