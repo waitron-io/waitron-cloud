@@ -20,7 +20,7 @@ function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronB
    ${row(c.menuBlockAuthorityReason,block.explanation)}
    ${block.scope===null?nothing:row(c.menuBlockScope,`${block.scope.trim().replace(/\.$/,'')}. ${c.menuBlockNoPlaces}`)}
    ${row(c.menuBlockChallengeOrder,block.challenge)}${address?row(c.menuBlockQuestions,address):nothing}`
-   :html`${row(c.menuBlockRule,block.rule)}${row(c.menuBlockFacts,block.facts)}
+   :html`${row(c.menuBlockRule,block.ground==='terms'?`${c.menuBlockSection} ${block.rule}`:block.rule)}${row(c.menuBlockFacts,block.facts)}
    ${row(c.menuBlockReport,block.reportLed?c.menuBlockReported:c.menuBlockNotReported)}${row(c.menuBlockWho,c.menuBlockPerson)}
    ${address?row(c.menuBlockChallenge,html`${beforeAddress}${address}${afterAddress}`):nothing}`}
   </dl>${block.ownerBlocked?html`<p>${c.menuBlockOwnerToo}</p>`:nothing}`;

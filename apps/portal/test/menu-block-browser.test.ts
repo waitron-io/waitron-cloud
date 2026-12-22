@@ -67,14 +67,14 @@ const words={
    ['How to challenge this',`Write to ${contactEmail} or go to court.`]],
   order:[['Reason','Official order'],['Authority',order.authority],['Order','1/2026, 21 Dec 2026'],['The authority’s reason',order.explanation],
    ['Where the order applies','Synthetic place. Waitron cannot limit a block to certain places.'],['How to challenge the order',order.challenge],['Questions',contactEmail]],
-  terms:'Against Waitron’s terms',closed:'Guest menu: Blocked by Waitron'},
+  terms:'Against Waitron’s terms',section:['Rule','Section 4'],closed:'Guest menu: Blocked by Waitron'},
  es:{blocked:'Bloqueada por Waitron',owner:'También has bloqueado esta carta. Tu bloqueo seguirá cuando Waitron retire el suyo.',
   common:[['Desde','22 dic 2026 12:04'],['Qué se ha bloqueado','Todas tus cartas en internet, en todos los países'],['Cuánto tiempo','Hasta que Waitron retire su bloqueo']],
   law:[['Motivo','Contenido ilegal'],['Norma',law.rule],['Hechos',law.facts],['¿Recibió Waitron una denuncia?','Sí'],['Quién lo decidió','Una persona, no un programa'],
    ['Cómo impugnarlo',`Escribe a ${contactEmail} o acude a los tribunales.`]],
   order:[['Motivo','Orden oficial'],['Autoridad',order.authority],['Orden','1/2026, 21 dic 2026'],['Motivo de la autoridad',order.explanation],
    ['Dónde se aplica la orden','Synthetic place. Waitron no puede limitar un bloqueo a determinados lugares.'],['Cómo impugnar la orden',order.challenge],['Preguntas',contactEmail]],
-  terms:'Contrario a las condiciones de Waitron',closed:'Carta para clientes: Bloqueada por Waitron'},
+  terms:'Contrario a las condiciones de Waitron',section:['Norma','Apartado 4'],closed:'Carta para clientes: Bloqueada por Waitron'},
 };
 
 for(const locale of ['en','es'] as const){
@@ -94,12 +94,12 @@ for(const locale of ['en','es'] as const){
     await assertAccessible(p.page);
    }finally{await p.context.close();}
   });
- test(`a block under Waitron's terms, with no report, names the terms: ${locale}`,async()=>{
-  const p=await portal({...law,ground:'terms',reportLed:false},{locale});
+ test(`a block under Waitron's terms, with no report, names the terms and the section: ${locale}`,async()=>{
+  const p=await portal({...law,ground:'terms',rule:'4',reportLed:false},{locale});
   try{
    await p.open();
-   const [reason,,,report]=(await p.rows()).slice(3);
-   assert.deepEqual([reason![1],report![1]],[w.terms,'No']);
+   const [reason,rule,,report]=(await p.rows()).slice(3);
+   assert.deepEqual([reason![1],rule,report![1]],[w.terms,w.section,'No']);
   }finally{await p.context.close();}
  });
  test(`the owner's own block is explained below the facts: ${locale}`,async()=>{
