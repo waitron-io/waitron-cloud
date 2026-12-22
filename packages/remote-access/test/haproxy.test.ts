@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID,randomBytes} from 'node:crypto';
 import {test} from 'node:test';
-import {renderHaproxy,renderWireGuard} from '../src/config.ts';
+import {guestConnections,renderHaproxy,renderWireGuard} from '../src/config.ts';
 const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:'sol.example.test',address:'10.77.0.2',port:443,peerPublicKey:randomBytes(32).toString('base64')};
 test('staff routing is exact and public TLS terminates on a separate trusted proxy hop',()=>{
  const config=renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:'/run/public-certs'});
@@ -36,4 +36,13 @@ test('hosted tills use exact staff TLS passthrough to the private venue port',()
  assert.match(config,/^backend hosted_staff\n  server till 10\.80\.115\.2:8443 maxconn 32$/m);
  assert.throws(()=>renderHaproxy([],{...options,guestOnly:true}),/invalid_gateway_options/);
  assert.throws(()=>renderHaproxy([],{...options,traffic:{socket:'/run/gateway.sock',operationalSources:['127.0.0.1']}}),/invalid_gateway_options/);
+});
+
+test('400 guests, 200 of them from one address, leave staff their share of the gateway’s connections',()=>{
+ const config=renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:'/run/public-certs'});
+ assert.equal(guestConnections,400);
+ assert.match(config,/^global\n  maxconn 1100$/m);
+ assert.match(config,/^  tcp-request connection reject if \{ sc0_conn_cur gt 200 \}\n  tcp-request connection reject if \{ sc0_conn_rate gt 400 \}$/m);
+ assert.match(config,/^backend public_tls\n  server edge 127\.0\.0\.1:8444 send-proxy-v2 maxconn 400$/m);
+ assert.match(config,/^  server gate 127\.0\.0\.1:8080 maxconn 400$/m);
 });

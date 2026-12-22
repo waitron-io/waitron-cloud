@@ -6,7 +6,7 @@ import {spawn,execFileSync,type ChildProcess} from 'node:child_process';
 import {setTimeout as delay} from 'node:timers/promises';
 import {GatewayForwardReports} from './gateway-forward-reports.ts';
 import {GatewayAuthority} from './authority.ts';
-import {gatewayAlpnPort,renderHaproxy,renderWireGuard} from './config.ts';
+import {gatewayAlpnPort,guestConnections,renderHaproxy,renderWireGuard} from './config.ts';
 import {gatewayTrafficOptions,trafficManifestOptions,gatewayTrafficFingerprint} from './gateway-traffic-options.ts';
 import {gatewayTrafficRuntimeConfiguration,gatewayTrafficRuntimeOptions} from './gateway-traffic-runtime-options.ts';
 import {GatewayTrafficRuntime} from './gateway-traffic-runtime.ts';
@@ -98,7 +98,7 @@ const forwardReports=new GatewayForwardReports(authority,{directory:process.env.
 const gate=createPublicGate<GatewayRoute>({beginForward:(route,startedAt)=>forwardReports.beginForward(route,startedAt),
  key:await readFile(botKeyFile),ca:process.env.GATEWAY_UPSTREAM_CA?await readFile(process.env.GATEWAY_UPSTREAM_CA):undefined,routes:()=>authority.routes,
  ...gateOptions});
-const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000},gate.handle);server.maxConnections=128;
+const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000},gate.handle);server.maxConnections=guestConnections;
 await new Promise<void>(resolve=>server.listen(8080,'127.0.0.1',resolve));
 // Delivery can wait seconds per child. Authority expiry and withdrawal must keep their own clock.
 let trafficPending:Promise<void>|undefined;

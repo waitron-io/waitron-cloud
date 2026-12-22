@@ -80,7 +80,7 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
  const root=await mkdtemp(join(tmpdir(),'cloud-gate-pki-'));
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=staff.sol.example.test','-addext','subjectAltName=DNS:staff.sol.example.test','-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=staff.sol.example.test','-addext','subjectAltName=DNS:staff.sol.example.test,DNS:staff.luna.example.test','-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const key=await readFile(join(root,'key.pem')),certificate=await readFile(join(root,'cert.pem'));await rm(root,{recursive:true});
  let upstream=0;let headers:Record<string,unknown>={};
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
@@ -1046,7 +1046,7 @@ test('gateway menu options use the box’s dedicated port only with explicit opt
 
 const productionMenuEnabled={NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'};
 
-test('production gate forwards only menu traffic',async t=>{
+test('production gate forwards only menu and ordering traffic',async t=>{
  const gateKey=randomBytes(32);
  const legacy=await fixture(undefined,{gateKey,respond:(_req,res)=>res.end()});
  t.after(()=>legacy.close());
@@ -1062,7 +1062,7 @@ test('production gate forwards only menu traffic',async t=>{
    for(const path of ['/public/availability','/_cloud/challenge','/_cloud/challenge.js','/_cloud/worker.js',
     '/pos','/api/session','/management-api/session','/setup-api','/setup-assets','/recovery-api','/locked-api',
     '/print-api','/webhooks','/health','/help','/legal','/media','/public','/handover','/carry-on','/restore-clock',
-    '/setup','/till','/assets','/api/es?guest=1']){
+    '/setup','/app','/till','/assets','/api/es?guest=1']){
     assert.equal((await f.send(path,{cookie})).status,404,path+' with switch '+enabled);
    }
    assert.equal((await f.send('/_cloud/solve',{cookie},'POST','{}')).status,404);
@@ -1237,4 +1237,478 @@ test('public menu returns 503 at its deadline even when the authority reader sta
   assert.equal(response.status,503);
   assert.equal(f.gate.stats().menu?.active,0);
  }finally{await f.close();}
+});
+
+const orderId='50000000-0000-4000-8000-000000000012';
+const orderLive='/_order/api/live/collect';
+const orderPages=['/_order/collect','/_order/t/'+'A_-9'.repeat(6),'/_order/o/'+'k.ey'.repeat(5),'/_order/back/'+orderId];
+const orderPrivate=['/_order/api/order','/_order/api/table','/_order/api/table/'+orderId];
+const orderReads=[orderLive,'/_order/api/live/'+orderId,`/_order/api/menu/${orderId}/es-ES`,...orderPrivate,'/_order/api/payments/'+orderId];
+const orderPolicy="default-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+const json={'content-type':'application/json'};
+async function assertOrderRefusal(response:Response,status:number,code:string){
+ assert.equal(response.status,status);
+ assert.equal(response.headers.get('content-type'),'application/json');
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ assert.deepEqual(await response.json(),{error:{code,params:{}}});
+}
+
+for(const gatewayEnv of [menuEnabled,productionMenuEnabled])test(`ordering pages and reads reach the box with only the headers they need (${Object.keys(gatewayEnv)[1]})`,async t=>{
+ t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:204}));
+ const seen:[string,string,string|undefined][]=[];
+ const f=await fixture(undefined,{gatewayEnv,installationId:'40000000-0000-4000-8000-000000000013',respond:(req,res)=>{
+  assert.deepEqual(Object.keys(req.headers).filter(name=>name!=='authorization').sort(),['accept','accept-language','connection','host']);
+  seen.push([req.method!,req.url!,req.headers.authorization]);
+  res.end('from the box');
+ }});
+ t.after(()=>f.close());
+ const headers={accept:'*/*','accept-language':'es',authorization:'Bearer pass',cookie:'session=private',origin:'https://'+host};
+ for(const path of [...orderPages,...orderReads]){
+  const response=await f.send(path,headers);
+  assert.equal(response.status,200,path);
+  assert.equal(await response.text(),'from the box');
+  assert.deepEqual(seen.splice(0),[['GET',path,orderPrivate.includes(path)?'Bearer pass':undefined]]);
+ }
+ for(const path of orderPages){
+  assert.equal((await f.send(path,headers,'HEAD')).status,200,path);
+  assert.deepEqual(seen.splice(0),[['HEAD',path,undefined]]);
+  assert.equal((await f.send(path,headers,'POST')).status,405,path);
+ }
+ for(const path of orderReads){
+  await assertOrderRefusal(await f.send(path,headers,'POST'),405,'request.method');
+  assert.equal((await f.send(path,headers,'HEAD')).status,405,path);
+ }
+ assert.deepEqual(seen,[]);
+});
+
+test('an address close to an ordering address never reaches the box',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:204}));
+ for(const gatewayEnv of [menuEnabled,productionMenuEnabled]){
+  const f=await fixture(undefined,{gatewayEnv,installationId:'40000000-0000-4000-8000-000000000013',respond:(_req,res)=>res.end()});
+  t.after(()=>f.close());
+  const upper='ABCDEF00-0000-4000-8000-000000000012';
+  for(const path of ['/_order','/_order/','/_order/other','/_order/api/other','/_order/api/orders','/_order/collect/','/_order//collect','//_order/collect',
+   '/_order%2fcollect','/_order/api%2Forder','/_order/../_order/collect','/_order/./collect','/_order/collect%00','/_order/collect#x','/_Order/collect',
+   '/_order/t/'+'a'.repeat(21),'/_order/t/'+'a'.repeat(44),'/_order/t/'+'a'.repeat(22)+'.','/_order/o/'+'a'.repeat(15),'/_order/o/'+'a'.repeat(513),
+   '/_order/back/'+upper,'/_order/api/live/'+upper,'/_order/api/live/other','/_order/api/table/'+upper,'/_order/api/table/','/_order/api/payments',
+   `/_order/api/menu/${orderId}`,`/_order/api/menu/${orderId}/e`,`/_order/api/menu/${orderId}/${'e'.repeat(36)}`,`/_order/api/menu/${orderId}/es_ES`]){
+   const response=await f.send(path,menuAccept);
+   assert.equal(response.status,404,path);
+   if(path.startsWith('/_order/'))assert.match(response.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
+  }
+  assert.equal(f.count(),0);
+ }
+});
+
+test('a query on an ordering address is dropped before the box and the shared copy',async t=>{
+ const targets:string[]=[];
+ const f=await fixture(undefined,{respond:(req,res)=>{targets.push(req.url!);res.writeHead(200,pageCache).end('copy '+targets.length);}});
+ t.after(()=>f.close());
+ assert.equal((await f.send(`/_order/back/${orderId}?x=1`)).status,200);
+ assert.equal((await f.send('/_order/api/order?x=/_order/api/table')).status,200);
+ for(const query of ['?a=1','?','?b=2?c=3',''])assert.equal(await (await f.send(orderLive+query)).text(),'copy 3');
+ assert.deepEqual(targets,['/_order/back/'+orderId,'/_order/api/order',orderLive]);
+});
+
+test('only live, menu and collect replies are shared and every other reply is no-store',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(200,{...pageCache,age:'0'}).end('bill '+f.count())});
+ t.after(()=>f.close());
+ for(const [path,seconds] of [[orderLive,5],['/_order/api/live/'+orderId,5],[`/_order/api/menu/${orderId}/es`,60],['/_order/collect',60]] as const){
+  const first=await f.send(path),second=await f.send(path);
+  assert.equal(first.headers.get('cache-control'),'public, max-age='+seconds);
+  assert.equal(await second.text(),await first.text(),path);
+  f.advance(seconds*1000);
+  assert.equal(await (await f.send(path)).text(),'bill '+f.count());
+ }
+ const shared=f.count();
+ assert.equal(shared,8);
+ for(const path of [...orderPrivate,'/_order/api/payments/'+orderId,...orderPages.slice(1)]){
+  const bills:string[]=[];
+  for(const phone of ['A','B']){
+   const response=await f.send(path,{authorization:'Bearer '+phone});
+   assert.equal(response.headers.get('cache-control'),'no-store',path);
+   assert.equal(response.headers.get('age'),null);
+   bills.push(await response.text());
+  }
+  assert.notEqual(bills[0],bills[1],path);
+ }
+});
+
+test('the box’s own JSON refusals reach the phone whole and are never stored',async t=>{
+ let status=401;
+ const f=await fixture(undefined,{respond:(_req,res)=>{
+  res.writeHead(status,{...pageCache,'content-type':'application/json; charset=utf-8','retry-after':'7','set-cookie':'private=value'});
+  res.end(JSON.stringify({error:{code:'box.said',params:{status,call:f.count()}}}));
+ }});
+ t.after(()=>f.close());
+ for(status of [401,404,409,410,429])for(const path of [orderLive,'/_order/api/order'])for(let phone=0;phone<2;phone++){
+  const response=await f.send(path);
+  assert.equal(response.status,status);
+  assert.equal(response.headers.get('content-type'),'application/json; charset=utf-8');
+  assert.equal(response.headers.get('retry-after'),'7');
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(response.headers.get('set-cookie'),null);
+  assert.deepEqual(await response.json(),{error:{code:'box.said',params:{status,call:f.count()}}});
+ }
+});
+
+test('a box refusal is withheld once sharing stops',async t=>{
+ let checks=0;
+ const f=await fixture(undefined,{authorize:async()=>++checks<2,respond:(_req,res)=>res.writeHead(409,json).end('{"error":{}}')});
+ t.after(()=>f.close());
+ await assertOrderRefusal(await f.send('/_order/api/order'),404,'ordering.not_offered');
+ assert.equal(f.count(),1);
+});
+
+for(const ended of ['sharing','route'])test(`an ordering reply is withheld when its ${ended} ends while the body arrives`,async t=>{
+ let allowed=true,checks=0;
+ const f=await fixture(undefined,{authorize:async()=>{checks++;return allowed;},respond:async(_req,res)=>{
+  res.writeHead(200,{...pageCache,...json}).write('{"copy":');
+  if(f.count()===1){await delay(80);if(ended==='route')f.withdraw();else allowed=false;}
+  res.end(f.count()+'}');
+ }});
+ t.after(()=>f.close());
+ await assertOrderRefusal(await f.send(orderLive),404,'ordering.not_offered');
+ assert.equal(checks,2);
+ if(ended==='route')return;
+ allowed=true;
+ assert.equal(await (await f.send(orderLive)).text(),'{"copy":2}');
+});
+
+test('a page’s HEAD passes on the box’s JSON refusal, which has no body to read',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(409,json).end('{"error":{}}')});
+ t.after(()=>f.close());
+ assert.equal((await f.send('/_order/collect',{},'HEAD')).status,409);
+});
+
+test('box replies that are not usable become Cloud’s own refusals',async t=>{
+ let respond:RequestListener=()=>{};
+ const f=await fixture(undefined,{respond:(req,res)=>respond(req,res)});
+ t.after(()=>f.close());
+ for(const [name,status,code,reply] of [
+  ['text 404',404,'ordering.not_offered',(_req,res)=>res.writeHead(404).end('404 Not Found')],
+  ['text 429',429,'limit.reached',(_req,res)=>res.writeHead(429).end('busy')],
+  ['text 401',503,'venue.unavailable',(_req,res)=>res.writeHead(401).end('no')],
+  ['500',503,'venue.unavailable',(_req,res)=>res.writeHead(500,json).end('{"error":"database"}')],
+  ['redirect',503,'venue.unavailable',(_req,res)=>res.writeHead(302,{location:'/'}).end()],
+  ['cut off',503,'venue.unavailable',(_req,res)=>{res.writeHead(200,{...json,'content-length':'50'}).write('{"par');setTimeout(()=>res.destroy(),30);}],
+  ['cut off refusal',503,'venue.unavailable',(_req,res)=>{res.writeHead(409,json).write('{"par');setTimeout(()=>res.destroy(),30);}],
+  ['broken JSON 409',503,'venue.unavailable',(_req,res)=>res.writeHead(409,json).end('{"error":')],
+  ['broken JSON 404',404,'ordering.not_offered',(_req,res)=>res.writeHead(404,json).end('{"error":')],
+  ['broken JSON 429',429,'limit.reached',(_req,res)=>res.writeHead(429,json).end('{"error":')],
+  ['oversized',503,'venue.unavailable',(_req,res)=>res.writeHead(200,json).end(Buffer.alloc(2*1024*1024+1))],
+  ['closed',503,'venue.unavailable',req=>{req.socket.destroy();}],
+ ] as [string,number,string,RequestListener][]){
+  respond=reply;
+  const response=await f.send(orderLive);
+  if(status!==404)assert.equal(response.headers.get('retry-after'),'1',name);
+  await assertOrderRefusal(response,status,code);
+  const page=await f.send('/_order/collect',menuAccept);
+  assert.equal(page.status,status,name);
+  assert.match(page.headers.get('content-type')!,/^text\/html/);
+  assert.match(page.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
+  assert.match(await page.text(),status===404?/This menu is unavailable/:status===429?/Too many requests/:/Try again shortly/);
+ }
+});
+
+test('ordering has its own allowance of 1,200 requests a minute for one address',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(200,pageCache).end('ok')});
+ t.after(()=>f.close());
+ for(let attempt=1;attempt<=1200;attempt++)assert.equal((await f.send('/_order/collect')).status,200,`request ${attempt}`);
+ f.advance(20_000);
+ const refused=await f.send(orderLive);
+ assert.equal(refused.headers.get('retry-after'),'40');
+ await assertOrderRefusal(refused,429,'limit.reached');
+ assert.equal((await f.send(orderLive,{'x-waitron-client-ip':'192.0.2.3'})).status,200);
+ assert.equal((await f.send(menuPath)).status,200);
+ f.advance(40_000);
+ for(let attempt=1;attempt<=160;attempt++)await f.send(menuPath);
+ assert.equal((await f.send(menuPath)).status,429);
+ assert.equal((await f.send(orderLive)).status,200);
+});
+
+test('an ordering read with a body or an upgrade is refused before the box',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.end()});
+ t.after(()=>f.close());
+ await assertOrderRefusal(await f.send(orderLive,{'content-length':'2'},'GET','{}'),413,'request.too_large');
+ await assertOrderRefusal(await f.send(orderLive,{connection:'Upgrade',upgrade:'websocket'}),413,'request.too_large');
+ assert.equal(f.count(),0);
+});
+
+for(const [name,busy,free] of [['menus','/synthetic-menu',orderLive],['ordering',orderLive,'/synthetic-menu']] as const)
+test(`busy ${name} at every venue leave the other kind its places`,async t=>{
+ const otherHost='luna.example.test',other={host:otherHost,'x-waitron-sni':otherHost};
+ const waiting:(()=>void)[]=[];
+ let hold=false;
+ const f=await fixture(undefined,{
+  additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:otherHost,staffHostname:'staff.sol.example.test',address:'127.0.0.1',port:1}],
+  authorize:async()=>{if(hold&&waiting.length<16)await new Promise<void>(resolve=>{waiting.push(resolve);});return true;},
+  respond:(_req,res)=>res.writeHead(200,pageCache).end('ok'),
+ });
+ t.after(()=>f.close());
+ for(const headers of [{},other])assert.equal((await f.send(busy,headers)).status,200);
+ hold=true;
+ const inFlight=Promise.all([{},other].flatMap(headers=>Array.from({length:8},()=>f.send(busy,headers))));
+ void inFlight.catch(()=>{});
+ try{
+  for(let i=0;i<200&&waiting.length<16;i++)await delay(5);
+  assert.equal(waiting.length,16);
+  assert.equal((await f.send(busy)).status,429);
+  assert.equal((await f.send(free)).status,200);
+ }finally{for(const release of waiting)release();await inFlight;}
+});
+
+test('two ordering reads hold a venue’s ordering places at the box while menus still load',async t=>{
+ const held:ServerResponse[]=[];
+ const f=await fixture(undefined,{respond:(req,res)=>{if(req.url===menuPath)res.end('menu');else held.push(res);}});
+ const pending=[f.send('/_order/api/order'),f.send('/_order/api/table')];
+ t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
+ for(let i=0;i<200&&held.length<2;i++)await delay(5);
+ assert.equal(held.length,2);
+ const refused=await f.send('/_order/api/order');
+ assert.equal(refused.headers.get('retry-after'),'1');
+ await assertOrderRefusal(refused,429,'limit.reached');
+ assert.equal(held.length,2);
+ assert.equal(await (await f.send(menuPath)).text(),'menu');
+});
+
+test('ordering pages carry the box’s security policy, or the agreed one when it sends none',async t=>{
+ const policy=orderPolicy+"; font-src 'self'";
+ let headers:Record<string,string>={};
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(200,{'content-type':'text/html',...headers}).end('page')});
+ t.after(()=>f.close());
+ for(const path of orderPages){
+  headers={};
+  assert.equal((await f.send(path)).headers.get('content-security-policy'),orderPolicy);
+  headers={'content-security-policy':policy};
+  const page=await f.send(path);
+  assert.equal(page.headers.get('content-security-policy'),policy);
+  assert.equal(page.headers.get('referrer-policy'),'no-referrer');
+ }
+ assert.equal((await f.send(menuPath)).headers.get('content-security-policy'),null);
+});
+
+test('only the venue’s main address may lead to the collection page',async t=>{
+ let location='/_order/collect';
+ const f=await fixture(undefined,{...gatewayGuestMenu(menuEnabled,false),authorize:async()=>true,respond:(_req,res)=>res.writeHead(302,{location}).end()});
+ t.after(()=>f.close());
+ for(const root of ['/','/?utm=1']){
+  const response=await f.send(root);
+  assert.equal(response.status,302);
+  assert.equal(response.headers.get('location'),'/_order/collect');
+ }
+ for(const path of [menuPath,'/_order/collect'])assert.equal((await f.send(path)).status,503,path);
+ for(location of ['/_order/collect?x=1','/_order/collect/','/_order/back/'+orderId,'//_order/collect'])assert.equal((await f.send('/')).status,503,location);
+});
+
+test('the production gate keeps the device app address off the public menu',async t=>{
+ t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:204}));
+ let location='/app';
+ const f=await fixture(undefined,{gatewayEnv:productionMenuEnabled,installationId:'40000000-0000-4000-8000-000000000013',respond:(_req,res)=>res.writeHead(302,{location}).end()});
+ t.after(()=>f.close());
+ for(const path of ['/app','/app/es','/app?x=1'])assert.equal((await f.send(path)).status,404,path);
+ assert.equal(f.count(),0);
+ assert.equal((await f.send('/')).status,503);
+});
+
+function openPhone(port:number,path:string){
+ const phone=request({host:'127.0.0.1',port,path,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}});
+ phone.on('error',()=>{});
+ phone.end();
+ return {phone,headers:once(phone,'response')};
+}
+/** A front door whose phones never take a body, without depending on how much the kernel buffers. */
+async function unreadDownloads(t:TestContext,gate:Awaited<ReturnType<typeof fixture>>['gate']){
+ let started=0;
+ const server=createServer((req,res)=>{res.write=()=>{started++;return false;};gate.handle(req,res);});
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const address=server.address();assert.ok(address&&typeof address!=='string');
+ return {open:(path:string)=>{const {phone,headers}=openPhone(address.port,path);void headers.catch(()=>{});return phone;},started:()=>started};
+}
+async function until(done:()=>boolean){for(let i=0;i<200&&!done();i++)await delay(5);assert.ok(done());}
+
+test('phones that do not read their replies give their ordering places back once',async t=>{
+ const held:ServerResponse[]=[];
+ const f=await fixture(undefined,{respond:(req,res)=>{if(req.url==='/_order/api/table')held.push(res);else res.end('next');}});
+ const pending:Promise<Response>[]=[];
+ const downloads=await unreadDownloads(t,f.gate);
+ const phones=[downloads.open('/_order/api/order'),downloads.open('/_order/api/order')];
+ t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
+ await until(()=>downloads.started()===2);
+ assert.equal((await f.send('/_order/api/table/'+orderId)).status,200);
+ assert.equal(f.gate.stats().order?.active,2);
+ phones[0]!.destroy();
+ await until(()=>f.gate.stats().order?.active===1);
+ pending.push(f.send('/_order/api/table'),f.send('/_order/api/table'));
+ await until(()=>held.length===2);
+ await assertOrderRefusal(await f.send('/_order/api/table'),429,'limit.reached');
+ assert.equal(held.length,2);
+});
+
+test('phones asking for the same live reply at once share one box request, each with its own sharing check',async t=>{
+ let checks=0,live:ServerResponse|undefined;
+ const f=await fixture(undefined,{authorize:async()=>{checks++;return true;},respond:(req,res)=>{if(req.url===orderLive)live=res;else res.end('private');}});
+ t.after(()=>f.close());
+ const phones=Array.from({length:6},()=>f.send(orderLive));
+ void Promise.allSettled(phones);
+ await until(()=>live!==undefined);
+ await delay(60);
+ assert.equal(await (await f.send('/_order/api/order')).text(),'private');
+ checks=0;
+ live!.writeHead(200,pageCache).end('shared');
+ for(const phone of phones){
+  const response=await phone;
+  assert.equal(response.status,200);
+  assert.equal(await response.text(),'shared');
+ }
+ assert.equal(f.count(),2);
+ assert.equal(checks,6);
+});
+
+test('a phone that does not read a shared ordering reply keeps nobody else waiting',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(200,pageCache).end('shared')});
+ t.after(()=>f.close());
+ const downloads=await unreadDownloads(t,f.gate);
+ downloads.open(orderLive);
+ await until(()=>downloads.started()===1);
+ assert.equal((await f.send(orderLive)).status,200);
+ assert.equal(f.gate.stats().order?.active,1);
+ assert.equal(f.count(),1);
+});
+
+test('a phone that does not read an ordering reply that cannot be stored keeps nobody else waiting',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.end('not shared')});
+ t.after(()=>f.close());
+ const downloads=await unreadDownloads(t,f.gate);
+ downloads.open(orderLive);
+ await until(()=>downloads.started()===1);
+ assert.equal((await f.send(orderLive)).status,200);
+ assert.equal(f.gate.stats().order?.active,1);
+ assert.equal(f.count(),2);
+});
+
+test('a waiting phone that leaves does not end the shared ordering read it waited for',async t=>{
+ let first:ServerResponse|undefined;
+ const f=await fixture(undefined,{respond:(_req,res)=>{if(first)res.writeHead(200,pageCache).end('second');else first=res;}});
+ t.after(()=>f.close());
+ const phones=[f.send(orderLive)];
+ await until(()=>first!==undefined);
+ const {phone,headers}=openPhone(f.bound.port,orderLive);
+ void headers.catch(()=>{});
+ await delay(60);
+ phone.destroy();
+ phones.push(f.send(orderLive));
+ void Promise.allSettled(phones);
+ await delay(60);
+ first!.writeHead(200,pageCache).end('first');
+ for(const waiting of phones)assert.equal(await (await waiting).text(),'first');
+ assert.equal(f.count(),1);
+});
+
+test('a shared ordering read stuck at a replaced box does not hold up phones at the new one',async t=>{
+ let stuck:ServerResponse|undefined;
+ const f=await fixture(undefined,{respond:(_req,res)=>{if(stuck)res.writeHead(200,pageCache).end('new box');else stuck=res;}});
+ t.after(()=>f.close());
+ void f.send(orderLive).catch(()=>{});
+ await until(()=>stuck!==undefined);
+ f.replaceBox();
+ const response=await f.send(orderLive);
+ assert.equal(response.status,200);
+ assert.equal(await response.text(),'new box');
+ assert.equal(f.count(),2);
+});
+
+for(const outcome of ['closed','phone left','sharing refused','not stored'])test(`the next phone takes over a shared ordering read after: ${outcome}`,async t=>{
+ let first:ServerResponse|undefined,checks=0;
+ const f=await fixture(undefined,{authorize:async()=>++checks!==2||outcome!=='sharing refused',respond:(_req,res)=>{
+  if(first)res.writeHead(200,pageCache).end('second');else first=res;
+ }});
+ t.after(()=>f.close());
+ const {phone,headers}=openPhone(f.bound.port,orderLive);
+ void headers.catch(()=>{});
+ await until(()=>first!==undefined);
+ const next=f.send(orderLive);
+ void next.catch(()=>{});
+ await delay(60);
+ assert.equal(f.count(),1);
+ if(outcome==='closed')first!.destroy();
+ else if(outcome==='phone left')phone.destroy();
+ else first!.writeHead(200,outcome==='not stored'?{}:pageCache).end('first');
+ const response=await next;
+ assert.equal(response.status,200);
+ assert.equal(await response.text(),'second');
+ assert.equal(f.count(),2);
+ if(outcome==='closed'||outcome==='sharing refused')assert.equal((await headers)[0].statusCode,outcome==='closed'?503:404);
+});
+
+test('phones whose shared ordering copy expires during the sharing check ask the box once between them',async t=>{
+ let hold=false;
+ const waiting:(()=>void)[]=[];
+ const f=await fixture(undefined,{authorize:async()=>{if(hold)await new Promise<void>(resolve=>{waiting.push(resolve);});return true;},
+  respond:async(_req,res)=>{const copy=f.count();await delay(40);res.writeHead(200,pageCache).end('copy '+copy);}});
+ t.after(()=>f.close());
+ assert.equal(await (await f.send(orderLive)).text(),'copy 1');
+ hold=true;
+ const phones=[f.send(orderLive),f.send(orderLive)];
+ void Promise.allSettled(phones);
+ await until(()=>waiting.length===2);
+ hold=false;f.advance(5000);
+ for(const release of waiting)release();
+ for(const phone of phones)assert.equal(await (await phone).text(),'copy 2');
+ assert.equal(f.count(),2);
+});
+
+test('private ordering reads made at once each return their own reply',async t=>{
+ const held:[string|undefined,ServerResponse][]=[];
+ const f=await fixture(undefined,{respond:(req,res)=>{
+  held.push([req.headers.authorization,res]);
+  if(held.length===2)for(const [pass,response] of held.splice(0).reverse())response.writeHead(200,pageCache).end('bill for '+pass);
+ }});
+ t.after(()=>f.close());
+ for(const path of orderPrivate){
+  const replies=await Promise.all(['Bearer A','Bearer B'].map(async authorization=>(await f.send(path,{authorization})).text()));
+  assert.deepEqual(replies,['bill for Bearer A','bill for Bearer B'],path);
+ }
+});
+
+test('a HEAD on an ordering page leaves the next GET its whole body',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(200,{...pageCache,'content-length':'4'}).end('page')});
+ t.after(()=>f.close());
+ for(const path of orderPages){
+  const head=await f.send(path,{},'HEAD');
+  assert.equal(head.headers.get('content-length'),'4');
+  assert.equal(await head.text(),'');
+  assert.equal(await (await f.send(path)).text(),'page',path);
+ }
+ assert.equal(f.count(),8);
+});
+
+test('two venues reading the same ordering address at once each get their own box’s reply',async t=>{
+ const otherHost='luna.example.test',staffHostname='staff.luna.example.test',held:[string,ServerResponse][]=[];
+ const f=await fixture(undefined,{additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:otherHost,staffHostname,address:'127.0.0.1',port:1}],
+  respond:(req,res)=>{
+   held.push([req.headers.host!,res]);
+   if(held.length===2)for(const [box,response] of held.splice(0).reverse())response.writeHead(200,pageCache).end(box);
+  }});
+ t.after(()=>f.close());
+ for(const path of [orderLive,orderLive,'/_order/api/order']){
+  const replies=await Promise.all(([{},{host:otherHost,'x-waitron-sni':otherHost}] as Record<string,string>[]).map(async headers=>(await f.send(path,headers)).text()));
+  assert.deepEqual(replies,['staff.sol.example.test',staffHostname],path);
+ }
+ assert.equal(f.count(),4);
+});
+
+for(const [failure,fail] of [
+ ['closed',(_req,res)=>{res.destroy();}],
+ ['cut off',(_req,res)=>{res.writeHead(200,json).write('{"par');setTimeout(()=>res.destroy(),30);}],
+ ['stalled',(_req,res)=>{res.writeHead(200,json).write('{"par');}],
+] as [string,RequestListener][])test(`an ordering place comes back after the box’s reply is ${failure}`,{timeout:15000},async t=>{
+ const f=await fixture(undefined,{respond:(req,res)=>{if(f.count()<3)fail(req,res);else res.end('ok');}});
+ t.after(()=>f.close());
+ const started=performance.now();
+ for(const response of await Promise.all([f.send('/_order/api/order'),f.send(orderLive)]))await assertOrderRefusal(response,503,'venue.unavailable');
+ assert.ok(performance.now()-started<10_000);
+ assert.equal(f.gate.stats().order?.active,0);
+ assert.equal((await f.send(orderLive)).status,200);
 });
