@@ -1573,22 +1573,32 @@ export function createObserverLogin({api, mailbox, readMail, email, password, co
       pending = {seen, challengeToken: reply.body.challengeToken, started: now(), expiryLine};
     }
     const challenge = pending;
-    const mailTrace = {skipped: 0};
-    const message = await trace('mail-delivered', async () => {
-      for (;;) {
-        const candidate = await readMail(email, challenge.seen, signal);
-        if (candidate.Text.split('\n').some(line => normalizeWhitespace(line) === challenge.expiryLine)) return candidate;
-        assert.ok(candidate.ID && !challenge.seen.has(candidate.ID), 'p1.signin_mail_id');
-        challenge.seen.add(candidate.ID);
-        mailTrace.skipped++;
-      }
-    }, mailTrace);
-    const code = /^\d{6}$/m.exec(message.Text)?.[0]; assert.ok(code, 'p1.signin_mail');
-    const messageId = /^<?([a-f0-9-]{36}@[A-Za-z0-9.-]{1,253})>?$/.exec(message.MessageID)?.[1];
-    const username = /^[a-z0-9][a-z0-9.-]{0,252}$/.test(message.Username ?? '') ? message.Username : undefined;
-    // Two challenges can have the same printed expiry. Only the endpoint can confirm a code.
-    pending = undefined;
-    return trace('confirmation', () => api('/api/account/login/email',
-      {challengeToken: challenge.challengeToken, code, ...(rememberBrowser ? {rememberBrowser} : {})}, {}, undefined, undefined, signal), {messageId, ...(username && {username})});
+    const readMatchingMail = () => {
+      const mailTrace = {skipped: 0};
+      return trace('mail-delivered', async () => {
+        for (;;) {
+          const candidate = await readMail(email, challenge.seen, signal);
+          if (candidate.Text.split('\n').some(line => normalizeWhitespace(line) === challenge.expiryLine)) return candidate;
+          assert.ok(candidate.ID && !challenge.seen.has(candidate.ID), 'p1.signin_mail_id');
+          challenge.seen.add(candidate.ID);
+          mailTrace.skipped++;
+        }
+      }, mailTrace);
+    };
+    let message = await readMatchingMail();
+    // Two challenges can have the same printed expiry. Only the endpoint can confirm a code, and a
+    // wrong one leaves the challenge open until its attempts run out: five in this file's sign-in policy.
+    for (let attempt = 1; ; attempt++) {
+      const code = /^\d{6}$/m.exec(message.Text)?.[0]; assert.ok(code, 'p1.signin_mail');
+      const messageId = /^<?([a-f0-9-]{36}@[A-Za-z0-9.-]{1,253})>?$/.exec(message.MessageID)?.[1];
+      const username = /^[a-z0-9][a-z0-9.-]{0,252}$/.test(message.Username ?? '') ? message.Username : undefined;
+      pending = undefined;
+      const reply = await trace('confirmation', () => api('/api/account/login/email',
+        {challengeToken: challenge.challengeToken, code, ...(rememberBrowser ? {rememberBrowser} : {})}, {}, undefined, undefined, signal), {messageId, ...(username && {username})});
+      if (reply.status !== 401 || reply.body?.error !== 'credentials_invalid' || attempt === 5) return reply;
+      challenge.seen.add(message.ID);
+      // Report the refusal, rather than the wait, when no other matching email arrives.
+      try {message = await readMatchingMail();} catch {return reply;}
+    }
   };
 }

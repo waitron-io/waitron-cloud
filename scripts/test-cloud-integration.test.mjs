@@ -53,6 +53,56 @@ test('one failed owned cleanup cannot leave other removable resources behind', a
 });
 
 // Removing signup, either real client, lease/configuration exchange or exact cleanup breaks this journey.
+const wrongCode = {status: 401, body: {error: 'credentials_invalid'}};
+async function signInWith({codes, replies}) {
+  const {createObserverLogin} = await load();
+  const inbox = codes.map((code, index) => ({ID: 'mail-' + index, MessageID: '<' + String(index).repeat(36) + '@example.test>',
+    Text: 'Code\n' + code + '\nThis single-use code expires on 22 Dec 2026 at 12:04 (Central European Time).'}));
+  const sent = [];
+  let challenges = 0;
+  const login = createObserverLogin({email: 'observer@example.test', password: 'synthetic', mailbox: async () => ({messages: []}),
+    async readMail(_email, seen) {
+      const message = inbox.find(({ID}) => !seen.has(ID));
+      if (!message) throw Error('integration.mail_missing');
+      return message;
+    },
+    async api(path, body) {
+      if (path === '/api/account/login') return {status: 202, body: {emailRequired: true,
+        challengeToken: 'challenge-' + ++challenges, expiresAt: '2026-12-22T11:04:40.000Z'}};
+      sent.push([body.challengeToken, body.code]);
+      return replies[body.code] ?? wrongCode;
+    }});
+  return {reply: await login(), sent};
+}
+
+test('observer sign-in reads past a delayed code from the same minute', async () => {
+  const accepted = {status: 200, body: {}};
+  const {reply, sent} = await signInWith({codes: ['111111', '222222'], replies: {222222: accepted}});
+  assert.equal(reply, accepted);
+  assert.deepEqual(sent, [['challenge-1', '111111'], ['challenge-1', '222222']]);
+});
+
+test('observer sign-in returns the last refusal when no other email arrives', async () => {
+  const {reply, sent} = await signInWith({codes: ['111111'], replies: {}});
+  assert.equal(reply, wrongCode);
+  assert.equal(sent.length, 1);
+});
+
+test('observer sign-in stops after five refused codes', async () => {
+  const {reply, sent} = await signInWith({codes: ['1', '2', '3', '4', '5', '6'].map(digit => digit.repeat(6)), replies: {}});
+  assert.equal(reply, wrongCode);
+  assert.equal(sent.length, 5);
+});
+
+test('observer sign-in returns any other refusal without trying another email', async () => {
+  for (const other of [{status: 429, body: {error: 'rate_limited'}}, {status: 503, body: {error: 'temporarily_unavailable'}},
+    {status: 401, body: {error: 'session_expired'}}]) {
+    const {reply, sent} = await signInWith({codes: ['111111', '222222'], replies: {111111: other}});
+    assert.equal(reply, other);
+    assert.equal(sent.length, 1);
+  }
+});
+
 test('two demo Waitron venues pair free and paid signup accounts through trusted HTTPS', {
   skip: !process.env.TEST_CLOUD_INTEGRATION_IMAGE || !process.env.TEST_CLOUD_INTEGRATION_WAITRON_IMAGE,
   timeout: 300000,
