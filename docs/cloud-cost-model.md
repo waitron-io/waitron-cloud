@@ -182,7 +182,7 @@ The current model reports 37 named capability or evidence gaps.
 | metrics-alerts | required | platform | series count, alarm count, external check frequency | Local collector holds no history and cannot alert on its own disappearance. |
 | audit | required | usage | privileged records and provider event volume | Audit retention and selected CloudTrail configuration are owner choices. |
 | spend-controls | required | platform | budget/report/API frequency | Cost Explorer API list term is known; monthly calls and optional budget actions/reports are not selected. |
-| mail | required | external | messages, attachments, retries and provider tier | Spain mail provider not selected; no live mail authorised. |
+| mail | required | external | messages, attachments, retries and provider tier | Live account email authorised for one pilot owner only. |
 | ses-candidate | candidate | usage | Stockholm SES recipients/attachments | Attachments/extras unknown; not an adopted relay. |
 | ci | required | external | rounded job minutes, cache/artifact storage | Standard Linux minute price is separate from AWS; included account allowance and monthly quantity unknown. |
 | fiscal-api | historical | usage | measured registry calls/retries | The obsolete registry and live producer are removed. Saved measurements remain historical; no current registry service or external fee is selected. |

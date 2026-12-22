@@ -1160,7 +1160,7 @@
         "complaint"
       ],
       "priceIds": [],
-      "gap": "Spain mail provider not selected; no live mail authorised.",
+      "gap": "Live account email authorised for one pilot owner only.",
       "choiceGroup": null,
       "dependsOn": [],
       "sources": [

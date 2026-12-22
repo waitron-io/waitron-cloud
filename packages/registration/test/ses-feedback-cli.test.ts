@@ -161,6 +161,8 @@ function venueTrialBinding(purposes=['cloud-account-email','venue-email'],useFal
  return {input:{...input,venueIdentityArn},policy:{...policy,smtpBindings}};
 }
 
+const stockholmTestDigest='ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681';
+
 test('the test venue reader requires the combined binding, retained keys and explicit role credentials',async()=>{
  const command=await cli();
  const {testVenueSesFeedbackPolicy}=await import('../src/ses-feedback-test-venue-policy.ts');
@@ -171,7 +173,7 @@ test('the test venue reader requires the combined binding, retained keys and exp
  try{
   writeFileSync(setup.file,JSON.stringify(input));
   assert.equal(typeof command.configuredTestVenueSesFeedbackConsumer,'function','missing test venue reader configuration');
-  const pinned=(settings:unknown)=>testVenueSesFeedbackPolicy(settings,'ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681');
+  const pinned=(settings:unknown)=>testVenueSesFeedbackPolicy(settings,stockholmTestDigest);
   const loaded=command.configuredTestVenueSesFeedbackConsumer(env,pinned);
   assert.deepEqual(loaded.config.purposes,['cloud-account-email','venue-email']);
   assert.equal(loaded.config.venueIdentityArn,input.venueIdentityArn);
@@ -194,8 +196,6 @@ test('the test venue reader requires the combined binding, retained keys and exp
   }
  }finally{setup.close();}
 });
-
-const stockholmTestDigest='ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681';
 
 test('the live email worker refuses the file that the Stockholm reader accepts',async()=>{
  const {testVenueSesFeedbackPolicy}=await import('../src/ses-feedback-test-venue-policy.ts');

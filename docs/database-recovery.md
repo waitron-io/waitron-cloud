@@ -30,7 +30,7 @@ the dump and its checksum together and stop if either backup command fails.
 
 On the recovery host, set `dump` to the absolute path of the backup and put its
 checksum beside it.
-Keep the retained email, rate, factor, pairing and issuer keys in `TARGET_ENV`.
+Keep the retained email, rate, factor, pairing, issuer and mail recipient keys in `TARGET_ENV`.
 PostgreSQL does not recreate those keys from the dump. If both projects use the
 same host and one-host network, take the source project down before starting the
 replacement. Run `source_cloud down` to release the port and network and keep
@@ -114,8 +114,10 @@ sends one email, so treat it as open until the "resumed" email.
 Cloud's owner does this with their own Amazon sign-in, because the machine cannot read its backups. The
 database does not contain these items, so save them at switch-on and after every key change:
 
-- the settings file, with its email, sign-in, pairing and box-licence keys, `CLOUD_FACTOR_POLICY`
-  and mail login, and the mail relay's CA file if `CLOUD_SMTP_CA_FILE` is set;
+- the settings file, with its email, sign-in, pairing, box-licence and mail recipient keys,
+  `CLOUD_FACTOR_POLICY` and mail login; the mail relay's CA file if `CLOUD_SMTP_CA_FILE` is set;
+  and the Paris settings file if `CLOUD_SES_SETTINGS_FILE` is set. Put that file back at the path
+  the setting names, mode 600, before you start the email worker;
 - the password-hash file and the exact Cloud version;
 - the certificate and its private key, only until [automatic renewal](../deploy/one-host/README.md#renew-the-certificate)
   is switched on, because each renewal then makes a new key;

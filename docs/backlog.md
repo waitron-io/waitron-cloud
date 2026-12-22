@@ -462,8 +462,9 @@ supported recovery path yet. Open:
   [limits](production-email-implementation.md#what-the-owner-allowed) are one owner, no key
   cancelled, returned mail read by hand and nothing sent before the owner switches it on. The
   design is due before a second customer.
-- Before a second customer: delete account email records when their time is up, at the latest
-  December 2029. Today the database refuses to delete them.
+- Before a second customer: delete the record of each send attempt (its time and a keyed form of
+  the address) when its time is up, at the latest December 2029. Today the database refuses to
+  delete those records.
 - Collecting authenticated provider samples, queue encryption, IAM and real dead-letter
   transfer, operator permission provisioning, provider-only removal, production provider
   acquisition and enablement. `Rendering Failure` and other extra event types still refuse.

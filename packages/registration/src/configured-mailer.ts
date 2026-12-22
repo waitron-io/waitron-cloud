@@ -6,7 +6,7 @@ import {spainAccountMailPolicy} from './ses-feedback-pinned-policy.ts';
 import {RelayKeys,type RelayKeyConfig} from './relay-payload.ts';
 import type {SesHandoffConfig} from './mail-attempts.ts';
 
-/** Configuration files supply bindings, never the policy that qualifies those bindings. */
+/** Configuration files supply bindings. Only a policy or fingerprint in the code can approve them. */
 export function configuredSesHandoff(policy:SesFeedbackPolicy|((input:unknown)=>SesFeedbackPolicy)=spainAccountMailPolicy):SesHandoffConfig|undefined{
  const env=process.env;
  if(env.CLOUD_MAIL_PROVIDER!=='ses')return;

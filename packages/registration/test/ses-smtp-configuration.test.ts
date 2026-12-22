@@ -4,8 +4,8 @@ import {mkdtempSync,writeFileSync,rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
+import {registerHooks} from 'node:module';
 import * as configured from '../src/configured-mailer.ts';
-import {spainAccountMailPolicy} from '../src/ses-feedback-pinned-policy.ts';
 import {feedbackFixture} from './fixtures/ses-feedback.ts';
 
 test('SES configuration files require independent qualification and retained recipient keys',()=>{
@@ -38,26 +38,40 @@ test('SES configuration files require independent qualification and retained rec
  }finally{process.env=original;rmSync(directory,{recursive:true,force:true});}
 });
 
-function parisWorker(t:{after(run:()=>void):void}){
+// A separate copy of the worker's loader keeps its default policy; only the approved fingerprint is the fixture's.
+async function parisLoader():Promise<typeof configured>{
+ const loader=new URL('../src/configured-mailer.ts?paris-fixture',import.meta.url).href;
+ const pinned=new URL('../src/ses-feedback-pinned-policy.ts',import.meta.url).href;
+ const hooks=registerHooks({resolve(specifier,context,next){
+  if(context.parentURL===loader&&specifier==='./ses-feedback-pinned-policy.ts')return {
+   url:'data:text/javascript,'+encodeURIComponent(`import {spainAccountMailPolicy as real} from ${JSON.stringify(pinned)};
+    export const spainAccountMailPolicy=input=>real(input,'63e07fe5c53504c58bcfeef73a2a64f0ca1e33349cc5beb9625a1cd4dc9e45be');`),shortCircuit:true};
+  return next(specifier,context);
+ }});
+ try{return await import(loader);}finally{hooks.deregister();}
+}
+
+async function parisWorker(t:{after(run:()=>void):void}){
+ const {configuredSesHandoff}=await parisLoader();
  const original=process.env,directory=mkdtempSync(join(tmpdir(),'ses-paris-')),path=join(directory,'config.json');
  t.after(()=>{process.env=original;rmSync(directory,{recursive:true,force:true});});
  process.env={CLOUD_MAIL_TRANSPORT:'smtp',CLOUD_MAIL_PROVIDER:'ses',CLOUD_SES_FEEDBACK_CONFIG_FILE:path,
   CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID:'v1',CLOUD_MAIL_RECIPIENT_KEYS:JSON.stringify({v1:'11'.repeat(32)})};
  return {input:feedbackFixture('eu-west-3').input,read(settings:unknown){
   writeFileSync(path,JSON.stringify(settings));
-  return configured.configuredSesHandoff(value=>spainAccountMailPolicy(value,'63e07fe5c53504c58bcfeef73a2a64f0ca1e33349cc5beb9625a1cd4dc9e45be'));
+  return configuredSesHandoff();
  }};
 }
 
-test('the live worker accepts the approved Paris file',t=>{
- const {input,read}=parisWorker(t);
+test('the live worker accepts the approved Paris file',async t=>{
+ const {input,read}=await parisWorker(t);
  const {config}=read(input)!;
  assert.equal(config.scope.region,'eu-west-3');assert.equal(config.smtpHost,'email-smtp.eu-west-3.amazonaws.com');
  assert.deepEqual(config.purposes,['cloud-account-email']);
 });
 
-test('the live worker refuses the Paris file with one changed value',t=>{
- const {input,read}=parisWorker(t);
+test('the live worker refuses the Paris file with one changed value',async t=>{
+ const {input,read}=await parisWorker(t);
  assert.throws(()=>read({...input,topicArn:input.topicArn+'-other'}),/^Error: Invalid SES mail configuration$/);
 });
 

@@ -3,7 +3,7 @@ import type {SesFeedbackConfig,SesFeedbackPolicy} from './ses-feedback-config.ts
 
 const parisDigest='b7527698875eaf97dac8555457a4c1d5f0a5bb22f092a755d9fb4a5d182538b4';
 
-export function sesSettingsFingerprint(input:unknown):string {
+function sesSettingsFingerprint(input:unknown):string {
  const {scope:{country,providerAccountId,region},policyRevision,revision:bindingRevision,purposes,
   identityArn,venueIdentityArn,configurationSetArn,topicArn,queueArn,queueUrl,dlqArn,smtpHost,smtpPort}=input as SesFeedbackConfig;
  const binding={country,providerAccountId,region,policyRevision,bindingRevision,purposes,
@@ -26,5 +26,5 @@ export function pinnedSesFeedbackPolicy(input:unknown,digest:string,evidenceId:s
 }
 
 export function spainAccountMailPolicy(input:unknown,digest=parisDigest):SesFeedbackPolicy {
- return pinnedSesFeedbackPolicy(input,digest,'ev-ses-account-mail-v1');
+ return pinnedSesFeedbackPolicy(input,digest,'d102-paris-pilot-2026-12-22');
 }

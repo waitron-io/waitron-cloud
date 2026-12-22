@@ -106,7 +106,9 @@ and interrupted migration recovery.
 This is an internal admission boundary. No product adapter calls it yet, no
 production setter is exposed, and migrations insert no policy or venue binding.
 You still need the later placement, credential and outbound integrations before
-this check enforces a service boundary. Spain's production flow list stays empty.
+this check enforces a service boundary. `spainCountryPolicy` still lists no flows. The
+account email worker uses a separate policy for one
+[approved Paris file](production-email-implementation.md#the-paris-settings-file).
 
 
 ## Keep SES account sharing separate from offline policy checks
