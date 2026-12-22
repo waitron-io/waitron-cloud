@@ -14,7 +14,7 @@ test('Spanish signup preserves values through switching language and validates b
     assert.equal(await page.getByLabel('New password').inputValue(), 'short');
     await page.getByRole('button', {name: 'Create account', exact: true}).click();
     assert.equal(await page.locator('input[name=password]').getAttribute('aria-invalid'),'true');
-    assert.ok(await page.locator('wt-form-error-summary').getByText('Use at least 15 characters.').isVisible());
+    assert.ok(await page.locator('wt-input[name=password]').getByText('Use at least 15 characters.').isVisible());
     const requests: Record<string, string>[] = [];
     await page.route('**/api/account/signup/complete', async route => {
       requests.push(route.request().postDataJSON());
@@ -37,7 +37,7 @@ test('password limits count Unicode and UTF-8 independently', async () => {
     for (const password of ['🔑'.repeat(14),'é'.repeat(513)]) {
       await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:'Create account',exact:true}).click();
       assert.equal(await page.locator('input[name=password]').getAttribute('aria-invalid'),'true');assert.equal(bodies.length,0);
-      if (password.length === 513) assert.ok(await page.locator('wt-form-error-summary').getByText('This password is too long. Use fewer characters.').isVisible());
+      if (password.length === 513) assert.ok(await page.locator('wt-input[name=password]').getByText('This password is too long. Use fewer characters.').isVisible());
     }
     await page.locator('input[name=password]').fill('é'.repeat(512));
     await page.getByRole('button',{name:'Create account',exact:true}).click();
@@ -62,7 +62,7 @@ test('compromised password responses identify the password field in both languag
         await page.goto(`${f.origin}/signup#token=${'a'.repeat(43)}&lang=${locale}`);
         await page.locator('input[name=password]').fill('a compromised café password');
         await page.getByRole('button',{name:locale==='en'?'Create account':'Crear cuenta',exact:true}).click();
-        await page.locator('wt-form-error-summary').getByText(copy,{exact:true}).waitFor();
+        await page.locator('wt-input[name=password]').getByText(copy,{exact:true}).waitFor();
         assert.equal(await page.locator('input[name=password]').getAttribute('aria-invalid'),'true');
         assert.equal(await page.locator('input[name=password]').evaluate(element=>{const root=element.getRootNode();return root instanceof ShadowRoot&&root.activeElement===element;}),true);
         assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -75,7 +75,7 @@ test('compromised password responses identify the password field in both languag
   } finally {await f.close();}
 });
 
-test('a confirmed screening outage tells both languages to retry instead of claiming an uncertain write', async () => {
+test('a confirmed screening outage says the service is unavailable in both languages instead of claiming an uncertain write', async () => {
   const f=await startPortalFixture();
   try {
     for(const locale of ['en','es'] as const){
@@ -85,7 +85,7 @@ test('a confirmed screening outage tells both languages to retry instead of clai
         await page.goto(`${f.origin}/reset-password#token=${'a'.repeat(43)}&lang=${locale}`);
         await page.locator('input[name=password]').fill('an acceptable café password');
         await page.getByRole('button',{name:locale==='en'?'Save new password':'Guardar nueva contraseña',exact:true}).click();
-        await page.getByText(locale==='en'?'This service is temporarily unavailable. Try again.':'El servicio no está disponible temporalmente. Vuelve a intentarlo.',{exact:true}).waitFor();
+        await page.getByText(locale==='en'?'This service is temporarily unavailable.':'El servicio no está disponible temporalmente.',{exact:true}).waitFor();
         assert.equal(await page.getByText(locale==='en'?'We could not confirm the result. You can try signing in with the password you chose, or deliberately retry this form.':'No hemos podido confirmar el resultado. Puedes intentar iniciar sesión con la contraseña que has elegido o volver a enviar este formulario.',{exact:true}).count(),0);
       } finally {await page.close();}
     }
@@ -102,7 +102,7 @@ test('an unrecognised gateway failure leaves a completion result uncertain', asy
       await page.locator('input[name=password]').fill('an acceptable café password');
       await page.getByRole('button',{name:'Create account',exact:true}).click();
       await page.getByText('We could not confirm the result. You can try signing in with the password you chose, or deliberately retry this form.',{exact:true}).waitFor();
-      assert.equal(await page.getByText('This service is temporarily unavailable. Try again.',{exact:true}).count(),0);
+      assert.equal(await page.getByText('This service is temporarily unavailable.',{exact:true}).count(),0);
     } finally {await page.close();}
   } finally {await f.close();}
 });

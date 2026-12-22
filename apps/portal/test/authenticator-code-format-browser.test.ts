@@ -38,20 +38,23 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     else{await page.locator('.authenticator h3').waitFor();if(flow==='activate'){await page.getByRole('button',{name:c.factorEnable,exact:true}).click();await page.locator('input[name=factorConfirmation]').waitFor();}}
     const field=page.locator(`wt-input[name=${flow==='activate'?'factorConfirmation':'factorProof'}]`),input=field.locator('input');
     const submit=page.getByRole('button',{name:login?c.factorVerify:flow==='remove'?c.factorRemove:c.factorActivate,exact:true});
-    const feedback=login?page.locator('wt-form-error-summary'):page.locator('.authenticator > p[role=alert]');
+    const feedback=login?page.locator('.form-message'):page.locator('.authenticator > p[role=alert]');
+    // Signing in marks the code's own field; the red line holds only what the server refused.
+    const formatFeedback=login?field:feedback;
     async function enter(code:string){await input.fill(code);}
     writes.length=0;
     for(const code of ['12345','1234567','12345a']){
      await enter(code);await submit.click();assert.deepEqual(writes,[],'malformed input never reaches the server');
-     await feedback.getByText(message,{exact:true}).waitFor();assert.equal(await field.getByText(message,{exact:true}).count(),1);assert.equal(await input.getAttribute('aria-invalid'),'true');assert.equal(await input.inputValue(),code);
+     await formatFeedback.getByText(message,{exact:true}).waitFor();assert.equal(await field.getByText(message,{exact:true}).count(),1);assert.equal(await input.getAttribute('aria-invalid'),'true');assert.equal(await input.inputValue(),code);
+     if(login)assert.equal(await feedback.count(),0);
     }
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     if(process.env.AUTHENTICATOR_FORMAT_RECEIPT_DIR){await mkdir(process.env.AUTHENTICATOR_FORMAT_RECEIPT_DIR,{recursive:true});await field.scrollIntoViewIfNeeded();await page.screenshot({path:`${process.env.AUTHENTICATOR_FORMAT_RECEIPT_DIR}/${locale}-${theme}-${width}-${flow}.png`});}
     if(flow!=='activate'){
-     await page.getByRole('combobox',{name:c.factorProofType,exact:true}).selectOption('recovery');await enter('ABC');await submit.click();assert.deepEqual(writes,[]);await feedback.getByText(message,{exact:true}).waitFor();
+     await page.getByRole('combobox',{name:c.factorProofType,exact:true}).selectOption('recovery');await enter('ABC');await submit.click();assert.deepEqual(writes,[]);await formatFeedback.getByText(message,{exact:true}).waitFor();
      await page.getByRole('combobox',{name:c.factorProofType,exact:true}).selectOption('totp');
     }
-    await enter(' \t ');await submit.click();await feedback.getByText(c.factorCodeRequired,{exact:true}).waitFor();assert.deepEqual(writes,[]);
+    await enter(' \t ');await submit.click();await formatFeedback.getByText(c.factorCodeRequired,{exact:true}).waitFor();assert.deepEqual(writes,[]);
     await enter('123 456');await submit.click();await feedback.getByText(login?c.factorUnavailable:c.factorCheckSettings,{exact:true}).waitFor();assert.equal(await field.getByText(message,{exact:true}).count(),0);assert.equal(await input.getAttribute('aria-invalid'),'false');
     const endpoint=login?'/login/factor':`/authenticator/${flow}`;
     assert.deepEqual(writes,[{path:endpoint,body:login?{challengeToken:token,proof:{kind:'totp',code:'123456'}}:flow==='remove'?{password,proof:{kind:'totp',code:'123456'}}:{pendingToken:token,code:'123456'}}]);

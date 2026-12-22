@@ -81,7 +81,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await price.waitFor();
   await timing.waitFor();
   assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');
-  assert.equal(await section.locator('time').textContent(),locale==='en'?'6 December 2026':'6 de diciembre de 2026');
+  assert.equal(await section.locator('time').textContent(),locale==='en'?'6 Dec 2026':'6 dic 2026');
   assert.equal(await section.getByRole('button',{name:c.billingStart,exact:true}).count(),0);
   await section.getByRole('button',{name:c.billingRefresh,exact:true}).click();await page.waitForFunction(()=>(window as any).app.billing.pending===false);
   assert.equal(reads,2);assert.equal(starts,1);assert.equal(await section.locator('time').getAttribute('datetime'),'2026-12-06');

@@ -41,9 +41,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
   await page.locator('.venue-details').evaluate((details:HTMLDetailsElement)=>{details.open=true;});
   const readError=page.locator('.translation-read-error');
-  const section=page.getByRole('group',{name:locale==='en'?'Menu translation':'Traducción del menú',exact:true});
-  const allow=locale==='en'?'Allow menu translation':'Permitir la traducción del menú',stop=locale==='en'?'Stop menu translation':'Dejar de traducir el menú';
-  const allowed=locale==='en'?'Menu translation is allowed for this venue.':'La traducción del menú está permitida en este local.';
+  const section=page.getByRole('group',{name:locale==='en'?'Menu translation':'Traducción de la carta',exact:true});
+  const allow=locale==='en'?'Allow menu translation':'Permitir la traducción de la carta',stop=locale==='en'?'Stop menu translation':'Dejar de traducir la carta';
+  const allowed=locale==='en'?'Menu translation is allowed for this venue.':'La traducción de la carta está permitida en este local.';
   await readError.getByText(c.unavailable,{exact:true}).waitFor();
   assert.equal(await section.getByRole('button',{name:allow,exact:true}).isEnabled(),false);
   // Settle activity before the explicit warm-up read, then test the separate rate-limit response.

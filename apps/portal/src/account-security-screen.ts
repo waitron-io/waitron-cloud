@@ -5,11 +5,11 @@ import '@waitron-io/ui-core/components/wt-button';
 import {passkeyAccountScreen} from './passkey-screen.ts';
 import type {PortalApp} from './app.ts';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
+import {formatDateTime} from './dates.ts';
 
 export function accountSecurityScreen(app: PortalApp) {
   const c = app.copy;
   const message = app.security.error ?? app.security.notice;
-  const dateTime = new Intl.DateTimeFormat(app.locale, {dateStyle: 'medium', timeStyle: 'short'});
   return html`<section class="account-security" aria-labelledby="account-security-heading">
     <h2 id="account-security-heading" tabindex="-1">${c.accountSecurity}</h2>
     <section class="sessions" aria-labelledby="sessions-heading">
@@ -21,9 +21,9 @@ export function accountSecurityScreen(app: PortalApp) {
       <ul class="session-list">${app.security.sessions.map(session => html`<li>
         <div class="security-details">
           <strong>${session.current ? c.currentSession : c.otherSession}</strong>
-          <span><span class="security-label">${c.sessionSignedIn}</span> ${dateTime.format(new Date(session.createdAt))}</span>
-          <span><span class="security-label">${c.sessionLastUsed}</span> ${dateTime.format(new Date(session.lastUsedAt))}</span>
-          <span><span class="security-label">${c.sessionExpires}</span> ${dateTime.format(new Date(session.expiresAt))}</span>
+          <span><span class="security-label">${c.sessionSignedIn}</span> ${formatDateTime(session.createdAt, app.locale)}</span>
+          <span><span class="security-label">${c.sessionLastUsed}</span> ${formatDateTime(session.lastUsedAt, app.locale)}</span>
+          <span><span class="security-label">${c.sessionExpires}</span> ${formatDateTime(session.expiresAt, app.locale)}</span>
         </div>
         <wt-button .disabled=${app.routeEntrySessionPending || app.security.pending || !!app.security.waiting}
           @click=${() => {void app.revokeSession(session.id);}}>${session.current ? c.sessionSignOut : c.sessionRevoke}</wt-button>

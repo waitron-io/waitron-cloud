@@ -19,7 +19,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
   await page.getByText(c.accountIntro,{exact:true}).waitFor();
   await page.goto(portal.origin+'/account/remote-access');
   const open=async()=>page.getByRole('button',{name:c.remoteSetup,exact:true}).click();await open();
-  const region=page.getByRole('region',{name:locale==='en'?'Guest menu':'Menú para clientes',exact:true});
+  const region=page.getByRole('region',{name:locale==='en'?'Guest menu':'Carta para clientes',exact:true});
   await region.waitFor();
   assert.equal(await region.getByRole('link').count(),0);
   await page.evaluate(axe.source);assert.deepEqual((await page.evaluate(async()=>await window.axe.run(document))).violations,[]);
@@ -81,7 +81,7 @@ for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark
    console.error(JSON.stringify({trace:portal.trace.slice(-12),text:await page.locator('body').innerText()}));throw error;
   });
   const region=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
-  await region.getByRole('status').getByText(locale==='en'?'Guest menus require Connected or Hosted.':'Los menús para clientes requieren Connected o Hosted.',{exact:true}).waitFor();
+  await region.getByRole('status').getByText(locale==='en'?'Guest menus require Connected or Hosted.':'Las cartas para clientes requieren Connected o Hosted.',{exact:true}).waitFor();
   assert.equal(await region.locator('a[href*="/m/"]').count(),0);
   await region.getByRole('button',{name:c.guestMenuBlock,exact:true}).waitFor();
   assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));
@@ -109,7 +109,7 @@ for (const locale of ['en','es'] as const) for (const colorScheme of ['light','d
    await page.goto(portal.origin+'/account/remote-access');
    await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
    const menu=page.getByRole('region',{name:c.guestMenuTitle,exact:true});
-   const stop=menu.getByRole('button',{name:locale==='en'?'Block sharing':'Bloquear el menú',exact:true});
+   const stop=menu.getByRole('button',{name:locale==='en'?'Block sharing':'Bloquear la carta',exact:true});
    await menu.getByText(c.guestMenuAllowed,{exact:true}).waitFor();
    assert.equal(await menu.getByRole('link').count(),0);
    await stop.focus();

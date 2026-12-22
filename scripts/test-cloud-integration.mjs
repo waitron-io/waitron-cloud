@@ -24,6 +24,7 @@ import {probeWaitronSource} from '../deploy/test-cloud/test-fixtures/integration
 import {withFixedIntegrationProject} from '../deploy/test-cloud/test-fixtures/integration-fixed-project.mjs';
 import {selectIntegrationVerificationTarget} from '../deploy/test-cloud/test-fixtures/integration-verification-target.mjs';
 import {checkSnapshotGrantRefusal} from '../deploy/test-cloud/test-fixtures/integration-snapshot-exposure.mjs';
+import {mailDateTime} from '../packages/registration/src/mail-dates.ts';
 import {servicesOrigin, servicesNamespace, servicesStoreHost} from '../deploy/kubernetes/services.mjs';
 import {createP1Budget, measureP1Check, untilRemote} from './p1-observer.mjs';
 import {completeCleanup, cleanupTestCloudResources, integrationOwnershipOverride} from './test-cloud-cleanup.mjs';
@@ -1545,7 +1546,6 @@ export async function observeRetainedClients({observe, paid, browser, api, login
 
 export function createObserverLogin({api, mailbox, readMail, email, password, cookie, rememberBrowser = false, replaceStranded = false,
   now = () => performance.now(), onStage}) {
-  const expiryFormat = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC'});
   const normalizeWhitespace = text => text.replace(/\s+/gu, ' ').trim();
   const trace = async (stage, action, details = {}) => {
     onStage?.({stage, outcome: 'started', ...details});
@@ -1569,26 +1569,39 @@ export function createObserverLogin({api, mailbox, readMail, email, password, co
         api('/api/account/login', {email, password}, cookie ? {cookie} : {}, undefined, undefined, signal));
       if (reply.status === 200) return reply;
       assert.ok(reply.status === 202 && reply.body.emailRequired, 'p1.password_signin');
-      const expiryLine = normalizeWhitespace('This single-use code expires at ' + expiryFormat.format(new Date(reply.body.expiresAt)) + '.');
+      const expiryLine = normalizeWhitespace('This single-use code expires on ' + mailDateTime(reply.body.expiresAt, 'en') + '.');
       pending = {seen, challengeToken: reply.body.challengeToken, started: now(), expiryLine};
     }
     const challenge = pending;
-    const mailTrace = {skipped: 0};
-    const message = await trace('mail-delivered', async () => {
-      for (;;) {
-        const candidate = await readMail(email, challenge.seen, signal);
-        if (candidate.Text.split('\n').some(line => normalizeWhitespace(line) === challenge.expiryLine)) return candidate;
-        assert.ok(candidate.ID && !challenge.seen.has(candidate.ID), 'p1.signin_mail_id');
-        challenge.seen.add(candidate.ID);
-        mailTrace.skipped++;
+    const readMatchingMail = () => {
+      const mailTrace = {skipped: 0};
+      return trace('mail-delivered', async () => {
+        for (;;) {
+          const candidate = await readMail(email, challenge.seen, signal);
+          if (candidate.Text.split('\n').some(line => normalizeWhitespace(line) === challenge.expiryLine)) return candidate;
+          assert.ok(candidate.ID && !challenge.seen.has(candidate.ID), 'p1.signin_mail_id');
+          challenge.seen.add(candidate.ID);
+          mailTrace.skipped++;
+        }
+      }, mailTrace);
+    };
+    let message = await readMatchingMail();
+    // Two challenges can have the same printed expiry. Only the endpoint can confirm a code, and a
+    // wrong one leaves the challenge open for another. At most five are tried here.
+    for (let attempt = 1; ; attempt++) {
+      const code = /^\d{6}$/m.exec(message.Text)?.[0]; assert.ok(code, 'p1.signin_mail');
+      const messageId = /^<?([a-f0-9-]{36}@[A-Za-z0-9.-]{1,253})>?$/.exec(message.MessageID)?.[1];
+      const username = /^[a-z0-9][a-z0-9.-]{0,252}$/.test(message.Username ?? '') ? message.Username : undefined;
+      pending = undefined;
+      const reply = await trace('confirmation', () => api('/api/account/login/email',
+        {challengeToken: challenge.challengeToken, code, ...(rememberBrowser ? {rememberBrowser} : {})}, {}, undefined, undefined, signal), {messageId, ...(username && {username})});
+      if (reply.status !== 401 || reply.body?.error !== 'credentials_invalid' || attempt === 5) return reply;
+      challenge.seen.add(message.ID);
+      // Report the refusal, rather than the wait, when no other matching email arrives.
+      try {message = await readMatchingMail();} catch (error) {
+        if (error?.message === 'integration.mail_missing' || signal?.aborted) return reply;
+        throw error;
       }
-    }, mailTrace);
-    const code = /^\d{6}$/m.exec(message.Text)?.[0]; assert.ok(code, 'p1.signin_mail');
-    const messageId = /^<?([a-f0-9-]{36}@[A-Za-z0-9.-]{1,253})>?$/.exec(message.MessageID)?.[1];
-    const username = /^[a-z0-9][a-z0-9.-]{0,252}$/.test(message.Username ?? '') ? message.Username : undefined;
-    // Two challenges can have the same printed expiry. Only the endpoint can confirm a code.
-    pending = undefined;
-    return trace('confirmation', () => api('/api/account/login/email',
-      {challengeToken: challenge.challengeToken, code, ...(rememberBrowser ? {rememberBrowser} : {})}, {}, undefined, undefined, signal), {messageId, ...(username && {username})});
+    }
   };
 }

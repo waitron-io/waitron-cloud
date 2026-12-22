@@ -20,7 +20,7 @@ const bundle = await build({stdin: {contents: `
   import {recoveryScreen} from './src/recovery-screen.ts';
   applyTokens(document.body);
   window.app = new PortalApp(document.querySelector('#portal'));
-  window.renderRecovery = () => render(recoveryScreen(window.app), document.querySelector('#portal'));
+  window.renderRecovery = () => render(recoveryScreen(window.app, () => ''), document.querySelector('#portal'));
 `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 

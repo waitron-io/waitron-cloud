@@ -57,7 +57,7 @@ const rejectionText:Record<number,[string,string]>={
  403:['The browser check was not accepted. Open the venue’s public page to start again.','No se aceptó la comprobación del navegador. Abre la página pública del local para empezar de nuevo.'],
 };
 const menuRefusals:Record<number,[string,string]>={
- 404:['This menu is unavailable.','Este menú no está disponible.'],
+ 404:['This menu is unavailable.','Esta carta no está disponible.'],
  429:['Too many requests. Wait a moment and try again.','Demasiadas solicitudes. Espera un momento y vuelve a intentarlo.'],
  503:['Try again shortly.','Inténtalo de nuevo en unos instantes.'],
 };

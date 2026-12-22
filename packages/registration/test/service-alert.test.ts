@@ -26,7 +26,7 @@ for(const [issue,evidence] of remote)test(`${issue} payload and bilingual mail e
  for(const locale of ['en','es'] as const)for(const state of ['open','recovered'] as const){
   const mail=accountMail(new URL('https://cloud.example.test'),'service_alert',{...alert,locale,state});
   assert(mail.text.includes(locale==='en'?(issue.startsWith('public_')?'Public website':'Staff access'):(issue.startsWith('public_')?'Sitio público':'Acceso del personal')));
-  if('checkedAt' in evidence)assert(mail.text.includes(locale==='en'?'Sep 25, 2026, 12:00:00 PM UTC':'25 sept 2026, 12:00:00 UTC'));
+  if('checkedAt' in evidence)assert(mail.text.includes(locale==='en'?'25 Sep 2026 at 14:00 (Central European Time).':'25 sep 2026 a las 14:00 (hora de Europa central).'));
   assert(!mail.text.includes('AA:BB'));assert(!mail.text.includes('timeout'));
  }
 });
@@ -47,7 +47,7 @@ for(const locale of ['en','es'] as const)test('reminder renders the agreed '+loc
  assert.equal(mail.subject,locale==='en'?'Waitron Cloud: a venue still needs attention':'Waitron Cloud: un local sigue necesitando atención');
  assert(mail.text.includes(locale==='en'?'This issue is still open. In Cloud, open Venues to check current service status.':'Esta incidencia sigue abierta. En Cloud, abre Locales para consultar el estado actual de los servicios.'));
  assert(mail.text.includes(message.venueId));assert(mail.text.includes('https://cloud.example.test/account'));
- assert(mail.text.includes(locale==='en'?'Public website':'Sitio público'));assert(mail.text.includes(locale==='en'?'Sep 25, 2026, 12:00:00 PM UTC':'25 sept 2026, 12:00:00 UTC'));
+ assert(mail.text.includes(locale==='en'?'Public website':'Sitio público'));assert(mail.text.includes(locale==='en'?'25 Sep 2026 at 14:00 (Central European Time).':'25 sep 2026 a las 14:00 (hora de Europa central).'));
  assert(!mail.text.includes(message.incidentId));assert(!mail.text.includes('reminder'));assert(!mail.text.includes('token='));
 });
 

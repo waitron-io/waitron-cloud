@@ -59,9 +59,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     const label=login?c.factorVerify:flow.action==='begin'?(flow.active?c.factorReplace:c.factorEnable):flow.action==='remove'?c.factorRemove:flow.action==='regenerate'?c.factorRegenerate:c.factorActivate;
     await page.getByRole('button',{name:label,exact:true}).click();
     const message=flow.missing==='password'?c.requiredPassword:locale==='en'?'Enter your code.':'Introduce tu código.';
-    const feedback=login?page.locator('wt-form-error-summary'):page.locator('.authenticator > p[role=alert]');
-    await feedback.getByText(message,{exact:true}).waitFor();
-    assert.equal(await feedback.getByText(message,{exact:true}).count(),1);assert.deepEqual(writes,[]);
+    const feedback=login?page.locator('.form-message'):page.locator('.authenticator > p[role=alert]');
+    // Signing in marks the code's own field; the red line holds only what the server refused.
+    const fieldFeedback=login?page.locator('wt-input[name=factorProof]'):feedback;
+    await fieldFeedback.getByText(message,{exact:true}).waitFor();
+    if(login)assert.equal(await feedback.count(),0);
+    assert.equal(await fieldFeedback.getByText(message,{exact:true}).count(),1);assert.deepEqual(writes,[]);
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     if(process.env.AUTHENTICATOR_REQUIRED_RECEIPT_DIR&&((login)||(flow.action==='begin'&&!flow.active)||(flow.action==='activate'&&!flow.active&&flow.missing==='confirmation'))){
      await mkdir(process.env.AUTHENTICATOR_REQUIRED_RECEIPT_DIR,{recursive:true});
@@ -80,7 +83,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     const endpoint=login?'/login/factor':`/authenticator/${flow.action}`;
     const reply=page.waitForResponse('**/api/account'+endpoint);await page.getByRole('button',{name:label,exact:true}).click();await reply;
     assert.deepEqual(writes,[{path:endpoint,body:login?{challengeToken:token,proof:{kind:'totp',code:'123456'}}:{...(flow.action==='activate'?{pendingToken:token,code:'654321'}:{})}}]);
-    await feedback.getByText(c.credentials,{exact:true}).waitFor();assert.equal(await feedback.getByText(message,{exact:true}).count(),0);
+    await feedback.getByText(c.credentials,{exact:true}).waitFor();assert.equal(await feedback.getByText(message,{exact:true}).count(),0);assert.equal(await fieldFeedback.getByText(message,{exact:true}).count(),0);
     for(const input of await page.locator('.authenticator wt-input, wt-input[name=factorProof]').all()){
      assert.equal(await input.evaluate(element=>(element as HTMLElement & {error:string}).error),'');
      assert.equal(await input.locator('input').getAttribute('aria-invalid'),'false');

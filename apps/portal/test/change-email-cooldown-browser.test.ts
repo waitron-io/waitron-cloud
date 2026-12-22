@@ -167,13 +167,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         limited = 'signup';
         await input.fill('sixth@example.test');
         await submit.click();
-        const message = locale === 'en' ? 'Too many sign-ups from this internet connection. Try again later, or use another connection.'
-          : 'Demasiados registros desde esta conexión a internet. Vuelve a intentarlo más tarde o usa otra conexión.';
+        const message = locale === 'en' ? 'Too many sign-ups from this internet connection.'
+          : 'Demasiados registros desde esta conexión a internet.';
         const alert = page.getByRole('alert').filter({hasText: message});
         await alert.waitFor();
         assert.equal(await alert.textContent(), message);
         assert.equal(await alert.getByRole('list').count(), 0);
-        assert.equal(await alert.evaluate(element => element === document.activeElement), true);
+        assert.equal(await alert.evaluate(element => element.matches(':focus')), true);
         assert.equal(await submit.isEnabled(), true);
         assert.equal(await wait.count(), 0);
         if (receiptDirectory) await page.screenshot({path: `${receiptDirectory}/${locale}-${theme}-${width}-signup-refused.png`, fullPage: true});
@@ -183,13 +183,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
         await page.locator('input[name=password]').fill('a synthetic long password');
         await page.getByRole('button', {name: c.create, exact: true}).click();
-        const message = locale === 'en' ? 'Too many new accounts with this email provider today. Ask for a new sign-up email tomorrow.'
-          : 'Hoy se han creado demasiadas cuentas con este proveedor de correo. Pide mañana un nuevo correo de registro.';
+        const message = locale === 'en' ? 'Too many new accounts with this email provider today.'
+          : 'Hoy se han creado demasiadas cuentas con este proveedor de correo.';
         const alert = page.getByRole('alert').filter({hasText: message});
         await alert.waitFor();
         assert.equal(await alert.textContent(), message);
         assert.equal(await alert.getByRole('list').count(), 0);
-        assert.equal(await alert.evaluate(element => element === document.activeElement), true);
+        assert.equal(await alert.evaluate(element => element.matches(':focus')), true);
         assert.equal(await page.getByRole('button', {name: c.create, exact: true}).isEnabled(), true);
         const newLink = page.getByRole('link', {name: c.requestLink, exact: true});
         assert.equal(await newLink.count(), 1);

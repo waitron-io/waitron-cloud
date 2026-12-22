@@ -15,7 +15,7 @@ const bundle = await build({stdin: {contents: `
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const retained = {id: '12345678-1234-4234-8234-123456789abc', createdAt: '2026-10-24T12:00:00Z', lastUsedAt: null};
 const removed = {id: '22345678-1234-4234-8234-123456789abc', createdAt: '2026-10-25T12:00:00Z', lastUsedAt: null};
-const dates = {en: ['Oct 24, 2026', 'Oct 25, 2026'], es: ['24 oct 2026', '25 oct 2026']};
+const dates = {en: ['24 Oct 2026', '25 Oct 2026'], es: ['24 oct 2026', '25 oct 2026']};
 
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
   test(`${locale} ${theme} ${width}: a lost removal reply reconciles the selected passkey and keeps the other key`, async t => {

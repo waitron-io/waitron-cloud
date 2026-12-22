@@ -184,5 +184,6 @@ test('an unavailable reset link explains how to restart box recovery',async()=>{
  const f=await startPortalFixture(undefined,undefined,undefined,undefined,false,undefined,undefined,undefined,'ES'),context=await f.browser.newContext();
  try{const page=await context.newPage();page.setDefaultTimeout(5000);await page.goto(f.origin+'/reset-password#token='+'a'.repeat(43));
   await page.getByRole('button',{name:translations.en.ownerRecoveryLost,exact:true}).click();await page.getByText(translations.en.ownerRecoveryUnavailable,{exact:true}).waitFor();
+  await page.getByRole('link',{name:translations.en.requestLink,exact:true}).waitFor();
  }finally{await context.close();await f.close();}
 });

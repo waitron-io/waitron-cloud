@@ -72,7 +72,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('alert').filter({hasText: c.passkeyUnavailable}).waitFor();
       assert.equal(await page.getByText(c.passkeyCancelled, {exact: true}).count(), 0);
       assert.equal(await page.getByRole('alert').filter({hasText: c.passkeyUnavailable}).count(), 1);
-      assert.equal(await page.locator('.passkey-signin').getByRole('alert').count(), 0);
+      assert.equal(await page.getByRole('alert').count(), 1);
+      assert.equal(await page.locator('.passkey-signin wt-form-actions').getByRole('alert').count(), 1, 'the refusal sits above the passkey button');
       await page.close();
     } finally { await browser.close(); }
   });

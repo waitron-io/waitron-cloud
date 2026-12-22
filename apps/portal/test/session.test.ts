@@ -76,7 +76,7 @@ test('expiry and visibility rechecks do not renew, and 401 fences a delayed acti
     await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(resolve)));
     await page.route('**/api/account/session',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
     await page.getByRole('link',{name:'Waitron Cloud',exact:true}).click();
-    await page.getByText('We could not check your session. Try again.').waitFor();
+    await page.getByText('We could not check your session.', {exact: true}).waitFor();
     assert.equal(await page.getByText('You are signed in to Waitron Cloud.').count(),0);
   } finally {await f.close();}
 });

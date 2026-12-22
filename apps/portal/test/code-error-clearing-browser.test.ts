@@ -45,7 +45,7 @@ async function open(browser: Browser, flow: Flow, locale: Locale, theme: 'light'
  return {page, field, input, calls, errors};
 }
 
-// Removing either edit handler's feedback clearing leaves the old field marker and alert.
+// Removing either edit handler's feedback clearing leaves the old field marker and message.
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
  test(`${locale} ${theme} ${width}: typing a new code clears the malformed-code message`, async t => {
   const c = translations[locale];
@@ -55,23 +55,24 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
      const submit = page.getByRole('button', {name: c.pairInspect, exact: true});
      for (const code of ['1234', '1234 5678', '1234567x']) {
       await input.fill(code); await submit.click();
-      await page.getByRole('alert').filter({hasText: c.pairCodeError}).waitFor();
-      assert.equal(await input.getAttribute('aria-invalid'), 'true');
       await field.getByText(c.pairCodeError, {exact: true}).waitFor();
+      assert.equal(await input.getAttribute('aria-invalid'), 'true');
+      assert.equal(await page.getByRole('alert').count(), 0, 'the message shows under the field only');
+      assert.equal(await input.evaluate(element => element.matches(':focus')), true, 'the field takes focus');
       assert.deepEqual(calls, [], 'malformed codes are refused before a request');
       await input.fill('12345678');
       assert.equal(await input.getAttribute('aria-invalid'), 'false');
       assert.equal(await field.getByText(c.pairCodeError, {exact: true}).count(), 0);
-      assert.equal(await page.getByRole('alert').count(), 0, 'the summary clears as well as the field');
+      assert.equal(await page.getByRole('alert').count(), 0, 'editing adds no alert');
       assert.equal(await input.inputValue(), '12345678');
       assert.deepEqual(calls, [], 'editing never inspects or approves');
      }
      await input.fill(''); await submit.click();
-     await page.getByRole('alert').filter({hasText: c.pairCodeError}).waitFor();
+     await field.getByText(c.pairCodeError, {exact: true}).waitFor();
      await input.fill('7');
      assert.equal(await input.getAttribute('aria-invalid'), 'false', 'an edit clears the previous submission feedback');
      await submit.click();
-     await page.getByRole('alert').filter({hasText: c.pairCodeError}).waitFor();
+     await field.getByText(c.pairCodeError, {exact: true}).waitFor();
      assert.equal(await input.getAttribute('aria-invalid'), 'true', 'submit checks the edited code again');
      assert.deepEqual(calls, []);
      await input.fill(' 01234567 ');

@@ -56,13 +56,16 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       const c = translations[locale], api = await start(page);
       const code = page.locator('wt-input[name=pairingCode] input');
       await page.getByRole('button', {name: c.pairInspect, exact: true}).click();
-      await page.getByRole('alert').filter({hasText: c.pairCodeError}).waitFor();
+      await page.locator('wt-input[name=pairingCode]').getByText(c.pairCodeError, {exact: true}).waitFor();
+      assert.equal(await page.getByRole('alert').count(), 0, 'the message shows under the field only');
       assert.deepEqual(api.writes, [], 'a blank code is refused locally');
       await code.fill('12345678'); await page.getByRole('button', {name: c.pairInspect, exact: true}).click();
       const choice = page.locator('select[name=legalBusinessId]'), approve = page.getByRole('button', {name: c.pairApprove, exact: true});
       await choice.waitFor(); assert.equal(await choice.inputValue(), '');
       assert.equal(await page.locator('.venue-id').textContent(),locale==='en'?'New venue':'Nuevo local');
-      await approve.click(); await page.getByRole('alert').filter({hasText: c.pairChoice}).waitFor();
+      await approve.click(); await page.locator('#business-error').filter({hasText: c.pairChoice}).waitFor();
+      assert.equal(await page.getByRole('alert').count(), 0, 'the message shows under the choice only');
+      assert.equal(await choice.evaluate(element => element === document.activeElement), true, 'the choice takes focus');
       assert.equal(api.writes.length, 1, 'approval without a business sends no request');
       assert.equal(await choice.getAttribute('aria-invalid'), 'true');
       assert.equal(await page.locator('#business-error').textContent(), c.pairChoice);
@@ -72,7 +75,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await choice.inputValue(), businesses[0]!.legalBusinessId);
       assert.equal(await choice.getAttribute('aria-invalid'), 'false');
       assert.equal(await page.locator('#business-error').textContent(), '');
-      assert.equal(await page.getByRole('alert').count(), 0, 'resolved feedback also leaves the error summary');
+      assert.equal(await page.getByRole('alert').count(), 0, 'resolved feedback adds no alert');
       assert.equal(api.writes.length, 1, 'choosing does not approve');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
       if (process.env.PAIRING_CHOICE_RECEIPT_DIR) {
@@ -110,13 +113,14 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       }
       await page.evaluate(() => {const app = (window as any).app; app.pairing.codeError = true; app.pairing.error = 'pairCodeError'; app.draw();});
       await choice.selectOption(businesses[1]!.legalBusinessId);
-      assert.equal(await page.getByRole('alert').filter({hasText: c.pairCodeError}).count(), 1);
+      assert.equal(await page.locator('wt-input[name=pairingCode]').getByText(c.pairCodeError, {exact: true}).count(), 1);
       assert.equal(await code.getAttribute('aria-invalid'), 'true', 'business edits do not clear a code error');
       await choice.selectOption(''); await approve.click();
-      await page.getByRole('alert').filter({hasText: c.pairChoice}).waitFor();
+      await page.locator('#business-error').filter({hasText: c.pairChoice}).waitFor();
       const before: number = api.writes.length;
       await choice.selectOption(businesses[1]!.legalBusinessId);
       assert.equal(await page.getByRole('alert').count(), 0);
+      assert.equal(await page.locator('#business-error').textContent(), '');
       assert.equal(api.writes.length, before);
       api.fail(undefined); await approve.click(); await page.getByText(c.pairApproved, {exact: true}).waitFor();
       assert.deepEqual(api.writes.at(-1), {path: '/pairing/approve', body: {requestId, code: '12345678', organisationId: businesses[1]!.organisationId, legalBusinessId: businesses[1]!.legalBusinessId}});

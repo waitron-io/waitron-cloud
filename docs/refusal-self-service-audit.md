@@ -124,9 +124,8 @@ policy are unchanged (`passkey-controller.ts`, `passkey-screen.ts`). Run
 status/code boundaries; the two passkey guidance browser files exercise the
 English/Spanish actions with synthetic responses.
 
-Generic passkey failures say “Passkeys are unavailable. You can try again.
-Password sign-in remains available.” / “Las llaves de acceso no están disponibles.
-Puedes volver a intentarlo. Puedes seguir entrando con tu contraseña.” The shared
+Generic passkey failures say “Passkeys are unavailable.” / “Las llaves de acceso no
+están disponibles.” The shared
 message covers failed list/options requests, other refused sign-in or management
 requests, and browser prompt errors; it cannot establish a temporary cause. Password sign-in remains on the sign-in screen. On Account, a failed list
 read retains Retry and does not claim that your list is empty. Browser checks use
@@ -176,7 +175,7 @@ existing behavioral coverage when an adjacent screen changes.
 
 | Surface and response | English / Spanish guidance and actual action | Evidence and limits |
 | --- | --- | --- |
-| Sign-up/reset `link_unavailable` | Sign in or request a new link / Inicia sesión o solicita un nuevo enlace. | [Form screens (screens.ts:35)](../apps/portal/src/screens.ts#L35) provide both navigation routes. [HTTP mapping](../packages/account-http/src/app.ts#L53) includes expired/unavailable verification/reset requests. These are not bug-only. |
+| Sign-up/reset `link_unavailable` | This link is unavailable. It may have expired or already been used. / Este enlace no está disponible. Puede haber caducado o haberse usado. | [Form screens (screens.ts:35)](../apps/portal/src/screens.ts#L35) provide both navigation routes. [HTTP mapping](../packages/account-http/src/app.ts#L53) includes expired/unavailable verification/reset requests. These are not bug-only. |
 | Password/credential refusal | Choose another password, or correct email/password / Elige otra contraseña o corrige tus datos. | Local field checks and `password_compromised` remain distinct from unavailable password screening. Authenticator proof failure is not permission to remove the factor. |
 | Session ended, `401` | Sign in again / Inicia sesión de nuevo. | Pairing/recovery/session reconciliation and sign-in navigation exist. Account security changes can deliberately end every session; do not weaken that rule. |
 | `429 rate_limited` and resend wait | Wait before trying again / Espera antes de volver a intentarlo. | [API parsing](../apps/portal/src/api.ts#L68) retains Retry-After. Controllers disable attempts until that time. Email resend waits are per normalized address and operation; server limits still cover every address. A real rate wait is not a missing self-service route. |

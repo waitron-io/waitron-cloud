@@ -44,11 +44,13 @@ test('both forms recover from a blocked check and send only a fresh proof', asyn
       const email = page.getByLabel(c.email);
       await email.fill('venue@example.test');
       const submit = page.getByRole('button', {name: signUp ? c.continue : c.sendReset, exact: true});
-      const copy = locale === 'en' ? 'The browser check failed. Try again or use another browser.'
-        : 'No se pudo comprobar tu navegador. Vuelve a intentarlo o usa otro navegador.';
-      const alert = page.getByRole('alert').getByText(copy, {exact: true});
+      const copy = locale === 'en' ? 'The browser check failed.'
+        : 'No se pudo comprobar tu navegador.';
+      const alert = page.getByRole('alert').filter({hasText: copy});
       await alert.waitFor();
-      assert.equal(await alert.evaluate(element => getComputedStyle(element).borderInlineStartStyle), 'solid');
+      assert.equal((await alert.textContent())!.trim(), copy);
+      assert.deepEqual(await alert.evaluate(element => [element.matches('.form-message'), element.querySelectorAll('svg').length]), [true, 1],
+        'the shared red line, with its warning sign');
       const retry = page.getByRole('button', {name: c.retry, exact: true});
       const privacyLink = page.getByRole('link').and(page.locator(`a[href="${turnstilePrivacyUrl}"]`));
       const emailBox = (await email.boundingBox())!;
@@ -59,13 +61,13 @@ test('both forms recover from a blocked check and send only a fresh proof', asyn
       assert.deepEqual({
         alertBelowEmail: alertBox.y >= emailBox.y + emailBox.height,
         alertInCheckPosition: alertBox.y >= privacyBox.y + privacyBox.height && alertBox.y + alertBox.height <= submitBox.y,
-        retryBesideAlert: retryBox.x >= alertBox.x + alertBox.width
-          && retryBox.y < alertBox.y + alertBox.height && alertBox.y < retryBox.y + retryBox.height,
+        retryInTheRowUnderTheAlert: retryBox.y >= alertBox.y + alertBox.height && retryBox.x + retryBox.width <= submitBox.x
+          && retryBox.y < submitBox.y + submitBox.height && submitBox.y < retryBox.y + retryBox.height,
         privacyLink: await privacyLink.textContent(),
       }, {
         alertBelowEmail: true,
         alertInCheckPosition: true,
-        retryBesideAlert: true,
+        retryInTheRowUnderTheAlert: true,
         privacyLink: locale === 'en' ? "Cloudflare's privacy notice" : 'Aviso de privacidad de Cloudflare',
       });
       assert.equal(await email.inputValue(), 'venue@example.test');
@@ -81,7 +83,7 @@ test('both forms recover from a blocked check and send only a fresh proof', asyn
       if (locale === 'en' && colorScheme === 'light' && width === 390 && signUp) {
         await retry.press('Enter');
         await alert.waitFor();
-        assert.equal(await alert.evaluate(element => element === document.activeElement), true,
+        assert.equal(await alert.evaluate(element => element === (element.getRootNode() as ShadowRoot).activeElement), true,
           'a check that fails again returns focus to its message');
       }
       if (locale === 'es' && colorScheme === 'dark' && width === 390 && !signUp) {
@@ -112,7 +114,7 @@ test('both forms recover from a blocked check and send only a fresh proof', asyn
       await widget.click();
       await submit.click();
       await alert.waitFor();
-      assert.equal(await alert.evaluate(element => element === document.activeElement), true);
+      assert.equal(await alert.evaluate(element => element === (element.getRootNode() as ShadowRoot).activeElement), true);
       assert.equal(await email.inputValue(), 'venue@example.test');
       assert.equal(await submit.isDisabled(), true);
       assert.equal(await widget.count(), 0, 'the rejected check is replaced by its retry action');

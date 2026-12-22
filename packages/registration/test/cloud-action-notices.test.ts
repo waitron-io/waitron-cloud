@@ -73,7 +73,7 @@ test('a sign-up volume notice reaches the verified operator through Mailpit with
  assert.equal(await worker.runOnce(),false);
  assert.equal((await pool.query('SELECT status FROM email_outbox WHERE id=$1',[row.id])).rows[0].status,'sent');
  const mail=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud: sign-up volume',email);
- assert.match(mail.Text,/2026-11-24.*10|10.*2026-11-24/s);
+ assert.match(mail.Text,/^More than 10 accounts were created on 24 Nov 2026 \(UTC\)\.$/m);
  assert.doesNotMatch(mail.Text,/operator\/actions|token=/);
 });
 
@@ -95,7 +95,7 @@ for (const transport of ['SES SMTP', 'generic SMTP']) {
    assert.equal(mail!.secure, true);
    assert.deepEqual(mail!.to, ['operator@example.test']);
    assert.match(mail!.raw, /^Subject: Waitron Cloud: sign-up volume\r?$/m);
-   assert.match(mail!.raw, /More than 10 accounts were created on 2026-11-24/);
+   assert.match(mail!.raw, /More than 10 accounts were created on 24 Nov 2026 \(UTC\)\./);
    const attempts = await pool.query('SELECT provider_message_id FROM mail_attempts');
    assert.deepEqual(attempts.rows, config ? [{provider_message_id: 'ses-message-1'}] : []);
   } finally {
@@ -209,7 +209,7 @@ test('an address cap warning sends the venue and month through the local SES rel
   assert.equal(mail!.secure,true);assert.deepEqual(mail!.to,[message.email]);
   assert.match(mail!.raw,/^Subject: Waitron Cloud: address lookup cap\r?$/m);
   assert.match(mail!.raw,/Monthly cap for a paying venue/);
-  assert.match(mail!.raw,/2026-11/);assert.match(mail!.raw,new RegExp(venueId));assert.ok(!mail!.raw.includes(operator));
+  assert.match(mail!.raw,/ Nov 2026 \(Pacific time\)/);assert.match(mail!.raw,new RegExp(venueId));assert.ok(!mail!.raw.includes(operator));
  }finally{await smtp.close();}
 });
 
@@ -221,6 +221,6 @@ test('a shared address cap warning in Spanish stays in the pilot inbox',async()=
  const worker=pilotWorker(email);assert.equal(await worker.runOnce(),true);assert.equal(await worker.runOnce(),false);
  const mail=await captured(process.env.MAILPIT_TEST_URL!,'Waitron Cloud: límite de búsqueda de direcciones',email);
  assert.match(mail.Text,/Límite diario compartido de cuentas gratuitas/);
- assert.match(mail.Text,/2026-11-25/);assert.ok(!mail.Text.includes(operator));
+ assert.match(mail.Text,/ · 25 nov 2026 \(hora del Pacífico\)/);assert.ok(!mail.Text.includes(operator));
  assert.equal((await pool.query('SELECT count(*) FROM mail_attempts')).rows[0].count,'0');
 });

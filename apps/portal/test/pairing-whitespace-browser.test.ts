@@ -35,7 +35,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.goto(`https://portal.test/connect#request=${requestId}`);await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   const c=translations[locale],input=page.locator('input[name=pairingCode]');
   await input.fill('1234 5678');await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
-  await page.getByRole('alert').filter({hasText:c.pairCodeError}).waitFor();assert.deepEqual(calls,[]);
+  await page.locator('wt-input[name=pairingCode]').getByText(c.pairCodeError,{exact:true}).waitFor();assert.equal(await page.getByRole('alert').count(),0);assert.deepEqual(calls,[]);
   await input.fill(' 01234567 ');await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
   await page.getByRole('button',{name:c.pairApprove,exact:true}).waitFor();
   assert.equal(await input.inputValue(),'01234567');assert.equal(await input.isDisabled(),true);

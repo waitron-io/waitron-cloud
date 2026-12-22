@@ -1,4 +1,5 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
+import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
 import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
@@ -13,7 +14,7 @@ const copy = {
     verification: 'Verify your Waitron Cloud email', password_reset: 'Reset your Waitron Cloud password',
     password_changed: 'Your Waitron Cloud password changed',
     changed: 'Your Waitron Cloud password has changed. Existing sessions have ended.\nIf you did not make this change, request another password reset.',
-    expiry: 'This single-use link expires at', ignore: 'If you did not request this email, you can ignore it.',
+    expiry: 'This single-use link expires on', ignore: 'If you did not request this email, you can ignore it.',
   },
   es: {
     verification: 'Verifica tu correo de Waitron Cloud', password_reset: 'Restablece tu contraseña de Waitron Cloud',
@@ -29,7 +30,7 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
   if (kind === 'billing_trial_reminder') {
     if (!validBillingTrialReminder(message)) throw new Error('Invalid account email');
     const [,lastDay] = trialReminderDates(message.trialEndsOn);
-    const date = new Intl.DateTimeFormat(locale === 'en' ? 'en-US' : 'es-ES', {dateStyle: 'long', timeZone: 'UTC'}).format(new Date(lastDay));
+    const date = mailDay(lastDay, locale, 'UTC');
     const venue = message.venueName ?? `${locale === 'es' ? 'ID del local' : 'Venue ID'} ${message.venueId}`;
     const link = new URL('/account/billing', origin);
     link.hash = new URLSearchParams({lang: locale}).toString();
@@ -87,7 +88,7 @@ ${link.href}`};
   if(kind==='operator_notice'){
     if(validAddressCapNotice(message)){
       const subject=locale==='es'?'Waitron Cloud: límite de búsqueda de direcciones':'Waitron Cloud: address lookup cap';
-      const detail=`${addressCapLabels[locale][message.bucket]} · ${message.period} (${locale==='es'?'hora del Pacífico':'Pacific time'})`;
+      const detail=`${addressCapLabels[locale][message.bucket]} · ${mailPeriod(message.period,locale)} (${locale==='es'?'hora del Pacífico':'Pacific time'})`;
       if(message.operatorVenueLink&&message.venueId){
         const link=new URL('/operator/venues',origin);
         link.hash=new URLSearchParams({venue:message.venueId,lang:locale}).toString();
@@ -98,8 +99,9 @@ ${link.href}`};
     }
     if (validSignupVolumeNotice(message)) {
       const subject = locale === 'es' ? 'Waitron Cloud: volumen de registros' : 'Waitron Cloud: sign-up volume';
-      const detail = locale === 'es' ? `Se crearon más de ${message.threshold} cuentas el ${message.day} (UTC).`
-        : `More than ${message.threshold} accounts were created on ${message.day} (UTC).`;
+      const day = mailDay(message.day, locale, 'UTC');
+      const detail = locale === 'es' ? `Se crearon más de ${message.threshold} cuentas el ${day} (UTC).`
+        : `More than ${message.threshold} accounts were created on ${day} (UTC).`;
       return {subject, text: detail};
     }
     const subject=locale==='es'?'Waitron Cloud: acción para revisar':'Waitron Cloud: action to review';
@@ -113,16 +115,16 @@ ${link.href}`};
     if(!('token' in message)||!/^[A-Za-z0-9_-]{43}$/.test(message.token)||!Number.isFinite(Date.parse(message.expiresAt)))throw new Error('Invalid account email');
     const subject=locale==='en'?'Verify your new Waitron Cloud email':'Verifica tu nuevo correo de Waitron Cloud';
     const link=new URL('/account',origin);link.hash=new URLSearchParams({change:message.token,lang:locale}).toString();
-    const expiry=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'long',timeZone:'UTC'}).format(new Date(message.expiresAt));
+    const expiry=mailDateTime(message.expiresAt,locale);
     return {subject,text:[subject,'',link.href,'',`${text.expiry} ${expiry}.`,locale==='en'?'Open this link in the browser where you requested the change.':'Abre este enlace en el navegador donde solicitaste el cambio.',text.ignore].join('\n')};
   }
   if (kind==='sign_in_check') {
     if (!('code' in message) || typeof message.code!=='string' || !/^[0-9]{6}$/.test(message.code)
       || !('expiresAt' in message) || !Number.isFinite(Date.parse(message.expiresAt))) throw new Error('Invalid account email');
     const subject=locale==='es'?'Tu código de verificación de Waitron Cloud':'Your Waitron Cloud verification code';
-    const expiry=new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'long',timeZone:'UTC'}).format(new Date(message.expiresAt));
+    const expiry=mailDateTime(message.expiresAt,locale);
     const reset=new URL('/forgot-password',origin);reset.hash=new URLSearchParams({lang:locale}).toString();
-    return {subject,text:[subject,'',message.code,'',`${locale==='es'?'Este código de un solo uso caduca el':'This single-use code expires at'} ${expiry}.`,locale==='es'?'Si no has solicitado este código, restablece tu contraseña.':'If you did not request this code, reset your password.',reset.href].join('\n')};
+    return {subject,text:[subject,'',message.code,'',`${locale==='es'?'Este código de un solo uso caduca el':'This single-use code expires on'} ${expiry}.`,locale==='es'?'Si no has solicitado este código, restablece tu contraseña.':'If you did not request this code, reset your password.',reset.href].join('\n')};
   }
   if(kind==='service_alert'){
     if(!validServiceAlert(message))throw new Error('Invalid account email');
@@ -158,7 +160,7 @@ ${link.href}`};
       ? (locale==='es'?'Esta incidencia sigue abierta. ':'This issue is still open. ')+status
       : message.state==='open'?`${issues[message.issue]}\n${status}`
       : (locale==='es'?'La condición que provocó esta alerta ya no está presente. ':'The condition that caused this alert is no longer present. ')+status;
-    const when=(value:string,label:string)=>`${label}: ${new Intl.DateTimeFormat(locale,{dateStyle:'medium',timeStyle:'long',timeZone:'UTC'}).format(new Date(value))}.`;
+    const when=(value:string,label:string)=>`${label}: ${mailDateTime(value,locale)}.`;
     return {subject,text:[subject,'',`${locale==='es'?'Local':'Venue'}: ${message.venueId}`,labels[message.issue],detail,...(message.checkedAt?['',when(message.checkedAt,locale==='es'?'Última comprobación externa':'Last external check')]:[]),'',new URL('/account',origin).href].join('\n')};
   }
   if (kind === 'password_changed') {
@@ -178,6 +180,6 @@ ${link.href}`};
     return {subject,text:`${detail}\n\n${link.href}`};
   }
   link.hash = new URLSearchParams({token: message.token, lang: locale}).toString();
-  const expiry = new Intl.DateTimeFormat(locale, {dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC'}).format(new Date(message.expiresAt));
+  const expiry = mailDateTime(message.expiresAt, locale);
   return {subject: text[kind], text: [text[kind], '', link.href, '', `${text.expiry} ${expiry}.`, text.ignore].join('\n')};
 }

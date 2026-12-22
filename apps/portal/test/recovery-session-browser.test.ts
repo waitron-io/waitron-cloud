@@ -45,7 +45,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   }
   await ready;
   const checking=locale==='en'?'Checking your session…':'Comprobando tu sesión…';
-  const unavailable=locale==='en'?'We could not check your session. Try again.':'No hemos podido comprobar tu sesión. Vuelve a intentarlo.';
+  const unavailable=locale==='en'?'We could not check your session.':'No hemos podido comprobar tu sesión.';
   const status=page.getByRole('status');assert.equal(await status.textContent(),checking);
   if(failure==='503')await firstRoute.fulfill({status:503,json:{error:'unavailable'}});else await firstRoute.abort('failed');
   await page.getByRole('status').filter({hasText:unavailable}).waitFor();

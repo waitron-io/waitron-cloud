@@ -1,6 +1,7 @@
 import {html,nothing} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
+import {formatDateTime} from './dates.ts';
 export function ownerTransferScreen(app:PortalApp){
  const t=app.transfers,c=app.copy,busy=t.pending||!!t.waiting;
  return html`<section id="owner-transfer-section" aria-labelledby="owner-transfer-heading"><h2 id="owner-transfer-heading" tabindex="-1">${c.transferTitle}</h2>
@@ -17,7 +18,7 @@ export function ownerTransferScreen(app:PortalApp){
    return html`<li class="installation">${offer.organisationName?html`<strong>${offer.organisationName}</strong>`:nothing}
     ${offer.businessNames?.length?html`<ul>${offer.businessNames.map(name=>html`<li>${name}</li>`)}</ul>`:nothing}<dl><dt>${c.transferFrom}</dt><dd>${offer.senderEmail}</dd><dt>${c.transferTo}</dt><dd>${offer.recipientEmail}</dd></dl>
     <p>${c[state==='pending'?'transferPending':state==='accepted'?'transferAccepted':state==='cancelled'?'transferCancelled':'transferExpired']}</p>
-    <p>${c.transferExpiry} ${new Intl.DateTimeFormat(app.locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(offer.expiresAt))}</p>
+    <p>${c.transferExpiry} ${formatDateTime(offer.expiresAt,app.locale)}</p>
     ${state==='pending'?html`<div class="snapshot-actions">${offer.incoming?html`<wt-button .disabled=${busy} @click=${()=>{void app.transferOwnership('accept',offer.id);}}>${c.transferAccept}</wt-button>`:nothing}
      <wt-button .disabled=${busy} @click=${()=>{void app.transferOwnership('cancel',offer.id);}}>${c.transferCancel}</wt-button></div>`:nothing}</li>`;
   })}</ul></section>`;

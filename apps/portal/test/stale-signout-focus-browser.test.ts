@@ -61,11 +61,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     await page.waitForFunction(() => location.pathname === '/account');
     await signOut.click();
     await t.waitFor(() => assert.equal(attempts, 2), {timeout: 4000});
-    const summary = page.locator('wt-form-error-summary');
+    const summary = page.locator('.form-message');
     if (newer === 'failed') {
      await page.waitForFunction(() => (window as any).logoutCompletions === 1);
      await summary.getByText(copy.logoutFailed, {exact: true}).waitFor();
-     assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('wt-form-error-summary')), true);
+     assert.equal(await page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.matches('.form-message')), true);
     } else assert.equal(await signOut.isDisabled(), true);
     const language = page.locator('header select');
     await language.focus();
@@ -79,7 +79,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
      second.release();
      await page.waitForFunction(() => (window as any).logoutCompletions === 2);
      await summary.getByText(copy.logoutFailed, {exact: true}).waitFor();
-     assert.equal(await page.evaluate(() => document.activeElement === document.querySelector('wt-form-error-summary')), true);
+     assert.equal(await page.evaluate(() => document.activeElement?.shadowRoot?.activeElement?.matches('.form-message')), true);
     }
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
     if (process.env.STALE_SIGNOUT_RECEIPT_DIR && newer === 'failed') {

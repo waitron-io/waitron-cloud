@@ -37,7 +37,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
-  const c=translations[locale], expected=locale==='en'?/^November 10, 2026(?: at|,) 10:05:09 AM$/:/^10 de noviembre de 2026(?: a las|,) 10:05:09$/, expectedExpiry=locale==='en'?/^December 10, 2026(?: at|,) 10:05:09 AM$/:/^10 de diciembre de 2026(?: a las|,) 10:05:09$/;
+  const c=translations[locale], expected=locale==='en'?/^10 Nov 2026 10:05$/:/^10 nov 2026 10:05$/, expectedExpiry=locale==='en'?/^10 Dec 2026 10:05$/:/^10 dic 2026 10:05$/;
   const assertTimes=async(minimum:number)=>{
    const times=await page.locator('time').evaluateAll(nodes=>nodes.map(node=>({value:node.getAttribute('datetime'),text:node.textContent})));
    assert(times.length>=minimum);
@@ -46,7 +46,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   };
   await assertTimes(8);
   await page.getByRole('button',{name:c.viewSnapshots,exact:true}).click();await page.getByLabel(c.chooseSnapshot,{exact:true}).waitFor();
-  await assertTimes(10);assert((await page.locator('option:checked').allTextContents()).some(text=>text.startsWith(locale==='en'?'November 10, 2026':'10 de noviembre de 2026')));
+  await assertTimes(10);assert((await page.locator('option:checked').allTextContents()).some(text=>text.startsWith(locale==='en'?'10 Nov 2026 10:05':'10 nov 2026 10:05')));
   if(process.env.DATES_RECEIPT_DIR){await mkdir(process.env.DATES_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.DATES_RECEIPT_DIR}/${locale}-${theme}-${width}-account.png`,fullPage:true});}
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';
@@ -90,8 +90,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const measured=usage.locator('p').filter({hasText:c.usageMeasuredThrough}).locator('time'),activity=usage.locator('p').filter({hasText:c.usageLatestEvent}).locator('time');
   assert.equal(await measured.getAttribute('datetime'),stamp);
   assert.equal(await activity.getAttribute('datetime'),latest);
-  assert.match((await measured.textContent())!,locale==='en'?/^November 10, 2026(?: at|,) 10:05:09 AM$/:/^10 de noviembre de 2026(?: a las|,) 10:05:09$/);
-  assert.match((await activity.textContent())!,locale==='en'?/^November 10, 2026(?: at|,) 11:06:10 AM$/:/^10 de noviembre de 2026(?: a las|,) 11:06:10$/);
+  assert.match((await measured.textContent())!,locale==='en'?/^10 Nov 2026 10:05$/:/^10 nov 2026 10:05$/);
+  assert.match((await activity.textContent())!,locale==='en'?/^10 Nov 2026 11:06$/:/^10 nov 2026 11:06$/);
   assert.deepEqual(await usage.getByRole('region',{name:c.usageStorage,exact:true}).locator('dd').allTextContents(),['1 byte','2 bytes','0 bytes']);
   assert.deepEqual(await usage.getByRole('region',{name:c.usageTransfer,exact:true}).locator('dd').allTextContents(),['1 KiB',locale==='en'?'1.5 KiB':'1,5 KiB']);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);

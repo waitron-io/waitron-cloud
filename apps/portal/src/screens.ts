@@ -20,7 +20,6 @@ import '@waitron-io/ui-core/components/wt-card';
 import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
-import '@waitron-io/ui-core/components/wt-form-error-summary';
 import '@waitron-io/ui-core/components/wt-spinner';
 import type {PortalApp, Fields} from './app.ts';
 import type { Copy, Locale } from './locale.ts';
@@ -52,26 +51,33 @@ export function screen(app: PortalApp) {
         @click=${() => {app.readFields(); app.reveal = !app.reveal; app.draw();}}>${app.reveal ? c.hide : c.show}</button>` : nothing}
     </wt-input>`;
   const password = () => field('password', app.completion ? 'newPassword' : 'password', app.reveal ? 'text' : 'password', app.completion ? 'new-password' : 'current-password');
-  const action = (label: string, fn = () => {void app.submit();}) => html`<wt-form-actions><wt-button variant="primary" id="submit" .disabled=${!!app.waiting || app.pending||app.authenticator.pending || (app.requiresTurnstile && !app.turnstileToken) || (app.path === '/login' && app.passkeys.pending)}
+  const signingIn = app.path === '/login' && !app.enrollmentPage;
+  const returnRow = app.error === 'pairUnavailable' ? app.returnRow : undefined;
+  const refusal = returnRow ? undefined : app.error ?? (signingIn && !app.authenticator.requiredField ? app.authenticator.error : undefined)
+    ?? (app.path === '/reset-password' && !app.ownerRecovery.passwordError ? app.ownerRecovery.error : undefined)
+    ?? (app.path === '/connect' && !app.pairing.codeError && app.pairing.error !== 'pairChoice' ? app.pairing.error : undefined)
+    ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
+  const passkeyRefusal = returnRow === 'passkey' ? c.pairUnavailable : signingIn && !returnRow && !refusal && app.passkeys.error ? c[app.passkeys.error] as string : '';
+  const refusalText = refusal ? c[refusal] as string : '';
+  let refusalShown = false;
+  // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
+  const redLine = () => { refusalShown = true; return refusalText; };
+  const browserCheckFailed = refusal === 'browserCheckFailed';
+  const retryBrowserCheck = () => html`<button type="button" slot=${browserCheckFailed ? 'start' : nothing} class="text-button" @click=${() => app.retryTurnstile()}>${c.retry}</button>`;
+  const action = (label: string, fn = () => {void app.submit();}) => html`<wt-form-actions .error=${redLine()}>${browserCheckFailed ? retryBrowserCheck() : nothing}<wt-button variant="primary" id="submit" .disabled=${!!app.waiting || app.pending||app.authenticator.pending || (app.requiresTurnstile && !app.turnstileToken) || (app.path === '/login' && app.passkeys.pending)}
     .loading=${app.pending} @click=${fn}>${app.pending ? c.wait : label}</wt-button></wt-form-actions>`;
-  const retryBrowserCheck = () => html`<button type="button" class="text-button" @click=${() => app.retryTurnstile()}>${c.retry}</button>`;
-  const browserCheckFailed = app.error === 'browserCheckFailed';
   const browserCheck = () => {
-    const showCheck = app.showTurnstile;
-    if (!showCheck && !browserCheckFailed) return nothing;
+    if (!app.showTurnstile) return nothing;
     let control;
-    if (browserCheckFailed || app.turnstileUnavailable) control = html`<div class="browser-check-failure">
-      <p id="form-refusal" role="alert" tabindex="-1">${c.browserCheckFailed}</p>
-      ${retryBrowserCheck()}
-    </div>`;
-    else if (!app.turnstileSiteKey) control = retryBrowserCheck();
+    if (browserCheckFailed) control = nothing;
+    else if (app.turnstileUnavailable || !app.turnstileSiteKey) control = retryBrowserCheck();
     else control = html`${keyed(app.locale, html`<turnstile-widget tabindex="-1" role="group" aria-label=${c.browserCheckLabel}
         .siteKey=${app.turnstileSiteKey} .locale=${app.locale}
         .action=${app.path === '/signup' ? 'signup' : 'password_reset'}
         @check-result=${(event: CustomEvent<string | null>) => app.checkResult(event.detail)}></turnstile-widget>`)}
       ${app.turnstileToken ? nothing : html`<p class="help" role="status">${c.browserChecking}</p>`}`;
     return html`
-      ${showCheck ? html`<p class="help">${c.browserCheckNotice} <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">${c.browserCheckPrivacy}</a></p>` : nothing}
+      <p class="help">${c.browserCheckNotice} <a href="https://www.cloudflare.com/turnstile-privacy-policy/" target="_blank" rel="noopener noreferrer">${c.browserCheckPrivacy}</a></p>
       ${control}`;
   };
   const retryLink = app.path === '/signup' ? '/signup' : '/forgot-password';
@@ -90,33 +96,33 @@ export function screen(app: PortalApp) {
   if (app.enrollmentPage) content = html`<p>${enrollmentHelp}</p>
     <section aria-labelledby="enrollment-security-heading"><h2 id="enrollment-security-heading">${c.accountSecurity}</h2>
       ${accountActionProofScreen(app)}${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}</section>
-    <wt-form-actions>${hasSetupMethod ? link('/login', c.login) : nothing}<wt-button .disabled=${app.logoutDisabled}
+    <wt-form-actions .error=${redLine()}>${hasSetupMethod ? link('/login', c.login) : nothing}<wt-button .disabled=${app.logoutDisabled}
       @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`;
   else if(app.path==='/operator/actions')content=cloudActionsScreen(app);
   else if(app.path==='/operator/venues')content=operatorVenuesScreen(app,countryNames);
-  else if (app.path === '/recover') content = recoveryScreen(app);
-  else if (app.path === '/connect') content = pairingScreen(app);
+  else if (app.path === '/recover') content = recoveryScreen(app, redLine);
+  else if (app.path === '/connect') content = pairingScreen(app, redLine);
   else if (app.path === '/login' && app.factorCodes.length) content = authenticatorCodesScreen(app);
-  else if (app.path === '/login' && app.authenticator.challenge) content = authenticatorLoginScreen(app);
+  else if (app.path === '/login' && app.authenticator.challenge) content = authenticatorLoginScreen(app, redLine());
   else if (app.notice && !['signedOut', 'sessionExpired','factorChanged','factorRemoved','factorChangeUncertain'].includes(app.notice)) content = html`<p role="status">${c[app.notice]}</p>${link('/login', c.login)}`;
   else if (accountPage) {
-    const signout = html`<wt-form-actions><wt-button .disabled=${app.logoutDisabled || app.diagnostics.pending}
+    const signout = () => html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${app.logoutDisabled || app.diagnostics.pending}
       @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`;
     const accountContent = () => {
       switch (accountPage) {
-        case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${ownerTransferScreen(app)}${signout}<p>${link('/forgot-password', c.forgot)}</p>`;
-        case 'venues': return html`${installationScreen(app)}${signout}`;
-        case 'remoteAccess': return html`${installationScreen(app, true)}${app.remote.installationId ? accountActionProofScreen(app, 2) : nothing}${signout}`;
-        case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}${app.staffHistory.error === 'permissionBusiness' ? nothing : signout}</div>`;
-        case 'staffEmailTitle': return html`${staffEmailScreen(app)}${signout}`;
-        case 'billing': return html`${billingScreen(app)}${app.billing.venue?.paymentMethods || app.billing.venue?.backupEnd?.scheduled === false ? accountActionProofScreen(app, 2) : nothing}${signout}`;
+        case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${ownerTransferScreen(app)}${signout()}<p>${link('/forgot-password', c.forgot)}</p>`;
+        case 'venues': return html`${installationScreen(app)}${signout()}`;
+        case 'remoteAccess': return html`${installationScreen(app, true)}${app.remote.installationId ? accountActionProofScreen(app, 2) : nothing}${signout()}`;
+        case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}${app.staffHistory.error === 'permissionBusiness' ? nothing : signout()}</div>`;
+        case 'staffEmailTitle': return html`${staffEmailScreen(app)}${signout()}`;
+        case 'billing': return html`${billingScreen(app)}${app.billing.venue?.paymentMethods || app.billing.venue?.backupEnd?.scheduled === false ? accountActionProofScreen(app, 2) : nothing}${signout()}`;
       }
     };
     content = state.kind === 'authenticated'
       ? accountContent()
       : html`<p role="status">${state.kind === 'unavailable' ? c.sessionUnavailable : c.checking}</p>
           ${state.kind === 'unavailable' ? html`<wt-button .disabled=${!!app.waiting} @click=${() => {void app.session.check();}}>${c.retry}</wt-button>` : html`<wt-spinner .label=${c.checking}></wt-spinner>`}`;
-  } else if(app.path==='/reset-password'&&app.ownerRecovery.stage!=='idle')content=ownerRecoveryScreen(app);
+  } else if(app.path==='/reset-password'&&app.ownerRecovery.stage!=='idle')content=ownerRecoveryScreen(app,redLine);
   else if (app.link.invalid || (app.path === '/reset-password' && !app.link.token)) {
     content = html`<p>${app.link.invalid ? c.linkUnavailable : c.missingLink}</p><nav>${link(retryLink, c.requestLink)} ${link('/login', c.login)}</nav>`;
   } else if (app.requested) {
@@ -125,18 +131,17 @@ export function screen(app: PortalApp) {
       <button class="text-button" type="button" ?disabled=${app.pending} @click=${() => {app.requested = false; app.error = undefined; app.draw(); app.focusHeading();}}>${c.changeEmail}</button>
       ${app.setupPairing ? html`<p>${link('/login', c.login)}</p>` : nothing}`;
   } else if (app.path === '/login') {
-    content = html`${app.notice ? html`<p role="status">${c[app.notice]}</p>` : nothing}${app.passkeyFirst ? passkeySignInScreen(app) : nothing}${field('email', 'email', 'email', 'username webauthn')}${password()}
+    content = html`${app.notice ? html`<p role="status">${c[app.notice]}</p>` : nothing}${app.passkeyFirst ? passkeySignInScreen(app, passkeyRefusal) : nothing}${field('email', 'email', 'email', 'username webauthn')}${password()}
       ${app.passkeys.notice && app.passkeys.notice !== 'passkeyUnsupported' ? html`<p role="status">${c[app.passkeys.notice]}</p>` : nothing}
-      ${action(c.login)}${app.passkeyFirst ? nothing : passkeySignInScreen(app)}<nav>${link('/forgot-password', c.forgot)}<span>${c.signupLink} ${link('/signup', c.signup)}</span></nav>`;
+      ${action(c.login)}${app.passkeyFirst ? nothing : passkeySignInScreen(app, passkeyRefusal)}<nav>${link('/forgot-password', c.forgot)}<span>${c.signupLink} ${link('/signup', c.signup)}</span></nav>`;
   } else if (app.path === '/signup' && app.link.token) {
     content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.create)}`;
   } else if (app.path === '/reset-password') content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.savePassword)}<button type="button" class="text-button" ?disabled=${app.ownerRecovery.pending} @click=${()=>{void app.beginOwnerRecovery();}}>${c.ownerRecoveryLost}</button>`;
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
     ${browserCheck()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
-  const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited' ? c[app.error] : undefined;
+  const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
   const waiting = app.waiting;
   const minutes = app.waitingForSignupEmail && waiting >= 60 ? Math.ceil(waiting / 60) : 0;
-  const errors = [...Object.values(app.errors).map(key => c[key!]), ...(app.error && !signupRefusal && !browserCheckFailed ? [c[app.error]] : []), ...(app.path==='/login' && app.authenticator.error ? [c[app.authenticator.error]] : []), ...(app.path === '/login' && app.passkeys.error ? [c[app.passkeys.error]] : []), ...(app.path === '/connect' && app.pairing.error ? [c[app.pairing.error]] : [])];
   return html`<header><a class="brand" href="/" @click=${(event: MouseEvent) => app.follow(event, '/')}>${cloudLogo}</a>
     <label class="language">${c.language}<select aria-label=${c.language} .value=${app.locale}
       @change=${(event: Event) => app.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label></header>
@@ -147,12 +152,11 @@ export function screen(app: PortalApp) {
             <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
       <form novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
-        ${signupRefusal ? html`<p id="form-refusal" role="alert" tabindex="-1">${signupRefusal}</p>`
-          : html`<wt-form-error-summary tabindex="-1" .heading=${c.errors} .errors=${errors}></wt-form-error-summary>`}
         ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
         ${content}
-        ${app.setupPairing ? html`<button type="button" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
-          @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button>` : nothing}
+        ${refusalText && !refusalShown ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
+        ${app.setupPairing ? html`<wt-form-actions class="in-place" .error=${returnRow === 'back' ? c.pairUnavailable : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
+          @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${waiting ? html`<p class="help" role="status">${c.cooldown} ${minutes ? `${minutes} ${minutes === 1 ? c.minute : c.minutes}` : `${waiting} ${waiting === 1 ? c.second : c.seconds}`}</p>` : nothing}

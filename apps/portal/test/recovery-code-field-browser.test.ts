@@ -31,10 +31,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await input.waitFor();assert.notEqual(await input.getAttribute('aria-invalid'),'true');
   for(const code of ['1234','1234 5678','1234567x']){
    await input.fill(code);await inspect.click();
-   await page.getByRole('alert').filter({hasText:c.pairCodeError}).waitFor();
+   await field.getByText(c.pairCodeError,{exact:true}).waitFor();
    assert.deepEqual(calls,[]);
    assert.equal(await input.getAttribute('aria-invalid'),'true');
-   await field.getByText(c.pairCodeError,{exact:true}).waitFor();
+   assert.equal(await page.getByRole('alert').count(),0,'the message shows under the field only');
   }
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.RECOVERY_CODE_RECEIPT_DIR){await mkdir(process.env.RECOVERY_CODE_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_CODE_RECEIPT_DIR}/${locale}-${theme}-${width}.png`,fullPage:true});}
