@@ -3268,6 +3268,234 @@ The Cloud signing reader uses Contract `0.2.158`. It refuses
 `guest-menu-publish`, `guest-menu-status` and `guest-menu-withdraw` with
 `invalid_proof`.
 
+## Online ordering, version 1
+
+**Draft, 22 December 2026. Nothing here is built.** It carries out the owner-approved
+[online ordering design](https://github.com/clintongormley/waitron/blob/56328f651d/docs/superpowers/specs/2026-12-22-online-ordering-design.md)
+("the spec"): collection and table codes, no delivery. **Proposed** marks a choice the spec leaves
+open. This section replaces the older [public access proposal](#public-access-and-a951-proposed)
+for ordering only.
+
+Still to come in this draft: changing and cancelling, payments, the visitor's pass, limits, the page
+shown when the box is unreachable, and the full path table.
+
+### Rules for every ordering request
+
+- Everything is under `/_order/` on the venue's public hostname. A menu address cannot start with an
+  underscore, so no menu can collide with it. A path never has a query.
+- **Cloud passes requests to the box and keeps no order.** The box decides everything: prices,
+  totals, times, what may change. If the box cannot be reached, nothing is taken and nothing is kept
+  for later. The till never waits for Cloud.
+- Reads are `GET`. Everything else is `POST` with `Content-Type: application/json`.
+- A private request carries `Authorization: Bearer <pass>`. The pass is either a **table visit**
+  (from a table's code) or an **order's key** (from an order's link). There are no cookies.
+- Money is a decimal string with two places, `"12.80"`. A time is ISO 8601 in UTC,
+  `"2026-12-22T12:30:00.000Z"`. An id is a lowercase UUID.
+- Text comes back in the language of `Accept-Language`, which the page sets to the guest's choice.
+- A refusal is `{"error":{"code":"…","params":{…}}}` with the status given here. The page words it. A
+  code it does not know reads "Request unsuccessful, please try again."
+- **`submissionId`** is a UUID the phone makes for one press of a button and keeps until it has an
+  answer. Same id, same body: the first answer again, and nothing happens twice. Same id, different
+  body: `409 submission.id_reused`. After a `503`, or no answer, the phone does not know what
+  happened: it keeps the order as it was and sends the same id again. It never makes a new id for a
+  press that has no answer.
+
+### Live reads
+
+**`GET /_order/api/live/<place>`**: public, no pass. `<place>` is `collect`, or the `place` id a
+table visit returns. The box answers `Cache-Control: public, max-age=5` and Cloud shares that copy
+between phones, so the box is asked about once every five seconds for each place however many phones are
+looking. The page asks every 10 seconds while it is visible (**Proposed**).
+
+```ts
+interface Live {
+  version: 1;
+  at: string;                       // the box's time
+  timeZone: string;                 // "Europe/Madrid"
+  currency: string;                 // "EUR"
+  venue: { name: string; address: string | null; phone: string | null };
+  languages: string[];              // the menu's content languages
+  defaultLanguage: string;
+  ordering:
+    | { state: "open" }
+    | { state: "paused" | "closed" | "off"; opensAt: string | null };
+  menus: { menuVersionId: string; names: Record<string, string> }[];
+  menuVersionId: string | null;     // a table's menu now; null for "collect"
+  now: { readyAt: string; menuVersionId: string } | null;    // "collect" only
+  times: { at: string; menuVersionId: string }[];            // "collect" only
+  soldOut: { products: string[]; optionLabels: string[] };
+}
+```
+
+`paused` with `opensAt: null` means until staff turn it back on. `times` holds today's times that can
+still be chosen; a full one is left out. A period with no online orders adds no times. `soldOut.products`
+lists dishes, variants, extras and set-menu choices alike, by product id.
+
+**`GET /_order/api/menu/<menuVersionId>/<language>`**: public, no pass, `max-age=60`. Only a menu version
+that some `live` answer names now is served; any other is `404 menu.not_current`. The reply is
+today's `CustomerMenuSnapshot`, with these ids and limits added to its `menu` (lane I owns the type):
+dish `menuItemId` and `productId`; variant `variantId`; options list `listId` and its labels' `labelId`; extras
+list `listId`, its items' `productId`, and how many may be chosen; set menu `setMenuId`, and each line's
+`courseId`s and choices with `menuItemId`, `variantId` and surcharge. Dishes only staff may order are absent.
+
+**`GET /_order/api/order`**: an order's key. It is never stored by Cloud (`no-store`), nor are the
+next two. The page asks every 5 seconds while visible.
+
+```ts
+interface OrderView {
+  version: 1; at: string;
+  number: number | null;            // to call out; null until paid
+  state: "waiting_for_payment" | "received" | "preparing" | "ready"
+       | "handed_over" | "cancelled" | "expired";
+  readyAt: string;                  // the time chosen, or the estimate for Now
+  dishes: { name: string; choices: string[]; quantity: number; price: string }[];
+  total: string; paid: string;
+  cancelUntil: string | null;       // null: it can no longer be cancelled
+  refunded: string | null;
+  payment: PaymentView | null;      // the latest one, see "Paying"
+  venue: { name: string; address: string | null };
+}
+```
+
+It never repeats the customer's name or email, because a link can be passed on. `expired` is an order
+whose payment never came. Other states keep their meaning once reached.
+
+**`GET /_order/api/table`** and **`GET /_order/api/table/<billId>`**: a table visit. Both return
+`TableView`; the second adds `bill`. Before a bill is chosen, no dish or amount is shown.
+
+```ts
+interface TableView {
+  version: 1; at: string;
+  place: string;                    // for /live/<place>
+  table: { name: string; area: string };
+  ordering: {
+    state: "open" | "menu_only" | "not_seated" | "booked_soon"
+         | "to_clear" | "area_closed" | "outside_hours";
+    bookedFor: string | null;
+  };
+  askGuests: boolean;               // the first order must say how many, and allergies
+  call: "not_offered" | "none" | "calling" | "coming";
+  billRequested: boolean;
+  bills: { billId: string; number: number; name: string | null; paid: boolean }[];
+  bill?: BillView;
+}
+interface BillView {
+  billId: string; number: number; name: string | null;
+  courses: { courseId: string | null; name: string; after: string | null; dishes: DishView[] }[];
+  setMenus: { id: string; name: string; price: string }[];
+  total: string; paid: string; owed: string;
+  split: SplitView | null;          // see "Paying"
+  tips: { percents: number[] } | null;   // null: the venue takes no tips
+  payments: PaymentView[];          // this phone's own
+}
+interface DishView {
+  lineId: string; name: string; choices: string[];
+  quantity: number; price: string;
+  state: "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
+  mine: boolean;                    // sent from this phone
+  canChange: boolean;
+  moveTo: { courseId: string; name: string }[];
+  money: "owed" | "being_paid" | "paid";
+  setMenu: string | null;           // an id in setMenus
+  menuItemId: string; variantId: string | null;
+  options: OptionSelection[]; extras: ExtraSelection[];
+}
+```
+
+`sent` is a dish at a station with no working screen. A course not sent yet carries `after`, the name of
+the course it follows. A bill made only for chosen dishes is left out of `bills` while it is being paid
+or once paid, as the spec says.
+
+### Sending an order
+
+**`POST /_order/api/check`** and **`POST /_order/api/orders`** take the same body. `check` writes
+nothing and needs no `submissionId`; the page calls it when the guest opens the order. `orders` does
+the same check again and then acts.
+
+```ts
+interface OrderBody {
+  submissionId?: string;            // required by /orders
+  menuVersionId: string;            // the menu the guest chose from
+  dishes: (DishLine | SetMenuLine)[];   // 1 to 50
+  expectedTotal: string;            // what the phone showed
+  collection?: {                    // no pass: a collection order
+    at: string | null;              // null is Now
+    name: string;                   // 1 to 80 characters; check may leave name and email out
+    email: string;
+    language: string;               // for the receipt and emails
+  };
+  table?: {                         // with a table visit
+    bill: { billId: string } | { newBill: { name: string | null } };
+    party: { guests: number; allergies: AllergenCode[] } | null;   // when askGuests
+  };
+}
+interface DishLine {
+  key: string;                      // the phone's own, 1 to 16 characters
+  kind: "dish";
+  menuItemId: string; variantId: string | null;
+  quantity: number;                 // 1 to 50
+  options: OptionSelection[];       // { listId, labelId }
+  extras: ExtraSelection[];         // { listId, picks: { productId, quantity }[] }
+}
+interface SetMenuLine {
+  key: string; kind: "set_menu";    // one set menu; two are two lines
+  setMenuId: string;
+  picks: Omit<DishLine, "key" | "kind" | "quantity">[];
+}
+```
+
+Exactly one of `collection` and `table` is present. `OptionSelection`, `ExtraSelection` and
+`AllergenCode` are Waitron's own types (`packages/shared`). No free text for the kitchen: the design
+has none.
+
+`check` answers `200` with `Quote`. `orders` answers `200` with `OrderSent`, or `409 order.changed` with a
+`Quote` as `params` and nothing sent.
+
+```ts
+interface Quote {
+  total: string;
+  lines: { key: string; price: string }[];
+  differences: {
+    key: string | null;             // null: the whole order
+    what: "sold_out" | "not_on_menu" | "choice" | "price" | "time_full" | "time_closed";
+    now: string | null;             // the new price, for "price"
+  }[];
+}
+type OrderSent =
+  | { orderKey: string; order: OrderView }   // collection
+  | { table: TableView };                    // table, with the bill
+```
+
+- **Collection**: `orders` holds the time and the order for ten minutes, unpaid (`waiting_for_payment`).
+  Nothing reaches the kitchen and no receipt exists until the money is confirmed. The page then opens
+  `/_order/o/<orderKey>` as the order's address and [starts the payment](#paying). **Proposed**: one press
+  of **Pay** makes both requests, so that starting a payment is one path for collection and tables.
+- A repeat returns the same `orderKey`. The box must be able to make the key again, for example from the
+  order's id and a key of its own, because it keeps no readable copy.
+- **Table**: the first order seats the party, in the same step as the dishes. `newBill` makes the bill with
+  its first order; on a free table it is the party's first bill. The box decides which courses go now and
+  which wait.
+
+| Status | Code | When |
+| --- | --- | --- |
+| 400 | `request.invalid` `{field}` | Not this shape, or an id from another menu |
+| 401 | `pass.invalid` | `table` without a valid table visit |
+| 409 | `order.changed` | A price, choice, dish or time differs: see `differences` |
+| 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off |
+| 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
+| 409 | `table.guests_needed` | The first order without `party` |
+| 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled |
+| 409 | `submission.id_reused` | The same id with another body |
+| 410 | `visit.ended` | The table was finished |
+
+Example, a table's second round:
+
+```json
+{"submissionId":"5b0e6c1e-6d0a-4f6e-9f0c-2f4a5b8f3c11","menuVersionId":"0c7b…","expectedTotal":"8.00",
+ "dishes":[{"key":"a1","kind":"dish","menuItemId":"91d2…","variantId":null,"quantity":1,"options":[],"extras":[]}],
+ "table":{"bill":{"billId":"7f3a…"},"party":null}}
+```
+
 ## Planned handover on Test Cloud
 
 Keep `CLOUD_TEST_PLANNED_HANDOVER` off until the paired wipe-and-rejoin rehearsal
