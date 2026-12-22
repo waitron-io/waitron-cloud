@@ -347,15 +347,15 @@ test('repeated Check again requests preserve retry timing once the notice clears
  assert.deepEqual((await db.pool.query('SELECT * FROM remote_configuration_jobs')).rows,before);
 });
 
-for(const guestOnly of [true,false])test(`an owner's own staff address ${guestOnly?'never reaches the box or gateway of a guest-menu-only Cloud':'reaches the box and gateway of any other Cloud'}`,async()=>{
+for(const customerGuestMenu of [true,false])test(`an owner's own staff address ${customerGuestMenu?'never reaches the box or gateway of a Cloud with customer menu cells':'reaches the box and gateway of a Cloud without them'}`,async()=>{
  const hostname='staff.cafe.example',{cell_id:preparation}=(await db.pool.query('SELECT cell_id FROM remote_placements')).rows[0];
  await db.pool.query("UPDATE venues SET venue_kind='preparation'");
  const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
- if(guestOnly)app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation}}});
+ if(customerGuestMenu)app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation}}});
  const signingKey=generateKeyPairSync('ed25519').privateKey;let published='';
  const artifacts:ReconcilerArtifacts={readPublicCertificate:async()=>undefined,publishPublicCertificate:async()=>{throw Error('unused');},publishManifest:async(_cell,envelope)=>{published=envelope;}};
- const worker=new RemoteConfigurationReconciler(db.pool,{guestOnly,artifacts,signingKeyForCell:async()=>signingKey});
- for(const [chosen,expected,revision] of [[hostname,guestOnly?assigned:hostname,2],[assigned,assigned,3]] as const){
+ const worker=new RemoteConfigurationReconciler(db.pool,{customerGuestMenu,artifacts,signingKeyForCell:async()=>signingKey});
+ for(const [chosen,expected,revision] of [[hostname,customerGuestMenu?assigned:hostname,2],[assigned,assigned,3]] as const){
   const reply=await request('apply',{kind:'staff',hostname:chosen,expectedRevision:String(revision-1)});
   assert.equal(reply.status,200,await reply.clone().text());
   assert.deepEqual((await reply.json()).names.staff,{assigned,current:chosen,recordMoved:false});

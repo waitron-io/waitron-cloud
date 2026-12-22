@@ -87,11 +87,6 @@ test('replacement reclaims its venue route with a new peer, retaining address an
  }
  await assert.rejects(store.provision(current.installationId,cell,oldPeer),/placement_conflict/);
  const peer=publicKey();await assert.rejects(store.provision(current.installationId,cell,peer,8443),/placement_conflict/);
- const guestOnly=new RemoteAccessStore(db.pool,'existing',undefined,true),undo=new Error('undo');
- await assert.rejects(transaction(db.pool,async client=>{
-  const kept=await guestOnly.provisionInTransaction(client,current.installationId,cell,peer);
-  assert.equal(kept.staffHostname,prior.staffHostname);throw undo;
- }),undo);
  const result=await store.provision(current.installationId,cell,peer);
  assert.deepEqual(result,{...prior,installationId:current.installationId,peerPublicKey:peer,staffHostname:custom});
  const revision=(await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[current.installationId])).rows[0].configuration_revision;
@@ -123,6 +118,16 @@ test('replacement tunnel reclaim refuses production setup',async()=>{
  await registration.start(next);await registration.approveCloud(next,owner.accountId);await registration.approveLocal(next,randomUUID());const replacement=await registration.complete(next);
  await assert.rejects(store.provision(replacement.installationId,cell,publicKey()),/local_integration_only/);
  assert.deepEqual((await db.pool.query('SELECT installation_id FROM remote_placements WHERE venue_id=$1',[old.venueId])).rows,[{installation_id:prior.installationId}]);
+});
+
+test('with customer menu cells a replacement reclaims its placement under the assigned staff name',async()=>{
+ const old=await guestMenuFixture(db),cell=randomUUID(),menu=new RemoteAccessStore(db.pool,'existing',undefined,true);
+ await store.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:'menu-replacement.example.test',subnet:67,publicKey:publicKey(),endpoint:'menu-replacement.example.test:51820'});
+ const prior=await store.provision(old.installationId,cell,publicKey());
+ await db.pool.query("UPDATE remote_hostnames SET hostname='staff.menu-replacement.example' WHERE venue_id=$1 AND kind='staff'",[old.venueId]);
+ const current=await transaction(db.pool,client=>insertVenueInstallation(client,old.venueId,publicKey(),old.installationId));
+ const kept=await menu.provision(current.id,cell,publicKey());
+ assert.equal(kept.staffHostname,prior.staffHostname);
 });
 
 const zoneCell=(suffix:string,subnet=200)=>({id:randomUUID(),country:'ES',provider:'aws',environment:'test',suffix,subnet,publicKey:publicKey(),endpoint:'gateway.example.test:51820'});
