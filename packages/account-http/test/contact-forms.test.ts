@@ -24,7 +24,7 @@ const queued=async()=>(await db.pool.query("SELECT * FROM email_outbox WHERE kin
 const answer=async(response:Response)=>[response.status,await response.json()];
 
 test('a report queues what was typed for us and a receipt that repeats none of it',async()=>{
- assert.deepEqual(await answer(await post('/api/report',report,{app:create({},{operatorAccountId:undefined})})),[202,{status:'accepted'}]);
+ assert.deepEqual(await answer(await post('/api/report',report,{app:create({},{operatorAccountId:''})})),[202,{status:'accepted'}]);
  const [message,receipt,...rest]=await queued() as unknown as {sentAt:string}[];
  assert.deepEqual(message,{kind:'contact_message',email:contactEmail,locale:'es',form:'report',address:report.address,text:report.explanation,childAbuse:false,name:report.name,from:'guest@example.test',sentAt:message!.sentAt});
  assert.deepEqual(receipt,{kind:'report_receipt',email:'guest@example.test',locale:'es',sentAt:message!.sentAt});
