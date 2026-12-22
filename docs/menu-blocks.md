@@ -25,7 +25,7 @@ keys.
 
 | Setting | What it is for |
 | --- | --- |
-| `CLOUD_CONTACT_EMAIL` | The address the owner writes to. Required to block |
+| `CLOUD_CONTACT_EMAIL` | The address the owner writes to, in the email and in the portal. Required to block |
 | `CLOUD_EMAIL_KEYS`, `CLOUD_EMAIL_ACTIVE_KEY_ID` | The keys that encrypt queued email. Required to block |
 | `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email cannot be delivered. It needs a verified email address |
 
@@ -60,7 +60,8 @@ The menus stop at the next request. A phone may keep a page it has already opene
 and photos for longer.
 
 The same step queues an email to the owner with all the reasons, how to challenge them and the
-contact address. The command prints the block with `"ownerEmail": "waiting"`. If the venue has no
+contact address. The portal's **Remote access** page shows the owner the same reasons until the block
+is lifted, except `explanation` for `law` and `terms`, which only the email carries. The command prints the block with `"ownerEmail": "waiting"`. If the venue has no
 verified owner, the menu is still blocked, `ownerEmail` is `null` and a `warning` says so. Send the
 reasons another way.
 
@@ -94,7 +95,7 @@ is how the order says it can be challenged.
 4. Keep the order and your reply. The block itself is recorded by the command.
 
 Waitron cannot limit a block to certain places. If the order is limited to some, ask the lawyer. The
-email then tells the owner both the order's limit and that Waitron cannot apply it.
+email and the portal then tell the owner both the order's limit and that Waitron cannot apply it.
 
 ## Check the block and its email
 

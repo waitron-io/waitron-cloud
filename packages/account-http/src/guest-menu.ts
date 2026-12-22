@@ -13,7 +13,7 @@ export function validateProductionGuestMenu(venueId:string|undefined,production:
   throw new Error('production_guest_menu_invalid');
 }
 
-export async function guestMenuResponse(c:Context,options:{pool:Pool;origin:string;liveGuestMenu?:boolean;productionGuestMenuVenueId?:string;customerGuestMenu?:boolean}):Promise<Response>{
+export async function guestMenuResponse(c:Context,options:{pool:Pool;origin:string;liveGuestMenu?:boolean;productionGuestMenuVenueId?:string;customerGuestMenu?:boolean;contactEmail?:string}):Promise<Response>{
  const action=c.req.path.slice('/api/account/guest-menu/'.length);
  if(!['takedown','enable'].includes(action))throw new AccountHttpError(404,'not_found');
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
@@ -29,7 +29,7 @@ export async function guestMenuResponse(c:Context,options:{pool:Pool;origin:stri
    WHERE v.id=$1 AND m.account_id=$2 AND m.is_owner AND (CASE WHEN $4 THEN ${customerGuestMenuVenueSql} ELSE v.environment=$3 END)
     AND ${organisationScopeSql('m.account_id','m.organisation_id')} FOR SHARE OF m`,[body.venueId,session.accountId,environment,!!options.customerGuestMenu]);
   if(!owner.rowCount)throw new AccountHttpError(403,'permission_denied');
-  const value=await setGuestMenuBlocked(client,body.venueId!,action==='takedown');
+  const value=await setGuestMenuBlocked(client,body.venueId!,action==='takedown',options.contactEmail);
   await resolveSession(client,token,{csrfToken,touch:false});
   return {venueId:body.venueId,...value,live:true};
  }));

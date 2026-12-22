@@ -7,6 +7,8 @@ export interface MenuBlockView extends MenuBlockReasons {
  since:string;
  /** The owner's own block, which stays when Waitron lifts this one. */
  ownerBlocked:boolean;
+ /** Where the owner can write. Absent when the service has no public address. */
+ contactEmail?:string;
 }
 export interface MenuBlock extends MenuBlockReasons {id:string;venueId:string;createdAt:string;liftedAt:string|null}
 

@@ -415,10 +415,11 @@ Set `CLOUD_SIGNUP_EMAIL` to accept sign-ups from one address only. Any other add
 the same `202` and no email, and a link already sent to one is refused as invalid. An empty
 or malformed value stops the service at start.
 
-Set `CLOUD_CONTACT_EMAIL` to the public address a venue's owner can write to. The
-[menu block command](../../docs/menu-blocks.md), run in the account container, refuses to
-block without it. The same command uses `CLOUD_OPERATOR_ACCOUNT_ID` to choose who is told
-when an owner's email cannot be delivered.
+Set `CLOUD_CONTACT_EMAIL` to the public address a venue's owner can write to. The portal
+shows it with the reasons for a menu block, and leaves it out when the setting is empty. A
+malformed value stops the service at start. The [menu block command](../../docs/menu-blocks.md),
+run in the account container, refuses to block without it. The same command uses
+`CLOUD_OPERATOR_ACCOUNT_ID` to choose who is told when an owner's email cannot be delivered.
 
 Set `CLOUD_SIGNUP_LIMITS` as a JSON object to override limits for a synthetic fixture.
 The JSON below shows the default for each key.

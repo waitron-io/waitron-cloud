@@ -506,9 +506,9 @@ yearly reports and the online-platform duties. The classification is our reading
 lawyer confirms it. [Detail](backlog/digital-services-act.md).
 
 The command that blocks a venue's menus is built and tested locally, but not deployed. It records the
-reasons, emails them to the owner, and covers official orders and danger to life in
-[its guide](menu-blocks.md). Still open: the portal notice, the report form, the contact page, the
-choice of `CLOUD_CONTACT_EMAIL`, and a deployed worker to send the emails (D747). Deploying it needs
+reasons and emails them to the owner, and the portal shows them. [Its guide](menu-blocks.md) covers
+official orders and danger to life. Still open: the report form, the contact page, the choice of
+`CLOUD_CONTACT_EMAIL`, and a deployed worker to send the emails (D747). Deploying it needs
 `CLOUD_CONTACT_EMAIL` and `CLOUD_OPERATOR_ACCOUNT_ID` in the account container's settings.
 
 ## Custom domains with one record, and names that follow the venue

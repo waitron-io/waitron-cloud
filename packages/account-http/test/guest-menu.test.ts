@@ -200,6 +200,25 @@ test("an owner's Allow leaves Waitron's block in place and shows its reasons",as
  assert.deepEqual((await post('remote-access/status',{installationId:f.installationId})).guestMenu,{version:1,...venue,live:true,revision:2,state:'off'});
 });
 
+test("Waitron's block carries the public contact address in every reply that shows it",async t=>{
+ const f=await guestMenuFixture();t.after(()=>f.db.close());
+ const session=await transaction(f.db.pool,c=>createSession(c,f.owner.accountId));
+ const app=createAccountApp({pool:f.db.pool,outbox:f.db.outbox,liveGuestMenu:true,planMode:'test-venue-levels',
+  config:{portalOrigin:'http://localhost',production:false,rateKey:f.db.rateKey,trustedProxyIps:[],contactEmail:'contact@example.test'}});
+ const post=async(path:string,body:object)=>{
+  const response=await app.request('http://localhost/api/account/'+path,{method:'POST',headers:{origin:'http://localhost','content-type':'application/json',
+   cookie:'cloud_session='+session.token,'x-csrf-token':session.csrfToken},body:JSON.stringify(body)},
+   {incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings);
+  assert.equal(response.status,200);return response.json();
+ };
+ const venue={venueId:f.venueId},status=async()=>(await post('remote-access/status',{installationId:f.installationId})).guestMenu;
+ assert.equal(JSON.stringify(await status()).includes('contact@example.test'),false);
+ await transaction(f.db.pool,c=>blockMenu(c,{...venue,ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',reportLed:false,
+  authority:null,orderReference:null,orderDate:null,scope:null,challenge:null}));
+ for(const menu of [await status(),await post('guest-menu/takedown',venue),await post('guest-menu/enable',venue)])
+  assert.equal(menu.waitronBlock.contactEmail,'contact@example.test');
+});
+
 test('the production menu setting requires a production account in existing plan mode',()=>{
  const config={portalOrigin:'https://cloud.example.test',production:true,rateKey:'01'.repeat(32),trustedProxyIps:[]};
  for(const [options, expected] of [

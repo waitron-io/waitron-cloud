@@ -60,7 +60,7 @@ function signupLimits(value: unknown): Readonly<SignupLimits> {
 
 interface TurnstileConfig { siteKey: string; secretKey: string }
 interface SetupPairingConfig { publicKey: string; redirectUri: string }
-export interface AccountHttpConfig { portalOrigin: string; production: boolean; rateKey: string; trustedProxyIps: readonly string[]; requireEnrollment?: boolean; countryCode?: string; setupPairing?: Readonly<SetupPairingConfig>; demoPairing?: boolean; preparationPairing?: boolean; signupLimits?: Partial<SignupLimits>; signupEmail?: string; turnstile?: Readonly<TurnstileConfig>; }
+export interface AccountHttpConfig { portalOrigin: string; production: boolean; rateKey: string; trustedProxyIps: readonly string[]; requireEnrollment?: boolean; countryCode?: string; setupPairing?: Readonly<SetupPairingConfig>; demoPairing?: boolean; preparationPairing?: boolean; signupLimits?: Partial<SignupLimits>; signupEmail?: string; contactEmail?: string; turnstile?: Readonly<TurnstileConfig>; }
 
 export function isSetupPairingCallback(uri: string) {
   const callback = URL.parse(uri);
@@ -95,13 +95,15 @@ export function validateConfig(config: AccountHttpConfig) {
     if (setupPairing && (config.demoPairing || config.preparationPairing)) throw new Error();
     const signupEmail = normaliseEmail(config.signupEmail);
     if (config.signupEmail !== undefined && !signupEmail) throw new Error();
+    const contactEmail = normaliseEmail(config.contactEmail);
+    if (config.contactEmail !== undefined && !contactEmail) throw new Error();
     const turnstile = config.turnstile;
     if (turnstile !== undefined && (!turnstile || typeof turnstile.siteKey !== 'string' || typeof turnstile.secretKey !== 'string'
       || !/^[A-Za-z0-9_-]{1,256}$/.test(turnstile.siteKey) || !turnstile.secretKey.trim()
       || turnstile.secretKey !== turnstile.secretKey.trim())) throw new Error();
     return Object.freeze({countryCode, portalOrigin: origin.origin, production: config.production, rateKey: config.rateKey, trustedProxyIps,
       demoPairing: config.demoPairing === true, preparationPairing: config.preparationPairing === true,
-      ...(config.requireEnrollment ? {requireEnrollment: true} : {}), ...(setupPairing ? {setupPairing} : {}), ...(signupEmail ? {signupEmail} : {}), signupLimits: limits, turnstile: turnstile && Object.freeze({...turnstile})});
+      ...(config.requireEnrollment ? {requireEnrollment: true} : {}), ...(setupPairing ? {setupPairing} : {}), ...(signupEmail ? {signupEmail} : {}), ...(contactEmail ? {contactEmail} : {}), signupLimits: limits, turnstile: turnstile && Object.freeze({...turnstile})});
   } catch { throw new Error('Invalid account HTTP configuration'); }
 }
 export function accountHttpConfig(env: NodeJS.ProcessEnv) {
@@ -115,7 +117,7 @@ export function accountHttpConfig(env: NodeJS.ProcessEnv) {
   let limits: unknown;
   try { limits = env.CLOUD_SIGNUP_LIMITS ? JSON.parse(env.CLOUD_SIGNUP_LIMITS) : undefined; }
   catch { throw new Error('Invalid sign-up limits'); }
-  return validateConfig({signupLimits: signupLimits(limits), signupEmail: env.CLOUD_SIGNUP_EMAIL, countryCode: env.CLOUD_COUNTRY_CODE, portalOrigin: env.CLOUD_PORTAL_ORIGIN ?? '', production: env.NODE_ENV === 'production',
+  return validateConfig({signupLimits: signupLimits(limits), signupEmail: env.CLOUD_SIGNUP_EMAIL, contactEmail: env.CLOUD_CONTACT_EMAIL || undefined, countryCode: env.CLOUD_COUNTRY_CODE, portalOrigin: env.CLOUD_PORTAL_ORIGIN ?? '', production: env.NODE_ENV === 'production',
     demoPairing: env.CLOUD_DEMO_PAIRING === 'true', preparationPairing: env.CLOUD_PREPARATION_PAIRING === 'true',
     rateKey: env.CLOUD_HTTP_RATE_KEY ?? '', requireEnrollment: env.CLOUD_REQUIRE_ENROLLMENT === 'true',
     trustedProxyIps: env.CLOUD_HTTP_TRUSTED_PROXY_IPS ? env.CLOUD_HTTP_TRUSTED_PROXY_IPS.split(',').map(value => value.trim()) : [], setupPairing, turnstile});

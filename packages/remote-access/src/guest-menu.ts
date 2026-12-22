@@ -9,20 +9,20 @@ export interface GuestMenuView {
  /** Present while Waitron's own block stands, whatever the owner chose. */
  waitronBlock?:MenuBlockView;
 }
-export async function guestMenuStatus(client:PoolClient,venueId:string):Promise<GuestMenuView>{
+export async function guestMenuStatus(client:PoolClient,venueId:string,contactEmail?:string):Promise<GuestMenuView>{
  const row=(await client.query('SELECT revision,state FROM guest_menus WHERE venue_id=$1',[venueId])).rows[0];
  const view={version:1,revision:Number(row?.revision??0)} as const,block=await currentMenuBlock(client,venueId);
  if(!block)return {...view,state:row?.state??'off'};
  const {id:_,venueId:__,liftedAt:___,createdAt,...reasons}=block;
- return {...view,state:'blocked',waitronBlock:{...reasons,since:createdAt,ownerBlocked:row?.state==='blocked'}};
+ return {...view,state:'blocked',waitronBlock:{...reasons,since:createdAt,ownerBlocked:row?.state==='blocked',...(contactEmail?{contactEmail}:{})}};
 }
-export async function setGuestMenuBlocked(client:PoolClient,venueId:string,blocked:boolean):Promise<GuestMenuView>{
+export async function setGuestMenuBlocked(client:PoolClient,venueId:string,blocked:boolean,contactEmail?:string):Promise<GuestMenuView>{
  // The parent lock serialises the first block with a concurrent enable on an absent row.
  await client.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[venueId]);
  if(blocked)await client.query(`INSERT INTO guest_menus(venue_id,revision,state) VALUES($1,1,'blocked')
   ON CONFLICT(venue_id) DO UPDATE SET revision=guest_menus.revision+1,state='blocked' WHERE guest_menus.state<>'blocked'`,[venueId]);
  else await client.query("UPDATE guest_menus SET revision=revision+1,state='off' WHERE venue_id=$1 AND state='blocked'",[venueId]);
- return guestMenuStatus(client,venueId);
+ return guestMenuStatus(client,venueId,contactEmail);
 }
 
 type GuestMenuRelease={revision:string|null;state:GuestMenuView['state']|null;waitronBlocked:boolean;eligible:boolean};

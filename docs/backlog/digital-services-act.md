@@ -48,7 +48,7 @@ the average number of monthly users when they ask for it.
    illegal or breaks the terms, it sends the venue a message. The message says what was done and
    why, the legal or contractual ground, whether software decided, and how to appeal. For
    menus this is built, not deployed: the [block command](../menu-blocks.md) emails the owner these
-   reasons (D747). The portal notice is still open, and so is a message for every other restriction.
+   reasons and the portal shows them (D747). A message for every other restriction is still open.
 6. **Reporting threats to life or safety (Article 18).** Cloud promptly tells the police when it
    learns of a suspected crime that threatens someone's life or safety. This is a written
    procedure, not a feature. The [menu block guide](../menu-blocks.md) covers it for menus.

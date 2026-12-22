@@ -28,6 +28,8 @@ test("the portal accepts Waitron's block and refuses a malformed one",()=>{
  const valid=(patch:object)=>validRemoteView({...view,guestMenu:{...menu,state:'blocked',waitronBlock,...patch}});
  const order={...waitronBlock,ground:'order',rule:null,facts:null,authority:'Synthetic authority',orderReference:'1/2026',orderDate:'2026-12-21',scope:'Spain',challenge:'Appeal to the synthetic court.'};
  for(const block of [waitronBlock,{...waitronBlock,ground:'terms',reportLed:false},{...waitronBlock,ownerBlocked:true},order,{...order,scope:null}])assert.equal(valid({waitronBlock:block}),true);
+ assert.equal(valid({waitronBlock:{...waitronBlock,contactEmail:'contact@example.test'}}),true);
+ for(const contactEmail of ['','contact','javascript:alert(1)',null,7])assert.equal(valid({waitronBlock:{...waitronBlock,contactEmail}}),false,String(contactEmail));
  assert.equal(valid({state:'off'}),false,'a block with sharing allowed contradicts itself');
  for(const wrong of [null,'text',[],{}])assert.equal(valid({waitronBlock:wrong}),false);
  for(const patch of [{ground:'other'},{rule:''},{rule:'x'.repeat(1001)},{facts:' '},{facts:'x'.repeat(4001)},{explanation:''},{explanation:'x'.repeat(4001)},{scope:'Spain'},{scope:undefined},{challenge:'Appeal.'},

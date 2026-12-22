@@ -33,3 +33,13 @@ test('the invited sign-up address is absent by default, normalised when set and 
       {message: 'Invalid account HTTP configuration'}, setting);
   }
 });
+
+test('the public contact address is optional, normalised when set and refused without echoing a bad value', () => {
+  for (const setting of [undefined, ''])
+    assert.equal('contactEmail' in accountHttpConfig({...environment, CLOUD_CONTACT_EMAIL: setting}), false);
+  assert.equal(accountHttpConfig({...environment, CLOUD_CONTACT_EMAIL: ' Contact@Example.TEST '}).contactEmail, 'contact@example.test');
+  for (const setting of [' ', 'contact', 'contact@localhost', 'contact@example.test,second@example.test']) {
+    assert.throws(() => accountHttpConfig({...environment, CLOUD_CONTACT_EMAIL: setting}),
+      {message: 'Invalid account HTTP configuration'}, setting);
+  }
+});

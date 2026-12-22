@@ -23,7 +23,8 @@ function validMenuBlock(v:unknown):v is MenuBlockView{
  return object(v)&&(v.ground==='law'||v.ground==='terms'||v.ground==='order')&&text(v.explanation,4000)
   &&(v.ground==='order'?v.rule===null&&v.facts===null&&text(v.authority,500)&&text(v.orderReference,200)&&day(v.orderDate)&&(v.scope===null||text(v.scope,500))&&text(v.challenge,1000)
    :text(v.rule,1000)&&text(v.facts,4000)&&['authority','orderReference','orderDate','scope','challenge'].every(key=>v[key]===null))
-  &&typeof v.reportLed==='boolean'&&typeof v.ownerBlocked==='boolean'&&iso(v.since);
+  &&typeof v.reportLed==='boolean'&&typeof v.ownerBlocked==='boolean'&&iso(v.since)
+  &&(v.contactEmail===undefined||typeof v.contactEmail==='string'&&validEmail(v.contactEmail));
 }
 export function validGuestMenuView(v:unknown):v is GuestMenuView{
  return object(v)&&v.version===1&&id(v.venueId)&&v.live===true&&Number.isSafeInteger(v.revision)&&Number(v.revision)>=0&&(v.state==='off'||v.state==='blocked')
