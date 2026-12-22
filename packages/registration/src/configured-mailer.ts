@@ -2,12 +2,12 @@ import { createLocalAccountMailer } from './local-mailer.ts';
 import { createSmtpAccountMailer } from './smtp-mailer.ts';
 import {openSync,readSync,closeSync,fstatSync,constants} from 'node:fs';
 import {validateSesFeedbackConfig,type SesFeedbackPolicy} from './ses-feedback-config.ts';
-import {spainCountryPolicy} from './country-policy.ts';
+import {spainAccountMailPolicy} from './ses-feedback-pinned-policy.ts';
 import {RelayKeys,type RelayKeyConfig} from './relay-payload.ts';
 import type {SesHandoffConfig} from './mail-attempts.ts';
 
 /** Configuration files supply bindings, never the policy that qualifies those bindings. */
-export function configuredSesHandoff(policy:SesFeedbackPolicy=spainCountryPolicy):SesHandoffConfig|undefined{
+export function configuredSesHandoff(policy:SesFeedbackPolicy|((input:unknown)=>SesFeedbackPolicy)=spainAccountMailPolicy):SesHandoffConfig|undefined{
  const env=process.env;
  if(env.CLOUD_MAIL_PROVIDER!=='ses')return;
  let fd:number|undefined;
@@ -17,7 +17,8 @@ export function configuredSesHandoff(policy:SesFeedbackPolicy=spainCountryPolicy
   fd=openSync(env.CLOUD_SES_FEEDBACK_CONFIG_FILE,constants.O_RDONLY|constants.O_NONBLOCK);
   const stat=fstatSync(fd);if(!stat.isFile()||stat.size>65536)throw Error();
   const bytes=Buffer.alloc(65537),length=readSync(fd,bytes,0,bytes.length,0);if(length>65536)throw Error();
-  const config=validateSesFeedbackConfig(policy,JSON.parse(bytes.subarray(0,length).toString('utf8')));
+  const input:unknown=JSON.parse(bytes.subarray(0,length).toString('utf8'));
+  const config=validateSesFeedbackConfig(typeof policy==='function'?policy(input):policy,input);
   if(!config.purposes.includes('cloud-account-email'))throw Error();
   const recipientKeys:RelayKeyConfig={activeKeyId:env.CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID,keys:JSON.parse(env.CLOUD_MAIL_RECIPIENT_KEYS)};
   new RelayKeys(recipientKeys);

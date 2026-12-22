@@ -108,12 +108,15 @@ test('one-host runs the email worker only when its profile is on', () => {
   assert.deepEqual(worker.environment, {...smtp, NODE_ENV: 'production', CLOUD_MAIL_TRANSPORT: 'smtp',
     DATABASE_URL: account.environment.DATABASE_URL, CLOUD_PORTAL_ORIGIN: account.environment.CLOUD_PORTAL_ORIGIN,
     CLOUD_EMAIL_ACTIVE_KEY_ID: inputs.CLOUD_EMAIL_ACTIVE_KEY_ID, CLOUD_EMAIL_KEYS: inputs.CLOUD_EMAIL_KEYS,
-    NODE_EXTRA_CA_CERTS: '/run/one-host/relay-ca.pem'});
+    NODE_EXTRA_CA_CERTS: '/run/one-host/relay-ca.pem', CLOUD_MAIL_PROVIDER: 'generic',
+    CLOUD_SES_FEEDBACK_CONFIG_FILE: '/run/one-host/ses-settings.json', CLOUD_MAIL_RECIPIENT_KEYS: '',
+    CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID: ''});
   for (const [overrides, source] of [[{}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: ''}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: '/sample/relay-ca.pem'}, '/sample/relay-ca.pem']]) {
     const {volumes} = deployment(overrides, {profiles: ['email']}).services['email-worker'];
     assert.deepEqual(volumes.map(({type, source, target, read_only}) => ({type, source, target, read_only})),
-      [{type: 'bind', source, target: '/run/one-host/relay-ca.pem', read_only: true}]);
-    assert.equal(volumes[0].bind.create_host_path ?? false, false);
+      [{type: 'bind', source, target: '/run/one-host/relay-ca.pem', read_only: true},
+        {type: 'bind', source: '/dev/null', target: '/run/one-host/ses-settings.json', read_only: true}]);
+    for (const {bind} of volumes) assert.equal(bind.create_host_path ?? false, false);
   }
   assert.equal(worker.ports, undefined);
   assert.equal(worker.read_only, true);
@@ -123,6 +126,22 @@ test('one-host runs the email worker only when its profile is on', () => {
     if (name !== 'email-worker') assert.equal(service.environment.CLOUD_SMTP_PASSWORD, undefined, name);
   }
   assert.equal(deployment({}, {profiles: ['email']}).services['email-worker'].environment.CLOUD_SMTP_PORT, '465');
+});
+
+test('one-host passes the Amazon settings to the email worker only', () => {
+  const recipientKeys = '{"sample":"sample-recipient-key"}';
+  const {services} = deployment({CLOUD_MAIL_PROVIDER: 'ses', CLOUD_SES_SETTINGS_FILE: '/sample/ses-paris.json',
+    CLOUD_MAIL_RECIPIENT_KEYS: recipientKeys, CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID: 'sample-recipient'}, {profiles: ['email', 'menu']});
+  const {environment, volumes} = services['email-worker'];
+  assert.equal(environment.CLOUD_MAIL_PROVIDER, 'ses');
+  assert.equal(environment.CLOUD_MAIL_RECIPIENT_KEYS, recipientKeys);
+  assert.equal(environment.CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID, 'sample-recipient');
+  const mount = volumes.find(({target}) => target === environment.CLOUD_SES_FEEDBACK_CONFIG_FILE);
+  assert.equal(mount?.source, '/sample/ses-paris.json');
+  assert.equal(mount.read_only, true);
+  for (const [name, service] of Object.entries(services)) {
+    if (name !== 'email-worker') assert.doesNotMatch(JSON.stringify(service), /CLOUD_MAIL_|CLOUD_SES_|ses-paris|sample-recipient/, name);
+  }
 });
 
 test('one-host gives the invited address to the account and only a flag to the proxy', () => {

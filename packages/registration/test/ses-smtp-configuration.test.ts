@@ -5,6 +5,7 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {execFileSync,spawnSync} from 'node:child_process';
 import * as configured from '../src/configured-mailer.ts';
+import {spainAccountMailPolicy} from '../src/ses-feedback-pinned-policy.ts';
 import {feedbackFixture} from './fixtures/ses-feedback.ts';
 
 test('SES configuration files require independent qualification and retained recipient keys',()=>{
@@ -35,6 +36,29 @@ test('SES configuration files require independent qualification and retained rec
   writeFileSync(path,JSON.stringify(venueOnly.input));assert.throws(()=>read(venueOnly.policy),/Invalid SES mail configuration/);
   process.env.CLOUD_MAIL_TRANSPORT='local';assert.throws(()=>read(f.policy),/Invalid SES mail configuration/);
  }finally{process.env=original;rmSync(directory,{recursive:true,force:true});}
+});
+
+function parisWorker(t:{after(run:()=>void):void}){
+ const original=process.env,directory=mkdtempSync(join(tmpdir(),'ses-paris-')),path=join(directory,'config.json');
+ t.after(()=>{process.env=original;rmSync(directory,{recursive:true,force:true});});
+ process.env={CLOUD_MAIL_TRANSPORT:'smtp',CLOUD_MAIL_PROVIDER:'ses',CLOUD_SES_FEEDBACK_CONFIG_FILE:path,
+  CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID:'v1',CLOUD_MAIL_RECIPIENT_KEYS:JSON.stringify({v1:'11'.repeat(32)})};
+ return {input:feedbackFixture('eu-west-3').input,read(settings:unknown){
+  writeFileSync(path,JSON.stringify(settings));
+  return configured.configuredSesHandoff(value=>spainAccountMailPolicy(value,'63e07fe5c53504c58bcfeef73a2a64f0ca1e33349cc5beb9625a1cd4dc9e45be'));
+ }};
+}
+
+test('the live worker accepts the approved Paris file',t=>{
+ const {input,read}=parisWorker(t);
+ const {config}=read(input)!;
+ assert.equal(config.scope.region,'eu-west-3');assert.equal(config.smtpHost,'email-smtp.eu-west-3.amazonaws.com');
+ assert.deepEqual(config.purposes,['cloud-account-email']);
+});
+
+test('the live worker refuses the Paris file with one changed value',t=>{
+ const {input,read}=parisWorker(t);
+ assert.throws(()=>read({...input,topicArn:input.topicArn+'-other'}),/^Error: Invalid SES mail configuration$/);
 });
 
 test('SES provider selection cannot fall back to local or generic SMTP',()=>{
