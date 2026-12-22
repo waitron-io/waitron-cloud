@@ -980,7 +980,7 @@ implementation or production evidence.
   its Paris copy passed a local rehearsal on 22 December 2026, with a local folder in place of
   Amazon. Still open: switch-on, one real restore from Paris, one night skipped on purpose to
   see the alert, a tested repair for a box paired after the backup, a list of deletions kept
-  outside the database to repeat after a restore, and opening a guest menu after a restore.
+  outside the database to repeat after a restore, and moving the machine's Amazon address.
   [Automatic renewal of the portal's certificate](../deploy/one-host/README.md#renew-the-certificate)
   passed a local rehearsal on 22 December 2026. Switch-on is open, so the live certificate still
   ends on 7 March 2027. The [outside monitor](../deploy/outside-monitor/README.md) can email the

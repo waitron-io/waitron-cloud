@@ -43,12 +43,10 @@ restored queue, including email the source sent after the backup. The menu worke
 would write live DNS records.
 
 If the source runs the guest menu, also keep its
-[private folder](../deploy/one-host/README.md#create-the-private-folder). Before you
-turn the menu on for the replacement, delete `out/production/manifest.json` and
-`out/preparation/manifest.json` from that folder, or the gateway can load the list
-from before the restore. The replacement's new project name already gives its
-gateway an empty volume. Start it with `target_cloud`, not the one-host guide's
-`compose` command, which acts on the source project.
+[private folder](../deploy/one-host/README.md#create-the-private-folder), and turn
+the menu on for the replacement only as [Open traffic](#open-traffic) describes. Use
+`target_cloud`, not the one-host guide's `compose` command, which acts on the source
+project.
 
 ```bash
 (cd "$(dirname "$dump")" && sha256sum --check "$(basename "$dump").sha256") &&
@@ -121,7 +119,9 @@ database does not contain these items, so save them at switch-on and after every
 - the password-hash file and the exact Cloud version;
 - the certificate and its private key, only until [automatic renewal](../deploy/one-host/README.md#renew-the-certificate)
   is switched on, because each renewal then makes a new key;
-- the guest gateway's own DNS and certificate keys;
+- the guest menu's whole [private folder](../deploy/one-host/README.md#create-the-private-folder),
+  copied as root after the cells were created. A copy made before a box was paired works only with
+  the certificate command in [Open traffic](#open-traffic);
 - the backup's own `/etc/waitron-cloud-backup/settings`.
 
 Keep an old key for as long as any backup that used it. On the owner's computer, set `BACKUP_DIR` to
@@ -181,6 +181,37 @@ open traffic on a restore if any customer's data was deleted since the backup:**
 say those deletions must be repeated first, and the list of deletions kept outside the database that
 this needs is not built.
 
+#### Open traffic
+
+Move the old machine's fixed public address to the new machine, which Amazon allows within one region.
+The DNS records then stay as they are, and paired boxes reconnect by themselves. This was rehearsed by
+reusing an address on a local network. Moving an Amazon address was not tried.
+
+Only if you cannot use that address, because the region or the Amazon account is lost, change the DNS
+records of the portal and of each cell's endpoint. Then ask each venue to restart its box, or to turn
+remote access off and on under **Cloud services** in its dashboard. Until it does, its guests see "Try
+again shortly."
+
+Set `CLOUD_HTTPS_BIND` and any `CLOUD_GATEWAY_UDP_BIND` in `TARGET_ENV` to the address and port the new
+machine listens on. If the source ran the guest menu, put the copy of its private folder where
+`CLOUD_REMOTE_DIR` points, copying as root. Set `REMOTE_DIR` to that path and run:
+
+```bash
+sudo rm -f "$REMOTE_DIR"/out/{production,preparation}/manifest.json
+target_cloud exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 <<'SQL'
+UPDATE remote_configuration_jobs SET available_at = clock_timestamp()
+WHERE kind = 'certificate_public' AND status = 'pending';
+SQL
+```
+
+The first command deletes the lists of boxes made before the restore, because a gateway that loads one
+refuses the new lists. The second makes Cloud check every menu certificate at once. Without
+it, a certificate missing from your copy can stay missing for a day while `--status` shows no fault.
+
+Then set `COMPOSE_PROFILES` in `TARGET_ENV` to the source's value, such as `menu,email`, and run
+`target_cloud up -d --wait --wait-timeout 90`. If the backup is less than five minutes old, the gateway
+can stay unhealthy until those five minutes pass, when the menu worker writes a new list.
+
 Then install the nightly backup on the new machine with `BACKUP_COMPOSE_PROJECT` set to the new project
 name, and run it once by hand. Once the restore is accepted, delete the dump, its checksum and any
 `.partial` file from both computers.
@@ -189,9 +220,11 @@ On 22 December 2026 a local rehearsal took 14 seconds from stopping the source t
 password and app code, with the commands run as one script on a Mac, a 16 MB database and a local
 folder in place of Amazon. It ran before the download commands were rewritten and before the passkey,
 sign-up and transfer statements were added. A script standing in for the paired box was accepted on the lease it held
-before the backup. Allow far longer for a real restore. Still untested are Amazon's encryption and
+before the backup. Allow far longer for a real restore. A later rehearsal that day, with a real Waitron
+box and local stand-ins for Amazon, brought a guest menu back at its printed address, but only after the
+steps in [Open traffic](#open-traffic). Still untested are Amazon's encryption and
 permissions, the alarm, the download from Amazon, the copy to the machine, signing in with an emailed
-code after a restore, a real Waitron box and opening a guest menu. A copy in Paris does not protect
+code after a restore. A copy in Paris does not protect
 against losing the whole Amazon account.
 
 ### Rehearse with synthetic pairings and a local observer
