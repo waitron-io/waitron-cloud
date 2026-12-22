@@ -71,8 +71,6 @@ Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign i
 
 With a local gateway and DNS fixture, set `CLOUD_CUSTOMER_MENU_CELLS` to the real and preparation cell UUIDs in that order, separated by a comma. Set `CLOUD_STAFF_CERTIFICATES=1` so the paired box can start its menu listener with its own certificate. The private account listener checks each guest request against the recorded box, cell and public name. Use the [customer menu settings](../../docs/waitron-integration-contract.md#box-tunnel-key-submission) to set up the gateway and the lasting DNS zone.
 
-To back up the database every night, follow [Nightly backup to Madrid and Paris](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
-
 ## Stop the stack
 
 To stop the stack while keeping pairing data, run the same Compose command with `down` instead of `up -d --wait --wait-timeout 90`. Keep the PostgreSQL volume and the same runtime keys when bringing it back up.

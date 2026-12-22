@@ -60,8 +60,8 @@ Losing the machine would lose the only copy of the accounts and pairings, so a
 **It is not installed on the live machine, and nothing here has run against Amazon.**
 
 At 03:30 UTC the job dumps the running database, reads the whole dump back and uploads it to each
-region under that region's own key. It deletes the local copy and reports success only after both
-uploads. To install it, run these commands from the Cloud checkout. The machine also needs the
+region under that region's own key. It deletes the local copy even when a step fails, and reports
+success only after both uploads and that deletion. To install it, run these commands from the Cloud checkout. The machine also needs the
 `aws` command and a role that may only add backups and report to the one monitoring namespace. The
 role must also be refused an upload that replaces an existing backup: allow `s3:PutObject` only with
 the condition `"Null": {"s3:if-none-match": "false"}`. The job sends the matching
@@ -72,7 +72,8 @@ sudo install -d -m 755 /opt/waitron-cloud-backup
 sudo install -m 755 deploy/one-host/backup/backup.sh /opt/waitron-cloud-backup/
 sudo install -m 644 deploy/one-host/backup/waitron-cloud-backup.{service,timer} /etc/systemd/system/
 sudo install -d -m 700 /etc/waitron-cloud-backup
-sudo install -m 600 /dev/null /etc/waitron-cloud-backup/settings
+sudo test -e /etc/waitron-cloud-backup/settings ||
+  sudo install -m 600 /dev/null /etc/waitron-cloud-backup/settings
 sudoedit /etc/waitron-cloud-backup/settings
 sudo systemctl daemon-reload
 sudo systemctl start waitron-cloud-backup.service; sudo journalctl -u waitron-cloud-backup.service -o cat -n 10
@@ -83,7 +84,9 @@ The second-last command runs the job by hand and should print `Cloud backup: don
 `BACKUP_COMPOSE_PROJECT`, `BACKUP_MADRID_BUCKET`, `BACKUP_MADRID_KEY`, `BACKUP_PARIS_BUCKET` and
 `BACKUP_PARIS_KEY`. Give each key's full address (ARN), because the job compares it with Amazon's
 reply and an alias would not match. **Run the job by hand after each pairing or go-live, and before
-menu codes are printed.** A box paired after the backup is unknown to the restored Cloud and needs
+menu codes are printed.** First run `systemctl is-active waitron-cloud-backup.service`. If it prints
+`activating`, a run is already under way and may have copied the database before your change. The start
+command only waits for that run, so give it a second time afterwards. A box paired after the backup is unknown to the restored Cloud and needs
 repair by hand, for which there is no tested procedure.
 
 The planned alarm in Paris emails the operator when `BackupDone` in `Waitron/CloudBackup` has an
@@ -92,16 +95,17 @@ hourly sum below 1 for 26 of 26 hours, with missing data counted as failure. Cre
 default window Amazon [looks further back](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarms-and-missing-data.html)
 when data is missing, finds the last good backup and warns late. Amazon checks an alarm spanning more
 than a day [once an hour](https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/alarm-evaluation.html),
-so a missed 03:30 run should email between about 06:00 and 07:00 UTC. It sends one email, so treat it
-as open until the "resumed" email.
+so it should email 26 to 28 hours after the last good run. That is between about 06:00 and 07:00 UTC
+if the last good run was the previous 03:30 one, and later if someone ran the job by hand since. It
+sends one email, so treat it as open until the "resumed" email.
 
 #### Restore the Paris copy
 
-The owner does this with their own Amazon sign-in, because the machine cannot read its backups. The
+Cloud's owner does this with their own Amazon sign-in, because the machine cannot read its backups. The
 database does not contain these items, so save them at switch-on and after every key change:
 
 - the settings file, with its email, sign-in, pairing and box-licence keys, `CLOUD_FACTOR_POLICY`
-  and mail login;
+  and mail login, and the mail relay's CA file if `CLOUD_SMTP_CA_FILE` is set;
 - the password-hash file, the certificate and its private key, and the exact Cloud version;
 - the guest gateway's own DNS and certificate keys.
 
@@ -109,19 +113,22 @@ Keep an old key for as long as any backup that used it. On the owner's computer,
 a private folder and `BACKUP_PARIS_BUCKET` to the bucket, then fetch and check the newest copy:
 
 ```bash
-key=$(aws s3api list-objects-v2 --region eu-west-3 --bucket "$BACKUP_PARIS_BUCKET" \
-  --query 'sort_by(Contents, &LastModified)[-1].Key' --output text)
-dump="$BACKUP_DIR/$key"
-stored=$(aws s3api get-object --region eu-west-3 --bucket "$BACKUP_PARIS_BUCKET" --key "$key" \
-  --checksum-mode ENABLED --query ChecksumSHA256 --output text "$dump") &&
-  [ "$(openssl dgst -sha256 -binary "$dump" | base64)" = "$stored" ] &&
+umask 077
+keys=$(aws s3api list-objects-v2 --region eu-west-3 --bucket "$BACKUP_PARIS_BUCKET" \
+  --query 'Contents[-1].Key' --output text) &&
+  key=$(echo "$keys" | sort | tail -1) &&
+  dump="$BACKUP_DIR/$key" &&
+  stored=$(aws s3api get-object --region eu-west-3 --bucket "$BACKUP_PARIS_BUCKET" --key "$key" \
+    --checksum-mode ENABLED --query ChecksumSHA256 --output text "$dump.partial") &&
+  [ "$(openssl dgst -sha256 -binary "$dump.partial" | base64)" = "$stored" ] &&
+  mv -f "$dump.partial" "$dump" &&
   (cd "$BACKUP_DIR" && sha256sum "$key" > "$key.sha256")
 ```
 
 Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended
-since the backup and reset links that have not expired. **Before opening traffic**, end them all,
-along with remembered browsers:
+since the backup, unexpired sign-up and reset links, and business transfers cancelled since. **Before
+opening traffic**, end them all, along with remembered browsers:
 
 ```bash
 target_cloud exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
@@ -132,18 +139,34 @@ UPDATE cloud_factor_enrolments SET consumed_at = clock_timestamp() WHERE consume
 UPDATE cloud_sign_in_checks SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_email_changes SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE password_reset_requests SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE cloud_webauthn_ceremonies SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE signup_requests SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE owner_transfers SET state = 'cancelled' WHERE state = 'pending';
 SQL
 ```
 
-Ask the owner which boxes they removed since the backup, because the restored data does not say and
-those boxes can renew again. The owner signs in and chooses **Remove venue** for each one. Account,
-password and pairing changes since the backup are lost. Sales, menus and invoices stay on the box.
+Also before opening traffic, ask each business owner which boxes they removed since the backup, because
+the restored data does not say. Those boxes can renew again until the business owner signs in and
+chooses **Remove venue** for each one, so have them do that as soon as they can reach the portal. An
+owner without an authenticator app or passkey needs an emailed code, so the email worker must be
+running by then. It will also send any unexpired email in the restored queue.
+
+Account, password and pairing changes since the backup are lost, so a replaced password, a used
+recovery code or a removed passkey works again. Sales, menus and invoices stay on the box. **Do not
+open traffic on a restore if any customer's data was deleted since the backup:** the
+[privacy rules](superpowers/specs/2026-11-24-d101-privacy-answers.md#5-backups-key-waiting-and-the-deletion-promise)
+say those deletions must be repeated first, and the list of deletions kept outside the database that
+this needs is not built.
+
+Then install the nightly backup on the new machine with `BACKUP_COMPOSE_PROJECT` set to the new project
+name, and run it once by hand.
 
 On 22 December 2026 a local rehearsal took 14 seconds from stopping the source to signing in with
 password and app code, with the commands run as one script on a Mac, a 16 MB database and a local
-folder in place of Amazon. The paired box was accepted on the lease it held before the backup. Allow
-far longer for a real restore. Still untested are Amazon's encryption and permissions, the alarm,
-the download, the copy to the machine and opening a guest menu. A copy in Paris does not protect
+folder in place of Amazon. A script standing in for the paired box was accepted on the lease it held
+before the backup. Allow far longer for a real restore. Still untested are Amazon's encryption and
+permissions, the alarm, the download from Amazon, the copy to the machine, signing in with an emailed
+code after a restore, a real Waitron box and opening a guest menu. A copy in Paris does not protect
 against losing the whole Amazon account.
 
 ### Rehearse with synthetic pairings and a local observer

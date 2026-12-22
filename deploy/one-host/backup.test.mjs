@@ -53,6 +53,11 @@ process.exit(dump && FAULT === 'failed dump' ? 1 : run.status);
 [ "$FAULT" = 'little space' ] || exec /bin/df "$@"
 printf 'Filesystem 1024-blocks Used Available Capacity Mounted\\nsample 9 9 1048576 9%% /\\n'
 `,
+  rm: `#!/bin/sh
+for last; do :; done
+case "$FAULT $last" in 'stuck dump '*.dump) echo 'rm: refused' >&2; exit 1;; esac
+exec /bin/rm "$@"
+`,
 };
 
 before(async () => {
@@ -83,6 +88,7 @@ const cases = [
   {title: 'Paris refused', fault: 'refused eu-west-3', calls: [madrid, paris], says: /Paris upload failed \(AccessDenied\)/},
   {title: 'Paris names another key', fault: 'other key eu-west-3', calls: [madrid, paris], says: /Paris reply does not match/},
   {title: 'Paris names another checksum', fault: 'other bytes eu-west-3', calls: [madrid, paris], says: /Paris reply does not match/},
+  {title: 'a local dump that cannot be deleted', fault: 'stuck dump', calls: [madrid, paris], says: /local copy could not be deleted/},
   ...Object.keys(settings).map(key => ({title: `an empty ${key}`, empty: key, says: new RegExp(key)})),
 ];
 for (const {title, fault = '', leftovers, empty, calls = [], says} of cases) {

@@ -60,6 +60,7 @@ upload() {
 upload Madrid eu-south-2 "$BACKUP_MADRID_BUCKET" "$BACKUP_MADRID_KEY"
 upload Paris eu-west-3 "$BACKUP_PARIS_BUCKET" "$BACKUP_PARIS_KEY"
 
+rm -f -- "$dump" || fail 'the local copy could not be deleted'
 aws cloudwatch put-metric-data --region eu-west-3 --namespace Waitron/CloudBackup \
   --metric-name BackupDone --value 1 2>"$work/error" || fail "the success report failed$(amazon_code)"
 say 'done'

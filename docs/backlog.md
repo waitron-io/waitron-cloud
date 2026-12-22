@@ -971,7 +971,9 @@ implementation or production evidence.
   The [nightly backup](database-recovery.md#nightly-backup-to-madrid-and-paris) and a restore of
   its Paris copy passed a local rehearsal on 22 December 2026, with a local folder in place of
   Amazon. Still open: switch-on, one real restore from Paris, one night skipped on purpose to
-  see the alert, and opening a guest menu after a restore, which needs D742's gateway.
+  see the alert, a tested repair for a box paired after the backup, a list of deletions kept
+  outside the database to repeat after a restore, and opening a guest menu after a restore,
+  which needs D742's gateway.
   The [D116 local rehearsal](database-recovery.md#latest-local-one-host-run)
   restored a pending pairing in a fresh database and observed the outage on the test host.
   Rebuilding Spain in Paris, monitoring from a second EU provider and amending
