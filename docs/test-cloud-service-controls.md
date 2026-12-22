@@ -42,8 +42,9 @@ node --env-file=/private/test-cloud.env deploy/test-cloud/service-controls.mjs \
 ```
 
 The guest command returns the menu state and revision. Disabling blocks live
-sharing at the gateway. Enabling clears the block and returns `off`. The live
-menu can then pass the eligibility check when the venue has an eligible plan.
+sharing at the gateway. Enabling clears the owner's block and returns `off`, or
+`blocked` while [Waitron's own block](menu-blocks.md) stands. Once it returns
+`off`, the live menu can pass the eligibility check when the venue has an eligible plan.
 Production venues refuse the command.
 
 Use the Amazon test layout for the [paired menu rehearsal](superpowers/plans/2026-11-25-d643-public-customer-menu.md#pr-1c-pair-and-enable).

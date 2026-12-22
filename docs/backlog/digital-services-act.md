@@ -41,8 +41,8 @@ the average number of monthly users when they ask for it.
    report electronically. The form asks for the four elements of Article 16(2): why the content is
    illegal, its exact web address, the reporter's name and email, and a statement that the report
    is made in good faith. Cloud confirms receipt and then tells the reporter its decision and how
-   to challenge it. Link to it from every public page Cloud serves and from the portal. Still to
-   decide: whether the box draws the link on its public pages or Cloud adds it in front of them.
+   to challenge it. Link to it from every public page Cloud serves and from the portal. The box
+   draws the link on every online menu (D747, not built).
 5. **A written reason with every restriction (Article 17).** When Cloud removes or blocks a
    venue's content, suspends its service or account, or holds its payments because the content is
    illegal or breaks the terms, it sends the venue a message. The message says what was done and

@@ -3230,7 +3230,9 @@ version `1` and `live:true`. In test venue mode, the account switch makes these
 operations available to owners of test venues. Takedown sets `blocked` and
 Enable moves a blocked venue to `off`. Repeating an action leaves the revision
 unchanged when the state already matches. You can still block sharing after
-revoking a connection.
+revoking a connection. While [Waitron's own block](menu-blocks.md) stands, both
+calls and the Remote access status return `blocked` with the reasons in
+`waitronBlock`, and Enable removes only the owner's block.
 
 The production pilot defaults to off. To rehearse it with a sample venue, set
 the [box tunnel settings](#box-tunnel-key-submission) on the account service and

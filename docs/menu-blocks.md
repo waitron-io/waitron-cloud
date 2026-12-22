@@ -2,11 +2,14 @@
 
 Waitron can turn off a venue's online menus when their content is illegal, breaks Waitron's terms
 or is the subject of an official order. This page is for the Waitron operator. The command is built
-and tested locally; no production Cloud service is deployed.
+and tested locally, but not deployed.
 
 A block covers every online menu of the venue, in every country. It cannot cover a single dish. The
 venue keeps selling, and nothing else in Waitron is blocked. The venue's owner cannot remove
 Waitron's block, and lifting it leaves the owner's own block in place.
+
+A block belongs to one venue. A preparation venue that goes live keeps its block. If the owner sets
+up the same restaurant again as a new venue, block the new one too.
 
 ## Before you block
 
@@ -20,8 +23,9 @@ Waitron's block, and lifting it leaves the owner's own block in place.
 
 ## Settings
 
-Run the command inside the account container, which already holds the database address and the email
-keys.
+Run the command inside the account container of the
+[one-host stack](../deploy/one-host/README.md), which already holds the database address and the email
+keys. The first and last settings below must also reach that container.
 
 | Setting | What it is for |
 | --- | --- |
@@ -30,6 +34,15 @@ keys.
 | `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email cannot be delivered. It needs a verified email address |
 
 If a required setting is missing, the command names it and blocks nothing.
+
+The owner's email needs the email worker. After an update, check that the worker runs the same version
+before you block a menu: an older worker cannot read this email, and gives up on it after eight tries.
+
+The commands below use this shell function:
+
+```sh
+compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
+```
 
 ## Block
 
@@ -48,13 +61,17 @@ example is invented:
 ```
 
 ```sh
-docker compose exec -T account node packages/remote-access/src/menu-block-cli.ts block < block.json
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts block < block.json
 ```
 
 - `ground` is `law` for illegal content or `terms` for a breach of Waitron's terms. For `terms`,
   `rule` is the section number alone.
 - `rule` continues a sentence: "illegal content, under …". In Spanish: «contenido ilegal, según …».
-- `reportLed` says whether a report led to the block.
+- `reportLed` is `true` if Waitron had received a report about this content before the block. The owner
+  is told either way.
+
+Keep the file: [restoring the database](database-recovery.md) can lose a block, and you would have to
+repeat it.
 
 The menus stop at the next request. A phone may keep a page it has already opened for 60 seconds,
 and photos for longer.
@@ -100,7 +117,7 @@ email and the portal then tell the owner both the order's limit and that Waitron
 ## Check the block and its email
 
 ```sh
-docker compose exec -T account node packages/remote-access/src/menu-block-cli.ts list
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts list
 ```
 
 `list` prints current and past blocks. Add a venue ID to see one venue. `ownerEmail` says what
@@ -109,7 +126,7 @@ happened to the owner's email:
 | Value | Meaning |
 | --- | --- |
 | `waiting` | Not accepted for delivery yet. Cloud keeps trying for seven days, quickly at first and then every four hours |
-| `sent` | The mail service accepted it. That does not prove it was read |
+| `sent` | The mail service accepted it. That does not prove it was read. If a reply from the service was lost, the owner may get the same email twice |
 | `failed` | It was refused, or seven days passed. Write to the owner yourself |
 | `cancelled` | The person stopped being the venue's verified owner, or changed address, before it was sent. Write to the current owner yourself |
 | `null` | The venue had no verified owner when it was blocked |
@@ -121,10 +138,11 @@ it is sent or given up, but keeps its outcome with the block.
 ## Lift
 
 ```sh
-docker compose exec -T account node packages/remote-access/src/menu-block-cli.ts lift 11111111-2222-4333-8444-555555555555
+compose exec -T account node packages/remote-access/src/menu-block-cli.ts lift 11111111-2222-4333-8444-555555555555
 ```
 
 Lifting sends no email. Answer the owner from the contact mailbox. If the email with the reasons is
 still waiting, it is sent anyway, because the owner is owed them.
 
-The record stays after a block is lifted. The records of a free demo venue are deleted with the demo.
+The record stays after a block is lifted. The records of a free demo venue are deleted with the demo,
+and an email still waiting is then cancelled.
