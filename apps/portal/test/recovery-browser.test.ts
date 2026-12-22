@@ -34,7 +34,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner confirms a restor
   assert.equal(await page.getByRole('radio',{name:c.recoveryContinuous,exact:true}).isChecked(),true);assert.equal(await page.getByLabel(c.chooseSnapshot,{exact:true}).count(),0);await page.getByRole('checkbox',{name:c.recoveryStopped,exact:true}).waitFor();
   assert.equal(await page.getByRole('button',{name:c.recoveryApprove,exact:true}).isEnabled(),false);
   const lossText=await page.locator('strong').filter({hasText:c.recoveryLoss}).textContent();
-  assert.match(lossText!.slice(c.recoveryLoss.length),locale==='en'?/\b(?:January|February|March|April|May|June|July|August|September|October|November|December)\b/:/\b(?:enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre)\b/);
+  assert.match(lossText!.slice(c.recoveryLoss.length),locale==='en'?/^ \d{1,2} (?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec) \d{4} \d{2}:\d{2}$/:/^ \d{1,2} (?:ene|feb|mar|abr|may|jun|jul|ago|sep|oct|nov|dic) \d{4} \d{2}:\d{2}$/);
 
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:new URL(`../dist/recovery-${locale}.png`,import.meta.url).pathname,fullPage:true});
   await page.setViewportSize({width:1280,height:900});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));await page.screenshot({path:new URL(`../dist/recovery-desktop-${locale}.png`,import.meta.url).pathname,fullPage:true});await page.setViewportSize({width:390,height:812});

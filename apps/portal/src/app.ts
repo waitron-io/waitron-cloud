@@ -542,7 +542,8 @@ export class PortalApp {
   #focusErrors() {
     queueMicrotask(async () => {
       const field = Object.keys(this.errors)[0] ?? (this.authenticator.requiredField === 'proof' ? 'factorProof'
-        : this.path === '/connect' && this.pairing.codeError ? 'pairingCode' : undefined);
+        : this.path === '/connect' && this.pairing.codeError ? 'pairingCode'
+        : this.path === '/recover' && this.recovery.error === 'pairCodeError' ? 'recoveryCode' : undefined);
       if (field) { this.root.querySelector<HTMLElement>(`wt-input[name="${field}"]`)?.focus(); return; }
       if (this.path === '/connect' && this.pairing.error === 'pairChoice') { this.root.querySelector<HTMLElement>('select[name="legalBusinessId"]')?.focus(); return; }
       const row = [...this.root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
@@ -562,6 +563,11 @@ export class PortalApp {
     }
     if (this.pairing.view) await this.pairing.approve(); else await this.pairing.inspect();
     if (this.pairing.error) this.#focusErrors(); else this.focusHeading();
+  }
+  async inspectRecovery() {
+    this.readFields();
+    await this.recovery.inspect();
+    if (this.recovery.error === 'pairCodeError') this.#focusErrors();
   }
   async approveRecovery(){
     const recovery=this.recovery,view=recovery.view;
@@ -625,7 +631,7 @@ export class PortalApp {
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
     if(this.path==='/login' && this.factorCodes.length)return;
-    if(this.path==='/recover'){this.readFields();await this.recovery.inspect();return;}
+    if(this.path==='/recover'){await this.inspectRecovery();return;}
     if (this.accountPage || this.enrollmentPage) return;
     if (this.path === '/connect') { await this.submitPairing(); return; }
     if (this.pending || this.waiting || (this.path === '/login' && this.passkeys.pending)) return;

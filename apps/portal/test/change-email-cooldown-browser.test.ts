@@ -173,7 +173,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await alert.waitFor();
         assert.equal(await alert.textContent(), message);
         assert.equal(await alert.getByRole('list').count(), 0);
-        assert.equal(await alert.evaluate(element => element === document.activeElement), true);
+        assert.equal(await alert.evaluate(element => element.matches(':focus')), true);
         assert.equal(await submit.isEnabled(), true);
         assert.equal(await wait.count(), 0);
         if (receiptDirectory) await page.screenshot({path: `${receiptDirectory}/${locale}-${theme}-${width}-signup-refused.png`, fullPage: true});
@@ -189,7 +189,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await alert.waitFor();
         assert.equal(await alert.textContent(), message);
         assert.equal(await alert.getByRole('list').count(), 0);
-        assert.equal(await alert.evaluate(element => element === document.activeElement), true);
+        assert.equal(await alert.evaluate(element => element.matches(':focus')), true);
         assert.equal(await page.getByRole('button', {name: c.create, exact: true}).isEnabled(), true);
         const newLink = page.getByRole('link', {name: c.requestLink, exact: true});
         assert.equal(await newLink.count(), 1);

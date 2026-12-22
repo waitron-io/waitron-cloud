@@ -17,6 +17,18 @@ test('September has three letters in both languages', () => {
  assert.equal(formatDate('2026-09-05', 'es', 'UTC'), '5 sep 2026');
 });
 
+// Expected text is what Waitron’s formatAbsoluteTime returns; the installed packages do not export it.
+for (const [instant, en, es] of [
+ ['2026-09-05T12:00:00Z', '5 Sep 2026 14:00', '5 sep 2026 14:00'],
+ ['2026-06-01T07:09:00Z', '1 Jun 2026 09:09', '1 jun 2026 09:09'],
+ ['2026-09-30T22:00:00Z', '1 Oct 2026 00:00', '1 oct 2026 00:00'],
+ ['2026-12-31T23:00:00Z', '1 Jan 2027 00:00', '1 ene 2027 00:00'],
+ ['2026-12-22T11:04:59Z', '22 Dec 2026 12:04', '22 dic 2026 12:04'],
+] as const) test(`${instant} reads as it does in Waitron`, () => {
+ assert.equal(formatDateTime(instant, 'en', 'Europe/Madrid'), en);
+ assert.equal(formatDateTime(instant, 'es', 'Europe/Madrid'), es);
+});
+
 test('a named time zone sets the day and the hour, and midnight is 00', () => {
  assert.equal(formatDateTime('2026-12-31T23:00:00.000Z', 'en', 'Europe/Madrid'), '1 Jan 2027 00:00');
  assert.equal(formatDateTime('2026-12-31T23:00:00.000Z', 'es', 'UTC'), '31 dic 2026 23:00');
