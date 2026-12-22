@@ -1,0 +1,58 @@
+# Subscriptions and billing
+
+**Billing — DESIGNED AND APPROVED (2026-10-29).** The
+[design](../superpowers/specs/2026-10-29-cloud-billing-design.md) sets three levels
+(registered, connected, hosted), trials, SumUp cards and Stripe direct debit, failed
+payments, emergency hosting by a venue manager, and Cloud's own Veri\*Factu invoices; the
+[build plan](../superpowers/plans/2026-10-29-cloud-billing.md) orders ten slices. Slices B
+(rules), C (country-local store), D (per-venue levels), E (allowances and signed traffic,
+test/UTC use only) and J (the box's billing view) are built, and slice A's
+[sandbox receipt](../billing-provider-test.md) exists. Enforcement, production allowance sizes
+and provider credentials stay off. The two Connected trial reminders reached the private
+Test Cloud inbox in a local rehearsal. Open:
+
+- Prices and allowance sizes wait for measurement (the design's §11), except the separately
+  decided [SMS figures](../superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). The
+  owner approved its per-venue design on 9 November 2026; sender/privacy/delivery
+  qualification and implementation remain open, and booking messages are outside it.
+- Billing cannot go live before the Waitron company exists to issue invoices, and that
+  billing software needs its own declaración responsable.
+- Remote-access traffic limits per level ([D733](../backlog.md#remote-access-traffic-limits-per-level-d733)).
+- Joint Waitron qualification of the billing view; pre-connection public prices and the
+  production billing calendar keep the owner questions raised by lane B.
+- Live-account enablement, production settlement timing and the live saved-card rate. The
+  reported SumUp sandbox fee was €0.25 on €10.
+- Provider accounts, clock-drift and calendar qualification, live recovery, trial extension
+  and conversion, lapse and resubscription, and production collection, invoices and deployment.
+  An unconfirmed spent call keeps later
+  trial evidence incomplete; it is never replayed to manufacture confirmation. A production
+  gateway's traffic is unqualified, and stored hosted paid-period dates are bounding
+  summaries: later billing views must use the exact hosted-day allocations.
+- A1188's agreed values ([part 1](../waitron-integration-contract.md#emergency-hosting-display-and-code-proposed-d568),
+  [part 3](../waitron-integration-contract.md#agreed-part-3-values-15-november-2026),
+  [part 4](../waitron-integration-contract.md#agreed-part-4-confirmation-18-november-2026) and
+  the [TOTP purpose keys](../waitron-integration-contract.md#totp-purpose-key-input-amendment-17-november-2026))
+  are contracts for a future build, not owner design approval or permission to build hosted
+  runtime. The endpoints wait for P6's locked placement, stored copy operation, restricted
+  copy authority, capped lease, D568 eligibility and shared signing actions. Hosted
+  enrolment must name the node-record writer; environment-backed settings with null file
+  digests need a compatibility design.
+- The venue service proof still reaches its 330-second limit at 1.5 CPUs, and a bound
+  verifier cleanup refusal and registry failures
+  [remain unexplained](../backlog.md#ci-and-test-failures-without-a-known-cause).
+
+## Portal pages and test payments
+
+Service catalogue, checkout, invoicing, permitted
+services, usage accounting, trials, failed payment and cancellation. Item 3 of
+[launch platform work](../backlog.md#launch-platform-work-in-priority-order); designed in
+[the billing design](../superpowers/specs/2026-10-29-cloud-billing-design.md).
+The Connected trial chooser, its price, tax details and test-only saved methods work for
+configured synthetic accounts ([sandbox receipt](../billing-provider-test.md#local-sumup-save-card-switch-20-november-2026)).
+The [supplier inventory](../cloud-data-processing-register.md#trace-the-current-payment-test-paths)
+records SumUp card and Stripe SEPA test paths; both suppliers and their live country
+flows remain unqualified. The test tax-details save checks Spanish tax numbers.
+Paid-plan tax collection, paid-plan choices, cancellation, account closure, hosting enrolment,
+supplier qualification and production billing remain open. When Billing can cancel, the
+**Remove venue** confirmation gains the instruction to cancel in Billing before
+removing the venue to stop charges.

@@ -46,3 +46,7 @@ both waits, then send one request on the next click. On Venues this covers loadi
 loading usage after the list was already loaded on Remote access. Sign out uses the same guard on
 Billing, Remote access, `/connect` and `/recover`, outside these browser cases. The cause of the
 historical sign-out CI timeout remains open.
+
+[Run 43694844056](https://github.com/waitron-io/waitron-cloud/actions/runs/43694844056/job/132753088334)
+timed out at sign-out waiting four seconds for the sign-in heading
+(`fiscal-registry-removed-browser.test.ts:63`); a recurrence needs priority root-cause work.

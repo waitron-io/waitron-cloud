@@ -29,6 +29,10 @@ starting a late read. Applying that explanation to the historical Linux reset
 remains an inference. Connecting-stream replacement and API cancellation around
 reload are distinct observations; neither establishes a shared cause.
 
+A separate [gateway reconnect refusal](https://github.com/waitron-io/waitron-cloud/actions/runs/40597914600/job/122518692085)
+with an accepted session (D373) remains unexplained, as does an earlier
+[reconnect check](https://github.com/waitron-io/waitron-cloud/actions/runs/40246747289/job/121329853937) refusal; keep the accounting checks and deadlines.
+
 ## Preserve the measurement boundaries
 
 Keep the original three-second readiness deadline, browser waits and fault

@@ -42,47 +42,12 @@ never started.
 
 ### Stockholm Test Cloud copies, 12 December 2026
 
-All seven Stockholm cases finished within the 10-second allowance. The copies
-used the deployed commands, Docker's `--init` and `--read-only` settings, a
-read-only configuration mount and the deployed memory limits of 80 MiB for the
-monitor and 96 MiB for email. They shared an isolated network with a fresh
-PostgreSQL database and synthetic SMTP capture. Both SES pilots were off.
-The image was built from `fc788d04c3da3682345f2f669df3b4bb0992397c`, the fixed
-worker source in [#1655](https://github.com/waitron-io/waitron-cloud/pull/1655).
-
-```text
-Image ID sha256:40146996b06f36c19fa84cb068bd89594a43221354bf1431b5116984c38ca195
-Monitor command node deploy/test-cloud/runtime.mjs monitor
-Email command   node deploy/test-cloud/email-worker.mjs
-```
-
-The rehearsal sent `docker kill --signal TERM <copy>` at the recorded
-breakpoint, held query or SMTP stage and measured through `docker wait <copy>`.
-The database loss case used `docker stop -t 3 <disposable-postgres>` during the
-SMTP wait after the signal. PostgreSQL showed that the named queries waited on
-the intended locks. The locks stayed held through worker exit.
-
-| Stop point | Exit | Time | Observed result |
-| --- | ---: | ---: | --- |
-| Monitor before its schema check | 143 | 370 ms | No ledger read or monitor query. |
-| Monitor after the schema check, before removing its signal handlers | 0 | 286 ms | Ledger read completed. The monitor issued no startup query. |
-| Email reading existing relay keys | 0 | 317 ms | Saved key digest matched. The queued message had zero claim writes and zero attempts. |
-| Email with the signing candidate read blocked | 0 | 355 ms including 111 ms of query age | Signing rows were unchanged. The lock kept the candidate read from reaching provider work. |
-| Silent account SMTP reply and held settlement row | 1 | 8,215 ms | `Test capture worker failed`. One capture and the original claim, payload, lease and attempt. |
-| Silent venue SMTP reply and held settlement row | 0 | 8,258 ms | `Test relay worker failed`. One capture and the original claim, payload, lease and attempt. |
-
-For complete database loss during a silent account SMTP reply, the email copy
-exited 1 after **9,763 ms** with `Test capture worker failed`. After PostgreSQL
-restarted, one capture and the original claim, payload, lease and attempt
-remained. No copy was killed for exceeding its memory limit. Both settlement
-sessions cleared after the locks were released. The 15 protected
-containers and shared deployment journal matched before and after the rehearsal.
-The account readiness check returned trusted HTTP 200 both times, and the
-copied workers and database were removed before releasing the project lock.
-
-The Linux test box separately stopped `node deploy/local-stack/runtime.mjs email`
-in 175 ms with exit 143 while its schema query was held. It issued no outbox
-claim query.
+All seven Stockholm cases finished within the 10-second allowance, using the deployed commands and
+memory limits on copies with a fresh database. The slowest was complete database loss during a silent
+account SMTP reply, at 9,763 ms. In both held-settlement cases and that one, one capture and the original
+claim, payload, lease and attempt remained. The full table and method are in the documentation commit
+`235d30778` ([#1656](https://github.com/waitron-io/waitron-cloud/pull/1656)); the fixed worker source is
+[#1655](https://github.com/waitron-io/waitron-cloud/pull/1655).
 
 **Open.** Later per-venue signing reads, active provider calls, writes after a
 provider admission refusal and separate provider receipt writes still have their

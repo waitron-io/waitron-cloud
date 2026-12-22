@@ -30,6 +30,21 @@ direct socket outcome. A client timeout alone leaves the service's state
 unknown. Keep the 120-second acquisition limit.
 [Inspection failures and probes](https://github.com/waitron-io/waitron-cloud/pull/1203)
 
+An [oversized-daemon inspection case](https://github.com/waitron-io/waitron-cloud/actions/runs/42161904817/job/127709403709)
+in PR #994 read an incomplete state file at `ci-test-postgres.test.mjs:146`. On a recurrence, investigate
+the fixture writer and its termination boundary.
+
+## Bound verifier test failure cleanup (D530)
+
+**Open; the original Docker refusal is unexplained.** [The D462 backup job](https://github.com/waitron-io/waitron-cloud/actions/runs/41311315472/job/124862280459)
+refused an invalid-archive verdict because child cleanup failed (20.197 seconds), and the
+leftover child then failed later cases. The fixture now rescues only its own recorded children.
+Use the controller's fixed diagnostics on the next occurrence (discovery, ownership,
+removal, absence) before changing cleanup; do not repeat the passing concurrency probe without
+a new failure or hypothesis. A lost create response before an ID, and a child created by a
+separate host, stay outside the rescue. Keep every verifier assertion, authority check and
+deadline.
+
 ## Container verifier memory-refusal observation (D335)
 
 Keep the resource refusal, isolation, cleanup and later-snapshot checks. When

@@ -76,3 +76,12 @@ existing Spain-first residency preference when selecting providers. Next: resolv
 [address lookup scope note's](../address-lookup-scope.md) storage, quality, cost and
 account-allowance gates, then the authenticated email relay; evaluate mobile
 notifications separately.
+
+## Relay reservation admission timestamp (D530)
+
+A reservation now records the database time used for its admission checks. **Open:** a
+controlled probe still admits when a grant expires during the counter query, after its
+admission check; measuring time again at a later write needs its own authority and period
+design. Production-role behaviour, mixed-version deployment and the original CI interleaving
+(registration job [127430816673](https://github.com/waitron-io/waitron-cloud/actions/runs/42079861800/job/127430816673))
+are unqualified.

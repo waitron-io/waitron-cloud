@@ -36,3 +36,25 @@ including any paid service.
   observations. Waitron needs a scoped automatic appliance trigger and a joint
   outage/active-connection proof; choose and prove the launch recovery target before promising
   availability.
+
+## Alerting, paging and the status page
+
+**Production monitoring, alerting and the status page — DESIGNED AND APPROVED (2026-10-24).**
+The [design](../superpowers/specs/2026-10-24-cloud-monitoring-alerting-status-design.md) was
+approved by the owner for building and rehearsing locally; the paging, outside-machine and
+Anthropic accounts, and any spending, need a separate go-ahead (its section 16). It changes
+C39 and D104 where its section 3 says: the owner is paged after an AI investigation or at
+15 minutes, by a text then a phone call; the status page updates itself; an on-prem box
+going quiet never pages. Built locally: [report receivers and private reader](../box-error-reports.md),
+the [status-page generator and first-update rehearsal](../incident-setup.md), phone adapters
+and signed callbacks against fake providers, and
+[collector measurements](../operations-status.md#collect-status-in-the-local-deployment) with
+explicit settings. It pages nobody and opens no work items. Waitron's
+opt-in, sender and report form are built ([#4025](https://github.com/clintongormley/waitron/pull/4025),
+[#4098](https://github.com/clintongormley/waitron/pull/4098), [#4104](https://github.com/clintongormley/waitron/pull/4104)).
+Open: Waitron's "can trade" check and updater holding a version; the triage agent and D101's
+AI gate for its inputs; trial-derived targets and hosted measurements (here `rule="slow"`
+names the design's long-window rule); matched-window error shares once real reports exist;
+Verified-health wording, live status publication and later updates, account setup,
+supplier review, spending approval and outage/delivery/coverage drills. The
+[owner setup checklist](../incident-setup.md) creates no account or service.

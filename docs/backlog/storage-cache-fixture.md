@@ -75,6 +75,10 @@ release assets. [Costed proposal and alternatives](https://github.com/waitron-io
 
 ## Storage test socket attribution and live progress (D575)
 
+In [the 21 December nightly](https://github.com/waitron-io/waitron-cloud/actions/runs/50782211927/job/156711374717),
+the exhausted-port check passed (test 1258). The nested bucket refusal was deliberate
+and its cleanup check passed (test 1265).
+
 On recurrence read the reservation phase, port and holder, and the last
 `storage_admin_progress` stage. The loopback check's chosen HTTP port now
 allows fallback on startup. The default-listener refusal, port 43549
