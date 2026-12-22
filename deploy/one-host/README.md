@@ -120,7 +120,7 @@ CLOUD_DNS_PREPARATION_ZONE_ID=
 CLOUD_DNS_PREPARATION_SUFFIX=prep.es.waitron.io
 ```
 
-**Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root. Make the copy after you create the cells. A copy made before a box was paired can be used only with the certificate command in [Open traffic](../../docs/database-recovery.md#open-traffic).
+**Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root. Make the copy after you create the cells.
 
 ### Set the names, port and AWS permission
 
@@ -218,6 +218,8 @@ compose exec menu-worker node packages/remote-access/src/reconciler-cli.ts /work
 
 Cloud opens each venue's menu in turn through its public name, then waits a minute before the next round. The box shows the menu link and QR code only after that works, so this machine must be able to reach its own public address.
 
+If an owner chooses their own staff address in the portal, their guest menu closes until they choose **Use assigned name**.
+
 ### Take a preparation venue live
 
 `CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs both cells in `CLOUD_CUSTOMER_MENU_CELLS`. Leave it off on the live machine until the [paired check](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) has passed. To turn it on, add it to the `.env` file and run `compose up -d account`.
@@ -240,7 +242,7 @@ compose rm --stop --force gateway menu-worker
 
 Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
 
-After a database restore, follow [Open traffic](../../docs/database-recovery.md#open-traffic) before you start the menu. If you kept the same Compose project name, also delete the lists of boxes that the gateway saved, or it refuses the new ones and closes every menu within ten minutes. Each volume name starts with the project name and ends with the cell name. Leave out a volume that does not exist.
+After a database restore, [Open traffic](../../docs/database-recovery.md#open-traffic) starts the menu. That guide uses a new Compose project name, which gives the gateway an empty volume. If you kept the old name instead, stop the menu and delete the lists of boxes that the gateway saved before you follow it. Otherwise the gateway refuses the new lists and closes every menu within ten minutes. Each volume name starts with the project name and ends with the cell name. Leave out a volume that does not exist.
 
 ```sh
 compose rm --stop --force gateway menu-worker
