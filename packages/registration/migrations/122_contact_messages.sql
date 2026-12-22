@@ -17,6 +17,7 @@ ALTER TABLE email_outbox
 CREATE TABLE contact_messages (
   outbox_id uuid PRIMARY KEY REFERENCES email_outbox(id) ON DELETE CASCADE,
   form text NOT NULL CHECK (form IN ('report', 'contact')),
-  -- The operator told if this email is never delivered.
-  alert_account_id uuid REFERENCES cloud_accounts(id)
+  -- The operator told if this email is never delivered. No foreign key: locking cloud_accounts here
+  -- could deadlock with an account change that then queues an email.
+  alert_account_id uuid
 );
