@@ -473,7 +473,8 @@ retire the old route/peer and settle existing connections without resuming an ol
 writer. Tunnel reconnection itself grants no trading authority.
 
 Reuse the opt-in [staff certificate exchange v1](#staff-certificate-exchange-version-1).
-Its production scope is the configured pilot box's assigned name. Waitron/A951
+Its production scope is the assigned name of the configured pilot box or, with the
+ordinary customer menu settings, of each customer menu box. Waitron/A951
 owns durable submission/polling, lease renewal, stale-result checks against local
 installation/request/hostname/revision/CSR digest, atomic install and TLS reload,
 including crash recovery. Its staff chain is separate from Waitron's local CA/trust
@@ -697,7 +698,7 @@ includes work parked after eight issuer failures; operator status distinguishes 
 
 G3 remains open for the client limits listed above. Keep the opt-in flag and
 installation issuer requirement. Production uses the
-[configured pilot scope](#staff-certificate-exchange-version-1). Treat
+[configured pilot or customer menu scope](#staff-certificate-exchange-version-1). Treat
 400/401/403/408/409/413/415/429/503 by their actual cause; oversized requests do not
 become valid after lease renewal. Issuance never proves local install or TLS reload.
 
@@ -1035,7 +1036,8 @@ The monitor switches between `provisioning` and `ready`. It returns the service 
 `provisioning` when the evidence stops qualifying or Cloud detects a moved custom DNS record.
 The configuration revision stays the same. Waitron reads the new service state on refresh.
 
-The account process checks the public menu at startup and once a minute. With the
+The account process checks the public menu at startup, then again a minute after each
+round of checks ends. With the
 pilot settings it checks the configured venue. With the ordinary customer menu
 settings it checks each venue placed in either cell, one after another, and an
 error for one venue does not stop the rest. It must reach the guest gateway over
@@ -1050,7 +1052,8 @@ configuration refresh at the same revision.
 Run one account process. To withdraw the pilot, close the
 production guest gateway switch while the account process is still checking
 the menu. Confirm the remote service has returned to `provisioning` before
-removing the pilot settings.
+removing the pilot settings. Before removing the ordinary customer menu
+settings, stop the guest gateway and confirm the same for each venue.
 
 ## Data and secrets crossing the boundary
 
@@ -1234,7 +1237,9 @@ You can send a staff CSR to Cloud without sharing the appliance's TLS private ke
 Set `CLOUD_STAFF_CERTIFICATES=1` and configure the installation issuer and the
 reconciler. For a production installation, the account server also requires it to
 belong to the configured guest-menu pilot and hold its current placement in the
-configured production tunnel cell. The exchange accepts only the staff hostname
+configured production tunnel cell. With the ordinary customer menu settings, each
+installation instead needs a venue allowed a customer menu, placed in the matching
+cell. The exchange accepts only the staff hostname
 Cloud assigned to that placement. Before rollout, configure the cell's worker
 with ACME and DNS authorization for that name and qualify the gateway's trust
 of public roots with the paired box check.
@@ -1341,7 +1346,8 @@ request even if it knows its ID. Invalid action-body fields are HTTP 400. Malfor
 bodies beyond the existing 4096-character signed-body limit, and invalid proofs or
 leases are 401. If the envelope is too large, reduce it; renewing a lease cannot fix
 its size. Revoked or unconfigured installations and production installations
-outside the configured pilot scope receive 403. Stale configuration is 409. Pending
+outside the configured pilot scope receive 403. With the ordinary customer menu
+settings, so does any installation outside the customer menu scope. Stale configuration is 409. Pending
 includes work waiting, retrying or parked after the reconciler's eight failures.
 Use operator reconciler status to distinguish these states; do not poll without a
 backoff. A fresh predecessor-bound request can retry a parked target.

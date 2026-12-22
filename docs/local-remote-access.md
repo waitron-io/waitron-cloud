@@ -155,7 +155,7 @@ node packages/remote-access/src/operator-cli.ts export /path/to/export.json
 ```
 
 A cell file contains `id` (UUID), `country: "ES"`, `provider: "aws"`,
-`environment: "test"`, `suffix`, `zone`, `subnet` (0–255), its WireGuard `publicKey`, and
+`environment` (`"test"` or `"production"`), `suffix`, `zone`, `subnet` (0–255), its WireGuard `publicKey`, and
 `endpoint` (`hostname:port`). A cell holds at most 64 placements. A venue file contains
 `installationId`, `cellId`, `peerPublicKey` and `port` (normally 443). Provisioning
 returns the two hostnames, private tunnel address and public gateway configuration.
@@ -174,7 +174,9 @@ every second and accepts only increasing, signed sequences for its own cell. Exp
 expire ten minutes after signing. Failed export keeps the previous file, whose original
 expiry still applies. Preserve the whole state directory during replacement, including its initialization
 marker and accepted configuration. Missing or corrupt established state needs operator
-recovery; do not delete the marker to make an old export acceptable.
+recovery; do not delete the marker to make an old export acceptable. A Cloud database
+restore moves the sequence back, so it needs
+[its own steps](../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database).
 Keep the signing key outside the gateway; mount only its public key.
 
 ### Answer a certificate authority's TLS check
@@ -273,7 +275,7 @@ errors. A lost reply leaves cleanup uncertain, and a later issue replaces that T
 Use Let's Encrypt's staging directory first, then its production directory once
 issuance works. The existing CSR checks, reconciler and staff exchange still
 decide who can receive a certificate. In production the
-[exchange serves only the configured pilot](waitron-integration-contract.md#staff-certificate-exchange-version-1).
+[exchange serves the configured pilot or customer menu venues](waitron-integration-contract.md#staff-certificate-exchange-version-1).
 Each box keeps its own key.
 The trial's wildcard address points at one gateway. Certificate authorization and
 renewal use each venue's stored assigned name, including after a cross-suffix move.
@@ -386,7 +388,9 @@ for every test installation's staff certificate. Set
 `CLOUD_STAFF_CERTIFICATES=1` on the account service (also forwarded by the local
 Compose account service); the default is disabled and returns 503. This opt-in
 requires the installation issuer. Production requires the configured pilot's
-current placement in its assigned cell and its Cloud-assigned staff hostname.
+current placement in its assigned cell and its Cloud-assigned staff hostname. With
+`CLOUD_CUSTOMER_MENU_CELLS` set, each installation instead needs a venue allowed a
+customer menu, placed in the matching cell under its assigned staff hostname.
 The reconciler always uses this exchange for staff certificates. Signed requests
 arrive through the installation API and the worker reads and writes their bounded
 PostgreSQL rows. Without a current request, no staff certificate job is queued.

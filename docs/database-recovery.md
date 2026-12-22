@@ -33,11 +33,21 @@ Keep the retained email, rate, factor, pairing and issuer keys in `TARGET_ENV`.
 PostgreSQL does not recreate those keys from the dump. If both projects use the
 same host and one-host network, take the source project down before starting the
 replacement. Run `source_cloud down` to release the port and network and keep
-the source volume for investigation. If the source runs the email worker, use
-`source_cloud --profile email down`, because a plain `down` leaves the worker and
-the network running. Leave the profile off the replacement until it takes live
-traffic: a worker there would send any unexpired email still waiting in the
-restored queue, including email the source sent after the backup.
+the source volume for investigation. If the source runs the email worker or the
+guest menu, use `source_cloud --profile email --profile menu down`, because a plain
+`down` can leave them and the network running. Delete `COMPOSE_PROFILES` from
+`TARGET_ENV` and leave both profiles off the replacement until it takes live
+traffic. The email worker would send any unexpired email still waiting in the
+restored queue, including email the source sent after the backup. The menu worker
+would write live DNS records.
+
+If the source runs the guest menu, also keep its
+[private folder](../deploy/one-host/README.md#create-the-private-folder). Before you
+turn the menu on for the replacement, delete `out/production/manifest.json` and
+`out/preparation/manifest.json` from that folder, or the gateway can load the list
+from before the restore. The replacement's new project name already gives its
+gateway an empty volume. Start it with `target_cloud`, not the one-host guide's
+`compose` command, which acts on the source project.
 
 ```bash
 (cd "$(dirname "$dump")" && sha256sum --check "$(basename "$dump").sha256") &&
