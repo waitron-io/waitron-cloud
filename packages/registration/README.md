@@ -522,9 +522,11 @@ Missing retained relay keys leave queued ciphertext and its original expiry inta
 with no SMTP handoff or attempt. The worker releases the slot when it refuses
 the handoff. The message can retry when its 60-second lease would have ended, or expire
 sooner. Account configuration failures use the existing bounded retry policy, which
-still needs qualification before production wiring. A revoked retained key also
-rolls back a trusted manual block and its mappings together. Production wiring still
-requires the owner's separate approval of the key-retirement and recovery design.
+still needs qualification before a second customer. A revoked retained key also
+rolls back a trusted manual block and its mappings together. The owner allowed account
+email for [one pilot owner](../../docs/production-email-implementation.md#what-the-owner-allowed)
+first. In production, anyone else and all relay mail still need an approved key-retirement
+and recovery design.
 
 Run the handoff and migration races against disposable PostgreSQL:
 
@@ -548,7 +550,7 @@ Missing, changed or revoked retained key material throws `mail_keys_unavailable`
 without committing a receipt. You can retry after restoring missing or changed
 material. Revocation is irreversible in the current schema: any revoked key closes
 feedback and admission for the entire scope, even for attempts that used other
-keys. No supported recovery path exists yet; do not enable this store in production.
+keys. No supported recovery path exists yet; do not run the feedback consumer in production.
 A redacted complaint uses the sealed single-recipient binding. It never looks up
 a current contact address or tries to recover an erased token.
 
@@ -565,11 +567,11 @@ provided country, provider account, region, purpose and configuration set match.
 You keep the original sealed recipient and admission revisions; a settings upgrade
 cannot discard its late bounce or complaint. Other binding and key checks remain.
 
-Key retirement and recovery need a separately approved design before production.
+Key retirement and recovery need a separately approved design before a second customer.
 The feedback design promises refusal for required keys; the current full stop also
 covers an unrelated revoked key in the same scope. That difference must be settled
-before enablement. The sending paths and queue consumer have no production
-startup connection.
+before then. The account email worker can start with the approved Paris file. Relay
+sending and the queue consumer have no production startup connection.
 
 For local transport qualification, `createSesFeedbackQueue` uses the pinned SQS
 SDK to sign requests for the validated queue and region. It receives one message
@@ -623,8 +625,8 @@ Startup requires `CLOUD_SES_FEEDBACK_CONSUMER=enabled`, `DATABASE_URL`,
 `CLOUD_SES_FEEDBACK_CONFIG_FILE`, `CLOUD_MAIL_RECIPIENT_KEYS` and
 `CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID`. The consumer uses SQS credentials through
 the standard SDK chain, without SMTP credentials. A supplied file cannot qualify
-its own settings. Spain's default policy still refuses these flows, so this code
-does not enable production consumption.
+its own settings. This command's default policy, `spainCountryPolicy`, refuses these
+flows, so it does not enable production consumption.
 
 The separate `--test-venue` command is for the Stockholm Test Cloud reader.
 It requires `CLOUD_TEST_VENUE_SES_FEEDBACK=1`, the reviewed trial policy and

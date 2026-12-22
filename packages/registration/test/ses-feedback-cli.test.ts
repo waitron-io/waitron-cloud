@@ -161,6 +161,8 @@ function venueTrialBinding(purposes=['cloud-account-email','venue-email'],useFal
  return {input:{...input,venueIdentityArn},policy:{...policy,smtpBindings}};
 }
 
+const stockholmTestDigest='ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681';
+
 test('the test venue reader requires the combined binding, retained keys and explicit role credentials',async()=>{
  const command=await cli();
  const {testVenueSesFeedbackPolicy}=await import('../src/ses-feedback-test-venue-policy.ts');
@@ -171,7 +173,7 @@ test('the test venue reader requires the combined binding, retained keys and exp
  try{
   writeFileSync(setup.file,JSON.stringify(input));
   assert.equal(typeof command.configuredTestVenueSesFeedbackConsumer,'function','missing test venue reader configuration');
-  const pinned=(settings:unknown)=>testVenueSesFeedbackPolicy(settings,'ea93b3f9b479c6776ca01609e05d6042dd31ffdf345b9b52d3678d447247f681');
+  const pinned=(settings:unknown)=>testVenueSesFeedbackPolicy(settings,stockholmTestDigest);
   const loaded=command.configuredTestVenueSesFeedbackConsumer(env,pinned);
   assert.deepEqual(loaded.config.purposes,['cloud-account-email','venue-email']);
   assert.equal(loaded.config.venueIdentityArn,input.venueIdentityArn);
@@ -193,6 +195,32 @@ test('the test venue reader requires the combined binding, retained keys and exp
    assert.throws(()=>command.configuredTestVenueSesFeedbackConsumer(env,binding.policy),/ses_feedback_configuration_failed/);
   }
  }finally{setup.close();}
+});
+
+test('the live email worker refuses the file that the Stockholm reader accepts',async()=>{
+ const {testVenueSesFeedbackPolicy}=await import('../src/ses-feedback-test-venue-policy.ts');
+ const {configuredSesHandoff}=await import('../src/configured-mailer.ts');
+ const setup=fixture(),original=process.env;
+ try{
+  writeFileSync(setup.file,JSON.stringify(venueTrialBinding().input));
+  process.env={...setup.env,CLOUD_MAIL_TRANSPORT:'smtp',CLOUD_MAIL_PROVIDER:'ses'};
+  assert.equal(configuredSesHandoff(value=>testVenueSesFeedbackPolicy(value,stockholmTestDigest))?.config.scope.region,'eu-north-1');
+  assert.throws(()=>configuredSesHandoff(),/^Error: Invalid SES mail configuration$/);
+ }finally{process.env=original;setup.close();}
+});
+
+test('the Stockholm reader keeps its approved policy',async()=>{
+ const {testVenueSesFeedbackPolicy}=await import('../src/ses-feedback-test-venue-policy.ts');
+ const {input}=venueTrialBinding();
+ const evidenceId='stockholm-venue-email-trial';
+ const {identityArn,venueIdentityArn,configurationSetArn,topicArn,queueArn,dlqArn}=input;
+ assert.deepEqual(testVenueSesFeedbackPolicy(input,stockholmTestDigest),{
+  country:'ES',revision:3,homeRegion:'eu-north-1',backupRegions:[],
+  flows:input.flows.map(({serviceId,supplierId,accountId,endpoint,dataClass,region})=>({serviceId,supplierId,accountId,endpoint,
+   dataClasses:[dataClass],regions:[region],evidenceId,qualified:true})),
+  smtpBindings:input.purposes.map(purpose=>({purpose,evidenceId,host:'email-smtp.eu-north-1.amazonaws.com',port:465,revision:'synthetic-config-1',
+   identityArn,venueIdentityArn,configurationSetArn,topicArn,queueArn,dlqArn}))});
+ assert.throws(()=>testVenueSesFeedbackPolicy(input),/^Error: Invalid SES feedback configuration$/);
 });
 
 test('the standalone test venue command refuses an offline file even with an explicit role session',()=>{

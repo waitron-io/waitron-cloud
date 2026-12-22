@@ -4,6 +4,8 @@ A valid policy file does not prove who can publish feedback or read a queue in
 AWS. Before you enable mail, you need both a reviewed configuration and evidence
 from the actual runtime identities. This guide prepares the offline documents;
 every provider action still needs separate owner authority.
+The one-owner pilot does not follow this guide: it has no queues, and Amazon's notices go to the
+owner's mailbox ([limits](production-email-implementation.md#what-the-owner-allowed)).
 
 Stockholm (`eu-north-1`) is the configured default. The owner also accepts Paris
 (`eu-west-3`), with explicit qualification for the selected region. Historical
@@ -17,8 +19,10 @@ separate home-region rules.
 `validateSesFeedbackPolicies(config, documents)` is an internal, synchronous check
 of a closed document profile. First obtain `config` through
 `validateSesFeedbackConfig(trustedPolicy, bindings)`. A caller-supplied policy or
-`qualified` flag cannot qualify that configuration. Spain's production policy
-still has no qualified email flows, and the offline check changes no runtime gate.
+`qualified` flag cannot qualify that configuration. `spainCountryPolicy` has no
+qualified email flows. The live account email worker accepts only one
+[approved Paris file](production-email-implementation.md#the-paris-settings-file).
+The offline check changes no runtime gate.
 
 The bundle uses normalized JSON values rather than a raw AWS API response:
 booleans are booleans, policies are objects and redrive settings are objects.

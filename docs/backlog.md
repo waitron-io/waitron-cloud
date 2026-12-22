@@ -457,13 +457,21 @@ any revoked retained key closes feedback and admission across its entire scope, 
 supported recovery path yet. Open:
 
 - A separately approved key-retirement and recovery design, including whether an unrelated
-  revoked key should exceed the design's required-key refusal. Production is blocked on it.
+  revoked key should exceed the design's required-key refusal. On 22 December 2026 the owner
+  allowed real email for the pilot before it exists: "Yes, for this owner (Recommended)". The
+  [limits](production-email-implementation.md#what-the-owner-allowed) are one owner, no key
+  cancelled, returned mail read by hand and nothing sent before the owner switches it on. The
+  design is due before a second customer.
+- Before a second customer: delete the record of each send attempt (its time and a keyed form of
+  the address) when its time is up, at the latest December 2029. Today the database refuses to
+  delete those records.
 - Collecting authenticated provider samples, queue encryption, IAM and real dead-letter
   transfer, operator permission provisioning, provider-only removal, production provider
   acquisition and enablement. `Rendering Failure` and other extra event types still refuse.
-  Spain's trusted policy has no qualified email flows.
-- AWS resources, spending, credentials, production access and live mail remain unauthorised
-  for production; these rules supersede the historical Paris-only and date-based enablement
+  The live email worker accepts one Paris settings file. A local rehearsal on 22 December 2026
+  with that file and a stand-in for Amazon delivered a sign-up link and a password reset.
+- Apart from that pilot, AWS resources, spending, credentials, production access and live mail
+  remain unauthorised for production, and the owner makes the pilot's Amazon changes; these rules supersede the historical Paris-only and date-based enablement
   wording. The separately approved
   [Stockholm sandbox switch](test-cloud.md#send-account-mail-to-the-approved-test-mailbox)
   admits one verified Cloud account mailbox. Qualify real receipt and sender authentication
@@ -948,7 +956,8 @@ implementation or production evidence.
   HTTPS and signed pairing, an email worker, and signup limited to one invited
   address. On 22 December 2026 an invited owner signed up, paired a Waitron
   server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
-  still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
+  still needs the owner to do the [live email step](production-email-implementation.md#what-the-live-step-needs)
+  at Amazon Paris (the code accepts it),
   Waitron A2269 so that an ordinary box can connect during Prepare,
   a real snapshot upload and restore across [go-live](../deploy/one-host/README.md#take-a-preparation-venue-live)
   before `CLOUD_PREPARATION_GO_LIVE` is turned on,

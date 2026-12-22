@@ -108,11 +108,20 @@ services:
       CLOUD_SMTP_USER: ${CLOUD_SMTP_USER:-}
       CLOUD_SMTP_PASSWORD: ${CLOUD_SMTP_PASSWORD:-}
       CLOUD_MAIL_FROM: ${CLOUD_MAIL_FROM:-}
+      CLOUD_MAIL_PROVIDER: ${CLOUD_MAIL_PROVIDER:-generic}
+      CLOUD_SES_FEEDBACK_CONFIG_FILE: /run/one-host/ses-settings.json
+      CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID: ${CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID:-}
+      CLOUD_MAIL_RECIPIENT_KEYS: ${CLOUD_MAIL_RECIPIENT_KEYS:-}
       NODE_EXTRA_CA_CERTS: /run/one-host/relay-ca.pem
     volumes:
       - type: bind
         source: ${CLOUD_SMTP_CA_FILE:-/dev/null}
         target: /run/one-host/relay-ca.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CLOUD_SES_SETTINGS_FILE:-/dev/null}
+        target: /run/one-host/ses-settings.json
         read_only: true
         bind: {create_host_path: false}
     depends_on:

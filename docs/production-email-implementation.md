@@ -96,7 +96,6 @@ messages cannot be replayed after their encrypted payload has been erased.
 
 Each item needs the owner's approval first. The commands shown only read, except
 `create-email-identity` in item 4. Run the Amazon ones signed in to the Production account.
-The commands that create the Amazon resources come with the Paris change.
 
 1. **Sign-in policy.** Check and set `CLOUD_FACTOR_POLICY` on the live account service before
    the first signup. Without it, a correct password in a new browser gets a 503. This prints
@@ -108,10 +107,10 @@ The commands that create the Amazon resources come with the Paris change.
      exec account node -p 'process.env.CLOUD_FACTOR_POLICY ? "set" : "not set"'
    ```
 
-2. **Paris sending in the code.** Spain's trusted policy has no qualified email flow, so
-   Cloud refuses Amazon SES today. The Paris entry is a separate change. Production is also
-   blocked on a key-retirement and recovery design ([backlog](backlog.md), D102): the owner
-   must approve one, or accept the gap for one address.
+2. **Paris sending.** The email worker accepts one Paris settings file, approved by the
+   [fingerprint in the code](../packages/registration/src/ses-feedback-pinned-policy.ts).
+   Before copying the file to the machine, the owner checks that its account number matches
+   the one shown in Amazon's console.
 3. **Sender.** On 7 December 2026 the owner verified the `es.waitron.io` domain and one
    mailbox in Paris, and an alert arrived with SPF, DKIM and DMARC passing. A sender at
    that domain should need no new DNS record. Check that the domain still reads as verified:
@@ -131,10 +130,65 @@ The commands that create the Amazon resources come with the Paris change.
    aws sesv2 create-email-identity --region eu-west-3 --email-identity owner@example.test
    ```
 
-5. **Amazon resources.** A configuration set, a notification topic, two queues with a key and
-   their permissions, and a sending user of its own. Price them before asking.
+5. **Amazon resources.** A notification topic with the owner's mailbox subscribed, and a
+   configuration set that sends its delivery, delay, bounce, complaint and reject notices to
+   that topic. The pilot has no queues; their names in the settings file are reserved. Cloud
+   gets its own sending user with only this permission. It adds the configuration set to the
+   permission written for outage alerts on 7 December 2026, and has not been tried on Amazon
+   in this form. Keep the two recipient conditions: they limit this user to one address.
+
+   ```json
+   {
+     "Version": "2012-10-17",
+     "Statement": [{
+       "Effect": "Allow",
+       "Action": "ses:SendRawEmail",
+       "Resource": [
+         "arn:aws:ses:eu-west-3:<account number>:identity/es.waitron.io",
+         "arn:aws:ses:eu-west-3:<account number>:identity/<pilot owner's address>",
+         "arn:aws:ses:eu-west-3:<account number>:configuration-set/waitron-es-account-email"
+       ],
+       "Condition": {
+         "StringEquals": {"ses:FromAddress": "accounts@es.waitron.io"},
+         "ForAllValues:StringEquals": {"ses:Recipients": ["<pilot owner's address>"]},
+         "Null": {"ses:Recipients": "false"}
+       }
+     }]
+   }
+   ```
+
+### What the owner allowed
+
+On 22 December 2026 the owner was asked whether real email for the pilot may start before the
+key replacement design exists, and answered: "Yes, for this owner (Recommended)". The limits:
+
+- one owner, and no recipient key is cancelled;
+- returned mail is read by hand. Amazon's notices go to the owner's mailbox, and Cloud does not
+  block an address because of them;
+- nothing is sent before the owner switches it on;
+- before a second customer: the key replacement design, and a way to delete the record of each
+  send attempt (its time and a keyed form of the address) when its time is up, at the latest
+  December 2029. Today the database refuses to delete those records
+  ([migration 101](../packages/registration/migrations/101_paid_mail_retention.sql)).
+
+Keep `CLOUD_MAIL_RECIPIENT_KEYS` with the saved settings. If a key that Cloud has used is missing
+or revoked, Cloud refuses to send (`packages/registration/src/mail-attempts.ts:33`).
+
+### The Paris settings file
+
+It holds the account number, the Amazon names and a revision with 32 random characters. This
+repository is public, and the random part stops anyone working the account number out from the
+fingerprint. Never commit or print the file. It was made once, on the owner's Mac, at
+`~/.config/waitron-cloud-spain/ses-paris.json` (mode 600). Copy it to the machine
+unchanged, and save it with the other settings.
+
+Keep a copy in the password manager. If every copy is lost, a new file needs a new fingerprint in
+the code and a machine update.
 
 ## Before enabling live delivery
+
+The one-owner pilot follows [its own limits](#what-the-owner-allowed). The rest of this section
+applies before anyone else gets email.
 
 The owner approved the [feedback and suppression design](superpowers/specs/2026-11-01-ses-feedback-design.md)
 on 2026-11-01, including private queue intake for authenticated bounce and
@@ -172,7 +226,7 @@ SES selection reconciled 2026-10-22; transport source retained from the 2026-09-
 
 ## Check feedback configuration locally
 
-Before any future SES handoff, you need separately qualified evidence for each
+Before anyone beyond the pilot owner gets SES mail, you need separately qualified evidence for each
 mail purpose. Run the synthetic validator and parser checks without a provider
 connection:
 
@@ -224,15 +278,14 @@ For SES, select `CLOUD_MAIL_PROVIDER=ses` with `CLOUD_MAIL_TRANSPORT=smtp` and s
 `CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID`. The file holds the validator's resource
 bindings, not policy or credentials, and must be a regular file of at most 64 KiB.
 Named pipes refuse without waiting for a writer.
-The trusted policy independently qualifies every purpose and SMTP/resource
-binding. The sender must match its qualified SES identity; production uses its
+The code approves the Paris file by its fingerprint, then the validator checks
+every purpose and SMTP/resource binding. The sender must match its qualified SES identity; production uses its
 exact regional host and port 465. Only local TLS fixtures may inject a loopback
 port and test CA. Recognised public and VPC SES endpoints refuse generic SMTP
 selection. Use the qualified SES setting for any private alias you maintain.
 Generic SMTP fixtures and local Mailpit keep their existing modes.
-Spain's default policy has no qualified flows, so these settings cannot enable
-SES delivery today. Status remains credential-free. Production enablement still
-requires separate qualification.
+By default the email worker accepts only the [approved Paris file](#the-paris-settings-file).
+Status remains credential-free. Anyone beyond the pilot owner still requires separate qualification.
 The legacy relay gate still applies across countries. Account mail uses explicit
 mapping scopes. Internal audited removal now identifies each block lifetime;
 an unscoped decision cannot acquire removal authority from a later country mapping.
@@ -242,7 +295,7 @@ work requires a pending operation and reconcilable local evidence before it star
 Immutable intent and result rows preserve each attempt, including repeated queries.
 There is no production route or provider-removal adapter. Retained-key failures
 and the full stop on revoked keys still need
-operational and recovery qualification before production wiring.
+operational and recovery qualification before a second customer.
 
 Task 3 adds `applySesFeedback`, which owns the database transaction for a parsed
 event. Only a trusted queue consumer may call it. It binds the original
@@ -256,15 +309,16 @@ Task 6's standalone consumer uses qualified configuration, commits before queue
 deletion and retains exact replays of stored binding conflicts for redrive.
 Its opt-in command and bounded shutdown are described in the
 [registration guide](../packages/registration/README.md#apply-parsed-feedback-without-changing-sending-state).
-Normal services do not start it, and default policy still refuses production flows.
+Normal services do not start it, and its default policy, `spainCountryPolicy`, refuses these flows.
 
 Late feedback keeps its original recipient across later policy and configuration
 revisions when country, provider account, region, purpose and configuration set
 still match. The owner approved that exception on 5 November. All other binding
 and key refusals remain. An irreversibly revoked retained key still closes the
 whole feedback/admission scope, including attempts using unrelated keys. This
-exceeds the design's required-key refusal. Before production, you need a separately
-approved key-retirement and recovery design that settles that difference.
+exceeds the design's required-key refusal. Before a second customer, you need a separately
+approved key-retirement and recovery design that settles that difference
+([what the owner allowed](#what-the-owner-allowed)).
 
 
 ## Prepare offline policies before provider qualification
@@ -275,6 +329,7 @@ health, operator and queue-key administration identities. The internal
 `validateSesFeedbackPolicies` check accepts a closed normalized document profile;
 it grants no runtime capability and cannot prove effective AWS access or drift.
 Stockholm remains the configured default and Paris requires its own explicit
-qualification. The guide supersedes historical Paris-only wording and dated
+qualification. The pilot's [Paris file](#the-paris-settings-file) is the one exception.
+The guide supersedes historical Paris-only wording and dated
 enablement assumptions. Account and venue purposes still need separate evidence,
 and all provider, retention, key-recovery and independent-alert gates stay open.

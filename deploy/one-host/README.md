@@ -42,6 +42,17 @@ CLOUD_MAIL_FROM=accounts@example.test
 
 If a private authority signed the relay's certificate, set `CLOUD_SMTP_CA_FILE` to the absolute path of that authority's PEM file.
 
+To send through Amazon in Paris, use `CLOUD_SMTP_HOST=email-smtp.eu-west-3.amazonaws.com`, a sender at the verified domain, and add:
+
+```dotenv
+CLOUD_MAIL_PROVIDER=ses
+CLOUD_SES_SETTINGS_FILE=<absolute path of the Paris settings file>
+CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID=pilot
+CLOUD_MAIL_RECIPIENT_KEYS={"pilot":"<generated-hex-key>"}
+```
+
+The code approves the settings in [one Paris file](../../docs/production-email-implementation.md#the-paris-settings-file). With any others, the worker exits and restarts, the portal stays up and mail waits. Links expire after 30 minutes. Generate the recipient key once with `openssl rand -hex 32`, save it with your other settings and never replace it: without it, Cloud stops sending. Only the email worker receives these settings. `docker compose config` prints the key and the mail password, so do not share that output; `config --quiet` checks the file without printing it. If the file named in `CLOUD_SES_SETTINGS_FILE` is missing, `up` with the email profile fails, even with `CLOUD_MAIL_PROVIDER=generic`, and on a fresh start the portal does not start either. Clear that setting when you go back to an ordinary relay.
+
 The address opens the signup pages. `--profile email` on the same `up` command starts the email worker, and without it nobody receives the link. Keep the profile on every later command: `down` without it leaves the worker and its network running. If the [guest menu](#add-the-guest-menu) is on, set `COMPOSE_PROFILES=menu,email` in the settings file instead and leave the flag off: the flag replaces that setting, so the command would leave out the gateway and menu worker.
 
 ```sh
