@@ -220,9 +220,11 @@ Cloud opens each venue's menu in turn through its public name, then waits a minu
 
 ### Take a preparation venue live
 
-With `CLOUD_PREPARATION_GO_LIVE=true`, a preparation venue keeps its printed menu address when it goes live. The setting is off by default and needs both cells in `CLOUD_CUSTOMER_MENU_CELLS`. To turn it on, add it to the `.env` file and run `compose up -d account`.
+`CLOUD_PREPARATION_GO_LIVE=true` lets a preparation venue go live and keep its printed menu address. Without it, Cloud refuses the request. The setting is off by default and needs both cells in `CLOUD_CUSTOMER_MENU_CELLS`. Leave it off on the live machine until the [paired check](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks) has passed. To turn it on, add it to the `.env` file and run `compose up -d account`.
 
-Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step: the venue's menu is down until you do. Only one gateway runs, so the menus of all other preparation venues close when you switch.
+This stack gives the account no backup settings. A venue whose backup location is already saved in Cloud cannot finish going live here: Cloud refuses the last step and the preparation box stays current.
+
+The new real box asks to go live and the venue's owner approves it in the portal. There is no way back to preparation. Going live moves the venue to the production cell and changes its staff address. [Switch the gateway to that cell](#change-cell-turn-the-menu-off-or-restore-the-database) in the same step. The venue's menu is down until you do, the new box has connected and the menu worker has got a new certificate. If it stays down, check the box's connection and [the worker's jobs](#check-that-it-works). Only one gateway runs, so the menus of all other preparation venues close when you switch. Then [run the backup by hand](../../docs/database-recovery.md#nightly-backup-to-madrid-and-paris).
 
 ### Change cell, turn the menu off or restore the database
 

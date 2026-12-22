@@ -269,7 +269,9 @@ retry `complete` if the venue is still waiting for the box. Cloud returns the sa
 registration while its successor remains current.
 
 When an existing snapshot location is present, the switch assigns it to the real
-box and rotates its recovery key. Cloud closes the preparation recoveries and
+box and rotates its recovery key. This needs the account's backup settings:
+without them, `complete` returns `400` and the preparation box stays current.
+Cloud closes the preparation recoveries and
 retires their snapshot points. Keep the setting off on a deployed Cloud until the
 paired Waitron check has passed for setup import, fresh sales history, the menu
 at its original HTTPS address, and real snapshot upload and restore.

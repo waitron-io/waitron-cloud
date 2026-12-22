@@ -688,7 +688,7 @@ test('production tunnel CLI serves the named test menu only when the explicit se
  }
 });
 
-test('the account CLI takes a preparation venue live only when the setting is true',{timeout:30000},async t=>{
+test('the account CLI accepts a signed go-live start only when the setting is true',{timeout:30000},async t=>{
  const box=await guestMenuFixture(db);
  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[box.venueId]);
  const {production}=await productionCli(t);
