@@ -181,7 +181,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  async function forwardMenu(menu:MenuForward<R>,route:R,{lane,path,kind,shareSeconds,order}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname;
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
-  const sharedRead=order&&shareSeconds>0?cacheKey:undefined;
+  const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
   res.once('close',close);
   const signal=AbortSignal.any([visitor.signal,AbortSignal.timeout(10000)]);

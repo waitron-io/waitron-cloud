@@ -1577,6 +1577,48 @@ test('a phone that does not read a shared ordering reply keeps nobody else waiti
  assert.equal(f.count(),1);
 });
 
+test('a phone that does not read an ordering reply that cannot be stored keeps nobody else waiting',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.end('not shared')});
+ t.after(()=>f.close());
+ const downloads=await unreadDownloads(t,f.gate);
+ downloads.open(orderLive);
+ await until(()=>downloads.started()===1);
+ assert.equal((await f.send(orderLive)).status,200);
+ assert.equal(f.gate.stats().order?.active,1);
+ assert.equal(f.count(),2);
+});
+
+test('a waiting phone that leaves does not end the shared ordering read it waited for',async t=>{
+ let first:ServerResponse|undefined;
+ const f=await fixture(undefined,{respond:(_req,res)=>{if(first)res.writeHead(200,pageCache).end('second');else first=res;}});
+ t.after(()=>f.close());
+ const phones=[f.send(orderLive)];
+ await until(()=>first!==undefined);
+ const {phone,headers}=openPhone(f.bound.port,orderLive);
+ void headers.catch(()=>{});
+ await delay(60);
+ phone.destroy();
+ phones.push(f.send(orderLive));
+ void Promise.allSettled(phones);
+ await delay(60);
+ first!.writeHead(200,pageCache).end('first');
+ for(const waiting of phones)assert.equal(await (await waiting).text(),'first');
+ assert.equal(f.count(),1);
+});
+
+test('a shared ordering read stuck at a replaced box does not hold up phones at the new one',async t=>{
+ let stuck:ServerResponse|undefined;
+ const f=await fixture(undefined,{respond:(_req,res)=>{if(stuck)res.writeHead(200,pageCache).end('new box');else stuck=res;}});
+ t.after(()=>f.close());
+ void f.send(orderLive).catch(()=>{});
+ await until(()=>stuck!==undefined);
+ f.replaceBox();
+ const response=await f.send(orderLive);
+ assert.equal(response.status,200);
+ assert.equal(await response.text(),'new box');
+ assert.equal(f.count(),2);
+});
+
 for(const outcome of ['closed','phone left','sharing refused','not stored'])test(`the next phone takes over a shared ordering read after: ${outcome}`,async t=>{
  let first:ServerResponse|undefined,checks=0;
  const f=await fixture(undefined,{authorize:async()=>++checks!==2||outcome!=='sharing refused',respond:(_req,res)=>{
