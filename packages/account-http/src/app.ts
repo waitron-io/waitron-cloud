@@ -321,6 +321,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
         if (path === '/signup/complete') {
           let warningDay: string | undefined;
           const account = await signup.completeAccount(body.token!, {password: body.password!}, async (client, address) => {
+            if (config.signupEmail && address !== config.signupEmail) throw new SignupError('verification_unavailable');
             warningDay = await admitSignup(client, limiter, config.signupLimits, ip, address);
           });
           if (warningDay) await warnAboutSignupVolume(pool, outbox, options.operatorAccountId, warningDay, config.signupLimits.operatorWarningThreshold);
