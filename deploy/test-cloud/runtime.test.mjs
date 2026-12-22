@@ -365,6 +365,16 @@ test('demoModeOffByDefault: only an explicit LAN demo passes the operator to the
  assert.throws(()=>testRuntimeEnvironment('account',config,{...enabled,NODE_ENV:'production'}),/demo/);
 });
 
+test('the contact address reaches only the account process, with no demo',async t=>{
+ const {testRuntimeEnvironment}=await import('./runtime.mjs');
+ const dir=await mkdtemp(join(tmpdir(),'cloud-contact-env-'));t.after(()=>rm(dir,{recursive:true,force:true}));const config=await bootstrap(dir);
+ const settings={CLOUD_CONTACT_EMAIL:'contact@example.test'};
+ assert.equal(testRuntimeEnvironment('account',config,settings).CLOUD_CONTACT_EMAIL,settings.CLOUD_CONTACT_EMAIL);
+ assert.equal(testRuntimeEnvironment('account',config,{}).CLOUD_CONTACT_EMAIL,undefined);
+ for(const role of ['migrate','email','monitor','usage','probe','backup','gateway','manifest','reconcile','storage','translation'])
+  assert.equal(testRuntimeEnvironment(role,config,settings).CLOUD_CONTACT_EMAIL,undefined,role);
+});
+
 test('public remote settings persist a separate private ACME account and pass only to the Amazon worker',async t=>{
  const {loadPublicRemoteSettings}=await import('./remote-runtime.mjs');assert.equal(typeof loadPublicRemoteSettings,'function','public remote settings missing');
  const {readFile,stat}=await import('node:fs/promises'),dir=await mkdtemp(join(tmpdir(),'cloud-public-settings-'));t.after(()=>rm(dir,{recursive:true,force:true}));const config=await bootstrap(dir);

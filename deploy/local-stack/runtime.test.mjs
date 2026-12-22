@@ -17,6 +17,14 @@ test('operatorSettingReachesAccountOnly',async()=>{
   assert.equal(runtimeEnvironment(role,config,settings).CLOUD_OPERATOR_ACCOUNT_ID,undefined);
 });
 
+test('the contact address reaches only the account runtime',async()=>{
+ const {config}=await configured(),settings={CLOUD_CONTACT_EMAIL:'contact@example.test'};
+ assert.equal(runtimeEnvironment('account',config,settings).CLOUD_CONTACT_EMAIL,settings.CLOUD_CONTACT_EMAIL);
+ assert.equal(runtimeEnvironment('account',config).CLOUD_CONTACT_EMAIL,undefined);
+ for(const role of ['migrate','email','monitor','usage','probe','backup','gateway','manifest','reconcile','translation'])
+  assert.equal(runtimeEnvironment(role,config,settings).CLOUD_CONTACT_EMAIL,undefined);
+});
+
 test('sign-up limits reach only the account runtime', async () => {
  const {config} = await configured(), limits = '{"requestsPerHour":20}';
  const settings = {CLOUD_SIGNUP_LIMITS: limits, CLOUD_TURNSTILE_SITE_KEY: 'test-site', CLOUD_TURNSTILE_SECRET_KEY: 'test-secret'};

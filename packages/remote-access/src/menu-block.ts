@@ -70,7 +70,7 @@ export async function listMenuBlocks(client:Pick<Pool,'query'>,venueId?:string):
  return rows.map(fromRow);
 }
 
-/** Queues the owner's email in the block's own transaction, so neither can exist without the other. */
+/** Queues the owner's email in the block's own transaction. A venue without a verified owner is blocked with no email. */
 export async function blockMenuAndEmailOwner(client:PoolClient,outbox:EmailOutbox,input:MenuBlockReasons&{venueId:string},
  {contactEmail,operatorAccountId}:{contactEmail:string;operatorAccountId?:string}):Promise<MenuBlock>{
  const block=await blockMenu(client,input);

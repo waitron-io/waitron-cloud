@@ -99,6 +99,7 @@ services:
       CLOUD_TURNSTILE_SITE_KEY:
       CLOUD_TURNSTILE_SECRET_KEY:
       CLOUD_OPERATOR_ACCOUNT_ID: ${CLOUD_OPERATOR_ACCOUNT_ID:-}
+      CLOUD_CONTACT_EMAIL: ${CLOUD_CONTACT_EMAIL:-}
     command: ["node", "deploy/local-stack/runtime.mjs", "account"]
     depends_on:
       migrate:

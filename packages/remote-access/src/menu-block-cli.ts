@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {text} from 'node:stream/consumers';
-import {Pool} from 'pg';
+import {Pool,type PoolClient} from 'pg';
 import {EmailOutbox,migrationNames,normaliseEmail,transaction} from '@waitron-cloud/registration';
 import {isUuid} from './manifest.ts';
 import {blockMenuAndEmailOwner,liftMenuBlock,listMenuBlocks,menuBlockOwnerEmails,parseMenuBlock,type MenuBlock} from './menu-block.ts';
@@ -33,28 +33,29 @@ try{
  // Bound cumulative transaction waits as well as each individual statement.
  connection.searchParams.set('options',`${connection.searchParams.get('options')??''} -c statement_timeout=10000 -c transaction_timeout=10000`);
  pool=new Pool({connectionString:connection.href,max:1,connectionTimeoutMillis:5000,statement_timeout:10000});
- pool.on('error',()=>{failure??=failed;});
+ // The outcome comes from the queries: a connection lost after a commit must not report a failure.
+ pool.on('error',()=>{});
  const {rows}=await pool.query<{name:string;digest:string}>('SELECT name,digest FROM schema_migrations');
  if(rows.length!==migrationNames.length)throw new Error();
  for(const name of migrationNames){
   const digest=createHash('sha256').update(await readFile(new URL(`../../registration/migrations/${name}`,import.meta.url))).digest('hex');
   if(!rows.some(row=>row.name===name&&row.digest===digest))throw new Error();
  }
- const withEmails=async(blocks:MenuBlock[])=>{
-  const emails=await menuBlockOwnerEmails(pool!,blocks.map(block=>block.id));
+ const withEmails=async(client:Pool|PoolClient,blocks:MenuBlock[])=>{
+  const emails=await menuBlockOwnerEmails(client,blocks.map(block=>block.id));
   return blocks.map(block=>({...block,ownerEmail:emails.get(block.id)??null}));
  };
  if(input&&settings){
   const {outbox,...options}=settings;
-  const [placed]=await withEmails([await transaction(pool,client=>blockMenuAndEmailOwner(client,outbox,input,options))]);
+  const [placed]=await transaction(pool,async client=>withEmails(client,[await blockMenuAndEmailOwner(client,outbox,input,options)]));
   result=placed!.ownerEmail?placed:{...placed,warning:'The menu is blocked, but the venue has no owner to email. Send the reasons another way.'};
- }else if(mode==='lift')[result]=await withEmails([await transaction(pool,client=>liftMenuBlock(client,venueId!))]);
+ }else if(mode==='lift')[result]=await transaction(pool,async client=>withEmails(client,[await liftMenuBlock(client,venueId!)]));
  else{
-  const blocks=await withEmails(await listMenuBlocks(pool,venueId));
+  const blocks=await withEmails(pool,await listMenuBlocks(pool,venueId));
   result={current:blocks.filter(block=>!block.liftedAt),past:blocks.filter(block=>block.liftedAt)};
  }
 }catch{failure??=failed;}
-finally{try{await pool?.end();}catch{failure??=failed;}}
+finally{await pool?.end().catch(()=>{});}
 if(failure){
  console.error(failure);
  process.exitCode=1;

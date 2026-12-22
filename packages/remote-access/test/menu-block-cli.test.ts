@@ -76,6 +76,37 @@ test('a venue without an owner is blocked, and the output says nobody was emaile
  }finally{await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[f.owner.accountId]);}
 });
 
+async function withoutEmailState(args:string[],input=''){
+ await f.db.pool.query('ALTER TABLE email_outbox RENAME COLUMN status TO unreadable_status');
+ try{return await run(args,input);}
+ finally{await f.db.pool.query('ALTER TABLE email_outbox RENAME COLUMN unreadable_status TO status');}
+}
+
+test('a block whose email state cannot be read is refused and records nothing',async()=>{
+ const {venueId}=await registerGuestMenuInstallation(f.db.pool,f.owner,'production'),count=await rows();
+ const block=await withoutEmailState(['block'],JSON.stringify({venueId,...reasons}));
+ assert.equal(await rows(),count);
+ assert.deepEqual(block,refused());
+});
+
+test('a lift whose email state cannot be read is refused and the block stands',async()=>{
+ const {venueId}=await registerGuestMenuInstallation(f.db.pool,f.owner,'production');
+ const placed=await run(['block'],JSON.stringify({venueId,...reasons}));
+ assert.equal(placed.code,0,placed.stderr);
+ const lift=await withoutEmailState(['lift',venueId]);
+ assert.deepEqual(JSON.parse((await run(['list',venueId])).stdout),{current:[JSON.parse(placed.stdout)],past:[]});
+ assert.deepEqual(lift,refused());
+});
+
+test('a connection that fails after the block is saved does not report a failure',async()=>{
+ const {venueId}=await registerGuestMenuInstallation(f.db.pool,f.owner,'production');
+ const broken=`import {createRequire} from 'node:module';const {Pool}=createRequire(${JSON.stringify(import.meta.url)})('pg'),{end}=Pool.prototype;
+  Pool.prototype.end=async function(){this.emit('error',new Error('late'));await end.call(this);throw new Error('late');};`;
+ const placed=await run(['block'],JSON.stringify({venueId,...reasons}),{NODE_OPTIONS:`--import=data:text/javascript,${encodeURIComponent(broken)}`});
+ assert.deepEqual([placed.code,placed.stderr],[0,'']);
+ assert.equal(JSON.parse(placed.stdout).venueId,venueId);
+});
+
 test('a block without usable email settings is refused by name and records nothing',async()=>{
  const count=await rows(),input=JSON.stringify({venueId:f.venueId,...reasons});
  const pair='CLOUD_EMAIL_KEYS and CLOUD_EMAIL_ACTIVE_KEY_ID to a matching set of keys';

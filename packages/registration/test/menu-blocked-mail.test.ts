@@ -53,9 +53,9 @@ test("Waitron's terms name the section, and no report is said so",()=>{
  const terms={...law,ground:'terms' as const,rule:'4',explanation:'It forbids synthetic goods.',reportLed:false};
  const en=render(terms).text,es=render({...terms,locale:'es'}).text;
  assert.ok(en.includes('\nReason: against Waitron’s terms, section 4. It forbids synthetic goods.\n'));
- assert.ok(en.includes(' is used without permission. No report led to this.\n'));
+ assert.ok(en.includes(' is used without permission. Waitron received no report about this content.\n'));
  assert.ok(es.includes('\nMotivo: contrario a las condiciones de Waitron, apartado 4. It forbids synthetic goods.\n'));
- assert.ok(es.includes(' is used without permission. No hubo ninguna denuncia.\n'));
+ assert.ok(es.includes(' is used without permission. Waitron no recibió ninguna denuncia sobre este contenido.\n'));
 });
 
 test("an official order gives only the authority's reasons and its own way to challenge",()=>{

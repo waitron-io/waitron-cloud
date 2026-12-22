@@ -10,7 +10,7 @@ const forwardCopy:Record<ForwardCause,'forwardNon200'|'forwardTimeout'|'forwardL
 function menuBlockNotice(app:PortalApp,block:NonNullable<GuestMenuView['waitronBlock']>){
  const c=app.copy,{contactEmail}=block,[beforeAddress,afterAddress]=c.menuBlockWrite.split('{email}');
  const row=(term:string,detail:unknown)=>html`<dt>${term}</dt><dd>${detail}</dd>`;
- const address=contactEmail?html`<a href=${'mailto:'+contactEmail}>${contactEmail}</a>`:undefined;
+ const address=contactEmail?html`<a href=${'mailto:'+encodeURIComponent(contactEmail).replace('%40','@')}>${contactEmail}</a>`:undefined;
  return html`<dl class="pairing-details">
    ${row(c.menuBlockSince,html`<time datetime=${block.since}>${formatDateTime(block.since,app.locale)}</time>`)}
    ${row(c.menuBlockWhat,c.menuBlockEverything)}${row(c.menuBlockHowLong,c.menuBlockUntilLifted)}

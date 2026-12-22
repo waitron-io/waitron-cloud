@@ -42,7 +42,7 @@ function menuBlockedMail(origin:URL,message:MenuBlockedNotice,locale:AccountLoca
       `Waitron bloqueó tu carta para clientes el ${when}.`,
       'Qué se ha bloqueado: todas tus cartas en internet. No se ha bloqueado nada más de Waitron.\nDónde: en todos los países.\nCuánto tiempo: hasta que Waitron retire su bloqueo.',
       ...(ground==='order'?[]:[
-        `Hechos: ${sentence(facts!)} ${reportLed?'Waitron recibió una denuncia sobre este contenido.':'No hubo ninguna denuncia.'}`,
+        `Hechos: ${sentence(facts!)} ${reportLed?'Waitron recibió una denuncia sobre este contenido.':'Waitron no recibió ninguna denuncia sobre este contenido.'}`,
         'Lo ha decidido una persona. No se ha usado ningún programa para encontrar el contenido ni para decidir.',
       ]),
       `Motivo: ${reason}`,
@@ -59,7 +59,7 @@ function menuBlockedMail(origin:URL,message:MenuBlockedNotice,locale:AccountLoca
     `Waitron blocked your guest menu on ${when}.`,
     'What is blocked: all your online menus. Nothing else in Waitron is blocked.\nWhere: in every country.\nHow long: until Waitron lifts its block.',
     ...(ground==='order'?[]:[
-      `Facts: ${sentence(facts!)} ${reportLed?'Waitron received a report about this content.':'No report led to this.'}`,
+      `Facts: ${sentence(facts!)} ${reportLed?'Waitron received a report about this content.':'Waitron received no report about this content.'}`,
       'A person decided this. No software was used to find the content or to decide.',
     ]),
     `Reason: ${reason}`,

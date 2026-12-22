@@ -142,6 +142,13 @@ test("an order's date is the same day west of Greenwich, and a place that ends i
   assert.equal(rows.get('Where the order applies'),words.en.order[4]![1]);
  }finally{await p.context.close();}
 });
+test('a contact address with characters that end or escape a link keeps them',async()=>{
+ const contactEmail='help#desk?50%@example.test',p=await portal({...law,contactEmail});
+ try{
+  await p.open();
+  assert.equal(await p.region.getByRole('link',{name:contactEmail,exact:true}).getAttribute('href'),'mailto:help%23desk%3F50%25@example.test');
+ }finally{await p.context.close();}
+});
 test('without a contact address, the rows that need it are left out',async()=>{
  for(const block of [law,order]){
   const {contactEmail:_,...unset}=block,p=await portal(unset);
