@@ -23,7 +23,7 @@ import {receipt} from '../src/storage.ts';
 import {requestPayloadV2,recoveryPayloadV2} from '../src/recovery-v2.ts';
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
-const origin='https://cloud.test';
+const origin='https://cloud.test';let nextSubnet=60;
 function target(version=2){const key=generateKeyPairSync('ed25519');return {id:randomUUID(),code:'12345678',publicKey:key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),proof(action:'start'|'status',now=Date.now(),at=origin){const b=version===2?requestPayloadV2(at,this.id,action,this.publicKey,this.code,fixtureTarget.digest,now):requestPayload(at,this.id,action,this.publicKey,this.code,now);return {...(version===2?{version:2 as const,target:fixtureTarget}:{}),payload:b.toString('base64url'),signature:sign(null,b,key.privateKey).toString('base64url')};},sign(bytes:Buffer){return sign(null,bytes,key.privateKey).toString('base64url');},recovery(action:'info'|'read'|'restored',digest=''){const b=version===2?recoveryPayloadV2(origin,this.id,action,digest,fixtureTarget.digest,Date.now()):recoveryPayload(origin,this.id,action,digest,Date.now());return {...(version===2?{version:2 as const,target:fixtureTarget}:{}),payload:b.toString('base64url'),signature:sign(null,b,key.privateKey).toString('base64url')};}};}
 async function fixture(asReal=false){
  await configureRecoveryVerification(db.pool);
@@ -237,6 +237,22 @@ test('fresh remote peer replaces only this venue while preserving hostnames, add
  const manifest=await remote.manifest(cell),route=manifest.routes.find(r=>r.venueId===f.installed.venueId)!;
  assert.equal(route.installationId,a.registration.installationId);assert.equal(route.peerPublicKey,f.proposed.peerPublicKey);for(const field of ['staffHostname','publicHostname','address','port'] as const)assert.equal(route[field],old[field]);
  assert.equal(manifest.routes.find(r=>r.venueId===other.installed.venueId)!.peerPublicKey,neighbour.peerPublicKey);assert(!JSON.stringify(manifest).includes(old.peerPublicKey));
+});
+for(const via of ['store','portal'] as const)for(const customerGuestMenu of [true,false])test(`a replacement approved through the ${via} ${customerGuestMenu?'with customer menu cells saves the assigned staff name':"without customer menu cells saves the owner's staff name"} for the new box`,async()=>{
+ const f=await ready(),cell=randomUUID(),remote=new RemoteAccessStore(db.pool);
+ await remote.createCell({id:cell,country:'ES',provider:'aws',environment:'test',suffix:`${cell}.test`,zone:'replacement.test',subnet:nextSubnet++,publicKey:randomBytes(32).toString('base64'),endpoint:'gateway.test:51820'});
+ const old=await remote.provision(f.installed.installationId,cell,randomBytes(32).toString('base64')),custom=`staff.${cell}.example`;
+ await db.pool.query("UPDATE remote_hostnames SET hostname=$2 WHERE venue_id=$1 AND kind='staff'",[f.installed.venueId,custom]);
+ await f.store.machine('prepare',f.envelope('prepare'));
+ if(via==='store')await new ReplacementStore(db.pool,f.vault,origin,'existing',false,customerGuestMenu).complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f));
+ else{
+  const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{vault:f.vault,objects:()=>({async read(){throw Error();},async put(){throw Error();},async remove(){throw Error();}}),async grant(){throw Error();}},
+   ...(customerGuestMenu?{tunnelProvision:{mode:'customer' as const,cells:{production:randomUUID(),preparation:cell}}}:{})});
+  const reply=await app.request(origin+'/api/account/recovery/replace',{method:'POST',headers:{'content-type':'application/json',origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken},body:JSON.stringify({requestId:f.t.id,code:f.t.code,oldInstallationId:f.installed.installationId,oldServerUnavailable:'true',confirmReplacement:'true'})},{incoming:{socket:{remoteAddress:'192.0.2.235'}}});
+  assert.equal(reply.status,200,await reply.clone().text());
+ }
+ const saved=(await db.pool.query("SELECT s.configuration FROM installation_services s JOIN installations i ON i.id=s.installation_id WHERE i.venue_id=$1 AND i.superseded_by IS NULL AND s.service='remote_access'",[f.installed.venueId])).rows[0].configuration;
+ assert.equal(saved.staffHostname,customerGuestMenu?old.staffHostname:custom);
 });
 test('proofs, actual restore, owner authority, confirmations and changed bindings are required',async()=>{
  const f=await ready();
