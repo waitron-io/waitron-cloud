@@ -977,6 +977,9 @@ implementation or production evidence.
   see the alert, a tested repair for a box paired after the backup, a list of deletions kept
   outside the database to repeat after a restore, and opening a guest menu after a restore,
   which needs D742's gateway.
+  [Automatic renewal of the portal's certificate](../deploy/one-host/README.md#renew-the-certificate)
+  passed a local rehearsal on 22 December 2026. Switch-on is open, so the live certificate still
+  ends on 7 March 2027.
   The [D116 local rehearsal](database-recovery.md#latest-local-one-host-run)
   restored a pending pairing in a fresh database and observed the outage on the test host.
   Rebuilding Spain in Paris, monitoring from a second EU provider and amending

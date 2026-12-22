@@ -15,7 +15,7 @@ install -m 600 deploy/one-host/.env.example "$HOME/.config/waitron-one-host/.env
 
 Keep the `.env` file and your TLS private key outside the repository so the image build cannot copy them. Use a URL-safe database password such as the output of `openssl rand -hex 32`. Generate independent 32-byte hexadecimal values for `CLOUD_HTTP_RATE_KEY` and for each of the email, factor and pairing key sets. Enter each key set as a JSON object such as `{"local":"<generated-hex-key>"}`. The object key must match the corresponding active key ID. For `CLOUD_INSTALLATION_ISSUER_KEY`, generate an Ed25519 private key and encode its PKCS#8 DER bytes as base64url.
 
-Run Compose from a shell without exported `CLOUD_*` variables, since Compose gives shell values precedence over the settings file. Set `CLOUD_HTTPS_HOST` to the hostname and, for a port other than 443, the port that clients use. Use an explicit listening IP and port in `CLOUD_HTTPS_BIND`. The sample binds to loopback. Set `CLOUD_TLS_PEM` to the absolute path of the file containing the certificate chain and its private key. Set `CLOUD_PASSWORD_CORPUS` to the absolute path of a file of SHA-256 password hashes, one hexadecimal digest per line. The private network uses `10.79.0.0/24`, so run it on a Docker host where that subnet is free.
+Run Compose from a shell without exported `CLOUD_*` variables, since Compose gives shell values precedence over the settings file. Set `CLOUD_HTTPS_HOST` to the hostname and, for a port other than 443, the port that clients use. Use an explicit listening IP and port in `CLOUD_HTTPS_BIND`. The sample binds to loopback. Set `CLOUD_TLS_DIR` to the absolute path of a folder that holds `proxy.pem`, the certificate chain followed by its private key. Keep only that file there, because the proxy container can read the whole folder. Compose refuses to start the proxy if the folder is missing. Set `CLOUD_PASSWORD_CORPUS` to the absolute path of a file of SHA-256 password hashes, one hexadecimal digest per line. The private network uses `10.79.0.0/24`, so run it on a Docker host where that subnet is free.
 
 ```sh
 docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
@@ -246,6 +246,134 @@ rm -f "$HOME"/.config/waitron-one-host/remote/out/{production,preparation}/manif
 docker volume rm one-host_gateway-state-production one-host_gateway-state-preparation
 compose up -d --wait --wait-timeout 90
 ```
+
+## Renew the certificate
+
+[certbot](https://certbot.eff.org/) can renew the portal's certificate on an Amazon Linux 2023 machine. It proves that you own the name with a temporary DNS record in Route 53, so port 80 stays closed. After each certbot run that succeeds, whether or not it renewed, [`install.sh`](certificate/install.sh) checks the newest certificate and hands it to the proxy without dropping requests. If a check fails, the portal keeps serving the old one, the run is marked failed, and the next run tries again.
+
+**This is not switched on for the live machine.** certbot has not run there, and nothing here has run against Amazon or Let's Encrypt.
+
+### Give the machine permission
+
+certbot uses the machine's own Amazon role, so there is no key to store. Add this to the role, with the id of the public hosted zone that answers for `es.waitron.io`:
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "route53:ChangeResourceRecordSets",
+      "Resource": "arn:aws:route53:::hostedzone/<zone id>",
+      "Condition": {
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": ["_acme-challenge.es.waitron.io"],
+          "route53:ChangeResourceRecordSetsRecordTypes": ["TXT"],
+          "route53:ChangeResourceRecordSetsActions": ["UPSERT", "DELETE"]
+        },
+        "Null": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": "false",
+          "route53:ChangeResourceRecordSetsRecordTypes": "false",
+          "route53:ChangeResourceRecordSetsActions": "false"
+        }
+      }
+    },
+    {"Effect": "Allow", "Action": "route53:ListHostedZones", "Resource": "*"},
+    {"Effect": "Allow", "Action": "route53:GetChange", "Resource": "arn:aws:route53:::change/*"}
+  ]
+}
+```
+
+### Get the first certificate
+
+Install certbot, then do a practice run. **Stop if the practice run fails.** It uses Let's Encrypt's test service and changes nothing on the portal.
+
+```sh
+sudo dnf install -y certbot python3-certbot-dns-route53
+request() {
+  sudo certbot certonly --non-interactive --agree-tos --register-unsafely-without-email \
+    --dns-route53 --cert-name es.waitron.io --domain es.waitron.io "$@"
+}
+request --dry-run
+```
+
+Then get the real certificate and tell certbot to renew it when 30 days are left. The last command must print the setting.
+
+```sh
+request
+renewal=/etc/letsencrypt/renewal/es.waitron.io.conf
+sudo sed -i 's/^# *renew_before_expiry = .*/renew_before_expiry = 30 days/' "$renewal"
+sudo grep '^renew_before_expiry = 30 days$' "$renewal"
+```
+
+On a machine where the portal has never run, put this certificate in the `CLOUD_TLS_DIR` folder by hand before you start the proxy. Later runs replace it.
+
+```sh
+folder=/absolute/path/of/CLOUD_TLS_DIR
+sudo install -d -m 700 "$folder"
+sudo sh -c 'umask 077; cd /etc/letsencrypt/live/es.waitron.io && cat fullchain.pem privkey.pem > "$1/proxy.pem"' sh "$folder"
+```
+
+### Hand each certificate to the portal
+
+With the portal running, copy the current `proxy.pem` somewhere private, then run these commands from the repository root:
+
+```sh
+sudo install -d -m 755 /opt/waitron-cloud-certificate /etc/systemd/system/certbot-renew.service.d
+sudo install -m 755 deploy/one-host/certificate/install.sh /opt/waitron-cloud-certificate/
+sudo install -m 644 deploy/one-host/certificate/portal.conf /etc/systemd/system/certbot-renew.service.d/
+sudo install -d -m 700 /etc/waitron-cloud-certificate
+sudoedit /etc/waitron-cloud-certificate/settings
+```
+
+The settings file needs these four lines. The project is `one-host` unless you start Compose with `-p`.
+
+```dotenv
+CERTIFICATE_NAME=es.waitron.io
+CERTIFICATE_ISSUED_DIR=/etc/letsencrypt/live/es.waitron.io
+CERTIFICATE_SERVED_DIR=<absolute path of the CLOUD_TLS_DIR folder>
+CERTIFICATE_COMPOSE_PROJECT=one-host
+```
+
+Run it once by hand, then turn on certbot's timer, which runs twice a day:
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl start certbot-renew.service; sudo journalctl -u certbot-renew.service -o cat -n 20
+sudo systemctl enable --now certbot-renew.timer
+```
+
+The first run should print `Portal certificate: the portal serves the new certificate`. Later runs print nothing from the script unless the certificate changed. Check the end date the portal serves and the next run:
+
+```sh
+openssl s_client -connect es.waitron.io:443 -servername es.waitron.io </dev/null 2>/dev/null | openssl x509 -noout -enddate
+systemctl list-timers certbot-renew.timer
+```
+
+Nothing on this machine reports a failed run. `systemctl status certbot-renew.service` shows the last result.
+
+### Undo it
+
+Stop the timer and remove the addition to certbot's service. The portal keeps the certificate it has.
+
+```sh
+sudo systemctl disable --now certbot-renew.timer
+sudo rm /etc/systemd/system/certbot-renew.service.d/portal.conf
+sudo systemctl daemon-reload
+```
+
+To go back to an earlier certificate, copy it into the folder as `new.pem`, rename it to `proxy.pem`, then reload the proxy. Do not use `docker kill` or `docker compose kill` for this: Docker would then leave the proxy stopped after a crash or restart.
+
+```sh
+docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
+  -f deploy/one-host/compose.yaml exec -T proxy kill -USR2 1
+```
+
+### What was tried
+
+On 22 December 2026 this ran on a Mac, in an Amazon Linux 2023 container with certbot 2.6.0, certbot's own service, the proxy from the Cloud image, a local test certificate authority, and local stand-ins for the account service, Route 53 and the machine role. A certificate that was due was replaced while 919 requests all succeeded. The old one stayed when the authority was unreachable, when the DNS change was refused, and when the new certificate was untrusted, for another name, cut in half or paired with the wrong key. The proxy came back with the new certificate after a crash, a Docker restart and a restart of the container.
+
+Still untried are Amazon's side of the permission, Let's Encrypt itself and the live machine.
 
 ## Stop the stack
 

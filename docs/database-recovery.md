@@ -4,8 +4,9 @@
 
 Use the [one-host deployment](../deploy/one-host/README.md) to prepare a source
 and a fresh replacement. Keep the Cloud image version, backup and application
-keys available separately. Have the TLS certificate and private key and the
-password-hash file ready for the replacement's settings. Use the same image and
+keys available separately. Have the password-hash file ready for the
+replacement's settings, and a folder holding its certificate and private key as
+`proxy.pem` for `CLOUD_TLS_DIR`. Use the same image and
 set a new database password. Keep the endpoint on loopback during verification.
 
 Run from the Cloud checkout. Set `SOURCE_ENV` and `TARGET_ENV` to the absolute
@@ -116,7 +117,9 @@ database does not contain these items, so save them at switch-on and after every
 
 - the settings file, with its email, sign-in, pairing and box-licence keys, `CLOUD_FACTOR_POLICY`
   and mail login, and the mail relay's CA file if `CLOUD_SMTP_CA_FILE` is set;
-- the password-hash file, the certificate and its private key, and the exact Cloud version;
+- the password-hash file and the exact Cloud version;
+- the certificate and its private key, only until [automatic renewal](../deploy/one-host/README.md#renew-the-certificate)
+  is switched on, because each renewal then makes a new key;
 - the guest gateway's own DNS and certificate keys;
 - the backup's own `/etc/waitron-cloud-backup/settings`.
 
@@ -135,6 +138,11 @@ keys=$(aws s3api list-objects-v2 --region eu-west-3 --bucket "$BACKUP_PARIS_BUCK
   mv -f "$dump.partial" "$dump" &&
   (cd "$BACKUP_DIR" && sha256sum "$key" > "$key.sha256")
 ```
+
+If automatic renewal was switched on, give the empty machine its Amazon role and [get a fresh
+certificate](../deploy/one-host/README.md#get-the-first-certificate) into its `CLOUD_TLS_DIR` folder
+before the proxy starts. The check uses DNS, so this should work before the portal's address moves to the new
+machine. Hand-over to the running portal comes after the restore.
 
 Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended

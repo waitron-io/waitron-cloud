@@ -12,7 +12,7 @@ const inputs = {
   CLOUD_DB_PASSWORD: 'sample-password',
   CLOUD_HTTPS_BIND: '127.0.0.1:8443',
   CLOUD_HTTPS_HOST: 'account.example.test:8443',
-  CLOUD_TLS_PEM: './sample.pem',
+  CLOUD_TLS_DIR: './sample-tls',
   CLOUD_PASSWORD_CORPUS: './sample-corpus',
   CLOUD_EMAIL_ACTIVE_KEY_ID: 'sample',
   CLOUD_EMAIL_KEYS: '{}',
@@ -74,7 +74,7 @@ test('one-host confines credentials and never passes the pilot menu setting', ()
     }
   }
   assert.equal(services.proxy.environment.DATABASE_URL, undefined);
-  for (const [service, target] of [['account', '/run/one-host/password-corpus'], ['proxy', '/run/one-host/proxy.pem']]) {
+  for (const [service, target] of [['account', '/run/one-host/password-corpus'], ['proxy', '/run/one-host']]) {
     const mount = services[service].volumes.find(volume => volume.target === target);
     assert.equal(mount?.read_only, true);
     assert.equal(mount.bind.create_host_path ?? false, false);
