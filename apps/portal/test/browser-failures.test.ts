@@ -187,7 +187,7 @@ test('email requests have the same accepted screen and real invalid links offer 
     await page.goto(`${f.origin}/reset-password#token=${'z'.repeat(43)}`);await page.locator('input[name=password]').fill('A long unused password');
     await page.getByRole('button',{name:'Save new password',exact:true}).click();await page.getByText(/This link is unavailable/).waitFor();
     assert.ok(await page.getByRole('link',{name:'Request a new link',exact:true}).isVisible());
-    await page.getByRole('link',{name:'Sign in',exact:true}).click();await page.goBack();await page.getByText('Reopen the link in your email, or request a new one.').waitFor();
+    await page.getByRole('link',{name:'Sign in',exact:true}).click();await page.goBack();await page.getByText('The link from your email is missing.',{exact:true}).waitFor();
   } finally {await f.close();}
 });
 

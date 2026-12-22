@@ -148,7 +148,7 @@ Dependencies: accepted Waitron currently-paired-box/local-admin interface (name 
 Watcher-commissioned on 17 November at 08:32; separately drafted by Sol-high and read once by Claude. Its source-only corrections are incorporated; no owner approval of this contract is claimed.
 Persist the account's one-organisation restriction across every authority reader. Password/app/passkey/recovery-code sign-in and mailbox-only password reset never widen or lift it. Watcher 17 November 08:52 settled the conflict: refuse creating or completing a recovery for organisation B while this account is restricted to A; preserve A and make no recovery changes.
 
-The verified browser explains refusal: **EN:** “This account is limited to another business. Use a paired box from that business to recover access.” **ES:** «Esta cuenta está limitada a otro negocio. Usa un equipo vinculado de ese negocio para recuperar el acceso». If no usable box for A exists, retain the design's unavailable result and no staff/manual override.
+The verified browser explains refusal: **EN:** “This account is limited to another business.” **ES:** «Esta cuenta está limitada a otro negocio». If no usable box for A exists, retain the design's unavailable result and no staff/manual override.
 
 Cloud creates a fresh recovery UUID `requestId` for its mailbox challenge. After proving that mailbox for this request, the recovering browser chooses an organisation it owns and a venue in it; only then does Cloud freeze `R` and expose it to that pairing:
 `{requestId,accountId,email,organisationId,legalBusinessId,venueId,installationId,publicKey,environment,countryCode,expiresAt}`.
