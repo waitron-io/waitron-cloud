@@ -40,7 +40,7 @@ Once it passes, remove the three pilot settings together: `CLOUD_PRODUCTION_GUES
 [Waitron A509](https://github.com/clintongormley/waitron/blob/main/docs/backlog/till.md#a509-online-ordering-for-collection-at-the-counter) owns online ordering. The 13 November 2026 design expected a stored read-only fallback for menus. The 24 November customer-menu design above supersedes that choice.
 
 The owner’s 13 November direction still applies: “Online ordering requires forwarding cloud requests to the server.”
-The [ordering contract](../waitron-integration-contract.md#online-ordering-version-1) (draft, D751) gives ordering its own
+The [ordering contract](../waitron-integration-contract.md#online-ordering-version-1) (D751, cleared by the watcher on 22 December 2026) gives ordering its own
 allowances, apart from the menu’s, and does not use the browser check. Nothing is built. Cloud’s half is three pull requests in
 `packages/remote-access`: pages and reads with their limits, orders and SumUp’s notification, and the page with the venue’s phone
 number. The load test with 60 phones at one address and SumUp’s first real notification come before a customer uses it.
