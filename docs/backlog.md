@@ -979,7 +979,8 @@ implementation or production evidence.
   which needs D742's gateway.
   [Automatic renewal of the portal's certificate](../deploy/one-host/README.md#renew-the-certificate)
   passed a local rehearsal on 22 December 2026. Switch-on is open, so the live certificate still
-  ends on 7 March 2027.
+  ends on 7 March 2027. The [outside monitor](../deploy/outside-monitor/README.md) can email the
+  operator once at 21 days or fewer left. Its host gets this when the installer is run again.
   The [D116 local rehearsal](database-recovery.md#latest-local-one-host-run)
   restored a pending pairing in a fresh database and observed the outage on the test host.
   Rebuilding Spain in Paris, monitoring from a second EU provider and amending
