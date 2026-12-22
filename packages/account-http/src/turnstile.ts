@@ -56,7 +56,9 @@ export function createTurnstileGuard(options: {
     if (checking >= 4) throw new AccountHttpError(503, 'browser_check_failed');
     checking++;
     try {
-      const allowance = await limiter.consume([{scope: 'turnstile-ip', subject: ip, limit: 20, windowSeconds: 900}]);
+      // The public forms have their own allowance, so their traffic cannot stop a sign-up.
+      const scope = action === 'report' || action === 'contact' ? 'turnstile-form-ip' : 'turnstile-ip';
+      const allowance = await limiter.consume([{scope, subject: ip, limit: 20, windowSeconds: 900}]);
       if (!allowance.allowed) throw new AccountHttpError(429, 'rate_limited', allowance.retryAfterSeconds);
       if (!await verifyTurnstile(secret, hostname, action, token, fetcher)) throw refused;
     } finally {checking--;}

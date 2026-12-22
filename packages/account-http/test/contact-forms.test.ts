@@ -111,6 +111,31 @@ test('a mailbox gets ten receipts a day, and its later reports are still accepte
  assert.deepEqual(mails.filter(mail=>mail.kind==='report_receipt').map(mail=>mail.email).sort(),typed.slice(0,10).sort());
 });
 
+test('reports that fail to queue leave the receipts of their mailbox alone',async()=>{
+ await db.pool.query("ALTER TABLE email_outbox ADD CONSTRAINT synthetic_failure CHECK (kind<>'report_receipt')");
+ try{assert.deepEqual(await codes(10,()=>post('/api/report',report)),Array(10).fill(503));}
+ finally{await db.pool.query('ALTER TABLE email_outbox DROP CONSTRAINT synthetic_failure');}
+ assert.equal((await post('/api/report',report,{peer:'198.51.100.1'})).status,202);
+ assert.deepEqual((await queued()).map(mail=>mail.kind),['contact_message','report_receipt']);
+});
+
+test('reports sent at once from one mailbox share its ten receipts',async()=>{
+ const replies=await Promise.all(Array.from({length:12},(_,index)=>post('/api/report',report,{peer:`198.51.100.${index}`})));
+ assert.deepEqual(replies.map(reply=>reply.status),accepted(12));
+ const kinds=(await queued()).map(mail=>mail.kind);
+ assert.deepEqual(['contact_message','report_receipt'].map(kind=>kinds.filter(found=>found===kind).length),[12,10]);
+});
+
+test('the human checks of the forms do not use up those of sign-up',async()=>{
+ let action='refused';
+ const app=create({turnstile:{siteKey:'test-site',secretKey:'test-secret'}},{turnstileFetch:async()=>Response.json({success:true,hostname:'cloud.example.test',action})});
+ const check=(index:number)=>post(...(index%2?['/api/report',{...report,turnstileToken:`form-${index}`}]:['/api/contact',{...contact,turnstileToken:`form-${index}`}]) as [string,object],{app});
+ assert.deepEqual(await codes(20,check),Array(20).fill(400));
+ for(const index of [20,21])assert.deepEqual(await answer(await check(index)),[429,{error:'rate_limited'}]);
+ action='signup';
+ assert.equal((await post('/api/account/signup/request',{email:'new@example.test',turnstileToken:'signup'},{app})).status,202);
+});
+
 test('the human check runs for each form under its own name',async()=>{
  let action='signup';
  const app=create({turnstile:{siteKey:'test-site',secretKey:'test-secret'}},{turnstileFetch:async()=>Response.json({success:true,hostname:'cloud.example.test',action})});

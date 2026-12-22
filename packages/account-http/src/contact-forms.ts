@@ -41,9 +41,9 @@ export async function contactFormResponse(c: Context, options: {
     || !validLocale(locale) || report && body.goodFaith !== true || !validContactMessage(message)) throw new AccountHttpError(400, 'invalid_input');
   await verifyBrowser?.(ip, form, token ?? undefined);
   await consume([{scope: `${form}-ip`, subject: ip, limit: 10, windowSeconds: 900}]);
-  // Anyone can type another person's address, so a spent allowance leaves out the receipt and never refuses the report.
-  const receipt = report && message.from && (await limiter.consume([{scope: 'report-receipt', subject: message.from.replace(/\+.*@/, '@'), limit: 10, windowSeconds: 86400}])).allowed;
   const menuUrl = await transaction(pool, async client => {
+    // Anyone can type another person's address, so a spent allowance leaves out the receipt and never refuses the report.
+    const receipt = report && message.from && (await limiter.consume([{scope: 'report-receipt', subject: message.from.replace(/\+.*@/, '@'), limit: 10, windowSeconds: 86400}], client)).allowed;
     await outbox.enqueueContactMessage(client, message, options.operatorAccountId || undefined);
     if (!report) return;
     if (receipt) await outbox.enqueue(client, 'report_receipt', {email: message.from!, sentAt: message.sentAt, locale: message.locale});
