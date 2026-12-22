@@ -623,8 +623,8 @@ Startup requires `CLOUD_SES_FEEDBACK_CONSUMER=enabled`, `DATABASE_URL`,
 `CLOUD_SES_FEEDBACK_CONFIG_FILE`, `CLOUD_MAIL_RECIPIENT_KEYS` and
 `CLOUD_MAIL_RECIPIENT_ACTIVE_KEY_ID`. The consumer uses SQS credentials through
 the standard SDK chain, without SMTP credentials. A supplied file cannot qualify
-its own settings. Spain's default policy still refuses these flows, so this code
-does not enable production consumption.
+its own settings. This command's default policy, `spainCountryPolicy`, refuses these
+flows, so it does not enable production consumption.
 
 The separate `--test-venue` command is for the Stockholm Test Cloud reader.
 It requires `CLOUD_TEST_VENUE_SES_FEEDBACK=1`, the reviewed trial policy and

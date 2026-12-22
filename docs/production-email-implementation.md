@@ -96,7 +96,6 @@ messages cannot be replayed after their encrypted payload has been erased.
 
 Each item needs the owner's approval first. The commands shown only read, except
 `create-email-identity` in item 4. Run the Amazon ones signed in to the Production account.
-The commands that create the Amazon resources come with the Paris change.
 
 1. **Sign-in policy.** Check and set `CLOUD_FACTOR_POLICY` on the live account service before
    the first signup. Without it, a correct password in a new browser gets a 503. This prints
@@ -108,10 +107,9 @@ The commands that create the Amazon resources come with the Paris change.
      exec account node -p 'process.env.CLOUD_FACTOR_POLICY ? "set" : "not set"'
    ```
 
-2. **Paris sending in the code.** Spain's trusted policy has no qualified email flow, so
-   Cloud refuses Amazon SES today. The Paris entry is a separate change. Production is also
-   blocked on a key-retirement and recovery design ([backlog](backlog.md), D102): the owner
-   must approve one, or accept the gap for one address.
+2. **Paris sending.** The email worker accepts one Paris settings file, approved by the
+   [fingerprint in the code](../packages/registration/src/ses-feedback-pinned-policy.ts).
+   The owner confirms the account number before that fingerprint lands.
 3. **Sender.** On 7 December 2026 the owner verified the `es.waitron.io` domain and one
    mailbox in Paris, and an alert arrived with SPF, DKIM and DMARC passing. A sender at
    that domain should need no new DNS record. Check that the domain still reads as verified:
@@ -131,8 +129,73 @@ The commands that create the Amazon resources come with the Paris change.
    aws sesv2 create-email-identity --region eu-west-3 --email-identity owner@example.test
    ```
 
-5. **Amazon resources.** A configuration set, a notification topic, two queues with a key and
-   their permissions, and a sending user of its own. Price them before asking.
+5. **Amazon resources.** A notification topic with the owner's mailbox subscribed, a
+   configuration set, and a sending user limited to one sender and one recipient. The pilot
+   has no queues; their names in the settings file are reserved.
+
+### What the owner allowed
+
+On 22 December 2026 the owner was asked whether real email for the pilot may start before the
+key replacement design exists, and answered: "Yes, for this owner (Recommended)". The limits:
+
+- one owner, and no recipient key is cancelled;
+- returned mail is read by hand. Amazon's notices go to the owner's mailbox, and Cloud does not
+  block an address because of them;
+- nothing is sent before the owner switches it on;
+- before a second customer: the key replacement design, and a way to delete account email records
+  when their time is up, at the latest December 2029. Today the database refuses to delete them
+  ([migration 101](../packages/registration/migrations/101_paid_mail_retention.sql)).
+
+Keep `CLOUD_MAIL_RECIPIENT_KEYS` with the saved settings. If a key that Cloud has used is missing
+or revoked, Cloud refuses to send (`packages/registration/src/mail-attempts.ts:33`).
+
+### The Paris settings file
+
+It holds the account number, the Amazon names and a revision with 32 random characters. This
+repository is public, and the random part stops anyone working the account number out from the
+fingerprint. Never commit or print the file. It was made once, on the owner's Mac, at
+`~/.config/waitron-cloud-spain/ses-paris.json` (mode 600). Copy it to the machine
+unchanged, and save it with the other settings.
+
+If it is lost, make a new one from the repository root, put the fingerprint it prints in
+`ses-feedback-pinned-policy.ts` and update the machine. The command refuses to replace a file.
+
+```sh
+(
+  umask 077; mkdir -p ~/.config/waitron-cloud-spain; chmod 700 ~/.config/waitron-cloud-spain
+  printf 'Production account number: '; read -rs AWS_ACCOUNT; echo
+  AWS_ACCOUNT="$AWS_ACCOUNT" node --input-type=module <<'JS'
+import {randomBytes} from 'node:crypto';
+import {writeFileSync} from 'node:fs';
+import {homedir} from 'node:os';
+import {spainCountryPolicy} from './packages/registration/src/country-policy.ts';
+import {validateSesFeedbackConfig} from './packages/registration/src/ses-feedback-config.ts';
+import {pinnedSesFeedbackPolicy, sesSettingsFingerprint} from './packages/registration/src/ses-feedback-pinned-policy.ts';
+
+const account = process.env.AWS_ACCOUNT, region = 'eu-west-3', name = 'waitron-es-account-email';
+const {country, revision: policyRevision} = spainCountryPolicy;
+const arn = (service, resource) => `arn:aws:${service}:${region}:${account}:${resource}`;
+const queueUrl = `https://sqs.${region}.amazonaws.com/${account}/${name}-notices`;
+const flows = [
+  ['amazon-ses', 'account-email', `https://email.${region}.amazonaws.com/`],
+  ['amazon-ses', 'email-metadata', `https://email.${region}.amazonaws.com/`],
+  ['amazon-sns', 'email-metadata', `https://sns.${region}.amazonaws.com/`],
+  ['amazon-sqs', 'email-metadata', queueUrl], ['amazon-sqs', 'email-metadata', `${queueUrl}-dead`],
+].map(([supplierId, dataClass, endpoint]) => ({country, policyRevision, serviceId: 'cloud-account-email',
+  supplierId, accountId: account, dataClass, endpoint, region}));
+const settings = {scope: {country, providerAccountId: account, region}, policyRevision,
+  revision: `paris-${randomBytes(16).toString('hex')}`, purposes: ['cloud-account-email'], flows,
+  identityArn: arn('ses', 'identity/es.waitron.io'), configurationSet: name,
+  configurationSetArn: arn('ses', `configuration-set/${name}`), topicArn: arn('sns', name),
+  queueArn: arn('sqs', `${name}-notices`), queueUrl, dlqArn: arn('sqs', `${name}-notices-dead`),
+  smtpHost: `email-smtp.${region}.amazonaws.com`, smtpPort: 465};
+const fingerprint = sesSettingsFingerprint(settings);
+validateSesFeedbackConfig(pinnedSesFeedbackPolicy(settings, fingerprint, 'new-file'), settings);
+writeFileSync(`${homedir()}/.config/waitron-cloud-spain/ses-paris.json`, JSON.stringify(settings, null, 2) + '\n', {mode: 0o600, flag: 'wx'});
+console.log(fingerprint);
+JS
+)
+```
 
 ## Before enabling live delivery
 
@@ -230,9 +293,8 @@ exact regional host and port 465. Only local TLS fixtures may inject a loopback
 port and test CA. Recognised public and VPC SES endpoints refuse generic SMTP
 selection. Use the qualified SES setting for any private alias you maintain.
 Generic SMTP fixtures and local Mailpit keep their existing modes.
-Spain's default policy has no qualified flows, so these settings cannot enable
-SES delivery today. Status remains credential-free. Production enablement still
-requires separate qualification.
+By default the email worker accepts only the [approved Paris file](#the-paris-settings-file).
+Status remains credential-free. Production enablement still requires separate qualification.
 The legacy relay gate still applies across countries. Account mail uses explicit
 mapping scopes. Internal audited removal now identifies each block lifetime;
 an unscoped decision cannot acquire removal authority from a later country mapping.
@@ -263,8 +325,9 @@ revisions when country, provider account, region, purpose and configuration set
 still match. The owner approved that exception on 5 November. All other binding
 and key refusals remain. An irreversibly revoked retained key still closes the
 whole feedback/admission scope, including attempts using unrelated keys. This
-exceeds the design's required-key refusal. Before production, you need a separately
-approved key-retirement and recovery design that settles that difference.
+exceeds the design's required-key refusal. Before a second customer, you need a separately
+approved key-retirement and recovery design that settles that difference
+([what the owner allowed](#what-the-owner-allowed)).
 
 
 ## Prepare offline policies before provider qualification

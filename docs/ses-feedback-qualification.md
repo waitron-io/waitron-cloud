@@ -17,8 +17,10 @@ separate home-region rules.
 `validateSesFeedbackPolicies(config, documents)` is an internal, synchronous check
 of a closed document profile. First obtain `config` through
 `validateSesFeedbackConfig(trustedPolicy, bindings)`. A caller-supplied policy or
-`qualified` flag cannot qualify that configuration. Spain's production policy
-still has no qualified email flows, and the offline check changes no runtime gate.
+`qualified` flag cannot qualify that configuration. `spainCountryPolicy` has no
+qualified email flows. The live account email worker accepts only one
+[approved Paris file](production-email-implementation.md#the-paris-settings-file).
+The offline check changes no runtime gate.
 
 The bundle uses normalized JSON values rather than a raw AWS API response:
 booleans are booleans, policies are objects and redrive settings are objects.
