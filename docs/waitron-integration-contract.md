@@ -3675,7 +3675,7 @@ What the states mean, from the [trial](https://github.com/clintongormley/waitron
 | `PAID` | `paid` | It is a sale |
 | Cancellation answered 200, or `EXPIRED` | `stopped` | Yes |
 | Cancellation answered 409: at the bank's check, already paid, or already expired | Ask for the result: `paid`, `stopped` (`EXPIRED`), or still `waiting` | Only if `EXPIRED` |
-| `PAID` after the sum was released | `refunded`, by itself | It was already |
+| `PAID` after the sum was released | `refunded`, by itself, and a manager is told | It was already |
 
 A stopped payment releases its sum at once. A collection order and its time stay until `payBy`, so the guest can pay again.
 
