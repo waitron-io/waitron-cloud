@@ -87,7 +87,7 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
   if(options.customerGuestMenu&&kind==='staff'&&action!=='recheck'&&!await transaction(pool,async client=>{
    await authorize(client);
    return (await client.query("SELECT 1 FROM remote_placements p JOIN remote_hostnames h USING(venue_id) WHERE p.installation_id=$1 AND h.kind='staff' AND h.assigned_hostname=$2",[id,body.hostname])).rowCount;
-  }))throw new AccountHttpError(403,'forbidden');
+  })){await store.hostnameInstructions(id,kind,body.hostname!);throw new AccountHttpError(403,'forbidden');}
   if(action==='dns'){
    const records=await store.hostnameInstructions(id,kind,body.hostname!);await transaction(pool,authorize);
    return c.json({installationId:id,kind,hostname:body.hostname!,records});

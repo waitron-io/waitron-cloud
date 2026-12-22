@@ -399,3 +399,15 @@ for(const customerGuestMenu of [true,false])test(`an owner ${customerGuestMenu?'
  const saved=await request('apply',{...shared,expectedRevision:'3'});
  assert.equal(saved.status,200);assert.equal((await saved.json()).names.public.current,shared.hostname);
 });
+
+for(const [condition,status,error] of [['revoked',403,'revoked'],['unplaced',409,'remote_not_placed']] as const)test(`with customer menu cells, an own staff name on a box that is ${condition} is refused as ${error}`,async()=>{
+ const issuerKey=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ app=createAccountApp({...options(),leaseIssuer:createLeaseIssuer(issuerKey),tunnelProvision:{mode:'customer',cells:{production:randomUUID(),preparation:randomUUID()}}});
+ if(condition==='revoked')await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp()');
+ else{await db.pool.query('DELETE FROM remote_hostnames');await db.pool.query('DELETE FROM remote_placements');}
+ let lookups=0;resolve=async()=>{lookups++;return [assigned];};
+ const own={kind:'staff',hostname:'staff.cafe.example'},refusals=[];
+ for(const reply of [await request('dns',own),await request('apply',{...own,expectedRevision:'1'})])refusals.push({status:reply.status,body:await reply.json()});
+ assert.deepEqual(refusals,[{status,body:{error}},{status,body:{error}}]);
+ assert.equal(lookups,0,'the refusal needs no DNS lookup');
+});

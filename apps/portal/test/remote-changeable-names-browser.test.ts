@@ -56,8 +56,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    if(setup==='public with own staff name'){
     await useAssigned.first().click();await confirmation.waitFor();
     assert.equal(await confirmation.getByText(assigned.staff,{exact:true}).count(),1);
-    assert.equal(await shown(c.remoteInterruption),false,'the box already uses the assigned name');
-    await confirm.click();await section.getByText(c.remoteNameSaved,{exact:true}).waitFor();
+    assert.equal(await shown(c.remoteInterruption),false,'no interruption warning when going back to the assigned name');
+    assert.equal(await confirm.count(),0,'nothing checks DNS when going back to the assigned name');
+    await confirmation.getByRole('button',{name:c.remoteUseAssigned,exact:true}).click();await section.getByText(c.remoteNameSaved,{exact:true}).waitFor();
     assert.deepEqual(calls,[{path:'/remote-access/apply',body:{installationId:id,kind:'staff',hostname:assigned.staff,expectedRevision:'1'}}]);
     assert.equal(await useAssigned.count(),1);
     return;

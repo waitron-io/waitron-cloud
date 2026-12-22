@@ -1263,8 +1263,9 @@ configured production tunnel cell. With the ordinary customer menu settings, eac
 installation instead needs a venue allowed a customer menu, placed in the matching
 cell. The exchange accepts only the staff hostname
 Cloud assigned to that placement. With the ordinary customer menu settings, the
-portal refuses a new staff address of the owner's own. One saved earlier shows in
-the portal only: the box, its certificate and the gateway keep the assigned one. Before rollout, configure the cell's worker
+portal refuses a new staff address of the owner's own. One saved while those settings
+were on shows in the portal only: the box, its certificate and the gateway keep the
+assigned one. Before rollout, configure the cell's worker
 with ACME and DNS authorization for that name and qualify the gateway's trust
 of public roots with the paired box check.
 
@@ -1304,8 +1305,9 @@ revision from the current signed installation configuration reply. The stored
 assigned name stays the same across cell moves; a custom name is returned once
 selected. With the ordinary customer menu settings, Cloud saves the assigned staff
 name instead. A custom name saved before those settings were on is still returned, and
-that venue's guest menu stays closed, until the owner saves a staff name in the portal
-again. Generate the
+that venue's guest menu stays closed, until Cloud next saves that box's remote settings.
+The owner can do that by pressing **Use assigned name** beside the staff address in the
+portal and confirming; saving a public address does it too. Generate the
 CSR with Waitron's `waitron-cloud-certificate csr STATE_DIR HOSTNAME FILE` command. Its
 signature, RSA key size and single exact hostname must pass the existing Cloud CSR
 checks. Keep the full submit body and operation ID until you know the result. After
