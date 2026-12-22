@@ -8,7 +8,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import type { Pool, PoolClient } from 'pg';
 import type { SignupMailer } from './signup.ts';
 import type { PasswordRecoveryMailer } from './password-recovery.ts';
-import { validMenuBlockedNotice, type MenuBlockedNotice, type MenuBlockMailFailedNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, type PaidMailPauseNotice, validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+import { validContactMessage, validReportReceipt, type ContactMessage, type ContactMessageFailedNotice, type ReportReceipt, validMenuBlockedNotice, type MenuBlockedNotice, type MenuBlockMailFailedNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, type PaidMailPauseNotice, validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 import { EmailDeliveryError, type EmailDeliveryFailure, type EmailDeliveryReceipt, type EmailDeliveryContext } from './email-delivery.ts';
 import {transaction,TransactionDrainExpired,type TransactionOptions} from './transaction.ts';
 import type {MailWorkerShutdown} from './mail-worker-loop.ts';
@@ -27,7 +27,11 @@ export interface PaidMailPauseMailer {
 export interface MenuBlockedMailer {
   sendMenuBlocked?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
 }
-export type EmailKind = 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+export interface ContactMailer {
+  sendContactMessage?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
+  sendReportReceipt?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
+}
+export type EmailKind = 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 type Status = 'pending' | 'processing' | 'sent' | 'expired' | 'cancelled' | 'failed';
 type Failure = EmailDeliveryFailure | 'payload_unavailable' | 'attempts_exhausted';
 interface MessageRow {
@@ -44,7 +48,8 @@ interface RetrySchedule {attempts:number;longestWaitSeconds:number;}
 const usualRetries:RetrySchedule={attempts:8,longestWaitSeconds:900};
 /** Mail that must not be lost is tried until it expires. The attempt limit, also set in the
  * database, only bounds duplicates if workers keep dying after a send. */
-const persistentRetries:Partial<Record<EmailKind,RetrySchedule>>={menu_blocked:{attempts:100,longestWaitSeconds:4*60*60}};
+const persistent:RetrySchedule={attempts:100,longestWaitSeconds:4*60*60};
+const persistentRetries:Partial<Record<EmailKind,RetrySchedule>>={menu_blocked:persistent,contact_message:persistent,report_receipt:persistent};
 const retriesFor=(kind:EmailKind)=>persistentRetries[kind]??usualRetries;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const aad = (id: string, kind: EmailKind, keyId: string) => Buffer.from(JSON.stringify([id, kind, keyId]));
@@ -116,26 +121,45 @@ export class EmailOutbox {
     }
   }
 
-  /** Call in the transaction that gives up on an email. The alert is another kind, so its own failure ends there. */
-  async enqueueFailureAlert(client:PoolClient,{id,kind}:Pick<MessageRow,'id'|'kind'>){
-    if(kind!=='menu_blocked')return;
-    const {rows:[alert]}=await client.query<{accountId:string;email:string;locale:'en'|'es';venueId:string}>(`SELECT a.id AS "accountId",c.email,COALESCE(p.locale,'en') AS locale,b.venue_id AS "venueId"
-      FROM menu_block_emails m JOIN menu_blocks b ON b.id=m.block_id JOIN cloud_accounts a ON a.id=m.alert_account_id JOIN cloud_credentials c ON c.account_id=a.id
-      LEFT JOIN account_alert_preferences p ON p.account_id=a.id
-      WHERE m.outbox_id=$1 AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL`,[id]);
-    if(alert)await this.enqueue(client,'operator_notice',{...alert,event:'menu_block_mail_failed'});
+  async enqueueContactMessage(client:PoolClient,message:ContactMessage,operatorAccountId?:string){
+    const id=await this.enqueue(client,'contact_message',message);
+    await client.query('INSERT INTO contact_messages(outbox_id,form,alert_account_id) VALUES($1,$2,(SELECT id FROM cloud_accounts WHERE id=$3))',
+      [id,message.form,operatorAccountId??null]);
   }
 
-  async enqueue(client: PoolClient, kind: Exclude<EmailKind, 'billing_trial_reminder'>, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | MenuBlockMailFailedNotice): Promise<string> {
-    if (!['verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause','menu_blocked'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
+  /** Call in the transaction that gives up on an email. The alert is another kind, so its own failure ends there. */
+  async enqueueFailureAlert(client:PoolClient,{id,kind}:Pick<MessageRow,'id'|'kind'>){
+    if(kind!=='menu_blocked'&&kind!=='contact_message')return;
+    const [details,source]=kind==='menu_blocked'?['b.venue_id AS "venueId"','menu_block_emails m JOIN menu_blocks b ON b.id=m.block_id']
+      :['m.form,e.created_at AS "sentAt"','contact_messages m JOIN email_outbox e ON e.id=m.outbox_id'];
+    const {rows:[alert]}=await client.query(`SELECT a.id AS "accountId",c.email,COALESCE(p.locale,'en') AS locale,${details}
+      FROM ${source} JOIN cloud_accounts a ON a.id=m.alert_account_id JOIN cloud_credentials c ON c.account_id=a.id
+      LEFT JOIN account_alert_preferences p ON p.account_id=a.id
+      WHERE m.outbox_id=$1 AND a.disabled_at IS NULL AND c.email_verified_at IS NOT NULL`,[id]);
+    if(alert)await this.enqueue(client,'operator_notice',kind==='menu_blocked'?{...alert,event:'menu_block_mail_failed'}
+      :{...alert,event:'contact_message_failed',sentAt:alert.sentAt.toISOString()});
+  }
+
+  async enqueue(client: PoolClient, kind: Exclude<EmailKind, 'billing_trial_reminder'>, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | ReportReceipt): Promise<string> {
+    if (!['verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause','menu_blocked','contact_message','report_receipt'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
     if(kind==='service_alert')return (await this.enqueueServiceAlerts(client,[message as ServiceAlert]))[0]!;
     let tokenHash: string | null = null;
     let expiresAt: Date;
-    let content: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | MenuBlockMailFailedNotice = {email: message.email};
+    let content: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | ReportReceipt = {email: message.email};
     if(kind==='menu_blocked'){
       if(!validMenuBlockedNotice(message))throw new Error('Invalid queued email');
       const {email,accountId,organisationId,venueId,blockId,venueName,ground,rule,facts,explanation,reportLed,authority,orderReference,orderDate,scope,challenge,blockedAt,contactEmail}=message;
       content={email,accountId,organisationId,venueId,blockId,venueName,ground,rule,facts,explanation,reportLed,authority,orderReference,orderDate,scope,challenge,blockedAt,contactEmail};
+      expiresAt=(await client.query("SELECT clock_timestamp()+interval '7 days' AS expiry")).rows[0].expiry;
+    } else if(kind==='contact_message'||kind==='report_receipt'){
+      if(kind==='contact_message'){
+        if(!validContactMessage(message))throw new Error('Invalid queued email');
+        const {email,form,text,from,name,address,childAbuse,sentAt}=message;
+        content={email,form,text,from,name,address,childAbuse,sentAt};
+      }else{
+        if(!validReportReceipt(message))throw new Error('Invalid queued email');
+        content={email:message.email,sentAt:message.sentAt};
+      }
       expiresAt=(await client.query("SELECT clock_timestamp()+interval '7 days' AS expiry")).rows[0].expiry;
     } else if(kind==='paid_mail_pause'){
       if(!validPaidMailPauseNotice(message))throw new Error('Invalid queued email');
@@ -158,6 +182,7 @@ export class EmailOutbox {
         content = message.event==='signup_volume'
           ? {email, accountId, event:message.event, day:message.day, threshold:message.threshold}
           : message.event==='menu_block_mail_failed' ? {email, accountId, event:message.event, venueId:message.venueId}
+          : message.event==='contact_message_failed' ? {email, accountId, event:message.event, form:message.form, sentAt:message.sentAt}
           : {email, accountId, event:message.event, bucket:message.bucket, period:message.period,
             ...(message.venueId?{venueId:message.venueId}:{}),...(message.operatorVenueLink?{operatorVenueLink:true}:{})};
       }
@@ -215,9 +240,11 @@ export class EmailOutbox {
       if(row.kind==='owner_transfer'&&!validOwnerTransferMail(message))throw new Error();
       if(row.kind==='venue_signing_lost'&&!validVenueSigningNotice(message))throw new Error();
       if(row.kind==='menu_blocked'&&!validMenuBlockedNotice(message))throw new Error();
+      if(row.kind==='contact_message'&&!validContactMessage(message))throw new Error();
+      if(row.kind==='report_receipt'&&!validReportReceipt(message))throw new Error();
       if(row.kind==='paid_mail_pause'&&!validPaidMailPauseNotice(message))throw new Error();
       if(row.kind==='operator_notice'&&'event' in message&&!validOperatorWarning(message))throw new Error();
-      if (row.kind !== 'menu_blocked' && row.kind !== 'paid_mail_pause' && row.kind !== 'venue_signing_lost' && row.kind !== 'owner_transfer' && row.kind !== 'operator_notice' && row.kind !== 'password_changed' && row.kind !== 'email_changed' && row.kind !== 'service_alert' && (typeof message.token !== 'string' || digest(message.token) !== row.token_hash
+      if (row.kind !== 'contact_message' && row.kind !== 'report_receipt' && row.kind !== 'menu_blocked' && row.kind !== 'paid_mail_pause' && row.kind !== 'venue_signing_lost' && row.kind !== 'owner_transfer' && row.kind !== 'operator_notice' && row.kind !== 'password_changed' && row.kind !== 'email_changed' && row.kind !== 'service_alert' && (typeof message.token !== 'string' || digest(message.token) !== row.token_hash
         || Date.parse(message.expiresAt) !== row.expires_at.getTime())) throw new Error();
       if (row.kind === 'sign_in_check' && (typeof message.code !== 'string' || !/^[0-9]{6}$/.test(message.code))) throw new Error();
       return message;
@@ -225,7 +252,7 @@ export class EmailOutbox {
   }
 }
 
-type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer> & {
+type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer & ContactMailer> & {
   sendBillingTrialReminder?(message: AccountNotification, context: EmailDeliveryContext): Promise<void>;
   sendVenueSigningLost?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
 };
@@ -299,7 +326,7 @@ export class EmailWorker {
     }
     const ses=signingNotice||pilot&&(claim.kind==='operator_notice'||message.email!==pilot.email)?undefined:this.#ses;
     const mailer=pilot&&!ses?pilot.captureMailer:this.#mailer;
-    if ((claim.kind==='menu_blocked'&&!mailer.sendMenuBlocked) || (signingNotice&&!mailer.sendVenueSigningLost) || (claim.kind==='email_recovery'&&!mailer.sendEmailRecovery) || (claim.kind === 'operator_notice' && (!mailer.sendOperatorNotice || (ses && !validOperatorWarning(message))))) {
+    if ((claim.kind==='menu_blocked'&&!mailer.sendMenuBlocked) || (claim.kind==='contact_message'&&!mailer.sendContactMessage) || (claim.kind==='report_receipt'&&!mailer.sendReportReceipt) || (signingNotice&&!mailer.sendVenueSigningLost) || (claim.kind==='email_recovery'&&!mailer.sendEmailRecovery) || (claim.kind === 'operator_notice' && (!mailer.sendOperatorNotice || (ses && !validOperatorWarning(message))))) {
       await this.#fail(claim, 'delivery_configuration', false);
       return true;
     }
@@ -323,7 +350,7 @@ export class EmailWorker {
     let onTimeout:(()=>void)|undefined;
     try {
       if(signal.aborted)throw new EmailDeliveryError('delivery_timeout');
-      const send = () => claim.kind==='menu_blocked' ? mailer.sendMenuBlocked!(message,context) : trialReminder ? this.#mailer.sendBillingTrialReminder!(message,context)
+      const send = () => claim.kind==='menu_blocked' ? mailer.sendMenuBlocked!(message,context) : claim.kind==='contact_message' ? mailer.sendContactMessage!(message,context) : claim.kind==='report_receipt' ? mailer.sendReportReceipt!(message,context) : trialReminder ? this.#mailer.sendBillingTrialReminder!(message,context)
         : pauseNotice ? this.#mailer.sendPaidMailPause!(message,context) : signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
         : claim.kind === 'password_reset' ? mailer.sendPasswordReset(message as AccountEmail, context)
         : claim.kind === 'email_recovery' ? mailer.sendEmailRecovery!(message as AccountEmail, context)
@@ -466,6 +493,8 @@ export class EmailWorker {
           AND ($6 OR EXISTS(SELECT 1 FROM organisation_memberships m WHERE m.account_id=a.id AND m.organisation_id=$3 AND m.is_owner))`,
       [message.accountId,message.email,message.organisationId,message.venueId,message.pauseId,message.operator])).rowCount;
     }
+    // No account stands behind these two: whatever was sent is owed to us, and its receipt to the sender.
+    if(row.kind==='contact_message'||row.kind==='report_receipt')return true;
     if(row.kind==='menu_blocked'){
       if(!validMenuBlockedNotice(message))return false;
       // A lifted block still counts: the owner is owed the reasons.

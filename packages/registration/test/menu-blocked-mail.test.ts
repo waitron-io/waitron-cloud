@@ -114,6 +114,6 @@ test('the operator learns which venue missed its email, in English and Spanish',
  const mail=(locale:'en'|'es')=>accountMail(new URL('https://cloud.example.test'),'operator_notice',{...notice,locale});
  assert.deepEqual(mail('en'),{subject:'Waitron Cloud: menu block email not delivered',
   text:`An owner of this venue did not get the email saying why Waitron blocked the menu.\nVenue ID: ${law.venueId}`});
- assert.deepEqual(mail('es'),{subject:'Waitron Cloud: no se entregó el correo sobre un bloqueo',
+ assert.deepEqual(mail('es'),{subject:'Waitron Cloud: no se entregó el correo sobre el bloqueo de una carta',
   text:`Un titular de este local no recibió el correo que explica por qué Waitron bloqueó la carta.\nID del local: ${law.venueId}`});
 });

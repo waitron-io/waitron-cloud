@@ -108,6 +108,38 @@ export function validMenuBlockedNotice(message:AccountNotification):message is M
     &&typeof fields.contactEmail==='string'&&normaliseEmail(fields.contactEmail)===fields.contactEmail;
 }
 
+/** The most characters each typed value may have, counted as a browser's maxlength does. */
+const contactLimits={address:2000,name:200,text:5000};
+/** What was typed in the report or contact form, for our own mailbox. */
+export interface ContactMessage extends AccountNotification {
+  form:'report'|'contact';
+  /** The two forms' free text, the only value that may hold line breaks. */
+  text:string;
+  /** Where to answer. Null only for a report of child abuse without a name and email. */
+  from:string|null;
+  name:string|null;
+  /** The page a report is about; null for a contact message. */
+  address:string|null;
+  childAbuse:boolean;
+  sentAt:string;
+}
+export function validContactMessage(message:AccountNotification):message is ContactMessage {
+  const fields=message as Partial<ContactMessage>,report=fields.form==='report';
+  const text=(value:unknown,limit:number)=>typeof value==='string'&&value.trim()!==''&&value.length<=limit;
+  const line=(value:unknown,limit:number)=>text(value,limit)&&!/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value as string);
+  return text(fields.text,contactLimits.text)&&typeof fields.childAbuse==='boolean'
+    &&typeof fields.sentAt==='string'&&Number.isFinite(Date.parse(fields.sentAt))
+    &&(fields.from===null?fields.childAbuse:typeof fields.from==='string'&&normaliseEmail(fields.from)===fields.from)
+    &&(report?line(fields.address,contactLimits.address)&&(fields.name===null?fields.childAbuse:line(fields.name,contactLimits.name))
+      :fields.form==='contact'&&fields.address===null&&fields.name===null&&!fields.childAbuse);
+}
+
+/** To the person who reported. It repeats nothing they typed, because anyone can enter someone else's address. */
+export interface ReportReceipt extends AccountNotification {sentAt:string}
+export function validReportReceipt(message:AccountNotification):message is ReportReceipt {
+  return 'sentAt' in message&&typeof message.sentAt==='string'&&Number.isFinite(Date.parse(message.sentAt));
+}
+
 export interface VenueSigningNotice extends AccountNotification {accountId:string;organisationId:string;venueId:string;domain:string}
 export function validVenueSigningNotice(message:AccountNotification):message is VenueSigningNotice {
  return 'accountId' in message&&typeof message.accountId==='string'&&noticeId.test(message.accountId)
@@ -159,7 +191,14 @@ export function validMenuBlockMailFailedNotice(message:AccountNotification):mess
     &&[fields.accountId,fields.venueId].every(id=>typeof id==='string'&&noticeId.test(id));
 }
 
-export type OperatorWarning=SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice;
+export interface ContactMessageFailedNotice extends AccountNotification {event:'contact_message_failed';accountId:string;form:ContactMessage['form'];sentAt:string}
+export function validContactMessageFailedNotice(message:AccountNotification):message is ContactMessageFailedNotice {
+  const fields=message as Partial<ContactMessageFailedNotice>;
+  return fields.event==='contact_message_failed'&&typeof fields.accountId==='string'&&noticeId.test(fields.accountId)
+    &&(fields.form==='report'||fields.form==='contact')&&validReportReceipt(message);
+}
+
+export type OperatorWarning=SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
 export function validOperatorWarning(message:AccountNotification):message is OperatorWarning {
-  return validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message);
+  return validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message)||validContactMessageFailedNotice(message);
 }
