@@ -8,8 +8,9 @@ its own backlog. [documentation-ownership.md](docs/documentation-ownership.md) g
 by topic, and the [integration contract](docs/waitron-integration-contract.md) covers what passes
 between the two.
 
-**No production Cloud service is deployed.** Everything proved so far was proved locally
-([launch-evidence.md](docs/launch-evidence.md)).
+**The only public Cloud service is the Spain account portal**, reachable at `es.waitron.io` since
+7 December 2026 with sign-up closed and no customers. Everything else was proved locally or on a
+test Cloud ([launch-evidence.md](docs/launch-evidence.md)).
 
 Waitron's own `CLAUDE.md` does not apply here, and neither do its commands: this repository has no
 `wa-wt`, no `pnpm reap` and no Drizzle.
@@ -50,7 +51,7 @@ it. "Nothing enforces this" means only people reading the change will catch a mi
 - **No production deployment.** Local receipts "do not qualify a production deployment"
   ([launch-evidence.md](docs/launch-evidence.md)). Nothing enforces this beyond the rule above.
 - **No real email.** Use Mailpit, the local test inbox. `CLOUD_MAIL_TRANSPORT=smtp` is for an approved
-  relay, and no provider account or sender is configured. Nothing enforces this.
+  relay, and none is configured for account mail. Nothing enforces this.
 - **No real data in the repository, tests, fixtures, logs or pull request text: no customer data, and
   no real account IDs.** Use synthetic data. The one exception is the cost measurement in
   [its design](docs/superpowers/specs/2026-10-14-cloud-cost-model-design.md), which runs in an isolated
