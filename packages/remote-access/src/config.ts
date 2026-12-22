@@ -65,7 +65,7 @@ backend ${name(r,kind,'public')}
   tcp-request content reject if { sc1_conn_cur gt 32 } { req.ssl_sni -m str ${r.staffHostname} }
   tcp-request content track-sc1 str(public) table traffic_connection_limits if { req.ssl_sni -m str ${r.publicHostname} }
   tcp-request content reject if { sc1_conn_cur gt 128 } { req.ssl_sni -m str ${r.publicHostname} }`).join('\n')+'\n':'';
- // Every guest connection counts twice, at ingress and at public_https; the other 300 are for staff.
+ // Every guest connection counts twice, at ingress and at public_https; the other 300 keep room for staff where the gateway carries them.
  return `global
   maxconn ${2*guestConnections+300}
   hard-stop-after 5s

@@ -80,7 +80,7 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
  const root=await mkdtemp(join(tmpdir(),'cloud-gate-pki-'));
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=staff.sol.example.test','-addext','subjectAltName=DNS:staff.sol.example.test','-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN=staff.sol.example.test','-addext','subjectAltName=DNS:staff.sol.example.test,DNS:staff.luna.example.test','-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const key=await readFile(join(root,'key.pem')),certificate=await readFile(join(root,'cert.pem'));await rm(root,{recursive:true});
  let upstream=0;let headers:Record<string,unknown>={};
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
@@ -1046,7 +1046,7 @@ test('gateway menu options use the box’s dedicated port only with explicit opt
 
 const productionMenuEnabled={NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'};
 
-test('production gate forwards only menu traffic',async t=>{
+test('production gate forwards only menu and ordering traffic',async t=>{
  const gateKey=randomBytes(32);
  const legacy=await fixture(undefined,{gateKey,respond:(_req,res)=>res.end()});
  t.after(()=>legacy.close());
@@ -1062,7 +1062,7 @@ test('production gate forwards only menu traffic',async t=>{
    for(const path of ['/public/availability','/_cloud/challenge','/_cloud/challenge.js','/_cloud/worker.js',
     '/pos','/api/session','/management-api/session','/setup-api','/setup-assets','/recovery-api','/locked-api',
     '/print-api','/webhooks','/health','/help','/legal','/media','/public','/handover','/carry-on','/restore-clock',
-    '/setup','/till','/assets','/api/es?guest=1']){
+    '/setup','/app','/till','/assets','/api/es?guest=1']){
     assert.equal((await f.send(path,{cookie})).status,404,path+' with switch '+enabled);
    }
    assert.equal((await f.send('/_cloud/solve',{cookie},'POST','{}')).status,404);
@@ -1360,6 +1360,27 @@ test('a box refusal is withheld once sharing stops',async t=>{
  assert.equal(f.count(),1);
 });
 
+for(const ended of ['sharing','route'])test(`an ordering reply is withheld when its ${ended} ends while the body arrives`,async t=>{
+ let allowed=true,checks=0;
+ const f=await fixture(undefined,{authorize:async()=>{checks++;return allowed;},respond:async(_req,res)=>{
+  res.writeHead(200,{...pageCache,...json}).write('{"copy":');
+  if(f.count()===1){await delay(80);if(ended==='route')f.withdraw();else allowed=false;}
+  res.end(f.count()+'}');
+ }});
+ t.after(()=>f.close());
+ await assertOrderRefusal(await f.send(orderLive),404,'ordering.not_offered');
+ assert.equal(checks,2);
+ if(ended==='route')return;
+ allowed=true;
+ assert.equal(await (await f.send(orderLive)).text(),'{"copy":2}');
+});
+
+test('a page’s HEAD passes on the box’s JSON refusal, which has no body to read',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(409,json).end('{"error":{}}')});
+ t.after(()=>f.close());
+ assert.equal((await f.send('/_order/collect',{},'HEAD')).status,409);
+});
+
 test('box replies that are not usable become Cloud’s own refusals',async t=>{
  let respond:RequestListener=()=>{};
  const f=await fixture(undefined,{respond:(req,res)=>respond(req,res)});
@@ -1372,6 +1393,9 @@ test('box replies that are not usable become Cloud’s own refusals',async t=>{
   ['redirect',503,'venue.unavailable',(_req,res)=>res.writeHead(302,{location:'/'}).end()],
   ['cut off',503,'venue.unavailable',(_req,res)=>{res.writeHead(200,{...json,'content-length':'50'}).write('{"par');setTimeout(()=>res.destroy(),30);}],
   ['cut off refusal',503,'venue.unavailable',(_req,res)=>{res.writeHead(409,json).write('{"par');setTimeout(()=>res.destroy(),30);}],
+  ['broken JSON 409',503,'venue.unavailable',(_req,res)=>res.writeHead(409,json).end('{"error":')],
+  ['broken JSON 404',404,'ordering.not_offered',(_req,res)=>res.writeHead(404,json).end('{"error":')],
+  ['broken JSON 429',429,'limit.reached',(_req,res)=>res.writeHead(429,json).end('{"error":')],
   ['oversized',503,'venue.unavailable',(_req,res)=>res.writeHead(200,json).end(Buffer.alloc(2*1024*1024+1))],
   ['closed',503,'venue.unavailable',req=>{req.socket.destroy();}],
  ] as [string,number,string,RequestListener][]){
@@ -1407,6 +1431,7 @@ test('an ordering read with a body or an upgrade is refused before the box',asyn
  const f=await fixture(undefined,{respond:(_req,res)=>res.end()});
  t.after(()=>f.close());
  await assertOrderRefusal(await f.send(orderLive,{'content-length':'2'},'GET','{}'),413,'request.too_large');
+ await assertOrderRefusal(await f.send(orderLive,{connection:'Upgrade',upgrade:'websocket'}),413,'request.too_large');
  assert.equal(f.count(),0);
 });
 
@@ -1484,4 +1509,164 @@ test('the production gate keeps the device app address off the public menu',asyn
  for(const path of ['/app','/app/es','/app?x=1'])assert.equal((await f.send(path)).status,404,path);
  assert.equal(f.count(),0);
  assert.equal((await f.send('/')).status,503);
+});
+
+function openPhone(port:number,path:string){
+ const phone=request({host:'127.0.0.1',port,path,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}});
+ phone.on('error',()=>{});
+ phone.end();
+ return {phone,headers:once(phone,'response')};
+}
+/** A front door whose phones never take a body, without depending on how much the kernel buffers. */
+async function unreadDownloads(t:TestContext,gate:Awaited<ReturnType<typeof fixture>>['gate']){
+ let started=0;
+ const server=createServer((req,res)=>{res.write=()=>{started++;return false;};gate.handle(req,res);});
+ await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));
+ t.after(()=>{server.closeAllConnections();server.close();});
+ const address=server.address();assert.ok(address&&typeof address!=='string');
+ return {open:(path:string)=>{const {phone,headers}=openPhone(address.port,path);void headers.catch(()=>{});return phone;},started:()=>started};
+}
+async function until(done:()=>boolean){for(let i=0;i<200&&!done();i++)await delay(5);assert.ok(done());}
+
+test('phones that do not read their replies give their ordering places back once',async t=>{
+ const held:ServerResponse[]=[];
+ const f=await fixture(undefined,{respond:(req,res)=>{if(req.url==='/_order/api/table')held.push(res);else res.end('next');}});
+ const pending:Promise<Response>[]=[];
+ const downloads=await unreadDownloads(t,f.gate);
+ const phones=[downloads.open('/_order/api/order'),downloads.open('/_order/api/order')];
+ t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
+ await until(()=>downloads.started()===2);
+ assert.equal((await f.send('/_order/api/table/'+orderId)).status,200);
+ assert.equal(f.gate.stats().order?.active,2);
+ phones[0]!.destroy();
+ await until(()=>f.gate.stats().order?.active===1);
+ pending.push(f.send('/_order/api/table'),f.send('/_order/api/table'));
+ await until(()=>held.length===2);
+ await assertOrderRefusal(await f.send('/_order/api/table'),429,'limit.reached');
+ assert.equal(held.length,2);
+});
+
+test('phones asking for the same live reply at once share one box request, each with its own sharing check',async t=>{
+ let checks=0,live:ServerResponse|undefined;
+ const f=await fixture(undefined,{authorize:async()=>{checks++;return true;},respond:(req,res)=>{if(req.url===orderLive)live=res;else res.end('private');}});
+ t.after(()=>f.close());
+ const phones=Array.from({length:6},()=>f.send(orderLive));
+ void Promise.allSettled(phones);
+ await until(()=>live!==undefined);
+ await delay(60);
+ assert.equal(await (await f.send('/_order/api/order')).text(),'private');
+ checks=0;
+ live!.writeHead(200,pageCache).end('shared');
+ for(const phone of phones){
+  const response=await phone;
+  assert.equal(response.status,200);
+  assert.equal(await response.text(),'shared');
+ }
+ assert.equal(f.count(),2);
+ assert.equal(checks,6);
+});
+
+test('a phone that does not read a shared ordering reply keeps nobody else waiting',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(200,pageCache).end('shared')});
+ t.after(()=>f.close());
+ const downloads=await unreadDownloads(t,f.gate);
+ downloads.open(orderLive);
+ await until(()=>downloads.started()===1);
+ assert.equal((await f.send(orderLive)).status,200);
+ assert.equal(f.gate.stats().order?.active,1);
+ assert.equal(f.count(),1);
+});
+
+for(const outcome of ['closed','phone left','sharing refused','not stored'])test(`the next phone takes over a shared ordering read after: ${outcome}`,async t=>{
+ let first:ServerResponse|undefined,checks=0;
+ const f=await fixture(undefined,{authorize:async()=>++checks!==2||outcome!=='sharing refused',respond:(_req,res)=>{
+  if(first)res.writeHead(200,pageCache).end('second');else first=res;
+ }});
+ t.after(()=>f.close());
+ const {phone,headers}=openPhone(f.bound.port,orderLive);
+ void headers.catch(()=>{});
+ await until(()=>first!==undefined);
+ const next=f.send(orderLive);
+ void next.catch(()=>{});
+ await delay(60);
+ assert.equal(f.count(),1);
+ if(outcome==='closed')first!.destroy();
+ else if(outcome==='phone left')phone.destroy();
+ else first!.writeHead(200,outcome==='not stored'?{}:pageCache).end('first');
+ const response=await next;
+ assert.equal(response.status,200);
+ assert.equal(await response.text(),'second');
+ assert.equal(f.count(),2);
+ if(outcome==='closed'||outcome==='sharing refused')assert.equal((await headers)[0].statusCode,outcome==='closed'?503:404);
+});
+
+test('phones whose shared ordering copy expires during the sharing check ask the box once between them',async t=>{
+ let hold=false;
+ const waiting:(()=>void)[]=[];
+ const f=await fixture(undefined,{authorize:async()=>{if(hold)await new Promise<void>(resolve=>{waiting.push(resolve);});return true;},
+  respond:async(_req,res)=>{const copy=f.count();await delay(40);res.writeHead(200,pageCache).end('copy '+copy);}});
+ t.after(()=>f.close());
+ assert.equal(await (await f.send(orderLive)).text(),'copy 1');
+ hold=true;
+ const phones=[f.send(orderLive),f.send(orderLive)];
+ void Promise.allSettled(phones);
+ await until(()=>waiting.length===2);
+ hold=false;f.advance(5000);
+ for(const release of waiting)release();
+ for(const phone of phones)assert.equal(await (await phone).text(),'copy 2');
+ assert.equal(f.count(),2);
+});
+
+test('private ordering reads made at once each return their own reply',async t=>{
+ const held:[string|undefined,ServerResponse][]=[];
+ const f=await fixture(undefined,{respond:(req,res)=>{
+  held.push([req.headers.authorization,res]);
+  if(held.length===2)for(const [pass,response] of held.splice(0).reverse())response.writeHead(200,pageCache).end('bill for '+pass);
+ }});
+ t.after(()=>f.close());
+ for(const path of orderPrivate){
+  const replies=await Promise.all(['Bearer A','Bearer B'].map(async authorization=>(await f.send(path,{authorization})).text()));
+  assert.deepEqual(replies,['bill for Bearer A','bill for Bearer B'],path);
+ }
+});
+
+test('a HEAD on an ordering page leaves the next GET its whole body',async t=>{
+ const f=await fixture(undefined,{respond:(_req,res)=>res.writeHead(200,{...pageCache,'content-length':'4'}).end('page')});
+ t.after(()=>f.close());
+ for(const path of orderPages){
+  const head=await f.send(path,{},'HEAD');
+  assert.equal(head.headers.get('content-length'),'4');
+  assert.equal(await head.text(),'');
+  assert.equal(await (await f.send(path)).text(),'page',path);
+ }
+ assert.equal(f.count(),8);
+});
+
+test('two venues reading the same ordering address at once each get their own box’s reply',async t=>{
+ const otherHost='luna.example.test',staffHostname='staff.luna.example.test',held:[string,ServerResponse][]=[];
+ const f=await fixture(undefined,{additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:otherHost,staffHostname,address:'127.0.0.1',port:1}],
+  respond:(req,res)=>{
+   held.push([req.headers.host!,res]);
+   if(held.length===2)for(const [box,response] of held.splice(0).reverse())response.writeHead(200,pageCache).end(box);
+  }});
+ t.after(()=>f.close());
+ for(const path of [orderLive,orderLive,'/_order/api/order']){
+  const replies=await Promise.all(([{},{host:otherHost,'x-waitron-sni':otherHost}] as Record<string,string>[]).map(async headers=>(await f.send(path,headers)).text()));
+  assert.deepEqual(replies,['staff.sol.example.test',staffHostname],path);
+ }
+ assert.equal(f.count(),4);
+});
+
+for(const [failure,fail] of [
+ ['closed',(_req,res)=>{res.destroy();}],
+ ['cut off',(_req,res)=>{res.writeHead(200,json).write('{"par');setTimeout(()=>res.destroy(),30);}],
+ ['stalled',(_req,res)=>{res.writeHead(200,json).write('{"par');}],
+] as [string,RequestListener][])test(`an ordering place comes back after the box’s reply is ${failure}`,{timeout:15000},async t=>{
+ const f=await fixture(undefined,{respond:(req,res)=>{if(f.count()<3)fail(req,res);else res.end('ok');}});
+ t.after(()=>f.close());
+ const started=performance.now();
+ for(const response of await Promise.all([f.send('/_order/api/order'),f.send(orderLive)]))await assertOrderRefusal(response,503,'venue.unavailable');
+ assert.ok(performance.now()-started<10_000);
+ assert.equal(f.gate.stats().order?.active,0);
+ assert.equal((await f.send(orderLive)).status,200);
 });

@@ -1,7 +1,10 @@
+import {uuidPattern} from './manifest.ts';
+
 /** One of the ordering addresses a guest may read, without the query it came with. */
 export interface OrderPath {path:string;api:boolean;shareSeconds:number;sendsPass:boolean}
 
-const id='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+export const orderCollectionPath='/_order/collect';
+const id=uuidPattern;
 const orderPaths=([
  ['collect',60,false],
  ['t/[A-Za-z0-9_-]{22,43}',0,false],

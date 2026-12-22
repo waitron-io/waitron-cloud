@@ -17,7 +17,9 @@ export interface HostedStaffGatewayManifest extends Omit<GatewayManifest,'versio
 }
 export type AcceptedGatewayManifest=GatewayManifest|ReportingGatewayManifest|HostedStaffGatewayManifest;
 export interface ManifestEnvelope {payload:string;signature:string}
-export const isUuid=(v:unknown):v is string=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
+export const uuidPattern='[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const wholeUuid=new RegExp(`^${uuidPattern}$`);
+export const isUuid=(v:unknown):v is string=>typeof v==='string'&&wholeUuid.test(v);
 export const isHostname=(v:unknown):v is string=>typeof v==='string'&&v.length<=253&&v.includes('.')&&v.split('.').every(s=>/^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(s))&&!/^\d+(\.\d+){3}$/.test(v);
 export const isPeerKey=(v:unknown):v is string=>typeof v==='string'&&/^[A-Za-z0-9+/]{43}=$/.test(v)&&Buffer.from(v,'base64').length===32&&Buffer.from(v,'base64').toString('base64')===v;
 export const isAddress=(v:unknown):v is string=>typeof v==='string'&&/^10\.77\.(0|[1-9]\d{0,2})\.([1-9]\d{0,2})$/.test(v)&&Number(v.split('.')[2])<=255&&Number(v.split('.')[3])>=2&&Number(v.split('.')[3])<=254;

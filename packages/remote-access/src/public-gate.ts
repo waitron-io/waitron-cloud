@@ -3,7 +3,7 @@ import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
 import {isHostname,isUuid} from './manifest.ts';
-import {matchOrderPath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
+import {matchOrderPath,orderCollectionPath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
 import {request} from 'node:https';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as wait} from 'node:timers/promises';
@@ -122,11 +122,12 @@ interface CachedMenu<R> {
 interface MenuSlots {active:number;box:number}
 /** Menus and ordering each count their own places, so neither can use up the other's. */
 interface Lane {
- boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
+ perMinute:number;boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
  counters:{forwarded:number;rejected:number;hits:number};
 }
-const newLane=(boxPlaces:number):Lane=>({boxPlaces,active:0,byHost:new Map(),buckets:new Map(),counters:{forwarded:0,rejected:0,hits:0}});
-function menuHeaders(response:IncomingMessage,kind:MenuKind,includeBodyHeaders=true,shareSeconds=kind==='asset'?31536000:60):Record<string,string>{
+const newLane=(perMinute:number,boxPlaces:number):Lane=>({perMinute,boxPlaces,active:0,byHost:new Map(),buckets:new Map(),counters:{forwarded:0,rejected:0,hits:0}});
+interface GuestRequest {lane:Lane;path:string;kind:MenuKind|'order';shareSeconds:number;order?:OrderPath}
+function menuHeaders(response:IncomingMessage,kind:GuestRequest['kind'],includeBodyHeaders:boolean,shareSeconds:number):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
  for(const name of includeBodyHeaders?['content-type','content-language','content-encoding','content-length','vary']:['vary']){
   const value=response.headers[name];
@@ -148,8 +149,9 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
  const buckets=new Map<string,{count:number;until:number}>();
- const menuLane=newLane(4),orderLane=newLane(2);
+ const menuLane=newLane(160,4),orderLane=newLane(1200,2);
  const menuCache=new Map<string,CachedMenu<R>>();
+ const orderFetches=new Set<string>();
  let menuCacheBytes=0;
  let active=0;
  const counters={challenged:0,rejected:0,forwarded:0,unavailable:0};
@@ -165,19 +167,21 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   while(menuCache.size>=256||menuCacheBytes+entry.body.length>32*1024*1024)removeCachedMenu(menuCache.keys().next().value!);
   menuCache.set(key,entry);menuCacheBytes+=entry.body.length;
  }
- function admits(counts:typeof buckets,source:string,limit:number){
+ /** Milliseconds until this source is admitted; 0 admits it now. */
+ function admissionWait(counts:typeof buckets,source:string,limit:number):number{
   const time=now();
   for(const [key,b]of counts)if(b.until<=time)counts.delete(key);
   let bucket=counts.get(source);
   if(!bucket){
-   if(counts.size>=4096)return false;
+   if(counts.size>=4096)return 60000;
    bucket={count:0,until:time+60000};counts.set(source,bucket);
   }
-  return ++bucket.count<=limit;
+  return ++bucket.count<=limit?0:bucket.until-time;
  }
- async function forwardMenu(menu:MenuForward<R>,lane:Lane,order:OrderPath|undefined,route:R,path:string,kind:MenuKind,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
+ async function forwardMenu(menu:MenuForward<R>,route:R,{lane,path,kind,shareSeconds,order}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname;
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
+  const sharedRead=order&&shareSeconds>0?cacheKey:undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
   res.once('close',close);
   const signal=AbortSignal.any([visitor.signal,AbortSignal.timeout(10000)]);
@@ -193,16 +197,21 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    try{return await Promise.race([menu.authorize(route,signal),cancelled]);}
    finally{signal.removeEventListener('abort',abort);}
   }
-  let slots:MenuSlots|undefined,boxReserved=false,upstream:IncomingMessage|undefined;
+  let slots:MenuSlots|undefined,boxReserved=false,fetching=false,upstream:IncomingMessage|undefined;
+  const releaseBox=()=>{if(boxReserved){boxReserved=false;slots!.box--;}};
+  const endFetch=()=>{if(fetching){fetching=false;orderFetches.delete(sharedRead!);}};
   try{
    const deadline=performance.now()+(kind==='asset'?5000:1000);
-   const boxAvailable=()=>(lane.byHost.get(host)?.box??0)<lane.boxPlaces;
+   const boxAvailable=()=>(lane.byHost.get(host)?.box??0)<lane.boxPlaces&&(sharedRead===undefined||!orderFetches.has(sharedRead));
+   const stored=()=>{
+    const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
+    return candidate&&candidate.expiresAt>cacheNow()&&isDeepStrictEqual(candidate.route,route)?candidate:undefined;
+   };
    let cached:CachedMenu<R>|undefined;
    while(true){
     if(lane.active<16&&(lane.byHost.get(host)?.active??0)<8){
-     const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
-     if(candidate&&candidate.expiresAt>cacheNow()&&isDeepStrictEqual(candidate.route,route)){cached=candidate;break;}
-     if(boxAvailable())break;
+     cached=stored();
+     if(cached||boxAvailable())break;
     }
     if(performance.now()>=deadline){refuse(429);return;}
     await wait(20,undefined,{signal});
@@ -210,7 +219,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    slots=lane.byHost.get(host)??{active:0,box:0};
    lane.byHost.set(host,slots);
    lane.active++;slots.active++;
-   if(cached){
+   while(cached){
     if(!current()||!await authorized()||!current()){refuse(404);return;}
     signal.throwIfAborted();
     const time=cacheNow();
@@ -222,12 +231,16 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      return;
     }
     // Eligibility can consume the remaining freshness. Fall through using the original slot deadline.
-    while(!boxAvailable()){
+    cached=undefined;
+    while(true){
+     if(sharedRead!==undefined)cached=stored();
+     if(cached||boxAvailable())break;
      if(performance.now()>=deadline){refuse(429);return;}
      await wait(20,undefined,{signal});
     }
    }
    slots.box++;boxReserved=true;
+   if(sharedRead!==undefined){orderFetches.add(sharedRead);fetching=true;}
    if(!current()||!await authorized()||!current()){refuse(404);return;}
    lane.counters.forwarded++;
    const startedAt=cacheNow();
@@ -238,7 +251,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     if(order?.sendsPass&&req.headers.authorization)headers.authorization=req.headers.authorization;
     const outbound=request({host:route.address,port:menu.port,servername:route.staffHostname,ca:options.ca,
      method:req.method,path,headers,timeout:5000,signal,agent:false},response=>{
-      // The body stays paused during the second authority read.
+      // A menu's body stays paused during the second authority read.
       response.on('error',()=>{});resolve(response);
      });
     outbound.once('timeout',()=>outbound.destroy(new Error('menu_upstream_timeout')));
@@ -247,11 +260,29 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     outbound.once('close',()=>reject(new Error('menu_upstream_closed')));
     outbound.end();
    });
+   const status=upstream.statusCode??0,oversized=Number(upstream.headers['content-length']??0)>menuBytes;
+   async function* bounded(chunks:AsyncIterable<Buffer>,kept?:Buffer[]){
+    let bytes=0;
+    for await(const chunk of chunks){
+     bytes+=chunk.length;
+     if(bytes>menuBytes)throw new Error('menu_response_limit');
+     kept?.push(chunk);
+     yield chunk;
+    }
+   }
+   let boxRefusal=order!==undefined&&status>=400&&status<500&&/^application\/json(?:\s*;|$)/i.test(upstream.headers['content-type']??'');
+   let body:Buffer|undefined;
+   if(order&&(status===200||boxRefusal)&&!oversized){
+    // Sharing is checked after the whole reply is here, so nothing goes out if it stopped meanwhile.
+    const chunks:Buffer[]=[];
+    for await(const _chunk of bounded(upstream,chunks));
+    body=Buffer.concat(chunks);
+    releaseBox();
+    if(boxRefusal&&req.method!=='HEAD')try{JSON.parse(body.toString());}catch{boxRefusal=false;}
+   }
    if(!await authorized()||!current()){refuse(404);return;}
-   const status=upstream.statusCode??0;
-   const boxRefusal=order!==undefined&&status>=400&&status<500&&/^application\/json(?:\s*;|$)/i.test(upstream.headers['content-type']??'');
    if(!boxRefusal&&(status===404||status===429)){refuse(status);return;}
-   const headers=menuHeaders(upstream,kind,status!==302,boxRefusal?0:order?.shareSeconds);
+   const headers=menuHeaders(upstream,kind,status!==302,boxRefusal?0:shareSeconds);
    if(order&&!order.api)headers['Content-Security-Policy']=String(upstream.headers['content-security-policy']||orderPagePolicy);
    const retryAfter=upstream.headers['retry-after'];
    if(boxRefusal&&retryAfter)headers['Retry-After']=retryAfter;
@@ -259,9 +290,9 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const age=Number(headers.Age??0);
    const expiresAt=startedAt+1000*(Math.min(60,Number(maxAge?.[1]??0))-age);
    const canStore=cacheKey!==undefined&&expiresAt>cacheNow()&&upstream.headers.vary===undefined&&upstream.headers['set-cookie']===undefined;
-   if(status===302&&kind==='page'&&!order){
+   if(status===302&&kind==='page'){
     const location=upstream.headers.location;
-    const toCollection=location==='/_order/collect'&&path.split('?',1)[0]==='/';
+    const toCollection=location===orderCollectionPath&&path.split('?',1)[0]==='/';
     if(location&&(toCollection||(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)||matchesDishPage(location))
      &&!availabilityPaths.includes(location)&&menu.match(location)==='page')){
      signal.throwIfAborted();
@@ -273,36 +304,28 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      return;
     }
    }
-   if(upstream.destroyed||(status!==200&&!boxRefusal)||Number(upstream.headers['content-length']??0)>menuBytes){refuse(503);return;}
+   if((!body&&upstream.destroyed)||(status!==200&&!boxRefusal)||oversized){refuse(503);return;}
    signal.throwIfAborted();
-   const chunksToStore:Buffer[]=[];
-   async function* bounded(chunks:AsyncIterable<Buffer>){
-    let bytes=0;
-    for await(const chunk of chunks){
-     bytes+=chunk.length;
-     if(bytes>menuBytes)throw new Error('menu_response_limit');
-     if(canStore||order)chunksToStore.push(chunk);
-     yield chunk;
-    }
-   }
-   if(order){
-    // A cut-off or oversized reply must become a refusal, so the phone gets nothing until the whole reply is here.
-    for await(const _chunk of bounded(upstream));
+   if(body){
+    // Stored before it is sent, so a slow phone holds nobody else up.
+    if(canStore)storeMenu(cacheKey,{route,status:200,headers,body,startedAt,age,expiresAt});
+    endFetch();
     res.writeHead(status,headers);
-    await pipeline([Buffer.concat(chunksToStore)],res,{signal});
-   }else{
-    res.writeHead(200,headers);
-    await pipeline(upstream,bounded,res,{signal});
+    await pipeline([body],res,{signal});
+    return;
    }
+   const chunksToStore:Buffer[]=[];
+   res.writeHead(200,headers);
+   await pipeline(upstream,chunks=>bounded(chunks,canStore?chunksToStore:undefined),res,{signal});
    if(canStore&&current())
     storeMenu(cacheKey,{route,status:200,headers,body:Buffer.concat(chunksToStore),startedAt,age,expiresAt});
   }catch{
    if(!res.destroyed&&!res.headersSent)refuse(503);
    else if(!res.writableFinished)res.destroy();
   }finally{
-   upstream?.destroy();res.off('close',close);
+   upstream?.destroy();res.off('close',close);endFetch();
    if(slots){
-    if(boxReserved)slots.box--;
+    releaseBox();
     lane.active--;
     if(--slots.active===0)lane.byHost.delete(host);
    }
@@ -335,9 +358,9 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
    const order=menu&&matchOrderPath(path);
    // A query must never turn a Cloud endpoint into a menu route.
-   const menuKind=order?'page':menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
+   const kind=order?'order':menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
    const source=sourceBucket(ip);
-   if(menu&&menuKind){
+   if(menu&&kind){
     const lane=order?orderLane:menuLane;
     const refuse=(status:number,retryAfter=1)=>{
      lane.counters.rejected++;
@@ -345,15 +368,14 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      if(order?.api)reply(status,JSON.stringify({error:{code:orderRefusals[status],params:{}}}),'application/json',headers);
      else reply(status,undefined,undefined,headers,true);
     };
-    if(!admits(lane.buckets,source,order?1200:160)){
-     refuse(429,Math.ceil(((lane.buckets.get(source)?.until??now()+60000)-now())/1000));return;
-    }
+    const busyFor=admissionWait(lane.buckets,source,lane.perMinute);
+    if(busyFor){refuse(429,Math.ceil(busyFor/1000));return;}
     if(req.method!=='GET'&&(req.method!=='HEAD'||order?.api)){refuse(405);return;}
     if(req.headers.upgrade||req.headers['transfer-encoding']||Number(req.headers['content-length']??0)!==0){refuse(413);return;}
-    await forwardMenu(menu,lane,order,route,order?.path??path,menuKind,req,res,refuse);return;
+    await forwardMenu(menu,route,{lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order},req,res,refuse);return;
    }
    if(options.production){counters.rejected++;reply(404,undefined,undefined,{},true);return;}
-   if(!admits(buckets,source,120)){counters.rejected++;reply(429);return;}
+   if(admissionWait(buckets,source,120)){counters.rejected++;reply(429);return;}
    if(req.headers.upgrade||Number(req.headers['content-length']??0)>2048){counters.rejected++;reply(413);return;}
    if(!availability){counters.rejected++;reply(404);return;}
    if(req.method!==(path==='/_cloud/solve'?'POST':'GET')){counters.rejected++;reply(405);return;}
