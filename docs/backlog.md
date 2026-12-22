@@ -150,8 +150,8 @@ and its side of the integration. Start with the [product discussion](product-and
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
-**Hosted venues (D88, P6/D115).** The owner wants public menus, online bookings and orders and
-table-QR ordering soon after go-live, not at go-live. The production design is approved, and the hosted
+**Hosted venues (D88, P6/D115).** The owner requires `.local` for venue devices; public menus,
+online bookings and orders, and table-QR ordering through Cloud come soon after go-live, not at go-live. The production design is approved, and the hosted
 venue is rehearsed locally only. Open: the production runtime, storage, resource and network limits;
 moves between workers; the running-backup check and the Test Cloud till sale; recovery time and missing
 sales after host loss; a power cut with a sale in flight; and the joint handover formats with Waitron
@@ -213,8 +213,7 @@ are built; the [local two-cell proof](local-remote-access.md#run-the-proof) cove
 **Open:** the [Amazon test Cloud](test-cloud.md#configure-a-separate-https-test-name)'s
 real-domain trial still needs a certificate readback and a page load on mobile data;
 automatic staff certificate installation on the appliance needs qualification. Waitron owns
-taking its staff name from Cloud and omitting the Common Name from certificate requests
-for staff addresses longer than 64 characters (A1863). The country manifest runs its
+taking its staff name from Cloud. The country manifest runs its
 local signer with the default container resources. Size the live issuer when wiring
 production certificate issuance. Live Let’s Encrypt, Route53, production keys and
 multi-gateway coordination remain production gates.
@@ -308,10 +307,7 @@ are complete; preserve the approved cap, admission, consent and paging rules in 
 [translation requirements and open work](backlog/translation.md).
 The separately scoped [owner's demo-menu trial](../packages/translation/README.md#try-the-owners-demo-menu)
 still needs the server-only key, its live provider result and the joint Waitron handoff;
-ordinary-client refusal and public privacy, supplier and release work remain open. Waitron’s
-[A1654 work](https://github.com/clintongormley/waitron/blob/main/docs/superpowers/specs/2026-11-28-languages-and-translations-design.md#47-every-name-customers-see-decision-6)
-still needs to send image names, set-menu course names and wording, and Voids and comps reasons.
-The Cloud request parser accepts all four using the existing version 1 fields.
+ordinary-client refusal and public privacy, supplier and release work remain open.
 
 ## Initial focus
 
@@ -395,7 +391,8 @@ implementation or production evidence.
   drill, weekly automation, release waves, repeatable resource creation, customer movement and
   promises about portal outages.
 - **Spain pilot and independent countries (P3 / D112-S).** The [one-host setup](../deploy/one-host/README.md)
-  passed local rehearsals; no real venue uses it. Open before the pilot: the owner's
+  passed a local rehearsal of sign-up, pairing and password reset. The live portal has no customers.
+  Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
   Waitron A2269, a real snapshot upload and restore across go-live, a menu request limit that suits
   shared Wi-Fi, the menu switch and a public guest check, and switching on the nightly backup with one
@@ -411,7 +408,10 @@ implementation or production evidence.
   managed-stream credential contract to carry and renew session tokens, coordinated
   with Waitron, before using assumed roles through that adapter. Repeat the deployment
   qualification in Spain and separately for Google; production custody, credential
-  delivery, web identity, retention, monitoring and activation remain open.
+  delivery and renewal, web identity, the recovery journey, retention, monitoring and activation
+  remain open. The Stockholm rehearsal makes no claim about Spain or a production deployment. The
+  [MinIO prototype results](https://github.com/clintongormley/waitron/blob/830cf71fe854c7aa0b0d8c95078d3fe49ca05a10/docs/research/2026-09-16-sqlite-failover-prototype.md)
+  are historical evidence.
 - **Operations.** Local status, deployment, database recovery and schema-upgrade
   rehearsals are implemented. Production deployment, provider-native recovery,
   recovery objectives, portal resilience and operator controls remain open;
@@ -508,18 +508,9 @@ The [ownership map](documentation-ownership.md) records what remains in Waitron.
 - **Cloud-only redundancy.** Implement and qualify the approved failure and recovery
   direction through P6/D115 and P7. The [reconciled Cloud hosting design](superpowers/specs/2026-10-21-cloud-hosted-venue-design.md)
   uses the owner-selected cold recovery shape and the revised A1018 controlled or
-  explicit emergency handover where selected (its terms are in Current state and Launch
-  platform work). Human shutdown declarations do not prove an isolated M1 stopped.
+  explicit emergency handover where selected ([its terms](backlog/production-deployment.md)). Human shutdown declarations do not prove an isolated M1 stopped.
   A running follower needs separate future approval. The old managed-Postgres framing
   is historical; Waitron targets SQLite and Litestream.
-- **Production object-store proof.** The local SeaweedFS contract and a
-  [one-day AWS Stockholm sandbox rehearsal](aws-storage-rehearsal.md) pass (conservative
-  US$1.37 pretax estimate; charges were not read). This is no Spain-location or
-  production-deployment claim.
-  Qualify the selected Spain deployment, managed credential delivery/renewal,
-  web identity and recovery journey; run a separate Google proof. The existing
-  [prototype results](https://github.com/clintongormley/waitron/blob/830cf71fe854c7aa0b0d8c95078d3fe49ca05a10/docs/research/2026-09-16-sqlite-failover-prototype.md)
-  concern MinIO and remain historical evidence.
 - **Promoted cloud generation and current pointer.** The local proof follows a signed
   `current.json` generation through Waitron's cold restore. It does not activate the
   replacement or prove that the replacement begins streaming a new generation. Add

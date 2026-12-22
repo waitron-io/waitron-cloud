@@ -10,6 +10,7 @@ test/UTC use only) and J (the box's billing view) are built, and slice A's
 [sandbox receipt](../billing-provider-test.md) exists. Enforcement, production allowance sizes
 and provider credentials stay off. The two Connected trial reminders reached the private
 Test Cloud inbox in a local rehearsal. Open:
+
 - Prices and allowance sizes wait for measurement (the design's §11), except the separately
   decided [SMS figures](../superpowers/specs/2026-11-07-cloud-venue-sms-gateway-design.md). The
   owner approved its per-venue design on 9 November 2026; sender/privacy/delivery

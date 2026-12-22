@@ -19,16 +19,8 @@ Status: open. Production qualification remains unfinished.
   local permissions.
 - Remote access covers owners and staff plus customer-facing pages such as menus
   and bookings. Temporary unavailability is acceptable when the venue server or its
-  internet connection is down. The public gateway now returns a concise English or
-  Spanish unavailable page, with light/dark and phone layouts, a retry link, a
-  30-second retry hint and no caching. Clients requesting JSON receive a generic
-  error with the same 503 status. Real HTTP and Chromium tests cover failed venue
-  responses, lost connections, language/content preferences and all eight visual
-  states. The unavailable response also honours `application/*` preferences for
-  JSON, while exact JSON exclusions and stronger HTML preferences still win.
-  Native HTTP regressions cover upstream errors and lost connections, preserving
-  the private 503 response, no caching and the default browser page. Production
-  traffic remains unqualified.
+  internet connection is down. The public gateway returns its own
+  English or Spanish unavailable page; production traffic remains unqualified.
   The D88 extension proposes concrete customer function/method families;
   exact Waitron routes/assets and session/retry semantics need joint acceptance
   before implementation. No offsite booking/order queue is included; a lost reply
@@ -38,17 +30,7 @@ Status: open. Production qualification remains unfinished.
   approval flow. Continuous recovery freezes verified pointer evidence and releases a
   bounded recovery kit; snapshot recovery uses scoped download authority. A separate
   owner-confirmed Cloud replacement issues fresh installation and tunnel keys.
-  When you choose a snapshot, older pages and catalogue refreshes keep that recovery
-  source with a point on the displayed page. Changing it clears both confirmations;
-  only a verified snapshot can be approved. Controller and stubbed-browser checks
-  cover pagination, the displayed data-loss time and the approved snapshot identifier.
-  A malformed recovery code now marks the code field and shows its guidance below
-  the field, alongside the existing alert. English/Spanish browser checks cover both
-  themes and widths, no request for malformed codes, and trimmed leading-zero codes.
-  Long organisation names now stay within the recovery column on phones.
-  Stubbed Chromium checks cover both languages, themes and widths, selection and
-  disabling the organisation choice while installations refresh.
-  Production activation remains separate work.
+  Only a verified snapshot can be approved. Production activation remains separate work.
   Use Cloud-managed recovery keys by default for the stream and managed snapshots:
   an authorised owner must not need the original server or a separately saved backup
   key. Preserve the existing owner-held key model for customer-managed archives.

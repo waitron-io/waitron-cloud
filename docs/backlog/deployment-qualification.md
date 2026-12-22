@@ -1,8 +1,7 @@
 # Deployment qualification by feature
 
 Each feature below passed local checks and none is qualified against the selected deployment.
-The commands are the local checks; run them before the deployed ones. Keep the existing
-permission, wait and retry rules when you qualify a path.
+Keep the existing permission, wait and retry rules when you qualify a path.
 
 | Feature | Local check | Still to qualify |
 | --- | --- | --- |
