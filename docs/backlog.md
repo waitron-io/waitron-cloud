@@ -948,6 +948,8 @@ implementation or production evidence.
   address. On 22 December 2026 an invited owner signed up, paired a Waitron
   server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
   still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
+  a rehearsal of the [optional menu gateway and certificate worker](../deploy/one-host/README.md#add-the-guest-menu)
+  with a real box, a setting that opens go-live for a preparation venue before anyone prints its QR code,
   the guest-only tunnel and menu switch qualified on the Spain deployment,
   a public guest check on the production setup, encrypted off-host backup recovery
   and sizing of the complete workload.

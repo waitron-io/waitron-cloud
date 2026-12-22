@@ -175,8 +175,8 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   };
   assert.deepEqual(Object.keys(compose(settings).services).sort(), ['account', 'migrate', 'postgres', 'proxy']);
   const {services, volumes} = compose({...settings, COMPOSE_PROFILES: 'menu'});
-  assert.deepEqual(Object.keys(services).sort(), ['account', 'gateway', 'migrate', 'postgres', 'proxy', 'worker']);
-  const {gateway, worker, proxy, account} = services;
+  assert.deepEqual(Object.keys(services).sort(), ['account', 'gateway', 'menu-worker', 'migrate', 'postgres', 'proxy']);
+  const {gateway, 'menu-worker': worker, proxy, account} = services;
 
   const udp = Object.entries(services).flatMap(([name, {ports = []}]) => ports.filter(port => port.protocol === 'udp')
     .map(({host_ip, published, target}) => [name, host_ip, published, target]));
@@ -205,7 +205,7 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
 
   assert.equal(worker.environment.DATABASE_URL, account.environment.DATABASE_URL);
   for (const [name, service] of Object.entries(services)) {
-    assert.equal(JSON.stringify(service).includes('sample-aws-key'), name === 'worker', name);
+    assert.equal(JSON.stringify(service).includes('sample-aws-key'), name === 'menu-worker', name);
   }
 
   const sample = JSON.parse(readFileSync('deploy/one-host/worker.example.json', 'utf8'));

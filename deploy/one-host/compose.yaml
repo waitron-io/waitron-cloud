@@ -198,7 +198,7 @@ services:
     stop_grace_period: 10s
     logging: *logging
 
-  worker:
+  menu-worker:
     <<: *cloud
     profiles: [menu]
     command: [node, deploy/local-stack/schema-consumer.mjs, packages/remote-access/src/reconciler-cli.ts, /worker/worker.json]

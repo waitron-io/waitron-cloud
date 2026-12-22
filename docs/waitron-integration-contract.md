@@ -1035,9 +1035,11 @@ The monitor switches between `provisioning` and `ready`. It returns the service 
 `provisioning` when the evidence stops qualifying or Cloud detects a moved custom DNS record.
 The configuration revision stays the same. Waitron reads the new service state on refresh.
 
-The Spanish production pilot checks the public menu at account startup and once
-a minute. The account process must reach the guest gateway over trusted HTTPS.
-It checks the current menu with HEAD and follows one menu redirect on the same
+The account process checks the public menu at startup and once a minute. With the
+pilot settings it checks the configured venue. With the ordinary customer menu
+settings it checks each venue placed in either cell, one after another, and an
+error for one venue does not stop the rest. It must reach the guest gateway over
+trusted HTTPS. It checks the current menu with HEAD and follows one menu redirect on the same
 host. A published menu that returns HTML qualifies the service as `ready` for
 dish sharing. A failed check returns it to `provisioning`. A sharing block
 returns it to `provisioning` on the next check.
@@ -1045,7 +1047,7 @@ A busy reply (HTTP 429) leaves the last state in place. The account still shows
 staff access as pending. The box picks up guest readiness on its usual
 configuration refresh at the same revision.
 
-Run one account process for the pilot. To withdraw the pilot, close the
+Run one account process. To withdraw the pilot, close the
 production guest gateway switch while the account process is still checking
 the menu. Confirm the remote service has returned to `provisioning` before
 removing the pilot settings.

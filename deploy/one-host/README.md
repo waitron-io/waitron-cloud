@@ -1,6 +1,6 @@
 # Run the Spain account portal on one host
 
-Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup stays closed by default. You can [invite one owner](#invite-one-owner), who then receives account email through the optional email worker. The guest menu needs further work before launch, and [live email has its own list](../../docs/production-email-implementation.md#what-the-live-step-needs).
+Use this stack to rehearse account startup and signed box pairing over HTTPS. The box continues to run the venue. PostgreSQL keeps pairing requests across container restarts. Public signup stays closed by default. You can [invite one owner](#invite-one-owner), who then receives account email through the optional email worker. The [guest menu](#add-the-guest-menu) is optional and has not been tried with a real box, and [live email has its own list](../../docs/production-email-implementation.md#what-the-live-step-needs).
 
 ## Start a local rehearsal
 
@@ -69,15 +69,15 @@ For a local demo signup rehearsal, set `CLOUD_DEMO_PAIRING=true` in the Compose 
 
 Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign in with a verified account. When you save setup, Cloud creates a preparation venue. The registered box can then renew its lease in the `test` environment. To rehearse preparation snapshots and recovery, run the [local capture adapter and worker](../../docs/authenticated-captures.md#enable-the-local-adapter) with their storage, verifier and recovery code settings.
 
-With a local gateway and DNS fixture, set `CLOUD_CUSTOMER_MENU_CELLS` to the real and preparation cell UUIDs in that order, separated by a comma. Set `CLOUD_STAFF_CERTIFICATES=1` so the paired box can start its menu listener with its own certificate. The private account listener checks each guest request against the recorded box, cell and public name. Use the [customer menu settings](../../docs/waitron-integration-contract.md#box-tunnel-key-submission) to set up the gateway and the lasting DNS zone.
-
 ## Stop the stack
 
 To stop the stack while keeping pairing data, run the same Compose command with `down` instead of `up -d --wait --wait-timeout 90`. Keep the PostgreSQL volume and the same runtime keys when bringing it back up.
 
 ## Add the guest menu
 
-Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once.
+The [customer menu settings](../../docs/waitron-integration-contract.md#box-tunnel-key-submission) describe what the account, gateway and box check.
+
+Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `menu-worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once.
 
 **Do not print a QR code from a preparation venue yet.** This stack cannot turn a preparation venue into the real one, so its menu address would be lost. Leave `CLOUD_DEMO_PAIRING` off.
 
@@ -107,7 +107,7 @@ touch "$remote/worker.env"
 
 Run `uuidgen | tr A-Z a-z` twice for the two cell ids. In `worker/worker.json`, replace the two sample `cellId` values and the sample email address. The certificate authority sends its notices to that address.
 
-Fill in `worker.env`. Only the worker receives it. `docker compose config` prints it, so do not share that output. If both names live in one hosted zone, repeat its id.
+Fill in `worker.env`. Only the menu worker receives it. `docker compose config` prints it, so do not share that output. If both names live in one hosted zone, repeat its id.
 
 ```dotenv
 AWS_ACCESS_KEY_ID=
@@ -191,12 +191,14 @@ Save one file for each cell in the private folder's `worker` directory. This is 
 }
 ```
 
-For `preparation.json`, use the preparation id, public key and endpoint name, `"environment": "test"`, `"subnet": 2` and `prep.es.waitron.io` for both `suffix` and `zone`. Then create the cells and start. The gateway cannot become healthy until its cell exists.
+For `preparation.json`, use the preparation id, public key and endpoint name, `"environment": "test"`, `"subnet": 2` and `prep.es.waitron.io` for both `suffix` and `zone`. If you also run the email worker, set `COMPOSE_PROFILES=menu,email` and drop `--profile email` from its commands: that flag replaces this setting, so the command would leave out the gateway and menu worker.
+
+Then create the cells and start. The gateway cannot become healthy until its cell exists.
 
 ```sh
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 for cell in production preparation; do
-  compose run --rm worker node packages/remote-access/src/operator-cli.ts cell "/worker/$cell.json"
+  compose run --rm menu-worker node packages/remote-access/src/operator-cli.ts cell "/worker/$cell.json"
 done
 compose up -d --wait --wait-timeout 90
 ```
@@ -208,10 +210,12 @@ The portal does not depend on the gateway, so this command can fail while the po
 The gateway turns unhealthy within about ten minutes of the worker stopping, and its menus close. It stays healthy when the worker cannot write DNS or get a certificate, and nothing is printed. Check for that with:
 
 ```sh
-compose exec worker node packages/remote-access/src/reconciler-cli.ts /worker/worker.json --status
+compose exec menu-worker node packages/remote-access/src/reconciler-cli.ts /worker/worker.json --status
 ```
 
 `retrying` counts jobs that failed and will run again. `failed` counts jobs that stopped after eight tries. Both should be 0.
+
+Cloud opens each venue's menu once a minute through its public name. The box shows the menu link and QR code only after that works, so this machine must be able to reach its own public address.
 
 ### Change cell, turn the menu off or restore the database
 
@@ -220,7 +224,7 @@ To serve the other cell, change `CLOUD_GATEWAY_CELL`, `CLOUD_GATEWAY_CELL_ID` an
 To turn the menu off, remove both containers, then delete `COMPOSE_PROFILES=menu` from `.env`. Deleting the setting alone leaves them running.
 
 ```sh
-compose rm --stop --force gateway worker
+compose rm --stop --force gateway menu-worker
 ```
 
 After a database restore, delete the gateway's saved list before you start it. The gateway refuses a list older than the one it saved. The volume name starts with the Compose project name and ends with the cell name.

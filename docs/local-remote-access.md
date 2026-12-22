@@ -199,6 +199,9 @@ Route and staff jobs with ordinary failures park after eight consecutive failure
 Name and public certificate jobs keep retrying. With gateway checks enabled, custom
 staff jobs also keep retrying through DNS failures and unavailable gateways.
 
+The [one-host stack](../deploy/one-host/README.md#add-the-guest-menu) runs this worker and one
+menu gateway, with a sample file and the commands that make its keys.
+
 Create a trusted JSON file naming cells and the worker's private key directory:
 
 ```json
