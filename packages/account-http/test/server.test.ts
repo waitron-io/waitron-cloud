@@ -497,7 +497,10 @@ test('CLI names a missing company setting, and warns in production when all are 
  for(const [settings,warned] of [[{},false],[{CLOUD_CONTACT_EMAIL:'contact@example.test'},true],
   [{CLOUD_CONTACT_EMAIL:'contact@example.test',...Object.fromEntries(names.map(name=>[name,'Synthetic']))},false]] as const){
   const running=cli({NODE_ENV:'production',CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus,...settings});
-  try{await running.ready();}finally{assert.equal((await running.stop()).stderr.includes(warning),warned);}
+  try{await running.ready();}finally{
+   const {stderr}=await running.stop();assert.equal(stderr.includes(warning),warned);
+   assert.ok(stderr.includes('Turnstile is disabled for account email requests and public forms\n'));
+  }
  }
 });
 
