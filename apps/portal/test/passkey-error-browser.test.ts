@@ -49,10 +49,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
           } else await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
           const message = account ? c.actionProofUnavailable : c.passkeyUnavailable;
-          const localAlert = page.locator(account ? '.passkeys' : 'wt-form-error-summary').getByRole('alert').filter({hasText: message});
+          const localAlert = page.locator(account ? '.passkeys' : 'wt-form-actions').getByRole('alert').filter({hasText: message});
           await localAlert.waitFor();
           assert.equal(await page.getByRole('alert').filter({hasText: message}).count(), 1, `${path}: announce the passkey failure once`);
-          assert.equal(await page.locator(account ? 'wt-form-error-summary' : '.passkey-signin').getByRole('alert').filter({hasText: message}).count(), 0);
+          assert.equal(await page.locator(account ? 'wt-form-actions' : '.passkey-signin').getByRole('alert').filter({hasText: message}).count(), 0);
           assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
           if (process.env.PASSKEY_ERROR_RECEIPT_DIR) {
             await mkdir(process.env.PASSKEY_ERROR_RECEIPT_DIR, {recursive: true});

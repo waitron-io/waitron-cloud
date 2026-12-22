@@ -67,13 +67,13 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       await page.locator(`input[name=${field}]`).fill(values[field]);
       assert.equal(await page.locator(`input[name=${field}]`).getAttribute('aria-invalid'),'false');
      }
-     assert.deepEqual(await page.locator('wt-form-error-summary').evaluate(element=>(element as HTMLElement & {errors:string[]}).errors),[]);
+     assert.equal(await page.locator('.form-message').count(),0);
      const other=locale==='en'?'es':'en';
      await page.getByRole('combobox',{name:c.language,exact:true}).selectOption(other);
      for(const field of flow.fields)assert.equal(await page.locator(`input[name=${field}]`).inputValue(),values[field]);
      assert.deepEqual(calls,[]);
      await page.getByRole('button',{name:translations[other][flow.button],exact:true}).click();
-     await page.locator('wt-form-error-summary').getByText(translations[other].unavailable,{exact:true}).waitFor();
+     await page.locator('.form-message').getByText(translations[other].unavailable,{exact:true}).waitFor();
      const expected=flow.path==='/login'?{path:'/login',body:{email:'owner@example.es',password,locale:other}}:
       'completion' in flow?flow.path==='/signup'?{path:'/signup/complete',body:{token,password}}:
        {path:'/password-reset/complete',body:{token,password,locale:other}}:
@@ -94,9 +94,9 @@ for(const locale of ['en','es'] as const)for(const failure of [401,503,429,0])te
    for(const field of flow.fields)await page.locator(`input[name=${field}]`).fill(values[field]);
    await page.getByRole('button',{name:c[flow.button],exact:true}).click();
    const message=failure===401?c.credentials:failure===429?c.limited:failure===0?c.uncertain:c.unavailable;
-   await page.locator('wt-form-error-summary').getByText(message,{exact:true}).waitFor();
+   await page.locator('.form-message').getByText(message,{exact:true}).waitFor();
    await page.locator('input[name=password]').fill('another long owner password');
-   assert.deepEqual(await page.locator('wt-form-error-summary').evaluate(element=>(element as HTMLElement & {errors:string[]}).errors),[message]);
+   assert.deepEqual((await page.locator('.form-message').allTextContents()).map(text=>text.trim()),[message]);
    assert.equal(calls.length,1,'typing does not retry a failed request');assert.deepEqual(errors,[]);
   } finally {await page.close();}
  } finally {await browser.close();}

@@ -22,6 +22,7 @@ import {UsageController} from './usage-controller.ts';
 import {BillingController} from './billing-controller.ts';
 import {DiagnosticController} from './diagnostic-controller.ts';
 import { render } from 'lit';
+import type {WtFormActions} from '@waitron-io/ui-core/components/wt-form-actions';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
 import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
@@ -363,7 +364,7 @@ export class PortalApp {
       this.error = 'browserCheckFailed';
     }
     this.draw();
-    if (focusWasInCheck) this.root.querySelector<HTMLElement>('#form-refusal')?.focus();
+    if (focusWasInCheck) this.#focusErrors();
   }
   retryTurnstile() {
     if (!this.turnstileSiteKey) {
@@ -539,15 +540,20 @@ export class PortalApp {
   }
   focusHeading() { this.root.querySelector<HTMLElement>('h1')?.focus(); }
   #focusErrors() {
-    queueMicrotask(() => {
-      const field = Object.keys(this.errors)[0];
-      if (field) this.root.querySelector<HTMLElement>(`wt-input[name="${field}"]`)?.focus();
-      else (this.root.querySelector<HTMLElement>('#form-refusal')
-        ?? this.root.querySelector<HTMLElement>('wt-form-error-summary'))?.focus();
+    queueMicrotask(async () => {
+      const field = Object.keys(this.errors)[0] ?? (this.authenticator.requiredField === 'proof' ? 'factorProof'
+        : this.path === '/connect' && this.pairing.codeError ? 'pairingCode' : undefined);
+      if (field) { this.root.querySelector<HTMLElement>(`wt-input[name="${field}"]`)?.focus(); return; }
+      if (this.path === '/connect' && this.pairing.error === 'pairChoice') { this.root.querySelector<HTMLElement>('select[name="legalBusinessId"]')?.focus(); return; }
+      const row = [...this.root.querySelectorAll<WtFormActions>('wt-form-actions')].find(actions => actions.error);
+      await row?.updateComplete;
+      const line = row?.renderRoot.querySelector<HTMLElement>('[data-error]');
+      if (line) { line.tabIndex = -1; line.focus(); }
     });
   }
   async submitPairing() {
     this.readFields();
+    this.error = undefined;
     if(this.pairing.view?.state==='awaiting_cloud'&&this.pairing.businesses.some(b=>b.legalBusinessId===this.pairing.selected)){
       if(this.pairing.error==='pairEnrollment')this.pairing.error=undefined;
       const proved=await this.#requireActionProof();
@@ -733,6 +739,7 @@ export class PortalApp {
   }
   async completeFactorLogin() {
     this.readFields();
+    this.error = undefined;
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
     const challenge = this.authenticator.challenge;
     const bindsSetup = !!challenge && (!('emailRequired' in challenge)
@@ -763,6 +770,7 @@ export class PortalApp {
   }
   async signInWithPasskey(autofill = false) {
     const route = this.#route;
+    if (!autofill) this.error = undefined;
     this.authenticator.fence();this.factorCodes=[];
     const result = await this.passkeys.signIn(autofill, false, this.setupPairing);
     if (route !== this.#route || !result) return;

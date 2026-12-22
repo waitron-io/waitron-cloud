@@ -4,7 +4,7 @@ import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {permissionActions} from './permission-actions.ts';
-export function recoveryScreen(app:PortalApp){
+export function recoveryScreen(app:PortalApp,redLine:()=>string){
  const r=app.recovery,c=app.copy,installations=app.installations,b=app.backups;
  if(!r.requestId||app.link.invalid)return html`<p>${c.recoveryMissing}</p>`;
  if(app.session.state.kind!=='authenticated')return html`<p role="status">${app.session.state.kind==='unavailable'?c.sessionUnavailable:c.checking}</p>${app.session.state.kind==='unavailable'?html`<wt-button .disabled=${!!app.waiting} @click=${()=>{void app.session.check();}}>${c.retry}</wt-button>`:nothing}`;
@@ -70,5 +70,5 @@ export function recoveryScreen(app:PortalApp){
         <p><strong>${usingContinuous&&continuous?`${c.recoveryLoss} ${formatDateTime(continuous.recoverableAt,app.locale)}`:c.recoverySnapshotLoss}</strong></p>
         ${approval}`:nothing}
       </section>`:nothing}`:nothing}
-  ${r.error==='permissionBusiness'?permissionActions(app,r.error):html`<wt-form-actions><wt-button .disabled=${disabled||app.logoutDisabled} @click=${()=>{void app.logout();}}>${c.signout}</wt-button><a href="/account" @click=${(e:MouseEvent)=>app.follow(e,'/account')}>${c.account}</a></wt-form-actions>`}`;
+  ${r.error==='permissionBusiness'?permissionActions(app,r.error):html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${disabled||app.logoutDisabled} @click=${()=>{void app.logout();}}>${c.signout}</wt-button><a href="/account" @click=${(e:MouseEvent)=>app.follow(e,'/account')}>${c.account}</a></wt-form-actions>`}`;
 }

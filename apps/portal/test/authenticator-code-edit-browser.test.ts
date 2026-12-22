@@ -52,45 +52,48 @@ async function open(flow: Flow, locale: Locale, theme: 'light'|'dark', width: nu
  writes.length = 0;
  const field = page.locator(`wt-input[name=${flow === 'proof'?'actionProofCode':flow === 'activate' ? 'factorConfirmation' : 'factorProof'}]`), input = field.locator('input');
  const submit = page.getByRole('button', {name: flow==='proof'?c.factorTotp:login ? c.factorVerify : flow === 'remove' ? c.factorRemove : c.factorActivate, exact: true});
- const feedback = flow==='proof'?page.locator('.action-proof > p[role=alert]'):login ? page.locator('wt-form-error-summary') : page.locator('.authenticator > p[role=alert]');
+ const feedback = flow==='proof'?page.locator('.action-proof > p[role=alert]'):login ? page.locator('.form-message') : page.locator('.authenticator > p[role=alert]');
+ // Signing in marks the code's own field; the red line holds only what the server refused.
+ const formatFeedback = login ? field : feedback;
  const message = flow === 'activate' ? c.factorConfirmationInvalid : c.factorCodeInvalid;
  async function enter(code: string) {await input.fill(code);}
- return {page, c, field, input, submit, feedback, message, writes, errors, enter};
+ return {page, c, field, input, submit, feedback, formatFeedback, message, writes, errors, enter};
 }
 
 // Omitting either code field's format clearing leaves both its marker and old summary visible.
 for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280]) {
  for (const flow of (['login','activate'] as ('login'|'remove'|'activate')[])) test(`${locale} ${theme} ${width}: ${flow} code edits clear only local format feedback`, async () => {
-  const {page, c, field, input, submit, feedback, message, writes, errors, enter} = await open(flow, locale, theme, width);
+  const {page, c, field, input, submit, formatFeedback, message, writes, errors, enter} = await open(flow, locale, theme, width);
   try {
    const kinds = flow === 'activate' ? ['totp'] as const : ['totp', 'recovery'] as const;
    for (const kind of kinds) {
     if (flow !== 'activate') await page.getByRole('combobox', {name: c.factorProofType, exact: true}).selectOption(kind);
-    await enter('12345'); await submit.click(); await feedback.getByText(message, {exact: true}).waitFor();
+    await enter('12345'); await submit.click(); await formatFeedback.getByText(message, {exact: true}).waitFor();
     assert.equal(await input.getAttribute('aria-invalid'), 'true'); assert.deepEqual(writes, []);
     if (flow !== 'login') {
 
      assert.equal(await input.getAttribute('aria-invalid'), 'true', 'editing another field keeps this code error');
-     assert.equal(await feedback.getByText(message, {exact: true}).count(), 1);
+     assert.equal(await formatFeedback.getByText(message, {exact: true}).count(), 1);
     }
     await input.fill('7');
     assert.equal(await input.getAttribute('aria-invalid'), 'false', 'editing clears the previous code-format marker');
     assert.equal(await field.getByText(message, {exact: true}).count(), 0);
-    assert.equal(await feedback.getByText(message, {exact: true}).count(), 0);
+    assert.equal(await formatFeedback.getByText(message, {exact: true}).count(), 0);
     assert.deepEqual(writes, [], 'editing must not submit a proof or change settings');
-    await submit.click(); await feedback.getByText(message, {exact: true}).waitFor();
+    await submit.click(); await formatFeedback.getByText(message, {exact: true}).waitFor();
     assert.equal(await input.getAttribute('aria-invalid'), 'true', 'submit validates the edited code again');
     await input.fill('');
     assert.equal(await input.getAttribute('aria-invalid'), 'false', 'deleting the value also clears old format feedback');
-    await submit.click(); await feedback.getByText(c.factorCodeRequired, {exact: true}).waitFor();
+    await submit.click(); await formatFeedback.getByText(c.factorCodeRequired, {exact: true}).waitFor();
     await input.fill(' ');
     assert.equal(await input.getAttribute('aria-invalid'), 'true', 'whitespace still leaves required-code feedback');
     await input.fill('12345');
     assert.equal(await input.getAttribute('aria-invalid'), 'false');
-    await submit.click(); await feedback.getByText(message, {exact: true}).waitFor();
+    await submit.click(); await formatFeedback.getByText(message, {exact: true}).waitFor();
     await input.fill(kind === 'recovery' ? 'ABCDEF01-23456789-ABCDEF01-23456789' : '123 456');
     assert.equal(await input.getAttribute('aria-invalid'), 'false'); assert.deepEqual(writes, []);
    }
+   if (flow === 'login') assert.equal(await page.locator('.form-message').count(), 0);
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
    assert.deepEqual(errors, []);
    if (process.env.AUTHENTICATOR_EDIT_RECEIPT_DIR) {

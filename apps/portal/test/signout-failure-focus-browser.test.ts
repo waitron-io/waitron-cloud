@@ -56,9 +56,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const response=page.waitForResponse('**/api/account/logout');await signOut.click();await waitForHandler();
    assert.equal(await signOut.isDisabled(),true,'sign-out remains disabled while pending');assert.equal(attempts,1);
    release();assert.equal((await response).status(),status);
-   const summary=page.locator('wt-form-error-summary');await summary.getByText(message,{exact:true}).waitFor();
+   const summary=page.locator('.form-message');await summary.getByText(message,{exact:true}).waitFor();
    const box=await summary.boundingBox();assert.ok(box);assert.equal(box.y>=0&&box.y+box.height<=900,true,'the failure summary is visible without manual scrolling');
-   assert.equal(await page.evaluate(()=>document.activeElement===document.querySelector('wt-form-error-summary')),true);
+   assert.equal(await page.evaluate(()=>document.activeElement?.shadowRoot?.activeElement?.matches('.form-message')),true);
    assert.equal(await signOut.isEnabled(),true);assert.equal(attempts,1);
    assert.equal(await page.getByText(c.signedOut,{exact:true}).count(),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
