@@ -251,6 +251,14 @@ compose rm --stop --force gateway menu-worker
 
 Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
 
+Update and restart the email worker before you set `CLOUD_CONTACT_EMAIL` or update the account service.
+A worker left from the previous version gives up on a report after about 45 minutes, with no alert. Set
+`CLOUD_IMAGE` to the new image, then run:
+
+```sh
+compose --profile email up -d --wait --wait-timeout 90 email-worker
+```
+
 To [block a venue's guest menu](../../docs/menu-blocks.md), set `CLOUD_CONTACT_EMAIL` and, for an alert when the owner's email fails, `CLOUD_OPERATOR_ACCOUNT_ID`, then run `compose up -d account`.
 
 `CLOUD_CONTACT_EMAIL` also turns on the public `/report` page. The `/contact` page needs the four

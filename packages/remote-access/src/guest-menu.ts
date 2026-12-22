@@ -26,7 +26,7 @@ export async function setGuestMenuBlocked(client:PoolClient,venueId:string,block
  return guestMenuStatus(client,venueId,contactEmail);
 }
 
-/** The menu a typed address shows, built from our own records. Undefined when Cloud serves no such menu. */
+/** The menu address inside a typed one. Undefined unless the host is a public one in our records and the path has a menu's shape; the menu itself is not looked up. */
 export async function publicMenuUrl(client:Pick<Pool,'query'>,address:string):Promise<string|undefined>{
  const url=URL.parse(address),path=url?.protocol==='https:'?menuPagePath(url.pathname):undefined;
  if(!path)return;

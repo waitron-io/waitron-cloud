@@ -21,7 +21,8 @@ A report gives the web address, the explanation, whether it involves sexual abus
 person's name and email. A report about sexual abuse of children can leave out both.
 
 - **The receipt is automatic.** A person who gave an email address is told that the report arrived and
-  that a person will read it.
+  that a person will read it. One mailbox gets at most ten receipts a day. Reports after that still
+  arrive, but send no receipt.
 - **Send your decision yourself.** Reply to the email: the reply goes to the person who reported. Say
   what you decided and how they can challenge it
   ([Digital Services Act](https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX:32022R2065),
@@ -29,9 +30,10 @@ person's name and email. A report about sexual abuse of children can leave out b
 - **The report's text is a stranger's.** The web address may not be a menu, or not the one described.
   Open it with care.
 
-Cloud keeps trying to deliver a report, a message or a receipt for seven days. If a report or a
-message to Waitron is given up, the operator account gets one alert, without any of its text. A lost
-receipt alerts nobody. To see what has not arrived:
+Cloud keeps trying to deliver a report or a message to Waitron for seven days, even when the contact
+mailbox refuses it, so a mailbox corrected in that time still gets it. If Cloud then gives up, the
+operator account gets one alert, without any of the text. A receipt is tried for seven days too, but a
+refused one is given up at once. A lost receipt alerts nobody. To see what has not arrived:
 
 ```sh
 compose exec -T account node packages/remote-access/src/menu-block-cli.ts reports
@@ -64,15 +66,24 @@ keys. Set the first and last settings below in its `.env` file.
 
 If a required setting is missing, the command names it and blocks nothing.
 
-The emails need the email worker. After an update, check that the worker runs the same version
-before you block a menu: an older worker cannot read these emails, gives up on each after eight tries and
-alerts nobody.
-
-The commands below run from the repository root and use this shell function:
+The commands on this page run from the repository root and use this shell function:
 
 ```sh
 compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
 ```
+
+**Update and restart the email worker first.** Do it before you set `CLOUD_CONTACT_EMAIL`, before you
+update the account service and before you block a menu. Set `CLOUD_IMAGE` to the new image, then run:
+
+```sh
+compose --profile email up -d --wait --wait-timeout 90 email-worker
+```
+
+This also applies the database migrations, so update the account service straight afterwards.
+
+A worker still running the previous version cannot read these emails. It gives up on each after eight
+tries, about 45 minutes, and alerts nobody, so the report is lost. If that worker restarts after the
+migrations, it refuses to start with `schema_incompatible`, and email waits until you update it.
 
 ## Block
 
