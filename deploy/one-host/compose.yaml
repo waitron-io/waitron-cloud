@@ -140,8 +140,9 @@ services:
       - '${CLOUD_HTTPS_BIND:?set CLOUD_HTTPS_BIND to a host address and port}:443'
     volumes:
       - type: bind
-        source: ${CLOUD_TLS_PEM:?set CLOUD_TLS_PEM to the certificate and key file}
-        target: /run/one-host/proxy.pem
+        source: ${CLOUD_TLS_DIR:?set CLOUD_TLS_DIR to the folder that holds proxy.pem}
+        # The folder, because a mount of the file alone keeps serving the old one after a rename.
+        target: /run/one-host
         read_only: true
         bind: {create_host_path: false}
     restart: unless-stopped

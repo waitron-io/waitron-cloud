@@ -549,7 +549,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    (A1018) and D608's owner checks. P7 recovers a self-contained
    country without P3 permits; P2 and legal/provider gates remain. The
    [Spain outside checker](../deploy/outside-monitor/README.md) covers portal readiness
-   and one operator email per outage. It has run on its host
+   and one operator email per outage, and can warn once about the certificate after its next
+   install. It has run on its host
    since 7 December 2026, when the owner received one controlled alert. It still needs an
    independent check of the checker. Neither answer grants live/provider authority.
    Cloud agrees the [revised A1018 direction](waitron-integration-contract.md#handover-between-local-and-hosted-machines-a1018)
@@ -977,6 +978,10 @@ implementation or production evidence.
   see the alert, a tested repair for a box paired after the backup, a list of deletions kept
   outside the database to repeat after a restore, and opening a guest menu after a restore,
   which needs D742's gateway.
+  [Automatic renewal of the portal's certificate](../deploy/one-host/README.md#renew-the-certificate)
+  passed a local rehearsal on 22 December 2026. Switch-on is open, so the live certificate still
+  ends on 7 March 2027. The [outside monitor](../deploy/outside-monitor/README.md) can email the
+  operator once at 21 days or fewer left. Its host gets this when the installer is run again.
   The [D116 local rehearsal](database-recovery.md#latest-local-one-host-run)
   restored a pending pairing in a fresh database and observed the outage on the test host.
   Rebuilding Spain in Paris, monitoring from a second EU provider and amending

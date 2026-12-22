@@ -6,6 +6,7 @@ import ssl
 import subprocess
 import tempfile
 import threading
+import time
 import unittest
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, HTTPServer
@@ -77,7 +78,7 @@ class MonitorTest(unittest.TestCase):
     def test_main_records_when_the_probe_started(self):
         now = 60
 
-        def slow_failure(_):
+        def slow_failure(*_):
             nonlocal now
             now = 78
             return False
@@ -138,10 +139,10 @@ class MonitorTest(unittest.TestCase):
                 self.assertEqual(self.sent, [180])
 
     @contextmanager
-    def untrusted_endpoint(self, response):
+    def tls_endpoint(self, response, days=1):
         key, cert = self.state.with_name('key.pem'), self.state.with_name('cert.pem')
-        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
-                        '-subj', '/CN=localhost', '-keyout', str(key), '-out', str(cert)],
+        subprocess.run(['openssl', 'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', str(days),
+                        '-subj', '/CN=localhost', '-addext', 'subjectAltName=IP:127.0.0.1', '-keyout', str(key), '-out', str(cert)],
                        check=True, capture_output=True)
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(cert, key)
@@ -168,15 +169,84 @@ class MonitorTest(unittest.TestCase):
 
     def test_untrusted_portal_certificate_is_refused(self):
         response = b'HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\n{"status":"ready"}'
-        with self.untrusted_endpoint(response) as port:
+        with self.tls_endpoint(response) as port:
             self.assertFalse(self.monitor.ready(f'https://127.0.0.1:{port}/ready'))
 
     def test_untrusted_mail_certificate_is_refused(self):
-        with self.untrusted_endpoint(b'421 Test server closing\r\n') as port:
+        with self.tls_endpoint(b'421 Test server closing\r\n') as port:
             with self.assertRaises(ssl.SSLCertVerificationError):
                 self.monitor.send_alert(dict(host='127.0.0.1', port=port,
                                              sender='alerts@example.test', recipient='owner@example.test',
                                              username='synthetic', password='synthetic'))
+
+    def run_main(self, days_left=None, is_ready=True, refused=False):
+        def answer(_, certificate):
+            if days_left is not None:
+                ends = time.gmtime(1_800_000_000 + days_left * 86400)
+                certificate['notAfter'] = time.strftime('%b %d %H:%M:%S %Y GMT', ends)
+            return is_ready
+
+        def send(_, *message):
+            if refused:
+                raise OSError('synthetic mail failure')
+            self.sent.append(message)
+
+        self.state.with_name('smtp.json').write_text('{}')
+        directories = dict(STATE_DIRECTORY=str(self.state.parent), CREDENTIALS_DIRECTORY=str(self.state.parent))
+        with patch.dict(os.environ, directories), patch.object(self.monitor, 'ready', answer), \
+                patch.object(self.monitor, 'send_alert', send), \
+                patch.object(self.monitor.time, 'time', lambda: 1_800_000_000):
+            self.monitor.main()
+
+    def test_certificate_end_date_is_read_over_tls(self):
+        response = b'HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 18\r\n\r\n{"status":"ready"}'
+        certificate = {}
+        with self.tls_endpoint(response, days=20) as port, \
+                patch.dict(os.environ, SSL_CERT_FILE=str(self.state.with_name('cert.pem'))):
+            self.assertTrue(self.monitor.ready(f'https://127.0.0.1:{port}/ready', certificate))
+        ends = ssl.cert_time_to_seconds(certificate['notAfter'])
+        self.assertAlmostEqual(ends, time.time() + 20 * 86400, delta=60)
+
+    def test_unreadable_certificate_does_not_fail_the_readiness_check(self):
+        response = b'HTTP/1.1 200 OK\r\nContent-Length: 18\r\n\r\n{"status":"ready"}'
+        with self.tls_endpoint(response) as port, \
+                patch.dict(os.environ, SSL_CERT_FILE=str(self.state.with_name('cert.pem'))), \
+                patch.object(ssl.SSLSocket, 'getpeercert', side_effect=ValueError('synthetic')):
+            self.assertTrue(self.monitor.ready(f'https://127.0.0.1:{port}/ready', {}))
+
+    def test_certificate_with_21_days_left_sends_one_email_until_renewed(self):
+        self.run_main(22)
+        self.assertEqual(self.sent, [])
+        for days_left in (21, 21, 20, 1):
+            self.run_main(days_left)
+        self.assertEqual(self.sent, [('Spain account portal certificate ends soon',
+                                      'The HTTPS certificate of es.waitron.io has not renewed. It ends on 5 February 2027.')])
+        self.run_main(60)
+        self.run_main(20)
+        self.assertEqual(len(self.sent), 2)
+
+    def test_refused_certificate_email_is_retried_on_the_next_check(self):
+        self.run_main(20, refused=True)
+        self.run_main(20)
+        self.run_main(20)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_portal_down_leaves_the_certificate_warning_as_it_was(self):
+        for days_left in (None, 20):
+            self.run_main(days_left, is_ready=False)
+        self.assertEqual(self.sent, [])
+        self.run_main(20)
+        for days_left in (None, 60):
+            self.run_main(days_left, is_ready=False)
+        self.run_main(20)
+        self.assertEqual(len(self.sent), 1)
+
+    def test_failed_certificate_check_leaves_the_outage_result(self):
+        self.state.write_text(json.dumps(dict(last_at=1_799_999_940, confirmed=True, alerted=True)))
+        with self.assertRaises(KeyError):
+            self.run_main()
+        self.assertEqual(json.loads(self.state.read_text()), dict(
+            last_at=1_800_000_000, confirmed=True, alerted=True, ready_since=1_800_000_000))
 
 
 if __name__ == '__main__':

@@ -366,8 +366,11 @@ docker compose --env-file deploy/test-cloud/test.env \
   -f deploy/test-cloud/compose.amazon.yaml run --rm bootstrap
 docker compose --env-file deploy/test-cloud/test.env \
   -f compose.yaml -f deploy/test-cloud/compose.yaml \
-  -f deploy/test-cloud/compose.amazon.yaml kill --signal SIGUSR2 proxy
+  -f deploy/test-cloud/compose.amazon.yaml exec -T proxy kill -USR2 1
 ```
+
+Do not use `docker compose kill` for the reload. Docker would then leave the proxy
+stopped after a crash or a Docker restart.
 
 For the authorised single test host, first create `/opt/waitron-cloud/acme-webroot`
 and start `http-challenges` with the same Compose files, using `up --no-deps -d

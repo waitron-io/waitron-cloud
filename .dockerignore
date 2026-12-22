@@ -9,5 +9,5 @@ coverage
 .env.*
 deploy/one-host/.env
 deploy/one-host/.env.*
-deploy/one-host/*.pem
+deploy/one-host/**/*.pem
 *.log

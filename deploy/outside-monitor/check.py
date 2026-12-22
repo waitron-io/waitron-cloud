@@ -7,7 +7,7 @@ import smtplib
 import ssl
 import sys
 import time
-from contextlib import closing, contextmanager
+from contextlib import closing, contextmanager, suppress
 from email.message import EmailMessage
 from email.utils import formatdate, make_msgid
 from pathlib import Path
@@ -17,6 +17,7 @@ from urllib.parse import urlsplit
 READINESS_URL = 'https://es.waitron.io/api/health/ready'
 PROBE_DEADLINE = 20
 MAX_OBSERVATION_GAP = 90
+CERTIFICATE_WARNING_DAYS = 21
 
 
 @contextmanager
@@ -33,12 +34,15 @@ def deadline(seconds):
         signal.signal(signal.SIGALRM, previous_handler)
 
 
-def ready(url):
+def ready(url, certificate=None):
     target = urlsplit(url)
     connect = http.client.HTTPSConnection if target.scheme == 'https' else http.client.HTTPConnection
     try:
         with deadline(PROBE_DEADLINE), closing(connect(target.hostname, target.port, timeout=8)) as connection:
             connection.request('GET', target.path)
+            if certificate is not None:
+                with suppress(ssl.SSLError, ValueError):
+                    certificate.update(connection.sock.getpeercert())
             with connection.getresponse() as response:
                 if response.status != 200:
                     return False
@@ -49,14 +53,15 @@ def ready(url):
         return False
 
 
-def send_alert(settings):
+def send_alert(settings, subject='Spain account portal unavailable',
+               text='The outside monitor confirmed that es.waitron.io is unavailable.'):
     message = EmailMessage()
     message['From'] = settings['sender']
     message['To'] = settings['recipient']
-    message['Subject'] = 'Spain account portal unavailable'
+    message['Subject'] = subject
     message['Date'] = formatdate(usegmt=True)
     message['Message-ID'] = make_msgid(domain='es.waitron.io')
-    message.set_content('The outside monitor confirmed that es.waitron.io is unavailable.')
+    message.set_content(text)
     with deadline(15):
         # A reply to QUIT cannot undo acceptance of the message by the relay.
         with closing(smtplib.SMTP_SSL(settings['host'], settings['port'], timeout=15,
@@ -111,15 +116,38 @@ def observe(state_path, is_ready, now, send):
     return outcome
 
 
+def watch_certificate(warned, certificate, now, send):
+    ends = ssl.cert_time_to_seconds(certificate['notAfter'])
+    if ends - now > CERTIFICATE_WARNING_DAYS * 86400:
+        warned.unlink(missing_ok=True)
+    elif not warned.exists():
+        # Created before sending, so an unwritable disk cannot cause an email every minute.
+        pending = warned.with_suffix('.tmp')
+        pending.touch()
+        try:
+            send('Spain account portal certificate ends soon',
+                 'The HTTPS certificate of es.waitron.io has not renewed. '
+                 f'It ends on {time.strftime("%-d %B %Y", time.gmtime(ends))}.')
+        except (OSError, ValueError, KeyError, smtplib.SMTPException):
+            print('Certificate warning email failed')
+        else:
+            pending.replace(warned)
+            print('Certificate warning email accepted')
+
+
 def main():
     state = Path(os.environ['STATE_DIRECTORY']) / 'outage.json'
     credential = Path(os.environ['CREDENTIALS_DIRECTORY']) / 'smtp.json'
 
-    def send():
-        send_alert(json.loads(credential.read_text()))
+    def send(*message):
+        send_alert(json.loads(credential.read_text()), *message)
 
     started_at = time.time()
-    print(observe(state, ready(READINESS_URL), started_at, send))
+    certificate = {}
+    is_ready = ready(READINESS_URL, certificate)
+    print(observe(state, is_ready, started_at, send))
+    if is_ready:
+        watch_certificate(state.with_name('certificate-warned'), certificate, started_at, send)
 
 
 if __name__ == '__main__':
