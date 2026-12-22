@@ -5,6 +5,7 @@ import {permissionActions} from './permission-actions.ts';
 import './billing-card.ts';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {LitElement} from 'lit';
+import {formatDate, formatDateTime} from './dates.ts';
 
 export function billingScreen(app:PortalApp){
  const controller=app.billing,c=app.copy,venue=controller.venue,disabled=controller.pending||!!controller.waiting;
@@ -26,9 +27,7 @@ export function billingScreen(app:PortalApp){
  const choiceLabels=venueChoiceLabels(controller.venues,c.venueTitle);
  const levels={registered:c.billingRegistered,connected:c.billingConnected,hosted:c.billingHosted};
  const backupEnd=venue?.backupEnd,confirming=!!venue&&controller.backupEndConfirmation===venue;
- const timestamp=(value:string)=>html`<time datetime=${value}>${new Intl.DateTimeFormat(app.locale==='en'?'en-GB':'es',{
-  dateStyle:'long',timeStyle:'short',timeZone:'UTC',hourCycle:'h23'
- }).format(new Date(value))} UTC</time>`;
+ const timestamp=(value:string)=>html`<time datetime=${value}>${formatDateTime(value,app.locale,'UTC')} UTC</time>`;
  const end=venue?.trial?new Date(venue.trial.endsOn+'T00:00:00Z'):undefined;
  if(end)end.setUTCDate(end.getUTCDate()-1);
  const price=venue&&(venue.canStartTrial||venue.trial)?venue.connectedPrice:undefined;
@@ -41,7 +40,7 @@ export function billingScreen(app:PortalApp){
   ${controller.error&&!methodError?html`<p role=${controller.error==='billingBackupProof'?'status':'alert'}>${c[controller.error]}</p>`:nothing}${permissionActions(app,controller.error)}
   ${controller.venues.length>1?html`<div class="business-choice"><label for="billing-venue">${c.billingVenue}</label><select id="billing-venue" ?disabled=${controller.pending} @change=${(event:Event)=>controller.select((event.target as HTMLSelectElement).value)}>${controller.venues.map((item,index)=>html`<option value=${item.venueId} .selected=${item.venueId===controller.selected}>${choiceLabels[index]}</option>`)}</select></div>`:nothing}
   ${venue?html`<dl><dt>${c.billingVenue}</dt><dd class="venue-id">${venue.venueName??venue.venueId}</dd><dt>${c.billingLevel}</dt><dd>${levels[venue.level]}</dd>
-    ${end?html`<dt>${c.billingLastDay}</dt><dd><time datetime=${end.toISOString().slice(0,10)}>${new Intl.DateTimeFormat(app.locale==='en'?'en-GB':'es',{dateStyle:'long',timeZone:'UTC'}).format(end)}</time></dd>`:nothing}</dl>
+    ${end?html`<dt>${c.billingLastDay}</dt><dd><time datetime=${end.toISOString().slice(0,10)}>${formatDate(end,app.locale,'UTC')}</time></dd>`:nothing}</dl>
    ${monthlyPrice?html`<p>${monthlyPrice}</p>`:nothing}
    ${price&&price.netCents>0?html`<p>${c.billingFirstCharge}</p>`:nothing}
    ${venue.canStartTrial?html`<wt-button id="connected-trial-start" .disabled=${disabled} .loading=${controller.pending} @click=${()=>{void controller.start();}}>${c.billingStart}</wt-button>`:!venue.trial?html`<p>${c.billingIneligible}</p>`:nothing}`:controller.loaded?html`<p>${c.billingEmpty}</p>`:nothing}

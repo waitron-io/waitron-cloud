@@ -1,5 +1,6 @@
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
+import {formatDateTime} from './dates.ts';
 export function ownerRecoveryScreen(app:PortalApp){
  const r=app.ownerRecovery,c=app.copy,busy=r.pending||!!r.waiting;
  const button=(label:string)=>html`<wt-form-actions><wt-button id="submit" variant="primary" .disabled=${busy} .loading=${r.pending} @click=${()=>{void app.submit();}}>${label}</wt-button></wt-form-actions>`;
@@ -7,7 +8,7 @@ export function ownerRecoveryScreen(app:PortalApp){
  const email=r.emailRecovery;
  const cancelUnavailable=r.error==='emailRecoveryCancelUnavailable';
  const waiting=html`<p role="status">${email?.readyAt
-  ? `${c.emailRecoveryWaitUntil} ${new Intl.DateTimeFormat(app.locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(email.readyAt))}`
+  ? `${c.emailRecoveryWaitUntil} ${formatDateTime(email.readyAt,app.locale)}`
   : c.emailRecoveryWaiting}</p><p>${c.emailRecoveryNext}</p><p>${requestLink}</p>`;
  return html`<section>
   ${r.error?html`<p role="alert">${c[r.error]}</p>`:nothing}

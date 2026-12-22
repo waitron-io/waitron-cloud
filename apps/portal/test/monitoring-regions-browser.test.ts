@@ -92,7 +92,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           assert.equal(await venue.getByText(c.monitorUnknown, {exact: true}).count(), n === 0 ? 0 : 1);
           const times = venue.locator('time');
           assert.ok((await times.evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime')))).includes(openedAt));
-          assert.equal(await times.filter({hasText: locale === 'en' ? 'October 24, 2026' : '24 de octubre de 2026'}).count() > 0, true);
+          assert.equal(await times.filter({hasText: locale === 'en' ? '24 Oct 2026' : '24 oct 2026'}).count() > 0, true);
         }
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (process.env.MONITORING_REGIONS_RECEIPT_DIR) {

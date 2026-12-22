@@ -4,6 +4,10 @@ import { accountMail } from '../src/account-mail.ts';
 import { createLocalAccountMailer } from '../src/local-mailer.ts';
 const token = 'a'.repeat(43);
 
+const linkExpiry = {
+  en: 'This single-use link expires on 1 Jan 2030 at 13:00 (Central European Time).',
+  es: 'Este enlace de un solo uso caduca el 1 ene 2030 a las 13:00 (hora de Europa central).',
+};
 for (const locale of ['en', 'es'] as const) test(`Connected trial reminder explains the test trial in ${locale}`, () => {
   const origin = new URL('https://cloud.example.test');
   const reminder = {
@@ -14,7 +18,7 @@ for (const locale of ['en', 'es'] as const) test(`Connected trial reminder expla
   const mail = accountMail(origin, 'billing_trial_reminder', reminder);
   assert.match(mail.subject, locale === 'en' ? /Connected trial/ : /prueba Connected/);
   assert.match(mail.text, /Café Olivo/);
-  assert.match(mail.text, locale === 'en' ? /January 7, 2030/ : /7 de enero de 2030/);
+  assert.match(mail.text, locale === 'en' ? /: 7 Jan 2030 \(UTC\)\./ : /: 7 ene 2030 \(UTC\)\./);
   assert.match(mail.text, locale === 'en' ? /collects no payment/ : /no realiza cobros/);
   assert.match(mail.text, locale === 'en' ? /changes neither the trial end nor any scheduled backup cutoff/ : /no cambia el fin de la prueba ni la fecha programada de fin de las copias/);
   assert.ok(mail.text.includes(`https://cloud.example.test/account/billing#lang=${locale}`));
@@ -33,7 +37,7 @@ for(const locale of ['en','es'] as const)test(`email recovery warning uses a pri
 for(const locale of ['en','es'] as const)test(`email change verification and notices render ${locale}`,()=>{
   const check=accountMail(new URL('https://cloud.example'),'email_change',{email:'new@example.test',token,expiresAt:'2030-01-01T12:00:00Z',locale});
   assert.equal(check.subject,locale==='en'?'Verify your new Waitron Cloud email':'Verifica tu nuevo correo de Waitron Cloud');
-  assert.ok(check.text.includes(`/account#change=${token}&lang=${locale}`));assert.match(check.text,/UTC/);
+  assert.ok(check.text.includes(`/account#change=${token}&lang=${locale}`));assert.ok(check.text.includes(linkExpiry[locale]));
   const notice=accountMail(new URL('https://cloud.example'),'email_changed',{email:'old@example.test',locale});
   assert.equal(notice.subject,locale==='en'?'Your Waitron Cloud email changed':'Tu correo de Waitron Cloud ha cambiado');
   assert.doesNotMatch(notice.text,/token=/);assert.ok(notice.text.includes('/forgot-password'));
@@ -47,7 +51,7 @@ for (const locale of ['en', 'es'] as const) for (const kind of ['verification', 
     if (kind === 'password_changed') { assert.doesNotMatch(mail.text, /token=/); return; }
     assert.ok(mail.text.includes(`#token=${token}&lang=${locale}`));
     assert.doesNotMatch(mail.text, /\?token=/);
-    assert.match(mail.text, /UTC/);
+    assert.ok(mail.text.includes(linkExpiry[locale]));
   });
 }
 test('old queued payloads retain English', () => {
@@ -92,7 +96,7 @@ for (const locale of ['en','es'] as const) test(`mailbox sign-in code renders ${
     email:'owner@example.test',token,code:'000123',expiresAt:'2030-01-01T12:00:00.000Z',locale,
   });
   assert.equal(mail.subject,locale==='en'?'Your Waitron Cloud verification code':'Tu código de verificación de Waitron Cloud');
-  assert.match(mail.text,/\b000123\b/); assert.match(mail.text,/UTC/);
+  assert.match(mail.text,/\b000123\b/); assert.ok(mail.text.includes(locale==='en'?'This single-use code expires on 1 Jan 2030 at 13:00 (Central European Time).':'Este código de un solo uso caduca el 1 ene 2030 a las 13:00 (hora de Europa central).'));
   assert.equal(mail.text.includes(token),false); assert.doesNotMatch(mail.text,/token=/);
   assert.match(mail.text,locale==='en'?/reset your password/:/restablece tu contraseña/);
   assert.ok(mail.text.includes(`/forgot-password#lang=${locale}`));

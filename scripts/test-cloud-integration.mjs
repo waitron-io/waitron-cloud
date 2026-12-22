@@ -24,6 +24,7 @@ import {probeWaitronSource} from '../deploy/test-cloud/test-fixtures/integration
 import {withFixedIntegrationProject} from '../deploy/test-cloud/test-fixtures/integration-fixed-project.mjs';
 import {selectIntegrationVerificationTarget} from '../deploy/test-cloud/test-fixtures/integration-verification-target.mjs';
 import {checkSnapshotGrantRefusal} from '../deploy/test-cloud/test-fixtures/integration-snapshot-exposure.mjs';
+import {mailDateTime} from '../packages/registration/src/mail-dates.ts';
 import {servicesOrigin, servicesNamespace, servicesStoreHost} from '../deploy/kubernetes/services.mjs';
 import {createP1Budget, measureP1Check, untilRemote} from './p1-observer.mjs';
 import {completeCleanup, cleanupTestCloudResources, integrationOwnershipOverride} from './test-cloud-cleanup.mjs';
@@ -1545,7 +1546,6 @@ export async function observeRetainedClients({observe, paid, browser, api, login
 
 export function createObserverLogin({api, mailbox, readMail, email, password, cookie, rememberBrowser = false, replaceStranded = false,
   now = () => performance.now(), onStage}) {
-  const expiryFormat = new Intl.DateTimeFormat('en', {dateStyle: 'medium', timeStyle: 'long', timeZone: 'UTC'});
   const normalizeWhitespace = text => text.replace(/\s+/gu, ' ').trim();
   const trace = async (stage, action, details = {}) => {
     onStage?.({stage, outcome: 'started', ...details});
@@ -1569,7 +1569,7 @@ export function createObserverLogin({api, mailbox, readMail, email, password, co
         api('/api/account/login', {email, password}, cookie ? {cookie} : {}, undefined, undefined, signal));
       if (reply.status === 200) return reply;
       assert.ok(reply.status === 202 && reply.body.emailRequired, 'p1.password_signin');
-      const expiryLine = normalizeWhitespace('This single-use code expires at ' + expiryFormat.format(new Date(reply.body.expiresAt)) + '.');
+      const expiryLine = normalizeWhitespace('This single-use code expires on ' + mailDateTime(reply.body.expiresAt, 'en') + '.');
       pending = {seen, challengeToken: reply.body.challengeToken, started: now(), expiryLine};
     }
     const challenge = pending;

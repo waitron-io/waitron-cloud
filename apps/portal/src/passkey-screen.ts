@@ -3,6 +3,7 @@ import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import type {PortalApp} from './app.ts';
+import {formatDate, formatDateTime} from './dates.ts';
 
 export function passkeySignInScreen(app: PortalApp) {
   const c = app.copy;
@@ -23,8 +24,6 @@ export function passkeyAccountScreen(app: PortalApp) {
   const message = app.passkeys.error ?? app.passkeys.notice;
   const check = app.passkeys.error === 'passkeyRegistrationRefused' || app.passkeys.error === 'passkeyRemovalRefused'
     || ['passkeyRequestInterrupted', 'passkeyRequestSize', 'passkeyRequestFormat'].includes(app.passkeys.error ?? '');
-  const date = new Intl.DateTimeFormat(app.locale, {dateStyle: 'medium'});
-  const dateTime = new Intl.DateTimeFormat(app.locale, {dateStyle: 'medium', timeStyle: 'short'});
   return html`<section class="passkeys" aria-labelledby="passkeys-heading">
     <h3 id="passkeys-heading">${c.passkeys}</h3>
     <p>${c.passkeyIntro}</p>
@@ -37,8 +36,8 @@ export function passkeyAccountScreen(app: PortalApp) {
     ${app.passkeys.passkeys.length ? html`<ul class="passkey-list">${app.passkeys.passkeys.map((passkey, index) => {
       const name = passkey.providerName ?? c.passkeyUnnamed.replace('{number}', String(index + 1));
       return html`<li>
-        <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${date.format(new Date(passkey.createdAt))}</span>
-          <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? dateTime.format(new Date(passkey.lastUsedAt)) : c.passkeyNeverUsed}</span></span>
+        <span class="security-details"><span><strong>${name}</strong> · <span class="security-label">${c.passkeyCreated}</span> ${formatDate(passkey.createdAt, app.locale)}</span>
+          <span><span class="security-label">${c.passkeyLastUsed}</span> ${passkey.lastUsedAt ? formatDateTime(passkey.lastUsedAt, app.locale) : c.passkeyNeverUsed}</span></span>
         <wt-button aria-label=${`${c.passkeyRemove} · ${name}`} .disabled=${app.passkeys.pending || !!app.passkeys.waiting}
           @click=${() => {void app.removePasskey(passkey.id);}}>${c.passkeyRemove}</wt-button>
       </li>`;

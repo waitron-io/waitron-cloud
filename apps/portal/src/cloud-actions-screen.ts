@@ -2,11 +2,12 @@ import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
+import {formatDateTime} from './dates.ts';
 
 export function cloudActionsScreen(app:PortalApp){
  const c=app.copy,actions=app.cloudActions,disabled=actions.pending||!!actions.waiting;
  const held={source_changed:c.cloudReleaseSourceChanged,access_refused:c.cloudReleaseAccessRefused,invalid_patch:c.cloudReleaseInvalidPatch};
- const date=(value:string)=>new Intl.DateTimeFormat(app.locale,{dateStyle:'medium',timeStyle:'short'}).format(new Date(value));
+ const date=(value:string)=>formatDateTime(value,app.locale);
  const state=(value:string)=>c[`cloudActionState_${value}` as keyof Copy];
  const notice=(value:string)=>c[`cloudActionNotice_${value}` as keyof Copy]??c.cloudActionNotice_unknown;
  return html`<div class="cloud-actions"><p>${c.cloudActionsHelp}</p>
