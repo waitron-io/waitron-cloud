@@ -49,12 +49,12 @@ docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
   -f deploy/one-host/compose.yaml --profile email up -d --wait --wait-timeout 90
 ```
 
-`up` succeeds even when a mail setting is wrong or the relay is unreachable. Check delivery yourself: request the owner's link on the signup page, then read the queue counts. `sent` should rise; a message that stays `pending` was not delivered.
+`up` succeeds even when a mail setting is wrong or the relay is unreachable. Check delivery yourself: request the owner's link on the signup page, then read the queue counts. `sent` rises when the relay accepts the message; confirm that it arrived in the owner's inbox. `pending` with a rising `failures` count means Cloud is still retrying, and `failed` means it has stopped. If the counts do not move, read the worker's log with `logs email-worker`.
 
 ```sh
 docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
   -f deploy/one-host/compose.yaml --profile email \
-  exec email-worker node packages/registration/src/email-worker-cli.ts --status
+  run --rm --no-deps -T email-worker node packages/registration/src/email-worker-cli.ts --status
 ```
 
 Cloud sends a signup link to that address only. Anyone else who asks gets the same reply and no email, and a link sent earlier to another address stops working. The proxy learns that signup is open but not the address. Leave `CLOUD_SIGNUP_EMAIL` out of the file to keep signup closed: an empty or invalid value stops the account service at start. The worker exits if a mail setting is missing or malformed, and Compose keeps restarting it. The relay must follow the [worker's TLS and sign-in rules](../../docs/production-email-implementation.md#configure-the-worker).

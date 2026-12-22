@@ -549,9 +549,9 @@ order. Remote access matters most because Waitron's customer-facing features wai
    (A1018) and D608's owner checks. P7 recovers a self-contained
    country without P3 permits; P2 and legal/provider gates remain. The
    [Spain outside checker](../deploy/outside-monitor/README.md) covers portal readiness
-   and one operator email per outage. It still needs host enrolment, a controlled
-   delivery check and an independent check of the checker. Neither answer grants
-   live/provider authority.
+   and one operator email per outage. It has run on its host
+   since 7 December 2026, when the owner received one controlled alert. It still needs an
+   independent check of the checker. Neither answer grants live/provider authority.
    Cloud agrees the [revised A1018 direction](waitron-integration-contract.md#handover-between-local-and-hosted-machines-a1018)
    at Waitron `d9252ac34f2b7e946e1154dd5af1a443c2c39ad4`, including the owner’s
    15:37 correction: after controlled or emergency takeover M2 alone handles AEAT.

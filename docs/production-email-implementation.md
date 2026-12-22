@@ -68,9 +68,10 @@ before sending message data; a trusted certificate alone is not enough.
 
 On one host, the [email worker profile](../deploy/one-host/README.md#invite-one-owner)
 runs this worker, and its `CLOUD_SMTP_CA_FILE` setting supplies a private CA. Set
-`CLOUD_SIGNUP_EMAIL` on the account service to send signup links to one address only. Of the
-deployment stacks, only one-host passes that setting on. Any other address gets the same reply and no email. Without the setting,
-the account service accepts any address; an empty or invalid value stops it at start.
+`CLOUD_SIGNUP_EMAIL` on the account service to send signup links to one address only.
+Any other address gets the same reply and no email. Without the setting, the account
+service accepts any address; an empty or invalid value stops it at start.
+Of the deployment stacks, only one-host passes that setting on.
 
 Run `pnpm mail:worker` continuously or `pnpm mail:worker --once` for one due message.
 `pnpm mail:status` reads queue counts using only `DATABASE_URL`. Provider failures
@@ -93,8 +94,9 @@ messages cannot be replayed after their encrypted payload has been erased.
 
 ## What the live step needs
 
-Each item needs the owner's approval first. The commands below only read, except the one in
-item 4. The commands that create the Amazon resources come with the Paris change.
+Each item needs the owner's approval first. The commands shown only read, except
+`create-email-identity` in item 4. Run the Amazon ones signed in to the Production account.
+The commands that create the Amazon resources come with the Paris change.
 
 1. **Sign-in policy.** Check and set `CLOUD_FACTOR_POLICY` on the live account service before
    the first signup. Without it, a correct password in a new browser gets a 503. This prints

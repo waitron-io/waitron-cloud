@@ -36,7 +36,8 @@ replacement. Run `source_cloud down` to release the port and network and keep
 the source volume for investigation. If the source runs the email worker, use
 `source_cloud --profile email down`, because a plain `down` leaves the worker and
 the network running. Leave the profile off the replacement until it takes live
-traffic: a worker there would send any email still waiting in the restored queue.
+traffic: a worker there would send any unexpired email still waiting in the
+restored queue, including email the source sent after the backup.
 
 ```bash
 (cd "$(dirname "$dump")" && sha256sum --check "$(basename "$dump").sha256") &&

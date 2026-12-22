@@ -111,7 +111,7 @@ The preview command remains independent of the database.
 For an approved production relay, select `CLOUD_MAIL_TRANSPORT=smtp` and configure
 TLS, authentication and your sender using the [production email guide](docs/production-email-implementation.md).
 Spain is the preferred email-processing location. The adapter is implemented and tested
-against a local TLS server; no live provider account or sender is configured.
+against a local TLS server; no live relay is configured for account mail.
 
 ## Local remote access
 
