@@ -1,0 +1,23 @@
+{
+  "keyDirectory": "/worker/public-keys",
+  "routes": [
+    {
+      "cellId": "11111111-1111-4111-8111-111111111111",
+      "output": "/out/production/manifest.json",
+      "signingKeyFile": "/worker/signing.key",
+      "publicCertificates": "/out/production/public-certs"
+    },
+    {
+      "cellId": "22222222-2222-4222-8222-222222222222",
+      "output": "/out/preparation/manifest.json",
+      "signingKeyFile": "/worker/signing.key",
+      "publicCertificates": "/out/preparation/public-certs"
+    }
+  ],
+  "acme": {
+    "directoryUrl": "https://acme-v02.api.letsencrypt.org/directory",
+    "email": "operator@example.test",
+    "accountKeyFile": "/worker/acme-account.key",
+    "dnsModule": "/app/packages/remote-access/src/route53-dns-env.ts"
+  }
+}

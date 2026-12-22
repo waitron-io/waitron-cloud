@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import {spawnSync} from 'node:child_process';
-import {mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
+import {existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
@@ -160,4 +160,59 @@ test('one-host refuses to render without its required settings', () => {
     assert.notEqual(result.status, 0, key);
     assert.match(result.stderr, new RegExp(key));
   }
+});
+
+test('one-host adds the menu gateway and worker only when the menu is on', t => {
+  const remote = mkdtempSync(join(tmpdir(), 'one-host-menu-'));
+  t.after(() => rmSync(remote, {recursive: true}));
+  writeFileSync(join(remote, 'worker.env'), 'AWS_SECRET_ACCESS_KEY=sample-aws-key\nCLOUD_DNS_SUFFIX=menus.example.test\n');
+  const settings = {CLOUD_REMOTE_DIR: remote, CLOUD_GATEWAY_CELL: 'preparation', CLOUD_GATEWAY_SUBNET: '7',
+    CLOUD_GATEWAY_CELL_ID: '22222222-2222-4222-8222-222222222222', CLOUD_GATEWAY_UDP_BIND: '192.0.2.10:51820'};
+  const compose = overrides => {
+    const result = render(overrides);
+    assert.equal(result.status, 0, result.stderr);
+    return JSON.parse(result.stdout);
+  };
+  assert.deepEqual(Object.keys(compose(settings).services).sort(), ['account', 'migrate', 'postgres', 'proxy']);
+  const {services, volumes} = compose({...settings, COMPOSE_PROFILES: 'menu'});
+  assert.deepEqual(Object.keys(services).sort(), ['account', 'gateway', 'migrate', 'postgres', 'proxy', 'worker']);
+  const {gateway, worker, proxy, account} = services;
+
+  const udp = Object.entries(services).flatMap(([name, {ports = []}]) => ports.filter(port => port.protocol === 'udp')
+    .map(({host_ip, published, target}) => [name, host_ip, published, target]));
+  assert.deepEqual(udp, [['gateway', '192.0.2.10', '51820', 51820]]);
+  assert.equal(gateway.ports.length, 1);
+  assert.equal(worker.ports, undefined);
+  assert.equal(gateway.networks.private.ipv4_address, '10.79.0.4');
+  assert.deepEqual(gateway.environment, {NODE_ENV: 'production', GATEWAY_PRODUCTION_GUEST_MENU: '1',
+    GATEWAY_CELL_ID: settings.CLOUD_GATEWAY_CELL_ID, GATEWAY_SUBNET: '7',
+    GATEWAY_PROXY_SOURCE: proxy.networks.private.ipv4_address, GATEWAY_TRUST_KEY: '/keys/issuer.pem',
+    GATEWAY_BOT_KEY: '/keys/bot.key', GATEWAY_WIREGUARD_KEY: '/keys/wireguard.key'});
+  assert.equal(gateway.read_only, true);
+  assert.deepEqual(gateway.cap_add, ['NET_ADMIN']);
+  assert.equal(gateway.cap_drop, undefined, 'the gateway needs the default permissions to read the operator\'s key files');
+  assert.deepEqual(Object.keys(proxy.depends_on), ['account']);
+
+  const binds = service => service.volumes.filter(({type}) => type === 'bind').map(({source, target, read_only = false, bind}) => {
+    assert.equal(bind?.create_host_path ?? false, false, target);
+    return [source.replace(remote, ''), target, read_only];
+  });
+  assert.deepEqual(binds(gateway), [['/gateway/issuer.pem', '/keys/issuer.pem', true], ['/gateway/bot.key', '/keys/bot.key', true],
+    ['/gateway/preparation/wireguard.key', '/keys/wireguard.key', true], ['/out/preparation', '/input', true]]);
+  assert.deepEqual(binds(worker), [['/worker', '/worker', true], ['/worker/public-keys', '/worker/public-keys', false], ['/out', '/out', false]]);
+  assert.deepEqual(gateway.volumes.filter(({type}) => type === 'volume').map(({source, target}) => [volumes[source].name, target]),
+    [['one-host_gateway-state-preparation', '/state']]);
+
+  assert.equal(worker.environment.DATABASE_URL, account.environment.DATABASE_URL);
+  for (const [name, service] of Object.entries(services)) {
+    assert.equal(JSON.stringify(service).includes('sample-aws-key'), name === 'worker', name);
+  }
+
+  const sample = JSON.parse(readFileSync('deploy/one-host/worker.example.json', 'utf8'));
+  const {dnsModule, accountKeyFile} = sample.acme;
+  assert.ok(existsSync(dnsModule.replace('/app/', '')), dnsModule);
+  assert.match(sample.keyDirectory, /^\/worker\/public-keys$/);
+  for (const path of [accountKeyFile, ...sample.routes.map(route => route.signingKeyFile)]) assert.match(path, /^\/worker\//);
+  assert.deepEqual(sample.routes.map(({output, publicCertificates}) => [output, publicCertificates]),
+    ['production', 'preparation'].map(cell => [`/out/${cell}/manifest.json`, `/out/${cell}/public-certs`]));
 });

@@ -147,6 +147,89 @@ services:
     stop_grace_period: 10s
     logging: *logging
 
+  # Compose checks required settings even while a profile is off, so menu settings have defaults.
+  gateway:
+    <<: *cloud
+    profiles: [menu]
+    command: [node, packages/remote-access/src/gateway-cli.ts]
+    cap_add: [NET_ADMIN]
+    environment:
+      NODE_ENV: production
+      GATEWAY_PRODUCTION_GUEST_MENU: '1'
+      GATEWAY_CELL_ID: ${CLOUD_GATEWAY_CELL_ID:-}
+      GATEWAY_SUBNET: ${CLOUD_GATEWAY_SUBNET:-unset}
+      GATEWAY_PROXY_SOURCE: 10.79.0.2
+      GATEWAY_TRUST_KEY: /keys/issuer.pem
+      GATEWAY_BOT_KEY: /keys/bot.key
+      GATEWAY_WIREGUARD_KEY: /keys/wireguard.key
+    healthcheck:
+      test: [CMD, node, deploy/test-cloud/gateway-health.mjs]
+      interval: 2s
+      timeout: 2s
+      retries: 30
+    networks:
+      private:
+        ipv4_address: 10.79.0.4
+    ports:
+      - '${CLOUD_GATEWAY_UDP_BIND:-127.0.0.1:51820}:51820/udp'
+    volumes:
+      - type: bind
+        source: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/gateway/issuer.pem
+        target: /keys/issuer.pem
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/gateway/bot.key
+        target: /keys/bot.key
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/gateway/${CLOUD_GATEWAY_CELL:-unset}/wireguard.key
+        target: /keys/wireguard.key
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/out/${CLOUD_GATEWAY_CELL:-unset}
+        target: /input
+        read_only: true
+        bind: {create_host_path: false}
+      - gateway-state:/state
+    restart: unless-stopped
+    stop_grace_period: 10s
+    logging: *logging
+
+  worker:
+    <<: *cloud
+    profiles: [menu]
+    command: [node, deploy/local-stack/schema-consumer.mjs, packages/remote-access/src/reconciler-cli.ts, /worker/worker.json]
+    env_file:
+      - path: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/worker.env
+        required: false
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [private]
+    volumes:
+      - type: bind
+        source: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/worker
+        target: /worker
+        read_only: true
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/worker/public-keys
+        target: /worker/public-keys
+        bind: {create_host_path: false}
+      - type: bind
+        source: ${CLOUD_REMOTE_DIR:-/menu-not-set-up}/out
+        target: /out
+        bind: {create_host_path: false}
+    restart: unless-stopped
+    stop_grace_period: 12s
+    logging: *logging
+
 networks:
   private:
     ipam:
@@ -156,3 +239,6 @@ networks:
 
 volumes:
   postgres-data:
+  gateway-state:
+    # A gateway refuses state that another cell saved.
+    name: ${COMPOSE_PROJECT_NAME}_gateway-state-${CLOUD_GATEWAY_CELL:-unset}
