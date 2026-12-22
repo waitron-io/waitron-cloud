@@ -101,7 +101,14 @@ test('one-host runs the email worker only when its profile is on', () => {
   assert.deepEqual(worker.command, ['node', 'packages/registration/src/email-worker-cli.ts']);
   assert.deepEqual(worker.environment, {...smtp, NODE_ENV: 'production', CLOUD_MAIL_TRANSPORT: 'smtp',
     DATABASE_URL: account.environment.DATABASE_URL, CLOUD_PORTAL_ORIGIN: account.environment.CLOUD_PORTAL_ORIGIN,
-    CLOUD_EMAIL_ACTIVE_KEY_ID: inputs.CLOUD_EMAIL_ACTIVE_KEY_ID, CLOUD_EMAIL_KEYS: inputs.CLOUD_EMAIL_KEYS});
+    CLOUD_EMAIL_ACTIVE_KEY_ID: inputs.CLOUD_EMAIL_ACTIVE_KEY_ID, CLOUD_EMAIL_KEYS: inputs.CLOUD_EMAIL_KEYS,
+    NODE_EXTRA_CA_CERTS: '/run/one-host/relay-ca.pem'});
+  for (const [overrides, source] of [[{}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: ''}, '/dev/null'], [{CLOUD_SMTP_CA_FILE: '/sample/relay-ca.pem'}, '/sample/relay-ca.pem']]) {
+    const {volumes} = deployment(overrides, {profiles: ['email']}).services['email-worker'];
+    assert.deepEqual(volumes.map(({type, source, target, read_only}) => ({type, source, target, read_only})),
+      [{type: 'bind', source, target: '/run/one-host/relay-ca.pem', read_only: true}]);
+    assert.equal(volumes[0].bind.create_host_path ?? false, false);
+  }
   assert.equal(worker.ports, undefined);
   assert.equal(worker.read_only, true);
   assert.equal(worker.restart, 'unless-stopped');

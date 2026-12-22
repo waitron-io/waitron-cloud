@@ -107,6 +107,13 @@ services:
       CLOUD_SMTP_USER: ${CLOUD_SMTP_USER:-}
       CLOUD_SMTP_PASSWORD: ${CLOUD_SMTP_PASSWORD:-}
       CLOUD_MAIL_FROM: ${CLOUD_MAIL_FROM:-}
+      NODE_EXTRA_CA_CERTS: /run/one-host/relay-ca.pem
+    volumes:
+      - type: bind
+        source: ${CLOUD_SMTP_CA_FILE:-/dev/null}
+        target: /run/one-host/relay-ca.pem
+        read_only: true
+        bind: {create_host_path: false}
     depends_on:
       migrate:
         condition: service_completed_successfully
