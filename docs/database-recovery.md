@@ -151,7 +151,9 @@ Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended
 since the backup, unexpired sign-up and reset links, and business transfers cancelled since. **Before
 opening traffic**, end them all, along with remembered browsers and unfinished moves between cells, and
-raise every box's settings number:
+raise every box's settings number. First run `date -u` on the new machine and check it against another
+clock. The settings number comes from this clock. If it is wrong, boxes can refuse this restore or a
+later one.
 
 ```bash
 target_cloud exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
@@ -175,8 +177,9 @@ If the command fails, nothing is changed: keep traffic closed until it succeeds.
 matters when a box's settings changed after the backup, for example because its owner changed an address
 in the portal. The box refuses any reply with a lower settings number than it holds, so it would show
 Cloud as unavailable and could not renew its access, which lasts an hour. The new number is the current
-time in minutes, so each later restore gives a higher one. Check that the machine's clock is right. Run
-this before any box can reach the new machine, because Cloud repeats a reply it has already given.
+time in minutes, so each later restore gives a higher one. Run this before any box can reach the new
+machine, because Cloud repeats a reply it has already given. After boxes have connected to the restored
+Cloud, do not put the old machine back into service: they would refuse its lower numbers.
 
 Also before opening traffic, ask each business owner which boxes they removed since the backup, because
 the restored data does not say. Those boxes can renew again until the business owner signs in and
@@ -195,7 +198,8 @@ this needs is not built.
 #### Open traffic
 
 First finish every "before opening traffic" step above, whichever copy you restored. Raising the settings
-numbers after a box has connected does not work by itself.
+numbers after a box has connected does not work by itself. If a box has already connected, take the new
+project down and restore the backup again from the start under another unused project name.
 
 If the new machine is in the same Amazon account and region, move the old machine's fixed public address
 to it. The DNS records then stay as they are, and paired boxes reconnect by themselves. This was rehearsed by
@@ -208,8 +212,10 @@ give the new address. Then ask each venue to restart its box, or to turn remote 
 its guests see "Try again shortly."
 
 Set `CLOUD_HTTPS_BIND` and any `CLOUD_GATEWAY_UDP_BIND` in `TARGET_ENV` to the address and port the new
-machine listens on. If the source ran the guest menu, put the copy of its private folder where
-`CLOUD_REMOTE_DIR` points. Copy as root, and check that the account that runs Compose can still read
+machine listens on. Allow TCP 443 to the new machine and, for the guest menu, UDP 51820.
+
+If the source did not run the guest menu, skip to setting `COMPOSE_PROFILES` below. If it did, put the
+copy of its private folder where `CLOUD_REMOTE_DIR` points. Copy as root, and check that the account that runs Compose can still read
 `worker.env` in it. Set `REMOTE_DIR` to that path and delete the lists of boxes made before the restore,
 because a gateway that loads one refuses the new lists:
 
@@ -225,8 +231,10 @@ Then set `COMPOSE_PROFILES` in `TARGET_ENV` to the source's value, such as `menu
 can stay unhealthy until those five minutes pass, when the menu worker writes a new list. Then run the
 same command again.
 
-Sign in to the portal in a fresh browser. Open a printed menu address on a phone that is not on the
-venue's network. On the box's dashboard, check that Cloud is connected and Cloud access is active. Healthy
+Sign in to the portal in a fresh browser. If the source ran the guest menu, open a printed menu address
+on a phone that is not on the venue's network. On the box's dashboard, check that Cloud is connected and
+Cloud access is active. Allow a few minutes. The expiry time shown there can be in the past until the box
+next renews. Healthy
 services and `--status` are not enough: in the rehearsal both looked fine while a menu was closed.
 
 Then install the nightly backup on the new machine with `BACKUP_COMPOSE_PROJECT` set to the new project
