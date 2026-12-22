@@ -8,6 +8,7 @@ header { display: flex; justify-content: space-between; align-items: center; gap
 select { font: inherit; color: var(--wt-color-text); background: var(--wt-color-bg); border: 1px solid var(--wt-color-text-muted); border-radius: .35rem; padding: .35rem; }
 h1 { font-size: 1.75rem; line-height: 1.2; margin: 0 0 1.5rem; }
 h1:focus { outline: none; }
+wt-card > h1:last-child { margin-block-end: 0; }
 wt-input { margin: 1rem 0; }
 /* A row between other parts of a form stays where it is; two held rows would cover each other. */
 .in-place { --wt-form-actions-in-place: true; position: static; margin-block-start: var(--wt-space-2); }

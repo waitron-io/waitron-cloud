@@ -26,7 +26,7 @@ test('pending requests, language changes, resend cooldown and Retry-After do not
     assert.ok(await page.getByRole('button',{name:'Reenviar correo'}).isDisabled());
     await page.clock.fastForward(241_000);
     await page.getByRole('button',{name:'Reenviar correo'}).click();
-    await page.getByText('Demasiadas solicitudes. Espera antes de volver a intentarlo.').waitFor();
+    await page.getByText('Demasiadas solicitudes.', {exact: true}).waitFor();
     await page.clock.runFor(61_000); assert.ok(await page.getByRole('button',{name:'Reenviar correo'}).isDisabled());
     assert.equal(calls,2); await page.clock.runFor(30_000);
     assert.ok(await page.getByRole('button',{name:'Reenviar correo'}).isEnabled()); assert.equal(calls,2);

@@ -225,7 +225,7 @@ test('too many requests counts down before another send', async () => {
   try {
     await fillContact(page); await send(page).click();
     await page.getByText('You can try again in 15 minutes.', {exact: true}).waitFor();
-    assert.equal(await line(page).innerText(), 'Too many requests. Wait before trying again.');
+    assert.equal(await line(page).innerText(), 'Too many requests.');
     assert.equal(await send(page).isEnabled(), false);
     await page.reload(); seconds = 2;
     await fillContact(page); await send(page).click();
@@ -272,6 +272,11 @@ test('the contact page shows our details, and an empty form only the messages un
     await fillContact(page); await send(page).click();
     await page.getByRole('heading', {level: 1, name: 'Message sent', exact: true}).waitFor();
     assert.equal(await focused(page), 'H1');
+    const [above, below] = await page.locator('wt-card').evaluate(card => {
+      const outer = card.getBoundingClientRect(), heading = card.querySelector('h1')!.getBoundingClientRect();
+      return [heading.top - outer.top, outer.bottom - heading.bottom];
+    });
+    assert.ok(Math.abs(above! - below!) < 1, `${above} above the heading, ${below} below`);
     assert.deepEqual(sent, [{message: 'Where is the invoice?', email: 'guest@example.test', locale: 'en'}]);
   } finally { await page.close(); }
 });
