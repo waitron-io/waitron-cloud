@@ -1,0 +1,72 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {test} from 'node:test';
+import {build} from 'esbuild';
+import {chromium} from 'playwright';
+import {translations} from '../src/locale.ts';
+import type {RemoteView} from '../src/remote-types.ts';
+
+const bundle=await build({stdin:{contents:`
+ import {applyTokens} from '@waitron-io/ui-core/tokens';
+ import {PortalApp} from './src/app.ts';
+ applyTokens(document.body);
+ window.app=new PortalApp(document.querySelector('#portal'));
+`,resolveDir:new URL('..',import.meta.url).pathname},bundle:true,write:false,format:'iife',target:'es2023'});
+const styles=await readFile(new URL('../src/styles.css',import.meta.url),'utf8');
+const id='12345678-1234-4234-8234-123456789abc',own='staff.cafe.example';
+const assigned={staff:'staff.venue.example',public:'venue.example'};
+
+for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as const)for(const width of [390,1280])for(const setup of ['both','public','public with own staff name'] as const){
+ test(`${locale} ${theme} ${width}: changeable addresses: ${setup}`,async()=>{
+  const browser=await chromium.launch({headless:true});
+  try{
+   const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:1000}});page.setDefaultTimeout(10_000);
+   const c=translations[locale],only=setup!=='both',calls:{path:string;body:Record<string,string>}[]=[];
+   let saved:RemoteView={installationId:id,revision:1,revoked:false,...(only?{changeable:['public'] as const}:{}),
+    names:{staff:{assigned:assigned.staff,current:setup==='public with own staff name'?own:assigned.staff},public:{assigned:assigned.public,current:assigned.public}},
+    service:{state:'provisioning',health:'unknown',observedAt:null,validUntil:null}};
+   await page.route('https://portal.test/account/remote-access',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+   await page.route('**/api/account/**',async route=>{
+    const request=route.request(),path=new URL(request.url()).pathname.replace('/api/account','');
+    if(path==='/action-proof')return route.fulfill({json:{methods:['passkey','recovery'],freshUntil:'2099-01-01T00:00:00Z'}});
+    if(path==='/session'||path==='/session/activity')return route.fulfill({json:{accountId:'owner',expiresAt:'2099-01-01T00:00:00Z'}});
+    if(path==='/installations')return route.fulfill({json:{installations:[{installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:1,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
+     services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}))}]}});
+    if(path==='/remote-access/status')return route.fulfill({json:saved});
+    if(path==='/remote-access/dns'||path==='/remote-access/apply'){
+     const body=request.postDataJSON();calls.push({path,body});const kind=body.kind as 'staff'|'public',hostname=body.hostname as string;
+     if(path.endsWith('/dns'))return route.fulfill({json:{installationId:id,kind,hostname,records:[{type:'CNAME',name:hostname,value:assigned[kind]}]}});
+     saved={...saved,revision:saved.revision+1,names:{...saved.names!,[kind]:{...saved.names![kind],current:hostname}}};return route.fulfill({json:saved});
+    }
+    return route.fulfill({status:503,json:{error:'unavailable'}});
+   });
+   await page.goto('https://portal.test/account/remote-access');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
+   await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
+   const section=page.locator('.remote-setup'),input=section.locator('wt-input[name=remoteHostname] input'),chooser=section.locator('#remote-kind');
+   const confirmation=section.getByRole('group',{name:c.remoteConfirmTitle,exact:true});
+   const useAssigned=section.getByRole('button',{name:c.remoteUseAssigned,exact:true}),confirm=confirmation.getByRole('button',{name:c.remoteConfirm,exact:true});
+   await input.waitFor();
+   const shown=async(text:string)=>await section.getByText(text).count()>0;
+   assert.equal(await chooser.count(),only?0:1);
+   assert.equal(await section.getByRole('textbox',{name:only?c.remotePublic:c.remoteHostname,exact:true}).inputValue(),only?assigned.public:assigned.staff);
+   assert.equal(await shown(c.remoteLan),!only);assert.equal(await shown(c.remotePending),!only);
+   assert.equal(await shown(c.remotePrivacy),!only);assert.equal(await shown(c.remotePrivacyPublic),true);
+   assert.equal(await useAssigned.count(),setup==='public with own staff name'?2:1);
+   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
+   if(setup==='public with own staff name'){
+    await useAssigned.first().click();await confirmation.waitFor();
+    assert.equal(await confirmation.getByText(assigned.staff,{exact:true}).count(),1);
+    assert.equal(await shown(c.remoteInterruption),false,'the box already uses the assigned name');
+    await confirm.click();await section.getByText(c.remoteNameSaved,{exact:true}).waitFor();
+    assert.deepEqual(calls,[{path:'/remote-access/apply',body:{installationId:id,kind:'staff',hostname:assigned.staff,expectedRevision:'1'}}]);
+    assert.equal(await useAssigned.count(),1);
+    return;
+   }
+   const kind=only?'public':'staff',hostname=only?'menu.cafe.example':own;
+   await input.fill(hostname);await section.getByRole('button',{name:c.remoteReview,exact:true}).click();await confirmation.waitFor();
+   assert.equal(await shown(c.remoteInterruption),true);assert.equal(await shown(c.remoteInterruptionLan),!only);
+   await confirm.click();await section.getByText(c.remoteSaved,{exact:true}).waitFor();
+   assert.deepEqual(calls,[{path:'/remote-access/dns',body:{installationId:id,kind,hostname}},{path:'/remote-access/apply',body:{installationId:id,kind,hostname,expectedRevision:'1'}}]);
+  }finally{await browser.close();}
+ });
+}

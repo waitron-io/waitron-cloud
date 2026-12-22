@@ -65,7 +65,7 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
    WHERE p.installation_id=$1`,[id])).rows;
   const name=(kind:'staff'|'public')=>{
    const row=names.find(r=>r.kind===kind);
-   return row?{assigned:row.assigned_hostname,current:row.hostname,recordMoved:row.hostname!==row.assigned_hostname&&row.record_moved_at!==null}:null;
+   return row?{assigned:row.assigned_hostname,current:row.hostname,recordMoved:row.hostname!==row.assigned_hostname&&row.record_moved_at!==null&&!(kind==='staff'&&options.customerGuestMenu)}:null;
   };
   const staff=name('staff'),publicName=name('public');
   const service=(await client.query("SELECT s.state,o.health,o.observed_at,o.received_at,o.revision FROM installation_services s LEFT JOIN installation_observations o USING(installation_id,service) WHERE s.installation_id=$1 AND s.service='remote_access'",[id])).rows[0];
@@ -78,11 +78,16 @@ export async function remoteAccessResponse(c:Context,options:{pool:Pool;origin:s
   // A verified guest menu says nothing about reachability of the staff endpoint.
   const current=paid&&!productionMenu&&!installation.revoked_at&&service?.revision===installation.configuration_revision&&deadline>Date.now();
   const liveMenu=options.liveGuestMenu?binding.environment==='test':productionMenu;
-  return {...(venueEmail?{venueEmail}:{}),...(liveMenu?{guestMenu:{venueId:binding.venue_id,...await guestMenuStatus(client,binding.venue_id,options.contactEmail),live:true}}:{}),...(includeForward?{publicForward}:{}),...(permission?.level==='registered'?{connectedRequired:true}:{}),installationId:id,revision:installation.configuration_revision,revoked:!!installation.revoked_at,names:staff&&publicName?{staff,public:publicName}:null,service:{state:paid?(service?.state??'unconfigured'):'unconfigured',health:current?service.health:'unknown',observedAt:service?.observed_at?.toISOString()??null,validUntil:current?new Date(deadline).toISOString():null}};
+  return {...(venueEmail?{venueEmail}:{}),...(liveMenu?{guestMenu:{venueId:binding.venue_id,...await guestMenuStatus(client,binding.venue_id,options.contactEmail),live:true}}:{}),...(includeForward?{publicForward}:{}),...(permission?.level==='registered'?{connectedRequired:true}:{}),...(options.customerGuestMenu?{changeable:['public']}:{}),installationId:id,revision:installation.configuration_revision,revoked:!!installation.revoked_at,names:staff&&publicName?{staff,public:publicName}:null,service:{state:paid?(service?.state??'unconfigured'):'unconfigured',health:current?service.health:'unknown',observedAt:service?.observed_at?.toISOString()??null,validUntil:current?new Date(deadline).toISOString():null}};
  });
  try{
   if(action==='status')return c.json(await status());
   const store=new RemoteAccessStore(pool,options.planMode,undefined,options.customerGuestMenu),kind=body.kind as 'staff'|'public';
+  // With the ordinary customer menu settings nothing answers at an owner's own staff name.
+  if(options.customerGuestMenu&&kind==='staff'&&action!=='recheck'&&!await transaction(pool,async client=>{
+   await authorize(client);
+   return (await client.query("SELECT 1 FROM remote_placements p JOIN remote_hostnames h USING(venue_id) WHERE p.installation_id=$1 AND h.kind='staff' AND h.assigned_hostname=$2",[id,body.hostname])).rowCount;
+  }))throw new AccountHttpError(403,'forbidden');
   if(action==='dns'){
    const records=await store.hostnameInstructions(id,kind,body.hostname!);await transaction(pool,authorize);
    return c.json({installationId:id,kind,hostname:body.hostname!,records});

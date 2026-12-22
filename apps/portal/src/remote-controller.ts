@@ -77,7 +77,7 @@ export class RemoteController {
  }
  expireForward(now=Date.now()){if(this.view?.publicForward&&Date.parse(this.view.publicForward.expiresAt)<=now)this.view={...this.view,publicForward:null};}
  #clearForward(){if(this.view?.publicForward)this.view={...this.view,publicForward:null};}
- #accept(value:RemoteView){this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
+ #accept(value:RemoteView){if(value.changeable&&!value.changeable.includes(this.kind))this.kind=value.changeable[0]!;this.view={...value,publicForward:value.publicForward??null};this.expireForward();}
  async load(){return this.#load(false);}
  async #load(reconcile:boolean){
   if(!this.#account||!this.installationId||this.pending||(!reconcile&&this.waiting))return;
@@ -119,13 +119,19 @@ export class RemoteController {
   this.#changed();
   return false;
  }
+ /** Review a return to the assigned name, which needs no DNS lookup. */
+ useAssigned(kind:RemoteKind){
+  if(!this.view?.names||this.view.revoked||this.pending||this.waiting)return;
+  this.error=undefined;this.notice=undefined;this.confirmation={kind,hostname:this.view.names[kind].assigned,revision:this.view.revision,records:[]};this.#changed();
+ }
+ #saved(kind:RemoteKind){this.notice=this.view?.changeable?.includes(kind)===false?'remoteNameSaved':'remoteSaved';}
  async preview(){
   if(!this.#account||!this.view?.names||this.view.revoked||!this.installationId||this.pending||this.waiting||!this.hostnameChanged)return;
   const hostname=this.hostname.trim().toLowerCase().replace(/\.$/,''),kind=this.kind,revision=this.view.revision,id=this.installationId,generation=this.#generation;
   this.confirmation=undefined;this.error=undefined;this.notice=undefined;
   if(!remoteHostname(hostname)){this.error='remoteInvalid';this.#changed();return;}
   this.hostname=hostname;
-  if(hostname===this.view.names[kind].assigned){this.confirmation={kind,hostname,revision,records:[]};this.#changed();return;}
+  if(hostname===this.view.names[kind].assigned){this.useAssigned(kind);return;}
   this.pending=true;this.#changed();const result=await this.#request<RemoteDns>('/remote-access/dns',{installationId:id,kind,hostname});if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&validRemoteDns(result.value)&&result.value.installationId===id&&result.value.kind===kind&&result.value.hostname===hostname&&result.value.records[0]?.value===this.view?.names?.[kind].assigned)this.confirmation={kind,hostname,revision,records:result.value.records};
   else if(!result.ok)this.#failure(result);else {this.#clearForward();this.error='unavailable';}this.#changed();
@@ -136,13 +142,13 @@ export class RemoteController {
   this.#clearForward();const generation=this.#generation;this.pending=true;this.error=undefined;this.notice=undefined;this.#changed();
   const result=await this.#request<RemoteView>('/remote-access/apply',{installationId:id,kind:change.kind,hostname:change.hostname,expectedRevision:String(change.revision)});if(generation!==this.#generation)return;
   this.pending=false;this.confirmation=undefined;
-  if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id&&result.value.names?.[change.kind].current===change.hostname){this.#accept(result.value);this.notice='remoteSaved';}
+  if(result.ok&&validRemoteView(result.value)&&result.value.installationId===id&&result.value.names?.[change.kind].current===change.hostname){this.#accept(result.value);this.#saved(change.kind);}
   else if(!result.ok){
    this.#failure(result);
    if(result.code==='proof_required'||result.code==='enrollment_required')this.confirmation=change;
    if(result.status===0||result.status>=500||result.status===409){
     this.view=undefined;const refreshed=await this.#load(true);if(generation!==this.#generation)return;
-    if(refreshed?.names?.[change.kind].current===change.hostname)this.notice='remoteSaved';
+    if(refreshed?.names?.[change.kind].current===change.hostname)this.#saved(change.kind);
     else if(!this.error)this.error=result.status===409?'remoteConflict':'remoteUncertain';
    }
   }else{this.view=undefined;this.error='remoteUncertain';}

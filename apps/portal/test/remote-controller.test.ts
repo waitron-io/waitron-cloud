@@ -242,3 +242,22 @@ test('a busy reply address save keeps the server’s retry wait',async()=>{
  c.account('owner');await c.open(id);await c.saveVenueEmail('new@example.test');
  assert.equal(c.venueEmailResult,'failed');assert.ok(c.waiting>0);
 });
+
+test('a list of changeable addresses must name known kinds',()=>{
+ for(const changeable of [undefined,['public'],['staff','public']])assert(validRemoteView({...view,changeable}));
+ for(const changeable of [[],['admin'],'public',null])assert.equal(validRemoteView({...view,changeable}),false);
+});
+test('with only the public address changeable, editing starts there and the assigned staff name can still return',async()=>{
+ const calls:{path:string;body?:Record<string,unknown>}[]=[],custom={...view,changeable:['public'],names:{...view.names,staff:{...view.names.staff,current:dns.hostname}}};
+ const c=new RemoteController(()=>{},async<T>(path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
+  calls.push({path,body});return {ok:true,value:(path.endsWith('/apply')?{...view,changeable:['public'],revision:2}:custom) as T};
+ });
+ c.account('owner');await c.open(id);
+ assert.equal(c.kind,'public');assert.equal(c.hostname,view.names.public.current);
+ c.useAssigned('staff');
+ assert.deepEqual(c.confirmation,{kind:'staff',hostname:view.names.staff.assigned,revision:1,records:[]});
+ assert.equal(c.hostname,view.names.public.current,'the public field keeps its own name');
+ await c.apply();
+ assert.deepEqual(calls.at(-1),{path:'/remote-access/apply',body:{installationId:id,kind:'staff',hostname:view.names.staff.assigned,expectedRevision:'1'}});
+ assert.equal(c.view?.names?.staff.current,view.names.staff.assigned);assert.equal(c.notice,'remoteNameSaved');
+});
