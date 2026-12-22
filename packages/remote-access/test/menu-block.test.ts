@@ -48,9 +48,10 @@ test('two blocks sent together leave one, and a block waits for the venue lock',
  const sent=await transaction(db.pool,async client=>{
   await client.query('SELECT id FROM venues WHERE id=$1 FOR NO KEY UPDATE',[venueId]);
   const blocker=Number((await client.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
-  const both=Promise.allSettled([block(venueId),block(venueId)]);
+  // The barrier must see a waiter that this transaction blocks, so the second joins the queue after the first.
+  const first=Promise.allSettled([block(venueId)]);
   await waitLock(db.secondPool,db.schema,'SELECT id FROM venues',blocker);
-  return {both};
+  return {both:Promise.all([first,Promise.allSettled([block(venueId)])]).then(results=>results.flat())};
  });
  const results=await sent.both;
  assert.deepEqual(results.map(result=>result.status).sort(),['fulfilled','rejected']);
