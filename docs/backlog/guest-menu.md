@@ -41,6 +41,7 @@ Once it passes, remove the three pilot settings together: `CLOUD_PRODUCTION_GUES
 
 The owner’s 13 November direction still applies: “Online ordering requires forwarding cloud requests to the server.”
 The [ordering contract](../waitron-integration-contract.md#online-ordering-version-1) (D751, cleared by the watcher on 22 December 2026) gives ordering its own
-allowances, apart from the menu’s, and does not use the browser check. Nothing is built. Cloud’s half is three pull requests in
-`packages/remote-access`: pages and reads with their limits, orders and SumUp’s notification, and the page with the venue’s phone
-number. The load test with 60 phones at one address and SumUp’s first real notification come before a customer uses it.
+allowances, apart from the menu’s, and does not use the browser check. Cloud’s half is three pull requests in
+`packages/remote-access`. The first is built: the pages and reads, with their limits. Still to build: orders and SumUp’s
+notification, with the menu’s allowance raised from 160 to 1,200 a minute; then the page with the venue’s phone number. No box may
+offer ordering before orders can be sent. The load test with 60 phones at one address and SumUp’s first real notification come before a customer uses it.
