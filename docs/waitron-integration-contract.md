@@ -3333,7 +3333,8 @@ interface Live {
 
 `paused` with `opensAt: null` means until staff turn it back on. `times` holds today's times that can
 still be chosen; a full one is left out. A period with no online orders adds no times. `soldOut.products`
-lists dishes, variants, extras and set-menu choices alike, by product id.
+lists dishes, variants, extras and set-menu choices alike, by product id. `live` never says whether anyone is
+at a table, and neither it nor `check` takes the box's write lock.
 
 **`GET /_order/api/menu/<menuVersionId>/<language>`**: public, no pass, `max-age=60`. Only a menu version
 that some `live` answer names now is served; any other is `404 menu.not_current`. The reply is
@@ -3414,14 +3415,14 @@ or once paid, as the spec says.
 
 **`POST /_order/api/check`** and **`POST /_order/api/orders`** take the same body. `check` writes
 nothing and needs no `submissionId`; the page calls it when the guest opens the order. `orders` does
-the same check again and then acts.
+the same check again and then acts. A `check` with `table` needs the table visit.
 
 ```ts
 interface OrderBody {
   submissionId?: string;            // required by /orders
   menuVersionId: string;            // the menu the guest chose from
   dishes: (DishLine | SetMenuLine)[];   // 1 to 50
-  expectedTotal: string;            // what the phone showed
+  expectedTotal: string;            // what the phone showed: compared, never used as a price
   collection?: {                    // no pass: a collection order
     at: string | null;              // null is Now
     name: string;                   // 1 to 80 characters; check may leave name and email out
