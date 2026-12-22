@@ -66,6 +66,11 @@ Certificate trust uses Node's certificate store; custom deployments can add a tr
 CA through `NODE_EXTRA_CA_CERTS`. The adapter always verifies the relay certificate and completes authentication
 before sending message data; a trusted certificate alone is not enough.
 
+On one host, the [email worker profile](../deploy/one-host/README.md#invite-one-owner)
+runs this worker. Set `CLOUD_SIGNUP_EMAIL` on the account service to send signup links to
+one address only. Any other address gets the same reply and no email. Without the setting,
+the account service accepts any address; an empty or invalid value stops it at start.
+
 Run `pnpm mail:worker` continuously or `pnpm mail:worker --once` for one due message.
 `pnpm mail:status` reads queue counts using only `DATABASE_URL`. Provider failures
 are saved with fixed diagnostic codes; `--once` exits successfully after recording
@@ -84,6 +89,23 @@ A permanent SMTP rejection stops retries. Temporary responses, connection failur
 and authentication/certificate errors retry within the queue's existing limits.
 Correct configuration before the attempts or token lifetime run out. Terminal
 messages cannot be replayed after their encrypted payload has been erased.
+
+## What the live step needs
+
+Each item needs the owner's approval first.
+
+1. **Sign-in policy.** Check and set `CLOUD_FACTOR_POLICY` on the live account service before
+   the first signup. Without it, a correct password in a new browser gets a 503.
+2. **Paris sending in the code.** Spain's trusted policy has no qualified email flow, so
+   Cloud refuses Amazon SES today. The Paris entry is a separate change.
+3. **Sender.** On 7 December 2026 the owner verified the `es.waitron.io` domain and one
+   mailbox in Paris, and an alert arrived with SPF, DKIM and DMARC passing. Check the
+   chosen sender against that setup.
+4. **Sending limit.** Amazon's restricted mode sends only to verified addresses. The invited
+   owner must first click a link in an email from Amazon. Leaving restricted mode is a
+   separate request, needed before a second customer.
+5. **Amazon resources.** A configuration set, a notification topic, two queues with a key and
+   their permissions, and a sending user of its own. Price them before asking.
 
 ## Before enabling live delivery
 

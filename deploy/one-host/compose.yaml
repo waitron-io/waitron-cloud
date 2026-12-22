@@ -53,6 +53,8 @@ services:
       CLOUD_PREPARATION_PAIRING: ${CLOUD_PREPARATION_PAIRING:-false}
       CLOUD_CUSTOMER_MENU_CELLS: ${CLOUD_CUSTOMER_MENU_CELLS:-}
       CLOUD_STAFF_CERTIFICATES: ${CLOUD_STAFF_CERTIFICATES:-0}
+      # A bare key stays absent when unset. The account refuses to start on an empty value.
+      CLOUD_SIGNUP_EMAIL:
       CLOUD_HTTP_HOST: 0.0.0.0
       CLOUD_PORTAL_ORIGIN: https://${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
       CLOUD_PORTAL_ASSETS_DIR: /app/apps/portal/dist
@@ -88,12 +90,38 @@ services:
     stop_grace_period: 12s
     logging: *logging
 
+  email-worker:
+    <<: *cloud
+    profiles: [email]
+    command: [node, packages/registration/src/email-worker-cli.ts]
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: *database-url
+      CLOUD_PORTAL_ORIGIN: https://${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
+      CLOUD_EMAIL_ACTIVE_KEY_ID: ${CLOUD_EMAIL_ACTIVE_KEY_ID:?set CLOUD_EMAIL_ACTIVE_KEY_ID}
+      CLOUD_EMAIL_KEYS: ${CLOUD_EMAIL_KEYS:?set CLOUD_EMAIL_KEYS}
+      # Compose checks required settings even with this profile off, so the worker checks these itself.
+      CLOUD_MAIL_TRANSPORT: smtp
+      CLOUD_SMTP_HOST: ${CLOUD_SMTP_HOST:-}
+      CLOUD_SMTP_PORT: ${CLOUD_SMTP_PORT:-465}
+      CLOUD_SMTP_USER: ${CLOUD_SMTP_USER:-}
+      CLOUD_SMTP_PASSWORD: ${CLOUD_SMTP_PASSWORD:-}
+      CLOUD_MAIL_FROM: ${CLOUD_MAIL_FROM:-}
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    networks: [private]
+    restart: unless-stopped
+    stop_grace_period: 12s
+    logging: *logging
+
   proxy:
     <<: *cloud
     command: [haproxy, -W, -db, -f, /app/deploy/one-host/haproxy.cfg]
     environment:
       CLOUD_HTTPS_HOST: ${CLOUD_HTTPS_HOST:?set CLOUD_HTTPS_HOST}
       CLOUD_DEMO_PAIRING: ${CLOUD_DEMO_PAIRING:-false}
+      CLOUD_INVITED_SIGNUP: ${CLOUD_SIGNUP_EMAIL:+true}
     depends_on:
       account:
         condition: service_healthy

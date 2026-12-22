@@ -5,7 +5,8 @@ for venues running Waitron, including remote access, backups, recovery, hosted
 instances, bookings and reporting.
 
 Registration, account identity, email delivery and a bilingual account portal are implemented;
-no Cloud service is deployed. Start with the [product and platform discussion](docs/product-and-platform.md),
+the Spain account portal is the only deployed service, with signup closed and no customers.
+Start with the [product and platform discussion](docs/product-and-platform.md),
 then the [launch evidence boundary](docs/launch-evidence.md) and the
 [cloud backlog](docs/backlog.md). The [documentation ownership map](docs/documentation-ownership.md)
 records the material moved from Waitron and the shared designs that remain there.

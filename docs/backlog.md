@@ -270,11 +270,12 @@ release checks. See [the remaining consent qualifications](backlog/translation.m
 
 Accounts, sign-in and recovery, pairing, remote access, backups with verified restores,
 monitoring, email, guest menus, translation, handover and the test-only billing pages are
-built and exercised by local or test-Cloud checks only. The portal has Account, Venues, Remote
-access and, for eligible accounts, Billing. **No public Cloud service is deployed;** live
-providers, senders and public deployment remain open. This file owns Cloud product and
-platform work; Waitron's backlog owns the on-prem application and its side of the
-integration. Start with the [product discussion](product-and-platform.md); the
+built and exercised by local or test-Cloud checks. The portal has Account, Venues, Remote
+access and, for eligible accounts, Billing. **Only the Spain account portal is deployed:** it has
+been publicly reachable at `es.waitron.io` since 7 December 2026, with signup closed and no
+customers. Live providers, account email and the other public services remain open. This
+file owns Cloud product and platform work; Waitron's backlog owns the on-prem application
+and its side of the integration. Start with the [product discussion](product-and-platform.md); the
 [launch evidence boundary](launch-evidence.md) separates local proof from what public
 exposure still needs.
 
@@ -942,8 +943,10 @@ implementation or production evidence.
   [Replacement P3](superpowers/plans/2026-10-22-cloud-global-country-split.md)
   leaves public hosting, DNS/certificate delivery and provider qualification open.
   The [one-host account setup](../deploy/one-host/README.md) covers local
-  HTTPS and signed pairing. The Spain pilot still needs owner onboarding and
-  email delivery, the guest-only tunnel and menu switch qualified on the Spain deployment,
+  HTTPS and signed pairing, an email worker, and signup limited to one invited
+  address. Local tests cover each piece. The Spain pilot still needs the full
+  owner journey rehearsed, the [live email step](production-email-implementation.md#what-the-live-step-needs),
+  the guest-only tunnel and menu switch qualified on the Spain deployment,
   a public guest check on the production setup, encrypted off-host backup recovery,
   live qualification of the [outside email alert](../deploy/outside-monitor/README.md)
   and sizing of the complete workload.
