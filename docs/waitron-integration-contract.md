@@ -3248,7 +3248,8 @@ set `GATEWAY_PRODUCTION_GUEST_MENU=1` on the gateway. Run both services with
 owner controls for the selected production venue. The production gateway
 refuses staff TLS passthrough, the old availability and browser challenge
 routes, and test traffic metering with either switch setting. With the switch
-on, it forwards guest menu traffic over HTTPS on port 8443. The gateway needs
+on, it forwards guest menu traffic and the [ordering](#online-ordering-version-1) pages and reads
+over HTTPS on port 8443. Stopping sharing stops both. The gateway needs
 to trust the box’s menu certificate for that connection. Before connecting a
 production box, verify `NODE_ENV=production` on the deployed gateway, including
 with the menu switch off. The switch alone does not remove staff passthrough.
@@ -3303,7 +3304,7 @@ page and table orders, and A2278 the payment.
   totals, times, what may change. If the box cannot be reached, nothing is taken and nothing is kept
   for later. The till never waits for Cloud.
 - Reads are `GET`; pages answer `HEAD` too, and an `/_order/api/` read does not. Cloud answers any other method on a read or page
-  with 405 (`request.method` under `/_order/api/`). Everything else is `POST` with `Content-Type: application/json`, except
+  with 405 (`request.method` under `/_order/api/`), and a read or page request that has a body with 413. Everything else is `POST` with `Content-Type: application/json`, except
   [SumUp's notification](#sumups-notification).
 - A private request carries `Authorization: Bearer <pass>`. The pass is either a **table visit**
   (from a table's code) or an **order's key** (from an order's link). There are no cookies.
@@ -3782,9 +3783,10 @@ settled by the load test.
 | Cloud | Menu pages, photos and files, from one address | 160 becomes 1,200 a minute, in a change of its own (D746); 160 until then | The ordering page loads the same photos. At 160, about six guests a minute can open it |
 | Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
+| Cloud | Ordering reads and pages being answered at once, shared copies included | 8 for one venue, 16 for all venues | As the menu's, counted apart from it |
 | Cloud | Open connections from one address | 32, and 60 new in 10 seconds, become 200 and 400 | 60 phones need one each |
 | Cloud | Open guest connections, all venues | 128 becomes 400 | The proxy in front already allows 400 |
-| Cloud | Open connections at the gateway, guests and staff | 512 becomes 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 are for staff |
+| Cloud | Open connections at the gateway, guests and staff | 512 becomes 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the production menu gateway does not |
 | Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |
 | Box | One pass | 30 reads and 20 `POST`s a minute | One phone cannot use up the room's allowance |
 | Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286 |
@@ -3811,7 +3813,7 @@ has. Read-only menu pages keep "Try again shortly."
 - **What Cloud stores.** `venue.name` and `venue.phone` from the last good `live` reply for that hostname, `collect` before an area's, in the
   gateway's own state folder so that a gateway restart keeps them. Each reply replaces them, and they go when the
   venue leaves the gateway's signed list. Nothing else from any ordering request or reply is stored, apart from the shared public
-  copies of `live` and `menu` in memory. Names, emails and allergies pass through and are never logged.
+  copies of `live`, `menu` and `collect` in memory. Names, emails and allergies pass through and are never logged.
 - With no number known, the page has no **Call**.
 
 ### The paths
@@ -3861,11 +3863,13 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 
 **What Cloud checks, in order:** the hostname and its signed route (today's check); the path; the address's allowance; the
 method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit and no
-chunked body; no upgrade; a place at the box; and that sharing is allowed for the venue. It passes on only `Accept`,
-`Accept-Language`, `Authorization`, `Content-Type`, `Content-Length` and `Origin`, never a cookie or the guest's address. It does not judge a pass: only the box can.
+chunked body; no upgrade; a place at the box; and that sharing is allowed for the venue. It passes on `Accept` and
+`Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order and the table); and on a `POST` also
+`Content-Type`, `Content-Length` and `Origin`. It never passes on a cookie or the guest's address. It does not judge a pass: only the box can.
 
 **After a `POST` has reached the box, its reply is always passed back.** Today Cloud checks sharing again before it
-releases a reply; for a `POST` that would tell a guest "no" about an order the kitchen already has. Reads keep the second check.
+releases a reply; for a `POST` that would tell a guest "no" about an order the kitchen already has. Reads keep the second check,
+and Cloud makes it once it has the whole reply.
 Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 404 that is not JSON becomes `ordering.not_offered`, and a
 429 that is not JSON becomes `limit.reached`. Any 5xx, and any other reply that is not a 200, is cut off or is over 2 MiB, becomes
 `503 venue.unavailable`. Only a 200 to `live`, `menu` or `collect` is ever shared; every other reply is sent on with

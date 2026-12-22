@@ -7,7 +7,9 @@ milestone exposes only `/public/availability`. It does not publish menus or book
 
 The [D88 public access/A951 proposal](waitron-integration-contract.md#public-access-and-a951-proposed)
 adds menu, booking, online-order and table-QR scope for the Cloud step soon after
-go-live, not go-live itself. It is unapproved and unimplemented. The existing
+go-live, not go-live itself. It is unapproved and unimplemented. For ordering,
+[Online ordering, version 1](waitron-integration-contract.md#online-ordering-version-1) replaces it: the owner
+approved the design, and the gateway passes its pages and reads when a guest-menu switch is on. The existing
 `/_cloud/*` challenge handlers stay local to the gateway; they are not upstream
 business routes. Neither this local proof nor source reading qualifies the added scope.
 
@@ -548,7 +550,9 @@ counters without request contents. Service health is separate from desired confi
 the integration reports health only after the real HTTPS probes succeed.
 
 The public allowlist rejects manager/setup/sync/media routes, upgrades and arbitrary
-paths. Upstream requests discard cookies, authorization and forwarded headers. Staff
+paths. Upstream requests discard cookies and forwarded headers. They discard authorization too,
+except on the order and table [ordering reads](waitron-integration-contract.md#the-paths), which are open
+only with a guest-menu switch on. Staff
 passthrough has connection limits but cannot inspect encrypted staff requests. Proof of
 work adds a cost to automation; it does not identify humans or stop a determined client
 with enough resources. Callers sharing an IPv4 address or an IPv6 /64 network
@@ -615,7 +619,8 @@ The real gateway profile sends solved and unsolved challenges, checks cross-host
 cookies, blocks staff paths and forged proxy headers, disconnects one venue while
 calling the other, and recovers it. Reused HTTPS connections isolate the public
 gate's request budget from HAProxy's connection budget. A separate burst opens 80
-fresh connections across both venues. Restart checks demonstrate recovery, not a
+fresh connections across both venues. It still requires some of them to be refused, which
+is not expected since the connection limits rose on 22 December 2026 (not run since). Restart checks demonstrate recovery, not a
 persistent distributed allowance.
 
 A companion profile uses the unchanged public gate and two controlled HTTPS
@@ -646,7 +651,7 @@ IPv6 addresses share the corresponding IPv4 allowance. The gate tracks at most
 and access cookies remain bound to the full client address, even within one /64.
 The gate has 64 upstream slots across all sources and venues.
 Challenge requests also spend that allowance. HAProxy separately configures at most
-32 concurrent connections and a connection rate of 60 per ten seconds per full
+200 concurrent connections and a connection rate of 400 per ten seconds per full
 client address, rather than per /64. Its IPv6 connection accounting still needs
 deployment qualification. Solving a challenge grants no separate allowance. A valid
 customer can therefore receive a refusal because another customer shares their address or
@@ -662,7 +667,8 @@ node --test packages/remote-access/test/public-gate.test.ts
 
 These checks use real HTTP and HTTPS sockets with an injected clock. The
 2026-09-30 receipt remains a historical measurement of its named revisions; it
-does not measure the IPv6 grouping policy or qualify a production deployment.
+measures neither the IPv6 grouping policy nor the connection limits raised on 22 December 2026,
+and does not qualify a production deployment.
 
 The profile retains those policy values. You still need to choose per-venue
 fairness and an authenticated automated-client policy. These local synthetic
