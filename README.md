@@ -47,7 +47,7 @@ your account. The [account HTTP API](packages/account-http/README.md)
 exposes signup, sessions and
 recovery with shared request limits. Run it with `pnpm account:serve` after configuring
 the database, keys and origin and applying migrations. Local venue pairing and
-service adapters are implemented; live provider setup and deployment remain open.
+service adapters are implemented; live provider setup and deployment of the other services remain open.
 
 ## Run the account portal
 

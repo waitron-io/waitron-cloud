@@ -29,7 +29,7 @@ are not qualified by that run. Password fallback with an enrolled passkey now re
 a six-digit email code before a session; see the [HTTP flow and focused test commands](../packages/account-http/README.md).
 Email recovery remains available. Optional [authenticator-app protection](authenticator-app.md) now adds a second step to
 password sign-in. Email reset keeps the factor and saved codes; successful factor changes
-end every session. Live delivery and production factor policy remain deployment work.
+end every session. Live delivery and setting Spain's chosen sign-in policy on the live service remain deployment work.
 
 Store only hashes of session and CSRF tokens. Keep Waitron's 30-minute sliding idle
 limit and passive-polling distinction. Add a 12-hour absolute limit for this internal

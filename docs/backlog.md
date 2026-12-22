@@ -941,15 +941,15 @@ implementation or production evidence.
   portal outage, including credential expiry and revocation.
 - **Independent countries and the worldwide admin console (P3 / D112-S).** The
   [Replacement P3](superpowers/plans/2026-10-22-cloud-global-country-split.md)
-  leaves public hosting, DNS/certificate delivery and provider qualification open.
+  leaves public hosting beyond the Spain account portal, DNS/certificate delivery and
+  provider qualification open.
   The [one-host account setup](../deploy/one-host/README.md) covers local
   HTTPS and signed pairing, an email worker, and signup limited to one invited
-  address. On 22 December 2026 an invited owner signed up, paired a test box and reset
-  a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
+  address. On 22 December 2026 an invited owner signed up, paired a Waitron
+  server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
   still needs the [live email step](production-email-implementation.md#what-the-live-step-needs),
   the guest-only tunnel and menu switch qualified on the Spain deployment,
-  a public guest check on the production setup, encrypted off-host backup recovery,
-  live qualification of the [outside email alert](../deploy/outside-monitor/README.md)
+  a public guest check on the production setup, encrypted off-host backup recovery
   and sizing of the complete workload.
   D713 makes one named preproduction box available for the gateway check with
   [temporary settings](waitron-integration-contract.md#box-tunnel-key-submission).

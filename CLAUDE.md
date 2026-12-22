@@ -9,8 +9,8 @@ by topic, and the [integration contract](docs/waitron-integration-contract.md) c
 between the two.
 
 **The only public Cloud service is the Spain account portal**, reachable at `es.waitron.io` since
-7 December 2026 with sign-up closed and no customers. Everything else was proved locally or on a
-test Cloud ([launch-evidence.md](docs/launch-evidence.md)).
+7 December 2026 with sign-up closed and no customers. Everything else a customer would use was proved
+only locally or on a test Cloud ([launch-evidence.md](docs/launch-evidence.md)).
 
 Waitron's own `CLAUDE.md` does not apply here, and neither do its commands: this repository has no
 `wa-wt`, no `pnpm reap` and no Drizzle.

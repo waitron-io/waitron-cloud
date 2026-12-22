@@ -22,6 +22,9 @@ authority and runtime qualification remain open.
 
 ## 1. Why
 
+> 22 December 2026: the Spain account portal has been public since 7 December, with signup closed
+> and no customers. The paragraph below records the position in October.
+
 No public Cloud service exists yet ([backlog](../../backlog.md): "No public cloud service is
 deployed"). Remote access and backups are the agreed first paid services, and Waitron's
 customer-facing features (online booking, table QR ordering, online ordering, delivery)

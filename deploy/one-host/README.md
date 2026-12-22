@@ -40,14 +40,24 @@ CLOUD_SMTP_PASSWORD=<application credential>
 CLOUD_MAIL_FROM=accounts@example.test
 ```
 
-Then add `--profile email` to the same `up` command, which starts the email worker and opens the signup pages. Keep the profile on every later command: `down` without it leaves the worker running.
+If a private authority signed the relay's certificate, set `CLOUD_SMTP_CA_FILE` to the absolute path of that authority's PEM file.
+
+The address opens the signup pages. `--profile email` on the same `up` command starts the email worker, and without it nobody receives the link. Keep the profile on every later command: `down` without it leaves the worker and its network running.
 
 ```sh
 docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
   -f deploy/one-host/compose.yaml --profile email up -d --wait --wait-timeout 90
 ```
 
-Cloud sends a signup link to that address only. Anyone else who asks gets the same reply and no email. The proxy learns that signup is open but not the address. Leave `CLOUD_SIGNUP_EMAIL` out of the file to keep signup closed: an empty or invalid value stops the account service at start. The worker exits if a mail setting is missing, and Compose restarts it. The relay must follow the [worker's TLS and sign-in rules](../../docs/production-email-implementation.md#configure-the-worker).
+`up` succeeds even when a mail setting is wrong or the relay is unreachable. Check delivery yourself: request the owner's link on the signup page, then read the queue counts. `sent` should rise; a message that stays `pending` was not delivered.
+
+```sh
+docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
+  -f deploy/one-host/compose.yaml --profile email \
+  exec email-worker node packages/registration/src/email-worker-cli.ts --status
+```
+
+Cloud sends a signup link to that address only. Anyone else who asks gets the same reply and no email, and a link sent earlier to another address stops working. The proxy learns that signup is open but not the address. Leave `CLOUD_SIGNUP_EMAIL` out of the file to keep signup closed: an empty or invalid value stops the account service at start. The worker exits if a mail setting is missing or malformed, and Compose keeps restarting it. The relay must follow the [worker's TLS and sign-in rules](../../docs/production-email-implementation.md#configure-the-worker).
 
 While the address is set, a person invited to take over a business cannot create an account. You can name one address only.
 
