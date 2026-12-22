@@ -1,7 +1,6 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import {mailDateTime} from './mail-dates.ts';
 import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
@@ -27,17 +26,11 @@ const copy = {
 const unended=(text:string)=>text.trim().replace(/\.$/,'');
 const sentence=(text:string)=>/[.!?…]$/.test(text.trim())?text.trim():`${text.trim()}.`;
 
-const calendarDay=(day:string,locale:AccountLocale)=>{
-  const parts=Object.fromEntries(new Intl.DateTimeFormat(locale==='es'?'es-ES':'en-US',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
-    .formatToParts(new Date(day)).map(({type,value})=>[type,value]));
-  return `${parts.day} ${parts.month} ${parts.year}`;
-};
-
 /** The restriction's reasons, which the law asks us to send with every block. */
 function menuBlockedMail(origin:URL,message:MenuBlockedNotice,locale:AccountLocale):{subject:string;text:string}{
   const {ground,rule,facts,explanation,reportLed,authority,orderReference,scope,challenge,contactEmail}=message;
   const when=mailDateTime(message.blockedAt,locale);
-  const orderDay=ground==='order'?calendarDay(message.orderDate!,locale):'';
+  const orderDay=ground==='order'?mailDay(message.orderDate!,locale,'UTC'):'';
   const link=new URL('/account/remote-access',origin);
   link.hash=new URLSearchParams({lang:locale}).toString();
   if(locale==='es'){
