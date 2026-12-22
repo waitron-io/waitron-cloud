@@ -59,8 +59,8 @@ test('one-host publishes HTTPS and keeps the production account and database pri
   assert.deepEqual(account.command, ['node', 'deploy/local-stack/schema-consumer.mjs', 'packages/account-http/src/server-cli.ts']);
 });
 
-test('one-host confines credentials and leaves the menu disabled', () => {
-  const {services} = deployment({}, {profiles: ['email']});
+test('one-host confines credentials and never passes the pilot menu setting', () => {
+  const {services} = deployment({}, {profiles: ['email', 'menu']});
   for (const [name, service] of Object.entries(services)) {
     const env = service.environment ?? {};
     assert.equal(env.CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID, undefined, name);
@@ -168,13 +168,8 @@ test('one-host adds the menu gateway and worker only when the menu is on', t => 
   writeFileSync(join(remote, 'worker.env'), 'AWS_SECRET_ACCESS_KEY=sample-aws-key\nCLOUD_DNS_SUFFIX=menus.example.test\n');
   const settings = {CLOUD_REMOTE_DIR: remote, CLOUD_GATEWAY_CELL: 'preparation', CLOUD_GATEWAY_SUBNET: '7',
     CLOUD_GATEWAY_CELL_ID: '22222222-2222-4222-8222-222222222222', CLOUD_GATEWAY_UDP_BIND: '192.0.2.10:51820'};
-  const compose = overrides => {
-    const result = render(overrides);
-    assert.equal(result.status, 0, result.stderr);
-    return JSON.parse(result.stdout);
-  };
-  assert.deepEqual(Object.keys(compose(settings).services).sort(), ['account', 'migrate', 'postgres', 'proxy']);
-  const {services, volumes} = compose({...settings, COMPOSE_PROFILES: 'menu'});
+  assert.deepEqual(Object.keys(deployment(settings).services).sort(), ['account', 'migrate', 'postgres', 'proxy']);
+  const {services, volumes} = deployment({...settings, COMPOSE_PROFILES: 'menu'});
   assert.deepEqual(Object.keys(services).sort(), ['account', 'gateway', 'menu-worker', 'migrate', 'postgres', 'proxy']);
   const {gateway, 'menu-worker': worker, proxy, account} = services;
 

@@ -90,6 +90,7 @@ async function preparationMenu(t:TestContext){
  const healthy:ProbeServiceResult={status:'healthy',checkedAt:new Date().toISOString(),elapsedMs:1,
   certificate:{notBefore:'2026-01-01T00:00:00.000Z',notAfter:'2027-01-01T00:00:00.000Z',fingerprint256:'fixture'}};
  return {...f,pool,preparation,production,
+  provision:(installationId:string,cellId:string)=>remote.provision(installationId,cellId,key()),
   async check(scope:{cellId:string;environment?:'test'|'production'}){
    let probes=0;
    await checkGuestReadiness(pool,{venueId:f.venueId,...scope},new AbortController().signal,async()=>{probes++;return healthy;});
@@ -102,6 +103,7 @@ async function preparationMenu(t:TestContext){
 test('guest readiness marks a preparation venue ready',async t=>{
  const f=await preparationMenu(t);
  assert.equal(await f.check({cellId:f.preparation}),0);
+ assert.equal(await f.check({cellId:f.production,environment:'test'}),0);
  assert.equal(await f.state(),'provisioning');
  assert.equal(await f.check({cellId:f.preparation,environment:'test'}),1);
  assert.equal(await f.state(),'ready');
@@ -131,4 +133,11 @@ test('guest readiness refuses a venue outside its cell environment and an expire
  assert.deepEqual(await guestProbeScopes(pool,cells),listed);
  assert.equal(await f.check({cellId:f.preparation,environment:'test'}),1);
  assert.equal(await f.state(),'ready');
+
+ const other=await registerGuestMenuInstallation(pool,f.owner,'production');
+ await f.provision(other.installationId,f.production);
+ assert.deepEqual(await guestProbeScopes(pool,{...cells,production:randomUUID()}),listed);
+ assert.deepEqual(await guestProbeScopes(pool,{...cells,preparation:randomUUID()}),
+  [{venueId:other.venueId,cellId:f.production,environment:'production'}]);
+ assert.deepEqual(await guestProbeScopes(pool,{production:f.preparation,preparation:f.production}),[]);
 });
