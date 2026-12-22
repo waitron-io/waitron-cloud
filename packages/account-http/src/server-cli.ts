@@ -68,7 +68,7 @@ try {
   const localMetrics=metricsFlag==='1'?{host:'0.0.0.0',port:9092}:undefined;
   const config = accountHttpConfig(process.env);
   if (config.production && !config.turnstile) console.warn('Turnstile is disabled for account email requests');
-  if (config.production && !config.company) console.warn(`The contact page is off; these settings are empty: ${companySettingNames}`);
+  if (config.production && config.contactEmail && !config.company) console.warn(`The contact page is off; these settings are empty: ${companySettingNames}`);
   const billingMethods=billingMethodsOptionsFromEnv(process.env,planMode,billingAccount,config.portalOrigin);
   const factor = factorConfigFromEnv(process.env);
   const passwordScreening = await passwordScreeningFromEnv(process.env);

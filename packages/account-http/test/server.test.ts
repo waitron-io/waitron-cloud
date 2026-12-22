@@ -487,14 +487,15 @@ test('CLI refuses malformed test plan flags before opening a listener',async()=>
  }
 });
 
-test('CLI names a missing company setting, and warns in production when all are missing',async t=>{
+test('CLI names a missing company setting, and warns in production when all are missing beside a contact address',async t=>{
  const partial=await cli({CLOUD_COMPANY_NAME:'private-company'}).exited;
  assert.deepEqual([partial.code,partial.stdout,partial.stderr],[1,'','CLOUD_COMPANY_ADDRESS is empty but other company settings are set\n']);
  const directory=await mkdtemp(join(tmpdir(),'cloud-company-cli-'));t.after(()=>rm(directory,{recursive:true}));
  const corpus=join(directory,'passwords.sha256');await writeFile(corpus,'33'.repeat(32)+'\n');
  const names=['CLOUD_COMPANY_NAME','CLOUD_COMPANY_ADDRESS','CLOUD_COMPANY_TAX_NUMBER','CLOUD_COMPANY_REGISTER_ENTRY'];
  const warning=`The contact page is off; these settings are empty: ${names.join(', ')}\n`;
- for(const [settings,warned] of [[{},true],[Object.fromEntries(names.map(name=>[name,'Synthetic'])),false]] as const){
+ for(const [settings,warned] of [[{},false],[{CLOUD_CONTACT_EMAIL:'contact@example.test'},true],
+  [{CLOUD_CONTACT_EMAIL:'contact@example.test',...Object.fromEntries(names.map(name=>[name,'Synthetic']))},false]] as const){
   const running=cli({NODE_ENV:'production',CLOUD_PORTAL_ORIGIN:'https://example.invalid',CLOUD_COMPROMISED_PASSWORD_CORPUS:corpus,...settings});
   try{await running.ready();}finally{assert.equal((await running.stop()).stderr.includes(warning),warned);}
  }
