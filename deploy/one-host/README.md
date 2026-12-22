@@ -25,7 +25,7 @@ curl --fail --cacert "$HOME/.config/waitron-one-host/local-ca.pem" \
   https://account.example.test:8443/api/health/ready
 ```
 
-Use the certificate authority that signed your local certificate in `--cacert`. Open the same origin in a browser to reach the portal. The account waits for the migration job to finish and checks the recorded migrations before listening. The HTTPS proxy is the only service with a host port. It replaces incoming forwarding headers with the peer address it sees. When Docker forwards loopback connections from its bridge gateway, those connections share the gateway’s rate limit.
+Use the certificate authority that signed your local certificate in `--cacert`. Open the same origin in a browser to reach the portal. The account waits for the migration job to finish and checks the recorded migrations before listening. The HTTPS proxy is the only service with a host port unless you [add the guest menu](#add-the-guest-menu). It replaces incoming forwarding headers with the peer address it sees. When Docker forwards loopback connections from its bridge gateway, those connections share the gateway’s rate limit.
 
 ## Invite one owner
 
@@ -74,3 +74,159 @@ With a local gateway and DNS fixture, set `CLOUD_CUSTOMER_MENU_CELLS` to the rea
 ## Stop the stack
 
 To stop the stack while keeping pairing data, run the same Compose command with `down` instead of `up -d --wait --wait-timeout 90`. Keep the PostgreSQL volume and the same runtime keys when bringing it back up.
+
+## Add the guest menu
+
+Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once.
+
+**Do not print a QR code from a preparation venue yet.** This stack cannot turn a preparation venue into the real one, so its menu address would be lost. Leave `CLOUD_DEMO_PAIRING` off.
+
+A *cell* is one gateway with its own range of box addresses. Create both cells, `production` for real venues and `preparation` for preparation venues. Run one gateway at a time, because each needs UDP port 51820 on its own public address. A second venue of the other kind needs a second public address first (about 3.65 US dollars a month) and a second gateway, which this stack does not run.
+
+### Create the private folder
+
+Run these commands once, from the repository root, as the account that runs Compose. **Running them again replaces the keys and cuts off every paired box.** They make folders with mode 0700 and files with mode 0600, all owned by you.
+
+```sh
+umask 077
+remote="$HOME/.config/waitron-one-host/remote"
+image=waitron-cloud-local-stack:one-host
+mkdir -p "$remote"/gateway/{production,preparation} "$remote"/worker/public-keys \
+  "$remote"/out/{production,preparation}/public-certs
+openssl genpkey -algorithm ed25519 -out "$remote/worker/signing.key"
+openssl pkey -in "$remote/worker/signing.key" -pubout -out "$remote/gateway/issuer.pem"
+openssl rand -out "$remote/gateway/bot.key" 32
+openssl genrsa -out "$remote/worker/acme-account.key" 2048
+for cell in production preparation; do
+  docker run --rm "$image" wg genkey > "$remote/gateway/$cell/wireguard.key"
+  echo "$cell public key: $(docker run --rm -i "$image" wg pubkey < "$remote/gateway/$cell/wireguard.key")"
+done
+cp deploy/one-host/worker.example.json "$remote/worker/worker.json"
+touch "$remote/worker.env"
+```
+
+Run `uuidgen | tr A-Z a-z` twice for the two cell ids. In `worker/worker.json`, replace the two sample `cellId` values and the sample email address. The certificate authority sends its notices to that address.
+
+Fill in `worker.env`. Only the worker receives it. `docker compose config` prints it, so do not share that output. If both names live in one hosted zone, repeat its id.
+
+```dotenv
+AWS_ACCESS_KEY_ID=
+AWS_SECRET_ACCESS_KEY=
+CLOUD_DNS_ZONE_ID=
+CLOUD_DNS_SUFFIX=es.waitron.io
+CLOUD_DNS_PREPARATION_ZONE_ID=
+CLOUD_DNS_PREPARATION_SUFFIX=prep.es.waitron.io
+```
+
+**Back up the whole folder.** Losing a cell's `wireguard.key` cuts off every box paired to it. `worker/public-keys` holds the menu names' private keys. On Linux the worker writes its files as root, so copy the folder as root.
+
+### Set the names, port and AWS permission
+
+Menu names sit directly under `es.waitron.io`, for real and preparation venues alike. A preparation venue's staff name sits under `prep.es.waitron.io`.
+
+Add an address record for each cell's endpoint name, pointing to this machine, and open UDP 51820 and TCP 443. Boxes accept only port 51820.
+
+Give the worker its own AWS key with only this permission. Keep the three `Null` conditions: without them, a request that leaves a field out is allowed. The [Cloud DNS policy](../aws/modules/dns/main.tf) uses the same shape. This narrower version has not been tried on AWS.
+
+```json
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Effect": "Allow",
+      "Action": "route53:ChangeResourceRecordSets",
+      "Resource": "arn:aws:route53:::hostedzone/<zone id>",
+      "Condition": {
+        "ForAllValues:StringLike": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": [
+            "_acme-challenge.*.es.waitron.io", "v-*.es.waitron.io", "staff-v-*.es.waitron.io"
+          ]
+        },
+        "ForAllValues:StringEquals": {
+          "route53:ChangeResourceRecordSetsRecordTypes": ["TXT", "CNAME"],
+          "route53:ChangeResourceRecordSetsActions": ["UPSERT", "DELETE"]
+        },
+        "Null": {
+          "route53:ChangeResourceRecordSetsNormalizedRecordNames": "false",
+          "route53:ChangeResourceRecordSetsRecordTypes": "false",
+          "route53:ChangeResourceRecordSetsActions": "false"
+        }
+      }
+    },
+    {"Effect": "Allow", "Action": "route53:GetChange", "Resource": "arn:aws:route53:::change/*"}
+  ]
+}
+```
+
+In these patterns `*` also matches dots, so they cover the `prep.es.waitron.io` names. If those names have their own hosted zone, add its ARN to `Resource`.
+
+### Create the cells and start
+
+Add these settings to the `.env` file. The gateway settings choose which cell it serves, and its range number must match the cell's `subnet` below. Add `CLOUD_PREPARATION_PAIRING=true` to let a preparation box pair.
+
+```dotenv
+COMPOSE_PROFILES=menu
+CLOUD_CUSTOMER_MENU_CELLS=<production cell id>,<preparation cell id>
+CLOUD_STAFF_CERTIFICATES=1
+CLOUD_REMOTE_DIR=<absolute path of the private folder>
+CLOUD_GATEWAY_CELL=preparation
+CLOUD_GATEWAY_CELL_ID=<preparation cell id>
+CLOUD_GATEWAY_SUBNET=2
+CLOUD_GATEWAY_UDP_BIND=<listening IP>:51820
+```
+
+Save one file for each cell in the private folder's `worker` directory. This is `production.json`:
+
+```json
+{
+  "id": "11111111-1111-4111-8111-111111111111",
+  "country": "ES",
+  "provider": "aws",
+  "environment": "production",
+  "suffix": "es.waitron.io",
+  "zone": "es.waitron.io",
+  "subnet": 1,
+  "publicKey": "<production public key>",
+  "endpoint": "production.example.test:51820"
+}
+```
+
+For `preparation.json`, use the preparation id, public key and endpoint name, `"environment": "test"`, `"subnet": 2` and `prep.es.waitron.io` for both `suffix` and `zone`. Then create the cells and start. The gateway cannot become healthy until its cell exists.
+
+```sh
+compose() { docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml "$@"; }
+for cell in production preparation; do
+  compose run --rm worker node packages/remote-access/src/operator-cli.ts cell "/worker/$cell.json"
+done
+compose up -d --wait --wait-timeout 90
+```
+
+The portal does not depend on the gateway, so this command can fail while the portal works. Run `compose ps` to see which service is unhealthy.
+
+### Check that it works
+
+The gateway turns unhealthy within about ten minutes of the worker stopping, and its menus close. It stays healthy when the worker cannot write DNS or get a certificate, and nothing is printed. Check for that with:
+
+```sh
+compose exec worker node packages/remote-access/src/reconciler-cli.ts /worker/worker.json --status
+```
+
+`retrying` counts jobs that failed and will run again. `failed` counts jobs that stopped after eight tries. Both should be 0.
+
+### Change cell, turn the menu off or restore the database
+
+To serve the other cell, change `CLOUD_GATEWAY_CELL`, `CLOUD_GATEWAY_CELL_ID` and `CLOUD_GATEWAY_SUBNET`, then run `compose up -d gateway`. The first cell's menus close at once. A venue that goes live moves to the production cell, so switch the gateway in the same step: its menu is down until you do.
+
+To turn the menu off, remove both containers, then delete `COMPOSE_PROFILES=menu` from `.env`. Deleting the setting alone leaves them running.
+
+```sh
+compose rm --stop --force gateway worker
+```
+
+After a database restore, delete the gateway's saved list before you start it. The gateway refuses a list older than the one it saved. The volume name starts with the Compose project name and ends with the cell name.
+
+```sh
+compose rm --stop --force gateway
+docker volume rm one-host_gateway-state-preparation
+compose up -d --wait --wait-timeout 90
+```
