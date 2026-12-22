@@ -1,4 +1,5 @@
 import type {Pool} from 'pg';
+import {customerGuestMenuVenueSql,type CustomerMenuCells} from './guest-menu.ts';
 
 export interface RemoteProbeTarget {
  installationId:string;
@@ -31,25 +32,33 @@ export class RemoteProbeStore {
  }
 }
 
-export interface GuestReadinessScope {venueId:string;cellId:string}
+export interface GuestReadinessScope {venueId:string;cellId:string;environment?:'production'|'test'}
 interface GuestProbeTarget extends Pick<RemoteProbeTarget,'installationId'|'publicHostname'|'revision'> {
  sharingRevision:string;
  blocked:boolean;
  moved:boolean;
 }
 
-export async function guestProbeTarget(client:Pick<Pool,'query'>,{venueId,cellId}:GuestReadinessScope):Promise<GuestProbeTarget|undefined>{
- const {rows}=await client.query<GuestProbeTarget>(`
-  SELECT i.id AS "installationId",i.configuration_revision AS revision,h.hostname AS "publicHostname",
-   COALESCE(m.revision,0)::text AS "sharingRevision",m.state IS NOT DISTINCT FROM 'blocked' AS blocked,
-   h.record_moved_at IS NOT NULL AND h.hostname<>h.assigned_hostname AS moved
-  FROM venues v
-  JOIN remote_placements p ON p.venue_id=v.id AND p.cell_id=$2
-  JOIN remote_cells c ON c.id=p.cell_id AND c.country='ES' AND c.environment='production'
+const guestProbeSource=`FROM venues v
+  JOIN remote_placements p ON p.venue_id=v.id
+  JOIN remote_cells c ON c.id=p.cell_id AND c.country='ES' AND c.environment=v.environment
   JOIN installations i ON i.id=p.installation_id AND i.venue_id=v.id
   JOIN installation_services s ON s.installation_id=i.id AND s.service='remote_access' AND s.state IN ('ready','provisioning')
   JOIN remote_hostnames h ON h.venue_id=v.id AND h.kind='public'
   LEFT JOIN guest_menus m ON m.venue_id=v.id
-  WHERE v.id=$1 AND v.environment='production' AND i.revoked_at IS NULL AND i.superseded_by IS NULL`,[venueId,cellId]);
+  WHERE i.revoked_at IS NULL AND i.superseded_by IS NULL AND ${customerGuestMenuVenueSql}`;
+
+export async function guestProbeScopes(client:Pick<Pool,'query'>,{production,preparation}:CustomerMenuCells):Promise<GuestReadinessScope[]>{
+ const {rows}=await client.query<GuestReadinessScope>(`SELECT v.id AS "venueId",c.id AS "cellId",c.environment ${guestProbeSource}
+  AND (c.id,c.environment) IN (($1::uuid,'production'),($2::uuid,'test')) ORDER BY v.id`,[production,preparation]);
+ return rows;
+}
+
+export async function guestProbeTarget(client:Pick<Pool,'query'>,{venueId,cellId,environment='production'}:GuestReadinessScope):Promise<GuestProbeTarget|undefined>{
+ const {rows}=await client.query<GuestProbeTarget>(`
+  SELECT i.id AS "installationId",i.configuration_revision AS revision,h.hostname AS "publicHostname",
+   COALESCE(m.revision,0)::text AS "sharingRevision",m.state IS NOT DISTINCT FROM 'blocked' AS blocked,
+   h.record_moved_at IS NOT NULL AND h.hostname<>h.assigned_hostname AS moved
+  ${guestProbeSource} AND v.id=$1 AND c.id=$2 AND v.environment=$3`,[venueId,cellId,environment]);
  return rows[0];
 }

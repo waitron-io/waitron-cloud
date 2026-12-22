@@ -1,11 +1,12 @@
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
-import {test} from 'node:test';
+import {test,type TestContext} from 'node:test';
 import {transaction} from '@waitron-cloud/registration';
 import {guestMenuFixture,registerGuestMenuInstallation} from './fixtures/guest-menu.ts';
 import {setGuestMenuBlocked} from '../src/guest-menu.ts';
 import {RemoteAccessStore} from '../src/placement.ts';
 import {checkGuestReadiness} from '../src/guest-readiness.ts';
+import {guestProbeScopes} from '../src/probe-targets.ts';
 import type {ProbeServiceResult} from '../src/probe.ts';
 
 test('guest readiness updates only the current Spain pilot without changing its configuration revision',async t=>{
@@ -71,4 +72,72 @@ test('guest readiness updates only the current Spain pilot without changing its 
  await moveName();
  await check(async()=>assert.fail('moved names do not contact the gateway'));
  assert.equal((await view()).state,'provisioning');
+});
+
+async function preparationMenu(t:TestContext){
+ const f=await guestMenuFixture(),pool=f.db.pool;
+ t.after(()=>f.db.close());
+ await pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[f.venueId]);
+ const remote=new RemoteAccessStore(pool),key=()=>randomBytes(32).toString('base64');
+ const cell=async (environment:'test'|'production',subnet:number)=>{
+  const id=randomUUID();
+  await remote.createCell({id,country:'ES',provider:'aws',environment,suffix:`ready-${environment}.example.test`,
+   subnet,publicKey:key(),endpoint:'gateway.example.test:51820'});
+  return id;
+ };
+ const preparation=await cell('test',47),production=await cell('production',48);
+ await remote.provision(f.installationId,preparation,key());
+ const healthy:ProbeServiceResult={status:'healthy',checkedAt:new Date().toISOString(),elapsedMs:1,
+  certificate:{notBefore:'2026-01-01T00:00:00.000Z',notAfter:'2027-01-01T00:00:00.000Z',fingerprint256:'fixture'}};
+ return {...f,pool,preparation,production,
+  provision:(installationId:string,cellId:string)=>remote.provision(installationId,cellId,key()),
+  async check(scope:{cellId:string;environment?:'test'|'production'}){
+   let probes=0;
+   await checkGuestReadiness(pool,{venueId:f.venueId,...scope},new AbortController().signal,async()=>{probes++;return healthy;});
+   return probes;
+  },
+  async state(){return (await pool.query("SELECT state FROM installation_services WHERE installation_id=$1 AND service='remote_access'",
+   [f.installationId])).rows[0].state;}};
+}
+
+test('guest readiness marks a preparation venue ready',async t=>{
+ const f=await preparationMenu(t);
+ assert.equal(await f.check({cellId:f.preparation}),0);
+ assert.equal(await f.check({cellId:f.production,environment:'test'}),0);
+ assert.equal(await f.state(),'provisioning');
+ assert.equal(await f.check({cellId:f.preparation,environment:'test'}),1);
+ assert.equal(await f.state(),'ready');
+});
+
+test('guest readiness refuses a venue outside its cell environment and an expired demo',async t=>{
+ const f=await preparationMenu(t),{pool,venueId}=f;
+ const cells={production:f.production,preparation:f.preparation};
+ const refused=async(scope:{cellId:string;environment:'test'|'production'})=>{
+  assert.deepEqual(await guestProbeScopes(pool,cells),[]);
+  assert.equal(await f.check(scope),0);
+  assert.equal(await f.state(),'provisioning');
+ };
+ const listed=[{venueId,cellId:f.preparation,environment:'test'}];
+
+ await pool.query('UPDATE remote_placements SET cell_id=$2 WHERE venue_id=$1',[venueId,f.production]);
+ await refused({cellId:f.production,environment:'test'});
+ await refused({cellId:f.production,environment:'production'});
+ await pool.query('UPDATE remote_placements SET cell_id=$2 WHERE venue_id=$1',[venueId,f.preparation]);
+ assert.deepEqual(await guestProbeScopes(pool,cells),listed);
+
+ const demo=(expires:string)=>pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,
+  demo_expires_at=statement_timestamp()+$3::interval WHERE id=$1`,[venueId,f.owner.accountId,expires]);
+ await demo('-1 second');
+ await refused({cellId:f.preparation,environment:'test'});
+ await demo('1 day');
+ assert.deepEqual(await guestProbeScopes(pool,cells),listed);
+ assert.equal(await f.check({cellId:f.preparation,environment:'test'}),1);
+ assert.equal(await f.state(),'ready');
+
+ const other=await registerGuestMenuInstallation(pool,f.owner,'production');
+ await f.provision(other.installationId,f.production);
+ assert.deepEqual(await guestProbeScopes(pool,{...cells,production:randomUUID()}),listed);
+ assert.deepEqual(await guestProbeScopes(pool,{...cells,preparation:randomUUID()}),
+  [{venueId:other.venueId,cellId:f.production,environment:'production'}]);
+ assert.deepEqual(await guestProbeScopes(pool,{production:f.preparation,preparation:f.production}),[]);
 });

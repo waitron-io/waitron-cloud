@@ -17,7 +17,7 @@ for (const {name, config, certificate, targetPort, invited, signup=403} of [
  {name:'one-host TLS proxy opens signup for an invited address and still refuses disguised paths',config:'deploy/one-host/haproxy.cfg',certificate:'/run/one-host/proxy.pem',targetPort:443,invited:'true',signup:200},
 ]) test(name, {timeout:45000},async t=>{
  const configPath = config ? '/input/proxy.cfg' : '/app/deploy/test-cloud/proxy.cfg';
- const program=`import{bootstrapTestCloud}from'/app/deploy/test-cloud/bootstrap.mjs';import{readFile,writeFile}from'node:fs/promises';import{createServer}from'node:http';import{spawn}from'node:child_process';await bootstrapTestCloud('/tmp/private');let cfg=await readFile('${configPath}','utf8');cfg=cfg.replace('${certificate}','/tmp/private/lan/proxy.pem').replace('account:3000','127.0.0.1:3001');if(process.env.MUTATION)cfg=cfg.split('\\n').filter(line=>!line.includes(process.env.MUTATION)).join('\\n');await writeFile('/tmp/proxy.cfg',cfg);const backend=createServer((req,res)=>res.end(JSON.stringify(req.headers)));await new Promise(r=>backend.listen(3001,'127.0.0.1',r));const child=spawn('haproxy',['-W','-db','-f','/tmp/proxy.cfg'],{stdio:'inherit'});child.on('exit',code=>process.exit(code??1));console.log('PUBLIC_CA '+(await readFile('/tmp/private/lan/ca.pem')).toString('base64'));`;
+ const program=`import{bootstrapTestCloud}from'/app/deploy/test-cloud/bootstrap.mjs';import{readFile,writeFile}from'node:fs/promises';import{createServer}from'node:http';import{spawn}from'node:child_process';await bootstrapTestCloud('/tmp/private');let cfg=await readFile('${configPath}','utf8');cfg=cfg.replace('${certificate}','/tmp/private/lan/proxy.pem').replace('account:3000','127.0.0.1:3001').replace('gateway:443','127.0.0.1:4443');if(process.env.MUTATION)cfg=cfg.split('\\n').filter(line=>!line.includes(process.env.MUTATION)).join('\\n');await writeFile('/tmp/proxy.cfg',cfg);const backend=createServer((req,res)=>res.end(JSON.stringify(req.headers)));await new Promise(r=>backend.listen(3001,'127.0.0.1',r));const child=spawn('haproxy',['-W','-db','-f','/tmp/proxy.cfg'],{stdio:'inherit'});child.on('exit',code=>process.exit(code??1));console.log('PUBLIC_CA '+(await readFile('/tmp/private/lan/ca.pem')).toString('base64'));`;
  const args=['run','--detach','--read-only','--memory','128m','--tmpfs','/tmp:mode=0700','--publish',`127.0.0.1::${targetPort}`,...(config?['--mount',`type=bind,src=${resolve(config)},dst=/input/proxy.cfg,readonly`,'--env','CLOUD_HTTPS_HOST=waitron.local:3000',...(invited===undefined?[]:['--env',`CLOUD_INVITED_SIGNUP=${invited}`])]:[]),...(process.env.TEST_CLOUD_PROXY_MUTATION?['--env','MUTATION='+process.env.TEST_CLOUD_PROXY_MUTATION]:[]),image,'node','--input-type=module','-e',program];
  const run=async args=>(await exec('docker',args,{timeout:30000,maxBuffer:1024*1024})).stdout.trim();const id=await run(args);t.after(async()=>{await run(['stop','--time','5',id]);await run(['rm','-v',id]);});
  let ca;for(let n=0;n<100;n++){const line=(await run(['logs',id])).split('\n').find(line=>line.startsWith('PUBLIC_CA '));if(line){ca=Buffer.from(line.slice(10),'base64');break;}await new Promise(r=>setTimeout(r,100));}assert.ok(ca,'public CA missing');
@@ -29,6 +29,14 @@ for (const {name, config, certificate, targetPort, invited, signup=403} of [
  assert.equal(value.host,'waitron.local:3000');assert.equal(value.origin,'https://waitron.local:3000');assert.notEqual(value['x-forwarded-for'],'spoof');assert.match(value['x-forwarded-for'],/^\d+\.\d+\.\d+\.\d+$/);assert.equal(value['x-forwarded-proto'],'https');
  for(const name of ['forwarded','x-forwarded-host','x-forwarded-port','x-real-ip'])assert.equal(value[name],undefined,name);
  if(config){
+  await run(['exec','--detach',id,'sh','-c','printf "$0" >/tmp/gateway.cfg && exec haproxy -db -f /tmp/gateway.cfg',menuGateway]);
+  const reach=servername=>new Promise((yes,no)=>{const req=request({host:'127.0.0.1',port,servername,rejectUnauthorized:false,headers:{host:'waitron.local:3000'}},res=>{let body='';res.on('data',c=>body+=c);res.on('end',()=>yes(body));});req.on('error',no);req.end();});
+  let menu;for(let n=0;n<50&&!menu;n++){menu=await reach('v-1.menus.example.test').catch(()=>{});await new Promise(r=>setTimeout(r,100));}
+  assert.equal(menu,'menu '+value['x-forwarded-for'],'a menu name reaches the gateway with the caller address');
+  assert.equal(JSON.parse(await reach('WaiTron.LOCAL')).host,'waitron.local:3000','the portal name in mixed case');
+  await assert.rejects(reach(''),'a caller that names nothing');
+ }
+ if(config){
   assert.equal((await send({},'/api/health/ready')).status,200);
   assert.equal((await send({},'/signup')).status,signup);
   for(const path of ['/signup/next','/api/account/signup/request','/api/account/signup/complete']){
@@ -38,6 +46,32 @@ for (const {name, config, certificate, targetPort, invited, signup=403} of [
    assert.equal((await send({},path,'POST')).status,403,path);
   }
  }
+});
+
+// Stands in for the menu gateway: takes the caller address from the proxy and says who called.
+const menuGateway='global\\n maxconn 2000\\ndefaults\\n mode http\\n timeout connect 3s\\n timeout client 60s\\n timeout server 60s\\nfrontend menu\\n bind 127.0.0.1:4443 accept-proxy ssl crt /tmp/private/lan/proxy.pem\\n http-request return status 200 content-type text/plain lf-string "menu %%[src]"\\n';
+
+async function fillMenu(){
+ const {bootstrapTestCloud}=await import('/app/deploy/test-cloud/bootstrap.mjs'),{readFile,writeFile}=await import('node:fs/promises'),{createServer}=await import('node:http'),{execFileSync,spawn}=await import('node:child_process'),{connect}=await import('node:tls'),{request}=await import('node:https');
+ await bootstrapTestCloud('/tmp/private');await new Promise(r=>createServer((_,s)=>s.end('portal')).listen(3001,'127.0.0.1',r));
+ await writeFile('/tmp/gateway.cfg',execFileSync('printf',[process.env.MENU_GATEWAY]));
+ let config=(await readFile('/input/proxy.cfg','utf8')).replace('/run/one-host/proxy.pem','/tmp/private/lan/proxy.pem').replace('account:3000','127.0.0.1:3001').replace('gateway:443','127.0.0.1:4443');
+ if(process.env.MUTATION)config=config.split('\n').filter(line=>!line.includes(process.env.MUTATION)).join('\n');
+ await writeFile('/tmp/proxy.cfg',config);
+ for(const name of ['gateway','proxy'])spawn('haproxy',['-db','-f','/tmp/'+name+'.cfg'],{stdio:['ignore','ignore','inherit']});
+ const portal=()=>new Promise(resolve=>{const from=Date.now(),req=request({host:'127.0.0.1',servername:'waitron.local',rejectUnauthorized:false,agent:false,timeout:3000,headers:{host:'waitron.local'}},res=>{res.resume();res.on('end',()=>resolve({status:res.statusCode,quick:Date.now()-from<2000}));});req.on('timeout',()=>req.destroy());req.on('error',()=>resolve({status:0,quick:false}));req.end();});
+ for(let n=0;n<50&&(await portal()).status!==200;n++)await new Promise(r=>setTimeout(r,100));
+ const menu=()=>new Promise(resolve=>{const s=connect({host:'127.0.0.1',port:443,servername:'v-1.menus.example.test',rejectUnauthorized:false},()=>resolve(true));s.on('error',()=>resolve(false));setTimeout(()=>resolve(false),10000).unref();});
+ let held=0;for(let n=0;n<12;n++)held+=(await Promise.all(Array.from({length:100},menu))).filter(Boolean).length;
+ const answers=[];for(let n=0;n<3;n++)answers.push(await portal());
+ console.log(JSON.stringify({held,answers}));process.exit(0);
+}
+
+test('one-host portal answers while the menu side is full',{timeout:90000},async()=>{
+ const {stdout}=await exec('docker',['run','--rm','--read-only','--memory','512m','--tmpfs','/tmp:mode=0700','--mount',`type=bind,src=${resolve('deploy/one-host/haproxy.cfg')},dst=/input/proxy.cfg,readonly`,
+  '--env','CLOUD_HTTPS_HOST=waitron.local','--env','MENU_GATEWAY='+menuGateway,...(process.env.TEST_CLOUD_PROXY_MUTATION?['--env','MUTATION='+process.env.TEST_CLOUD_PROXY_MUTATION]:[]),
+  image,'node','--input-type=module','-e','await ('+fillMenu.toString()+')()'],{timeout:80000});
+ assert.deepEqual(JSON.parse(stdout.trim().split('\n').at(-1)),{held:400,answers:Array(3).fill({status:200,quick:true})});
 });
 
 test('Amazon SNI shares TLS, preserves caller identity, refuses forged proxy input and reloads a held response',{timeout:120000},async t=>{
