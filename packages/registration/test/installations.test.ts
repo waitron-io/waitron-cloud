@@ -394,7 +394,7 @@ test('installation lock observation excludes revocation waiting on its session',
   await blocker.query('SAVEPOINT session_barrier');
   await blocker.query('SELECT 1 FROM cloud_sessions FOR UPDATE');
   revoke=other.revokeWithSession(session.token,session.csrfToken,a.installationId);void revoke.catch(()=>{});
-  const earlier=await waitForLock();
+  const earlier=await waitForLock('FROM cloud_sessions');
   assert.ok(earlier.some(row=>row.query.includes('FROM cloud_sessions')),'revocation must first wait on its held session');
   assert.equal((await installationWaiters(blockerPid)).rowCount,0,'a session wait must not admit the competing renewal');
   await blocker.query('ROLLBACK TO SAVEPOINT session_barrier');
@@ -449,7 +449,7 @@ test('account access uses customer membership and ownership, CSRF and current se
   await db.pool.query('DELETE FROM organisation_memberships');assert.deepEqual(await store.listWithSession(session.token),[]);
   await db.pool.query('UPDATE cloud_accounts SET disabled_at=clock_timestamp()');await assert.rejects(store.listWithSession(session.token),/session_unavailable/);
 });
-async function waitForLock(){for(let n=0;n<100;n++){const r=await db.pool.query("SELECT pid,state,query,wait_event,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",[db.schema]);if(r.rowCount)return r.rows;await new Promise(r=>setTimeout(r,10));}throw new Error('request did not reach lock');}
+async function waitForLock(text=''){for(let n=0;n<100;n++){const r=await db.pool.query("SELECT pid,state,query,wait_event,pg_blocking_pids(pid) AS blockers FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",[db.schema]);if(r.rows.some(row=>row.query.includes(text)))return r.rows;await new Promise(r=>setTimeout(r,10));}throw new Error('request did not reach lock');}
 for(const setupPause of [0,600])test('request freshness and owner session expiry are checked after installation lock waits'+(setupPause?' after a setup pause':''),async t=>{
   let time=Date.now();t.mock.method(Date,'now',()=>time);
   const clockStore=new InstallationStore(databaseClock(db.pool,()=>time),issuer,origin);
