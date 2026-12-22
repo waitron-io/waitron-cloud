@@ -11,8 +11,9 @@ import {RemoteAccessStore} from '../src/placement.ts';
 import type {ProbeServiceResult} from '../src/probe.ts';
 
 const reasons={ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic dish photo shows a synthetic offence.',
- explanation:'Synthetic article 1 forbids synthetic offences.',reportLed:true,scope:null,challenge:null} as const;
-const order={ground:'order',rule:'Synthetic authority, order 1/2026, 21 December 2026',scope:'European Union',challenge:'Appeal to the synthetic court.'} as const;
+ explanation:'Synthetic article 1 forbids synthetic offences.',reportLed:true,
+ authority:null,orderReference:null,orderDate:null,scope:null,challenge:null} as const;
+const order={ground:'order',rule:null,facts:null,authority:'Synthetic authority',orderReference:'1/2026',orderDate:'2026-12-21',scope:'European Union',challenge:'Appeal to the synthetic court.'} as const;
 const key=()=>randomBytes(32).toString('base64');
 let f:Awaited<ReturnType<typeof guestMenuFixture>>,db:typeof f.db;
 before(async()=>{f=await guestMenuFixture();db=f.db;});
@@ -59,34 +60,39 @@ test('two blocks sent together leave one, and a block waits for the venue lock',
 test('the database refuses empty, overlong or unknown reasons and a second current block',async()=>{
  const {venueId}=await registerGuestMenuInstallation(db.pool,f.owner,'production');
  for(const patch of [{ground:'other'},{rule:' \n'},{facts:''},{explanation:' '},{rule:'x'.repeat(1001)},{facts:'x'.repeat(4001)},{explanation:'x'.repeat(4001)},
-  {scope:'Spain'},{challenge:'Appeal.'},{...order,scope:null},{...order,challenge:null},{...order,scope:'\t'},{...order,challenge:''},
+  {scope:'Spain'},{challenge:'Appeal.'},{authority:'An authority'},{orderReference:'1'},{orderDate:'2026-12-21'},{rule:null},{facts:null},
+  {...order,rule:'x'},{...order,facts:'x'},{...order,authority:null},{...order,orderReference:' '},{...order,orderDate:null},{...order,authority:'x'.repeat(501)},{...order,orderReference:'x'.repeat(201)},{...order,scope:null},{...order,challenge:null},{...order,scope:'\t'},{...order,challenge:''},
   {...order,scope:'x'.repeat(501)},{...order,challenge:'x'.repeat(1001)},{...order,ground:'terms'}])
   await assert.rejects(block(venueId,patch),{code:'23514'},JSON.stringify(patch).slice(0,40));
- await block(venueId,{...order,rule:'x'.repeat(1000),facts:'x'.repeat(4000),explanation:'x'.repeat(4000),scope:'x'.repeat(500),challenge:'x'.repeat(1000)});
+ await block(venueId,{ground:'law',rule:'x'.repeat(1000),facts:'x'.repeat(4000)});await lift(venueId);
+ await block(venueId,{...order,authority:'x'.repeat(500),orderReference:'x'.repeat(200),explanation:'x'.repeat(4000),scope:'x'.repeat(500),challenge:'x'.repeat(1000)});
  await assert.rejects(db.pool.query(`INSERT INTO menu_blocks(id,venue_id,ground,rule,facts,explanation,report_led)
   VALUES($1,$2,'law','r','f','e',false)`,[randomUUID(),venueId]),{code:'23505'});
 });
 
 test('the operator input needs every reason its ground calls for and nothing else',()=>{
- const {scope:_,challenge:__,...given}=reasons,law={venueId:randomUUID(),...given},ordered={...law,...order};
- assert.deepEqual(parseMenuBlock({...law,rule:' Synthetic law, article 1\n'}),{...law,scope:null,challenge:null});
- assert.deepEqual(parseMenuBlock({...law,ground:'terms'}),{...law,ground:'terms',scope:null,challenge:null});
- assert.deepEqual(parseMenuBlock(ordered),ordered);
+ const given=(value:object)=>Object.fromEntries(Object.entries(value).filter(([,entry])=>entry!==null));
+ const venueId=randomUUID(),law=given({venueId,...reasons}),ordered=given({venueId,...reasons,...order});
+ assert.deepEqual(parseMenuBlock({...law,rule:' Synthetic law, article 1\n'}),{venueId,...reasons});
+ assert.deepEqual(parseMenuBlock({...law,ground:'terms'}),{venueId,...reasons,ground:'terms'});
+ assert.deepEqual(parseMenuBlock(ordered),{venueId,...reasons,...order});
  const without=(input:object,name:string)=>Object.fromEntries(Object.entries(input).filter(([key])=>key!==name));
  for(const name of Object.keys(ordered))assert.throws(()=>parseMenuBlock(without(ordered,name)),/invalid_menu_block/,name);
  for(const wrong of [null,[],'text',{...law,extra:1},{...law,venueId:'v'},{...law,ground:'other'},{...law,rule:' '},{...law,facts:7},{...law,reportLed:'yes'},
   {...law,rule:'x'.repeat(1001)},{...law,facts:'x'.repeat(4001)},{...law,explanation:'x'.repeat(4001)},
-  {...law,scope:'Spain'},{...law,challenge:'Appeal.'},{...ordered,ground:'terms'},{...ordered,scope:null},{...ordered,challenge:' '},
+  {...law,scope:'Spain'},{...law,challenge:'Appeal.'},{...ordered,ground:'terms'},{...ordered,facts:'Our own facts.'},{...ordered,facts:null},{...ordered,rule:'A law.'},{...ordered,authority:' '},{...ordered,authority:'x'.repeat(501)},{...ordered,orderReference:'x'.repeat(201)},
+  {...ordered,orderDate:'2026-02-30'},{...ordered,orderDate:'21 Dec 2026'},{...ordered,orderDate:20261221},{...ordered,scope:null},{...ordered,challenge:' '},
   {...ordered,scope:'x'.repeat(501)},{...ordered,challenge:'x'.repeat(1001)}])
   assert.throws(()=>parseMenuBlock(wrong),/invalid_menu_block/);
 });
 
 test('the owner view carries the current block, and the owner cannot lift it',async()=>{
  const {venueId}=await registerGuestMenuInstallation(db.pool,f.owner,'production');
- const placed=await block(venueId,order),waitronBlock={...reasons,...order,since:placed.createdAt};
+ const placed=await block(venueId,order),waitronBlock={...reasons,...order,since:placed.createdAt,ownerBlocked:false};
  assert.deepEqual(await status(venueId),{version:1,revision:0,state:'blocked',waitronBlock});
  assert.deepEqual(await transaction(db.pool,c=>setGuestMenuBlocked(c,venueId,false)),{version:1,revision:0,state:'blocked',waitronBlock});
  await transaction(db.pool,c=>setGuestMenuBlocked(c,venueId,true));
+ assert.deepEqual(await status(venueId),{version:1,revision:1,state:'blocked',waitronBlock:{...waitronBlock,ownerBlocked:true}});
  assert.deepEqual(await transaction(db.pool,c=>setGuestMenuBlocked(c,venueId,false)),{version:1,revision:2,state:'blocked',waitronBlock});
  await transaction(db.pool,c=>setGuestMenuBlocked(c,venueId,true));
  await lift(venueId);

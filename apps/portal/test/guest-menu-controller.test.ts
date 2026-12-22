@@ -1,3 +1,4 @@
+import {validInstallation} from '../src/installation-types.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {RemoteController} from '../src/remote-controller.ts';
@@ -23,16 +24,23 @@ test('the portal validates the venue and live sharing state',()=>{
  for(const patch of [{venueId:'wrong'},{live:false},{state:'current'},{state:'unknown'},{revision:-1}])assert.equal(validRemoteView({...view,guestMenu:{...menu,...patch}}),false);
 });
 test("the portal accepts Waitron's block and refuses a malformed one",()=>{
- const waitronBlock={ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',reportLed:true,scope:null,challenge:null,since:'2026-12-22T10:00:00.000Z'};
+ const waitronBlock={ground:'law',rule:'Synthetic law, article 1',facts:'A synthetic fact.',explanation:'Article 1 forbids it.',reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null,since:'2026-12-22T10:00:00.000Z',ownerBlocked:false};
  const valid=(patch:object)=>validRemoteView({...view,guestMenu:{...menu,state:'blocked',waitronBlock,...patch}});
- const order={...waitronBlock,ground:'order',scope:'Spain',challenge:'Appeal to the synthetic court.'};
- for(const block of [waitronBlock,{...waitronBlock,ground:'terms',reportLed:false},order])assert.equal(valid({waitronBlock:block}),true);
+ const order={...waitronBlock,ground:'order',rule:null,facts:null,authority:'Synthetic authority',orderReference:'1/2026',orderDate:'2026-12-21',scope:'Spain',challenge:'Appeal to the synthetic court.'};
+ for(const block of [waitronBlock,{...waitronBlock,ground:'terms',reportLed:false},{...waitronBlock,ownerBlocked:true},order])assert.equal(valid({waitronBlock:block}),true);
  assert.equal(valid({state:'off'}),false,'a block with sharing allowed contradicts itself');
  for(const wrong of [null,'text',[],{}])assert.equal(valid({waitronBlock:wrong}),false);
  for(const patch of [{ground:'other'},{rule:''},{rule:'x'.repeat(1001)},{facts:' '},{facts:'x'.repeat(4001)},{explanation:''},{explanation:'x'.repeat(4001)},{scope:'Spain'},{scope:undefined},{challenge:'Appeal.'},
-  {reportLed:'yes'},{since:'yesterday'},{since:undefined}])assert.equal(valid({waitronBlock:{...waitronBlock,...patch}}),false,JSON.stringify(patch).slice(0,40));
- for(const patch of [{scope:null},{scope:7},{scope:'x'.repeat(501)},{challenge:null},{challenge:' '},{challenge:'x'.repeat(1001)}])
+  {reportLed:'yes'},{since:'yesterday'},{since:undefined},{facts:null},{authority:'An authority'},{orderReference:'1'},{orderDate:'2026-12-21'},{ownerBlocked:'no'},{ownerBlocked:undefined}])assert.equal(valid({waitronBlock:{...waitronBlock,...patch}}),false,JSON.stringify(patch).slice(0,40));
+ for(const patch of [{rule:'A law.'},{facts:'Our own facts.'},{authority:null},{authority:'x'.repeat(501)},{orderReference:' '},{orderReference:'x'.repeat(201)},{orderDate:null},{orderDate:'2026-02-30'},{orderDate:'21 Dec 2026'},{scope:null},{scope:7},{scope:'x'.repeat(501)},{challenge:null},{challenge:' '},{challenge:'x'.repeat(1001)}])
   assert.equal(valid({waitronBlock:{...order,...patch}}),false,JSON.stringify(patch).slice(0,40));
+});
+test('a listed installation can say that Waitron blocked its menu, and nothing else in that place',()=>{
+ const services=['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'ready',health:'healthy',failure:null,observedAt:null}));
+ const id='12345678-1234-4234-8234-123456789abc';
+ const installation={installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'production',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,services};
+ assert.equal(validInstallation(installation),true);assert.equal(validInstallation({...installation,menuBlockedByWaitron:true}),true);
+ for(const menuBlockedByWaitron of [false,'yes',null])assert.equal(validInstallation({...installation,menuBlockedByWaitron}),false);
 });
 test('sharing actions bind the venue and discard a reply after the account changes',async()=>{
  const calls:{path:string;body?:Record<string,unknown>}[]=[];

@@ -18,7 +18,7 @@ and "‘hosting services’ include categories of services such as cloud computi
 | Cloud service | Class |
 | --- | --- |
 | Backups, hosted venues and free demo venues | Hosting: Cloud stores data a venue gives it. |
-| Public menu pages reached through Cloud | Caching: Cloud decrypts the request and forwards it to the box, as a reverse proxy does. Cloud stores no menu copies since D676. |
+| Public menu pages reached through Cloud | Caching: Cloud decrypts the request and forwards it to the box, as a reverse proxy does. The gateway keeps a reply for up to 60 seconds to answer the next guest, and checks for a block before each use. Cloud keeps no other menu copies since D676. |
 | Country feature requests, votes and comments ([D609](../superpowers/specs/2026-11-07-cloud-operator-console-support-design.md)) | Hosting, perhaps an "online platform": "Every venue in a country sees that country's list". |
 
 The online-platform class carries the heaviest duties, but Article 19(1) removes them for small
@@ -46,15 +46,16 @@ the average number of monthly users when they ask for it.
 5. **A written reason with every restriction (Article 17).** When Cloud removes or blocks a
    venue's content, suspends its service or account, or holds its payments because the content is
    illegal or breaks the terms, it sends the venue a message. The message says what was done and
-   why, the legal or contractual ground, whether software decided, and how to appeal. The
-   operator's live block on a venue's menu sharing (D676, carried to production at switch-on) is
-   one such restriction and needs this message.
+   why, the legal or contractual ground, whether software decided, and how to appeal. For
+   menus this is built, not deployed: the [block command](../menu-blocks.md) emails the owner these
+   reasons (D747). The portal notice is still open, and so is a message for every other restriction.
 6. **Reporting threats to life or safety (Article 18).** Cloud promptly tells the police when it
    learns of a suspected crime that threatens someone's life or safety. This is a written
-   procedure, not a feature.
+   procedure, not a feature. The [menu block guide](../menu-blocks.md) covers it for menus.
 7. **Acting on official orders (Articles 9 and 10).** Cloud carries out an authority's order to
    remove content or to hand over information about a customer, and tells the authority what it
-   did. This is also a written procedure.
+   did. This is also a written procedure. The [menu block guide](../menu-blocks.md) covers orders to
+   block a menu; orders for information about a customer still need one.
 
 ## Not required while Waitron stays small
 

@@ -13,8 +13,8 @@ export async function guestMenuStatus(client:PoolClient,venueId:string):Promise<
  const row=(await client.query('SELECT revision,state FROM guest_menus WHERE venue_id=$1',[venueId])).rows[0];
  const view={version:1,revision:Number(row?.revision??0)} as const,block=await currentMenuBlock(client,venueId);
  if(!block)return {...view,state:row?.state??'off'};
- const {ground,rule,facts,explanation,reportLed,scope,challenge,createdAt}=block;
- return {...view,state:'blocked',waitronBlock:{ground,rule,facts,explanation,reportLed,scope,challenge,since:createdAt}};
+ const {id:_,venueId:__,liftedAt:___,createdAt,...reasons}=block;
+ return {...view,state:'blocked',waitronBlock:{...reasons,since:createdAt,ownerBlocked:row?.state==='blocked'}};
 }
 export async function setGuestMenuBlocked(client:PoolClient,venueId:string,blocked:boolean):Promise<GuestMenuView>{
  // The parent lock serialises the first block with a concurrent enable on an absent row.

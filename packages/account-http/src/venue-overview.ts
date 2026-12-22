@@ -1,4 +1,5 @@
 import {organisationScopeSql} from '@waitron-cloud/identity';
+import {waitronBlockedSql} from '@waitron-cloud/remote-access/menu-block';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
 import {transaction,type InstallationView} from '@waitron-cloud/registration';
@@ -11,7 +12,7 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
  return transaction(pool,async client=>{
   const session=await resolveSession(client,token,{touch:false});
   const memberships=await client.query(`SELECT organisation_id,is_owner FROM organisation_memberships WHERE account_id=$1 AND ${organisationScopeSql('account_id','organisation_id')} FOR SHARE`,[session.accountId]);
-  const rows=await client.query(`SELECT v.id,v.organisation_id,v.display_name,v.environment,o.name AS organisation_name,b.name AS business_name,b.country_code,
+  const rows=await client.query(`SELECT v.id,v.organisation_id,v.display_name,v.environment,${waitronBlockedSql} AS menu_blocked,o.name AS organisation_name,b.name AS business_name,b.country_code,
    n.id AS installation_id,n.revoked_at,n.portal_removed_at,
    (SELECT max(p.captured_at) FROM backup_points p WHERE p.venue_id=v.id AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL) AS latest_snapshot_at,
    (SELECT max(p.captured_at) FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=v.id AND q.current_verification='verified') AS verified_snapshot_at,
@@ -35,7 +36,7 @@ export async function venueOverview(pool:Pool,token:string,installations:Install
    const canRevoke=memberships.rows.find(m=>m.organisation_id===i.organisationId).is_owner;
    const featureRequests=featureCountry!==undefined&&row.country_code===featureCountry&&canRevoke&&row.environment==='test'
     &&row.installation_id===i.installationId&&!row.revoked_at&&!row.portal_removed_at;
-   return [{...i,...(featureRequests?{countryFeatureRequestsAvailable:true as const}:{}),monitoring:{enabled:row.monitor_enabled,fresh:row.monitor_fresh,checkedAt:row.checked_at?.toISOString()??null,incidents:row.monitor_enabled?row.incidents:[],remoteChecks:row.monitor_enabled?remoteChecks(row.remote_checks):null},canRevoke,overview:{...(row.display_name?{venueName:row.display_name}:{}),organisationName:row.organisation_name?.trim()??i.organisationId,businessName:row.business_name?.trim()??i.legalBusinessId,countryCode:row.country_code,latestSnapshotAt:row.latest_snapshot_at?.toISOString()??null,verifiedSnapshotAt:row.verified_snapshot_at?.toISOString()??null}}];});
+   return [{...i,...(canRevoke&&row.menu_blocked?{menuBlockedByWaitron:true as const}:{}),...(featureRequests?{countryFeatureRequestsAvailable:true as const}:{}),monitoring:{enabled:row.monitor_enabled,fresh:row.monitor_fresh,checkedAt:row.checked_at?.toISOString()??null,incidents:row.monitor_enabled?row.incidents:[],remoteChecks:row.monitor_enabled?remoteChecks(row.remote_checks):null},canRevoke,overview:{...(row.display_name?{venueName:row.display_name}:{}),organisationName:row.organisation_name?.trim()??i.organisationId,businessName:row.business_name?.trim()??i.legalBusinessId,countryCode:row.country_code,latestSnapshotAt:row.latest_snapshot_at?.toISOString()??null,verifiedSnapshotAt:row.verified_snapshot_at?.toISOString()??null}}];});
   await resolveSession(client,token,{touch:false});return result;
  });
 }

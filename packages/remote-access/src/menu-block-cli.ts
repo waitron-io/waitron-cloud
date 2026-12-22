@@ -2,9 +2,22 @@ import {createHash} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
 import {text} from 'node:stream/consumers';
 import {Pool} from 'pg';
-import {migrationNames,normaliseEmail,transaction} from '@waitron-cloud/registration';
+import {EmailOutbox,migrationNames,normaliseEmail,transaction} from '@waitron-cloud/registration';
 import {isUuid} from './manifest.ts';
-import {blockMenu,liftMenuBlock,listMenuBlocks,parseMenuBlock} from './menu-block.ts';
+import {blockMenuAndEmailOwner,liftMenuBlock,listMenuBlocks,menuBlockOwnerEmails,parseMenuBlock,type MenuBlock} from './menu-block.ts';
+
+/** Refuses with the setting's name, never its value. */
+function refuse(setting:string):never{failure=`Menu block failed; set ${setting}`;throw new Error();}
+
+function blockSettings(env:NodeJS.ProcessEnv){
+ const contactEmail=normaliseEmail(env.CLOUD_CONTACT_EMAIL)??refuse('CLOUD_CONTACT_EMAIL to a valid email address');
+ const operatorAccountId=env.CLOUD_OPERATOR_ACCOUNT_ID||undefined;
+ if(operatorAccountId&&!isUuid(operatorAccountId))refuse('CLOUD_OPERATOR_ACCOUNT_ID to a lowercase account UUID, or leave it empty');
+ for(const name of ['CLOUD_EMAIL_KEYS','CLOUD_EMAIL_ACTIVE_KEY_ID'])if(!env[name])refuse(name);
+ try{
+  return {contactEmail,operatorAccountId,outbox:new EmailOutbox({activeKeyId:env.CLOUD_EMAIL_ACTIVE_KEY_ID!,keys:JSON.parse(env.CLOUD_EMAIL_KEYS!)})};
+ }catch{return refuse('CLOUD_EMAIL_KEYS and CLOUD_EMAIL_ACTIVE_KEY_ID to a matching set of keys');}
+}
 
 let pool:Pool|undefined,result:unknown,failure:string|undefined;
 const failed='Menu block failed; check the command, its input, the current blocks, the database and migrations';
@@ -12,10 +25,7 @@ try{
  const [mode,venueId,...extra]=process.argv.slice(2);
  if(extra.length||(venueId!==undefined&&!isUuid(venueId))
   ||!(mode==='block'?venueId===undefined:mode==='lift'?venueId!==undefined:mode==='list'))throw new Error();
- if(mode==='block'&&!normaliseEmail(process.env.CLOUD_CONTACT_EMAIL)){
-  failure='Menu block failed; set CLOUD_CONTACT_EMAIL to a valid email address';
-  throw new Error();
- }
+ const settings=mode==='block'?blockSettings(process.env):undefined;
  const connection=new URL(process.env.DATABASE_URL??'');
  if(!['postgres:','postgresql:'].includes(connection.protocol)||!connection.hostname)throw new Error();
  // The reasons come from standard input so they reach neither shell history nor the process list.
@@ -30,10 +40,17 @@ try{
   const digest=createHash('sha256').update(await readFile(new URL(`../../registration/migrations/${name}`,import.meta.url))).digest('hex');
   if(!rows.some(row=>row.name===name&&row.digest===digest))throw new Error();
  }
- if(input)result=await transaction(pool,client=>blockMenu(client,input));
- else if(mode==='lift')result=await transaction(pool,client=>liftMenuBlock(client,venueId!));
+ const withEmails=async(blocks:MenuBlock[])=>{
+  const emails=await menuBlockOwnerEmails(pool!,blocks.map(block=>block.id));
+  return blocks.map(block=>({...block,ownerEmail:emails.get(block.id)??null}));
+ };
+ if(input&&settings){
+  const {outbox,...options}=settings;
+  const [placed]=await withEmails([await transaction(pool,client=>blockMenuAndEmailOwner(client,outbox,input,options))]);
+  result=placed!.ownerEmail?placed:{...placed,warning:'The menu is blocked, but the venue has no owner to email. Send the reasons another way.'};
+ }else if(mode==='lift')[result]=await withEmails([await transaction(pool,client=>liftMenuBlock(client,venueId!))]);
  else{
-  const blocks=await listMenuBlocks(pool,venueId);
+  const blocks=await withEmails(await listMenuBlocks(pool,venueId));
   result={current:blocks.filter(block=>!block.liftedAt),past:blocks.filter(block=>block.liftedAt)};
  }
 }catch{failure??=failed;}

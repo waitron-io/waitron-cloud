@@ -179,16 +179,23 @@ test("an owner's Allow leaves Waitron's block in place and shows its reasons",as
   assert.equal(response.status,200);return response.json();
  };
  const served=async()=>(await fetch(`http://127.0.0.1:${authority.port}/guest-menu/${f.venueId}/${f.installationId}/${cells.production}/${route.publicHostname}`)).status;
- const venue={venueId:f.venueId},reasons={ground:'terms',rule:'Synthetic terms, section 4',facts:'A synthetic fact.',explanation:'Section 4 forbids it.',reportLed:true,scope:null,challenge:null} as const;
+ const venue={venueId:f.venueId},reasons={ground:'terms',rule:'Synthetic terms, section 4',facts:'A synthetic fact.',explanation:'Section 4 forbids it.',reportLed:true,authority:null,orderReference:null,orderDate:null,scope:null,challenge:null} as const;
  const {createdAt}=await transaction(f.db.pool,c=>blockMenu(c,{...venue,...reasons}));
- const blocked={version:1,...venue,live:true,revision:0,state:'blocked',waitronBlock:{...reasons,since:createdAt}};
+ const blocked={version:1,...venue,live:true,revision:0,state:'blocked',waitronBlock:{...reasons,since:createdAt,ownerBlocked:false}};
+ const listed=async()=>(await (await app.request(origin+'/api/account/installations',{headers:{cookie:'__Host-cloud_session='+session.token}},
+  {incoming:{socket:{remoteAddress:'192.0.2.4'}}} as HttpBindings)).json()).installations.map((i:{menuBlockedByWaitron?:true})=>i.menuBlockedByWaitron);
+ assert.deepEqual(await listed(),[true]);
+ await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');
+ assert.deepEqual(await listed(),[undefined],'only the owner is told');
+ await f.db.pool.query('UPDATE organisation_memberships SET is_owner=true');
  assert.deepEqual(await post('guest-menu/enable',venue),blocked);
  assert.equal(await served(),404);
  assert.deepEqual((await post('remote-access/status',{installationId:f.installationId})).guestMenu,blocked);
- assert.deepEqual(await post('guest-menu/takedown',venue),{...blocked,revision:1});
+ assert.deepEqual(await post('guest-menu/takedown',venue),{...blocked,revision:1,waitronBlock:{...blocked.waitronBlock,ownerBlocked:true}});
  assert.deepEqual(await post('guest-menu/enable',venue),{...blocked,revision:2});
  assert.equal(await served(),404);
  await transaction(f.db.pool,c=>liftMenuBlock(c,f.venueId));
+ assert.deepEqual(await listed(),[undefined]);
  assert.equal(await served(),204);
  assert.deepEqual((await post('remote-access/status',{installationId:f.installationId})).guestMenu,{version:1,...venue,live:true,revision:2,state:'off'});
 });

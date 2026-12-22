@@ -1,8 +1,9 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
-export type AccountMailKind = 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+import {mailDateTime} from './mail-dates.ts';
+import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+export type AccountMailKind = 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
     cloud_month:'Cloud monthly cap',cloud_day:'Cloud daily cap',free_month:'Shared monthly cap for free accounts',free_day:'Shared daily cap for free accounts'},
@@ -23,6 +24,57 @@ const copy = {
     expiry: 'Este enlace de un solo uso caduca el', ignore: 'Si no has solicitado este correo, puedes ignorarlo.',
   },
 };
+const unended=(text:string)=>text.trim().replace(/\.$/,'');
+const sentence=(text:string)=>/[.!?…]$/.test(text.trim())?text.trim():`${text.trim()}.`;
+
+const calendarDay=(day:string,locale:AccountLocale)=>{
+  const parts=Object.fromEntries(new Intl.DateTimeFormat(locale==='es'?'es-ES':'en-US',{day:'numeric',month:'short',year:'numeric',timeZone:'UTC'})
+    .formatToParts(new Date(day)).map(({type,value})=>[type,value]));
+  return `${parts.day} ${parts.month} ${parts.year}`;
+};
+
+/** The restriction's reasons, which the law asks us to send with every block. */
+function menuBlockedMail(origin:URL,message:MenuBlockedNotice,locale:AccountLocale):{subject:string;text:string}{
+  const {ground,rule,facts,explanation,reportLed,authority,orderReference,scope,challenge,contactEmail}=message;
+  const when=mailDateTime(message.blockedAt,locale);
+  const orderDay=ground==='order'?calendarDay(message.orderDate!,locale):'';
+  const link=new URL('/account/remote-access',origin);
+  link.hash=new URLSearchParams({lang:locale}).toString();
+  if(locale==='es'){
+    const reason=ground==='order'
+      ?`una orden oficial. ${authority} envió a Waitron la orden ${orderReference} el ${orderDay}. Su motivo: «${unended(explanation)}». La orden se aplica en ${unended(scope!)}. Waitron solo puede bloquear una carta en todas partes.`
+      :`${ground==='law'?'contenido ilegal, según':'contrario a las condiciones de Waitron, apartado'} ${unended(rule!)}. ${sentence(explanation)}`;
+    return {subject:'Waitron ha bloqueado tu carta para clientes',text:[
+      message.venueName??`ID del local: ${message.venueId}`,
+      `Waitron bloqueó tu carta para clientes el ${when}.`,
+      'Qué se ha bloqueado: todas tus cartas en internet. No se ha bloqueado nada más de Waitron.\nDónde: en todos los países.\nCuánto tiempo: hasta que Waitron retire su bloqueo.',
+      ...(ground==='order'?[]:[
+        `Hechos: ${sentence(facts!)} ${reportLed?'Waitron recibió una denuncia sobre este contenido.':'No hubo ninguna denuncia.'}`,
+        'Lo ha decidido una persona. No se ha usado ningún programa para encontrar el contenido ni para decidir.',
+      ]),
+      `Motivo: ${reason}`,
+      ...(ground==='order'?[`Cómo impugnar la orden: ${sentence(challenge!)}`,`Preguntas: ${contactEmail}`]
+        :[`Cómo impugnarlo: escribe a ${contactEmail} o acude a los tribunales.`]),
+      `Abrir Acceso remoto: ${link.href}`,
+    ].join('\n\n')};
+  }
+  const reason=ground==='order'
+    ?`an official order. ${authority} sent Waitron order ${orderReference} on ${orderDay}. Its reason: “${unended(explanation)}”. The order applies in ${unended(scope!)}. Waitron can only block a menu everywhere.`
+    :`${ground==='law'?'illegal content, under':'against Waitron’s terms, section'} ${unended(rule!)}. ${sentence(explanation)}`;
+  return {subject:'Waitron blocked your guest menu',text:[
+    message.venueName??`Venue ID: ${message.venueId}`,
+    `Waitron blocked your guest menu on ${when}.`,
+    'What is blocked: all your online menus. Nothing else in Waitron is blocked.\nWhere: in every country.\nHow long: until Waitron lifts its block.',
+    ...(ground==='order'?[]:[
+      `Facts: ${sentence(facts!)} ${reportLed?'Waitron received a report about this content.':'No report led to this.'}`,
+      'A person decided this. No software was used to find the content or to decide.',
+    ]),
+    `Reason: ${reason}`,
+    ...(ground==='order'?[`How to challenge the order: ${sentence(challenge!)}`,`Questions: ${contactEmail}`]
+      :[`How to challenge this: write to ${contactEmail} or go to court.`]),
+    `Open Remote access: ${link.href}`,
+  ].join('\n\n')};
+}
 export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder): {subject: string; text: string} {
   if (message.locale !== undefined && !validLocale(message.locale)) throw new Error('Invalid account email');
   const locale = message.locale ?? 'en';
@@ -46,6 +98,10 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
       'Test Cloud collects no payment. Saving a payment method changes neither the trial end nor any scheduled backup cutoff.',
       `Open Billing: ${link.href}`,
     ].join('\n')};
+  }
+  if(kind==='menu_blocked'){
+    if(!validMenuBlockedNotice(message))throw new Error('Invalid account email');
+    return menuBlockedMail(origin,message,locale);
   }
   if(kind==='paid_mail_pause'){
     if(!validPaidMailPauseNotice(message))throw new Error('Invalid account email');
@@ -97,6 +153,9 @@ ${link.href}`};
       const venue=message.venueId?`\n${locale==='es'?'ID del local':'Venue ID'}: ${message.venueId}`:'';
       return {subject,text:detail+venue};
     }
+    if(validMenuBlockMailFailedNotice(message))return locale==='es'
+      ?{subject:'Waitron Cloud: no se entregó el correo sobre un bloqueo',text:`Un titular de este local no recibió el correo que explica por qué Waitron bloqueó la carta.\nID del local: ${message.venueId}`}
+      :{subject:'Waitron Cloud: menu block email not delivered',text:`An owner of this venue did not get the email saying why Waitron blocked the menu.\nVenue ID: ${message.venueId}`};
     if (validSignupVolumeNotice(message)) {
       const subject = locale === 'es' ? 'Waitron Cloud: volumen de registros' : 'Waitron Cloud: sign-up volume';
       const day = mailDay(message.day, locale, 'UTC');
