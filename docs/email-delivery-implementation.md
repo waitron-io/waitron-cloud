@@ -23,7 +23,7 @@ Save password-change notifications with the password and session changes too.
   tried until it expires after seven days, with waits that double up to four hours, and an
   operator is alerted if it fails ([menu blocks](menu-blocks.md)). Reports, contact messages and
   receipts for reports follow the same schedule. A permanent rejection ends any other email at once, but a
-  report or contact message keeps trying, because its recipient is Waitron's own mailbox. This covers a refusal while sending, not a message returned later. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
+  report or contact message keeps trying, because its recipient is Waitron's own mailbox. This covers a refusal while sending. A message returned later is not sent again, and where returns are processed, a permanent one blocks later mail to that address. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
   days. Check request consumption, account eligibility and credential generation
   immediately before delivery. Expired or invalidated links are discarded.
 - Delivery is at least once within the retry/expiry limits. A provider accepting mail

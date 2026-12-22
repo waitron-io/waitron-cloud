@@ -251,7 +251,9 @@ compose rm --stop --force gateway menu-worker
 
 Leave the account's menu settings in place until each box stops showing its menu link. Cloud's next round marks the menu unavailable, and the box sees that on its next refresh. To keep the menu off, then delete `menu` from `COMPOSE_PROFILES`, delete `CLOUD_CUSTOMER_MENU_CELLS`, `CLOUD_PREPARATION_GO_LIVE` and `CLOUD_STAFF_CERTIFICATES`, and run `compose up -d account`.
 
-Update and restart the email worker before you set `CLOUD_CONTACT_EMAIL` or update the account service.
+Update every email worker, and check that no old one still runs, before you set `CLOUD_CONTACT_EMAIL` or
+update the account service. `docker ps --filter label=com.docker.compose.service=email-worker` lists the
+ones on this machine, including those of another Compose project.
 A worker left from the previous version can give up on a report after about 45 minutes, with no alert. Set
 `CLOUD_IMAGE` to the new image, then run:
 

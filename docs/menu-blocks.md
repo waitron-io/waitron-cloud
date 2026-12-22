@@ -15,8 +15,11 @@ up the same restaurant again as a new venue, block the new one too.
 
 Anyone can report illegal content at `/report` or write to Waitron at `/contact`. Both pages are built
 and tested locally, but not deployed. The portal links to the ones that are on from the foot of every page.
-In production, `/contact` also needs the four `CLOUD_COMPANY_` settings. Cloud keeps no copy of a report's
-text once its email is sent or given up. Each one is an email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in.
+In production, `/contact` also needs the four `CLOUD_COMPANY_` settings.
+
+Each report or message is an email to `CLOUD_CONTACT_EMAIL`, in the language the form was used in. Cloud
+erases its text once the email is sent or given up. A database backup made before then still holds the
+text, encrypted.
 
 A report gives the web address, the explanation, whether it involves sexual abuse of children, and the
 person's name and email. A report about sexual abuse of children can leave out both.
@@ -33,12 +36,13 @@ person's name and email. A report about sexual abuse of children can leave out b
 
 Cloud keeps trying for seven days when the mail service does not accept a report or a message for
 Waitron, so a mailbox corrected in that time still gets it. Each one keeps the address it was queued
-for: changing `CLOUD_CONTACT_EMAIL` moves only later ones. If Cloud gives up, the operator account gets
-one alert, without any of the text.
+for: changing `CLOUD_CONTACT_EMAIL` moves only later ones. If Cloud gives up, the operator account,
+if one is set and verified, gets one alert, without any of the text.
 
 **Accepted is not delivered.** If the contact mailbox returns an email after the mail service accepted
 it, Cloud has already erased the text, sends no alert and does not list it. Test the mailbox before you
-turn the pages on.
+turn the pages on. Once Cloud processes returned mail, which the pilot does not, a permanent return also
+blocks the address. Later reports then wait, and are given up after seven days unless the block is removed.
 
 A receipt is tried for seven days too, but a refused one is given up at once. A lost receipt alerts
 nobody.
