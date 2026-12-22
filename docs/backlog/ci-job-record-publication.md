@@ -39,46 +39,13 @@ These explanations preserve the acceptance checks and overall time limits.
 
 ## Slow job lookups (D573)
 
-The 21 October–4 November snapshot contains 1,998 CI runs. Examining every
-failed or rerun run (191 runs, including earlier attempts) finds 190 failed
-summary attempts, of which eleven reached a job-record lookup deadline. Eight
-ended with `ETIMEDOUT`: seven on 4 November with the ten-second read cap and
-one on 22 October with the earlier thirty-second cap. The other three expired
-waiting for stale records. The strict-check step took 60–63 seconds in those
-eleven cases. The two reported 4 November examples are runs
-`41872410672` and `41873935980`; the 22 October timeout is `39828383029`.
+**Open.** GitHub's service-side cause is unproved. Between 21 October and 4 November eleven summaries
+reached a job-record lookup deadline: eight ended with `ETIMEDOUT` and three waited for stale
+records. The growing read budget fixes a reproduced local defect; it does not guarantee recovery
+during an outage, and it can refuse where four short retries would have passed. Run `39828383029` still had account HTTP shard 2/3 unfinished after its final
+step, despite successful dependency results.
 
-The former fixed ten-second read limit rejects a controlled eleven-second response
-on every attempt, even when that response contains all required successful jobs.
-The regression checks reproduce that refusal, then accept the same evidence in
-23 seconds with the growing read budget. A real child-process probe takes 23.1
-seconds, kills the first timed-out process and accepts the second response.
-Persistent timeouts still exhaust the original minute; a recovered read containing
-a failed shard still fails. Every original summary assertion remains.
-With persistent full-budget timeouts, the old loop makes five ten-second attempts
-with two-second pauses. The revised loop makes ten-, twenty- and twenty-six-second
-attempts with two pauses, still totaling sixty seconds. Successful unfinished
-records retain the ordinary two-second polling interval.
-
-The larger retry budget favors a healthy slow response over more fresh requests.
-If three requests hang and a fourth would answer in one second, the old loop
-accepts at 37 seconds but the growing-budget loop expires before that fourth
-attempt. Four hung requests followed by a one-second answer likewise changes
-from success at 49 seconds to refusal at 60 seconds. You still get a bounded
-failure whenever the available attempts cannot collect the required evidence.
-
-Each timed-out lookup now reports its attempt, elapsed time, requested budget and
-remaining total time. Earlier CI logs record only the final timeout and last
-lookup error, so individual historical request durations and retry spacing cannot
-be recovered from them. The controlled timing tests establish the local budget
-defect; they do not establish GitHub's service-side cause or guarantee recovery
-during an outage. Keep historical failed runs and landing's final-job requirement.
-
-Eight runs on 2026-10-22 include five failed summaries naming 32.8–41.6 KB
-package logs; successful root jobs had roughly 371 KB logs. This does not
-support log size as the cause. Run `39828383029` still had account HTTP shard
-2/3 unfinished after its final step and a timed-out API read, despite successful
-dependency results. The exact service-side cause remains unproved; the gate
-now uses the independent final evidence rather than assuming a larger wait
-will repair that record. Earlier failed runs remain failed.
-
+The evidence tool also refuses CI 44104446979 attempt 2 (44 latest final jobs against 45
+attempt-specific records); the watcher closed that merge on the native view on 17 November
+at 16:10, leaving this readback gap open. D586's job-page race and historical readback timeout
+are unproved.

@@ -1,7 +1,10 @@
 # Cost-stack replication interruption (D152)
 
 **Open:** the historical causes, and a trustworthy boundary for "all background storage work has
-finished" that survives the genuine storage and restore journeys.
+finished" that survives the genuine storage and restore journeys. Production shutdown is also unqualified.
+
+Stop refusals now retain exit code, signal, the first failed audit stage, interrupted attempts,
+body counts and up to sixteen active transfers.
 
 The owner decided against a custom Litestream binary on 25 October. Keep the official release
 and its pins. The [after-stop accounting design](../superpowers/specs/2026-10-24-litestream-native-drain-design.md)
@@ -24,7 +27,7 @@ What controlled experiments establish (none identifies a historical event):
 - Waiting through the observed final retention level avoids cancellation with one toy database
   and three levels. It is not a production rule.
 - Initial uploads can be admitted after stop: see
-  [D393](../backlog.md#initial-upload-admitted-after-stop-d393).
+  [D393](#initial-upload-admitted-after-stop-d393).
 
 Unexplained refusals to compare a recurrence with: transport close after 21 attempts
 ([40015106057](https://github.com/waitron-io/waitron-cloud/actions/runs/40015106057/job/120625121669)),
@@ -56,3 +59,35 @@ and again in the [PR823 merge](https://github.com/waitron-io/waitron-cloud/actio
 with a PUT 498 ms old at the 2,002 ms refusal. The fixture now orders uploads by transaction;
 it cannot see transactions still inside the writer or predict later uploads. Stop refusals keep
 up to sixteen upload records; use them to investigate the remaining idle timeout.
+
+### Litestream LIST-response interruption (D352)
+
+[Cost run 40546771851](https://github.com/waitron-io/waitron-cloud/actions/runs/40546771851/job/122339634344)
+refused the transport body-accounting case: at stop/idle a LIST response closed after headers,
+and the native process exited 0 with the audit unfinished. The cause is unknown; keep all
+accounting guards and deadlines.
+
+### Initial upload admitted after stop (D393)
+
+**Open.** [PR635's merge cost run](https://github.com/waitron-io/waitron-cloud/actions/runs/40634308325/job/122638015466)
+refused an initial PUT after a validated stop reply, with writer exit zero, and the
+[native admin-port qualification](https://github.com/waitron-io/waitron-cloud/actions/runs/41037164023/job/124000805980)
+met another. Controlled macOS and Linux runs of the official 0.5.17 binary reproduce the
+admission refusal with a held snapshot upload (`DB.Snapshot` under
+`Store.monitorCompactionLevel` on macOS); they do not identify the historical upload. You cannot infer first
+HTTP admission from the SDK request log, an idle transfer count or a zero writer exit. Do not
+delay production stop or admit late uploads on the strength of these probes; a pre-signal idle
+wait passes one controlled ordering only. Controls:
+`node --test scripts/cloud-cost/litestream-pre-admission-put.test.mjs`.
+
+### Held-list control failure ordering (D391)
+
+**Open.** In [PR633's merge cost run](https://github.com/waitron-io/waitron-cloud/actions/runs/40631222000/job/122627856885)
+the first LIST was interrupted at the transport while the storage observer reported success.
+Failure records now order up to sixteen LISTs against stop and acknowledgement. In the
+[29 November nightly](https://github.com/waitron-io/waitron-cloud/actions/runs/46259863948/job/141336918107),
+the held LIST completed on both sides after acknowledgement. A second LIST arrived after SIGTERM.
+The native reproduction counted two late admissions with one intermediate compaction level and
+one with none. The fixture now uses no intermediate levels. Both configurations produced a
+macOS socket reset at the idle check with no request in flight. The October attempt-one LIST
+cutoff still needs a recurrence with ordering evidence before any shutdown rule changes.

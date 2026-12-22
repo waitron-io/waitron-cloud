@@ -24,7 +24,8 @@ the stop and proof requests with route teardown and server receipt.
 
 ## Usage rate-limit wait (D530)
 
-A usage wait and a translation-consent wait failed in the same CI job. The
+A usage wait and a translation-consent wait failed in the
+[same CI job](https://github.com/waitron-io/waitron-cloud/actions/runs/41183089824/job/124484426019) (PR #598). The
 usage failure lacked the request boundary. On recurrence use the named stage,
 endpoint events and controller snapshot to reproduce the usage wait before
 changing the fixture. A response event records headers, a finished event

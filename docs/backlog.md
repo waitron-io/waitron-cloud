@@ -90,18 +90,6 @@ The portal and UI smoke fixture must install the same UI release. The registrati
 package pins the signing release. Follow the [release guide](shared-ui-release.md)
 for authenticated CI, archive review and test-host publication.
 
-## Shared storage-test seed downloads (D585)
-
-On a new archive download failure in healthy CI, check whether longer pauses
-between attempts would help.
-See [the acquisition and cancellation record](backlog/storage-cache-fixture.md#every-seaweedfs-archive-fetch-and-a-controlled-copy-proposal-d530-4).
-
-## Admin listener shutdown and paced replay (D581)
-
-**Open; the historical causes are unknown.** A request reusing a half-closed socket, the native LIST
-investigation and requests starting after the final drain remain open. See [the replay and
-smoke shutdown limits](backlog/cost-conformance-fixtures.md#admin-listener-shutdown-and-paced-replay-d581).
-
 ## Cloud backup box identity (D451)
 
 Current-Waitron runtime compatibility, production time sources, published-image
@@ -111,46 +99,6 @@ exercise a module's `needs_authority` outcome. The [legacy local runner](local-b
 still reaches ordinary fiscal restore's deliberate refusal without allocation authority.
 That refusal is not missing D79 verification work. Keep snapshots unavailable and
 deployment enforcement off until the remaining integration and release gates pass.
-
-## Retrospective review qualification (D535)
-
-See the [closed review campaign and remaining qualification limits](backlog/retrospective-reviews.md).
-
-## Worker shutdown during polling and error reporting (D459)
-
-**Open.** Qualify later signing queries, provider calls and receipt writes,
-silent PostgreSQL connections and first-time relay key creation on a writable
-Kubernetes mount. See the
-[Stockholm copy timings and remaining limits](backlog/worker-scheduling.md#worker-shutdown-during-polling-and-error-reporting-d459).
-
-## Historical CI observations without a recorded recurrence
-
-Keep D126, D129, D131, D198, D262, D311, D335, D349, D457, D574 and D583,
-D152's isolation-command refusal and D507's old cache-upload stall together.
-The 31 October to 6 November retained failure-history review found no matching
-recurrence; that explains no cause. A new matching failure joins its existing
-investigation, with the original assertions, limits and cleanup checks preserved.
-Lane J's `receipts/d593/` inventory is no longer on disk, so this table is the record.
-
-| Entry | What was seen | Start from |
-| --- | --- | --- |
-| D126 | Linux download supervision | [detail](backlog/linux-download-supervision.md) |
-| D129 | Password reset during derivation failed before its final checks. A late observer reproduces it and the test now holds the result. | [run 39953541488](https://github.com/waitron-io/waitron-cloud/actions/runs/39953541488) |
-| D131, D583 | Conformance setup timeouts; a healthy source fetch retried. #957 repaired the fixture clock; the isolated replay early wake is open. | [detail](backlog/cost-setup-timeout.md) |
-| D152 | Isolation canary exit 1 in category `container-state`, and the gateway later exited 1. A name-lookup ordering defect is fixed; linking it to these is an inference. | [run 40041135283](https://github.com/waitron-io/waitron-cloud/actions/runs/40041135283/job/120712388129), [run 40054514898](https://github.com/waitron-io/waitron-cloud/actions/runs/40054514898/job/120754852118), [run 40062864377](https://github.com/waitron-io/waitron-cloud/actions/runs/40062864377/job/120780089952) |
-| D198 | Diagnostic revocation slower than 100 ms. Record connection, update, commit and read-release times; keep the lock-wait limit and the final 403. | [run 40089088819](https://github.com/waitron-io/waitron-cloud/actions/runs/40089088819/job/120857966430) |
-| D262 | Mail measurement refused at close | [rehearsal refusals](backlog/operating-cost.md#unexplained-rehearsal-refusals) |
-| D311 | Fixture archive downloads | [detail](backlog/cost-conformance-fixtures.md#fixture-archive-download-retries-d311) |
-| D335 | Verifier build | [detail](backlog/verifier-build.md) |
-| D349 | Empty generated JSON state. An interrupted write reproduces it and is fixed. | [run 41169033630](https://github.com/waitron-io/waitron-cloud/actions/runs/41169033630/job/124443297790) |
-| D457 | Storage extraction across processes; prompt refusal is unproved. | `scripts/ci-backup-storage-process-extraction.test.mjs` |
-| D507 | Cache-upload stall | [detail](backlog/ci-cache-saving.md#historical-upload-transport-cause-d507) |
-| D574 | Translation startup | [detail](backlog/translation-startup.md) |
-| Installation renewal | Renewal accepted during owner revocation. A paused backend reproduces it; the test now queues renewal behind revocation. The historical scheduling is unknown and production locking is unchanged. | runs 39953541488, 40990452819, 41266766013 |
-
-The translation launcher's 20-second startup limit (PR #1173, then an `ETIMEDOUT` in
-PR #1282) has no proved cause and no established link to D574;
-[the retained evidence](backlog/translation-startup.md) keeps every deadline.
 
 ## How to keep this file honest
 
@@ -241,30 +189,34 @@ request counts priced nightly. If it reopens, the owner's earlier rule (8 Novemb
 as the watcher relayed it) was an alert and email at 10% or more above the last alert,
 including slow creep, with the first measurement saved silently.
 
-## Installation deployment qualification
+## Deployment qualification
 
-**Open.** Qualify server permissions, local confirmation and live delivery against the
-selected deployment.
-See [the native installation boundaries](backlog/venue-connection-http.md#installation-deployment-qualification).
+**Open.** These features passed local checks only. Qualify each against the selected deployment;
+the [table of local checks and limits](backlog/deployment-qualification.md) has the commands.
 
-## Pairing deployment qualification
-
-**Open.** Qualify the combined continuous-recovery journey through its final source
-restart and refresh; preserve its existing checks and keep that service unavailable.
-The next slice starts with an isolated restart/refresh diagnostic. Also qualify server
-permissions, local confirmation and live delivery against the selected deployment.
-See [the native pairing boundaries](backlog/venue-connection-http.md#pairing-deployment-qualification).
-
-## Alert-preference deployment qualification
-
-**Open.** Qualify server authority, deployed browser integration and production mail
-delivery.
-See [the native alert boundaries](backlog/alert-preference-http.md#alert-preference-deployment-qualification).
-
-## Translation-consent deployment qualification
-
-**Open.** Qualify server authority, deployed browser integration and translation
-release checks. See [the remaining consent qualifications](backlog/translation.md#translation-consent-deployment-qualification).
+- **Installation:** server permissions, local confirmation and live delivery.
+- **Pairing:** the same three, plus the combined continuous-recovery journey through its final
+  source restart and refresh. Keep that service unavailable until then. The next slice starts
+  with an isolated restart/refresh diagnostic.
+- **Alert preferences:** server authority, deployed browser integration and production mail delivery.
+- **Translation consent:** server authority, deployed browser integration and
+  [translation release checks](backlog/translation.md#translation-consent-deployment-qualification).
+- **Diagnostic download:** server redaction, genuine browser downloads and production-network behaviour.
+- **Usage:** server authority and [production metering](backlog/usage-metering.md#usage-deployment-qualification)
+  before you use totals for billing or enforcement.
+- **Backup catalogue:** server permissions, deployed browser integration, computer sleep and genuine
+  restore or recovery.
+- **Recovery:** server permissions and genuine restore or recovery. The client checks give no
+  activation authority or proof that the old server has stopped.
+- **Remote hostname save:** live DNS and certificate issuance, browser integration and deployment, then
+  reboot, renewal, revocation, offline sales, connected-machine isolation and
+  [moves between name suffixes](backlog/deployment-qualification.md#remote-hostname-save). Production
+  installation refusal remains in place.
+- **Remote status and DNS preview:** live DNS, certificate issuance, browser integration and deployment.
+- **Public browser check:** the supported browsers and production networks, before public exposure.
+- **Public gateway (D191):** fairness for customers sharing addresses, admission when all 4,096 source
+  buckets are full, limits across gateways, HAProxy table pressure and IPv6 accounting, before public
+  deployment. See [the gateway limits](backlog/deployment-qualification.md#public-gateway-limits-d191).
 
 ## Current state
 
@@ -636,7 +588,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
      enrolment must name the node-record writer; environment-backed settings with null file
      digests need a compatibility design.
    - The venue service proof still reaches its 330-second limit at 1.5 CPUs, and a bound
-     verifier cleanup refusal and registry failures remain unexplained: see their entries below.
+     verifier cleanup refusal and registry failures
+     [remain unexplained](#ci-and-test-failures-without-a-known-cause).
 4. **Terms, the data processing agreement and service promises.** These are needed before
    the first customer, paid or not, and a lawyer is needed for each, so the questions should
    go out early. The [launch evidence](launch-evidence.md) requires "lawyer-reviewed terms",
@@ -687,34 +640,6 @@ page, but staff passthrough traffic is not inspected.
 Still to design with the owner: the limit for each level, what a venue sees as it nears and
 reaches it, and what stops at the limit (public pages, staff access, or both). Reaching it
 never touches selling on the box (the billing design's first anti-goal).
-
-## Isolated replay ownership fixture refusal (D294)
-
-**Open; historical cause unknown.** Recorded Linux CI passes all twelve controller
-cases, including ownership loss after the worker-deadline case. Current native
-diagnostic checks also pass. Neither result explains the historical refusal;
-collect an instrumented recurrence before changing the ownership check.
-See the [reproduction commands and diagnostic boundary](backlog/isolated-replay-ownership.md).
-
-## Isolated replay result-boundary refusal (D297)
-
-The altered-worker result controls have refused before reaching the result they
-were meant to check. The historical cause remains open. Current diagnostics retain
-the first transport refusal through the actual worker and host, and the current
-Linux host group passes all thirteen cases. Use the
-[reproduction commands and next-failure evidence](backlog/isolated-replay-result-boundary.md)
-to identify a recurrence before changing request or shutdown behavior.
-
-## Diagnostic download qualification
-
-**Open.** Qualify server redaction, genuine browser downloads and production-network
-behaviour. Native refusal and retry checks already pass.
-See [the remaining checks](backlog/diagnostic-download-http.md#diagnostic-download-qualification).
-
-## Usage deployment qualification
-
-**Open.** Qualify server authority and production metering before you use totals
-for billing or enforcement. See [the remaining usage qualifications](backlog/usage-metering.md#usage-deployment-qualification).
 
 ## Repository licence
 
@@ -797,89 +722,14 @@ implementation or production evidence.
 
 ## Platform work to scope
 
-- **Remote fixture startup failure still needs attribution.** Merge conformance run
-  `39906100584` failed only `false-availability` in `remote-waitron-conformance.test.mjs`
-  after the 30-second readiness deadline, and [PR594's cost run](https://github.com/waitron-io/waitron-cloud/actions/runs/40536958436/job/122305238271)
-  was refused during the gateway's `docker start`. Probes and commands now report a fixed
-  phase or category. Capture that on a recurrence before choosing a fix; keep every timeout
-  and journey check.
-
 - **LAN test Cloud with free and paid organisations.** The fixed project is
   `waitron-cloud-test`; protected Waitron containers are never adopted, and the existing
   Waitron venue is quarantined: use disposable venues and leave its containers and data alone.
   See [open test deployment and release-driver qualifications](backlog/test-cloud.md).
 
-- **Local package validation must avoid concurrent full-package groups.** Overlapping groups
-  once pushed the registration control CLI past its five-second bound; the cause of the
-  earlier nine-minute stall is unproved. Run local full package suites sequentially with two
-  file workers, keep the five-second assertion, and capture process timings if it still fails.
-- **Password-login recovery-row expiry.** [Run 39112504573](https://github.com/waitron-io/waitron-cloud/actions/runs/39112504573)'s
-  ordering is unproved. If the assertion fails again, capture expiry and setup stages; do not
-  extend its authority window or test deadline.
 - **Operating cost.** The complete bill remains unknown: missing prices, minimums and blank
   inputs stay named gaps, and neither a priced subtotal nor a passing command means a
   complete or provider-validated budget. See [remaining costs and rehearsal investigations](backlog/operating-cost.md).
-
-- **Future remote DNS lost-reply browser failures.** If the saved-name assertion fails again,
-  use the bounded request/status events, injection stages and setup-screen diagnostics to
-  reproduce the cause. Keep the four-second assertion and fault-injection ordering checks.
-  See [the ordering receipt](#portal-lost-reply-test-ordering).
-
-- **CI job record publication.** The historical GitHub publication delay remains unexplained.
-  Preserve run identity, final dependency results and time limits; landing still requires
-  every actual job record final. See the
-  [investigation and qualification limits](backlog/ci-job-record-publication.md).
-  The evidence tool also refuses CI 44104446979 attempt 2 (44 latest final jobs against 45
-  attempt-specific records); the watcher closed that merge on the native view on 17 November
-  at 16:10, leaving this readback gap open.
-
-- **CI execution budget.** Hosted browser qualification still owns removal of the retained
-  apt-only setup. Record D614's first natural proof-only PR hosted selection.
-
-  **Closed failure sweep (D530).** Handle a matching recurrence from that run's log under the
-  existing CI-failure rules; preserve the original assertions, deadlines and cleanup checks.
-
-  | Boundary | Retained cause or uncertainty | Disposition |
-  | --- | --- | --- |
-  | Translation disconnect (D201) | Natural cause unknown. | Retain the existing disconnect evidence; no guessed worker change. |
-  | Registration migrations and usage-worker termination | Natural causes unknown. | Read the disposable PostgreSQL failure report for migration timeouts and keep the existing termination diagnostics. |
-  | Storage LIST during stop | Interrupted replies observed; natural cause unknown. | Keep strict accounting refusals and the existing 0.5.17/0.5.18 comparison. |
-  | First storage PUT after stop | A held initial upload can arrive after stop. | Retain the boundary work in [#1016](https://github.com/waitron-io/waitron-cloud/pull/1016). |
-  | Archive-header cancellation timer | Two timers share one event loop. | Controlled ordering is delivered in [#1072](https://github.com/waitron-io/waitron-cloud/pull/1072). |
-  | Native storage listener/admin | Address-in-use observed; competing socket owner unknown. | Preserve ownership and cleanup assertions. |
-  | Accepted email during reconnect (D740) | [Job 157003397949](https://github.com/waitron-io/waitron-cloud/actions/runs/50866863722/job/157003397949) disconnected before mail acceptance. The worker can pick up a broken connection when it records acceptance. | The local reconnect test interrupts up to two writes and checks one delivery. If recording still fails, a later send can duplicate the email. |
-  | Missing reset/close email | Natural cause unknown. | [#1024](https://github.com/waitron-io/waitron-cloud/pull/1024) bounds diagnostic acquisition, not the email cause. |
-  | Browser reconnect and panels | Natural causes unknown. | Preserve the original waits. |
-  | Paced replay cleanup and early wake | Natural causes unknown. | Preserve existing completion checks. |
-  | Ownership and result boundaries | Natural causes unknown. | Preserve ownership assertions. |
-  | Authority/startup, HTTP/2 and body metering | Separate boundaries; natural causes unknown. | Do not assume a common repair. |
-  | Offline packages and package authentication | Missing prerequisite and placeholder-token boundaries were addressed. | Retain #892/#880/#931; historical refetch cause remains unknown. |
-  | Source/install/termination and APT | Historical causes unknown. | Retain bounded acquisition, cancellation and source-state work. |
-  | Registry/image and archive acquisition | Upstream refusals observed; service causes unknown. | Retain existing acquisition bounds and recovery. |
-  | Missing logs, fiscal before-hooks and SIGINT | Natural causes unknown. | Preserve existing checks; no fiscal change is authorised. |
-  | Source JSON/gateway, cleanup and cache publication | Separate fixture fixes; historical scheduling causes unknown. | Keep delivered fixes and the existing non-recurrence history. |
-  | Session clocks, foreign-container inventory, venue cutoff, child output and UI fixture | Reproduced fixture causes. | Retain #1002/#890/#1034/#1055/#1040; do not repeat those repairs. |
-  | Concurrent documentation suites | Shared commit-hash output path; exact deleting process untraced. | Use separate temporary directories; passing isolation is not a test-source repair. |
-
-  Reproduced fixture mechanisms do not establish the historical causes.
-  Qualify package and whole-run duration against the retained targets; keep the
-  [registration slowdown](backlog/package-ci-runtime.md#what-remains-unexplained),
-  [backup slowdown](backlog/backup-ci-budget.md) and [remote runtime limits](backlog/remote-ci-budget.md) distinct.
-  For a recurring account HTTP slowdown, check file and job times against the
-  [measured allocation](ci-package-selection.md#keep-slow-files-apart). The original host speed variation remains unexplained.
-  Qualify [cache-miss job budgets and the unexplained upload stall](backlog/ci-cache-saving.md).
-  Capture labelled [pnpm transport/cancellation and nested-install recurrences](backlog/ci-pnpm-setup.md), including forced-supervisor cleanup.
-  Investigate root-fixture `ENOTEMPTY` with remaining directory entries and child activity; its exact deleting process is unknown.
-  Preserve the [35-second bootstrap and 60-second dependency-worker limits](backlog/ci-pnpm-setup.md#root-fixture-stress-boundaries) on recurrence; avoid overlapping full qualification.
-  Retain complete TAP, test name, child error/signal and output if the unnamed null child-status assertion recurs; its cause is unknown.
-  Keep D586's [job-page race and historical readback timeout](backlog/ci-job-record-publication.md) unproved.
-  Published success and finished steps agree with the successful dependency result from the same attempt even while the status still says running. Contradictory final results still fail.
-  Capture [local database handles, capacity and fixture timing evidence](backlog/package-ci-runtime.md#other-fixture-causes-still-unknown); more time is not a diagnosis.
-  Keep the schema-upgrade lifecycle checkout cause unattributed; retain its fixed release/operation labels and bounded exit facts.
-  Investigate [storage acquisition and competing socket owners](backlog/storage-cache-fixture.md); a passing retry does not identify either cause.
-  Extend the existing backup-image acquisition helper only if another fixture fails acquisition; its [historical slowdown](backlog/backup-ci-budget.md) remains separate.
-  Qualify changed [browser sources and Linux supervision](backlog/linux-download-supervision.md#browser-source-qualification-still-open), preserving signature checks, waits and cleanup.
-  Measure healthy full-run savings before claiming them; use the current [proof selection](ci-proof-selection.md), [package selection](ci-package-selection.md), [reader review](ci-documentation-audit.md), [lockfile audit](ci-lockfile-audit.md) and [merge evidence](ci-merge-evidence.md) guides.
 
 - **Shared UI.** Cloud pins UI Core 0.2.161. Read the first post-split weekly mutation results
   in Waitron. See [scope and remaining work](backlog/shared-ui.md).
@@ -1058,195 +908,50 @@ implementation or production evidence.
   Spanish archive. Fiscal verification still needs qualification in the deployed
   service. See [the requirements and deliberate limits](backlog/data-lifecycle.md).
 
-## Backup catalogue qualification
+## CI and test failures without a known cause
 
-**Open.** Qualify server permissions, deployed browser integration, computer sleep
-and genuine restore or recovery. Native transport and elapsed retry checks pass;
-they grant no activation or stop-proof authority.
-See [the remaining checks](backlog/backup-recovery-http.md#backup-catalogue-qualification).
+**Open.** When one of these recurs, start from its record: keep the original assertions, deadlines,
+ownership rules and cleanup checks, capture the diagnostics it names, and reproduce the cause before
+you change anything. A passing rerun repairs nothing.
 
-## Operations scale-test timeout
+| Area | What is unexplained |
+| --- | --- |
+| Tests on PostgreSQL | [Migration setup timeouts](backlog/worker-scheduling.md#migration-setup-timeout-remains-unexplained-d530) on registration shards 1, 2, 3 and 5 (D530), the [operations scale test](backlog/ci-failures.md#operations-scale-test-timeout), and [local handles, capacity and fixture timing](backlog/package-ci-runtime.md#other-fixture-causes-still-unknown). |
+| Email in tests | Missing [portal and account reset emails, and two five-second Mailpit sends](backlog/mail-capture.md). |
+| Portal browser tests | [First signed-in screen](backlog/portal-session-startup.md), [recovery, remote-name, passkey and sign-out waits](backlog/portal-panel-waits.md) (D530), [lost replies, usage and consent waits](backlog/portal-lost-reply-ordering.md), and [email-proof confirmation and sign-in](backlog/identity-and-organisations.md#shared-action-proof-email-confirmation-in-ci). A new sign-out timeout needs priority root-cause work. |
+| Remote browser journeys | [Reconnect and socket resets](backlog/browser-reconnect.md) (D201, D373) and [remote fixture startup](backlog/ci-failures.md#remote-fixture-startup). |
+| Translation | [Launcher startup, which keeps recurring](backlog/translation-startup.md) (D574) and the [worker disconnect case](backlog/translation.md#unexplained-test-failures). |
+| Backup verifier | [Fixture builds and image inspection](backlog/verifier-build.md) (D312, D636), [child cleanup](backlog/verifier-build.md#bound-verifier-test-failure-cleanup-d530) (D462), the memory-refusal flag (D335) and [older timing failures](backlog/data-lifecycle.md). |
+| Test storage server | [Ports, sockets, admin startup and archive downloads](backlog/storage-cache-fixture.md) (D441, D499, D530-4, D575) and [startup readiness](backlog/storage-authority-timeout.md) (D212). On a new archive download failure in healthy CI, check whether longer pauses between attempts would help (D585). |
+| Service proofs | [Restart readiness and the 330-second limit](backlog/ci-failures.md#service-proof-failure-diagnostics-d530). |
+| Cost rehearsal: replay | [Ownership](backlog/isolated-replay-ownership.md) (D294) and [altered results](backlog/isolated-replay-result-boundary.md) (D297), [listener shutdown](backlog/cost-conformance-fixtures.md#admin-listener-shutdown-and-paced-replay-d581) (D581), and [refusals by stage](backlog/operating-cost.md#unexplained-rehearsal-refusals), including deletion (D344, D351). |
+| Cost rehearsal: Litestream | [Interruptions, late uploads and late lists at stop](backlog/cost-stack-replication.md) (D152, D352, D391, D393) and [transport close and result assembly](backlog/cost-conformance-fixtures.md#litestream-conformance-transport-close-refusal-d141) (D141, D513, G474). |
+| Cost rehearsal: setup | [Image pulls](backlog/cost-image-acquisition.md) (D135, D137), [source installs](backlog/cost-setup-timeout.md) (D131), [archive downloads](backlog/cost-conformance-fixtures.md#fixture-archive-download-retries-d311) (D311) and [Mailpit startup](backlog/ci-failures.md#cloud-cost-mailpit-fixture-startup). |
+| CI machinery | [pnpm setup and nested installs](backlog/ci-pnpm-setup.md) (D154, D530), [cache uploads](backlog/ci-cache-saving.md#historical-upload-transport-cause-d507) (D507), [GitHub's job records](backlog/ci-job-record-publication.md) (D573, D586), [browser download sources](backlog/linux-download-supervision.md) (D126) and [the registration slowdown](backlog/package-ci-runtime.md#what-remains-unexplained). |
+| Everything else | [Single observations and the closed sweep](backlog/ci-failures.md). |
 
-**Open.** Find and fix what the scale case waited on in
-[run 43811109636, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/43811109636/attempts/1).
-Its 30-second cancellation and three subsequent status setup failures remain
-unexplained. Read the next natural failure's `cloud-test-setup-waits` report
-before choosing a repair; passing probes have not reproduced the cause.
-The [diagnostic scope and limits](superpowers/plans/2026-11-16-operations-timeout-diagnostics.md)
-identify the observed stages and gaps. Preserve all assertions and deadlines.
+The [closed review campaign](backlog/retrospective-reviews.md) (D535) lists what the reviewed test
+fixtures still do not check.
 
-## Monitoring shutdown fixture migration timeout (D530)
+## CI time and maintenance
 
-**Open.** Registration shards 1, 2, 3 and 5 have hit migration setup statement timeouts.
-The shard 5 log showed repeated waits to write the PostgreSQL write-ahead log (WAL).
-The disposable test server reduces disk flushes and reports its WAL counters and
-remaining processes on command failure. Read that report alongside any live wait samples
-on recurrence. The separate Sent reports test deadline remains outside this investigation.
-[Failure history and diagnostic limits](backlog/worker-scheduling.md#migration-setup-timeout-remains-unexplained-d530).
-
-## Service-proof failure diagnostics (D530)
-
-**Open.** A 16 November Linux run of `deploy/test-cloud/https-proof.test.mjs` returned 503 at
-its final restart-readiness assertion, and the
-[first venue-proof attempt for PR381](https://github.com/waitron-io/waitron-cloud/actions/runs/41805521835/attempts/1)
-failed with only `Free-service proof failed`; neither has a known cause. Proof runs now emit
-bounded `SERVICE_PROOF_FAILURE` records; match a file number against its group's list in
-`scripts/test-cloud-free-services.mjs`. Earlier output can hide a later error, and the cap can
-omit a parent hook failure. The translation disconnect case is in
-[translation work](backlog/translation.md). At 1.5 CPUs the venue proof still reaches its
-330-second child limit (326 cases); that constraint, the hosted slowdown and signal delivery
-through that cutoff are unqualified. Keep every assertion and time limit.
-
-## Bound verifier test failure cleanup (D530)
-
-**Open; the original Docker refusal is unexplained.** [The D462 backup job](https://github.com/waitron-io/waitron-cloud/actions/runs/41311315472/job/124862280459)
-refused an invalid-archive verdict because child cleanup failed (20.197 seconds), and the
-leftover child then failed later cases. The fixture now rescues only its own recorded children.
-Use the controller's fixed diagnostics on the next occurrence (discovery, ownership,
-removal, absence) before changing cleanup; do not repeat the passing concurrency probe without
-a new failure or hypothesis. A lost create response before an ID, and a child created by a
-separate host, stay outside the rescue. Keep every verifier assertion, authority check and
-deadline.
-
-## Bound verifier fixture build timeout (D312)
-
-**Open.** The historical CI build timeout, three PostgreSQL image-inspection timeouts and two
-Worker fixture builds at the same limit have no proved cause, shared or not. They now retain
-bounded Docker and host diagnostics; capture a recurrence before choosing a repair.
-See [the evidence and remaining investigation](backlog/verifier-build.md#bound-verifier-fixture-build-timeout-d312).
-Keep every verifier assertion and the existing build and job limits. PR #994's
-[oversized-daemon inspection case](https://github.com/waitron-io/waitron-cloud/actions/runs/42161904817/job/127709403709)
-read an incomplete state file at `ci-test-postgres.test.mjs:146`; on a recurrence, investigate
-the fixture writer and its termination boundary.
-
-## Relay reservation admission timestamp (D530)
-
-A reservation now records the database time used for its admission checks. **Open:** a
-controlled probe still admits when a grant expires during the counter query, after its
-admission check; measuring time again at a later write needs its own authority and period
-design. Production-role behaviour, mixed-version deployment and the original CI interleaving
-(registration job [127430816673](https://github.com/waitron-io/waitron-cloud/actions/runs/42079861800/job/127430816673))
-are unqualified.
-
-## Storage test socket attribution and live progress (D575)
-
-In [the 21 December nightly](https://github.com/waitron-io/waitron-cloud/actions/runs/50782211927/job/156711374717),
-the exhausted-port check passed (test 1258). The nested bucket refusal was deliberate
-and its cleanup check passed (test 1265).
-
-Reservation-control binds report their phase, port and owner before cleanup.
-The loopback check passed with its chosen HTTP port held by a named local
-listener after switching to saved options. The holders of CI ports 16352
-and 15465 remain unknown. Default admin listener failures, control timeouts
-and hard-kill survival of the live log remain open.
-See [the checks and investigation limits](backlog/storage-cache-fixture.md#storage-test-socket-attribution-and-live-progress-d575).
-
-## Storage archive download failure reporting (D441)
-
-**Open; historical cause unknown.** Capture the named
-request and phase at a new failure before changing the single archive-download
-attempt.
-See [the evidence and remaining work](backlog/storage-cache-fixture.md#storage-archive-download-failure-reporting-d441).
-
-## Storage extraction seed acquisition (D530-4)
-
-Bounded acquisition is shared by the suites, conformance and the image build. The historical
-timeout has no recorded HTTP stage: capture a labelled failure before attributing it to the
-registry. The owner has deferred the costed controlled-copy proposal. See
-[the seed controls and limits](backlog/storage-cache-fixture.md#extraction-refusal-seed-acquisition-d530-4)
-and [the complete inventory and proposal](backlog/storage-cache-fixture.md#every-seaweedfs-archive-fetch-and-a-controlled-copy-proposal-d530-4).
-
-## Parallel storage-cache fixture failure on main
-
-The original read-only-cache rejection is unexplained. Capture its error
-detail on recurrence. The loopback check now uses SeaweedFS's saved HTTP
-setting so it can start when its chosen port is occupied. Reproduce fallback
-exhaustion or a collision after the availability check before changing
-reservations or retries. See [the storage-cache investigation](backlog/storage-cache-fixture.md)
-and [the D499 boundaries](backlog/storage-cache-fixture.md#current-browser-and-identity-port-qualification-d499).
-Repeated stops share the successful native-store cleanup.
-
-## Reduce unnecessary CI work (D613)
-
-The [9 November report](ci-proof-selection.md#remaining-ci-work-measured-on-9-november-2026-d613)
-closes the accepted three-category measurement. Ordinary code PRs still ran about
-25 job-minutes of root tests and every receipt suite in that sample. The first
-root cut omits nine audited synthetic suites on selected package-only PRs.
-**Open:** measure its hosted job-minute saving on a healthy natural eligible PR.
-[Registration timing and allocation](backlog/package-ci-runtime.md#allocate-work-by-elapsed-file-time)
-links the timings by area and the qualification rule. Agree the pairing boundary
-if a package split becomes necessary. Review the retained receipt fallback and
-weekly cost-check policy separately. Sample infrastructure
-and cost-input PRs as they arrive naturally; no measurement-only reruns.
-
-## Dependency-cache miss job budgets (D507)
-
-The 6 November sample covered 67 cache-consuming jobs across ten definitions.
-Each fit its cap, but registration partition 1/6 took 445 of 480 seconds with
-saving skipped, leaving less than a full save allowance. **Open.** Qualify healthy
-miss paths for the retained definitions sampled only on hits; preserve limits,
-matrices and checks pending a separate decision.
-See [the phase timings and remaining qualification](backlog/ci-cache-saving.md#healthy-run-timing-sample-6-november-2026).
-
-## Audit fixture dependency preparation (D530)
-
-The audit and guard fixtures copy installed dependencies and pass with an empty cache. See the
-[nested-install investigation](backlog/ci-pnpm-setup.md#nested-package-installs-d530)
-for the remaining cache questions.
-
-## CI PostgreSQL image pull
-
-The launcher acquires both images first, with bounded retries for connection failures and
-registry HTTP 5xx (`node --test scripts/ci-test-postgres.test.mjs`). Those retries include
-HTTP 500 and 504 from Docker Hub's token service.
-The upstream cause of the token errors is open. Whether stopping the pull client stops
-Docker's own registry transfer still needs a check with a real daemon and a controlled
-registry.
-
-## Portal reset-mail boundary reporting
-
-**Open; the missing reset email remains unexplained.** Capture a diagnostic
-recurrence before changing delivery or inbox capture, preserving the original
-assertions, single lookup and deadlines. Every mail lookup now reports its queue, worker and
-SMTP evidence. Read the [reporting boundaries and
-redaction limits](backlog/mail-capture.md#portal-reset-mail-boundary-reporting) and the
-[separate five-second Mailpit send failures](backlog/mail-capture.md#package-test-mailpit-send-timeout).
-
-## Account HTTP reset-mail capture
-
-**Open; the historical reset-mail capture failure remains unexplained.** Capture
-a Linux recurrence before choosing a delivery or capture fix, preserving the
-original assertions, single lookup and deadline. Read the [investigation and
-bounded diagnostics](backlog/mail-capture.md#account-http-reset-mail-capture).
-
-## Portal session test startup
-
-**Open; historical cause unknown.** Capture a diagnostic recurrence before
-attributing the initial signed-in timeout. See the [investigation and diagnostic boundaries](backlog/portal-session-startup.md).
-
-## Recovery and remote browser waits (D530)
-
-**Open; the historical causes are unknown.** Tests cover delayed proof-status and passkey-list
-replies, an Add a passkey press lost when the list started, the changed-email click lost when
-the session list started, and an authenticator code rollover. Browser tests cover the fix for
-clicks lost on Account's Sign out and Revoke session controls and the first visit to Venues.
-Capture the activation response if the owner-handover wait returns. Read the
-[evidence and next reproduction](backlog/portal-panel-waits.md) before attributing either
-timeout or repeating the passing baseline.
-
-[Run 43694844056](https://github.com/waitron-io/waitron-cloud/actions/runs/43694844056/job/132753088334)
-timed out at sign-out waiting four seconds for the sign-in heading
-(`fiscal-registry-removed-browser.test.ts:63`); a recurrence needs priority root-cause work.
-
-## Portal lost-reply test ordering
-
-**Open:** the cause of the operator venue lost-reply timeout, the separate historical
-reset-link, lost-reply and translation-control failures, and the
-consent-uncertainty and usage rate-limit waits from
-[PR #598](https://github.com/waitron-io/waitron-cloud/actions/runs/41183089824/job/124484426019),
-remain unexplained. Capture a diagnostic recurrence, reproduce its named stage
-and fix the proved cause while preserving every existing assertion and deadline.
-See [the investigation and retained ordering controls](backlog/portal-lost-reply-ordering.md).
+- **Unnecessary CI work (D613).** The
+  [9 November report](ci-proof-selection.md#remaining-ci-work-measured-on-9-november-2026-d613)
+  closes the accepted measurement. **Open:** measure the first root cut's hosted job-minute saving on a
+  healthy natural eligible PR, review the retained receipt fallback and weekly cost-check policy, and
+  sample infrastructure and cost-input PRs as they arrive naturally; no measurement-only reruns.
+  Agree the pairing boundary if a [registration package split](backlog/package-ci-runtime.md#allocate-work-by-elapsed-file-time)
+  becomes necessary.
+- **Job time budgets.** Qualify package and whole-run duration against the
+  [owner's targets](#ci-policy), and [healthy cache-miss runs](backlog/ci-cache-saving.md#cache-miss-job-budget-qualification-d507)
+  for the definitions sampled only on hits (D507). For a recurring account HTTP slowdown, check the
+  [measured allocation](ci-package-selection.md#keep-slow-files-apart).
+- **Browser setup.** Hosted browser qualification still owns removal of the retained
+  apt-only setup. Qualify changed [browser sources and Linux supervision](backlog/linux-download-supervision.md#browser-source-qualification-still-open),
+  preserving signature checks, waits and cleanup. Record D614's first natural proof-only PR hosted selection.
+- **Worker shutdown (D459).** Qualify later signing queries, provider calls and receipt writes,
+  silent PostgreSQL connections and first-time relay key creation on a writable Kubernetes mount.
+  [What is measured and what is left](backlog/worker-scheduling.md#worker-shutdown-during-polling-and-error-reporting-d459).
 
 ## Initial services and future candidates
 
@@ -1305,136 +1010,6 @@ on-prem mirrors, fiscal filing recovery, offline log growth, local credentials,
 box image networking and the end-to-end selling proof. These cloud entries do not
 declare those core prerequisites implemented.
 
-## Cost conformance image acquisition (D137)
-
-The historical Docker Hub token-request timeout and the
-[authentication refusal](https://github.com/waitron-io/waitron-cloud/actions/runs/40984997048/job/123833975271)
-of `node:26.11.1-slim` are unattributed. Recovery for HTTP 5xx and transport failures is bounded
-and on main; authentication refusals must still stop immediately. Capture the registry
-challenge and credential selection during a controlled reproduction on the Linux test box. An
-empty image cache is unqualified. See the
-[image acquisition detail](backlog/cost-image-acquisition.md).
-
-### Litestream LIST-response interruption (D352 qualification)
-
-[Cost run 40546771851](https://github.com/waitron-io/waitron-cloud/actions/runs/40546771851/job/122339634344)
-refused the transport body-accounting case: at stop/idle a LIST response closed after headers,
-and the native process exited 0 with the audit unfinished. The cause is unknown; keep all
-accounting guards and deadlines. See the
-[Litestream shutdown investigation](backlog/cost-stack-replication.md).
-
-### Storage startup readiness
-
-The historical provisioning timeout and Linux internal error remain
-open under the [readiness investigation](backlog/storage-authority-timeout.md).
-
-### Conformance image acquisition during D135 qualification
-
-**Open; the registry timeout and metadata HTTP 502 remain unexplained.** D135
-still needs fresh Docker-backed qualification on the acquisition repair. Keep the separate
-generated HTTP 408 and native fixture timings under
-[their scheduling investigation](backlog/cost-conformance-fixtures.md#cost-fixture-timing-under-ordinary-ci-load-d530).
-See the [image acquisition investigation](backlog/cost-conformance-fixtures.md#conformance-image-acquisition-during-d135-qualification).
-
-### Litestream conformance transport-close refusal (D141)
-
-**Open; the historical close refusal and later result-assembly failures remain
-unexplained.** D513's failure is the body-byte comparison. D513 and G474 still need causal
-attribution, preserving redaction, cleanup, accounting and deadlines; see the
-[transport and result diagnostics](backlog/cost-conformance-fixtures.md#litestream-conformance-transport-close-refusal-d141).
-
-## Cloud cost Mailpit fixture startup
-
-**Open; the historical cause is unknown.** [Merge CI run 40000552513](https://github.com/waitron-io/waitron-cloud/actions/runs/40000552513)
-failed `generatedServiceKeepsItsMutableFilesOffTheScannedHostTree_mailpit` at fixture startup.
-Startup now emits `stack_startup=` with a fixed stage before cleanup. Reproduce the stage a
-recurrence names and fix it test-first, preserving every isolation, storage, accounting and
-cleanup assertion and deadline.
-
-## Cost-stack replication interruption (D152)
-
-**Open; historical interruption causes and production shutdown qualification
-remain unresolved.** Stop refusals now retain exit code, signal, the first failed audit stage,
-interrupted attempts, body counts and up to sixteen active transfers. A valid database stop and
-one completed LIST do not stop later retention LISTs; waiting through the observed last level
-works only in a toy setup. Read the [replication and shutdown investigations](backlog/cost-stack-replication.md)
-and reproduce each new diagnostic recurrence before changing transport, accounting, cleanup or
-the stop rule.
-
-## Initial upload admitted after stop (D393)
-
-**Open.** [PR635's merge cost run](https://github.com/waitron-io/waitron-cloud/actions/runs/40634308325/job/122638015466)
-refused an initial PUT after a validated stop reply, with writer exit zero, and the
-[native admin-port qualification](https://github.com/waitron-io/waitron-cloud/actions/runs/41037164023/job/124000805980)
-met another. Controlled macOS and Linux runs of the official 0.5.17 binary reproduce the
-admission refusal with a held snapshot upload (`DB.Snapshot` under
-`Store.monitorCompactionLevel` on macOS); they do not identify the historical upload. You cannot infer first
-HTTP admission from the SDK request log, an idle transfer count or a zero writer exit. Do not
-delay production stop or admit late uploads on the strength of these probes; a pre-signal idle
-wait passes one controlled ordering only. Controls:
-`node --test scripts/cloud-cost/litestream-pre-admission-put.test.mjs`.
-
-## Held-list control failure ordering (D391)
-
-**Open.** In [PR633's merge cost run](https://github.com/waitron-io/waitron-cloud/actions/runs/40631222000/job/122627856885)
-the first LIST was interrupted at the transport while the storage observer reported success.
-Failure records now order up to sixteen LISTs against stop and acknowledgement. In the
-[29 November nightly](https://github.com/waitron-io/waitron-cloud/actions/runs/46259863948/job/141336918107),
-the held LIST completed on both sides after acknowledgement. A second LIST arrived after SIGTERM.
-The native reproduction counted two late admissions with one intermediate compaction level and
-one with none. The fixture now uses no intermediate levels. Both configurations produced a
-macOS socket reset at the idle check with no request in flight. The October attempt-one LIST
-cutoff still needs a recurrence with ordering evidence before any shutdown rule changes.
-
-## Recovery deployment qualification
-
-**Open.** Qualify server permissions and genuine restore or recovery; these client
-checks grant no activation authority or proof that the old server has stopped.
-See [the native recovery boundaries](backlog/backup-recovery-http.md#recovery-deployment-qualification).
-
-## Public browser and network qualification
-
-Qualify the public browser check against the supported browsers and production
-networks before public exposure. Local HTTP, script and Chromium checks do not
-discharge that deployment gate.
-
-## Public gateway deployment qualification (D191)
-
-The [limits guide](local-remote-access.md#measure-shared-public-traffic-limits)
-documents the implemented source policy and its native checks. Its 2026-09-30
-receipt remains a historical measurement, not deployment qualification.
-
-Before public deployment, qualify fairness for customers sharing IPv4 addresses
-or IPv6 networks, including IPv4-to-IPv6 translation. Many distinct networks can
-still exhaust all 4,096 source buckets and refuse new callers until expiry. Choose
-and test admission under that pressure. Per-venue fairness, coordinated
-limits across gateways and HAProxy connection-table pressure remain open. Verify
-IPv6 connection accounting with HAProxy's configured `stick-table type ip`; native
-gate checks do not qualify that separate layer.
-
-## Storage-authority request timeout evidence (D212)
-
-**Historical cause unknown.** A port collision and a throwing retry logger were found and
-fixed separately (D526); neither explains the old timeout or the later startup
-`InternalError`. Use the next labelled recurrence to find the cause, preserving the existing
-assertions and deadlines. See the
-[investigation and qualification limits](backlog/storage-authority-timeout.md).
-
-## Paced replay deletion refusals (D344, D351)
-
-Cost runs [40541558126](https://github.com/waitron-io/waitron-cloud/actions/runs/40541558126/job/122321994540)
-and [40516366868](https://github.com/waitron-io/waitron-cloud/actions/runs/40516366868/job/122231317704)
-refused at `storage-cleanup` / `delete-object` after about 75 seconds, following native restore
-and validation. Resume D121 with these traces and reproduce the deletion refusal without
-changing ownership, accounting, cleanup or deadlines.
-
-## Passkey keyboard browser handler observation (D373)
-
-The fixture now waits for its options handler. A
-[gateway reconnect refusal](https://github.com/waitron-io/waitron-cloud/actions/runs/40597914600/job/122518692085)
-with an accepted session remains unexplained and belongs to D201's investigation; keep the
-accounting checks and deadlines.
-
 ## A way forward after every refusal (D254)
 
 The [self-service refusal audit](refusal-self-service-audit.md) traces current
@@ -1443,8 +1018,7 @@ causes; most rows are delivered and it records their limits. Authentication, rec
 permissions and fiscal changes keep their full review and owner gates. Still open, each a
 separate small change with tests first:
 
-- R2: concurrent background passkey list reads are unqualified. An earlier [reconnect check](https://github.com/waitron-io/waitron-cloud/actions/runs/40246747289/job/121329853937)
-  refusal belongs to the shared CI-failure investigation.
+- R2: concurrent background passkey list reads are unqualified.
 - R3: the box button to set aside an unreadable reconnection request belongs to Waitron.
 - R5: customer plan, setup and restart controls and membership changes need real product
   paths.
@@ -1458,30 +1032,3 @@ separate small change with tests first:
   checking, and a mixed rollout can keep previous advice until reload.
 - R11: owner-facing repair controls, appliance certificate delivery, production certificate
   delivery and live provider activation.
-
-## Remote hostname save qualification
-
-**Open.** Qualify live DNS and certificate issuance, browser integration and deployment.
-Production installation refusal remains in place. The single-suffix trial completed
-staging and real issuance, trusted browser sign-in from outside the home network, and automatic
-app and tunnel restart. Reboot, renewal, revocation, offline sales and connected-machine
-isolation still need joint qualification. Cross-suffix moves also need it: the retained staff
-hostname and the destination-derived challenge name currently differ, so keep that production
-renewal and routing gate open. Permission and retry rules remain in force.
-See [the remaining checks](backlog/remote-access-http.md#remote-hostname-save-qualification).
-
-## Remote status and DNS-preview deployment qualification
-
-**Open.** Qualify live DNS, certificate issuance, browser integration and deployment;
-retain the existing permission and retry rules.
-See [the native read boundaries](backlog/remote-access-http.md#remote-status-and-dns-preview-deployment-qualification).
-
-## Isolated replay ownership-loss fixture
-
-An earlier remote-guidance qualification failed in
-`isolatedControllerNeverClaimsCleanupAfterLosingItsOwnership`: the fixture did not
-observe the replay worker's started journal state (conformance run 40265731418,
-job 121387722438). The cause remains unknown in the retained D530 history.
-Keep the ownership assertion, deadlines, resource collection and refusal to claim
-cleanup after ownership loss. Qualify any repair with the genuine runtime fixture;
-a passing remote-guidance qualification does not establish a repair.

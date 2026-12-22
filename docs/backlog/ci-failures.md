@@ -1,0 +1,96 @@
+# CI and test failures without a known cause
+
+Read the matching entry before you change a test. A new matching failure joins its entry, with
+the original assertions, limits and cleanup checks preserved. A passing rerun explains nothing.
+Longer investigations have their own files, linked from the
+[backlog](../backlog.md#ci-and-test-failures-without-a-known-cause).
+
+## Seen once
+
+The 31 October to 6 November retained failure-history review found no matching
+recurrence of these three; that explains no cause.
+
+| Entry | What was seen | Start from |
+| --- | --- | --- |
+| D152 | Isolation canary exit 1 in category `container-state`, and the gateway later exited 1. A name-lookup ordering defect is fixed; linking it to these is an inference. | [run 40041135283](https://github.com/waitron-io/waitron-cloud/actions/runs/40041135283/job/120712388129), [run 40054514898](https://github.com/waitron-io/waitron-cloud/actions/runs/40054514898/job/120754852118), [run 40062864377](https://github.com/waitron-io/waitron-cloud/actions/runs/40062864377/job/120780089952) |
+| D198 | Diagnostic revocation slower than 100 ms. Record connection, update, commit and read-release times; keep the lock-wait limit and the final 403. | [run 40089088819](https://github.com/waitron-io/waitron-cloud/actions/runs/40089088819/job/120857966430) |
+| D457 | Storage extraction across processes; prompt refusal is unproved. | `scripts/ci-backup-storage-process-extraction.test.mjs` |
+
+## From the closed failure sweep (D530)
+
+| Boundary | Retained cause or uncertainty | Disposition |
+| --- | --- | --- |
+| Accepted email during reconnect (D740) | [Job 157003397949](https://github.com/waitron-io/waitron-cloud/actions/runs/50866863722/job/157003397949) disconnected before mail acceptance. The worker can pick up a broken connection when it records acceptance. | The local reconnect test interrupts up to two writes and checks one delivery. If recording still fails, a later send can duplicate the email. |
+| Missing logs, fiscal before-hooks and SIGINT | Natural causes unknown. | Preserve existing checks; no fiscal change is authorised. |
+| Concurrent documentation suites | Shared commit-hash output path; exact deleting process untraced. | Use separate temporary directories; passing isolation is not a test-source repair. |
+
+- Investigate root-fixture `ENOTEMPTY` with remaining directory entries and child activity; its exact deleting process is unknown.
+- Preserve the [35-second bootstrap and 60-second dependency-worker limits](ci-pnpm-setup.md#root-fixture-stress-boundaries) on recurrence; avoid overlapping full qualification.
+- Retain complete TAP, test name, child error/signal and output if the unnamed null child-status assertion recurs; its cause is unknown.
+- Keep the schema-upgrade lifecycle checkout cause unattributed; retain its fixed release/operation labels and bounded exit facts.
+- Extend the existing backup-image acquisition helper only if another fixture fails acquisition.
+- The isolated replay early wake (D583) is open; preserve the existing completion checks.
+- The natural cause of the usage-worker termination failure is unknown; keep the existing termination diagnostics.
+- The cause of the provider startup failure in AWS nightly 43495535547 (no initial plugin response) is unknown.
+
+## Operations scale-test timeout
+
+**Open.** Find and fix what the scale case waited on in
+[run 43811109636, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/43811109636/attempts/1).
+Its 30-second cancellation and three subsequent status setup failures remain
+unexplained. Read the next natural failure's `cloud-test-setup-waits` report
+before choosing a repair; passing probes have not reproduced the cause.
+The [diagnostic scope and limits](../superpowers/plans/2026-11-16-operations-timeout-diagnostics.md)
+identify the observed stages and gaps. Preserve all assertions and deadlines.
+
+## Service-proof failure diagnostics (D530)
+
+**Open.** A 16 November Linux run of `deploy/test-cloud/https-proof.test.mjs` returned 503 at
+its final restart-readiness assertion, and the
+[first venue-proof attempt for PR381](https://github.com/waitron-io/waitron-cloud/actions/runs/41805521835/attempts/1)
+failed with only `Free-service proof failed`; neither has a known cause. Proof runs now emit
+bounded `SERVICE_PROOF_FAILURE` records; match a file number against its group's list in
+`scripts/test-cloud-free-services.mjs`. Earlier output can hide a later error, and the cap can
+omit a parent hook failure. The translation disconnect case is in
+[translation work](translation.md). At 1.5 CPUs the venue proof still reaches its
+330-second child limit (326 cases); that constraint, the hosted slowdown and signal delivery
+through that cutoff are unqualified. Keep every assertion and time limit.
+
+## Cloud cost Mailpit fixture startup
+
+**Open; the historical cause is unknown.** [Merge CI run 40000552513](https://github.com/waitron-io/waitron-cloud/actions/runs/40000552513)
+failed `generatedServiceKeepsItsMutableFilesOffTheScannedHostTree_mailpit` at fixture startup.
+Startup now emits `stack_startup=` with a fixed stage before cleanup. Reproduce the stage a
+recurrence names and fix it test-first, preserving every isolation, storage, accounting and
+cleanup assertion and deadline.
+
+## Remote fixture startup
+
+**Remote fixture startup failure still needs attribution.** Merge conformance run
+`39906100584` failed only `false-availability` in `remote-waitron-conformance.test.mjs`
+after the 30-second readiness deadline, and [PR594's cost run](https://github.com/waitron-io/waitron-cloud/actions/runs/40536958436/job/122305238271)
+was refused during the gateway's `docker start`. Probes and commands now report a fixed
+phase or category. Capture that on a recurrence before choosing a fix; keep every timeout
+and journey check.
+
+## Overlapping local package suites
+
+**Local package validation must avoid concurrent full-package groups.** Overlapping groups
+once pushed the registration control CLI past its five-second bound; the cause of the
+earlier nine-minute stall is unproved. Run local full package suites sequentially with two
+file workers, keep the five-second assertion, and capture process timings if it still fails.
+
+## Password-login recovery-row expiry
+
+**Password-login recovery-row expiry.** [Run 39112504573](https://github.com/waitron-io/waitron-cloud/actions/runs/39112504573)'s
+ordering is unproved. If the assertion fails again, capture expiry and setup stages; do not
+extend its authority window or test deadline.
+
+## CI PostgreSQL image pull
+
+The launcher acquires both images first, with bounded retries for connection failures and
+registry HTTP 5xx (`node --test scripts/ci-test-postgres.test.mjs`). Those retries include
+HTTP 500 and 504 from Docker Hub's token service.
+The upstream cause of the token errors is open. Whether stopping the pull client stops
+Docker's own registry transfer still needs a check with a real daemon and a controlled
+registry.

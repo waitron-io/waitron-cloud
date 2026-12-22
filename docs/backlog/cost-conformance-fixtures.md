@@ -32,14 +32,6 @@ package tool's start inside CI; never raise the limit. The header-progress, exha
 and body-stall cases now use a controlled clock; production networks and expiry before a request
 reaches the server stay unmeasured.
 
-### Conformance image acquisition during D135 qualification
-
-[Cost run 39977546909](https://github.com/waitron-io/waitron-cloud/actions/runs/39977546909/job/120496895328)
-timed out waiting for Docker Hub's token endpoint, and
-[41143129809](https://github.com/waitron-io/waitron-cloud/actions/runs/41143129809/job/124361956617)
-received HTTP 502 for image metadata. Builds retry metadata 5xx within the original budget.
-Fresh Docker-backed qualification and both causes remain open.
-
 ### Litestream conformance transport-close refusal (D141)
 
 [Cost run 39987879658](https://github.com/waitron-io/waitron-cloud/actions/runs/39987879658/job/120531832768)
