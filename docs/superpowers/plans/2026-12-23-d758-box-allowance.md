@@ -4,37 +4,34 @@
 
 - In `packages/account-http/src/`, both `app.ts:210–220` and `installations.ts:17–23` check the address before the signature. Either can block renewal. Reuse `client-address.ts:9–16` and the shared PostgreSQL counters in `rate-limit.ts:14–43`.
 - Reuse `packages/registration/src/installations.ts:115–130,163–206` for stored-key verification, checks under lock and recording contact. `packages/registration/src/pairing.ts:75–82` reads that time for the five-minute decision.
-- Adapt `deploy/test-cloud/proxy-proof.test.mjs:12–25` with `deploy/one-host/haproxy.cfg`. Replace its echo server in the new test with `startAccountServer`. Use synthetic boxes from `packages/translation/test/fixtures.ts:7–23`.
+- Adapt `deploy/test-cloud/proxy-proof.test.mjs:12–25` with `deploy/one-host/haproxy.cfg`. Replace its echo server in a one-off local measurement with `startAccountServer`. Use synthetic boxes from `packages/translation/test/fixtures.ts:7–23`.
+- Reuse the timing summary from `packages/account-http/test/abuse-boundaries.test.ts:76` for the measurement and the existing worker and socket checks in `installations.test.ts:243–253`.
 
-## Outcome and smallest change
+## Proposed scope pending watcher decision
 
-The box must renew its lease and update last contact even when another device on its Wi-Fi has used up either address allowance.
+A box should renew and record fresh contact even when unsigned traffic has filled both address counters. Propose covering the four actions in `installationResponse` together (renew, configuration, report and revoke). Other signed routes still share the address limits. Record that limit in the backlog if the watcher agrees.
 
-In `app.ts` and `installations.ts`, keep counting attempts in order, 120 per address per minute overall and 60 for machines. Only for `renew`, `configuration`, `report` and `revoke`, defer an address refusal until `InstallationStore.authenticate` checks the stored key, action, origin and time. Only verified calls may continue. Charge each once against the same `installation-key` allowance of 30 per minute across workers, addresses and routes before calling `execute`.
+In `app.ts` and `installations.ts`, separate verified calls from rejected calls. Keep the existing 30 per verified installation per minute across workers and routes. Propose 60 per minute per address for verified calls together, separate from the existing 60 machine and 120 overall address counters for invalid traffic. A second verified box can still exhaust a shared cap. Confirm scope and caps before building.
 
-Keep the 16 KiB, five-second read and server concurrency limits. Reject malformed input before lookup. Invalid calls retain the address refusal and retry delay when limited, otherwise the usual input or signature error. Never charge a claimed ID or run the operation on invalid proof. Database failure stays 503. Leave lease, replay, revocation and pairing rules, other routes, proxy settings and message formats alone. No migration or deployment.
+**Unresolved protection.** Checking every plausible signature after refusal removes the current bound on key lookups and verification. Do not build that approach without resolving the cost with the watcher. Keep the body and time bounds, reject malformed input before lookup and check the contract verifier’s default clock before relying on freshness. Preserve execution checks under lock, replay and revocation. No new credentials, migration or deployment.
 
-## Focused tests, failing first
+## Focused checks
 
-After Claude reviews this plan, run one file at a time through `scripts/test-postgres.mjs` with `--test-concurrency=1`. Watch each new regression fail before the fix, then rerun it.
-
-1. **Proxy first.** In new `deploy/test-cloud/box-allowance.test.mjs`, measure each limit separately through local HAProxy with one shared address and disposable PostgreSQL. Record calls before renewal fails, elapsed time until it succeeds and saved contact times. Repeat unchanged after the fix. Require first-try renewal, zero blocked time and continued refusals for invalid callers. Compare refusal time and database work. Reject a design that reduces capacity for ordinary callers.
-2. **HTTP and counters.** In `packages/account-http/test/installations.test.ts`, cover all four actions at both limits. Check unsigned, unknown, stale and wrongly signed calls. Require at most one indexed key read and one preliminary signature check, with no contact change on refusal or replay. Race two workers for the last box slot. One wins, one gets 429 with `Retry-After`, and another box still renews.
-3. **Pairing.** In `packages/account-http/test/pairing.test.ts`, start with stale contact. After renewal on the busy address, inspection must show the new time and `recentContact: true`.
-
-Update the API guides and backlog with local results. One three-hour pull request, two reviews that run the change, one tasked with breaking isolation. The watcher lands it.
+1. After clearance, measure each address limit separately through local HAProxy with synthetic boxes and disposable PostgreSQL. Record calls before refusal, elapsed time until successful renewal, saved contact, renewal and refusal times and database work. Repeat under the same conditions. Require immediate first-attempt renewal with fresh contact, continued invalid-call refusals and no increase in the rate of key reads or signature checks beyond the agreed bound. Set that bound before measuring.
+2. Run `installations.test.ts` and `pairing.test.ts` separately through `scripts/test-postgres.mjs`, failing first. Check all four actions at both limits. Invalid inputs including body errors retain 429 and the address wait when limited. Otherwise preserve existing errors. Bad proof spends no box allowance. A verified box hitting its own limit gets its own wait. Check a second box separately and the verified address cap. Pairing inspection must show fresh contact after renewal on busy Wi-Fi.
+3. Check both repositories’ contract wording, update guides and backlog. One three-hour pull request with two run-it reviews, one challenging isolation. The watcher lands it.
 
 Land-check:
 product: 35-75
-tests: 120-210
+tests: 60-120
 files:
 - packages/account-http/src/app.ts
 - packages/account-http/src/installations.ts
 - packages/account-http/test/installations.test.ts
 - packages/account-http/test/pairing.test.ts
-- deploy/test-cloud/box-allowance.test.mjs
 - packages/account-http/README.md
 - docs/account-http-design.md
+- docs/waitron-integration-contract.md
 - docs/transactional-email-relay-contract.md
 - docs/backlog.md
 - docs/superpowers/plans/2026-12-23-d758-box-allowance.md
