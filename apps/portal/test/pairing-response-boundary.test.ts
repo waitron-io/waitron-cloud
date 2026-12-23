@@ -93,6 +93,20 @@ const invalidViews = [
   {name: 'non-text venue name', change: (v: typeof approval) => ({...v, venueName: 7})},
   {name: 'blank venue name', change: (v: typeof approval) => ({...v, venueName: ' '})},
   {name: 'venue name over 120 code points', change: (v: typeof approval) => ({...v, venueName: '🌙'.repeat(121)})},
+  {name: 'null kept address', change: (v: typeof approval) => ({...v, keptAddress: null})},
+  {name: 'blank kept address', change: (v: typeof approval) => ({...v, keptAddress: ' '})},
+  {name: 'non-text kept address', change: (v: typeof approval) => ({...v, keptAddress: ['menu.example.test']})},
+  {name: 'kept address over 253 characters', change: (v: typeof approval) => ({...v, keptAddress: 'a'.repeat(254)})},
+  {name: 'null replaced box', change: (v: typeof approval) => ({...v, replacing: null})},
+  {name: 'listed replaced box', change: (v: typeof approval) => ({...v, replacing: []})},
+  {name: 'replaced box without an address', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box with a blank address', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: ' ', lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box without a last contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, recentContact: false}})},
+  {name: 'replaced box without its id', change: (v: typeof approval) => ({...v, replacing: {address: null, lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box with an invalid id', change: (v: typeof approval) => ({...v, replacing: {installationId: 'box', address: null, lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box with an invalid last contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, lastContactAt: 'yesterday', recentContact: false}})},
+  {name: 'replaced box that does not say whether contact was recent', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, lastContactAt: null}})},
+  {name: 'replaced box with a non-boolean recent contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, lastContactAt: null, recentContact: 'no'}})},
   {name: 'incomplete accepted binding', change: (v: typeof approval) => ({...v, state: 'awaiting_local', organisationId: undefined})},
   {name: 'blank accepted business name', change: (v: typeof approval) => ({...v, state: 'complete', legalBusinessName: ' '})},
 ];
@@ -180,4 +194,39 @@ test('pairing accepts a venue name of 120 Unicode code points', async t => {
   assert.deepEqual(c.view,{...inspection,venueName});
   await c.approve();
   assert.deepEqual(c.view,{...approval,venueName});
+});
+
+test('pairing accepts the box being replaced, with or without its address and last contact', async t => {
+  const {controller:c,replies}=harness(t);
+  await c.load();
+  c.code='12345678';
+  for(const replacing of [{installationId:requestId,address:'menu.example.test',lastContactAt:'2026-12-23T02:55:00.000Z',recentContact:true},{installationId:requestId,address:null,lastContactAt:null,recentContact:false}]){
+    replies['/api/account/pairing/inspect']={...inspection,replacing};
+    await c.inspect();
+    assert.deepEqual(c.view,{...inspection,replacing});
+    assert.equal(c.error,undefined);
+  }
+});
+
+test('pairing accepts the kept address of a venue whose box has ended', async t => {
+  const {controller:c,replies}=harness(t);
+  await c.load();c.code='12345678';
+  for(const keptAddress of ['menu.example.test','a'.repeat(253)]){
+    replies['/api/account/pairing/inspect']={...inspection,keptAddress};
+    await c.inspect();
+    assert.deepEqual(c.view,{...inspection,keptAddress});assert.equal(c.error,undefined);
+  }
+});
+
+test('approval names the box being replaced only when the page showed one', async t => {
+  const installationId='40000000-0000-4000-8000-000000000001';
+  for(const replacing of [undefined,{installationId,address:null,lastContactAt:null,recentContact:true}]){
+    const {controller:c,replies,calls}=harness(t);
+    replies['/api/account/pairing/inspect']={...inspection,...(replacing?{replacing}:{})};
+    await c.load();c.code='12345678';await c.inspect();await c.approve();
+    const {url,init}=calls.at(-1)!;assert.equal(url,'/api/account/pairing/approve');
+    const body=JSON.parse(String(init.body));
+    assert.equal(body.requestId,inspection.requestId);assert.equal(Object.hasOwn(body,'replacingInstallationId'),!!replacing);
+    assert.equal(body.replacingInstallationId,replacing?.installationId);
+  }
 });

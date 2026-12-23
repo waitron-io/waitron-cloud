@@ -854,3 +854,60 @@ test('withdrawn browser authority uses the existing unavailable-request machine 
  await db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
  const reply=await m.call('complete');assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error:'pairing_unavailable'});
 });
+
+test('a replacement box takes over the printed menu address and the old box is refused',async()=>{
+  const old=machine();old.c.environment='production';
+  assert.equal((await old.call('start',{venueName:'Café Sol'})).status,200);assert.equal((await browser('approve',choice(old))).status,200);
+  const {registration:{venueId,installationId}}=await (await old.call('complete')).json();
+  const store=new RemoteAccessStore(db.pool),cellId=randomUUID(),peer=()=>randomBytes(32).toString('base64');
+  await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',subnet:21,publicKey:peer(),endpoint:'gateway.example.test:51820'});
+  const oldPeer=peer(),prior=await store.provision(installationId,cellId,oldPeer);
+  const renew=(box:typeof old,id:string)=>{
+    const bytes=encodeMachine({origin,action:'renew',installationId:id,operationId:randomUUID(),issuedAt:Date.now(),lease:'',body:'{}'});
+    return request('/api/installations/renew',{payload:bytes.toString('base64url'),signature:sign(null,bytes,box.privateKey).toString('base64url')});
+  };
+  assert.equal((await renew(old,installationId)).status,200);
+  const box=machine();box.c.environment='production';box.c.venueId=venueId;
+  assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
+  const approve=(shown?:unknown)=>browser('approve',{...choice(box),...(shown===undefined?{}:{replacingInstallationId:shown})});
+  const lastContactAt=(await db.pool.query('SELECT last_contact_at FROM installations WHERE id=$1',[installationId])).rows[0].last_contact_at.toISOString();
+  const seen=await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json();
+  assert.deepEqual(seen.replacing,{installationId,address:prior.publicHostname,lastContactAt,recentContact:true});assert.equal(seen.venueName,'Café Sol');
+  for(const [shown,error] of [[undefined,'pairing_unavailable'],[randomUUID(),'pairing_unavailable'],['not-a-uuid','invalid_input'],['','invalid_input'],[null,'invalid_input']]){
+    const reply=await approve(shown);assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error});
+  }
+  assert.equal((await db.pool.query('SELECT cloud_account_id FROM pairing_requests WHERE id=$1',[box.c.requestId])).rows[0].cloud_account_id,null);
+  assert.equal((await approve(installationId)).status,200);
+  assert.equal((await renew(old,installationId)).status,200);
+  const completed=await box.call('complete');assert.equal(completed.status,200,await completed.clone().text());
+  const {registration}=await completed.json();assert.equal(registration.venueId,venueId);
+  assert.equal((await renew(old,installationId)).status,403);assert.equal((await renew(box,registration.installationId)).status,200);
+  await assert.rejects(store.provision(registration.installationId,cellId,oldPeer),/placement_conflict/);
+  const peerPublicKey=peer();
+  assert.deepEqual(await store.provision(registration.installationId,cellId,peerPublicKey),{...prior,installationId:registration.installationId,peerPublicKey});
+  assert.deepEqual((await store.manifest(cellId)).routes.map(route=>route.installationId),[registration.installationId]);
+  assert.deepEqual((await db.pool.query('SELECT id FROM installations WHERE revoked_at IS NULL')).rows,[{id:registration.installationId}]);
+  assert.deepEqual((await db.pool.query("SELECT venue_id,hostname FROM remote_hostnames WHERE kind='public'")).rows,[{venue_id:venueId,hostname:prior.publicHostname}]);
+});
+
+test('after the lost box is removed, the owner sees the printed address move and the venue keeps its name',async()=>{
+  const old=machine();old.c.environment='production';
+  assert.equal((await old.call('start',{venueName:'Café Sol'})).status,200);assert.equal((await browser('approve',choice(old))).status,200);
+  const {registration:{venueId,installationId}}=await (await old.call('complete')).json();
+  const store=new RemoteAccessStore(db.pool),cellId=randomUUID(),peer=()=>randomBytes(32).toString('base64');
+  await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',subnet:21,publicKey:peer(),endpoint:'gateway.example.test:51820'});
+  const prior=await store.provision(installationId,cellId,peer());
+  const removed=await request('/api/account/installations/remove',{installationId},{origin,cookie,'x-csrf-token':csrf});assert.equal(removed.status,200,await removed.clone().text());
+  const box=machine();box.c.environment='production';box.c.venueId=venueId;
+  assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
+  for(const reply of [await browser('inspect',{requestId:box.c.requestId,code:box.c.code}),await browser('approve',choice(box))]){
+    assert.equal(reply.status,200);const seen=await reply.json();
+    assert.equal(seen.keptAddress,prior.publicHostname);assert.equal(seen.venueName,'Café Sol');assert.equal(Object.hasOwn(seen,'replacing'),false);
+  }
+  const status=await box.call('status');assert.equal(status.status,200);assert.equal(Object.hasOwn(await status.json(),'keptAddress'),false);
+  const completed=await box.call('complete');assert.equal(completed.status,200);const done=await completed.json();
+  assert.equal(Object.hasOwn(done,'keptAddress'),false);
+  const {installations}=await (await request('/api/account/installations',undefined,{cookie})).json();assert.equal(installations[0].overview.venueName,'Café Sol');
+  const next=done.registration.installationId,peerPublicKey=peer();
+  assert.deepEqual(await store.provision(next,cellId,peerPublicKey),{...prior,installationId:next,peerPublicKey});
+});

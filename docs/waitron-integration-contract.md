@@ -339,11 +339,48 @@ Use the shared `@waitron-io/contract` pairing encoder and verifier. A new reques
 `venueId: ""`; its view keeps that requested value and `registration.venueId` returns
 Cloud's allocated UUID. Retries retain the original request binding. An existing id
 must belong to the permitted organisation, business and environment. A different
-installation key conflicts unless the current installation has persisted `revoked_at`.
-Then ordinary two-sided pairing requires a Cloud owner and supersedes the retired
-installation while retaining the venue id. It never reactivates the retired key.
-This applies in either environment; the tests are registration `test/registration.test.ts`
-and `test/pairing.test.ts`.
+installation key takes over the venue in one of two ways. Both need a Cloud owner,
+keep the venue id and never reactivate the old key:
+
+- The current installation already has a persisted `revoked_at`.
+- The owner approves replacing the installation that is still registered. Cloud saves
+  which one at approval. Completion revokes and supersedes that one in the same
+  transaction as it registers the new key.
+
+A box still in contact can be replaced at once; the approval page only warns the owner.
+From its next call the old key is refused. Completion gets `400 registration_conflict` if the
+venue has a registered installation that is neither the saved one nor the asking box, if the
+approval saved one that is no longer the venue's latest, or if the asking key is already
+registered, for example by a box that was itself replaced. Approval never returns that code. A
+caller who is not an owner gets `403 permission_denied` at approval. The tests are registration
+`test/registration.test.ts` and `test/pairing.test.ts`.
+
+When the signed-in account is an owner and the request would replace a registered
+installation, the browser's inspection and approval replies add
+`replacing: {installationId, address, lastContactAt, recentContact}`. `installationId` is the box that
+would be replaced. `address` is the public menu host name, without `https://`, or
+`null`. `lastContactAt` is the ISO time of the last contact, or of when
+it was connected if it was never in contact. It is `null` if Cloud knows neither.
+`recentContact` is `true` when that time was less than five minutes ago by Cloud's clock, and
+the page then shows its warning. `venueName` is then the name Cloud holds, and is left out if Cloud has none.
+Anybody else gets the reply without `replacing`. The box's own replies never carry it.
+Completing the replacement keeps Cloud's name for the venue.
+
+If the old installation is already revoked, for example after **Remove venue**, there is
+no box to replace and no `replacing`. If the venue still has a public menu host name, the
+asking box takes it over when it sets up its tunnel. An owner's inspection and approval
+replies then add `keptAddress`, that host name without `https://`. `venueName` is again the
+name Cloud holds, or left out, and completion keeps it. Anybody else, and the box itself,
+gets the reply without `keptAddress`. Without a kept host name, the name sent by the asking
+box is shown and saved.
+
+The browser sends `installationId` back as `replacingInstallationId` when it approves, and
+leaves the field out when the reply had no `replacing`. Cloud answers `400 pairing_unavailable`
+and saves nothing if this differs from the box it would replace now: another box, none
+where one was shown, or one where none was shown. A page that never sends the field cannot
+approve a replacement. Repeating an approval needs the same ID as the first. The
+approval still stands if the approved box has been removed since, but the reply describes the
+venue as it is now, so it no longer has `replacing`.
 
 Version 3 signs compact JSON in this order:
 
@@ -353,19 +390,18 @@ Version 3 signs compact JSON in this order:
 
 On start, send the venue's display name trimmed to at most 120 Unicode code
 points. Use an empty string for a nameless venue and for status and completion.
-The first start fixes the displayed name for that request. Cloud includes a
-nonempty name in authenticated browser inspection and approval replies as
-`venueName`. It is display text. The venue ID and installation key still supply
+The first start fixes the displayed name for that request. Unless the reply
+has `replacing` or `keptAddress`, Cloud includes a nonempty name in authenticated browser inspection and
+approval replies as `venueName`. It is display text. The venue ID and installation key still supply
 the binding. Upgrade the box and start again for any pairing in flight at the
 version switch. Existing installations use the separate machine-proof format.
 
-On test venues only, operator-run retained-snapshot and tunnel provisioning can reclaim
-the same venue's storage and placement from a revoked, superseded predecessor. Setup
-uses a fresh backup-key version and tunnel peer key while retaining recovery history,
+Tunnel provisioning can reclaim the same venue's placement from a revoked, superseded
+predecessor, for test and real venues. Operator-run retained-snapshot provisioning can
+reclaim its storage, by default on test venues only. Setup uses a fresh backup-key version and tunnel peer key while retaining recovery history,
 addresses and hostnames (`packages/backups/test/catalogue.test.ts` and
-`packages/remote-access/test/placement.test.ts`). Production setup and box self-service
-remain unavailable. Continuous backup is not rebound, and its old writer credential
-is not withdrawn here. Cloud revocation is not proof that an offline writer stopped;
+`packages/remote-access/test/placement.test.ts`). Continuous backup is not rebound,
+and its old writer credential is not withdrawn here. Cloud revocation is not proof that an offline writer stopped;
 the A1018 selected-successor retirement adapter remains separate.
 
 For a managed stream, `streamId` is that same authenticated Cloud venue id. Configure
@@ -703,7 +739,7 @@ limits follow the existing machine routes. Failures return `{error:code}`:
 | 401 | `invalid_proof`: signature, action, proof time, changed key or foreign/expired/untrusted lease. |
 | 403 | `remote_plan_required`: the signed installation's venue plan excludes remote access; `permission_denied`: installation outside the configured scope, changed venue or environment or a revoked or superseded installation whose plan excludes remote access; `revoked` also covers supersession; `forbidden` rejects any browser Origin. |
 | 405 | `method_not_allowed`. |
-| 409 | `placement_conflict`: changed placement, a peer key already claimed or a replacement production installation trying to take an existing placement. |
+| 409 | `placement_conflict`: changed placement, a peer key already claimed, or an existing placement whose installation this one did not replace. |
 | 429 | `rate_limited`, with `Retry-After`. |
 | 503 | `temporarily_unavailable`, with `Retry-After: 1`: disabled route, unavailable installation/cell, full cell or infrastructure failure. |
 
@@ -4074,5 +4110,6 @@ authenticated lifecycle call, including a fresh renewal after its lease expires.
 It uses the signed chart to step down. Ordinary revocation returns only
 `{"error":"revoked"}`. In the default service plan mode, a replaced box whose venue is
 now live gets [`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks) too.
-Production keeps the existing same-address replacement
-refusal. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)
+This emergency move remains limited to Test Cloud. A real venue's replacement box
+connects again with the [owner's approval](#pairing-version-3-and-managed-stream-version-2)
+and then keeps the same address. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)

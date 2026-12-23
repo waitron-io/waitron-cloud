@@ -589,7 +589,8 @@ and completion.
 
 After successful pairing, `GET /api/account/installations`
 includes the signed name as `overview.venueName` for that venue. A retry or a
-pairing without a name keeps the name already saved. Older pairings may omit it.
+pairing without a name keeps the name already saved, and so does [replacing a box that is
+still registered, or connecting one that takes over a removed box's printed address](../../docs/waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2). Older pairings may omit it.
 The signature is accepted within 60 seconds; retry later with a fresh signature over
 the same request. Start accepts `test` or `production` environment.
 
@@ -600,11 +601,16 @@ locally. Cloud stores its digest. From a signed-in Cloud browser, use:
 | --- | --- | --- |
 | GET `/api/account/pairing/businesses` | Session cookie | `{businesses:[{organisationId,organisationName,legalBusinessId,legalBusinessName,countryCode}]}` |
 | POST `/api/account/pairing/inspect` | `requestId`, `code` | Requested venue and current approval state |
-| POST `/api/account/pairing/approve` | `requestId`, `code`, `organisationId`, `legalBusinessId` | Enrolled app/passkey and fresh session proof; approval bound to the current account and chosen business |
+| POST `/api/account/pairing/approve` | `requestId`, `code`, `organisationId`, `legalBusinessId`; `replacingInstallationId` when replacing a registered box, and when repeating that approval | Enrolled app/passkey and fresh session proof; approval bound to the current account and chosen business |
 
 Both browser POSTs require the exact portal Origin, session cookie and its
 `X-CSRF-Token`. Their replies include `venueName` when the first signed start supplied
-a name. They do not renew the session. Start and approval do not create an
+a name. An owner replacing a registered box gets Cloud's saved name and `replacing` instead,
+and approval must send back its `installationId` as `replacingInstallationId`. A repeated approval sends
+the same ID, even if that box has ended since and the reply no longer has `replacing`.
+When the old box has ended but the venue still has its printed address, an owner gets Cloud's saved name
+and that address as `keptAddress`.
+They do not renew the session. Start and approval do not create an
 installation. Waitron polls signed status, shows the selected names locally and requires
 local administrator confirmation before signing complete with the selected IDs.
 Completion returns `registration` and state `complete`; services remain unconfigured.

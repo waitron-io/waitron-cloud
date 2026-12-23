@@ -105,7 +105,7 @@ test('replacement reclaims its venue route with a new peer, retaining address an
  assert.equal((await store.provision(later.installationId,cell,publicKey())).address,prior.address);
 });
 
-test('replacement tunnel reclaim refuses production setup',async()=>{
+test('replacement tunnel reclaim keeps the address and names in production',async()=>{
  const signup=new SignupStore(db.pool,db.outbox);await signup.request('production-replacement@example.test');
  const mail=db.outbox.open((await db.pool.query("SELECT * FROM email_outbox WHERE kind='verification' ORDER BY created_at DESC LIMIT 1")).rows[0]);assert.ok('token' in mail);
  const owner=await signup.complete(mail.token,{password:'a long enough test password',organisationName:'Production replacement',legalBusinessName:'Production replacement SL',countryCode:'ES'});
@@ -116,8 +116,9 @@ test('replacement tunnel reclaim refuses production setup',async()=>{
  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[old.installationId]);
  const next={...input,venueId:old.venueId,operationId:randomUUID(),installationKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url')};
  await registration.start(next);await registration.approveCloud(next,owner.accountId);await registration.approveLocal(next,randomUUID());const replacement=await registration.complete(next);
- await assert.rejects(store.provision(replacement.installationId,cell,publicKey()),/local_integration_only/);
- assert.deepEqual((await db.pool.query('SELECT installation_id FROM remote_placements WHERE venue_id=$1',[old.venueId])).rows,[{installation_id:prior.installationId}]);
+ const peerPublicKey=publicKey();
+ assert.deepEqual(await store.provision(replacement.installationId,cell,peerPublicKey),{...prior,installationId:replacement.installationId,peerPublicKey});
+ assert.deepEqual((await db.pool.query('SELECT installation_id FROM remote_placements WHERE venue_id=$1',[old.venueId])).rows,[{installation_id:replacement.installationId}]);
 });
 
 test('with customer menu cells a replacement reclaims its placement under the assigned staff name',async()=>{

@@ -131,7 +131,6 @@ export class RemoteAccessStore {
    await claimPlacementPeer(client,peerPublicKey);
    const retained=(await client.query('SELECT * FROM remote_placements WHERE venue_id=$1 FOR UPDATE',[install.venue_id])).rows[0];
    if(retained){
-    if(environment!=='test')fail('local_integration_only');
     const predecessor=await isRetiredPredecessor(client,install.venue_id,installationId,retained.installation_id);
     if(!predecessor||retained.cell_id!==cellId||retained.port!==port||retained.peer_public_key===peerPublicKey)fail('placement_conflict');
     await rejectRetiredPeer(client,install.venue_id,peerPublicKey);

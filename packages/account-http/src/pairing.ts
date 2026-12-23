@@ -140,6 +140,6 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
     return c.json(await new SetupPairingStore(pool).authorize(setupContext(body), setup, token, csrf));
   }
   if(action==='businesses')return c.json({businesses:await store.businesses(token)});
-  const body=await readAccountBody(c.req.raw,action==='approve'?['requestId','code','organisationId','legalBusinessId']:['requestId','code']);
-  return c.json(await (action==='inspect'?store.inspect(body.requestId!,body.code!,token,csrf):store.approve(body.requestId!,body.code!,body.organisationId!,body.legalBusinessId!,token,csrf)));
+  const body=await readAccountBody(c.req.raw,action==='approve'?['requestId','code','organisationId','legalBusinessId']:['requestId','code'],action==='approve'?['replacingInstallationId']:[]);
+  return c.json(await (action==='inspect'?store.inspect(body.requestId!,body.code!,token,csrf):store.approve(body.requestId!,body.code!,body.organisationId!,body.legalBusinessId!,token,csrf,body.replacingInstallationId)));
 }

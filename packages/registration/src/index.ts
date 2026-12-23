@@ -210,7 +210,8 @@ export class RegistrationStore {
       [...key(binding), accountId]);
   }
 
-  async complete(input: ConnectionBinding): Promise<Registration> {
+  /** `replaces` is the one installation an owner approved replacing while it is still registered. */
+  async complete(input: ConnectionBinding, replaces?: string): Promise<Registration> {
     try {
       return await this.#request(input, async (client, row, binding) => {
         if (!row.local_receipt_id || !row.cloud_account_id) throw new RegistrationError('approval_required');
@@ -254,7 +255,7 @@ export class RegistrationStore {
           if (installation.public_key === binding.installationKey) {
             if (installation.revoked_at) throw new RegistrationError('installation_unavailable');
           } else {
-            if (!installation.revoked_at) throw new RegistrationError('registration_conflict');
+            if (replaces ? replaces !== installation.id : !installation.revoked_at) throw new RegistrationError('registration_conflict');
             if (!isOwner) throw new RegistrationError('permission_denied');
             predecessorId = installation.id;
             installation = undefined;
