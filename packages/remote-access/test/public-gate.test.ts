@@ -75,7 +75,7 @@ for(const outcome of ['403','429','network','worker','challenge','success'])test
  }finally{await f.close();}
 });
 async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
- liveMenu?:{authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string;gatewayEnv?:NodeJS.ProcessEnv;gateKey?:Buffer}){
+ liveMenu?:{collectionLimit?:number;authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string;gatewayEnv?:NodeJS.ProcessEnv;gateKey?:Buffer}){
  let routed=true,installationId=liveMenu?.installationId??'first-box';
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
@@ -85,7 +85,7 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  let upstream=0;let headers:Record<string,unknown>={};
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
  const gatewayOptions=liveMenu?.gatewayEnv&&gatewayPublicGateOptions(liveMenu.gatewayEnv,false);
- const gate=createPublicGate({key:liveMenu?.gateKey??randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:gatewayOptions?(gatewayOptions.menu&&{...gatewayOptions.menu,port:address.port}):liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu&&!gatewayOptions?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[],...gatewayOptions&&{production:gatewayOptions.production}});
+ const gate=createPublicGate({collectionLimit:liveMenu?.collectionLimit,key:liveMenu?.gateKey??randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:gatewayOptions?(gatewayOptions.menu&&{...gatewayOptions.menu,port:address.port}):liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu&&!gatewayOptions?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[],...gatewayOptions&&{production:gatewayOptions.production}});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
  const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
   const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
@@ -1903,7 +1903,7 @@ test('a send goes on while reads and menus fill their places',async t=>{
 });
 
 test('sends have their own allowance of 240 a minute for one address',async t=>{
- const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);answer(res);}});
+ const f=await fixture(undefined,{collectionLimit:241,respond:async(req,res)=>{await readBody(req);answer(res);}});
  t.after(()=>f.close());
  for(let attempt=1;attempt<=300;attempt++)assert.equal((await f.send('/_order/collect')).status,200);
  for(let attempt=1;attempt<=240;attempt++)assert.equal((await post(f)).status,200,`send ${attempt}`);
@@ -2170,4 +2170,48 @@ test('a guest who closes the page does not make the box count as silent',async t
  await until(()=>f.gate.stats().order?.active===0);
  await fill();
  assert.equal((await page()).status,429);
+});
+
+test('collection attempts share ten minutes per address without blocking table orders',async t=>{
+ const logs=t.mock.method(console,'error',()=>{});
+ const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);answer(res);}});
+ t.after(()=>f.close());
+ const ip={'x-waitron-client-ip':'2001:db8::1'};
+ const body='{"collection":{}}';
+ for(let i=0;i<20;i++)assert.equal((await post(f,ip,body)).status,200);
+ const same={'x-waitron-client-ip':'2001:db8::2'};
+ const refused=await post(f,{...same,authorization:'Bearer bogus'},body,ordersPath+'?again');
+ await assertOrderRefusal(refused,429,'limit.reached');
+ assert.equal(refused.headers.get('retry-after'),'600');
+ f.advance(599999);
+ const last=await post(f,{...ip,authorization:''},body);
+ await assertOrderRefusal(last,429,'limit.reached');
+ assert.equal(last.headers.get('retry-after'),'1');
+ assert.equal(f.count(),20);
+ assert.deepEqual(logs.mock.calls.map(call=>call.arguments),[['gateway.collection_limit_reached']]);
+ assert.equal((await post(f,ip,'{"table":{}}')).status,200);
+ for(const name of ['check','payments'])assert.equal((await post(f,ip,body,'/_order/api/'+name)).status,200);
+ assert.equal((await post(f,{},body)).status,200);
+ f.advance(1);
+ assert.equal((await post(f,ip,body)).status,200);
+});
+
+test('the gateway honours the collection setting and counts ambiguous orders',async t=>{
+ const {collectionLimit}=gatewayPublicGateOptions({GATEWAY_COLLECTION_LIMIT:'2'},false);
+ const f=await fixture(undefined,{collectionLimit,respond:(_req,res)=>answer(res)});
+ t.after(()=>f.close());
+ assert.equal((await post(f,{},'{')).status,200);
+ assert.equal((await post(f,{},'{"table":null,"collection":{}}')).status,200);
+ await assertOrderRefusal(await post(f),429,'limit.reached');
+ for(const value of ['0','1.5','bad'])assert.throws(()=>gatewayPublicGateOptions({GATEWAY_COLLECTION_LIMIT:value},false),/collection_limit/);
+});
+
+test('a full collection counter keeps existing limits and admits new addresses',async t=>{
+ const f=await fixture(undefined,{collectionLimit:1,authorize:async()=>false,respond:()=>assert.fail()});
+ t.after(()=>f.close());
+ const send=(i:number)=>post(f,{'x-waitron-client-ip':'2001:db8:'+i.toString(16)+'::1'});
+ for(let i=0;i<4096;i++)assert.equal((await send(i)).status,404);
+ f.advance(60000);
+ assert.equal((await send(4096)).status,404);
+ await assertOrderRefusal(await send(0),429,'limit.reached');
 });

@@ -90,6 +90,10 @@ Two optional services let a guest scan a table's QR code and read the menu. The 
 
 **Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has worked in a rehearsal, with stand-ins for the tax agency check and the Waitron release. This stack cannot move a venue's Cloud backups at go-live. Leave `CLOUD_DEMO_PAIRING` off.
 
+The gateway allows 20 collection attempts per internet address in ten minutes. To change that number, set
+`CLOUD_GATEWAY_COLLECTION_LIMIT` to a positive integer in your settings file. Guests on the same Wi-Fi share
+the allowance. Retries count and table orders do not. See the [ordering limits](../../docs/waitron-integration-contract.md#limits).
+
 A *cell* is one gateway with its own range of box addresses. Create both cells, `production` for real venues and `preparation` for preparation venues. Run one gateway at a time, because each needs UDP port 51820 on its own public address. A second venue of the other kind needs a second public address first (about 3.65 US dollars a month) and a second gateway, which this stack does not run.
 
 The commands below use this shorthand. Define it in each new shell, from the repository root:

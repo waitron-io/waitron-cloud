@@ -157,6 +157,10 @@ moves between workers; the running-backup check and the Test Cloud till sale; re
 sales after host loss; a power cut with a sale in flight; and the joint handover formats with Waitron
 (A1018). [Hosting state and open checks](backlog/hosted-venues.md).
 
+**Online orders (D761).** In the local [gateway tests](../packages/remote-access/test/public-gate.test.ts),
+the gateway refused the 21st collection attempt from one address and still passed table orders.
+Shared offices can hit the limit together. Several addresses can still fill slots. No production trial yet.
+
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
