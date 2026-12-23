@@ -320,8 +320,9 @@ Other endpoints never send the field, and several answer a replaced box with a p
 the switch. When a box whose saved environment is `test` gets a plain `revoked` from
 any call other than these four, one of the four must confirm it before Waitron saves
 that its access ended: the request already waiting to be sent, or else the box's ordinary
-renewal, which may name its spare. If that renewal gets `invalid_proof`, a plain one must
-follow. A production box that saves it without asking never learns that it was replaced.
+renewal, which may name its spare. If either gets `invalid_proof`, a plain renewal must
+follow. A production box must ask too, with its next call of the four, or it never learns that
+it was replaced.
 
 Go-live needs the default service plan mode, which `deploy/one-host` uses, and so
 does the field.
@@ -3515,8 +3516,8 @@ interface TableView {
                                     // order must carry `party`, with `guests`
   guests: number | null;            // how many are seated: the whole party, at all its joined tables. Only a
                                     // starting figure for `people` in "Paying", for the guest to change. Never 0;
-                                    // staff can change or clear it. null: not known, or the table is
-                                    // free or counts as free, or `movedAlone` (Proposed)
+                                    // staff can change or clear it. null: not known, or the visit has no
+                                    // party yet, or `movedAlone`
   call: "not_offered" | "none" | "calling" | "coming";
   billRequested: boolean;
   bills: { billId: string; number: number; name: string | null; paid: boolean }[];
@@ -3540,8 +3541,8 @@ interface BillView {
 interface DishView {
   lineId: string; name: string; choices: string[];
   quantity: number;                 // with the cancelled ones that are still charged; in `unit`, if there is one
-  unit: string | null;              // Proposed: "kg", for a dish sold by weight or another measure;
-                                    // null: counted in whole portions
+  unit?: string;                    // "kg", for a dish sold by weight or another measure;
+                                    // left out: counted in whole portions
   cancelledQuantity: number;        // how many of `quantity` those are, in the same `unit`; 0 for none
   price: string;                    // charged now for the whole row, extras included; inside a set
                                     // menu, only its surcharge and extras
@@ -3563,16 +3564,17 @@ or once paid, as the spec says.
 **What is charged.** Every `price` is the till's own amount after any discount on that dish, its extras or its set menu: a free dish is
 `"0.00"`, a dish at half price half. A discount on a set menu lowers its `price` and its dishes' surcharges, and none of them goes below
 `"0.00"`. A discount on the whole bill is in no `price`: it is `discount`, a positive amount, and the page shows it as one line,
-**Discount**, or none at `"0.00"`. The box always sends `discount`, `cancelledQuantity` and `unit`.
+**Discount**, or none at `"0.00"`. The box always sends `discount` and `cancelledQuantity`.
 
 - **The lines add up**: `total` is the `price` of every dish and set menu, less `discount`. A dish that is `unpaid` is not counted, nor is one being
   paid on a bill of its own, nor the set menu of either. **Proposed**: the one being paid, with its set menu, stays listed here as `being_paid` at the
   same `price`, and goes once it is paid, unless it was `unpaid`.
   A set menu at 14.00 with one surcharge of 2.00, a free beer, a 10.00 dish at half price and 3.00 off the bill:
   14.00 + 2.00 + 0.00 + 5.00 − 3.00 = `"18.00"`.
-- **Sold by weight or another measure**: `quantity` is the amount, with up to three decimals, and `unit` the short form of its unit, as
-  the menu's `unit`. The page shows both, in the guest's number format: 0.35 with `"kg"` is **0,35 kg** in Spanish. With `unit: null` it shows the
-  number alone. `price` is for the whole row, never for one `unit`.
+- **Sold by weight or another measure**: `quantity` is the amount, with up to three decimals, and `unit` the short form of its unit.
+  The page shows both, in the guest's number format: 0.35 with `"kg"` is **0,35 kg** in Spanish. Without `unit` it shows the
+  number alone. `price` is for the whole row, never for one `unit`. A phone cannot order such a dish: the answer is `choice`. **Proposed**: it can
+  pay for such a row only whole.
 - **Cancelled**: a cancelled dish that is still charged stays in `quantity`, `cancelledQuantity` and `price`. One that is not charged is in none
   of them, and a row with nothing left is not sent. In a row of three with two cancelled and one of those still charged,
   `quantity` is 2, `cancelledQuantity` 1 and `price` that of two. The page says how many, **1 cancelled, charged**, and `state` is that of the rest. When all are, it says
@@ -3655,8 +3657,8 @@ type OrderSent =
 ```
 
 **A well-formed id that is not on the menu** is a difference, not a `400`: `not_on_menu` for a dish or set menu, with its `key`, and for
-the menu version, with `key: null`; `choice` for a variant, an option, an extra or a set menu's pick. `check` says so for collection and tables, and `orders`
-for collection. **Proposed**: `orders` for a table does the same.
+the menu version, with `key: null`; `choice` for a variant, an option, an extra or a set menu's pick, with its `key`, or `null`
+when the box cannot tell which line. `check` says so in its `200`, and `orders` in `409 order.changed`, for collection and tables.
 
 `warnings` names each dish in this order that declares an allergen somebody at the table gave: in this order's `party`,
 on another phone or to a waiter. It never says who, and it refuses nothing. It is the only sign a phone gets of what others answered (spec section 6).
@@ -3667,14 +3669,19 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   `/_order/o/<orderKey>` as the order's address and [starts the payment](#paying). **Proposed**: one press
   of **Pay** makes both requests, so that starting a payment is one path for collection and tables.
 - **A collection order that comes to `"0.00"`** is `400 request.invalid` with the field `dishes`, from `check` and `orders`, whatever `expectedTotal`
-  says: an online payment cannot take 0.00. If a dish or the time is refused too, the answer is those `differences` instead. This is for collection only.
+  says: an online payment cannot take 0.00. If a dish or the time is refused too, the answer is those `differences` instead.
+  A collection order above the venue's limit for a simplified receipt is the same `400`. Both are for collection only.
 - A repeat returns the same `orderKey`. The box must be able to make the key again, for example from the
   order's id and a key of its own, because it keeps no readable copy.
 - **Table**: on a table that is free, or [counts as free](#the-visitors-pass), the first order seats the party, in the same step as the dishes. `newBill` makes the bill with
   its first order; there it is the party's first bill. The box decides which courses go now and
   which wait.
-- **Until part 6b of A2276**, an order with `newBill` at a seated table is `400 request.invalid` with the field `table.bill`, never `table.seated`: a
-  phone can order only on a bill that is already there.
+- **Until part 6b of A2276, a phone can neither seat a party nor start a bill**, whatever else this section and
+  [the visitor's pass](#the-visitors-pass) say: it can order only on a bill that is already there. An order with `newBill` is `400 request.invalid` with the
+  field `table.bill` at a seated table, never `table.seated`, and `409 table.not_open` at one that is free or counts as free. **Proposed**: `check`
+  answers the same.
+- **Field names**: `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`. A wrong
+  part inside gives its own name, such as `listId`, and an unknown one, such as `x`, gives `optionSelections.x`.
 - **A table staff seated**: until the party has an answer about allergies, `askGuests` is true and an order without `party` is refused with
   `409 table.guests_needed`. The page then asks both questions and sends the order again. **Proposed**: `check` never answers
   `table.guests_needed`, `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
@@ -3703,14 +3710,14 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, or a [collection order at `"0.00"`](#sending-an-order). `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`; a wrong part inside is named instead, such as `listId` or `optionSelections.x` |
+| 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, `newBill` at a seated table for now, or a collection order at `"0.00"` or above the limit: see [the rules](#sending-an-order) |
 | 401 | `pass.invalid` | `table` without a valid table visit |
-| 409 | `order.changed` | A price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
+| 409 | `order.changed` | Only from `orders`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
 | 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
-| 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or its receipt is already issued. A card payment or refund waiting on it is answered first, with the next two codes |
+| 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have presented it for payment. On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
 | 409 | `bill.payment_in_progress` | A card payment waits on that bill |
 | 409 | `bill.refund_in_progress` | A refund waits on that bill |
 | 409 | `submission.id_reused` | The same id with another body or pass |
@@ -3744,7 +3751,7 @@ The box checks the dish again in the same step: `409 dish.started {state}` (bein
 kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`, `409 course.sent`,
 `409 bill.payment_in_progress` or `409 bill.refund_in_progress` ([one waits on the bill](#sending-an-order)),
 `409 bill.covered` (the bill would come to less than the money received and waiting), `409 order.changed` with a
-`Quote`. A guest never sends a held course.
+`Quote`, or, **Proposed**, `409 bill.closed {billId}` on a bill staff have presented for payment. A guest never sends a held course.
 
 **`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill", "billId": "…" | null }`. Reply `{ table: TableView }`.
 `billId` is the bill the phone has open, and staff are called to the table that bill is at now, also after they moved it. It is `null` until the phone has
