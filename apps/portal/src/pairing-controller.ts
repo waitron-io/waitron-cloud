@@ -77,7 +77,7 @@ export class PairingController {
     const chosen=this.businesses.find(b=>b.legalBusinessId===this.selected);
     if(approve&&(!chosen||this.view?.state!=='awaiting_cloud')){this.error='pairChoice';this.#changed();return;}
     const body:Record<string,string>={requestId:this.requestId!,code:this.code};
-    if(approve){body.organisationId=chosen!.organisationId;body.legalBusinessId=chosen!.legalBusinessId;}
+    if(approve){body.organisationId=chosen!.organisationId;body.legalBusinessId=chosen!.legalBusinessId;if(this.replacing)body.replacingInstallationId=this.replacing.installationId;}
     const prior=this.view;this.pending=true;const generation=this.#generation;this.#changed();
     const result=await this.#request<PairingView>(approve?'/pairing/approve':'/pairing/inspect',body);
     if(generation!==this.#generation)return;this.pending=false;

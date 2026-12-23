@@ -2,7 +2,7 @@ import {organisationScopeSql} from '@waitron-cloud/identity';
 import {PairingCodes,pairingCodeKeysFromEnv,type PairingCodeKeys} from './pairing-codes.ts';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession,IdentityError} from '@waitron-cloud/identity';
-import {insertVenueInstallation,installationInContact,RegistrationError,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
+import {insertVenueInstallation,installationContactSql,RegistrationError,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
 import {transaction} from './transaction.ts';
 import {isPairingUuid,PairingError,type GoLiveBinding,type PairingAttempt} from './pairing-proof.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
@@ -19,7 +19,7 @@ export interface PairingView {
   requestId:string;venueId:string;environment:string;expiresAt:string;
   state:'awaiting_cloud'|'awaiting_local'|'complete';organisationId?:string;legalBusinessId?:string;
   venueName?:string;organisationName?:string;legalBusinessName?:string;registration?:Registration;
-  replacing?:{address:string|null;lastContactAt:string|null};
+  replacing?:{installationId:string;address:string|null;lastContactAt:string|null};
 }
 function machineBinding(row:Row,c:PairingAttempt) {
   if(row.public_key!==c.publicKey||(row.requested_venue_id??'')!==c.venueId||row.environment!==c.environment)throw new PairingError('binding_conflict');
@@ -62,11 +62,12 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
 }
 async function replacedBox(client:PoolClient,row:Row,account:string){
   if(!row.requested_venue_id||row.go_live)return;
-  return (await client.query<{id:string;name:string|null;address:string|null;last_contact_at:Date|null;is_owner:boolean}>(`
-    SELECT i.id,v.display_name AS name,h.hostname AS address,i.last_contact_at,m.is_owner FROM venues v
+  return (await client.query<{id:string;name:string|null;address:string|null;contact_at:Date|null;recent:boolean|null;is_owner:boolean}>(`
+    SELECT i.id,v.display_name AS name,h.hostname AS address,contact.contact_at,contact.recent,m.is_owner FROM venues v
     JOIN installations i ON i.venue_id=v.id AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND i.public_key<>$3
     JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$4
     LEFT JOIN remote_hostnames h ON h.venue_id=v.id AND h.kind='public'
+    ${installationContactSql}
     WHERE v.id=$1 AND v.environment=$2 AND ${organisationScopeSql('m.account_id','m.organisation_id')}
       AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.requested_venue_id,row.environment,row.public_key,account])).rows[0];
 }
@@ -164,7 +165,7 @@ export class PairingStore {
       await resolveSession(client,token,{touch:false});return result.rows;
     });
   }
-  async #browser(id:string,code:string,token:string,csrf:string,choice?:{org:string;business:string}):Promise<PairingView> {
+  async #browser(id:string,code:string,token:string,csrf:string,choice?:{org:string;business:string;replacing?:string}):Promise<PairingView> {
     const result=await transaction(this.#pool,async client=>{
       const proof=choice?await requireConnectionProof(client,token,csrf):undefined;
       const session=proof??await resolveSession(client,token,{csrfToken:csrf,touch:false});
@@ -180,7 +181,7 @@ export class PairingStore {
       if(row.cloud_account_id&&row.cloud_account_id!==session.accountId)throw new PairingError('permission_denied');
       const preparation=row.go_live?await preparationForOwner(client,row,session.accountId):undefined;
       if(preparation&&row.result)await available(client,row);
-      const replaced=await replacedBox(client,row,session.accountId);
+      let replaced=choice?undefined:await replacedBox(client,row,session.accountId);
       if(choice) {
         if(row.organisation_id&&(row.organisation_id!==choice.org||row.legal_business_id!==choice.business))throw new PairingError('binding_conflict');
         if(preparation){
@@ -189,12 +190,12 @@ export class PairingStore {
           await permission(client,session.accountId,choice.org,choice.business);
           await requestedVenue(client,row,choice.org,choice.business);
         }
-        if(replaced){
-          if(!replaced.is_owner)throw new PairingError('permission_denied');
-          if(row.cloud_account_id&&row.replaces_installation_id!==replaced.id||await installationInContact(client,replaced.id))
-            throw new RegistrationError('registration_conflict');
-        }
-        const replaces=row.cloud_account_id?row.replaces_installation_id:replaced?.id;
+        replaced=await replacedBox(client,row,session.accountId);
+        if(replaced&&!replaced.is_owner)throw new PairingError('permission_denied');
+        // The owner approves the box the page showed. A repeat keeps the first approval's box, even once that box has ended.
+        const replaces=(row.cloud_account_id?row.replaces_installation_id:replaced?.id)??undefined;
+        if(choice.replacing!==replaces||replaced&&replaced.id!==replaces)throw new PairingError('pairing_unavailable');
+        if(replaced?.recent)throw new RegistrationError('registration_conflict');
         await available(client,row);
         await client.query('UPDATE pairing_requests SET cloud_account_id=$2,organisation_id=$3,legal_business_id=$4,cloud_session_id=$5,cloud_security_revision=$6,replaces_installation_id=$7 WHERE id=$1',[id,session.accountId,choice.org,choice.business,proof!.sessionId,proof!.securityRevision,replaces]);
         row.cloud_account_id=session.accountId;row.organisation_id=choice.org;row.legal_business_id=choice.business;
@@ -203,7 +204,7 @@ export class PairingStore {
       if(choice)await requireConnectionProof(client,token,csrf);
       await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const reply=await view(client,row);
-      if(replaced?.is_owner)reply.replacing={address:replaced.address,lastContactAt:replaced.last_contact_at?.toISOString()??null};
+      if(replaced?.is_owner)reply.replacing={installationId:replaced.id,address:replaced.address,lastContactAt:replaced.contact_at?.toISOString()??null};
       const name=preparation?preparation.display_name:reply.replacing?replaced!.name:row.venue_name;
       if(name)reply.venueName=name;
       return reply;
@@ -212,7 +213,11 @@ export class PairingStore {
     if(!result)throw new PairingError('pairing_unavailable');return result;
   }
   inspect(id:string,code:string,token:string,csrf:string){return this.#browser(id,code,token,csrf);}
-  approve(id:string,code:string,org:string,business:string,token:string,csrf:string){return this.#browser(id,code,token,csrf,{org,business});}
+  /** `replacing` is the installation the owner's page said this request replaces. */
+  async approve(id:string,code:string,org:string,business:string,token:string,csrf:string,replacing?:string){
+    if(replacing!==undefined&&!isPairingUuid(replacing))throw new RegistrationError('invalid_input');
+    return this.#browser(id,code,token,csrf,{org,business,replacing});
+  }
   async complete(c:PairingAttempt):Promise<PairingView> {
     return transaction(this.#pool,async client=>{
       if(!isPairingUuid(c.requestId))throw new PairingError('pairing_unavailable');

@@ -870,12 +870,17 @@ test('a replacement box takes over the printed menu address and the old box is r
   const box=machine();box.c.environment='production';box.c.venueId=venueId;
   assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
   const refused=async(reply:Response)=>{assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error:'registration_conflict'});};
-  await refused(await browser('approve',choice(box)));
+  const approve=(shown?:unknown)=>browser('approve',{...choice(box),...(shown===undefined?{}:{replacingInstallationId:shown})});
+  await refused(await approve(installationId));
   const quiet=async()=>(await db.pool.query("UPDATE installations SET last_contact_at=clock_timestamp()-interval '301 seconds' WHERE id=$1 RETURNING last_contact_at",[installationId])).rows[0].last_contact_at.toISOString();
   const lastContactAt=await quiet();
   const seen=await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json();
-  assert.deepEqual(seen.replacing,{address:prior.publicHostname,lastContactAt});assert.equal(seen.venueName,'Café Sol');
-  assert.equal((await browser('approve',choice(box))).status,200);
+  assert.deepEqual(seen.replacing,{installationId,address:prior.publicHostname,lastContactAt});assert.equal(seen.venueName,'Café Sol');
+  for(const [shown,error] of [[undefined,'pairing_unavailable'],[randomUUID(),'pairing_unavailable'],['not-a-uuid','invalid_input'],['','invalid_input'],[null,'invalid_input']]){
+    const reply=await approve(shown);assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error});
+  }
+  assert.equal((await db.pool.query('SELECT cloud_account_id FROM pairing_requests WHERE id=$1',[box.c.requestId])).rows[0].cloud_account_id,null);
+  assert.equal((await approve(installationId)).status,200);
   assert.equal((await renew(old,installationId)).status,200);await refused(await box.call('complete'));
   await quiet();const completed=await box.call('complete');assert.equal(completed.status,200,await completed.clone().text());
   const {registration}=await completed.json();assert.equal(registration.venueId,venueId);

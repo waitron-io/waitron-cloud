@@ -601,11 +601,12 @@ locally. Cloud stores its digest. From a signed-in Cloud browser, use:
 | --- | --- | --- |
 | GET `/api/account/pairing/businesses` | Session cookie | `{businesses:[{organisationId,organisationName,legalBusinessId,legalBusinessName,countryCode}]}` |
 | POST `/api/account/pairing/inspect` | `requestId`, `code` | Requested venue and current approval state |
-| POST `/api/account/pairing/approve` | `requestId`, `code`, `organisationId`, `legalBusinessId` | Enrolled app/passkey and fresh session proof; approval bound to the current account and chosen business |
+| POST `/api/account/pairing/approve` | `requestId`, `code`, `organisationId`, `legalBusinessId`; `replacingInstallationId` only when replacing a registered box | Enrolled app/passkey and fresh session proof; approval bound to the current account and chosen business |
 
 Both browser POSTs require the exact portal Origin, session cookie and its
 `X-CSRF-Token`. Their replies include `venueName` when the first signed start supplied
-a name. An owner replacing a registered box gets Cloud's saved name and `replacing` instead.
+a name. An owner replacing a registered box gets Cloud's saved name and `replacing` instead,
+and approval must send back its `installationId` as `replacingInstallationId`.
 They do not renew the session. Start and approval do not create an
 installation. Waitron polls signed status, shows the selected names locally and requires
 local administrator confirmation before signing complete with the selected IDs.

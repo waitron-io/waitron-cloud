@@ -350,17 +350,25 @@ keep the venue id and never reactivate the old key:
 Replacing a registered installation gets `400 registration_conflict`, at approval and
 again at completion, if it was in contact in the last five minutes. One that has never
 been in contact counts from when it was connected. Completion also gets that code if the
-venue's current installation is not the saved one. A caller who is not an owner gets
+venue's current installation is neither the saved one nor the asking box. A caller who is not an owner gets
 `403 permission_denied` at approval. The tests are registration
 `test/registration.test.ts` and `test/pairing.test.ts`.
 
 When the signed-in account is an owner and the request would replace a registered
 installation, the browser's inspection and approval replies add
-`replacing: {address, lastContactAt}`. `address` is the public menu host name, without
-`https://`, or `null`. `lastContactAt` is an ISO time, or `null` if it was never in
-contact. `venueName` is then the name Cloud holds, and is left out if Cloud has none.
+`replacing: {installationId, address, lastContactAt}`. `installationId` is the box that
+would be replaced. `address` is the public menu host name, without `https://`, or
+`null`. `lastContactAt` is the ISO time the five-minute rule uses: the last contact, or
+when it was connected if it was never in contact. It is `null` if Cloud knows neither. `venueName` is then the name Cloud holds, and is left out if Cloud has none.
 Anybody else gets the reply without `replacing`. The box's own replies never carry it.
 Completing the replacement keeps Cloud's name for the venue.
+
+The browser sends that ID back as `replacingInstallationId` when it approves, and leaves
+the field out when the reply had no `replacing`. Cloud answers `400 pairing_unavailable`
+and saves nothing if this differs from the box it would replace now: another box, none
+where one was shown, or one where none was shown. A page that never sends the field cannot
+approve a replacement. Repeating an approval needs the same ID as the first and gives the
+same result, even if the approved box has been removed since.
 
 Version 3 signs compact JSON in this order:
 

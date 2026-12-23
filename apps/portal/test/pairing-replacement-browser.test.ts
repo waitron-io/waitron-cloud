@@ -12,7 +12,7 @@ const business = {organisationId: '20000000-0000-4000-8000-000000000001', legalB
 const address = 'v-693750b4-95de-4cd5-8a65-d663e5d80885.es.waitron.io';
 const view = {requestId, venueId: '693750b4-95de-4cd5-8a65-d663e5d80885', venueName: 'Casa Prueba', environment: 'production',
   state: 'awaiting_cloud', expiresAt: '2099-01-01T00:00:00Z'};
-const replacing = {address, lastContactAt: '2026-12-23T02:55:00.000Z'};
+const replacing = {installationId: '50000000-0000-4000-8000-000000000001', address, lastContactAt: '2026-12-23T02:55:00.000Z'};
 const words = {
   en: {address: 'Printed menu address', box: 'Box being replaced', contact: 'Last contact: 23 Dec 2026 03:55', never: 'Not yet contacted',
     loss: 'The box being replaced loses its Waitron Cloud connection for good.', codes: 'The printed codes will open the menu on the new box.',
@@ -103,7 +103,7 @@ for (const locale of ['en', 'es'] as const) {
   });
 
   test(`${locale}: a box never in contact and without a printed address says so briefly`, async () => {
-    await inspected(locale, 390, {replacing: {address: null, lastContactAt: null}}, async page => {
+    await inspected(locale, 390, {replacing: {...replacing, address: null, lastContactAt: null}}, async page => {
       await page.getByRole('button', {name: w.replace, exact: true}).waitFor();
       assert.equal(await fact(page, w.box).textContent(), w.never);
       assert.equal(await page.getByText(w.address, {exact: true}).count(), 0);
