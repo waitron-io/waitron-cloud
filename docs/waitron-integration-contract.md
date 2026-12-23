@@ -3349,8 +3349,8 @@ The Cloud signing reader uses Contract `0.2.158`. It refuses
 ## Online ordering, version 1
 
 **Cleared by the watcher on 22 December 2026 with nine changes, all made here; the plan for sends on 23 December with eight more.** On 23 December
-it also settled what table orders (A2276) need: allergies, the number of guests, a late first order, one bill moved, the bill in a call, and a
-waiting card payment or refund. Cloud's pages, reads,
+it also settled what table orders (A2276) need: allergies, the number of guests, a late first order, one bill moved, the bill in a call, a
+waiting card payment or refund, what each dish is charged at, and which bills a phone may open. Cloud's pages, reads,
 sends (each ordering `POST` from a guest's phone) and the page with the venue's phone number are built. SumUp's notification is not.
 **No box may offer ordering until its venue's gateway runs a version with the sends**: an older one refuses every `POST`. This section carries
 out the owner-approved
@@ -3499,8 +3499,9 @@ interface TableView {
 interface BillView {
   billId: string; number: number; name: string | null;
   courses: { courseId: string | null; name: string; after: string | null; dishes: DishView[] }[];
-  setMenus: { id: string; name: string; price: string }[];
-  total: string; paid: string;
+  setMenus: { id: string; name: string; price: string }[];   // without its dishes' surcharges and extras
+  discount: string;                 // off the whole bill, all such discounts together; "0.00" for none
+  total: string; paid: string;      // see "What is charged"
   waiting: string;                  // in payments with no final answer yet, from any phone
   owed: string;                     // total - paid - waiting; see "Paying"
   split: SplitView | null;          // see "Paying"
@@ -3509,7 +3510,10 @@ interface BillView {
 }
 interface DishView {
   lineId: string; name: string; choices: string[];
-  quantity: number; price: string;  // for the whole row; a surcharge inside a set menu
+  quantity: number;                 // with the cancelled ones that are still charged
+  cancelledQuantity: number;        // how many of `quantity` those are; 0 for none
+  price: string;                    // charged now for the whole row, extras included; inside a set
+                                    // menu, only its surcharge and extras
   state: "unpaid" | "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
   mine: boolean;                    // sent from this phone
   canChange: boolean;
@@ -3524,6 +3528,27 @@ interface DishView {
 `unpaid` is a dish the kitchen gets only once it is paid for (`payFirst`). `sent` is a dish at a station with no
 working screen. A course not sent yet carries `after`, the name of the course it follows. A bill made only for chosen dishes is left out of `bills` while it is being paid
 or once paid, as the spec says.
+
+**What is charged.** Every `price` is the till's own amount after any discount on that dish, its extras or its set menu: a free dish is
+`"0.00"`, a dish at half price half. A discount on a set menu lowers its `price` and its dishes' surcharges, and none of them goes below
+`"0.00"`. A discount on the whole bill is in no `price`: it is `discount`, a positive amount, and the page shows it as one line,
+**Discount**, or none at `"0.00"`. The box always sends `discount` and `cancelledQuantity`.
+
+- **The lines add up**: `total` is the `price` of every dish and set menu, less `discount`. A dish that is `unpaid` is not counted, nor is one being
+  paid on a bill of its own, nor the set menu of either. **Proposed**: the one being paid, with its set menu, stays listed here as `being_paid` at the
+  same `price`, and goes once it is paid, unless it was `unpaid`.
+  A set menu at 14.00 with one surcharge of 2.00, a free beer, a 10.00 dish at half price and 3.00 off the bill:
+  14.00 + 2.00 + 0.00 + 5.00 − 3.00 = `"18.00"`.
+- **Cancelled**: a cancelled dish that is still charged stays in `quantity`, `cancelledQuantity` and `price`. One that is not charged is in none
+  of them, and a row with nothing left is not sent. In a row of three with two cancelled and one of those still charged,
+  `quantity` is 2, `cancelledQuantity` 1 and `price` that of two. The page says how many are cancelled, and `state` is that of the rest. When all are, it says
+  **Cancelled** with the `price`, and ignores `state`. **Proposed**: a row with a cancelled dish has `canChange` false and an empty `moveTo`.
+- **Proposed: at `"0.00"` nothing is charged**, so such a row never counts a cancelled dish. That includes a cancelled dish inside a set
+  menu without surcharge or extras: it is not sent, and the set menu stays in `setMenus` at its `price`, even with no dish left. When
+  the set menu's other dishes are paid on their own, the box takes the cancelled one with them.
+- **Proposed**: a dish at `"0.00"` is `paid`, unless it is in a set menu that, with its dishes, still costs something.
+- **Proposed**: once the bill's receipt is issued, the till has written a whole-bill discount into the dishes and set menus. Each `price` is then
+  the lower one and `discount` is `"0.00"`.
 
 ### Sending an order
 
@@ -3669,7 +3694,7 @@ interface DishChange {
     | { kind: "edit"; options: OptionSelection[]; extras: ExtraSelection[];
         quantity: number;           // the same or fewer; more is a new order (Proposed)
         courseId: string | null;    // "Bring it with"; null leaves it where it is
-        expectedPrice: string };
+        expectedPrice: string };    // the row's `price` after the change (Proposed)
 }
 ```
 
@@ -3724,8 +3749,8 @@ interface PaymentView {
 ```
 
 **What is owed.** `owed` is `total` less the money received (`paid`) and the money in payments with no final answer
-(`waiting`), so two phones can never pay the same euros. Dishes being paid on a bill of their own, and that money, are in
-none of the four. The page shows `waiting` when it is not zero. A payment that stops gives its sum back to `owed`.
+(`waiting`), so two phones can never pay the same euros. Dishes being paid on a bill of their own, their share of `discount` and
+that money are in none of these. The page shows `waiting` when it is not zero. A payment that stops gives its sum back to `owed`.
 
 **Paying again.** A collection order gets a new payment only once the last one is `stopped`, and only before `payBy`.
 Its `stopsAt` is never later than `payBy`. At a table, a phone starts another payment only once its last one has a
@@ -3739,13 +3764,20 @@ refuses a different one with `409 payment.amount_changed {toBill, owed}`:
 | `what` | `toBill` must be |
 | --- | --- |
 | `everything` | `owed` at that moment |
-| `dishes` | The price of those dishes, which move to a bill of their own. A set menu's dishes are paid together |
+| `dishes` | The `price` of those dishes, less their share of `discount` (below); they move to a bill of their own. A set menu's dishes are paid together, with the set menu's `price` |
 | `share` | The share for `people`, or less, and then `tip` must be `"0.00"` |
 | `amount` | At most `owed` |
 
 So "Pay €50.00" on a €30.00 share is `toBill: "30.00", tip: "20.00"`, and the table owes €30.00 less. "The
 amount left to pay only goes down by 30€" (owner, spec section 6). Paying €20.00 on that share is `"20.00"`
 and `"0.00"`: the person counts as paid and the €10.00 stays on the bill.
+
+**Chosen dishes take their share of `discount` with them.** The page works that share out as `discount` × what they cost ÷ (`total` + `discount`),
+rounded down to the cent. On a bill whose dishes come to 50.00, with 10.00 off, a dish at 15.00 paid alone is `toBill: "12.00"`, and the bill left has a `discount` of
+`"7.00"` and a `total` of `"28.00"`. For some of a row, `price` counts in proportion to `quantity`, to the nearest cent, and its cancelled dishes
+go first. **Proposed**: the box's figure, the till's own, decides. It can differ by a cent, and by more when a dish or set menu on the bill has a discount of its
+own, because the till shares by the prices before any discount. After `payment.amount_changed` the page shows the
+`toBill` it was given, and the guest presses again.
 
 If other phones are paying all that is left, that refusal comes with `owed: "0.00"`. The others, all 409:
 
@@ -3847,7 +3879,7 @@ venue's box with an empty body. Nobody has seen its format, so Cloud accepts it 
 | Opened by | `POST /_order/api/visits` with the code from the table's link | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
 | Can see | That table, the list of its bills, and any of those bills. Of a bill staff moved alone: that bill and its table's name, never the other bills there | That order |
 | Can do | Order, change, call, split and pay there | Pay, stop paying, cancel |
-| Belongs to | The party at the table when the visit was opened. If the table was free, **the first party there after that**. It may open any bill that was with that party at some moment since the visit was opened, and the bill any of those was merged into (**Proposed**) | That order |
+| Belongs to | The party at the table when the visit was opened. If the table was free, **the first party there after that**. It may open the bills that belong to the visit (below), and the bill any of those was merged into (**Proposed**) | That order |
 | Ends | When its party's table is finished (**Proposed**: for a bill staff moved alone, or the one it was merged into there, that bill's table), or after 12 hours (**Proposed**). It never opens a later party | 24 hours after the time to collect (**Proposed**) |
 | Then | `410 visit.ended`; scanning again opens a new visit | `410 order.closed` |
 
@@ -3857,14 +3889,22 @@ other kind is `401 pass.invalid`.
 **When staff move a bill.** A phone that has opened a bill stays with that bill; before that, it follows the party. If staff move just that
 bill to another table, the phone follows it there and is shown that bill and its table's name only, never the other bills there; "Which
 bill is yours?" lists the others only for a phone that scanned that table. A phone that had not opened it stays with the party. If the
-party moves whole or joins another, nothing changes for the phone. If its bill is merged into another, the phone follows it there. The box
-works all this out from the bill a request names and from what it stores, and notes nothing with the visit. **Proposed**, for a phone whose
-bill is gone or was moved alone:
+party moves whole, nothing changes for the phone. If it joins another, the phone also sees that party's bills, while they are with that party. If its bill is merged into
+another, the phone follows it there. The box works all this out from the bill a request names and from what it stores, and notes nothing with the visit.
+
+**Which bills have left a party.** Each time a bill leaves a party, the box adds a row with the bill, that party and a number higher than any
+before: when the bill is moved alone, split off with its table, moved to the counter, moved once paid at **Finish**, or
+taken along when its party joins another. A row is never changed or
+removed. The pass holds the highest number there was at the scan. A bill belongs to the visit when it is with the visit's party now, or with
+the party that one was joined to, or left the visit's own party in a row with a higher number. One of the joined party's
+other bills is not followed once it leaves: the guest scans again. No clock is compared.
+
+**Proposed**, for a phone whose bill is gone or was moved alone, which includes one split off with its table:
 
 - **Merged**: `GET /_order/api/table/<billId>` with the old id answers with the bill it joined, and the page uses that `bill.billId` from
   then on. Anything sent with the old id is still `409 bill.closed {billId}`; the page then reads, and the guest presses again.
 - **Cancelled, or gone because its only dishes were never paid for**: that read is `409 bill.closed {billId}`, and the page reads the table without a bill.
-- **Moved to the counter**: every request that names the bill is `410 visit.ended`.
+- **At the counter**: every request that names the bill is `410 visit.ended`, until staff move it back to a table.
 - **Moved alone to another table** (`movedAlone`): the page never offers "Start my own bill", nor a new order once that bill is paid. A guest
   who wants either scans that table's code.
 - **Not one of the visit's bills**: every request that names it is `400 request.invalid {field}`.
@@ -3872,8 +3912,9 @@ bill is gone or was moved alone:
 **`POST /_order/api/visits`**, body `{ "tableCode": "…" }`. Reply `{ "pass": "…", "endsAt": "…", "table": TableView }`.
 `404 table.code_unknown` for a code that was replaced or never existed. **It writes nothing**: scanning changes nothing in the venue, and
 a flood of scans must not take the box's write lock. So the pass is a string the box signs and only the box reads,
-holding the table, the time it was opened, the party if there was one, and a random id for this phone. The time lets the
-box work out later which party came first, which bills were with it since, and whether a first order came too late. The id is what "ordered from this phone" means, and it is stored only with a
+holding the table, the time it was opened, the party if there was one, how many times that table had been given a party, the highest row number (above)
+and a random id for this phone. The count lets the box work out later which party came first, the row number which bills
+have left it since, and the time whether a first order came too late. The id is what "ordered from this phone" means, and it is stored only with a
 first order or payment.
 
 - The page keeps the pass and the id of the bill it has open in the browser's own storage, and tries them before opening another visit, so a
