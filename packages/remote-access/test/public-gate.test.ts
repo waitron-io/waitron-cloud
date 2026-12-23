@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import {test,mock,type TestContext} from 'node:test';
 import {createServer,request} from 'node:http';
 import {IncomingMessage,type RequestListener,type ServerResponse} from 'node:http';
-import {Socket} from 'node:net';
+import {connect,Socket} from 'node:net';
 import {EventEmitter,once} from 'node:events';
 import {createServer as httpsServer} from 'node:https';
 import https from 'node:https';
@@ -1287,10 +1287,10 @@ test('an address close to an ordering address never reaches the box',async t=>{
   const f=await fixture(undefined,{gatewayEnv,installationId:'40000000-0000-4000-8000-000000000013',respond:(_req,res)=>res.end()});
   t.after(()=>f.close());
   const upper='ABCDEF00-0000-4000-8000-000000000012';
-  for(const path of ['/_order','/_order/','/_order/other','/_order/api/other','/_order/api/orders','/_order/collect/','/_order//collect','//_order/collect',
+  for(const path of ['/_order','/_order/','/_order/other','/_order/api/other','/_order/api/orders/','/_order/api/visit','/_order/api/check/'+orderId,'/_order/api/dishes','/_order/collect/','/_order//collect','//_order/collect',
    '/_order%2fcollect','/_order/api%2Forder','/_order/../_order/collect','/_order/./collect','/_order/collect%00','/_order/collect#x','/_Order/collect',
    '/_order/t/'+'a'.repeat(21),'/_order/t/'+'a'.repeat(44),'/_order/t/'+'a'.repeat(22)+'.','/_order/o/'+'a'.repeat(15),'/_order/o/'+'a'.repeat(513),
-   '/_order/back/'+upper,'/_order/api/live/'+upper,'/_order/api/live/other','/_order/api/table/'+upper,'/_order/api/table/','/_order/api/payments',
+   '/_order/back/'+upper,'/_order/api/live/'+upper,'/_order/api/live/other','/_order/api/table/'+upper,'/_order/api/table/','/_order/api/payments/','/_order/api/dishes/'+upper,`/_order/api/payments/${upper}/stop`,`/_order/api/payments/${orderId}/stop/`,'/_order/sumup/'+orderId,
    `/_order/api/menu/${orderId}`,`/_order/api/menu/${orderId}/e`,`/_order/api/menu/${orderId}/${'e'.repeat(36)}`,`/_order/api/menu/${orderId}/es_ES`]){
    const response=await f.send(path,menuAccept);
    assert.equal(response.status,404,path);
@@ -1711,4 +1711,208 @@ for(const [failure,fail] of [
  assert.ok(performance.now()-started<10_000);
  assert.equal(f.gate.stats().order?.active,0);
  assert.equal((await f.send(orderLive)).status,200);
+});
+
+const orderSends=['visits','check','orders','dishes/'+orderId,'call','cancel','split','payments',`payments/${orderId}/stop`].map(name=>'/_order/api/'+name);
+const ordersPath='/_order/api/orders';
+const own={...json,origin:'https://'+host};
+type Gate=Awaited<ReturnType<typeof fixture>>;
+const post=(f:Gate,headers:Record<string,string|string[]>={},body='{}',path=ordersPath)=>f.send(path,{...own,...headers} as Record<string,string>,'POST',body);
+async function readBody(req:IncomingMessage){const chunks:Buffer[]=[];for await(const chunk of req)chunks.push(chunk);return Buffer.concat(chunks).toString();}
+const answer=(res:ServerResponse,status=200)=>res.writeHead(status,json).end('{"taken":true}');
+/** A phone the test can hang up. With a length above its two bytes, it never finishes sending. */
+function openOrder(f:Gate,length=2){
+ const phone=request({host:'127.0.0.1',port:f.bound.port,path:ordersPath,method:'POST',headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...own,'content-length':String(length)}});
+ phone.on('error',()=>{});phone.write('{}');
+ return phone;
+}
+/** A box that keeps the first two orders, so the next one waits for a place. */
+async function busyBox(t:TestContext,next:(req:IncomingMessage,res:ServerResponse)=>unknown=(_req,res)=>answer(res),authorize?:()=>Promise<boolean>){
+ const held:ServerResponse[]=[];
+ const f=await fixture(undefined,{authorize,respond:async(req,res)=>{await readBody(req);if(held.length<2)held.push(res);else await next(req,res);}});
+ const pending=[post(f),post(f)];
+ t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
+ await until(()=>held.length===2);
+ return {f,held,release:()=>{for(const res of held)answer(res);}};
+}
+
+for(const gatewayEnv of [menuEnabled,productionMenuEnabled])test(`a guest’s send reaches the box unchanged with only the headers it needs (${Object.keys(gatewayEnv)[1]})`,async t=>{
+ t.mock.method(globalThis,'fetch',async()=>new Response(null,{status:204}));
+ const seen:unknown[]=[];
+ const f=await fixture(undefined,{gatewayEnv,installationId:'40000000-0000-4000-8000-000000000013',respond:async(req,res)=>{
+  seen.push([req.method,req.url,req.headers,await readBody(req)]);
+  res.writeHead(200,{...pageCache,...json,'set-cookie':'a=b'}).end('{"ok":1}');
+ }});
+ t.after(()=>f.close());
+ const passed={origin:'https://'+host,'content-type':'Application/JSON ; charset=utf-8',authorization:'Bearer pass','accept-language':'es',accept:'*/*'};
+ for(const path of orderSends){
+  const response=await post(f,{...passed,cookie:'a=b','content-encoding':'gzip'},'{"é":1}',path+'?x=1');
+  assert.equal(response.status,200,path);
+  assert.equal(await response.text(),'{"ok":1}');
+  assert.equal(response.headers.get('cache-control'),'no-store');
+  assert.equal(response.headers.get('set-cookie'),null);
+  assert.deepEqual(seen.splice(0),[['POST',path,{...passed,host:'staff.sol.example.test','content-length':'8',connection:'close'},'{"é":1}']]);
+  for(const method of ['GET','PUT','DELETE','OPTIONS']){
+   const refused=await f.send(path,own,method);
+   assert.equal(refused.headers.get('access-control-allow-origin'),null);
+   await assertOrderRefusal(refused,405,'request.method');
+  }
+  assert.equal((await f.send(path,own,'HEAD')).status,405);
+ }
+ assert.deepEqual(seen,[]);
+});
+
+test('another website’s send, and one that is not JSON of a stated size, never reach the box',async t=>{
+ const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);answer(res);}});
+ t.after(()=>f.close());
+ await assertOrderRefusal(await f.send(ordersPath,json,'POST','{}'),403,'request.foreign');
+ for(const origin of ['','null','http://'+host,`https://${host}:444`,`https://${host}:443`,`https://${host}/`,'https://evil.example.test',`https://${host}.evil.test`,'https://staff.sol.example.test',['https://'+host,'https://'+host]])
+  await assertOrderRefusal(await post(f,{origin}),403,'request.foreign');
+ await assertOrderRefusal(await f.send(ordersPath,{origin:own.origin},'POST','{}'),400,'request.invalid');
+ for(const type of ['','text/plain','text/plain; application/json','application/x-www-form-urlencoded','application/jsonp','application/json, text/plain'])
+  await assertOrderRefusal(await post(f,{'content-type':type}),400,'request.invalid');
+ await assertOrderRefusal(await post(f,{},'x'.repeat(65_537)),413,'request.too_large');
+ await assertOrderRefusal(await post(f,{'transfer-encoding':'chunked'}),413,'request.too_large');
+ await assertOrderRefusal(await post(f,{connection:'Upgrade',upgrade:'websocket'}),413,'request.too_large');
+ const unsized=connect(f.bound.port,'127.0.0.1');
+ unsized.write(`POST ${ordersPath} HTTP/1.1\r\nHost: ${host}\r\nX-Waitron-Client-IP: 192.0.2.2\r\nX-Waitron-SNI: ${host}\r\nOrigin: ${own.origin}\r\nContent-Type: application/json\r\nConnection: close\r\n\r\n`);
+ let reply='';for await(const chunk of unsized)reply+=chunk;
+ assert.match(reply,/^HTTP\/1\.1 413 /);
+ assert.equal(f.count(),0);
+ assert.equal((await post(f,{},'x'.repeat(65_536))).status,200);
+});
+
+test('phones that stall while sending hold no place at the box',async t=>{
+ const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);answer(res);}});
+ t.after(()=>f.close());
+ const slow=Array.from({length:4},()=>openOrder(f,100));
+ await delay(80);
+ assert.equal((await post(f)).status,200);
+ assert.equal(f.count(),1);
+ for(const phone of slow)phone.destroy();
+});
+
+for(const change of ['sharing stopped','route gone','box replaced'])test(`the box’s answer to a send comes back after: ${change}`,async()=>{
+ for(const status of [200,409]){
+  let allowed=true;
+  const f=await fixture(undefined,{authorize:async()=>allowed,respond:async(req,res)=>{
+   await readBody(req);
+   if(change==='sharing stopped')allowed=false;else if(change==='route gone')f.withdraw();else f.replaceBox();
+   answer(res,status);
+  }});
+  try{
+   const response=await post(f);
+   assert.equal(response.status,status);
+   assert.equal(await response.text(),'{"taken":true}');
+  }finally{await f.close();}
+ }
+});
+
+for(const [failure,fail] of [
+ ['silent',()=>{}],
+ ['gone before it replies',res=>{res.destroy();}],
+ ['cut off in its reply',res=>{res.writeHead(200,{...json,'content-length':'50'}).write('{"par');setTimeout(()=>res.destroy(),20);}],
+] as [string,(res:ServerResponse)=>void][])test(`a send is never repeated by Cloud, and the phone’s own repeat gets the first answer: ${failure}`,{timeout:15000},async t=>{
+ const taken=new Map<string,number>();
+ const f=await fixture(undefined,{respond:async(req,res)=>{
+  const id=await readBody(req);
+  if(taken.has(id)){res.writeHead(200,json).end(String(taken.get(id)));return;}
+  taken.set(id,taken.size+1);fail(res);
+ }});
+ t.after(()=>f.close());
+ const unknown=await post(f,{},'"id-1"');
+ await delay(100);
+ assert.equal(f.count(),1);
+ assert.equal(unknown.headers.get('retry-after'),'1');
+ await assertOrderRefusal(unknown,503,'venue.unavailable');
+ assert.equal(await (await post(f,{},'"id-1"')).text(),'1');
+ assert.equal(f.count(),2);
+});
+
+for(const [change,status,code] of [['box replaced',404,'ordering.not_offered'],['route gone',404,'ordering.not_offered'],['sharing stopped',404,'ordering.not_offered'],['permission unknown',503,'venue.unavailable']] as const)
+for(const moment of ['waits for a place','is being permitted'])test(`a send does not reach the box after: ${change} while it ${moment}`,async t=>{
+ let checks=0,verdict=async()=>true;
+ const apply=()=>{if(change==='box replaced')f.replaceBox();else if(change==='route gone')f.withdraw();else verdict=async()=>{if(change==='permission unknown')throw Error('offline');return false;};};
+ const {f,release}=await busyBox(t,undefined,async()=>{if(++checks===3&&moment==='is being permitted')apply();return verdict();});
+ const third=post(f);
+ await delay(80);
+ if(moment==='waits for a place')apply();
+ release();
+ await assertOrderRefusal(await third,status,code);
+ assert.equal(f.count(),2);
+});
+
+test('a phone that leaves while its send waits for a place sends nothing',async t=>{
+ const {f,release}=await busyBox(t);
+ const phone=openOrder(f);
+ await delay(80);phone.destroy();await delay(50);
+ release();
+ await delay(150);
+ assert.equal(f.count(),2);
+});
+
+test('a phone that leaves does not cut off a send the box has, which keeps its place until the box answers',async t=>{
+ const held:ServerResponse[]=[];let cut=0;
+ const f=await fixture(undefined,{respond:async(req,res)=>{res.once('close',()=>{if(!res.writableFinished)cut++;});await readBody(req);held.push(res);}});
+ t.after(()=>f.close());
+ const phones=[openOrder(f),openOrder(f)];
+ await until(()=>held.length===2);
+ for(const phone of phones)phone.destroy();
+ await delay(150);
+ assert.equal(cut,0);
+ assert.equal(f.gate.stats().send?.active,2);
+ for(const res of held)answer(res);
+ await until(()=>f.gate.stats().send?.active===0);
+ assert.equal(cut,0);
+});
+
+test('a send that waited for its place still gives the box its own ten seconds',{timeout:20000},async t=>{
+ const {f,release}=await busyBox(t,async(_req,res)=>{res.writeHead(200,json).write(' ');await delay(3500);res.write(' ');await delay(3000);res.end('{}');});
+ const third=post(f);
+ await delay(4300);
+ release();
+ assert.equal((await third).status,200);
+});
+
+test('two sends fill a venue’s sending places: a third waits five seconds while reads and menus go on',{timeout:20000},async t=>{
+ const {f,held}=await busyBox(t);
+ // A byte now and then keeps the box from looking silent, which would end the two sends at five seconds as well.
+ for(const res of held)res.writeHead(200,json);
+ const drip=setInterval(()=>{for(const res of held)res.write(' ');},500);
+ t.after(()=>clearInterval(drip));
+ const started=performance.now(),third=post(f);
+ assert.equal((await f.send('/_order/api/order')).status,200);
+ assert.equal((await f.send(menuPath)).status,200);
+ const refused=await third,waited=performance.now()-started;
+ assert.equal(refused.headers.get('retry-after'),'1');
+ await assertOrderRefusal(refused,429,'limit.reached');
+ assert.ok(waited>=4900,String(waited));
+ assert.equal(f.count(),4);
+});
+
+test('a send goes on while reads and menus fill their places',async t=>{
+ const held:ServerResponse[]=[];
+ const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);if(req.method==='POST')answer(res);else held.push(res);}});
+ const pending=['/_order/api/order','/_order/api/table',...Array<string>(4).fill(menuPath)].map(path=>f.send(path));
+ t.after(async()=>{const settled=Promise.allSettled(pending);await f.close();await settled;});
+ await until(()=>held.length===6);
+ const started=performance.now();
+ assert.equal((await post(f)).status,200);
+ // The held reads end by themselves after five seconds, which would let a send that shares their places through.
+ assert.ok(performance.now()-started<3000);
+});
+
+test('sends have their own allowance of 240 a minute for one address',async t=>{
+ const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);answer(res);}});
+ t.after(()=>f.close());
+ for(let attempt=1;attempt<=300;attempt++)assert.equal((await f.send('/_order/collect')).status,200);
+ for(let attempt=1;attempt<=240;attempt++)assert.equal((await post(f)).status,200,`send ${attempt}`);
+ f.advance(20_000);
+ const refused=await post(f);
+ assert.equal(refused.headers.get('retry-after'),'40');
+ await assertOrderRefusal(refused,429,'limit.reached');
+ assert.equal((await post(f,{'x-waitron-client-ip':'192.0.2.3'})).status,200);
+ assert.equal((await f.send(orderLive)).status,200);
+ f.advance(40_000);
+ assert.equal((await post(f)).status,200);
 });
