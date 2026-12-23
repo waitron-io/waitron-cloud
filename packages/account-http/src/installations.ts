@@ -2,7 +2,7 @@ import {venueOverview} from './venue-overview.ts';
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {EmergencyInstallationRevoked,InstallationStore,transaction,type LeaseIssuer,type MachineAction,type PlanMode} from '@waitron-cloud/registration';
+import {EmergencyInstallationRevoked,InstallationStore,ReplacedInstallationWentLive,transaction,type LeaseIssuer,type MachineAction,type PlanMode} from '@waitron-cloud/registration';
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -23,6 +23,7 @@ export async function installationResponse(c:Context,options:{pool:Pool;issuer?:
   try{return c.json(await store.execute(action as MachineAction,body));}
   catch(error){
    if(error instanceof EmergencyInstallationRevoked)return c.json({error:'revoked',emergencyChart:error.chart},403);
+   if(error instanceof ReplacedInstallationWentLive)return c.json({error:'revoked',wentLive:true},403);
    throw error;
   }
  }

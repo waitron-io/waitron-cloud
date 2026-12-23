@@ -28,7 +28,7 @@ function request(path:string,body?:unknown,headers:Record<string,string>={},targ
 const browser=(path:string,body?:unknown,headers:Record<string,string>={})=>request('/api/account/pairing/'+path,body,{origin,cookie,'x-csrf-token':csrf,...headers});
 function machine(){const keys=generateKeyPairSync('ed25519');const c:PairingClaims={origin,action:'start',requestId:randomUUID(),publicKey:keys.publicKey.export({type:'spki',format:'der'}).toString('base64url'),venueId:'',environment:'test',code:'12345678',organisationId:'',legalBusinessId:'',issuedAt:Date.now(),venueName:''};
   function proof(action:PairingClaims['action'],changes:Partial<PairingClaims>={}){const bytes=pairingPayload({...c,action,code:action==='start'?c.code:'',venueName:action==='start'?c.venueName:'',organisationId:action==='complete'?owner.organisationId:'',legalBusinessId:action==='complete'?owner.legalBusinessId:'',issuedAt:Date.now(),...changes});return {payload:bytes.toString('base64url'),signature:sign(null,bytes,keys.privateKey).toString('base64url')};}
-  return {c,proof,call:(action:PairingClaims['action'],changes:Partial<PairingClaims>={})=>request('/api/pairing/'+action,proof(action,changes))};
+  return {c,proof,privateKey:keys.privateKey,call:(action:PairingClaims['action'],changes:Partial<PairingClaims>={})=>request('/api/pairing/'+action,proof(action,changes))};
 }
 const choice=(m:ReturnType<typeof machine>)=>({requestId:m.c.requestId,code:m.c.code,organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId});
 before(async()=>{db=await database();});after(async()=>db?.close());
@@ -567,7 +567,7 @@ async function preparationInstallation() {
   assert.equal(completed.status, 200);
   const {registration: {venueId, installationId}} = await completed.json();
   await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1", [venueId]);
-  return {venueId, sourceInstallationId: installationId};
+  return {venueId, sourceInstallationId: installationId, sourceKey: source.privateKey};
 }
 
 function goLive(source: Awaited<ReturnType<typeof preparationInstallation>>, pool = db.pool, captures?: CaptureOptions, cells?: CustomerMenuCells) {
@@ -625,6 +625,12 @@ test('preparation go-live reuses pairing and reads back the one completed switch
   assert.equal(result.environment, 'production');
   assert.equal(result.registration.venueId, source.venueId);
   assert.notEqual(result.registration.installationId, source.sourceInstallationId);
+  const renewal = encodeMachine({origin, action: 'renew', installationId: source.sourceInstallationId, operationId: randomUUID(),
+    issuedAt: Date.now(), lease: '', body: '{}'});
+  const retired = await request('/api/installations/renew', {payload: renewal.toString('base64url'),
+    signature: sign(null, renewal, source.sourceKey).toString('base64url')}, {}, box.target);
+  assert.equal(retired.status, 403);
+  assert.deepEqual(await retired.json(), {error: 'revoked', wentLive: true});
   assert.deepEqual(await (await box.call('status', {}, readback.target)).json(), result);
   assert.deepEqual(await (await box.call('complete')).json(), result);
   assert.equal((await box.call('status', {nodeId: randomUUID()})).status, 400);

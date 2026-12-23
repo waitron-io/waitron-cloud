@@ -33,6 +33,11 @@ backup reservation. Go-live keeps the printed menu address and assigns the
 new staff address in the production zone in the local rehearsal. The deployed
 gateway check, a go-live with an unmodified Waitron release, and a paired snapshot
 upload and restore remain open.
+
+Before a second customer: after a venue goes live, its menu stays down until our
+operator [switches the gateway](../../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database)
+by hand, and nothing tells the operator. For the pilot the owner does that step themselves.
+
 Before opening demo menus, reuse tunnel addresses freed by expired demos and
 retire their public DNS records. Keep ordinary customer admission off while
 the gateway and demo onboarding checks are open.

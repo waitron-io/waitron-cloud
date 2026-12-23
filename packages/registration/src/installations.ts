@@ -36,6 +36,9 @@ export class EmergencyInstallationRevoked extends InstallationError {
   readonly chart:string;
   constructor(chart:string){super('revoked');this.chart=chart;}
 }
+export class ReplacedInstallationWentLive extends InstallationError {
+  constructor(){super('revoked');}
+}
 interface Row {setup_pairing_account_id:string|null;id:string;venue_id:string;organisation_id:string;public_key:string;revoked_at:Date|null;superseded_by:string|null;configuration_revision:number;environment:'test'|'production';demo_expires_at:Date|null;emergency_handover:EmergencyHandoverState|null}
 interface Report {revision:number;observedAt:number;services:{service:Service;health:Health;failure:Failure|null}[]}
 function fail(code:InstallationError['code']):never {throw new InstallationError(code);}
@@ -160,7 +163,13 @@ export class InstallationStore {
       const digest=createHash('sha256').update(JSON.stringify([action,c.body])).digest('hex');
       const prior=(await client.query('SELECT digest,result FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[row.id,c.operationId])).rows[0];
       if(prior&&prior.digest!==digest)fail('conflict');
-      if(row.revoked_at){if(action==='revoke'&&prior)return respond(prior.result);return fail('revoked');}
+      if(row.revoked_at){
+        if(action==='revoke'&&prior)return respond(prior.result);
+        // A call that waited for the switch holds the venue's earlier environment in `row`, and a refused box does not ask again.
+        if(row.superseded_by&&(await client.query("SELECT 1 FROM venues WHERE id=$1 AND environment='production'",[row.venue_id])).rowCount)
+          throw new ReplacedInstallationWentLive();
+        return fail('revoked');
+      }
       if(action==='renew'||action==='revoke'){if(c.lease!=='')fail('invalid_proof');}
       else {
         let lease:unknown;try{lease=JSON.parse(c.lease);}catch{return fail('invalid_proof');}

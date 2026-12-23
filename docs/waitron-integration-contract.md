@@ -295,6 +295,21 @@ hostname, waited 250 milliseconds between polls and resolved the name through
 local DNS on every poll. Production DNS caching and certificate issue times
 still need to be measured.
 
+After the switch, the replaced box's next signed `renew`, `configuration`, `report`
+or `revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means
+"this box was replaced and its venue is live on another box". Cloud sends it, always
+as `true`, only when the box is revoked and replaced and its venue is now in the
+`production` environment. A production box replaced by another production box gets
+it too, so Waitron uses it only when the box's own saved environment is `test`.
+Other endpoints, and a box the owner stopped without replacing it, return
+`{"error":"revoked"}` without the field. Repeating a completed `revoke` still returns
+its saved result.
+
+An older box ignores the field. A box that has been refused once does not ask
+again, so it cannot learn this later. Install both the Cloud and the Waitron
+version that support the field before turning `CLOUD_PREPARATION_GO_LIVE` on for
+a real venue.
+
 ### Signed availability for test address lookup
 
 When an address form opens, POST the signed machine-v1 body
@@ -4024,5 +4039,7 @@ The emergency request limit is 65,536 bytes, including JSON.
 The old box receives `403 {"error":"revoked","emergencyChart":"…"}` on its next
 authenticated lifecycle call, including a fresh renewal after its lease expires.
 It uses the signed chart to step down. Ordinary revocation returns only
-`{"error":"revoked"}`. Production keeps the existing same-address replacement
+`{"error":"revoked"}`. A replaced box whose venue is now live also gets
+[`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks).
+Production keeps the existing same-address replacement
 refusal. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)

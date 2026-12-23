@@ -10,7 +10,7 @@ import {request as httpRequest} from 'node:http';
 import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
-import {SignupStore,RegistrationStore,createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '@waitron-cloud/registration';
+import {SignupStore,RegistrationStore,createLeaseIssuer,encodeMachine,insertVenueInstallation,transaction,type MachineAction,type SignedEnvelope} from '@waitron-cloud/registration';
 import {createAccountApp} from '../src/app.ts';
 import {startAccountServer} from '../src/server.ts';
 import {database,completeEmailProof,emailLoginPolicy} from './fixtures.ts';
@@ -53,6 +53,61 @@ test('only the authenticated retired box gets the exact saved emergency chart',a
  const forged=await request('/api/installations/renew',{...proof('renew'),signature:prior.signature});
  assert.equal(forged.status,401);
  assert.deepEqual(await forged.json(),{error:'invalid_proof'});
+});
+const venue=async()=>(await db.pool.query('SELECT venue_id FROM installations WHERE id=$1',[id])).rows[0].venue_id as string;
+const newKey=()=>generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url');
+const goProduction="UPDATE venues SET environment='production' WHERE id=$1";
+async function refused(action:MachineAction,body:unknown,expected:unknown){
+ const response=await request('/api/installations/'+action,body);
+ assert.equal(response.status,403);
+ assert.deepEqual(await response.json(),expected);
+}
+test('only the authenticated replaced box learns that its venue went live',async()=>{
+ const prior=proof('renew'),{lease}=await (await request('/api/installations/renew',prior)).json();
+ const venueId=await venue();
+ await transaction(db.pool,client=>insertVenueInstallation(client,venueId,newKey(),id));
+ await refused('renew',proof('renew'),{error:'revoked'});
+ await refused('configuration',proof('configuration',lease),{error:'revoked'});
+ await db.pool.query(goProduction,[venueId]);
+ await refused('renew',proof('renew'),{error:'revoked',wentLive:true});
+ await refused('configuration',proof('configuration',lease),{error:'revoked',wentLive:true});
+ const forged=await request('/api/installations/renew',{...proof('renew'),signature:prior.signature});
+ assert.equal(forged.status,401);
+ assert.deepEqual(await forged.json(),{error:'invalid_proof'});
+});
+test('a box that was stopped but not replaced is not told its venue went live',async()=>{
+ const stop=proof('revoke'),stopped=await request('/api/installations/revoke',stop);
+ assert.equal(stopped.status,200);
+ const saved=await stopped.json(),venueId=await venue();
+ await db.pool.query(goProduction,[venueId]);
+ await refused('renew',proof('renew'),{error:'revoked'});
+ await transaction(db.pool,client=>insertVenueInstallation(client,venueId,newKey(),id));
+ const replay=await request('/api/installations/revoke',stop);
+ assert.equal(replay.status,200);
+ assert.deepEqual(await replay.json(),saved);
+});
+test('a renewal that waits for the switch learns that its venue went live',async t=>{
+ const venueId=await venue(),client=await db.secondPool.connect();
+ let renewal:Promise<Response>|undefined;
+ try{
+  await client.query('BEGIN');
+  const {rows:[{pid}]}=await client.query('SELECT pg_backend_pid() AS pid');
+  await insertVenueInstallation(client,venueId,newKey(),id);
+  await client.query(goProduction,[venueId]);
+  renewal=Promise.resolve(request('/api/installations/renew',proof('renew')));
+  await t.waitFor(async()=>{
+   const {rows:[{waiting}]}=await db.pool.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+    WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))) AS waiting`,[db.schema,pid]);
+   assert.equal(waiting,true);
+  },{timeout:3000});
+  await client.query('COMMIT');
+  const reply=await renewal;
+  assert.equal(reply.status,403);
+  assert.deepEqual(await reply.json(),{error:'revoked',wentLive:true});
+ }finally{
+  await client.query('ROLLBACK');client.release();
+  await renewal?.catch(()=>undefined);
+ }
 });
 
 test('machine configuration exposes translation only through the exact signed version-2 opt-in',async()=>{
