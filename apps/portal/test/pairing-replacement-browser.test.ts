@@ -34,7 +34,7 @@ const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'ut
 async function inspected(locale: 'en' | 'es', width: number, extra: object, run: (page: Page, api: {approvals: number; refusal?: {status: number; error: string}}) => Promise<void>) {
   const browser = await chromium.launch({headless: true});
   try {
-    const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width, height: 900}});
+    const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width, height: 844}});
     page.setDefaultTimeout(4000);
     const api: Parameters<typeof run>[1] = {approvals: 0};
     await page.route('https://portal.test/connect', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
@@ -71,6 +71,12 @@ for (const locale of ['en', 'es'] as const) {
       assert.equal(await fact(page, w.address).textContent(), address);
       assert.equal(await fact(page, w.box).textContent(), w.contact);
       assert.equal(await page.getByText(w.loss, {exact: true}).count(), 1);
+      if (width === 390) {
+        assert.equal(await page.evaluate(() => scrollY), 0);
+        const loss = (await page.getByText(w.loss, {exact: true}).boundingBox())!;
+        const buttons = (await page.locator('wt-form-actions').filter({has: button}).boundingBox())!;
+        assert.ok(loss.y + loss.height <= buttons.y, `the loss ends at ${loss.y + loss.height}, under the buttons at ${buttons.y}`);
+      }
       assert.equal(await page.getByRole('button', {name: w.approve, exact: true}).count(), 0);
       assert.equal(await fits(page), true);
       await page.evaluate(axe.source);
