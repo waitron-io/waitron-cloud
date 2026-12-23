@@ -55,7 +55,8 @@ block control and starts the eligibility check on the private Compose network.
 Set `GATEWAY_LIVE_GUEST_MENU=1` for the test gateway in the agreed rehearsal
 window. The paired box must serve its menu on tunnel port 8443 using its staff
 certificate. The gateway checks whether the venue can share before sending
-each request and again before returning the response. It can reuse a fresh
+each request and again before returning the response, except for an ordering
+`POST` the box has already been sent. It can reuse a fresh
 public GET reply across browsers for up to one minute after checking the signed
 route and sharing permission. HEAD requests go to the box. To see the gateway
 reuse replies during the rehearsal, check `menu.hits` in its `status.json`.

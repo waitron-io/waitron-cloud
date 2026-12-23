@@ -9,7 +9,7 @@ The [D88 public access/A951 proposal](waitron-integration-contract.md#public-acc
 adds menu, booking, online-order and table-QR scope for the Cloud step soon after
 go-live, not go-live itself. It is unapproved and unimplemented. For ordering,
 [Online ordering, version 1](waitron-integration-contract.md#online-ordering-version-1) replaces it: the owner
-approved the design, and the gateway passes its pages and reads when a guest-menu switch is on. The existing
+approved the design, and the gateway passes its pages, reads and sends when a guest-menu switch is on. The existing
 `/_cloud/*` challenge handlers stay local to the gateway; they are not upstream
 business routes. Neither this local proof nor source reading qualifies the added scope.
 

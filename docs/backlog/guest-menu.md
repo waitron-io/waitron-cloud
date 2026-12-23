@@ -45,7 +45,7 @@ allowances, apart from the menu’s, and does not use the browser check. Cloud�
 `packages/remote-access`. Two are built: the pages and reads, then the sends, which let a guest’s phone order, change and pay. Still to
 build: the page with the venue’s phone number, and SumUp’s [notification](../waitron-integration-contract.md#sumups-notification).
 No box may offer ordering until its venue’s gateway runs the sends. The menu’s
-own allowance is 1,200 a minute (D746). The load test with 60 phones at one address and SumUp’s first real notification come before a customer uses it.
+own allowance is 1,200 a minute (D746). The load test with 60 phones at one address, run so far only against a stand-in box, and SumUp’s first real notification come before a customer uses it.
 Before a second customer, settle the [known limits](../waitron-integration-contract.md#limits): one outsider can keep a venue’s guests
 from reading their orders, a few can delay new ones, and one can close every venue’s menu and ordering while they keep it up. The
 tills are not affected. After the first venue’s first weeks, look again at a

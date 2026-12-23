@@ -281,7 +281,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    let boxRefusal=order!==undefined&&status>=400&&status<500&&jsonType.test(upstream.headers['content-type']??'');
    let body:Buffer|undefined;
    if(order&&(status===200||boxRefusal)&&!oversized){
-    // Sharing is checked after the whole reply is here, so nothing goes out if it stopped meanwhile.
+    // A read's sharing is checked after the whole reply is here, so nothing goes out if it stopped meanwhile.
     const chunks:Buffer[]=[];
     for await(const _chunk of bounded(upstream,chunks));
     body=Buffer.concat(chunks);
