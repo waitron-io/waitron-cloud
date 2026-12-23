@@ -80,8 +80,8 @@ ${o.traffic?`  stats socket ${o.traffic.socket} mode 600 level operator\n`:''}de
   timeout server 60s
 frontend ingress
   bind :${o.port}
-  stick-table type ip size 10000 expire 1m store conn_cur,conn_rate(10s)
-${o.proxySource?`  tcp-request connection expect-proxy layer4 if { src ${o.proxySource} }\n`:''}  tcp-request ${sourcePhase} track-sc0 src
+  stick-table type ipv6 size 10000 expire 1m store conn_cur,conn_rate(10s)
+${o.proxySource?`  tcp-request connection expect-proxy layer4 if { src ${o.proxySource} }\n`:''}  tcp-request ${sourcePhase} track-sc0 src,ipmask(32,64)
   tcp-request ${sourcePhase} reject if { sc0_conn_cur gt 200 }
   tcp-request ${sourcePhase} reject if { sc0_conn_rate gt 400 }
   tcp-request inspect-delay 5s
@@ -101,9 +101,10 @@ frontend public_https
   mode http
   timeout http-request 10s
   timeout http-keep-alive 10s
-  stick-table type ip size 10000 expire 1m store conn_cur
-  http-request track-sc1 src
-  http-request deny deny_status 429 if { sc1_conn_cur gt ${requestsPerAddress} }
+  stick-table type ipv6 size 10000 expire 1m store conn_cur
+  http-request track-sc1 src,ipmask(32,64)
+  http-request deny deny_status 429 content-type application/json string '{"error":{"code":"limit.reached","params":{}}}' hdr Retry-After 1 hdr Cache-Control no-store if { sc1_conn_cur gt ${requestsPerAddress} } { path_beg /_order/api/ }
+  http-request deny deny_status 429 content-type text/plain string 'Too Many Requests' hdr Retry-After 1 if { sc1_conn_cur gt ${requestsPerAddress} }
   http-request set-header X-Waitron-Client-IP %[src]
   http-request set-header X-Waitron-SNI %[ssl_fc_sni]
   http-request del-header Forwarded

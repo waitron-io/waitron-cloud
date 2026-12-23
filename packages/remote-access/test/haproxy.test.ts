@@ -43,6 +43,11 @@ test('400 guests, 200 of them from one address, leave staff their share of the g
  assert.equal(guestConnections,400);
  assert.match(config,/^global\n  maxconn 1100$/m);
  assert.match(config,/^  tcp-request connection reject if \{ sc0_conn_cur gt 200 \}\n  tcp-request connection reject if \{ sc0_conn_rate gt 400 \}$/m);
+ assert.match(config,/^  tune\.h2\.fe\.max-concurrent-streams 4$/m);
+ assert.match(config,/^  stick-table type ipv6 size 10000 expire 1m store conn_cur,conn_rate\(10s\)\n  tcp-request connection track-sc0 src,ipmask\(32,64\)$/m);
+ assert.match(config,/^  stick-table type ipv6 size 10000 expire 1m store conn_cur\n  http-request track-sc1 src,ipmask\(32,64\)$/m);
+ assert.deepEqual(config.match(/^  http-request deny .*$/gm)?.map(rule=>rule.replace(/ deny_status 429 .* if /,' 429 if ')),
+  ['  http-request deny 429 if { sc1_conn_cur gt 250 } { path_beg /_order/api/ }','  http-request deny 429 if { sc1_conn_cur gt 250 }']);
  assert.match(config,/^backend public_tls\n  server edge 127\.0\.0\.1:8444 send-proxy-v2 maxconn 400$/m);
  assert.match(config,/^  server gate 127\.0\.0\.1:8080 maxconn 400$/m);
 });
