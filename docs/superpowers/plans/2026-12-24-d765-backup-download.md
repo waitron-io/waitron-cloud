@@ -12,28 +12,36 @@ Ran on Cloud `ab6d07c33` for the cleared A2322/D760 §§4–5 and D759. Source r
 
 **Pieces used.** Dated snapshot selector, details, result, `wt-button`, `accountActionProofScreen`, status, alert, date formatter and Activity row.
 
-## PR 5 · Owner downloads, history and email
+## Section 4 · PR 5 · Owner downloads, history and email
+
+Watcher decision, 24 Dec 00:24. Both kinds of venue use one server export. The browser worker currently requests the same archive and key for both buttons (lines 317–365). Keep the raw archive, key, manifest, ranges and database restricted to test venues on test servers. Test direct refusals for each. Only the new export relaxes the venue, plan mode and verification filters. Lane B owns checker acceptance.
+
+Reuse the catalogue’s single staging slot and checksum. In `backup-export.ts` authenticate the staged source, read the A2322 entry `restore-key.json` (Waitron #6993) and stream the unchanged archive contents into a private encrypted file. Use the entry’s one-file key and salt directly with a fresh nonce in the version 2 format. Preserve any D763 mark inside the archive. Check interoperability with Waitron. Reuse the missing-key refusal.
+
+Recheck access, then commit history and the owner email together once per finished file before sending bytes. A refusal sends neither. A disconnect after release keeps the record. A fresh export counts again. Stream to the portal’s existing file storage, release files and slot on success, error or cancellation. Test bounded memory through 512 MiB, failed export, disconnect, concurrent refusal and reuse. Update the integration script’s filename and transfer checks. Each migration takes the next free number.
 
 PR 1 landed. Proof needs PR 3. Screen and controller offer **Download backup** beside every practice and real result, even refused or unchecked. After fresh password and code, a missing key saves nothing and shows “This copy has no usable restore key.” / “Esta copia no tiene una clave de restauración válida.”
 
-Add the source box ID to the download manifest for `waitron-<time>-<box id>-<copy id>.backup.enc`. Never request the master key in the portal.
+Use the stored source box ID for `waitron-<time>-<box id>-<copy id>.backup.enc`. Never request the master key in the portal.
 
 “Every download is logged and emailed to the owner” (21 Nov). Add `backup.downloaded` to history and `backup_downloaded` to both email kind and notice-token checks. Use “Backup downloaded” / “Copia de seguridad descargada” and “A backup of {venue} was downloaded” / “Se ha descargado una copia de seguridad de {venue}”.
 
 **Test first** (paths relative to `packages/` or `apps/`).
 
-- `account-http/test/backups.test.ts`, `backups/test/catalogue.test.ts` — allow owners at both venue checks in `existing`, `test-free-paid` and `test-venue-levels`. No storage gives 404. Refuse other modes, another owner, staff, signed out, missing or stale proof, expired access, bad checksum, deleting or deleted copies. Real venues get backup only. Refuse **Download database** there and outside test servers. Above 16 MiB use ranges and D742’s private server folder. Allow 512 MiB, refuse one byte over, tell a concurrent second downloader to retry.
-- `portal/test/backup-{controller,browser,download-worker}.test.ts` — all results and missing key. Download twice. Both open with the expected name, original salt, distinct fresh random nonces (one-use numbers) and unchanged D763 signature. Reject another copy’s or venue’s key, wrong master key, one changed byte and truncation. One-file key only in Cloud copies, never local backups, logs or errors.
+- `account-http/test/backups.test.ts`, `backups/test/catalogue.test.ts` — allow owners at both venue checks in `existing`, `test-free-paid` and `test-venue-levels`. No storage gives 404. Refuse other modes, another owner, staff, signed out, missing or stale proof, expired access, bad checksum, deleting or deleted copies. Real venues get backup only. Refuse **Download database** there and outside test servers. Reuse the private staging folder above and below 16 MiB. Allow 512 MiB, refuse one byte over, tell a concurrent second downloader to retry.
+- `portal/test/backup-{controller,browser,download-worker}.test.ts` — all results and missing key. Download twice. Both open with the expected name, original salt, distinct fresh random nonces (one-use numbers) and unchanged D763 signature. Reject another copy’s one-file key or another venue’s recovery key, wrong master key, one changed byte and truncation. One-file key only in Cloud copies, never local backups, logs or errors.
 - `portal/test/staff-history-browser.test.ts`, `account-http/test/security-audit.test.ts`, `registration/test/account-mail.test.ts` — one history row and one owner email per download.
 
 ~~~
 Land-check:
-product: 170-340
-tests: 250-550
+product: 170-220
+tests: 250-320
 files:
-- packages/registration/migrations/125_backup_downloads.sql
+- packages/registration/migrations/*_backup_downloads.sql
 - packages/registration/src/{migrate,security-audit,account-input,account-mail,email-outbox,local-mailer,smtp-mailer}.ts
 - packages/backups/src/catalogue.ts
+- packages/backups/src/backup-export.ts
+- scripts/test-cloud-integration.mjs
 - packages/account-http/src/{backups,app,server-cli}.ts
 - apps/portal/src/{app,backup-*,staff-history-screen,locale}.ts
 - packages/{registration,backups,account-http}/test/**
@@ -58,7 +66,7 @@ Land-check:
 product: 90-200
 tests: 150-380
 files:
-- packages/registration/migrations/126_practice_backup_keep.sql
+- packages/registration/migrations/*_practice_backup_keep.sql
 - packages/registration/src/{migrate,pairing}.ts
 - packages/backups/src/{catalogue,worker}.ts
 - packages/account-http/src/{backups,app}.ts
@@ -73,6 +81,6 @@ files:
 
 Both PRs need migration count and name checks, contract, local backup guide and backlog updates, two run-it reviews and lane P’s screen review. Show the owner English and Spanish, light and dark, at 390 and 1280 before landing.
 
-On the A2322 rig (scripts only), upload and verify synthetic practice and real copies. Retire each source box. Download in Chromium, check name, history and Mailpit. Restore on an empty box from a mounted USB image with the right master key. Reject the other pack. Block tax traffic. With time unsynchronised, a cash sale waits for confirmation then succeeds. For real replacements approve Connect and verify storage transfer separately ([Cloud #1727](../../waitron-integration-contract.md)).
+Joint switch-on proof with lane B, separate from the PR checks. On the A2322 rig (scripts only), upload and verify synthetic practice and real copies. Retire each source box. Download in Chromium, check name, history and Mailpit. Restore on an empty box from a mounted USB image with the right master key. Reject the other pack. Block tax traffic. With time unsynchronised, a cash sale waits for confirmation then succeeds. For real replacements approve Connect and verify storage transfer separately ([Cloud #1727](../../waitron-integration-contract.md)).
 
 Restore a refused download and one just under 512 MiB (storage fetch within 25 seconds, checker, download, restore). Include the container checker and installed box image. With lane B, test one release ahead of the checker. Unchanged database structure allows Cloud restore. A newer structure triggers refusal and operator email while the older copy stays available. Lane B owns the rule, checker and guide. All seven PRs precede switch-on. D763 signing precedes the first real restaurant. No AWS or deployment.
