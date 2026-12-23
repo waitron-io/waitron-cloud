@@ -381,7 +381,8 @@ implementation or production evidence.
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** Qualify the installed-box sign-in with the released
-  Waitron client. Initial setup still needs sign-in, signup and access to basic services.
+  Waitron client. Setup can sign in to Cloud during Prepare; qualify that, sign-up and the setup
+  services on a released Waitron box.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous

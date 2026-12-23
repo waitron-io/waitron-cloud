@@ -4,6 +4,8 @@ Use this stack to rehearse account startup and signed box pairing over HTTPS. Th
 
 ## Start a local rehearsal
 
+Use Docker Engine 25.0 or later and Docker Compose 2.24.0 or later. Older versions refuse or ignore the faster health checks during startup.
+
 From the repository root, build the image from the same revision as this Compose file. The build command passes your package-read token to BuildKit as a secret for that command.
 
 ```sh
@@ -84,7 +86,7 @@ Enable `CLOUD_PREPARATION_PAIRING=true` for a local Prepare rehearsal and sign i
 
 The [customer menu settings](../../docs/waitron-integration-contract.md#box-tunnel-key-submission) describe what the account, gateway and box check.
 
-Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `menu-worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once. The gateway refuses more than 1,200 menu requests a minute from one address, and guests on the venue's Wi-Fi share one. Reading a menu with 19 photos took 24 requests, so about fifty guests a minute can open it there.
+Two optional services let a guest scan a table's QR code and read the menu. The `gateway` holds the encrypted tunnel to each box. The `menu-worker` gets the menu certificates, writes the DNS names and tells the gateway which boxes to serve. Port 443 serves both: the proxy sends the portal's name to the portal and any other name to the gateway, refuses a connection that names no host, and accepts at most 400 menu connections at once. The gateway refuses more than 1,200 menu requests a minute from one address, and guests on the venue's Wi-Fi share one. Reading a menu with 19 photos took 24 requests, so the limit leaves room for about fifty guests a minute.
 
 **Do not print a QR code from a preparation venue yet.** The setting that [keeps its menu address at go-live](#take-a-preparation-venue-live) has worked in a rehearsal, with stand-ins for the tax agency check and the Waitron release. This stack cannot move a venue's Cloud backups at go-live. Leave `CLOUD_DEMO_PAIRING` off.
 
@@ -215,11 +217,11 @@ done
 compose up -d --wait --wait-timeout 90
 ```
 
-Create each cell once. For a cell that already exists, the command prints only `remote.command_failed` and changes nothing. The portal does not depend on the gateway, so `up` can fail while the portal works. Run `compose ps` to see which service is unhealthy.
+Create each cell once. For a cell that already exists, the command prints only `remote.command_failed` and changes nothing. The portal does not depend on the gateway, so `up` can fail while the portal works. Run `compose ps` to see which service is not `healthy`. One that never became healthy shows `starting` for about two and a half minutes, then `unhealthy`.
 
 ### Check that it works
 
-The gateway turns unhealthy within about ten minutes of the worker stopping, and its menus close. It stays healthy when the worker cannot write DNS or get a certificate. The menu worker has no health check of its own, so `up --wait` only shows that it started. Check its jobs with:
+The gateway turns unhealthy within about twelve minutes of the worker stopping, and its menus close. It stays healthy when the worker cannot write DNS or get a certificate. The menu worker has no health check of its own, so `up --wait` only shows that it started. Check its jobs with:
 
 ```sh
 compose exec menu-worker node packages/remote-access/src/reconciler-cli.ts /worker/worker.json --status

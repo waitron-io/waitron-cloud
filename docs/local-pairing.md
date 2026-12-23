@@ -44,10 +44,12 @@ On a test Cloud using venue service levels, configure the account service with
 `CLOUD_SETUP_PAIRING_REDIRECT_URI` for its exact HTTPS
 `/cloud/pairing/callback` URL. For the Amazon test configuration, set both
 values in the deployment environment for the account service. Remove both
-values when the check is finished.
+values when the check is finished. The box makes its key at the first sign-in
+attempt and keeps it if you cancel, so start sign-in once, then copy `publicKey`
+from `cloud/connection.json` in the box's state folder.
 
-From a Waitron test build with setup pairing, open **Cloud services** and start
-sign-in. Use a Cloud account with a passkey or authenticator app. If you need
+On a Waitron box that is not in production and has `WAITRON_CLOUD_ORIGIN` set,
+open **Cloud services** and start sign-in. Use a Cloud account with a passkey or authenticator app. If you need
 an account, choose **Create an account**. When the account is ready, sign in
 from the original setup tab and add a passkey or authenticator app. Sign in
 again with that method to return to Waitron. You have 10 minutes from opening
