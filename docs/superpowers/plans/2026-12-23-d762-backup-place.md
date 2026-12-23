@@ -10,18 +10,18 @@ I followed lane B’s A2322 §4 and question 2 through Cloud `07ea4a046` and Wai
 
 ## One Cloud pull request
 
-Assume the operator supplies an existing bucket. For any connected real venue without storage, including after go-live, run `node packages/backups/src/provision-snapshot-cli.ts <venue-id> <bucket>` once. Use `captureRuntime` in customer mode and the server’s storage address and region (`capture-config.ts:7–23`). Lock the venue’s current active production box and call `provision` in one transaction. The venue can then select Waitron Cloud in Backups.
+For a connected real venue, including one already live, the operator confirms the bucket exists and runs `node packages/backups/src/provision-snapshot-cli.ts <venue-id> <bucket>`. The command does no storage probe. Use `captureRuntime` for the server’s storage address, region and keys. Both paths use go-live’s catalogue settings (`app.ts:152–153`, plan mode `existing`, customer snapshots on). Lock the current active production box and call `provision` in one transaction. This gives it a first location or repairs one left on a retired box. Repeating on the same box leaves even a failed service unchanged (`catalogue.ts:548–553`).
 
-Make the same transfer available with go-live disabled (`app.ts:152`, `account-http/src/pairing.ts:39–42`). Inside production Connect, after registration and before saving the result, pass the venue’s stored location to `provision`. Keep earlier copies and issue a fresh key. Roll back replacement if settings are missing or transfer fails. Without a stored location, Connect stays unchanged. No new screens, Waitron changes, continuous copies, infrastructure or deployment.
+Give ordinary Connect its own transfer callback. Keep go-live gated separately (`account-http/src/pairing.ts:124`, `registration/src/pairing.ts:200,271`). Only for a production venue, follow go-live’s policy-first lock order, then after registration and before saving the result reclaim the stored location. Document that missing settings or failure to transfer an existing place stops the whole replacement. Leave venues without a place and practice connections unchanged. No new screens, remote access changes, continuous copies, infrastructure or deployment.
 
 ## Test first
 
-Watch each new PostgreSQL case fail before its change, then pass.
+Watch each PostgreSQL case fail before its change, then pass.
 
-- `provision-snapshot-cli.test.ts` — “Only a current real box gets a place”. Repeat safely. Refuse test, revoked, missing settings and another venue’s bucket.
-- `pairing.test.ts` — “Both replacement paths keep backups”. With go-live off, retry completion. Check one key change, old copies intact, old box refused and a signed upload published by the new box. Check rollback and pairing without storage. Rerun go-live and `replacement.test.ts`.
+- `provision-snapshot-cli.test.ts` — first assignment, safe repeat and repair after an earlier replacement with a fresh key and readable copies. Refuse test, revoked, missing settings and another venue’s bucket.
+- Registration `pairing.test.ts` — replacement and reconnection after removal, rollback, no place and practice unchanged. Check an unfinished Cloud restore cannot replace the new box (`replacement.ts:131`).
+- HTTP `pairing.test.ts` — with go-live disabled, refuse go-live but allow replacement. Retry completion, check one key change, old copies intact, old box refused and new box publishing. Rerun go-live and Cloud restore tests.
 - Locally restore a synthetic file with daily Cloud backups enabled on a fresh Waitron box. Connect, approve replacement and check the next scheduled copy beside the old one.
-
 ```
 Land-check:
 product: 40-85
@@ -30,6 +30,7 @@ files:
 - packages/backups/src/provision-snapshot-cli.ts
 - packages/backups/test/provision-snapshot-cli.test.ts
 - packages/registration/src/pairing.ts
+- packages/registration/test/pairing.test.ts
 - packages/account-http/src/app.ts
 - packages/account-http/src/pairing.ts
 - packages/account-http/test/pairing.test.ts
