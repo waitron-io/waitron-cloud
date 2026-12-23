@@ -39,12 +39,18 @@ paired Waitron upload and restore check before venue go-live.
 
 ## Assign storage to a real venue
 
-Check that the bucket exists, belongs to this venue alone and matches the account
-server’s storage settings. With those settings and `DATABASE_URL`, run this from
-the Cloud checkout, replacing both arguments.
+Configure the account server first. The [one-host stack](../deploy/one-host/README.md#take-a-preparation-venue-live)
+does not supply backup settings. Use the server’s own environment, including
+`DATABASE_URL` and the same backup master key.
+
+Check the first assignment carefully. Confirm the venue ID, check that the bucket
+exists and belongs to this venue alone, and verify the endpoint and region. The
+command cannot detect a mistyped bucket or a different master key on first use.
+It cannot change the bucket later. Run this from the Cloud checkout with the
+venue ID and bucket name.
 
 ```sh
-node packages/backups/src/provision-snapshot-cli.ts <venue-id> <bucket>
+node packages/backups/src/provision-snapshot-cli.ts "$venue_id" "$bucket"
 ```
 
 The command records the location for the active box. It does not contact storage.
@@ -55,7 +61,9 @@ After a file restore, approve **Connect** for the same real venue. Cloud moves
 the existing location to the replacement with a new key. If the move fails,
 Connect can still finish. Look for `Cloud backup transfer failed` and the venue
 ID in the account server log. Cloud queues an email for the configured, verified
-operator when available. Repair the location before relying on scheduled copies.
+operator when available. The log may be your only warning. Until you repair
+the location, scheduled uploads stop and a Cloud restore can fail at replacement
+confirmation (`packages/backups/src/replacement.ts`, `complete`).
 At startup, the server logs missing `CLOUD_BACKUP` settings if a real venue
 already has a location.
 
