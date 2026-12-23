@@ -866,12 +866,15 @@ test('a replacement box takes over the printed menu address and the old box is r
     const bytes=encodeMachine({origin,action:'renew',installationId:id,operationId:randomUUID(),issuedAt:Date.now(),lease:'',body:'{}'});
     return request('/api/installations/renew',{payload:bytes.toString('base64url'),signature:sign(null,bytes,box.privateKey).toString('base64url')});
   };
+  for(let n=0;n<60;n++)assert.equal((await request('/api/installations/renew',{})).status,400);
+  assert.equal((await request('/api/installations/renew',{})).status,429);
   assert.equal((await renew(old,installationId)).status,200);
   const box=machine();box.c.environment='production';box.c.venueId=venueId;
   assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
   const approve=(shown?:unknown)=>browser('approve',{...choice(box),...(shown===undefined?{}:{replacingInstallationId:shown})});
   const lastContactAt=(await db.pool.query('SELECT last_contact_at FROM installations WHERE id=$1',[installationId])).rows[0].last_contact_at.toISOString();
   const seen=await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json();
+  await db.pool.query("UPDATE account_rate_limits SET expires_at=now() WHERE attempts=61");
   assert.deepEqual(seen.replacing,{installationId,address:prior.publicHostname,lastContactAt,recentContact:true});assert.equal(seen.venueName,'Café Sol');
   for(const [shown,error] of [[undefined,'pairing_unavailable'],[randomUUID(),'pairing_unavailable'],['not-a-uuid','invalid_input'],['','invalid_input'],[null,'invalid_input']]){
     const reply=await approve(shown);assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error});

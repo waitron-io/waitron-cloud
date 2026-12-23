@@ -86,7 +86,10 @@ account operations so slow clients and password hashing cannot create unlimited 
 Use PostgreSQL rate counters shared by all API instances, through migration 007.
 Apply request limits before password hashing or delivery enqueue. Use these defaults.
 
-- All account routes: 120 requests per minute per client IP.
+- Account routes count 120 requests per minute per client IP. An active box can still
+  renew, read configuration, report or revoke with a valid signature after either
+  address limit fills. These actions share 300 preliminary checks and 60 verified
+  requests per minute per address, with the usual 30 per installation.
 - Login: 10 attempts per minute per IP and 30 per 15 minutes per normalised address.
 - Sign-up email requests allow five per connection per hour. A mailbox receives at most
   three sign-up emails per UTC day, spaced at least five minutes apart.

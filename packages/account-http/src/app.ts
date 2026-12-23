@@ -51,7 +51,7 @@ import {translationConsentResponse} from './translation-consent.ts';
 import {backupResponse,exitDownloadSession} from './backups.ts';
 import {sentReportsResponse} from './sent-reports.ts';
 import {countryFeatureRequestActions, countryFeatureRequestsResponse} from './country-feature-requests.ts';
-import {installationResponse} from './installations.ts';
+import {contactActions,installationResponse} from './installations.ts';
 import {InstallationError,SecurityAuditError,UsageError,migrationNames,type LeaseIssuer} from '@waitron-cloud/registration';
 import {pairingResponse} from './pairing.ts';
 import {PairingError,RegistrationError} from '@waitron-cloud/registration';
@@ -217,7 +217,15 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
       }catch{return c.json({status:'unavailable'},503);}
     }
     const rangeRead=exitDownloads?.exitRangesEnabled&&c.req.method==='POST'&&c.req.path==='/api/account/backups/download-range/read';
-    await consume([{scope:rangeRead?'backup-exit-range-ip':'all-ip',subject:ip,limit:rangeRead?240:120,windowSeconds:60}]);
+    let addressRefusal:AccountHttpError|undefined;
+    try {
+      await consume([{scope:rangeRead?'backup-exit-range-ip':'all-ip',subject:ip,limit:rangeRead?240:120,windowSeconds:60}]);
+    } catch(error) {
+      if (!(error instanceof AccountHttpError) || error.status!==429 || !options.leaseIssuer ||
+          c.req.method!=='POST' || c.req.header('origin')!==undefined ||
+          !contactActions.some(action=>c.req.path==='/api/installations/'+action)) throw error;
+      addressRefusal=error;
+    }
     if (c.req.path === '/api/report' || c.req.path === '/api/contact')
       return contactFormResponse(c, {pool, outbox, config, operatorAccountId, ip, consume, limiter, verifyBrowser});
     if(c.req.path.startsWith('/api/account/owner-recovery/')||['/api/installations/owner-recovery-read','/api/installations/owner-recovery-approve','/api/installations/owner-recovery-refuse'].includes(c.req.path))return ownerRecoveryResponse(c,{store:ownerRecovery,origin:config.portalOrigin,secure,ip,consume});
@@ -263,7 +271,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
       return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,action:featureAction,consume});
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
     if(c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
-    if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
+    if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{addressRefusal,pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
     if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants,goLive});
     const path = c.req.path.startsWith('/api/account/') ? c.req.path.slice('/api/account'.length) : '';
     const fields = paths[path];

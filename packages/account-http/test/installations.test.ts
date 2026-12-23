@@ -1,3 +1,5 @@
+import {AccountRateLimiter} from '../src/rate-limit.ts';
+import {connectedVenue} from '../../translation/test/fixtures.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {verifyPointFixture,verificationOutput} from '../../backups/test/fixtures/verification.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
@@ -317,4 +319,60 @@ test('recovered scope: overview rechecks supplied installation metadata against 
  const a=(await db.pool.query('SELECT id FROM cloud_accounts')).rows[0].id,org=initial.installations[0]!.organisationId,token=/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!;
  await setRecoveryScope(db.pool,a);assert.deepEqual(await venueOverview(db.pool,token,initial.installations),[]);
  await setRecoveryScope(db.pool,a,org);assert.equal((await venueOverview(db.pool,token,initial.installations)).length,1);
+});
+
+async function spend(scope:string,limit:number,count=limit,subject='192.0.2.1'){
+ const limiter=new AccountRateLimiter(db.secondPool,db.rateKey);
+ for(let i=0;i<count;i++)await limiter.consume([{scope,subject,limit,windowSeconds:60}]);
+}
+const renewPath='/api/installations/renew';
+for(const [scope,limit] of [['installation-ip',60],['all-ip',120]] as const){
+ test('signed contact survives a full '+scope,async()=>{
+  await spend(scope,limit);
+  for(const body of [{},{payload:'x'.repeat(17000),signature:'x'},proof('configuration'),
+   {...proof('renew'),signature:proof('renew').signature}]){
+   const denied=await request(renewPath,body);
+   assert.equal(denied.status,429);
+   assert.ok(Number(denied.headers.get('retry-after'))>0);
+  }
+  const renewal=await request(renewPath,proof('renew'));
+  assert.equal(renewal.status,200);
+  const {lease}=await renewal.json();
+  assert.equal((await request('/api/installations/configuration',proof('configuration',lease))).status,200);
+  const report=JSON.stringify({revision:0,observedAt:Date.now(),services:[{service:'remote_access',health:'healthy',failure:null}]});
+  assert.equal((await request('/api/installations/report',proof('report',lease,report))).status,200);
+  assert.equal((await request('/api/installations/revoke',proof('revoke'))).status,200);
+  assert.equal((await request(renewPath,proof('renew'))).status,429);
+ });
+}
+test('only known active boxes spend the shared admission checks after refusal',async()=>{
+ await spend('installation-ip',60);
+ await spend('installation-check-ip',300,298);
+ const active=id;
+ id=randomUUID();
+ assert.equal((await request(renewPath,proof('renew'))).status,429);
+ id=active;
+ await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[id]);
+ assert.equal((await request(renewPath,proof('renew'))).status,429);
+ await db.pool.query('UPDATE installations SET revoked_at=null WHERE id=$1',[id]);
+ assert.equal((await request(renewPath,{...proof('renew'),signature:proof('renew').signature})).status,429);
+ assert.equal((await request(renewPath,proof('renew'))).status,200);
+ assert.equal((await request(renewPath,proof('renew'))).status,429);
+});
+test('the box limit still applies on a busy address and leaves another box working',async()=>{
+ const other=await connectedVenue(db,issuer,origin);
+ await spend('installation-key',30,30,id);
+ await spend('installation-ip',60);
+ const denied=await request(renewPath,proof('renew'));
+ assert.equal(denied.status,429);
+ assert.ok(Number(denied.headers.get('retry-after'))>0);
+ assert.equal((await request(renewPath,other.proof('renew'))).status,200);
+});
+test('bad signatures spend neither verified allowance',async()=>{
+ await spend('installation-key',30,29,id);
+ await spend('installation-verified-ip',60,59);
+ assert.equal((await request(renewPath,{...proof('renew'),signature:proof('renew').signature})).status,401);
+ assert.equal((await request(renewPath,proof('renew'))).status,200);
+ const other=await connectedVenue(db,issuer,origin);
+ assert.equal((await request(renewPath,other.proof('renew'))).status,429);
 });

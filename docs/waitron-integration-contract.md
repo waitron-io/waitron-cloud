@@ -742,7 +742,10 @@ The joint appliance G5 contract and its admission stay closed.
 
 The method, browser-Origin refusal, 16,384-byte/5-second JSON read and shared
 120-per-IP, 60-per-installation-IP and 30-per-authenticated-installation minute
-limits follow the existing machine routes. Failures return `{error:code}`:
+limits apply to tunnel provisioning. Only renewal, configuration, report and
+revocation can continue after an address limit fills. Those four actions share
+60 verified requests and 300 preliminary signature checks per address per minute.
+The 30 per installation still applies. Failures return `{error:code}`:
 
 | HTTP | Code and cause |
 | --- | --- |

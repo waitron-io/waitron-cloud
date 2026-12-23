@@ -21,10 +21,14 @@ After the address limit, allow one extra indexed lookup at most and immediately 
 2. Run `installations.test.ts` and `pairing.test.ts` separately through `scripts/test-postgres.mjs`, failing first. Check all four actions at both limits. Invalid inputs including body errors retain 429 and the address wait when limited. Otherwise preserve existing errors. Bad proof spends no box allowance. A verified box hitting its own limit gets its own wait. Check a second box separately and the verified address cap. Pairing inspection must show fresh contact after renewal on busy Wi-Fi.
 3. Check both repositories’ contract wording, update guides and backlog. One three-hour pull request with two run-it reviews, one challenging isolation. The watcher lands it.
 
+The watcher clarified at 21:51 that the 300 checks cover admission only.
+Keep execution checks. The two-second bound applies to the finished change.
+
 Land-check:
 product: 35-75
 tests: 60-120
 files:
+- packages/registration/src/installations.ts
 - packages/account-http/src/app.ts
 - packages/account-http/src/installations.ts
 - packages/account-http/test/installations.test.ts

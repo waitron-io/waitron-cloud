@@ -381,7 +381,7 @@ PostgreSQL counters apply across all API instances and survive restarts:
 
 | Scope | Allowance |
 | --- | --- |
-| API routes except liveness, per client IP | 120 per minute |
+| API routes except liveness, per client IP (verified box contact can continue below) | 120 per minute |
 | Login, per IP / normalised email | 10 per minute / 30 per 15 minutes |
 | Credential changes, per IP / account | 10 per minute / 20 per 5 minutes |
 | Email-change delivery, per destination address | One per minute; wait before requesting another link to the same address |
@@ -668,7 +668,10 @@ carry the signed envelope defined in the
 [installation contract](../../docs/superpowers/specs/2026-09-24-installation-lifecycle-design.md).
 They have no browser Origin or session cookie requirement. Cloud checks the stored
 installation key before charging its allowance: 30 requests per minute per installation,
-60 per IP, within the shared 120-per-IP API allowance. A one-hour lease also binds
+60 verified calls per address across these four actions. The ordinary address counters
+still count attempts. When either fills, only an active box with a valid signature
+can proceed. Cloud allows 300 preliminary signature checks per address per minute.
+A caller who knows a box ID can exhaust those checks. A one-hour lease also binds
 configuration and report requests to the venue, environment and control audience.
 Renewal and revocation use the installation key directly, so an expired lease does
 not prevent either operation. Revocation refuses subsequent renewals. A replaced box whose venue is now live is
