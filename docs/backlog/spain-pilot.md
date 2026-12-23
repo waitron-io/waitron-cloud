@@ -40,8 +40,9 @@ The billing slice will add free promotions for preparation and real venues.
 The [nightly backup](../database-recovery.md#nightly-backup-to-madrid-and-paris) and a restore of
 its Paris copy passed a local rehearsal on 22 December 2026, with a local folder in place of
 Amazon. A second rehearsal that day reopened a paired box's guest menu at its printed address, with
-the machine's public address kept. If that address changes, each venue must restart its box, because
-Waitron looks up the gateway's name only when it sets up the tunnel. Still open: switch-on, one
+the machine's public address kept. If that address changes, boxes with
+[Waitron #6884](https://github.com/clintongormley/waitron/pull/6884) find the new one by themselves; on an earlier version,
+[restart the box or turn remote access off and on](../database-recovery.md#open-traffic). Still open: switch-on, one
 real restore from Paris, one night skipped on purpose to see the alert, a tested repair for a box
 paired after the backup, a list of deletions kept outside the database to repeat after a restore,
 and moving the machine's Amazon address.
