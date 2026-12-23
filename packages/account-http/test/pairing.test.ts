@@ -1003,6 +1003,7 @@ test('Connect survives a snapshot place failure, warns once and allows operator 
   assert.equal((await next.box.call('complete')).status,200);
   assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:'venue-one'}]);
   assert.ok(alarm.mock.calls.some(call=>call.arguments.includes(first.venueId)));
+  assert.ok(alarm.mock.calls.some(c=>c.arguments.includes('storage assignment')));
   const notices=await db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice'");
   assert.equal(notices.rowCount,1);
   const notice=db.outbox.open(notices.rows[0]);
@@ -1018,19 +1019,21 @@ test('Connect survives a snapshot place failure, warns once and allows operator 
   assert.deepEqual(await place(),[{installation_id:next.installationId,active_key_version:2,bucket:'venue-one'}]);
 });
 
-test('Connect still completes when a policy update locks the snapshot place transfer',async()=>{
+test('Connect still completes when a policy update locks the snapshot place transfer',async t=>{
+  const alarm=t.mock.method(console,'error',(..._args:unknown[])=>{});
   const {first}=await withStorage();
   const locker=await db.secondPool.connect();
+  const release=setTimeout(()=>void locker.query('ROLLBACK'),5000);
   try{
     await locker.query('BEGIN');
     await locker.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR UPDATE');
-    await db.pool.query("SET statement_timeout='800ms'");
     const next=await connectBox('production',first.venueId,first.installationId);
     assert.notEqual(next.installationId,first.installationId);
+    assert.ok(alarm.mock.calls.some(c=>c.arguments.includes('policy unavailable')));
     assert.equal((await db.pool.query("SELECT 1 FROM email_outbox WHERE kind='operator_notice'")).rowCount,1);
   }finally{
+    clearTimeout(release);
     await locker.query('ROLLBACK');locker.release();
-    await db.pool.query('RESET statement_timeout');
   }
 });
 
@@ -1042,7 +1045,18 @@ for(const brief of [true,false])test('Connect handles a '+(brief?'brief':'persis
     await locker.query('BEGIN');
     await locker.query('SELECT * FROM backup_locations FOR UPDATE');
     const pending=connectBox('production',first.venueId,first.installationId);
-    if(brief)await locker.query('SELECT pg_sleep(0.5); COMMIT');
+    if(brief){
+      const deadline=Date.now()+5000;
+      let waiting=false;
+      while(!waiting&&Date.now()<deadline){
+        waiting=!!(await locker.query(`SELECT 1 FROM pg_locks WHERE NOT granted
+          AND pg_backend_pid()=ANY(pg_blocking_pids(pid))`)).rowCount;
+        if(!waiting)await locker.query('SELECT pg_sleep(0.02)');
+      }
+      await locker.query('COMMIT');
+      await pending;
+      assert.ok(waiting,'Connect waited for the location lock');
+    }
     const next=await pending;
     assert.equal((await place())[0].installation_id,brief?next.installationId:first.installationId);
     if(!brief)assert.ok(alarm.mock.calls.some(c=>c.arguments.includes('lock timeout')));

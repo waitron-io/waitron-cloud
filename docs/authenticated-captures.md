@@ -54,7 +54,8 @@ node packages/backups/src/provision-snapshot-cli.ts "$venue_id" "$bucket"
 ```
 
 The command records the location for the active box. It does not contact storage.
-Use the same bucket to repair a location left on a retired box. Repeating the
+Check the venue, box and location in the JSON it prints. If the command fails,
+read the reason on standard error. Use the same bucket to repair a location left on a retired box. Repeating the
 command on the same box leaves its service state alone, including a failure.
 
 After a file restore, approve **Connect** for the same real venue. Cloud moves

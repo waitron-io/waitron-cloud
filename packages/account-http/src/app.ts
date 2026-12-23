@@ -165,6 +165,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
           reason=policyLocked?'missing settings':'policy unavailable';
           throw Error();
         }
+        reason='storage assignment';
         await backups.provision(id,location,client);
       }
       await client.query("SELECT set_config('lock_timeout',$1,true)",[previous.lock_timeout]);
