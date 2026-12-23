@@ -3814,9 +3814,12 @@ settled by the load test.
 can keep a venue's two ordering read places busy, so that its guests' pages stop updating. Cloud cannot tell, because only the box
 can judge a pass. It does not touch the tills. Settle it before a second customer.
 
-**Two more known limits, on the list before a second customer.** A few outsiders who each send all 240 `POST`s a minute can delay
-orders: with three, a guest's order took MEASURE-ME in the middle case and MEASURE-ME at worst; with five, MEASURE-ME and MEASURE-ME.
-WATCHER-SENTENCE (unfinished requests that hold the gateway's connections).
+**Two more known limits, on the list before a second customer.** Neither touches the tills.
+- **A few outsiders who each send all 240 `POST`s a minute can delay orders.** In three runs each on 23 December 2026, with 60 phones
+  sending one order each within a minute through the real proxy and gateway to a stand-in box, a guest's order took 0.8 to 1.6 seconds
+  in the middle case and up to 27 at worst with three outsiders; with five, 1.2 to 4.1 seconds and up to 35. Every order arrived.
+- **One person can make every venue's menu and ordering unavailable while they keep it up**, by leaving requests unfinished until
+  they fill the gateway's connections. Nothing is lost.
 
 A `429 limit.reached` carries `Retry-After` in seconds, and the page repeats the same request by itself. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
