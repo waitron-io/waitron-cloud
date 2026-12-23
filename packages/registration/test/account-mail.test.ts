@@ -195,3 +195,13 @@ test('handover invitations link to the public explanation in both languages',()=
   assert.equal(mail.text.includes(message.email),false,'invitation reveals no account or business details');
  }
 });
+
+test('backup download notice names the venue in the owner’s language without a link or key',()=>{
+  const origin=new URL('https://cloud.example.test');
+  const message={email:'owner@example.test',venueName:'Café Olivo',venueId:'33333333-4444-4555-8666-777777777777'};
+  assert.deepEqual(accountMail(origin,'backup_downloaded',message),
+    {subject:'Backup downloaded',text:'A backup of Café Olivo was downloaded.'});
+  assert.deepEqual(accountMail(origin,'backup_downloaded',{...message,locale:'es'}),
+    {subject:'Copia de seguridad descargada',text:'Se ha descargado una copia de seguridad de Café Olivo.'});
+  assert.throws(()=>accountMail(origin,'backup_downloaded',{email:message.email}),/Invalid account email/);
+});
