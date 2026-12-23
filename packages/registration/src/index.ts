@@ -304,7 +304,7 @@ export type { AccountLocale, AccountNotification } from './account-input.ts';
 export {PairingStore,type PairingView} from './pairing.ts';
 export {PairingError,readGoLivePairing,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,verifyPairingDemoProof,pairingPayload,type PairingClaims,type PairingV4Claims} from './pairing-proof.ts';
 
-export {InstallationStore,installationView,EmergencyInstallationRevoked,type EmergencyHandoverState,type InstallationView,type DesiredService} from './installations.ts';
+export {InstallationStore,installationView,EmergencyInstallationRevoked,ReplacedInstallationWentLive,type EmergencyHandoverState,type InstallationView,type DesiredService} from './installations.ts';
 export {verifyEmergencyHandover,EMERGENCY_HANDOVER_REQUEST_MAX_BYTES,validateSpanishNif} from '@waitron-io/contract';
 export {InstallationError,createLeaseIssuer,createLeaseTrust,readMachineClaims,encodeMachine,verifyMachine,verifyLease,
   verifyPlannedHandoverConfirmation,type PlannedHandoverConfirmation,type MachineAction,type SignedEnvelope,type LeaseIssuer} from './installation-proof.ts';

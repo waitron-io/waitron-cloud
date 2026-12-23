@@ -12,6 +12,7 @@ still needs the owner to do the [live email step](../production-email-implementa
 at Amazon Paris (the code accepts it),
 a real snapshot upload and restore across [go-live](../../deploy/one-host/README.md#take-a-preparation-venue-live)
 before `CLOUD_PREPARATION_GO_LIVE` is turned on,
+a Waitron release that reads [`wentLive`](../waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks), also before that setting is turned on,
 the guest-only tunnel and menu switch qualified on the Spain deployment,
 a public guest check on the production setup, and the open backup steps below.
 The whole stack fitted a local virtual machine of the pilot machine's size (2 GB) on 22 and 23 December 2026,
@@ -33,6 +34,11 @@ backup reservation. Go-live keeps the printed menu address and assigns the
 new staff address in the production zone in the local rehearsal. The deployed
 gateway check, a go-live with an unmodified Waitron release, and a paired snapshot
 upload and restore remain open.
+
+Before a second customer: after a venue goes live, its menu stays down at least until our
+operator [switches the gateway](../../deploy/one-host/README.md#change-cell-turn-the-menu-off-or-restore-the-database)
+by hand, and nothing tells the operator. For the pilot the owner does that step themselves.
+
 Before opening demo menus, reuse tunnel addresses freed by expired demos and
 retire their public DNS records. Keep ordinary customer admission off while
 the gateway and demo onboarding checks are open.
