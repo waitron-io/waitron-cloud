@@ -3886,6 +3886,8 @@ before a second customer.
 **Accepted for the pilot with one venue** (watcher, 23 December 2026): after a box is replaced, an order whose answer was lost can be
 taken twice, if the new box's copy of the data lacks it. Not tried. Settle it before a second customer.
 
+**Known limit:** if an order is refused and the guest never orders again, the waiter does not hear of an allergy typed with it. Accepted for the first venue.
+
 A `429 limit.reached` carries `Retry-After` in seconds, and the page repeats the same request by itself. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
 A box that is off says nothing, so its places stay full. Once a box has left a request unanswered, or an ordering reply unfinished, a
@@ -3894,8 +3896,9 @@ page that finds no free place gets the 503 instead of the 429, until that box an
 ### When the box cannot be reached
 
 Whenever Cloud answers a page under `/_order/` with a 503, for whatever reason, the guest sees Cloud's own plain page: the venue's
-name, "We can't take online orders right now." and a **Call** link with the phone number. It is in English or Spanish, chosen from the
-browser as on Cloud's "Venue unavailable" page. It also appears when the box answers badly, and when Cloud's own sharing check is down, still
+name, "We can't take online orders right now." and a **Call** link with the phone number. It is in English or Spanish, whichever the
+browser prefers, as on Cloud's "Venue unavailable" page. A browser asking for Catalan, Galician or Basque counts as asking for Spanish, and
+one that asks for none of these gets English. It also appears when the box answers badly, and when Cloud's own sharing check is down, still
 with the last known name and number.
 The venue's main address, `/`, shows it too, but only while the venue takes collection orders: that is, when the box's last good
 answer to `/` led to `/_order/collect`. A request from an open page gets `503 venue.unavailable`, and that page shows the same words

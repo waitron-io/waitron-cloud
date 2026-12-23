@@ -1970,6 +1970,16 @@ test('ordering pages show the venue’s name and phone number while its box cann
  await assertOrderRefusal(await f.send(orderLive),503,'venue.unavailable');
 });
 
+test('a browser asking for Catalan, Galician or Basque gets the phone page in Spanish',async t=>{
+ const {box,page}=await venueBox(t);
+ box.answers='closed';
+ for(const [language,want] of [['ca','es'],['gl','es'],['eu-ES','es'],['ca, en;q=0.5','es'],['en, ca;q=0.5','en'],['ca;q=0','en'],['fr','en']] as const){
+  const {headers,body}=await page('/_order/collect',{'accept-language':language});
+  assert.equal(headers.get('content-language'),want,language);
+  assert.ok(body.includes(`<h1>${orderWords[want]}</h1>`),language);
+ }
+});
+
 test('with no name or number known, the sentence is the heading and there is no button',async t=>{
  const {without}=await venueBox(t);
  const body=await without();

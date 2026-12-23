@@ -179,7 +179,7 @@ test('the page with a venue’s phone number stays readable in both languages, t
   await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
   const url=`http://127.0.0.1:${server.address().port}`;
   browser=await chromium.launch();
-  for(const language of ['en','es'])for(const theme of ['light','dark'])for(const width of [390,1280]){
+  for(const language of ['en','es'])for(const theme of ['light','dark'])for(const width of [320,390,1280]){
    const context=await browser.newContext({locale:language,colorScheme:theme,viewport:{width,height:800}});
    try{
     const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
@@ -189,8 +189,10 @@ test('the page with a venue’s phone number stays readable in both languages, t
     assert.equal(await page.locator('p').innerText(),language==='es'?'Ahora mismo no podemos aceptar pedidos en línea.':'We can’t take online orders right now.');
     const call=page.getByRole('link',{name:language==='es'?'Llamar al +34 922 123 456':'Call +34 922 123 456',exact:true});
     assert.equal(await call.getAttribute('href'),'tel:+34922123456');
-    const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,background:getComputedStyle(document.body).backgroundColor,main:document.querySelector('main').getBoundingClientRect().toJSON()}));
+    const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,wider:[...document.body.querySelectorAll('*')].filter(element=>{const box=element.getBoundingClientRect();return box.left<0||box.right>innerWidth||element.scrollWidth>element.clientWidth&&element.clientWidth>0;}).map(element=>element.tagName),background:getComputedStyle(document.body).backgroundColor,main:document.querySelector('main').getBoundingClientRect().toJSON()}));
     assert.equal(layout.overflow,false,`${language} ${theme} ${width}`);assert.equal(layout.background,theme==='light'?'rgb(247, 248, 250)':'rgb(17, 24, 39)');assert(layout.main.width<=width);
+    assert.deepEqual(layout.wider,[],`${language} ${theme} ${width}`);
+    const {height}=await call.boundingBox();assert(height>=44,`${language} ${theme} ${width}: the button is ${height} px tall`);
     if(process.env.CLOUD_UNAVAILABLE_SCREENSHOTS)await page.screenshot({path:join(process.env.CLOUD_UNAVAILABLE_SCREENSHOTS,`phone-${language}-${theme}-${width}.png`),fullPage:true});
     assert.deepEqual(errors,[]);
    }finally{await context.close();}
