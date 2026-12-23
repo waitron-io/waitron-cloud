@@ -28,7 +28,7 @@ The gateway logged DNS work at 18:55:05 UTC (`docker logs` on the rehearsal gate
 
 ## Changes and checks
 
-- [ ] **Guest.** The watcher cleared this narrower scope on 23 December at 21:22. Keep only the exact withdrawn printed hostname and the expiry of its last signed route in gateway memory. In production with menus enabled, allow those names through the existing certificate check. Keep the host check and serve a localised 503 card with a retry button on menu GET and HEAD, the existing ordering card on order pages and JSON `venue.unavailable` on order API requests. Never forward or serve cached data on a missing route. A restart loses the names and expiry ends the reply.
+- [ ] **Guest.** The watcher cleared this narrower scope on 23 December at 21:22. Keep only the exact withdrawn printed hostname and the expiry of its last signed route in gateway memory. In production with menus enabled, allow those names through the existing certificate check. Keep the host check and serve a localised 503 card with a retry button on menu GET and HEAD, the existing ordering card on order pages and JSON `venue.unavailable` on order API requests. Never forward or serve cached data on a missing route. A restart loses the names and expiry ends the reply. A listed box that does not answer uses the same menu card (watcher, 22:01), including its exact style policy.
 - [ ] **Portal.** Use the result of this approval’s owner-scoped update in `noteOtherBusiness` (RETURNING), never a saved flag from another attempt. Keep the box note and permission denial. Only for that confirmed mismatch expose `venue_in_other_business` on the approval 403. Show “This venue belongs to a different business.” or “Este local pertenece a otro negocio.” Use the existing business-error beside the list, clear on change, and keep approval on the same request. With no selector use the form error. Leave generic denials unchanged. Accept the new code only on approval 403 in api.ts. Update the integration contract and the box-only test title, retaining permission and privacy checks. No business identity disclosed. Test both outcomes in registration and HTTP, including a non-owner and the same request corrected.
 - [ ] **See each check fail first, then pass.** Extend the real proxy fixture through `one-address.test.ts` for trusted HTTPS without a route and rejection of staff and unknown names. In `public-gate.test.ts` check both languages, headers, no old menu or box calls, mismatched hosts, blocked orders and recovery on the replacement. In `pairing-choice-browser.test.ts` check the words beside the list and clearing on choice. Lane P reads both screens in English and Spanish, light and dark, at 390 and 1280 pixels.
 
@@ -40,6 +40,8 @@ tests: 65-200
 files:
 - packages/remote-access/src/authority.ts
 - packages/remote-access/test/forward-authority.test.ts
+- packages/remote-access/test/venue-contacts.test.ts
+- scripts/ci-package-readers.mjs
 - packages/registration/src/index.ts
 - apps/portal/src/screens.ts
 - packages/remote-access/src/gateway-cli.ts

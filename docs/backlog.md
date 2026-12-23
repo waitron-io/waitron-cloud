@@ -195,7 +195,7 @@ Before switching on Spain's production menus, verify the deployed account can
 reach the guest gateway over trusted HTTPS and the live dish link and photo load.
 Local D764 checks cover the proxy accepting a withdrawn printed name and the gateway
 returning menu and ordering cards until the last signed route expires. A gateway restart loses that
-temporary name. Production recovery at the original address remains open.
+temporary name. Custom addresses are outside this check. Production recovery at the original address remains open.
 [Menu backlog](backlog/guest-menu.md)
 
 ## EU Digital Services Act duties (D731)

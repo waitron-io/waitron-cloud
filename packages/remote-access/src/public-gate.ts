@@ -431,8 +431,9 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      if(order?.api)reply(status,JSON.stringify({error:{code:orderRefusals[status],params:{}}}),'application/json',headers);
      else{
       const contact=status===503?contacts.get(contactKey(route)):undefined;
-      if(status===503&&(order||path.split('?',1)[0]==='/'&&contact?.takesCollection)){
-       const page=venueUnreachable(contact,req.headers['accept-language']);
+      if(status===503&&(order||kind==='page')){
+       const language=req.headers['accept-language'];
+       const page=order||path.split('?',1)[0]==='/'&&contact?.takesCollection?venueUnreachable(contact,language):menuUnreachable(language);
        reply(503,page.body,page.type,{...page.headers,...headers});
       }else reply(status,undefined,undefined,headers,true);
      }

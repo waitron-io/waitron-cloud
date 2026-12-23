@@ -840,7 +840,11 @@ for(const [change,status] of [['off',404],['blocked',404],['read failure',503],[
    assert.doesNotMatch(body,/private/);
    if(change!=='off'){
     assert.doesNotMatch(body,/public\/availability/);
-    assert.equal(response.headers.get('content-security-policy'),"default-src 'none'; base-uri 'none'");
+    if(status===503){
+     const style=body.match(/<style>(.*?)<\/style>/)?.[1];assert.ok(style);
+     const hash=createHash('sha256').update(style).digest('base64');
+     assert.equal(response.headers.get('content-security-policy'),`default-src 'none'; style-src 'sha256-${hash}'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`);
+    }else assert.equal(response.headers.get('content-security-policy'),"default-src 'none'; base-uri 'none'");
    }
    assert.equal(f.count(),change.endsWith('headers')?1:0);
   }finally{await f.close();}
@@ -1966,7 +1970,7 @@ test('ordering pages show the venue’s name and phone number while its box cann
   assert.ok(body.includes('<title>Casa Sol</title>'));
   assert.ok(body.includes(`<h1>Casa Sol</h1><p>${orderWords[language]}</p><a href="tel:922123456">${call} 922 123 456</a></main>`),body);
  }
- assert.match((await page(menuPath)).body,/Try again shortly/);
+ assert.match((await page(menuPath)).body,/We can’t open this menu right now.*Try again/);
  await assertOrderRefusal(await f.send(orderLive),503,'venue.unavailable');
 });
 
@@ -1995,7 +1999,7 @@ test('the main address shows the phone page only while it leads to the collectio
   await f.send('/?utm=1');
   for(const path of ['/','/?utm=1'])assert.equal((await without(path)).includes('Call 922 123 456'),shown,`${path} after ${root}`);
  }
- assert.match(await without('/'),/Try again shortly/);
+ assert.match(await without('/'),/We can’t open this menu right now.*Try again/);
 });
 
 test('a main page that breaks off partway does not stop the main address showing the phone page',async t=>{
@@ -2009,7 +2013,7 @@ test('a main page that breaks off partway does not stop the main address showing
 test('before its box has answered on it, the main address keeps the menu’s words',async t=>{
  const {f,without}=await venueBox(t);
  await f.send(orderLive);
- assert.match(await without('/'),/Try again shortly/);
+ assert.match(await without('/'),/We can’t open this menu right now.*Try again/);
 });
 
 for(const [given,shown] of [
@@ -2124,7 +2128,7 @@ test('once a box stays silent, pages that find no free place say so instead of t
  await fill();
  const [favicon,pass,menu,...pages]=await Promise.all([f.send('/_customer-menu/favicon.svg'),f.send('/_order/api/order'),page(menuPath),...[...orderPages,'/'].map(path=>page(path))]);
  for(const {status,body} of pages){assert.equal(status,503);assert.match(body,/Call 922 123 456/);}
- assert.equal(menu.status,503);assert.match(menu.body,/Try again shortly/);
+ assert.equal(menu.status,503);assert.match(menu.body,/We can’t open this menu right now.*Try again/);
  await assertOrderRefusal(pass,429,'limit.reached');
  assert.equal(favicon.status,429);
  box.answers='yes';

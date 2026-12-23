@@ -4065,7 +4065,7 @@ page that finds no free place gets the 503 instead of the 429, until that box an
 
 ### When the box cannot be reached
 
-When a printed address loses its route on a production menu gateway, that gateway remembers
+When a Waitron-issued `v-<venue ID>` address loses its route on a production menu gateway, that gateway remembers
 the name until the last signed route expires or the gateway restarts. With a working certificate
 and no current route, menu pages including `/` get a 503 with a button to retry the same address.
 Ordering pages get the ordering card without contact details. Order API requests get
@@ -4078,7 +4078,7 @@ one that asks for none of these gets English. It also appears when the box answe
 with the last known name and number.
 The venue's main address, `/`, shows it too, but only while the venue takes collection orders: that is, when the box's last good
 answer to `/` led to `/_order/collect`. A request from an open page gets `503 venue.unavailable`, and that page shows the same words
-with the number it already has. All other menu pages keep "Try again shortly."
+with the number it already has. Other menu pages get the same retry card as a withdrawn menu.
 
 - **Where the number comes from.** Cloud has no phone number for a venue of its own, and Waitron has none for the venue as a whole, only one on
   each department's receipt. The box sends it in `live` as `venue.phone`: the number of the department that collection orders go to, or of the
