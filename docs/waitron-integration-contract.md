@@ -295,24 +295,33 @@ hostname, waited 250 milliseconds between polls and resolved the name through
 local DNS on every poll. Production DNS caching and certificate issue times
 still need to be measured.
 
-After the switch, the replaced box's next signed `renew`, `configuration`, `report`
-or `revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means
+After the switch, the replaced box's signed `renew`, `configuration`, `report` or
+`revoke` call returns `403 {"error":"revoked","wentLive":true}`. The field means
 "this box was replaced and its venue is live on another box". Cloud sends it, always
 as `true`, only when the box is revoked and replaced and its venue is now in the
 `production` environment. A production box replaced by another production box gets
-it too, so Waitron uses it only when the box's own saved environment is `test`.
-Other endpoints, and a box the owner stopped without replacing it, return
-`{"error":"revoked"}` without the field. Repeating a completed `revoke` still returns
-its saved result.
+it too, so Waitron must act on it only when the box's own saved environment is `test`.
+Other endpoints never send the field. A box the owner stopped without replacing it
+gets `{"error":"revoked"}` from these four calls. Repeating a completed `revoke` still
+returns its saved result.
 
-The field needs the default service plan mode, which `deploy/one-host` uses. With
-`CLOUD_TEST_SERVICE_PLANS=1` or `CLOUD_VENUE_SERVICE_LEVELS=test`, these calls answer
-`403 {"error":"permission_denied"}` for any production venue.
+A body that Cloud accepts only from a test venue gets `401 {"error":"invalid_proof"}`
+after the switch: a renewal naming a spare, or a configuration request with
+`managementOrigin`, `paidMailFailures` or `resumePaidMail`. The box's next plain
+renewal gets the field.
 
-An older box ignores the field. Once one of these calls answers `revoked`, the box
-does not ask again, so it cannot learn this later. Install both the Cloud and the
-Waitron version that support the field before turning `CLOUD_PREPARATION_GO_LIVE`
-on for a real venue.
+A `tunnel-provision` call that waits while the switch finishes can get
+`{"error":"revoked"}` without the field. When a box whose saved environment is `test`
+gets that answer, Waitron must send a plain renewal before it saves that its access
+ended.
+
+Go-live needs the default service plan mode, which `deploy/one-host` uses, and so
+does the field.
+
+An older box ignores the field. Once the box saves that its access ended, it does not
+ask again, so it cannot learn this later. Install both the Cloud and the Waitron
+version that support the field before turning `CLOUD_PREPARATION_GO_LIVE` on for a
+real venue. No Waitron release reads the field yet.
 
 ### Signed availability for test address lookup
 

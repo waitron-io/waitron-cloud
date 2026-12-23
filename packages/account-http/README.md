@@ -665,7 +665,8 @@ installation key before charging its allowance: 30 requests per minute per insta
 60 per IP, within the shared 120-per-IP API allowance. A one-hour lease also binds
 configuration and report requests to the venue, environment and control audience.
 Renewal and revocation use the installation key directly, so an expired lease does
-not prevent either operation. Revocation refuses subsequent renewals.
+not prevent either operation. Revocation refuses subsequent renewals. A replaced box whose venue is now live is
+[told so in that refusal](../../docs/waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks).
 
 Signed `/api/installations/error-report` and `/api/installations/release-held` POSTs
 use separate actions and rate scopes for registered installations, including free
