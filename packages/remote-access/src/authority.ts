@@ -37,11 +37,11 @@ export class GatewayAuthority {
    // A withdrawal grants no forwarding rights. Only the printed name can outlive its route.
    if(this.#manifest)for(const route of this.#manifest.routes)
     if(route.publicHostname.startsWith('v-'+route.venueId+'.'))this.#withdrawn.set(route.publicHostname,this.#manifest.expiresAt);
+   await this.#hooks.apply(value.routes.map(route=>({...route})),value.version===3?{...value.hostedStaff}:undefined);this.#manifest=value;this.#pending=undefined;
    for(const route of value.routes){
     this.#withdrawn.delete(route.publicHostname);
     this.#withdrawn.delete(route.staffHostname);
    }
-   await this.#hooks.apply(value.routes.map(route=>({...route})),value.version===3?{...value.hostedStaff}:undefined);this.#manifest=value;this.#pending=undefined;
   }
   catch(error){this.#manifest=undefined;await this.#hooks.close();throw error;}
  }

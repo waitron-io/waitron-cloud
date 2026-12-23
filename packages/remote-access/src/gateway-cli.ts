@@ -66,7 +66,7 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
  let names:string[]=[];if(certificateRefresh==='1')try{names=await readdir(publicCertificates);}catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='ENOENT'))throw error;}
  const certificates=await Promise.all(names.filter(name=>name.endsWith('.pem')).sort().map(async name=>[name,createHash('sha256').update(await readFile(join(publicCertificates,name))).digest('hex')]));
  const envelope=trafficOptions?JSON.parse(await readFile(join(root,'accepted.json'),'utf8')):undefined;
- const retryNames=gateOptions.production&&gateOptions.menu?authority.retryNames:[];
+ const retryNames=gateOptions.production&&gateOptions.menu?authority.retryNames.filter(name=>!routes.some(route=>route.publicHostname===name||route.staffHostname===name)):[];
  const fingerprint=gatewayTrafficFingerprint(routes,certificates,envelope,hostedStaff)+JSON.stringify(retryNames);if(fingerprint===lastRoutes&&alive())return;
  if(trafficRuntime&&routes.length===0){await stop();return;}
  const processId=trafficOptions?randomUUID():undefined;

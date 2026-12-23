@@ -54,7 +54,10 @@ test('restart with the hosted till disabled closes the cached pilot and retains 
 test('a withdrawn printed name can show a refusal only until its last signed expiry',async()=>{
  let time=now;
  const make=()=>new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{}},()=>time);
- const authority=make(),publicHostname='v-'+route.venueId+'.example.test';
+ let during:string[]=[];
+ const authority=new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async routes=>{
+  if(routes.length)during=authority.retryNames;
+ },close:async()=>{}},()=>time),publicHostname='v-'+route.venueId+'.example.test';
  await authority.accept(signed({...v1,routes:[{...route,publicHostname}]}));
  await authority.accept(signed({...v1,sequence:2,expiresAt:now+120000,routes:[{...route,publicHostname}]}));
  const empty=signed({...v1,sequence:3,routes:[]});
@@ -65,5 +68,11 @@ test('a withdrawn printed name can show a refusal only until its last signed exp
  assert.deepEqual(restarted.retryNames,[]);
  await authority.accept(signed({...v1,sequence:4,routes:[]}));
  time+=119999;assert.deepEqual(authority.retryNames,[publicHostname]);
+ const replacement=signed({...v1,sequence:5,expiresAt:now+120000,routes:[{...route,installationId:randomUUID(),publicHostname}]});
+ await authority.accept(replacement);
+ assert.deepEqual(during,[publicHostname]);
+ assert.deepEqual(authority.retryNames,[]);
+ await authority.accept(signed({...v1,sequence:6,routes:[]}));
+ assert.deepEqual(authority.retryNames,[publicHostname]);
  time++;assert.deepEqual(authority.retryNames,[]);
 });

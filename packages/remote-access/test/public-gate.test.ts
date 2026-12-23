@@ -2268,18 +2268,27 @@ test('guest pages and order replies keep the route installation ID private',asyn
   assert.ok(!JSON.stringify([...response.headers]).includes(installationId),path);
  }
 });
-test('a withdrawn menu gives a bilingual retry and orders get JSON until the box returns',async t=>{
+test('a withdrawn menu gives a localised retry and orders get JSON until the box returns',async t=>{
  let retained=true;
  const f=await fixture(undefined,{retryName:name=>retained&&name===host,respond:(_req,res)=>res.end('box '+f.count())});
  t.after(f.close);
  assert.equal(await (await f.send(menuPath)).text(),'box 1');
  f.withdraw();
+ for(const path of ['/_order/collect','/_order/t/abcdefghijklmnopqrstuv']){
+  const page=await f.send(path,menuAccept);
+  assert.equal(page.status,503);
+  assert.match(await page.text(),/We can’t take online orders right now/);
+ }
  const response=await f.send(menuPath,menuAccept);
  assert.equal(response.status,503);
  assert.equal(response.headers.get('retry-after'),'1');
  assert.equal(response.headers.get('cache-control'),'no-store');
  const html=await response.text();
- assert.match(html,/Try again shortly/);assert.match(html,/Inténtalo de nuevo en unos instantes/);
+ assert.match(html,/We can’t open this menu right now/);
+ assert.match(html,/<a href="">Try again<\/a>/);
+ const spanish=await f.send('/',{...menuAccept,'accept-language':'ca'});
+ assert.equal(spanish.headers.get('content-language'),'es');
+ assert.match(await spanish.text(),/Ahora mismo no podemos abrir esta carta/);
  assert.equal((await f.send('/',{},'HEAD')).status,503);
  const order=await f.send(orderLive);
  assert.equal(order.status,503);

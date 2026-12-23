@@ -1,6 +1,6 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {publicUnavailable,venueUnreachable} from './public-unavailable.ts';
+import {menuUnreachable,publicUnavailable,venueUnreachable} from './public-unavailable.ts';
 import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
 import {isHostname,isUuid} from './manifest.ts';
@@ -412,7 +412,11 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     if(options.production&&menu&&options.retryName?.(host)){
      const headers={'Retry-After':'1'};
      if(order?.api){reply(503,JSON.stringify({error:{code:orderRefusals[503],params:{}}}),'application/json',headers);return;}
-     if((req.method==='GET'||req.method==='HEAD')&&menuPagePath(path)){reply(503,undefined,undefined,headers,true);return;}
+     if((req.method==='GET'||req.method==='HEAD')&&(order||menuPagePath(path))){
+      const language=req.headers['accept-language'];
+      const page=order?venueUnreachable(undefined,language):menuUnreachable(language);
+      reply(503,page.body,page.type,{...page.headers,...headers});return;
+     }
     }
     reply(421);return;
    }
