@@ -349,9 +349,10 @@ keep the venue id and never reactivate the old key:
 
 A box still in contact can be replaced at once; the approval page only warns the owner.
 From its next call the old key is refused. Completion gets `400 registration_conflict` if the
-venue's current installation is neither the saved one nor the asking box, or if the asking
-key is already registered, for example by a box that was itself replaced. Approval never returns that code. A caller who is not an owner gets
-`403 permission_denied` at approval. The tests are registration
+venue has a registered installation that is neither the saved one nor the asking box, if the
+approval saved one that is no longer the venue's latest, or if the asking key is already
+registered, for example by a box that was itself replaced. Approval never returns that code. A
+caller who is not an owner gets `403 permission_denied` at approval. The tests are registration
 `test/registration.test.ts` and `test/pairing.test.ts`.
 
 When the signed-in account is an owner and the request would replace a registered
