@@ -3285,7 +3285,8 @@ The Cloud signing reader uses Contract `0.2.158`. It refuses
 
 ## Online ordering, version 1
 
-**Cleared by the watcher on 22 December 2026 with nine changes, all made here; the plan for sends on 23 December with eight more.** Cloud's pages, reads
+**Cleared by the watcher on 22 December 2026 with nine changes, all made here; the plan for sends on 23 December with eight more.** That day it also
+settled four points for table orders (A2276): allergies at a table staff seated, one bill moved, the bill in a call, and a waiting card payment. Cloud's pages, reads
 and sends (each ordering `POST` from a guest's phone) are built. SumUp's notification and the page with the phone number are not.
 **No box may offer ordering until its venue's gateway runs a version with the sends**: an older one refuses every `POST`. This section carries
 out the owner-approved
@@ -3329,7 +3330,8 @@ page and table orders, and A2278 the payment.
     same id again.
   - After a box is replaced, a repeat goes to the new one, which knows the id only if its copy of the data has it.
     Without it, the new box can take the same order a second time.
-  - A refusal by the box changed nothing and is not kept. The next press then gets a new id.
+  - A refusal by the box changed nothing and is not kept. The next press then gets a new id. That includes
+    `409 bill.payment_in_progress`: it settles the press, and pressing again sends a new id.
 - **`visits`, `check`, `stop` and `call` have no id.** After a `503` or no answer, the page can send `visits`, `check` and `stop`
   again. After an unknown `call` it reads the table and shows what that says, and never calls again by itself: `none` can also mean that
   the waiter has already come. The guest can press again.
@@ -3406,7 +3408,8 @@ It never repeats the customer's name or email, because a link can be passed on. 
 whose payment had not come by `payBy`. Other states keep their meaning once reached.
 
 **`GET /_order/api/table`** and **`GET /_order/api/table/<billId>`**: a table visit. Both return
-`TableView`; the second adds `bill`. Before a bill is chosen, no dish or amount is shown.
+`TableView`; the second adds `bill`. Before a bill is chosen, no dish or amount is shown. Opening a bill ties the visit to it
+([the visitor's pass](#the-visitors-pass)).
 
 ```ts
 interface TableView {
@@ -3419,11 +3422,13 @@ interface TableView {
     bookedFor: string | null;
   };
   payFirst: boolean;                // this area pays before the kitchen gets anything
-  askGuests: boolean;               // only while the table is free: the first order must say
-                                    // how many, and allergies
+  askGuests: boolean;               // while the table is free, and while the seated party has no answer
+                                    // about allergies yet, also when staff seated it: the next
+                                    // order must carry `party`
   call: "not_offered" | "none" | "calling" | "coming";
   billRequested: boolean;
   bills: { billId: string; number: number; name: string | null; paid: boolean }[];
+                                    // only this phone's bill once staff have moved that bill alone
   bill?: BillView;
 }
 interface BillView {
@@ -3526,12 +3531,17 @@ on another phone or to a waiter. It never says who, and it refuses nothing.
   of **Pay** makes both requests, so that starting a payment is one path for collection and tables.
 - A repeat returns the same `orderKey`. The box must be able to make the key again, for example from the
   order's id and a key of its own, because it keeps no readable copy.
-- **Table**: the first order seats the party, in the same step as the dishes. `newBill` makes the bill with
+- **Table**: on a free table the first order seats the party, in the same step as the dishes. `newBill` makes the bill with
   its first order; on a free table it is the party's first bill. The box decides which courses go now and
   which wait.
-- **Two phones send a first order together**: the second one still carries `party`, but the table is no longer free.
+- **A table staff seated**: until the party has an answer about allergies, `askGuests` is true and an order without `party` is refused with
+  `409 table.guests_needed`. The page then asks and sends the order again.
+- **Two phones send the first order to a free table together**: the second one still carries `party`, but the table is no longer free.
   The box refuses it with `409 table.seated` and the `TableView` as `params`, so that the guest chooses a bill or
   starts one. It never makes a second bill by itself.
+- **A card payment waiting on the bill**: the box refuses the order, or a change to a dish, with `409 bill.payment_in_progress` and writes nothing. The
+  page keeps the order, shows "A card payment is in progress on this bill." and leaves the send button to press again. Once paying by phone is
+  built (A2277), a payment started on a phone no longer causes this refusal, and changes follow `bill.covered` instead (spec section 6).
 - **An area that pays before sending** (`payFirst`): the button is **Pay**, and the page sends `orders`, then a
   payment of kind `dishes` for the `lineIds` it returned. The dishes are `unpaid` and `being_paid` until then, and
   **the kitchen gets them only once they are paid**. If that payment stops they are dropped, and the phone keeps
@@ -3546,11 +3556,12 @@ on another phone or to a waiter. It never says who, and it refuses nothing.
 | 409 | `order.changed` | A price, choice, dish or time differs: see `differences` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
-| 409 | `table.guests_needed` | The first order without `party` |
-| 409 | `table.seated`, a `TableView` | An order with `party`, but the table was seated meanwhile |
+| 409 | `table.guests_needed` | An order without `party` while `askGuests` is true |
+| 409 | `table.seated`, a `TableView` | A first order to a table the phone saw free, but it was seated meanwhile |
 | 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled |
+| 409 | `bill.payment_in_progress` | A card payment waits on that bill |
 | 409 | `submission.id_reused` | The same id with another body or pass |
-| 410 | `visit.ended` | The table was finished |
+| 410 | `visit.ended` | The visit has [ended](#the-visitors-pass) |
 
 Example, a table's second round:
 
@@ -3578,10 +3589,15 @@ interface DishChange {
 
 The box checks the dish again in the same step: `409 dish.started {state}` (being prepared, or `sent` in a
 kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`, `409 course.sent`,
+`409 bill.payment_in_progress` ([a card payment waits on the bill](#sending-an-order)),
 `409 bill.covered` (the bill would come to less than the money received and waiting), `409 order.changed` with a
 `Quote`. A guest never sends a held course.
 
-**`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill" }`. Reply `{ table: TableView }`.
+**`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill", "billId": "…" | null }`. Reply `{ table: TableView }`.
+`billId` is the bill the phone has open, and staff are called to the table that bill is at now, also after they moved it. It is `null` until the phone has
+opened one: the call is then for the party's table, or the scanned one while it is free. An id that is not one of the visit's bills is `400 request.invalid {field}`. A bill
+merged away or cancelled is `409 bill.closed`, and so is a paid one for `bill`; `waiter` still works on a paid bill. The page
+then reads the table again, and the guest can press again.
 Asking again while the call still stands changes nothing, so it has no `submissionId`; for no answer, see
 [the rules](#rules-for-every-ordering-request). `bill` is today's **Bill requested**.
 
@@ -3743,14 +3759,20 @@ venue's box with an empty body. Nobody has seen its format, so Cloud accepts it 
 | | Table visit | Order's key |
 | --- | --- | --- |
 | Opened by | `POST /_order/api/visits` with the code from the table's link | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
-| Can see | That table, the list of its bills, and any bill opened from it | That order |
+| Can see | That table, the list of its bills, and any bill opened from it. Once staff have moved its bill alone: that bill and its table's name, never the other bills there | That order |
 | Can do | Order, change, call, split and pay there | Pay, stop paying, cancel |
-| Belongs to | The party at the table when it was opened. If the table was free, **the first party there after that**. It follows that party when it moves, joins or its bill merges | That order |
-| Ends | When that party's table is finished, or after 12 hours (**Proposed**). It never opens a later party | 24 hours after the time to collect (**Proposed**) |
+| Belongs to | Until the phone opens a bill, the party at the table when the visit was opened. If the table was free, **the first party there after that**. From then on, that bill | That order |
+| Ends | When its party's table, or its bill's once it has one, is finished, or after 12 hours (**Proposed**). It never opens a later party | 24 hours after the time to collect (**Proposed**) |
 | Then | `410 visit.ended`; scanning again opens a new visit | `410 order.closed` |
 
-Neither can reach another table, another order, or anything staff can do. A pass for one kind of request on the
+Neither can reach another table (except the one its own bill was moved to), another order, or anything staff can do. A pass for one kind of request on the
 other kind is `401 pass.invalid`.
+
+**When staff move a bill.** From the moment a phone opens a bill, its pass belongs to that bill (the box notes it with the visit, but a read
+never writes); before that, to the party. If staff move just that bill to another table, the phone follows it there and is
+shown that bill and its table's name only, never the other bills there; "Which bill is yours?" lists the others only for a phone that
+scanned that table. If the party moves whole or joins another, nothing changes for the phone. If its bill is merged into another, the phone
+follows it there.
 
 **`POST /_order/api/visits`**, body `{ "tableCode": "…" }`. Reply `{ "pass": "…", "endsAt": "…", "table": TableView }`.
 `404 table.code_unknown` for a code that was replaced or never existed. **It writes nothing**: scanning changes nothing in the venue, and
@@ -3871,7 +3893,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
 | `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent` | Passes on |
 | `POST /_order/api/dishes/<lineId>` | Visit | `DishChange` | `{table}` | Passes on |
-| `POST /_order/api/call` | Visit | `{what}` | `{table}` | Passes on |
+| `POST /_order/api/call` | Visit | `{what, billId}` | `{table}` | Passes on |
 | `POST /_order/api/cancel` | Key | `{submissionId}` | `OrderView` | Passes on |
 | `POST /_order/api/split` | Visit | `SplitBody` | `{table}` | Passes on |
 | `POST /_order/api/payments` | Key or Visit | `PayBody` | `{payment}` | Passes on |
