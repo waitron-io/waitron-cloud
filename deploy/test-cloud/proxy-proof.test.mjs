@@ -29,6 +29,19 @@ for (const {name, config, certificate, targetPort, invited, signup=403} of [
  assert.equal(value.host,'waitron.local:3000');assert.equal(value.origin,'https://waitron.local:3000');assert.notEqual(value['x-forwarded-for'],'spoof');assert.match(value['x-forwarded-for'],/^\d+\.\d+\.\d+\.\d+$/);assert.equal(value['x-forwarded-proto'],'https');
  for(const name of ['forwarded','x-forwarded-host','x-forwarded-port','x-real-ip'])assert.equal(value[name],undefined,name);
  if(config){
+  if(invited===undefined)for(const action of ['renew','configuration','report','revoke']){
+   // The backend replies on headers, before reading any body.
+   const req=request({host:'127.0.0.1',port,servername:'waitron.local',ca,method:'POST',
+    path:'/api/installations/'+action,headers:{host:'waitron.local:3000','content-length':16384}});
+   const reply=once(req,'response');
+   await new Promise(resolve=>req.write(' '.repeat(16382)+'{',resolve));
+   const early=await Promise.race([reply,new Promise(resolve=>setTimeout(()=>resolve(null),300))]);
+   req.end('}');
+   const [res]=await reply;
+   res.resume();
+   assert.equal(early===null,true,action+' reached the backend before the last byte');
+   assert.equal(res.statusCode,200);
+  }
   await run(['exec','--detach',id,'sh','-c','printf "$0" >/tmp/gateway.cfg && exec haproxy -db -f /tmp/gateway.cfg',menuGateway]);
   const reach=servername=>new Promise((yes,no)=>{const req=request({host:'127.0.0.1',port,servername,rejectUnauthorized:false,headers:{host:'waitron.local:3000'}},res=>{let body='';res.on('data',c=>body+=c);res.on('end',()=>yes(body));});req.on('error',no);req.end();});
   let menu;for(let n=0;n<50&&!menu;n++){menu=await reach('v-1.menus.example.test').catch(()=>{});await new Promise(r=>setTimeout(r,100));}

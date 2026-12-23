@@ -113,10 +113,12 @@ export class InstallationStore {
     this.#emergencyHandover=emergencyHandover&&planMode==='test-venue-levels';
   }
   /** Preliminary authentication protects the per-installation rate allowance; execute rechecks under lock. */
-  async authenticate(action:MachineAction,envelope:unknown) {
+  async authenticate(action:MachineAction,envelope:unknown,beforeVerify?:(revoked:boolean)=>Promise<void>) {
     const routing=readMachineClaims(envelope);
-    const row=(await this.#pool.query('SELECT public_key FROM installations WHERE id=$1',[routing.installationId])).rows[0];
-    if(!row)fail('invalid_proof');return verifyMachine(envelope,row.public_key,this.#origin,action);
+    const row=(await this.#pool.query('SELECT public_key,revoked_at FROM installations WHERE id=$1',[routing.installationId])).rows[0];
+    if(!row)fail('invalid_proof');
+    if(beforeVerify)await beforeVerify(row.revoked_at!==null);
+    return verifyMachine(envelope,row.public_key,this.#origin,action);
   }
   async execute(action:MachineAction,envelope:unknown):Promise<InstallationView> {
     if(!['renew','configuration','report','revoke'].includes(action))fail('invalid_proof');

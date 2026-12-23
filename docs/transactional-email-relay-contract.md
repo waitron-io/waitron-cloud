@@ -871,7 +871,9 @@ cannot change `sending` or later states. Cloud provides an operator command for
 policy before production and retain its tombstones throughout the accepted retry window. The local worker handles unattended expiry and delivery states when explicitly configured.
 
 The local routes share the existing machine counters: 60 requests/minute per source
-and 30/minute per authenticated installation across relay and lifecycle endpoints. Forged proofs cannot spend another installation's request limit.
+and 30/minute per authenticated installation across relay and lifecycle endpoints.
+Only the four [box contact actions](../packages/account-http/README.md) can continue
+after the source limit fills. Forged proofs cannot spend another installation's request limit.
 These fixture bounds and the explicitly configured account allowance are not an
 approved production abuse policy. Shared recipient/grant and retained-payload-byte
 mechanisms are proved locally below; production budgets, authenticated suppression
