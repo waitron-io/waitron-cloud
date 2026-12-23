@@ -941,9 +941,9 @@ const storageEnv={
     privateKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString(),
     roles:{capture:'upload',stream:'stream',restore:'restore'}})
 };
-function provision(venue:string,bucket='venue-one',configured=true){
+function provision(venue:string,bucket='venue-one',configured=true,env={}){
   return spawnSync(process.execPath,[new URL('../../backups/src/provision-snapshot-cli.ts',import.meta.url).pathname,venue,bucket],
-    {encoding:'utf8',env:{PGOPTIONS:'-c search_path='+db.schema,DATABASE_URL:process.env.TEST_DATABASE_URL,...(configured?storageEnv:{})}});
+    {encoding:'utf8',env:{PGOPTIONS:'-c search_path='+db.schema,DATABASE_URL:process.env.TEST_DATABASE_URL,...(configured?storageEnv:{}),...env}});
 }
 async function connectBox(environment:'production'|'test'='production',venueId='',replacingInstallationId?:string){
   const box=machine();Object.assign(box.c,{environment,venueId});
@@ -963,6 +963,10 @@ test('the operator assigns a snapshot place only to an active real venue and rep
   assert.equal(provision(practice.venueId,'practice-test').status,1);
   const second=await connectBox();
   assert.equal(provision(second.venueId).status,1);
+  const slash={CLOUD_BACKUP_ENDPOINT:storageEnv.CLOUD_BACKUP_ENDPOINT+'/'};
+  assert.equal(provision(second.venueId,undefined,true,slash).status,1);
+  assert.equal(provision(first.venueId,undefined,true,slash).status,0);
+  assert.ok(result.stdout.includes(first.installationId)&&result.stdout.includes('venue-one'));
   assert.equal(provision(second.venueId,'venue-two',false).status,1);
   await db.pool.query("UPDATE installation_services SET state='failed' WHERE installation_id=$1 AND service='retained_snapshots'",[first.installationId]);
   assert.equal(provision(first.venueId).status,0);
@@ -1006,6 +1010,10 @@ test('Connect survives a snapshot place failure, warns once and allows operator 
   const message=accountMail(new URL(origin),'operator_notice',notice);
   assert.match(message.text,/backup/i);assert.ok(message.text.includes(first.venueId));
   await db.pool.query('ALTER TABLE backup_locations DROP CONSTRAINT simulate_failure');
+  assert.match(message.text,/provision-snapshot-cli/);
+  const wrong=provision(first.venueId,undefined,true,{CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex')});
+  assert.equal(wrong.status,1);
+  assert.match(wrong.stderr,/key/);
   assert.equal(provision(first.venueId).status,0);
   assert.deepEqual(await place(),[{installation_id:next.installationId,active_key_version:2,bucket:'venue-one'}]);
 });
@@ -1024,4 +1032,19 @@ test('Connect still completes when a policy update locks the snapshot place tran
     await locker.query('ROLLBACK');locker.release();
     await db.pool.query('RESET statement_timeout');
   }
+});
+
+for(const brief of [true,false])test('Connect handles a '+(brief?'brief':'persistent')+' snapshot place lock',async t=>{
+  const {first}=await withStorage();
+  const locker=await db.secondPool.connect();
+  const alarm=t.mock.method(console,'error',(..._args:unknown[])=>{});
+  try{
+    await locker.query('BEGIN');
+    await locker.query('SELECT * FROM backup_locations FOR UPDATE');
+    const pending=connectBox('production',first.venueId,first.installationId);
+    if(brief)await locker.query('SELECT pg_sleep(0.5); COMMIT');
+    const next=await pending;
+    assert.equal((await place())[0].installation_id,brief?next.installationId:first.installationId);
+    if(!brief)assert.ok(alarm.mock.calls.some(c=>c.arguments.includes('lock timeout')));
+  }finally{await locker.query('ROLLBACK');locker.release();}
 });

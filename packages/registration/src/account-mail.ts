@@ -161,8 +161,8 @@ ${link.href}`};
   }
   if(kind==='operator_notice'){
     if(validBackupTransferNotice(message))return locale==='es'
-      ?{subject:'Waitron Cloud: fallo al transferir las copias',text:`El nuevo servidor no recibió la ubicación de las copias de seguridad.\nID del local: ${message.venueId}`}
-      :{subject:'Waitron Cloud: backup transfer failed',text:`The replacement box did not receive the backup location.\nVenue ID: ${message.venueId}`};
+      ?{subject:'Waitron Cloud: fallo al transferir las copias',text:`El nuevo servidor no recibió la ubicación de las copias de seguridad. Las copias están detenidas. Usa provision-snapshot-cli.ts para recuperar la ubicación.\nID del local: ${message.venueId}`}
+      :{subject:'Waitron Cloud: backup transfer failed',text:`The replacement box did not receive the backup location. Backups have stopped. Run provision-snapshot-cli.ts to repair the assignment.\nVenue ID: ${message.venueId}`};
     if(validAddressCapNotice(message)){
       const subject=locale==='es'?'Waitron Cloud: límite de búsqueda de direcciones':'Waitron Cloud: address lookup cap';
       const detail=`${addressCapLabels[locale][message.bucket]} · ${mailPeriod(message.period,locale)} (${locale==='es'?'hora del Pacífico':'Pacific time'})`;

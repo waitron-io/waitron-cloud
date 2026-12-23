@@ -154,16 +154,24 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const goLive = options.preparationGoLive ? {cells: options.tunnelProvision?.mode==='customer' ? options.tunnelProvision.cells : undefined, backups} : undefined;
   async function reconnect(client:import('pg').PoolClient,venueId:string,id:string,policyLocked:boolean){
     // A failed storage write must not undo the owner's replacement or leave half a key rotation.
+    let reason='database';
     await client.query('SAVEPOINT reconnect_backup');
     try {
-      const {rows:[location]}=await client.query('SELECT endpoint,bucket,region FROM backup_locations WHERE venue_id=$1 FOR UPDATE NOWAIT',[venueId]);
+      const {rows:[previous]}=await client.query('SHOW lock_timeout');
+      await client.query("SET LOCAL lock_timeout='2s'");
+      const {rows:[location]}=await client.query('SELECT endpoint,bucket,region FROM backup_locations WHERE venue_id=$1 FOR UPDATE',[venueId]);
       if(location){
-        if(!policyLocked||!backups)throw Error();
+        if(!policyLocked||!backups){
+          reason=policyLocked?'missing settings':'policy unavailable';
+          throw Error();
+        }
         await backups.provision(id,location,client);
       }
-    } catch {
+      await client.query("SELECT set_config('lock_timeout',$1,true)",[previous.lock_timeout]);
+    } catch(error) {
       await client.query('ROLLBACK TO reconnect_backup');
-      console.error('Cloud backup transfer failed',venueId);
+      if(error instanceof Error&&'code' in error&&error.code==='55P03')reason='lock timeout';
+      console.error('Cloud backup transfer failed',venueId,reason);
       try {
         const recipient=operatorAccountId&&await operatorNoticeRecipient(client,operatorAccountId);
         if(operatorAccountId&&recipient)await outbox.enqueue(client,'operator_notice',{
