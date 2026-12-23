@@ -3361,7 +3361,7 @@ The Cloud signing reader uses Contract `0.2.158`. It refuses
 
 **Cleared by the watcher on 22 December 2026 with nine changes, all made here; the plan for sends on 23 December with eight more.** On 23 December
 it also settled what table orders (A2276) need: allergies, the number of guests, a late first order, one bill moved, the bill in a call, a
-waiting card payment or refund, what each dish is charged at, and which bills a phone may open. Cloud's pages, reads,
+waiting card payment or refund, what each dish is charged at, and which bills a phone may open; the owner settled when an unfinished table counts as free. Cloud's pages, reads,
 sends (each ordering `POST` from a guest's phone) and the page with the venue's phone number are built. SumUp's notification is not.
 **No box may offer ordering until its venue's gateway runs a version with the sends**: an older one refuses every `POST`. This section carries
 out the owner-approved
@@ -3497,13 +3497,14 @@ interface TableView {
     bookedFor: string | null;
   };
   payFirst: boolean;                // this area pays before the kitchen gets anything
-  askGuests: boolean;               // while the table is free, and while the seated party has no answer
+  askGuests: boolean;               // while the table is free or counts as free, and while the party has no answer
                                     // about allergies yet, also when staff seated it: the next
                                     // order must carry `party`, with `guests`
   call: "not_offered" | "none" | "calling" | "coming";
   billRequested: boolean;
   bills: { billId: string; number: number; name: string | null; paid: boolean }[];
-                                    // only the bill in the address, if staff moved it alone
+                                    // those of the visit, so none paid before the scan; only the
+                                    // bill in the address, if staff moved it alone
   movedAlone: boolean;              // Proposed: staff moved the bill in the address alone
   bill?: BillView;
 }
@@ -3658,7 +3659,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   `TableView` as `params`, so that the guest chooses a bill or starts one. It never makes a second bill by itself. The box compares its own
   times only, never the phone's: a `newBill` order is late if its visit was opened before the party came to the visit's table, and the guest's own
   choice if after. **Proposed**: with `knownSeated: true` it is never late, or a phone that scanned first could never start a bill of its own. It
-  keeps its visit, so the order can reach only that party, and gets `410 visit.ended` once that party's table is finished.
+  keeps its visit, so the order can reach only that party, and gets `410 visit.ended` once that party is finished. An old party that staff have
+  not finished is [another case](#the-visitors-pass).
 - **A card payment waiting on the bill**: the box refuses the order, or a change to a dish, with `409 bill.payment_in_progress` and writes nothing. The
   page keeps the order, shows "A card payment is in progress on this bill." and leaves the send button to press again. **Proposed**: once paying by phone is
   built (A2277), a payment started on a phone no longer causes this refusal, and changes follow `bill.covered` instead (spec section 6).
@@ -3888,26 +3890,49 @@ venue's box with an empty body. Nobody has seen its format, so Cloud accepts it 
 | | Table visit | Order's key |
 | --- | --- | --- |
 | Opened by | `POST /_order/api/visits` with the code from the table's link | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
-| Can see | That table, the list of its bills, and any of those bills. Of a bill staff moved alone: that bill and its table's name, never the other bills there | That order |
+| Can see | That table, the list of the visit's bills, and any of those bills. Of a bill staff moved alone: that bill and its table's name, never the other bills there | That order |
 | Can do | Order, change, call, split and pay there | Pay, stop paying, cancel |
-| Belongs to | The party at the table when the visit was opened. If the table was free, **the first party there after that**. It may open the bills that belong to the visit (below), and the bill any of those was merged into (**Proposed**) | That order |
-| Ends | When its party's table is finished (**Proposed**: for a bill staff moved alone, or the one it was merged into there, that bill's table), or after 12 hours (**Proposed**). It never opens a later party | 24 hours after the time to collect (**Proposed**) |
+| Belongs to | The party at the table when the visit was opened, the same for either code of joined tables. If the table was free or counted as free (below), **the first party there after that**. It may open the bills that belong to the visit (below), and the bill any of those was merged into (**Proposed**) | That order |
+| Ends | When its party is finished, by staff or by the first order from a phone that scanned later (below) (**Proposed**: for a bill staff moved alone, or the one it was merged into there, the party that has that bill now), or after 12 hours (**Proposed**). It never opens a later party | 24 hours after the time to collect (**Proposed**) |
 | Then | `410 visit.ended`; scanning again opens a new visit | `410 order.closed` |
 
 Neither can reach another table (except through a bill moved there), another order, or anything staff can do. A pass for one kind of request on the
 other kind is `401 pass.invalid`.
 
+**When an unfinished table counts as free** (the owner, 23 December 2026). New guests may sit down before staff press **Finish table**. For a phone that
+scans, a table counts as free once everything on it is paid and served, or once its party's last bill has been moved away. In both cases
+Finish table must be able to finish the party as it stands: nothing unpaid, nothing unserved, no corrected receipt waiting. An empty bill
+does not matter. A party that has had no bill paid or moved away, such as one staff have just seated, keeps its table.
+
+- **What the new phone gets** is what a free table gives: `bills` is empty, `askGuests` is true, nothing of the old party is shown, and
+  `ordering.state` is that of a free, cleared table: `open`, `not_seated` where a waiter seats the guests first, or another of its reasons.
+  One of the old guests who scans again counts as new.
+- **Its first order finishes the old party and starts a new one**, in one step, and the till shows the new party. On joined tables that party has all of them.
+  The box checks Finish table's rules again in that step. The table does not wait to be cleared in between.
+- **If a rule is no longer met**, for example because the old guests have ordered again, nothing is finished or written. **Proposed**: the order and
+  `check` get `409 table.not_open` with `state: "to_clear"`, and the phone's reads say `to_clear`, never showing the old party's bills, until the
+  old party is finished or meets the rules again. The guest can call the waiter. Where a waiter seats the guests, the state stays `not_seated`.
+- **The old guests' phones keep their party** and can order again after paying, on a new bill, as long as no new party has started. From the new
+  party's first order they get `410 visit.ended`.
+- **When the last bill was moved away**, a phone that scanned before can open that bill and nothing else, so no later bill at the old table. **Proposed**: any
+  request of that phone that names no bill is `410 visit.ended`.
+- **While a table does not count as free**, a scan belongs to the party there, and a new order joins that party on a new bill. **Proposed, a known limit**: if
+  the old guests have left and a dish was never marked served, the new guests join their party, and phones of both groups can open the new bill.
+
 **When staff move a bill.** A phone that has opened a bill stays with that bill; before that, it follows the party. If staff move just that
 bill to another table, the phone follows it there and is shown that bill and its table's name only, never the other bills there; "Which
-bill is yours?" lists the others only for a phone that scanned that table. A phone that had not opened it stays with the party. If the
+bill is yours?" lists the others only for a phone that scanned that table. A phone that had not opened it stays with the party, unless it was the party's last bill (above). If the
 party moves whole, nothing changes for the phone. If it joins another, the phone also sees that party's bills, while they are with that party. If its bill is merged into
 another, the phone follows it there. The box works all this out from the bill a request names and from what it stores, and notes nothing with the visit.
 
 **Which bills have left a party.** Each time a bill leaves a party, the box adds a row with the bill, that party and a number higher than any
 before: when the bill is moved alone, split off with its table, moved to the counter, moved once paid at **Finish**, or
-taken along when its party joins another. A row is never changed or
+taken along when its party joins another. It also adds one when a bill is paid. Each row says whether the bill was paid, moved, or moved
+away as the party's last, which joining another party is not. A row is never changed or
 removed. The pass holds the highest number there was at the scan. A bill belongs to the visit when it is with the visit's party now, or with
-the party that one was joined to, or left the visit's own party in a row with a higher number. One of the joined party's
+the party that one was joined to, or left the visit's own party in a row with a higher number. Two exceptions: **a bill paid before the scan**, in a row whose
+number is not higher, never belongs to it (**Proposed**: also if staff reopen it later), and once the party's last bill has left in a row with a higher number,
+only bills that left it after the scan do. One of the joined party's
 other bills is not followed once it leaves: the guest scans again. No clock is compared.
 
 **Proposed**, for a phone whose bill is gone or was moved alone, which includes one split off with its table:
@@ -3923,9 +3948,9 @@ other bills is not followed once it leaves: the guest scans again. No clock is c
 **`POST /_order/api/visits`**, body `{ "tableCode": "…" }`. Reply `{ "pass": "…", "endsAt": "…", "table": TableView }`.
 `404 table.code_unknown` for a code that was replaced or never existed. **It writes nothing**: scanning changes nothing in the venue, and
 a flood of scans must not take the box's write lock. So the pass is a string the box signs and only the box reads,
-holding the table, the time it was opened, the party if there was one, how many times that table had been given a party, the highest row number (above)
+holding the table, the time it was opened, the party unless the table was free or counted as free, how many times that table had been given a party, the highest row number (above)
 and a random id for this phone. The count lets the box work out later which party came first, the row number which bills
-have left it since, and the time whether a first order came too late. The id is what "ordered from this phone" means, and it is stored only with a
+have left it since or were paid before, and the time whether a first order came too late. The id is what "ordered from this phone" means, and it is stored only with a
 first order or payment.
 
 - The page keeps the pass and the id of the bill it has open in the browser's own storage, and tries them before opening another visit, so a
@@ -3933,7 +3958,7 @@ first order or payment.
 - **A table's link kept from an earlier visit may open a later party's bill.** It opens a new visit, exactly as scanning the
   code does, because the codes are fixed. The owner accepted this on 22 December 2026, to look at again after the first venue's
   first weeks.
-- **Make new codes…** stops the printed codes at once. A visit whose party is already seated carries on until the table is
+- **Make new codes…** stops the printed codes at once. A visit whose party is already seated carries on until that party is
   finished.
 - A table code is at least 128 random bits, 22 to 43 characters of `A–Z a–z 0–9 _ -`. A pass is 16 to 512 characters of the
   same set and `.`.
