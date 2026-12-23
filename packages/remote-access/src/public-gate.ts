@@ -121,10 +121,11 @@ export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForw
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
   authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
 }
+const defaultCollectionLimit=20;
 export function gatewayPublicGateOptions(env:NodeJS.ProcessEnv,metered:boolean){
  const production=env.NODE_ENV==='production';
  if(production&&metered)throw new Error('guest_menu_metering_incompatible');
- const collectionLimit=Number(env.GATEWAY_COLLECTION_LIMIT||20);
+ const collectionLimit=Number(env.GATEWAY_COLLECTION_LIMIT||defaultCollectionLimit);
  if(!Number.isSafeInteger(collectionLimit)||collectionLimit<1)throw new Error('gateway.invalid_collection_limit');
  return {production,collectionLimit,menu:gatewayGuestMenu(env,metered)};
 }
@@ -419,7 +420,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     // Read before waiting for a place, so a slow phone holds none.
     const sent=order?.send?await buffer(req):undefined;
     if(sent&&order?.path==='/_order/api/orders'&&!tableOrder(sent)){
-     const limit=options.collectionLimit??20;
+     const limit=options.collectionLimit??defaultCollectionLimit;
      const wait=admissionWait(collections,source,limit,600000);
      if(wait){
       if(collections.get(source)!.count===limit+1)console.error('gateway.collection_limit_reached');
