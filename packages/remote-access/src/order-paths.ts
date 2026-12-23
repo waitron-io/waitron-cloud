@@ -4,6 +4,7 @@ import {uuidPattern} from './manifest.ts';
 export interface OrderPath {path:string;send:boolean;api:boolean;shareSeconds:number;sendsPass:boolean}
 
 export const orderCollectionPath='/_order/collect';
+export const orderLivePath='/_order/api/live/';
 const id=uuidPattern;
 const orderPaths=([
  ['collect',60,false],

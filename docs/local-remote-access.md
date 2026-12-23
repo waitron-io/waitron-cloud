@@ -9,7 +9,8 @@ The [D88 public access/A951 proposal](waitron-integration-contract.md#public-acc
 adds menu, booking, online-order and table-QR scope for the Cloud step soon after
 go-live, not go-live itself. It is unapproved and unimplemented. For ordering,
 [Online ordering, version 1](waitron-integration-contract.md#online-ordering-version-1) replaces it: the owner
-approved the design, and the gateway passes its pages, reads and sends when a guest-menu switch is on. The existing
+approved the design, and the gateway passes its pages, reads and sends when a guest-menu switch is on, and shows the
+venue's phone number, once its box has sent one, when the box cannot be reached. In Cloud, only SumUp's notification is left to build. The existing
 `/_cloud/*` challenge handlers stay local to the gateway; they are not upstream
 business routes. Neither this local proof nor source reading qualifies the added scope.
 
@@ -550,7 +551,9 @@ configured resolver path, not universal router support.
 A public 403 asks the browser to complete the challenge, except under `/_order/api/`, where it
 refuses a `POST` from another website; a 429 means the source or
 upstream concurrency limit has been reached. A 503 means the venue could not provide
-its public response. Unknown names and expired route authority close the TLS connection.
+its public response. With a guest-menu switch on, a
+page that finds [no free place](waitron-integration-contract.md#limits) at a box that has stopped answering gets the 503 rather
+than the 429. Unknown names and expired route authority close the TLS connection.
 `/state/status.json` reports process readiness, active route count, sequence and bot challenge/rejection/forward/failure
 counters without request contents. Service health is separate from desired configuration;
 the integration reports health only after the real HTTPS probes succeed.

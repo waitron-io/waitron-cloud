@@ -1407,7 +1407,7 @@ test('box replies that are not usable become Cloud’s own refusals',async t=>{
   assert.equal(page.status,status,name);
   assert.match(page.headers.get('content-type')!,/^text\/html/);
   assert.match(page.headers.get('content-security-policy')!,/frame-ancestors 'none'/);
-  assert.match(await page.text(),status===404?/This menu is unavailable/:status===429?/Too many requests/:/Try again shortly/);
+  assert.match(await page.text(),status===404?/This menu is unavailable/:status===429?/Too many requests/:/We can’t take online orders right now/);
  }
 });
 
@@ -1915,4 +1915,249 @@ test('sends have their own allowance of 240 a minute for one address',async t=>{
  assert.equal((await f.send(orderLive)).status,200);
  f.advance(40_000);
  assert.equal((await post(f)).status,200);
+});
+
+const orderWords={en:'We can’t take online orders right now.',es:'Ahora mismo no podemos aceptar pedidos en línea.'};
+const areaLive='/_order/api/live/'+orderId;
+const venueSays=(name:unknown,phone:unknown)=>JSON.stringify({venue:{name,phone},ordering:{state:'open'}});
+type MenuFixture=NonNullable<Parameters<typeof fixture>[1]>;
+/** A box that answers until `answers` says otherwise. A `root` is where `/` leads; without one it is a menu page. */
+async function venueBox(t:TestContext,more:Partial<MenuFixture>={}){
+ const box:{answers:'yes'|'closed'|'silent'|'broken'|'stalled'|'oversized';live:string;area:string;root?:string}={answers:'yes',live:venueSays('Casa Sol','922 123 456'),area:venueSays('Terraza','922 000 111'),root:'/_order/collect'};
+ const f=await fixture(undefined,{...gatewayGuestMenu(menuEnabled,false),authorize:async()=>true,respond:async(req,res)=>{
+  if(box.answers==='closed')res.destroy();
+  else if(box.answers==='silent')return;
+  else if(box.answers==='broken')res.writeHead(200).write('the first part',()=>res.destroy());
+  else if(box.answers==='stalled')res.writeHead(200).write('the first part');
+  else if(box.answers==='oversized'){res.writeHead(200);res.write(Buffer.alloc(1024*1024));res.write(Buffer.alloc(1024*1024));res.end('x');}
+  else if(req.url===orderLive||req.url===areaLive)res.writeHead(200,json).end(req.url===orderLive?box.live:box.area);
+  else if(req.url!.split('?')[0]==='/'&&box.root)res.writeHead(302,{location:box.root}).end();
+  else if(req.method==='POST'){await readBody(req);answer(res);}
+  else res.end('from the box');
+ },...more});
+ t.after(()=>f.close());
+ const page=async(path='/_order/collect',headers:Record<string,string>={})=>{
+  const response=await f.send(path,{...menuAccept,...headers});
+  return {status:response.status,headers:response.headers,body:await response.text()};
+ };
+ /** What a guest is shown once the box has gone. */
+ const without=async(path?:string,headers?:Record<string,string>)=>{
+  box.answers='closed';
+  const shown=await page(path,headers);
+  box.answers='yes';
+  assert.equal(shown.status,503);
+  return shown.body;
+ };
+ return {f,box,page,without};
+}
+
+test('ordering pages show the venue’s name and phone number while its box cannot be reached',async t=>{
+ const {f,box,page}=await venueBox(t);
+ await f.send(orderLive);
+ box.answers='closed';
+ for(const [language,call] of [['en','Call'],['es','Llamar al']] as const)for(const path of orderPages){
+  const {status,headers,body}=await page(path,{'accept-language':language});
+  assert.equal(status,503,path);
+  assert.match(headers.get('content-type')!,/^text\/html/);
+  assert.equal(headers.get('retry-after'),'1');
+  assert.equal(headers.get('cache-control'),'no-store');
+  assert.equal(headers.get('content-language'),language);
+  assert.match(headers.get('content-security-policy')!,/style-src 'sha256-[^']+'; frame-ancestors 'none'/);
+  assert.ok(body.includes('<title>Casa Sol</title>'));
+  assert.ok(body.includes(`<h1>Casa Sol</h1><p>${orderWords[language]}</p><a href="tel:922123456">${call} 922 123 456</a></main>`),body);
+ }
+ assert.match((await page(menuPath)).body,/Try again shortly/);
+ await assertOrderRefusal(await f.send(orderLive),503,'venue.unavailable');
+});
+
+test('with no name or number known, the sentence is the heading and there is no button',async t=>{
+ const {without}=await venueBox(t);
+ const body=await without();
+ assert.ok(body.includes(`<title>${orderWords.en}</title>`));
+ assert.ok(body.includes(`<h1>${orderWords.en}</h1></main>`),body);
+});
+
+test('the main address shows the phone page only while it leads to the collection page',async t=>{
+ const {f,box,without}=await venueBox(t);
+ await f.send(orderLive);
+ for(const [root,shown] of [[undefined,false],['/_order/collect',true],[menuPath,false],['/_order/collect',true],[undefined,false]] as const){
+  box.root=root;
+  await f.send('/?utm=1');
+  for(const path of ['/','/?utm=1'])assert.equal((await without(path)).includes('Call 922 123 456'),shown,`${path} after ${root}`);
+ }
+ assert.match(await without('/'),/Try again shortly/);
+});
+
+test('a main page that breaks off partway does not stop the main address showing the phone page',async t=>{
+ const {f,box,without}=await venueBox(t);
+ await f.send(orderLive);await f.send('/');
+ box.answers='broken';
+ await assert.rejects(f.send('/'));
+ assert.match(await without('/'),/Casa Sol.*Call 922 123 456/);
+});
+
+test('before its box has answered on it, the main address keeps the menu’s words',async t=>{
+ const {f,without}=await venueBox(t);
+ await f.send(orderLive);
+ assert.match(await without('/'),/Try again shortly/);
+});
+
+for(const [given,shown] of [
+ ['<img src=x>&"Sol"','&#60;img src=x&#62;&#38;&#34;Sol&#34;'],['  Casa Sol  ','Casa Sol'],['a'.repeat(200),'a'.repeat(200)],['a'.repeat(201),undefined],['   ',undefined],['',undefined],
+] as const)test(`a venue name is shown trimmed and escaped, or not at all: ${given.length} characters, ${JSON.stringify(given.slice(0,12))}`,async t=>{
+ const {f,box,without}=await venueBox(t);
+ box.live=venueSays(given,'922 123 456');
+ await f.send(orderLive);
+ const body=await without();
+ assert.ok(body.includes(`<title>${shown??orderWords.en}</title>`),body);
+ assert.ok(body.includes(`<h1>${shown??orderWords.en}</h1>`),body);
+ assert.ok(body.includes('>Call 922 123 456</a>'));
+});
+
+test('only a phone number becomes a Call button, whose link holds only its digits and a leading plus',async t=>{
+ const {f,box,without}=await venueBox(t);
+ for(const [phone,link] of [['+34 (922) 12-34.56','+34922123456'],['123456','123456'],['1'.repeat(15),'1'.repeat(15)]] as const){
+  box.live=venueSays('Casa Sol',phone);
+  await f.send(orderLive);
+  assert.ok((await without()).includes(`<a href="tel:${link}">Call ${phone}</a>`),phone);
+ }
+ for(const phone of [null,undefined,'','12345','1'.repeat(16),'922 123 456'+' '.repeat(20),'922+123456','922 123 456 ext 2','javascript:123456','"922123456',922123456]){
+  box.live=venueSays('Casa Sol',phone);
+  await f.send(orderLive);
+  const body=await without();
+  assert.ok(body.includes('<h1>Casa Sol</h1>'));
+  assert.doesNotMatch(body,/<a /,String(phone));
+ }
+});
+
+test('a live reply that names no venue reaches the phone unchanged and leaves the old name and number',async t=>{
+ const {f,box,without}=await venueBox(t);
+ await f.send(orderLive);
+ for(box.live of ['null','[]','5','{"venue":null}','{"venue":{"phone":"922 999 999"}}',venueSays(5,'922 999 999'),'not JSON']){
+  const response=await f.send(orderLive);
+  assert.equal(response.status,200,box.live);
+  assert.equal(await response.text(),box.live);
+  assert.match(await without(),/<h1>Casa Sol<\/h1>.*Call 922 123 456/);
+ }
+});
+
+test('a venue that stops sharing loses its name and number, and a box replaced meanwhile keeps them',async t=>{
+ let allowed=true,arrived=()=>{};
+ const {f,without}=await venueBox(t,{authorize:async()=>{arrived();return allowed;}});
+ await f.send(orderLive);
+ arrived=()=>{arrived=()=>{};f.replaceBox();};
+ assert.equal((await f.send('/_order/collect')).status,404);
+ assert.match(await without(),/Casa Sol.*Call 922 123 456/);
+ allowed=false;
+ assert.equal((await f.send('/_order/collect')).status,404);
+ allowed=true;
+ assert.doesNotMatch(await without(),/Casa Sol|<a /);
+});
+
+test('two venues each show their own name and number',async t=>{
+ const other='luna.example.test',luna={host:other,'x-waitron-sni':other};
+ const {f,box,without}=await venueBox(t,{additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:other,staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1}]});
+ await f.send(orderLive);
+ box.live=venueSays('Casa Luna','922 777 888');
+ await f.send(orderLive,luna);
+ assert.match(await without(),/Casa Sol.*Call 922 123 456/);
+ assert.match(await without('/_order/collect',luna),/Casa Luna.*Call 922 777 888/);
+});
+
+test('a seating area’s number does not replace the collection number while the venue takes collection orders',async t=>{
+ const {f,box,without}=await venueBox(t);
+ await f.send('/');
+ await f.send(areaLive);
+ assert.match(await without(),/Terraza.*Call 922 000 111/);
+ await f.send(orderLive);
+ await f.send(areaLive);
+ assert.match(await without(),/Casa Sol.*Call 922 123 456/);
+ box.root=undefined;
+ await f.send('/');
+ await f.send(areaLive);
+ assert.match(await without(),/Terraza.*Call 922 000 111/);
+});
+
+test('a seating area’s number does not replace the collection number before the main address has answered',async t=>{
+ const {f,without}=await venueBox(t);
+ await f.send(orderLive);
+ await f.send(areaLive);
+ assert.match(await without(),/Casa Sol.*Call 922 123 456/);
+});
+
+/** Fills every place at the box for ordering reads and menus. They wait in the sharing check, so none ends by itself after 5 seconds. */
+async function silentVenue(t:TestContext){
+ let holding=false,held=0;
+ const waiting:Promise<unknown>[]=[],releases:(()=>void)[]=[];
+ const venue=await venueBox(t,{authorize:async()=>{
+  if(holding){held++;await new Promise<void>(resolve=>releases.push(resolve));}
+  return true;
+ }});
+ t.after(async()=>{for(const release of releases)release();await Promise.allSettled(waiting);});
+ await venue.f.send(orderLive);await venue.f.send('/');
+ const fill=async()=>{
+  holding=true;
+  for(const path of ['/_order/api/order','/_order/api/table',menuPath,menuPath,menuPath,menuPath])waiting.push(venue.f.send(path));
+  await until(()=>held===6);
+  holding=false;
+ };
+ return {...venue,fill};
+}
+
+test('once a box stays silent, pages that find no free place say so instead of too many requests, until it answers',{timeout:25000},async t=>{
+ const {f,box,page,fill}=await silentVenue(t);
+ box.answers='silent';
+ const first=[page(orderPages[1]),page(orderPages[2])];
+ await until(()=>f.count()===4);
+ assert.equal((await page()).status,429);
+ for(const {status,body} of await Promise.all(first)){assert.equal(status,503);assert.match(body,/Call 922 123 456/);}
+ await fill();
+ const [favicon,pass,menu,...pages]=await Promise.all([f.send('/_customer-menu/favicon.svg'),f.send('/_order/api/order'),page(menuPath),...[...orderPages,'/'].map(path=>page(path))]);
+ for(const {status,body} of pages){assert.equal(status,503);assert.match(body,/Call 922 123 456/);}
+ assert.equal(menu.status,503);assert.match(menu.body,/Try again shortly/);
+ await assertOrderRefusal(pass,429,'limit.reached');
+ assert.equal(favicon.status,429);
+ box.answers='yes';
+ assert.equal((await post(f)).status,200);
+ assert.equal((await page()).status,429);
+});
+
+test('a box that starts its reply and then stalls counts as silent',{timeout:25000},async t=>{
+ const {f,box,page}=await silentVenue(t);
+ box.answers='stalled';
+ assert.equal((await page()).status,503);
+ const stalled=[page(orderPages[1]),page(orderPages[2])];
+ await until(()=>f.count()===5);
+ const {status,body}=await page();
+ assert.equal(status,503);assert.match(body,/Call 922 123 456/);
+ for(const {status} of await Promise.all(stalled))assert.equal(status,503);
+});
+
+test('a box whose ordering page is too large does not count as silent',{timeout:25000},async t=>{
+ const {box,page,fill}=await silentVenue(t);
+ box.answers='oversized';
+ assert.equal((await page()).status,503);
+ await fill();
+ assert.equal((await page()).status,429);
+});
+
+test('a replacement box does not count as silent because the old one was',{timeout:25000},async t=>{
+ const {f,box,page,fill}=await silentVenue(t);
+ box.answers='silent';
+ assert.equal((await page()).status,503);
+ f.replaceBox();
+ await fill();
+ assert.equal((await page()).status,429);
+});
+
+test('a guest who closes the page does not make the box count as silent',async t=>{
+ const {f,box,page,fill}=await silentVenue(t);
+ box.answers='silent';
+ const {phone,headers}=openPhone(f.bound.port,'/_order/collect');
+ void headers.catch(()=>{});
+ await until(()=>f.count()===3);
+ phone.destroy();
+ await until(()=>f.gate.stats().order?.active===0);
+ await fill();
+ assert.equal((await page()).status,429);
 });

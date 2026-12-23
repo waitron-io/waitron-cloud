@@ -3287,8 +3287,8 @@ The Cloud signing reader uses Contract `0.2.158`. It refuses
 
 **Cleared by the watcher on 22 December 2026 with nine changes, all made here; the plan for sends on 23 December with eight more.** On 23 December
 it also settled what table orders (A2276) need: allergies, the number of guests, a late first order, one bill moved, the bill in a call, and a
-waiting card payment or refund. Cloud's pages, reads
-and sends (each ordering `POST` from a guest's phone) are built. SumUp's notification and the page with the phone number are not.
+waiting card payment or refund. Cloud's pages, reads,
+sends (each ordering `POST` from a guest's phone) and the page with the venue's phone number are built. SumUp's notification is not.
 **No box may offer ordering until its venue's gateway runs a version with the sends**: an older one refuses every `POST`. This section carries
 out the owner-approved
 [online ordering design](https://github.com/clintongormley/waitron/blob/56328f651d/docs/superpowers/specs/2026-12-22-online-ordering-design.md)
@@ -3883,27 +3883,45 @@ before a second customer.
   ([test](../packages/remote-access/test/one-address.test.ts)), or more for up to 5 seconds after the proxy reloads, because
   its count starts again. An attacker on a venue's own Wi-Fi can still shut out the guests who share it. Nothing is lost.
 
-**Known, not yet accepted by anyone:** after a box is replaced, an order whose answer was lost can be taken twice, if the new box's copy
-of the data lacks it. Not tried.
+**Accepted for the pilot with one venue** (watcher, 23 December 2026): after a box is replaced, an order whose answer was lost can be
+taken twice, if the new box's copy of the data lacks it. Not tried. Settle it before a second customer.
 
 A `429 limit.reached` carries `Retry-After` in seconds, and the page repeats the same request by itself. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
+A box that is off says nothing, so its places stay full. Once a box has left a request unanswered, or an ordering reply unfinished, a
+page that finds no free place gets the 503 instead of the 429, until that box answers. A replacement box starts afresh. `/_order/api/`, photos and the allowances for one address keep their 429.
 
 ### When the box cannot be reached
 
-A page under `/_order/`, or the venue's main address, then shows Cloud's own plain page, status 503: the venue's name, "We can't take
-online orders right now", and a **Call** link with the phone number. It is in English and Spanish, as Cloud's other pages.
-A request from an open page gets `503 venue.unavailable`, and that page shows the same words with the number it already
-has. Read-only menu pages keep "Try again shortly."
+Whenever Cloud answers a page under `/_order/` with a 503, for whatever reason, the guest sees Cloud's own plain page: the venue's
+name, "We can't take online orders right now." and a **Call** link with the phone number. It is in English or Spanish, chosen from the
+browser as on Cloud's "Venue unavailable" page. It also appears when the box answers badly, and when Cloud's own sharing check is down, still
+with the last known name and number.
+The venue's main address, `/`, shows it too, but only while the venue takes collection orders: that is, when the box's last good
+answer to `/` led to `/_order/collect`. A request from an open page gets `503 venue.unavailable`, and that page shows the same words
+with the number it already has. All other menu pages keep "Try again shortly."
 
-- **Where the number comes from.** Cloud has no phone number for a venue today, and Waitron has none for the venue as a whole, only one on
+- **Where the number comes from.** Cloud has no phone number for a venue of its own, and Waitron has none for the venue as a whole, only one on
   each department's receipt. The box sends it in `live` as `venue.phone`: the number of the department that collection orders go to, or of the
   table's department when there is no collection.
-- **What Cloud stores.** `venue.name` and `venue.phone` from the last good `live` reply for that hostname, `collect` before an area's, in the
-  gateway's own state folder so that a gateway restart keeps them. Each reply replaces them, and they go when the
-  venue leaves the gateway's signed list. Nothing else from any ordering request or reply is stored, apart from the shared public
+- **What Cloud accepts.** A name of up to 200 characters, once trimmed. A number of 6 to 15 digits with spaces, `(`, `)`, `.` or `-` and
+  perhaps a `+` in front, at most 30 characters in all. Anything else counts as none. A `live` reply without a `venue` whose name is text
+  changes nothing. The guest's phone gets every reply as the box sent it.
+- **What Cloud stores.** `venue.name` and `venue.phone` from the last good `live` reply, and whether `/` leads to the collection page, for
+  each venue rather than each hostname, so a new address keeps the number. A seating area's reply does not replace what a
+  `collect` reply gave, unless the box's last good answer to `/` led elsewhere. They are kept in `contacts.json` in the gateway's own state folder, so a gateway restart keeps them.
+  Nothing else from any ordering request or reply is stored, apart from the shared public
   copies of `live`, `menu` and `collect` in memory. Names, emails and allergies pass through and are never logged.
-- With no number known, the page has no **Call**.
+- **When they go.** When the venue leaves the gateway's signed list, though not when the list merely expires; and when the sharing check says no,
+  which Cloud learns at the next guest request. Only a running gateway does this: a stopped one's volume
+  keeps them until it runs again or the volume is deleted. Replacing a box can cause the same "no" for a moment; the number then returns with the new
+  box's first `live`.
+- With no name known, the sentence is the heading. With no number known, the page has no **Call**.
+- **Known limit:** a phone that opens the ordering page in the first minute after the box goes can get the shared copy of it, which has no
+  number yet. Opening it again after that minute shows Cloud's page.
+- **Known limit:** on the Kubernetes set-up the state folder is lost with the pod, and the number with it until the next `live`. The one
+  machine for the pilot keeps it through a restart, but not when the gateway changes cell, as at go-live, or after a database restore
+  into a new project.
 
 ### The paths
 
