@@ -87,6 +87,8 @@ try {
     if(process.env.CLOUD_INSTALLATION_TRUSTED_KEYS&&!leaseIssuer)throw new Error();
     const leaseTrust=leaseIssuer?createLeaseTrust(leaseIssuer,process.env.CLOUD_INSTALLATION_TRUSTED_KEYS):undefined;
     captures=captureRuntime(process.env);
+    if(!captures&&(await pool.query(`SELECT 1 FROM backup_locations l JOIN venues v ON v.id=l.venue_id
+      WHERE v.environment='production' LIMIT 1`)).rowCount)console.error('Cloud backup storage requires CLOUD_BACKUP settings');
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
     running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});

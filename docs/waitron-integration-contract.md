@@ -4,6 +4,11 @@ Status: complete two-venue milestone proved locally, updated 2026-09-27. This tr
 [product requirements](product-and-platform.md) into responsibilities and exchanges.
 It does not declare endpoints implemented or replace Waitron's recovery rules.
 
+After restoring a file, use ordinary Connect with the saved real venue ID.
+Cloud attempts to move [snapshot storage](authenticated-captures.md#assign-storage-to-a-real-venue)
+on completion. A successful connection alone does not confirm backup readiness.
+Wait for the replacement’s retained snapshot configuration before uploading.
+
 The [Cloud hosting proposal](superpowers/specs/2026-10-21-cloud-hosted-venue-design.md)
 adds a proposed coordination boundary for hosted primaries and Cloud standbys. Its
 operations are design requirements, not implemented endpoints or activation authority.

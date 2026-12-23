@@ -1,3 +1,4 @@
+import {operatorNoticeRecipient} from './signup-limits.ts';
 import {isHostname} from '@waitron-cloud/remote-access/manifest';
 import {AccountBusinessStore} from '@waitron-cloud/registration';
 import {accountBusinessPaths, accountBusinessResponse} from './account-businesses.ts';
@@ -149,8 +150,32 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const origin = new URL(config.portalOrigin); const secure = origin.protocol === 'https:';
   const captures=options.captures&&options.leaseIssuer?new BackupCaptures(pool,options.leaseIssuer,config.portalOrigin,{...options.captures,planMode:options.planMode},options.leaseTrust):undefined;
   const recoveryCaptures=options.captures?{...options.captures,planMode:options.planMode}:undefined;
-  const goLive = options.preparationGoLive ? {cells: options.tunnelProvision?.mode==='customer' ? options.tunnelProvision.cells : undefined, backups: options.captures &&
-    new BackupCatalogue(pool, options.captures.vault, options.captures.objects, 'existing', undefined, true)} : undefined;
+  const backups=options.captures&&new BackupCatalogue(pool,options.captures.vault,options.captures.objects,'existing',undefined,true);
+  const goLive = options.preparationGoLive ? {cells: options.tunnelProvision?.mode==='customer' ? options.tunnelProvision.cells : undefined, backups} : undefined;
+  async function reconnect(client:import('pg').PoolClient,venueId:string,id:string,policyLocked:boolean){
+    // A failed storage write must not undo the owner's replacement or leave half a key rotation.
+    await client.query('SAVEPOINT reconnect_backup');
+    try {
+      const {rows:[location]}=await client.query('SELECT endpoint,bucket,region FROM backup_locations WHERE venue_id=$1 FOR UPDATE NOWAIT',[venueId]);
+      if(location){
+        if(!policyLocked||!backups)throw Error();
+        await backups.provision(id,location,client);
+      }
+    } catch {
+      await client.query('ROLLBACK TO reconnect_backup');
+      console.error('Cloud backup transfer failed',venueId);
+      try {
+        const recipient=operatorAccountId&&await operatorNoticeRecipient(client,operatorAccountId);
+        if(operatorAccountId&&recipient)await outbox.enqueue(client,'operator_notice',{
+          email:recipient.email,locale:recipient.locale??'en',accountId:operatorAccountId,event:'backup_transfer_failed',venueId,
+        });
+      } catch {
+        await client.query('ROLLBACK TO reconnect_backup');
+        console.error('Cloud backup warning failed',venueId);
+      }
+    }
+    await client.query('RELEASE SAVEPOINT reconnect_backup');
+  }
   const exitDownloads=options.captures&&(options.planMode==='test-free-paid'||options.planMode==='test-venue-levels')
     ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges):undefined;
   const translation=options.translation&&options.leaseIssuer?(options.translationMachine??new TranslationMachine(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,undefined,options.planMode,allowances)):undefined;
@@ -272,7 +297,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
     if(c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
     if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{addressRefusal,pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
-    if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants,goLive});
+    if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants,goLive,reconnect});
     const path = c.req.path.startsWith('/api/account/') ? c.req.path.slice('/api/account'.length) : '';
     const fields = paths[path];
     if (path !== '/session' && !fields) throw new AccountHttpError(404, 'not_found');

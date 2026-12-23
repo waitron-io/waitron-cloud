@@ -916,3 +916,13 @@ test('unfinished Turnstile uploads do not occupy verification slots', async () =
     await running.close();
   }
 });
+
+test('startup reports a real snapshot place without Cloud backup settings before serving',async()=>{
+  const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
+  const {venueId,installationId}=await connectedVenue(db,issuer,'http://localhost');
+  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[venueId]);
+  await db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','real-venue','local')",[venueId,installationId]);
+  const running=cli();
+  try{await running.ready();assert.match(running.diagnostics(),/CLOUD_BACKUP/);}
+  finally{await running.stop();await db.pool.query('DELETE FROM backup_locations WHERE venue_id=$1',[venueId]);}
+});

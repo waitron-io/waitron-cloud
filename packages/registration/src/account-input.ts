@@ -198,7 +198,13 @@ export function validContactMessageFailedNotice(message:AccountNotification):mes
     &&(fields.form==='report'||fields.form==='contact')&&validReportReceipt(message);
 }
 
-export type OperatorWarning=SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
+export interface BackupTransferNotice extends AccountNotification {event:'backup_transfer_failed';accountId:string;venueId:string}
+export function validBackupTransferNotice(message:AccountNotification):message is BackupTransferNotice {
+  const fields=message as Partial<BackupTransferNotice>;
+  return fields.event==='backup_transfer_failed'
+    &&[fields.accountId,fields.venueId].every(id=>typeof id==='string'&&noticeId.test(id));
+}
+export type OperatorWarning=BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
 export function validOperatorWarning(message:AccountNotification):message is OperatorWarning {
-  return validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message)||validContactMessageFailedNotice(message);
+  return validBackupTransferNotice(message)||validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message)||validContactMessageFailedNotice(message);
 }

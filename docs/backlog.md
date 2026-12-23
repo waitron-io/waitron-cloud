@@ -445,7 +445,9 @@ implementation or production evidence.
   monitoring and additional service units remain open; define costs, allowances and
   outage policy before using totals for billing. See [scope and remaining work](backlog/usage-metering.md).
 - **Data lifecycle.** Local backup capture, retention, verification and recovery are
-  implemented. Production custody, release
+  implemented. The [operator command](authenticated-captures.md#assign-storage-to-a-real-venue)
+  uses an existing bucket. A paired file restore and the next scheduled upload
+  still need checking before deployment. Production custody, release
   qualification, provider isolation, capacity and lifecycle policies remain open.
   The venue-level test worker can use bounded disk scratch. Raising the 512 MiB
   ceiling still needs year-sized recovery. The pinned LAN checker verified a small

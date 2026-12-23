@@ -6,11 +6,11 @@ import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {login} from '@waitron-cloud/identity';
-import {SignupStore,RegistrationStore,InstallationStore,MonitorWorker,encodeMachine,transaction,createLeaseIssuer} from '@waitron-cloud/registration';
+import {PairingStore,pairingPayload,SignupStore,RegistrationStore,InstallationStore,MonitorWorker,encodeMachine,transaction,createLeaseIssuer} from '@waitron-cloud/registration';
 import {database} from '../../account-http/test/fixtures.ts';
 import {BackupKeyVault} from '../src/keys.ts';
 import {BackupCaptures} from '../src/captures.ts';
-import {BackupCatalogue,checkedRecoveryPoints} from '../src/catalogue.ts';
+import {BackupCatalogue,pointKeys,checkedRecoveryPoints} from '../src/catalogue.ts';
 import {prepareVerification} from '../src/verification-admission.ts';
 import {switchPreparationVenue} from '../../registration/src/pairing.ts';
 import {BackupRecovery,recoveryPayload} from '../src/recovery.ts';
@@ -400,4 +400,31 @@ test('recovered scope: replacement inspection and completion refuse outside sess
  await assert.rejects(f.store.inspect(f.t.id,f.session.token,f.session.csrfToken),/permission_denied/);
  await assert.rejects(f.store.complete(f.t.id,f.session.token,f.session.csrfToken,{oldInstallationId:f.installed.installationId,oldServerUnavailable:true,confirmReplacement:true}),/permission_denied/);
  await setRecoveryScope(db.pool,f.owner.accountId,f.owner.organisationId);assert.equal((await f.store.inspect(f.t.id,f.session.token,f.session.csrfToken))?.state,'awaiting_owner');
+});
+
+test('a pending Cloud restore cannot displace a box connected after a file restore',async()=>{
+ const f=await ready(true);
+ await f.store.machine('prepare',f.envelope('prepare'));
+ const pairing=new PairingStore(db.pool),key=generateKeyPairSync('ed25519');
+ const attempt={origin,action:'start' as const,requestId:randomUUID(),publicKey:key.publicKey.export({type:'spki',format:'der'}).toString('base64url'),
+   environment:'production' as const,issuedAt:Date.now(),venueName:'',venueId:f.installed.venueId,code:'12345678',organisationId:'',legalBusinessId:''};
+ await pairing.start(attempt);
+ const {organisationId,legalBusinessId}=f.owner;
+ await pairing.approve(attempt.requestId,attempt.code,organisationId,legalBusinessId,f.session.token,f.session.csrfToken,f.installed.installationId);
+ const bytes=pairingPayload({...attempt,action:'complete',code:'',organisationId,legalBusinessId});
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},
+   leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),
+   captures:{vault:f.vault,objects(){throw Error();},async grant(){throw Error();}}});
+ const response=await app.request(origin+'/api/pairing/complete',{method:'POST',headers:{'content-type':'application/json'},
+   body:JSON.stringify({payload:bytes.toString('base64url'),signature:sign(null,bytes,key.privateKey).toString('base64url')})},{incoming:{socket:{remoteAddress:'192.0.2.27'}}});
+ assert.equal(response.status,200,await response.clone().text());
+ await assert.rejects(f.store.complete(f.t.id,f.session.token,f.session.csrfToken,confirm(f)),/conflict/);
+ const {installationId}= (await response.json()).registration;
+ const copy=await f.catalogue.reserveCapture(installationId,randomUUID()),archive=Buffer.from('next encrypted archive');
+ f.objects.set(copy.incomingKey,archive);
+ const next=await f.catalogue.publish(installationId,copy.id,{...receipt(archive),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+ assert.equal(next.keyVersion,2);
+ assert.deepEqual((await db.pool.query('SELECT id FROM backup_points WHERE venue_id=$1 AND NOT deleting AND deleted_at IS NULL ORDER BY key_version',[attempt.venueId])).rows,[{id:f.point.id},{id:next.id}]);
+ const original=await transaction(db.pool,c=>pointKeys(c,f.vault,attempt.venueId,f.point.keyVersion));
+ assert.equal(original.recoveryKey,f.capture.keys.recoveryKey);
 });

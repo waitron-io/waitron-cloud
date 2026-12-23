@@ -930,3 +930,98 @@ test('the signed status reply says the venue belongs to another business until i
   assert.equal((await browser('approve',choice(box))).status,200);
   const approved=await (await box.call('status')).json();assert.equal(approved.state,'awaiting_local');assert.equal(Object.hasOwn(approved,'refusal'),false);
 });
+
+import {spawnSync} from 'node:child_process';
+const master=randomBytes(32);
+const storageEnv={
+  DATABASE_URL:process.env.TEST_DATABASE_URL,CLOUD_BACKUP_MASTER_KEY:master.toString('hex'),
+  CLOUD_BACKUP_ENDPOINT:'https://store.test',CLOUD_BACKUP_REGION:'local',
+  CLOUD_BACKUP_ACCESS_KEY:'operator',CLOUD_BACKUP_SECRET_KEY:'secret',
+  CLOUD_BACKUP_AUTHORITY:JSON.stringify({issuer:'https://identity.test',audience:'backup',keyId:'fixture',
+    privateKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString(),
+    roles:{capture:'upload',stream:'stream',restore:'restore'}})
+};
+function provision(venue:string,bucket='venue-one',configured=true){
+  return spawnSync(process.execPath,[new URL('../../backups/src/provision-snapshot-cli.ts',import.meta.url).pathname,venue,bucket],
+    {encoding:'utf8',env:{PGOPTIONS:'-c search_path='+db.schema,DATABASE_URL:process.env.TEST_DATABASE_URL,...(configured?storageEnv:{})}});
+}
+async function connectBox(environment:'production'|'test'='production',venueId='',replacingInstallationId?:string){
+  const box=machine();Object.assign(box.c,{environment,venueId});
+  assert.equal((await box.call('start')).status,200);
+  assert.equal((await browser('approve',{...choice(box),replacingInstallationId})).status,200);
+  const completed=await box.call('complete');
+  assert.equal(completed.status,200,await completed.clone().text());
+  return {box,...(await completed.json()).registration};
+}
+const place=async()=> (await db.pool.query('SELECT installation_id,active_key_version,bucket FROM backup_locations')).rows;
+test('the operator assigns a snapshot place only to an active real venue and repeats without resetting it',async()=>{
+  const first=await connectBox();
+  const result=provision(first.venueId);
+  assert.equal(result.status,0,result.stderr);
+  assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:"venue-one"}]);
+  const practice=await connectBox('test');
+  assert.equal(provision(practice.venueId,'practice-test').status,1);
+  const second=await connectBox();
+  assert.equal(provision(second.venueId).status,1);
+  assert.equal(provision(second.venueId,'venue-two',false).status,1);
+  await db.pool.query("UPDATE installation_services SET state='failed' WHERE installation_id=$1 AND service='retained_snapshots'",[first.installationId]);
+  assert.equal(provision(first.venueId).status,0);
+  assert.equal((await db.pool.query("SELECT state FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'",[first.installationId])).rows[0].state,'failed');
+  await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[second.installationId]);
+  assert.equal(provision(second.venueId,'venue-two').status,1);
+  assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:'venue-one'}]);
+});
+
+import {accountMail} from '../../registration/src/account-mail.ts';
+async function withStorage(){
+  const captures={vault:new BackupKeyVault(master),customerSnapshotsOnly:true,
+    objects(){throw Error('unexpected storage request');},async grant(){throw Error('unexpected storage grant');}};
+  app=createAccountApp({leaseIssuer:issuer,factor:{keys:null,policy:emailLoginPolicy},pool:db.pool,
+    outbox:db.outbox,config:settings(),operatorAccountId:owner.accountId,captures});
+  const first=await connectBox();
+  assert.equal(provision(first.venueId).status,0);
+  return {first,catalogue:new BackupCatalogue(db.pool,captures.vault,captures.objects,'existing',undefined,true)};
+}
+for(const removed of [false,true])test('Connect keeps the snapshot place '+(removed?'after removal':'on replacement'),async()=>{
+  const {first,catalogue}=await withStorage();
+  if(removed)await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[first.installationId]);
+  const next=await connectBox('production',first.venueId,removed?undefined:first.installationId);
+  assert.equal((await next.box.call('complete')).status,200);
+  assert.deepEqual(await place(),[{installation_id:next.installationId,active_key_version:2,bucket:'venue-one'}]);
+  await assert.rejects(catalogue.reserveCapture(first.installationId,randomUUID()),/revoked/);
+  assert.equal((await catalogue.reserveCapture(next.installationId,randomUUID())).keyVersion,2);
+});
+test('Connect survives a snapshot place failure, warns once and allows operator repair',async t=>{
+  const {first}=await withStorage();
+  await db.pool.query('ALTER TABLE backup_locations ADD CONSTRAINT simulate_failure CHECK(active_key_version=1)');
+  const alarm=t.mock.method(console,'error',(..._args:unknown[])=>{});
+  const next=await connectBox('production',first.venueId,first.installationId);
+  assert.equal((await next.box.call('complete')).status,200);
+  assert.deepEqual(await place(),[{installation_id:first.installationId,active_key_version:1,bucket:'venue-one'}]);
+  assert.ok(alarm.mock.calls.some(call=>call.arguments.includes(first.venueId)));
+  const notices=await db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice'");
+  assert.equal(notices.rowCount,1);
+  const notice=db.outbox.open(notices.rows[0]);
+  assert.equal(notice.email,'owner@example.test');
+  const message=accountMail(new URL(origin),'operator_notice',notice);
+  assert.match(message.text,/backup/i);assert.ok(message.text.includes(first.venueId));
+  await db.pool.query('ALTER TABLE backup_locations DROP CONSTRAINT simulate_failure');
+  assert.equal(provision(first.venueId).status,0);
+  assert.deepEqual(await place(),[{installation_id:next.installationId,active_key_version:2,bucket:'venue-one'}]);
+});
+
+test('Connect still completes when a policy update locks the snapshot place transfer',async()=>{
+  const {first}=await withStorage();
+  const locker=await db.secondPool.connect();
+  try{
+    await locker.query('BEGIN');
+    await locker.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR UPDATE');
+    await db.pool.query("SET statement_timeout='800ms'");
+    const next=await connectBox('production',first.venueId,first.installationId);
+    assert.notEqual(next.installationId,first.installationId);
+    assert.equal((await db.pool.query("SELECT 1 FROM email_outbox WHERE kind='operator_notice'")).rowCount,1);
+  }finally{
+    await locker.query('ROLLBACK');locker.release();
+    await db.pool.query('RESET statement_timeout');
+  }
+});
