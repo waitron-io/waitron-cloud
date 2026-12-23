@@ -3666,11 +3666,15 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   Nothing reaches the kitchen and no receipt exists until the money is confirmed. The page then opens
   `/_order/o/<orderKey>` as the order's address and [starts the payment](#paying). **Proposed**: one press
   of **Pay** makes both requests, so that starting a payment is one path for collection and tables.
+- **A collection order that comes to `"0.00"`** is `400 request.invalid` with the field `dishes`, from `check` and `orders`, whatever `expectedTotal`
+  says: an online payment cannot take 0.00. If a dish or the time is refused too, the answer is those `differences` instead. This is for collection only.
 - A repeat returns the same `orderKey`. The box must be able to make the key again, for example from the
   order's id and a key of its own, because it keeps no readable copy.
 - **Table**: on a table that is free, or [counts as free](#the-visitors-pass), the first order seats the party, in the same step as the dishes. `newBill` makes the bill with
   its first order; there it is the party's first bill. The box decides which courses go now and
   which wait.
+- **Until part 6b of A2276**, an order with `newBill` at a seated table is `400 request.invalid` with the field `table.bill`, never `table.seated`: a
+  phone can order only on a bill that is already there.
 - **A table staff seated**: until the party has an answer about allergies, `askGuests` is true and an order without `party` is refused with
   `409 table.guests_needed`. The page then asks both questions and sends the order again. **Proposed**: `check` never answers
   `table.guests_needed`, `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
@@ -3699,14 +3703,14 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, or a bill that is not one of the visit's. `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`; a wrong part inside is named instead, such as `listId` or `optionSelections.x` |
+| 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, or a [collection order at `"0.00"`](#sending-an-order). `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`; a wrong part inside is named instead, such as `listId` or `optionSelections.x` |
 | 401 | `pass.invalid` | `table` without a valid table visit |
 | 409 | `order.changed` | A price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
 | 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
-| 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled |
+| 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or its receipt is already issued. A card payment or refund waiting on it is answered first, with the next two codes |
 | 409 | `bill.payment_in_progress` | A card payment waits on that bill |
 | 409 | `bill.refund_in_progress` | A refund waits on that bill |
 | 409 | `submission.id_reused` | The same id with another body or pass |
@@ -3829,7 +3833,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `split.too_many` `{left}` | `share` for more people than are left |
 | `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed |
 | `payment.not_offered` | The venue has no online payment account |
-| `bill.closed` `{billId}` | As when ordering |
+| `bill.closed` `{billId}` | That bill is paid, merged away or cancelled |
 
 **The box saves first, then answers.** It saves the payment, or the wish to stop it, before it asks SumUp, and never answers before
 that save. It then waits at most half a second for SumUp, answers, and carries on with the same SumUp call. If it cannot save
