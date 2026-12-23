@@ -10,13 +10,13 @@ address. On 22 December 2026 an invited owner signed up, paired a Waitron
 server run from source and reset a password on this stack in a local rehearsal with a captured mailbox. The Spain pilot
 still needs the owner to do the [live email step](../production-email-implementation.md#what-the-live-step-needs)
 at Amazon Paris (the code accepts it),
-Waitron A2269 so that an ordinary box can connect during Prepare,
 a real snapshot upload and restore across [go-live](../../deploy/one-host/README.md#take-a-preparation-venue-live)
 before `CLOUD_PREPARATION_GO_LIVE` is turned on,
-a menu request limit that suits a venue's shared Wi-Fi,
 the guest-only tunnel and menu switch qualified on the Spain deployment,
-a public guest check on the production setup, the open backup steps below
-and sizing of the complete workload.
+a public guest check on the production setup, and the open backup steps below.
+The whole stack fitted a local virtual machine of the pilot machine's size (2 GB) on 22 and 23 December 2026,
+with about 1,000 MB to spare. With one address flooding the menu, the portal just missed its speed target.
+Still open: confirm the speed from the pilot machine's own processor figures.
 On 22 December 2026 the [menu gateway and certificate worker](../../deploy/one-host/README.md#add-the-guest-menu)
 served real Waitron boxes in a local rehearsal, and one venue kept its menu address
 at go-live. It used stand-ins for AWS, Let's Encrypt, the tax agency check and the Waitron release.

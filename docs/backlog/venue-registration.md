@@ -27,9 +27,9 @@ attempt limits and binding.
 
 ## Open
 
-- Qualify setup pairing version 4 with the released Waitron client on a
-  fresh installed test box. Sign-in and signup during initial setup, address
-  lookup, and test relay use during setup remain open. The
+- Qualify setup pairing version 5 with the released Waitron client on a
+  fresh installed test box. Setup can sign in to Cloud during Prepare. Qualifying
+  that and sign-up, address lookup and test relay use during setup remains open. The
   [setup pairing plan](../superpowers/plans/2026-11-20-cloud-setup-pairing.md)
   tracks that slice.
 - Test that restoring data alone does not grant primary authority and that a returning

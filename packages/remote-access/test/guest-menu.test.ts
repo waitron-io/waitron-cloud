@@ -179,6 +179,10 @@ test('ordinary Cloud serves the saved menu only for its current customer box and
  assert.equal(await check(f.venueId,f.installationId,preparation.id,`staff-${menuName}`),404);
  await db.pool.query('UPDATE installations SET revoked_at=now() WHERE id=$1',[f.installationId]);
  assert.equal(await check(f.venueId,f.installationId,preparation.id,menuName),404);
+ const replacement=await registerGuestMenuInstallation(db.pool,f.owner,'test',f.venueId);
+ await db.pool.query('UPDATE remote_placements SET installation_id=$1 WHERE venue_id=$2',[replacement.installationId,f.venueId]);
+ assert.equal(await check(f.venueId,f.installationId,preparation.id,menuName),404);
+ assert.equal(await check(f.venueId,replacement.installationId,preparation.id,menuName),204);
  await db.pool.query("UPDATE venues SET demo_expires_at=now()-interval '1 second' WHERE id=$1",[demo.venueId]);
  assert.equal(await check(demo.venueId,demo.installationId,preparation.id,`v-${demo.venueId}.lasting-menu.example.test`),404);
 });

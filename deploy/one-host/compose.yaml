@@ -10,6 +10,14 @@ x-logging: &logging
 
 x-database-url: &database-url postgresql://cloud:${CLOUD_DB_PASSWORD:?set CLOUD_DB_PASSWORD}@postgres:5432/cloud
 
+# Each check starts a program, so look often only while starting.
+x-health-timing: &health-timing
+  interval: 30s
+  timeout: 2s
+  retries: 3
+  start_period: 90s
+  start_interval: 2s
+
 services:
   postgres:
     image: postgres:18-alpine
@@ -18,11 +26,9 @@ services:
       POSTGRES_DB: cloud
       POSTGRES_PASSWORD: ${CLOUD_DB_PASSWORD:?set CLOUD_DB_PASSWORD}
     healthcheck:
+      <<: *health-timing
       # TCP is available only after the init process hands off to the final server.
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, cloud, -d, cloud]
-      interval: 2s
-      timeout: 2s
-      retries: 30
     networks: [private]
     volumes:
       - postgres-data:/var/lib/postgresql
@@ -80,10 +86,8 @@ services:
       migrate:
         condition: service_completed_successfully
     healthcheck:
+      <<: *health-timing
       test: [CMD-SHELL, 'curl --fail --silent --header "Host: $${CLOUD_PORTAL_ORIGIN#https://}" http://127.0.0.1:3000/api/health/ready']
-      interval: 2s
-      timeout: 2s
-      retries: 30
     networks:
       private:
         ipv4_address: 10.79.0.3
@@ -180,10 +184,8 @@ services:
       GATEWAY_BOT_KEY: /keys/bot.key
       GATEWAY_WIREGUARD_KEY: /keys/wireguard.key
     healthcheck:
+      <<: *health-timing
       test: [CMD, node, deploy/test-cloud/gateway-health.mjs]
-      interval: 2s
-      timeout: 2s
-      retries: 30
     networks:
       private:
         ipv4_address: 10.79.0.4

@@ -381,7 +381,8 @@ implementation or production evidence.
   qualification and production billing remain open. See [launch item 3](#launch-platform-work-in-priority-order)
   and [the detail](backlog/billing.md#portal-pages-and-test-payments).
 - **Venue and node registration.** Qualify the installed-box sign-in with the released
-  Waitron client. Initial setup still needs sign-in, signup and access to basic services.
+  Waitron client. Setup can sign in to Cloud during Prepare; qualify that, sign-up and the setup
+  services on a released Waitron box.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous
@@ -397,10 +398,9 @@ implementation or production evidence.
   passed a local rehearsal of sign-up, pairing and password reset. The live portal has no customers.
   Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
-  Waitron A2269, a real snapshot upload and restore across go-live, a menu request limit that suits
-  shared Wi-Fi, the menu switch and a public guest check, and switching on the nightly backup with one
-  real restore from Paris. **The live portal certificate ends on 7 March 2027** unless automatic
-  renewal is switched on. [Every open step](backlog/spain-pilot.md).
+  a real snapshot upload and restore across go-live, the menu switch and a public guest check, and
+  switching on the nightly backup with one real restore from Paris. **The live portal certificate
+  ends on 7 March 2027** unless automatic renewal is switched on. [Every open step](backlog/spain-pilot.md).
 - **Repair actions and Cloud controller (P4).** C39's fact feed, real executors, hosted handover and
   regional failover are open; local rehearsal authorises no provider operation, spending, deployment or
   live mail. [Detail](backlog/production-deployment.md#repair-actions-and-cloud-controller-p4).

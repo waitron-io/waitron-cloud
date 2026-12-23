@@ -234,9 +234,10 @@ sudo test -d "${REMOTE_DIR:?}/out" &&
 Stop if this fails.
 
 Then set `COMPOSE_PROFILES` in `TARGET_ENV` to the source's value, such as `menu,email`, and run
-`target_cloud up -d --wait --wait-timeout 90`. If the backup is less than five minutes old, the gateway
-can stay unhealthy until those five minutes pass, when the menu worker writes a new list. Then run the
-same command again.
+`target_cloud up -d --wait --wait-timeout 90`. If the backup is less than five minutes old, this
+command can fail, because the gateway waits for those five minutes to pass and the menu worker to write a
+new list. Wait until `target_cloud ps` shows the gateway as `healthy`, which can take another half minute,
+then run the same command again.
 
 Sign in to the portal in a fresh browser. If the source ran the guest menu, open a printed menu address
 on a phone that is not on the venue's network. On the box's dashboard, check that Cloud is connected and
