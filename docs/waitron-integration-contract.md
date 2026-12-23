@@ -4048,7 +4048,7 @@ up to 4,096 addresses in memory. Until space frees up, new addresses face only t
 or two bursts either side of a reset can still fill collection slots.
 
 A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the collection limit. For waits of 60 seconds or less
-the page repeats the same request automatically. For longer waits it shows the refusal and keeps the basket without retrying. A `POST` waits up to 5
+the page must repeat the same request automatically. For longer waits it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
 A box that is off says nothing, so its places stay full. Once a box has left a request unanswered, or an ordering reply unfinished, a
 page that finds no free place gets the 503 instead of the 429, until that box answers. A replacement box starts afresh. `/_order/api/`, photos and the allowances for one address keep their 429.

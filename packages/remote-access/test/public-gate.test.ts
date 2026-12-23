@@ -2232,7 +2232,9 @@ test('only a valid collection retry for the same venue gets through a full allow
  t.after(()=>f.close());
  const body=JSON.stringify({collection:{},submissionId:orderId});
  assert.equal((await post(f,{},body)).status,200);
- await assertOrderRefusal(await post(f,{host:other,'x-waitron-sni':other,origin:'https://'+other},body),429,'limit.reached');
+ const elsewhere=()=>post(f,{host:other,'x-waitron-sni':other,origin:'https://'+other},body);
+ await assertOrderRefusal(await elsewhere(),429,'limit.reached');
+ await assertOrderRefusal(await elsewhere(),429,'limit.reached');
  assert.equal((await post(f,{},body)).status,200);
  f.advance(600000);
  const invalid='{"submissionId":"bad"}';
@@ -2246,6 +2248,7 @@ test('a higher setting remembers the first twenty valid IDs even after a missing
  t.after(()=>f.close());
  const send=(i:number)=>post(f,{},JSON.stringify({submissionId:orderId.slice(0,-2)+String(i).padStart(2,'0')}));
  assert.equal((await post(f)).status,200);
+ assert.equal((await send(1)).status,200);
  for(let i=1;i<=21;i++)assert.equal((await send(i)).status,200);
  assert.equal((await send(20)).status,200);
  await assertOrderRefusal(await send(21),429,'limit.reached');

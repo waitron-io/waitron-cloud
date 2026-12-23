@@ -122,7 +122,7 @@ export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForw
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
   authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
 }
-const defaultCollectionLimit=20;
+const defaultCollectionLimit=20,rememberedSubmissions=20;
 export function gatewayPublicGateOptions(env:NodeJS.ProcessEnv,metered:boolean){
  const production=env.NODE_ENV==='production';
  if(production&&metered)throw new Error('guest_menu_metering_incompatible');
@@ -165,8 +165,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const difficulty=options.difficulty??16;if(!Number.isInteger(difficulty)||difficulty<8||difficulty>22)throw new Error('invalid_difficulty');
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
- const collections=new Map<string,{count:number;until:number}>();
- const buckets=new Map<string,{count:number;until:number;ids?:Set<string>}>();
+ const collections=new Map<string,{count:number;until:number;ids?:Set<string>}>();
+ const buckets=new Map<string,{count:number;until:number}>();
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
  const orderFetches=new Set<string>();
@@ -189,7 +189,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  }
  const contactKey=(route:R)=>route.venueId??route.publicHostname;
  /** Milliseconds until this source is admitted; 0 admits it now. */
- function admissionWait(counts:typeof buckets,source:string,limit:number,duration=60000,id?:string):number{
+ function admissionWait(counts:typeof collections,source:string,limit:number,duration=60000,id?:string):number{
   const time=now();
   for(const [key,b]of counts)if(b.until<=time)counts.delete(key);
   let bucket=counts.get(source);
@@ -199,7 +199,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }
   if(id){
    if(bucket.ids?.has(id))return 0;
-   if(bucket.count<limit&&(bucket.ids?.size??0)<20)(bucket.ids??=new Set()).add(id);
+   if(bucket.count<limit&&(bucket.ids?.size??0)<rememberedSubmissions)(bucket.ids??=new Set()).add(id);
   }
   return ++bucket.count<=limit?0:bucket.until-time;
  }
