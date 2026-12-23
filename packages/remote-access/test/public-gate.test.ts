@@ -75,7 +75,7 @@ for(const outcome of ['403','429','network','worker','challenge','success'])test
  }finally{await f.close();}
 });
 async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staffHostname:string;address:string;port:number}>,startedAt:number)=>((category:string|null,observedAt:number)=>void)|undefined,
- liveMenu?:{collectionLimit?:number;authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string;gatewayEnv?:NodeJS.ProcessEnv;gateKey?:Buffer}){
+ liveMenu?:{collectionLimit?:number;retryName?:(host:string)=>boolean;authorize?:NonNullable<PublicGateOptions<SignedRoute>['menu']>['authorize'];match?:NonNullable<PublicGateOptions['menu']>['match'];respond:RequestListener;systemClock?:boolean;additionalRoutes?:SignedRoute[];installationId?:string;gatewayEnv?:NodeJS.ProcessEnv;gateKey?:Buffer}){
  let routed=true,installationId=liveMenu?.installationId??'first-box';
  let now=Date.now(),available=true,disconnect=false,failureStatus=503,mode='normal';
  let start:()=>void=()=>{};const started=new Promise<void>(resolve=>{start=resolve;});
@@ -85,12 +85,12 @@ async function fixture(beginForward?:(route:Readonly<{publicHostname:string;staf
  let upstream=0;let headers:Record<string,unknown>={};
  const venue=httpsServer({key,cert:certificate},(req,res)=>{upstream++;headers=req.headers;start();if(liveMenu&&req.url!=='/public/availability'){liveMenu.respond(req,res);return;}if(mode==='timeout'||mode==='cancel')return;if(mode==='limit'){res.end('x'.repeat(65537));return;}if(mode==='partial'){res.writeHead(200,{'Content-Length':'50'});res.write('partial');setImmediate(()=>res.destroy());return;}if(!available){if(disconnect){req.socket.destroy();return;}res.statusCode=failureStatus;res.end('internal failure at staff.sol.example.test: database offline');return;}res.setHeader('Set-Cookie','staff=private');res.end('available');});await new Promise<void>(r=>venue.listen(0,'127.0.0.1',r));const address=venue.address();assert.ok(address&&typeof address!=='string');
  const gatewayOptions=liveMenu?.gatewayEnv&&gatewayPublicGateOptions(liveMenu.gatewayEnv,false);
- const gate=createPublicGate({collectionLimit:liveMenu?.collectionLimit,key:liveMenu?.gateKey??randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:gatewayOptions?(gatewayOptions.menu&&{...gatewayOptions.menu,port:address.port}):liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu&&!gatewayOptions?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[],...gatewayOptions&&{production:gatewayOptions.production}});
+ const gate=createPublicGate({collectionLimit:liveMenu?.collectionLimit,retryName:liveMenu?.retryName,production:!!liveMenu?.retryName,key:liveMenu?.gateKey??randomBytes(32),now:liveMenu?.systemClock?undefined:()=>now,difficulty:8,ca:certificate,beginForward,menu:gatewayOptions?(gatewayOptions.menu&&{...gatewayOptions.menu,port:address.port}):liveMenu&&{port:address.port,match:liveMenu.match??(path=>path==='/'||path==='/synthetic-menu'||path==='/synthetic-menu/es'?'page':path==='/synthetic-menu/abc.jpg'?'asset':undefined),authorize:liveMenu.authorize??(async()=>true)},routes:()=>routed?[{venueId,installationId,publicHostname:host,staffHostname:'staff.sol.example.test',address:'127.0.0.1',get port(){if(mode==='internal')throw 'secret construction failure';return liveMenu&&!gatewayOptions?1:address.port;}},...liveMenu?.additionalRoutes??[]]:[],...gatewayOptions&&{production:gatewayOptions.production}});
  const server=createServer(gate.handle);await new Promise<void>(r=>server.listen(0,'127.0.0.1',r));const bound=server.address();assert.ok(bound&&typeof bound!=='string');
  const send=(path='/public/availability',extra:Record<string,string>={},method='GET',body?:string)=>new Promise<Response>((resolve,reject)=>{
   const req=request({host:'127.0.0.1',port:bound.port,path,method,headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host,...extra}},res=>{const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('error',reject);res.on('end',()=>{const headers=new Headers();for(const [key,value]of Object.entries(res.headers)){if(Array.isArray(value))for(const v of value)headers.append(key,v);else if(value)headers.set(key,value);}resolve(new Response(res.statusCode===204?null:Buffer.concat(chunks),{status:res.statusCode!,headers}));});});req.on('error',reject);req.end(body);
  });
- return {send,gate,started,bound,withdraw:()=>{routed=false;},replaceBox:()=>{installationId='second-box';},setMode:(value:string)=>{mode=value;},advance:(ms:number)=>{now+=ms;},unavailable:(dropConnection=false,status=503)=>{available=false;disconnect=dropConnection;failureStatus=status;},recover:()=>{available=true;},count:()=>upstream,headers:()=>headers,async close(){server.closeAllConnections();venue.closeAllConnections();await Promise.all([new Promise<void>(r=>server.close(()=>r())),new Promise<void>(r=>venue.close(()=>r()))]);}};
+ return {send,gate,started,bound,withdraw:()=>{routed=false;},replaceBox:()=>{routed=true;installationId='second-box';},setMode:(value:string)=>{mode=value;},advance:(ms:number)=>{now+=ms;},unavailable:(dropConnection=false,status=503)=>{available=false;disconnect=dropConnection;failureStatus=status;},recover:()=>{available=true;},count:()=>upstream,headers:()=>headers,async close(){server.closeAllConnections();venue.closeAllConnections();await Promise.all([new Promise<void>(r=>server.close(()=>r())),new Promise<void>(r=>venue.close(()=>r()))]);}};
 }
 function solve(challenge:string,bits:number){for(let n=0;;n++){const hash=createHash('sha256').update(`${challenge}:${n}`).digest();if(hash.readUInt32BE(0)<2**(32-bits))return n;}}
 
@@ -2267,4 +2267,27 @@ test('guest pages and order replies keep the route installation ID private',asyn
   assert.equal(await response.text(),'guest content',path);
   assert.ok(!JSON.stringify([...response.headers]).includes(installationId),path);
  }
+});
+test('a withdrawn menu gives a bilingual retry and orders get JSON until the box returns',async t=>{
+ let retained=true;
+ const f=await fixture(undefined,{retryName:name=>retained&&name===host,respond:(_req,res)=>res.end('box '+f.count())});
+ t.after(f.close);
+ assert.equal(await (await f.send(menuPath)).text(),'box 1');
+ f.withdraw();
+ const response=await f.send(menuPath,menuAccept);
+ assert.equal(response.status,503);
+ assert.equal(response.headers.get('retry-after'),'1');
+ assert.equal(response.headers.get('cache-control'),'no-store');
+ const html=await response.text();
+ assert.match(html,/Try again shortly/);assert.match(html,/Inténtalo de nuevo en unos instantes/);
+ assert.equal((await f.send('/',{},'HEAD')).status,503);
+ const order=await f.send(orderLive);
+ assert.equal(order.status,503);
+ assert.deepEqual(await order.json(),{error:{code:'venue.unavailable',params:{}}});
+ assert.equal((await f.send('/',{'x-waitron-sni':'other.example.test'})).status,421);
+ assert.equal((await f.send('/public/availability')).status,421);
+ assert.equal((await f.send('/',{},'POST')).status,421);
+ retained=false;assert.equal((await f.send(menuPath)).status,421);
+ assert.equal(f.count(),1);
+ f.replaceBox();assert.equal(await (await f.send(menuPath)).text(),'box 2');
 });

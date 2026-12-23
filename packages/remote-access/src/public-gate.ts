@@ -22,7 +22,7 @@ interface MenuForward<R> {
 export interface PublicGateOptions<R extends PublicGateRoute=PublicGateRoute> {
  collectionLimit?:number;
  key:Buffer;ca?:string|Buffer;routes:()=>R[];difficulty?:number;now?:()=>number;
- menu?:MenuForward<R>;production?:boolean;contacts?:VenueContacts;
+ menu?:MenuForward<R>;production?:boolean;retryName?:(host:string)=>boolean;contacts?:VenueContacts;
  beginForward?:(route:Readonly<R>,startedAt:number)=>((category:ForwardCause|null,observedAt:number)=>void)|undefined;
 }
 function collectionKey(body:Buffer,venue:string):string|false|undefined{
@@ -404,9 +404,18 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   try{
    const ip=req.headers['x-waitron-client-ip'],sni=req.headers['x-waitron-sni'],host=req.headers.host?.split(':')[0];
    if(typeof ip!=='string'||!isIP(ip)||typeof sni!=='string'||host!==sni||![sni,sni+':443'].includes(req.headers.host??'')){counters.rejected++;reply(421);return;}
-   const route=options.routes().find(r=>r.publicHostname===host);if(!route){counters.rejected++;reply(421);return;}
+   const route=options.routes().find(r=>r.publicHostname===host);
    const path=req.url??'',availability=availabilityPaths.includes(path),menu=options.menu;
    const order=menu&&matchOrderPath(path);
+   if(!route){
+    counters.rejected++;
+    if(options.production&&menu&&options.retryName?.(host)){
+     const headers={'Retry-After':'1'};
+     if(order?.api){reply(503,JSON.stringify({error:{code:orderRefusals[503],params:{}}}),'application/json',headers);return;}
+     if((req.method==='GET'||req.method==='HEAD')&&menuPagePath(path)){reply(503,undefined,undefined,headers,true);return;}
+    }
+    reply(421);return;
+   }
    // A query must never turn a Cloud endpoint into a menu route.
    const kind=order?'order':menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
    const source=sourceBucket(ip);

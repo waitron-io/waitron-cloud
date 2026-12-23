@@ -1,7 +1,7 @@
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {PairingError,PairingStore,RelayError,SetupPairingStore,privateManagementOrigin,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
+import {OtherBusinessError,PairingError,PairingStore,RelayError,SetupPairingStore,privateManagementOrigin,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
 import type {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import type {CustomerMenuCells} from '@waitron-cloud/remote-access/guest-menu';
@@ -141,5 +141,10 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
   }
   if(action==='businesses')return c.json({businesses:await store.businesses(token)});
   const body=await readAccountBody(c.req.raw,action==='approve'?['requestId','code','organisationId','legalBusinessId']:['requestId','code'],action==='approve'?['replacingInstallationId']:[]);
-  return c.json(await (action==='inspect'?store.inspect(body.requestId!,body.code!,token,csrf):store.approve(body.requestId!,body.code!,body.organisationId!,body.legalBusinessId!,token,csrf,body.replacingInstallationId)));
+  if(action==='inspect')return c.json(await store.inspect(body.requestId!,body.code!,token,csrf));
+  try{return c.json(await store.approve(body.requestId!,body.code!,body.organisationId!,body.legalBusinessId!,token,csrf,body.replacingInstallationId));}
+  catch(error){
+    if(error instanceof OtherBusinessError)throw new AccountHttpError(403,error.reason);
+    throw error;
+  }
 }

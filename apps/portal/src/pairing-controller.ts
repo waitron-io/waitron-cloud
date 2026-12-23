@@ -43,6 +43,7 @@ export class PairingController {
   }
   /** The box this request would end, until the owner approves it. */
   get replacing(){return this.view?.state==='awaiting_cloud'?this.view.replacing:undefined;}
+  get businessError(){return this.businesses.length>1&&(this.error==='pairChoice'||this.error==='pairOtherBusiness')?this.error:undefined;}
   get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
   get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
   #ready(){return !!this.requestId&&!!this.#account&&this.#eligible&&!this.pending&&!this.waiting;}
@@ -50,7 +51,7 @@ export class PairingController {
     this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
     const cause=bodyRefusal(result);
     this.error=cause?write&&this.replacing?`requestBody${cause}`:`${write?'pairingApprove':'pairing'}Request${cause}`:result.code==='enrollment_required'?'pairEnrollment':result.code==='proof_required'?'actionProofUnavailable':result.status===429?'limited':result.status===401?'pairSession':result.code==='pairing_unavailable'?'pairUnavailable'
-      :result.status===403||result.code==='binding_conflict'?'pairPermission':write&&(result.status===0||result.status>=500)?'pairUncertain':'unavailable';
+      :result.code==='venue_in_other_business'?'pairOtherBusiness':result.status===403||result.code==='binding_conflict'?'pairPermission':write&&(result.status===0||result.status>=500)?'pairUncertain':'unavailable';
   }
   async load(){
     if(!this.#ready())return;this.pending=true;this.error=undefined;const generation=this.#generation;this.#changed();

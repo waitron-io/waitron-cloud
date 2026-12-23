@@ -122,6 +122,16 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.getByRole('alert').count(), 0);
       assert.equal(await page.locator('#business-error').textContent(), '');
       assert.equal(api.writes.length, before);
+      await choice.selectOption(businesses[0]!.legalBusinessId);
+      api.fail({status:403,error:'venue_in_other_business'});await approve.click();
+      const reason=locale==='en'?'This venue belongs to a different business.':'Este local pertenece a otro negocio.';
+      await page.getByText(reason,{exact:true}).waitFor();
+      assert.equal(await page.locator('#business-error').textContent(),reason);
+      assert.equal(await choice.getAttribute('aria-invalid'),'true');
+      if(process.env.PAIRING_CHOICE_RECEIPT_DIR)await page.screenshot({path:`${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-wrong.png`,fullPage:true});
+      await choice.selectOption(businesses[1]!.legalBusinessId);
+      assert.equal(await page.locator('#business-error').textContent(),'');
+      assert.equal(await choice.getAttribute('aria-invalid'),'false');
       api.fail(undefined); await approve.click(); await page.getByText(c.pairApproved, {exact: true}).waitFor();
       assert.deepEqual(api.writes.at(-1), {path: '/pairing/approve', body: {requestId, code: '12345678', organisationId: businesses[1]!.organisationId, legalBusinessId: businesses[1]!.legalBusinessId}});
       assert.deepEqual(await page.locator('dt, dd').allTextContents(), locale === 'en'

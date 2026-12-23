@@ -6,7 +6,7 @@ export const guestConnections=400;
 // A venue's phones share one address: 60 of them, each with this many requests open, fit under the address's limit.
 const requestsPerConnection=4,requestsPerAddress=250;
 export const guestMenuAuthority={host:'10.79.0.3',port:3445};
-interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;hostedStaff?:HostedStaffRoute}
+interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;retryNames?:string[];hostedStaff?:HostedStaffRoute}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
  const value=env.GATEWAY_LIVE_GUEST_MENU??'0';
  if(value==='0')return false;
@@ -57,6 +57,10 @@ export function renderHaproxy(routes:GatewayRoute[],o:HaproxyOptions):string{
   ...(o.guestOnly?[]:[`  use_backend venue_${r.installationId.replaceAll('-','')} if { req.ssl_sni -m str ${r.staffHostname} }`]),
   `  use_backend public_tls if { req.ssl_sni -m str ${r.publicHostname} }`,
  ]).join('\n');
+ const retries=o.guestOnly?(o.retryNames??[]).map(name=>{
+  if(!isHostname(name))throw new Error('invalid_gateway_options');
+  return '  use_backend public_tls if { req.ssl_sni -m str '+name+' }\n';
+ }).join(''):'';
  const backends=o.traffic?routes.map(r=>(['user','ops'] as const).map(kind=>`backend ${name(r,kind,'staff')}
   server venue ${r.address}:${r.port} maxconn 32
 backend ${name(r,kind,'public')}
@@ -88,7 +92,7 @@ ${o.proxySource?`  tcp-request connection expect-proxy layer4 if { src ${o.proxy
 ${limits}  tcp-request content accept if { req.ssl_hello_type 1 }
 ${o.traffic?`  acl traffic_operational src ${o.traffic.operationalSources.join(' ')}\n`:''}  use_backend acme_alpn if { req.ssl_alpn -m str acme-tls/1 }
 ${selectors}
-${hosted?`  use_backend hosted_staff if { req.ssl_sni -m str ${hosted.hostname} }\n`:``}  default_backend denied
+${retries}${hosted?`  use_backend hosted_staff if { req.ssl_sni -m str ${hosted.hostname} }\n`:``}  default_backend denied
 backend denied
   tcp-request content reject
 backend acme_alpn

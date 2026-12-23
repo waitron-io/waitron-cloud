@@ -9,6 +9,10 @@ import {recordSecurityAuditEvent} from './security-audit.ts';
 import {AccountActionProofError} from './account-action-proof.ts';
 import {requireConnectionProof,requirePendingConnectionProof} from './connection-proof.ts';
 import {ordinaryOrganisationSql} from './account-businesses.ts';
+export class OtherBusinessError extends PairingError {
+  readonly reason='venue_in_other_business';
+  constructor(){super('permission_denied');}
+}
 interface Row {
   cloud_session_id?:string|null;cloud_security_revision?:number|null;
   id:string;public_key:string;requested_venue_id:string|null;venue_name:string|null;environment:string;code_hash:string;expires_at:Date;
@@ -67,10 +71,11 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
 }
 /** Notes on the request whether this owner chose a business that does not hold the venue. Anybody but an owner of the organisation that holds it changes nothing. */
 async function noteOtherBusiness(client:PoolClient,row:Row,account:string,org:string,business:string){
-  await client.query(`UPDATE pairing_requests p SET venue_in_other_business=(v.organisation_id,v.legal_business_id)<>($2,$3) FROM venues v
+  const result=await client.query<{venue_in_other_business:boolean}>(`UPDATE pairing_requests p SET venue_in_other_business=(v.organisation_id,v.legal_business_id)<>($2,$3) FROM venues v
     JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$4 AND m.is_owner
     WHERE p.id=$1 AND v.id=p.requested_venue_id AND v.environment=p.environment AND ${organisationScopeSql('m.account_id','m.organisation_id')}
-      AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.id,org,business,account]);
+      AND ${ordinaryOrganisationSql('m.organisation_id')} RETURNING p.venue_in_other_business`,[row.id,org,business,account]);
+  return result.rows[0]?.venue_in_other_business;
 }
 /** Joins `i` (installations) to its last contact, else when it was connected, and whether that is recent. */
 const installationContactSql=`CROSS JOIN LATERAL (SELECT t.contact_at,t.contact_at>clock_timestamp()-interval '5 minutes' AS recent FROM (
@@ -216,8 +221,9 @@ export class PairingStore {
           if(preparation.organisation_id!==choice.org||preparation.legal_business_id!==choice.business)throw new PairingError('permission_denied');
         }else{
           await permission(client,session.accountId,choice.org,choice.business);
-          await noteOtherBusiness(client,row,session.accountId,choice.org,choice.business);
+          const mismatch=await noteOtherBusiness(client,row,session.accountId,choice.org,choice.business);
           await client.query('SAVEPOINT noted');noted=true;
+          if(mismatch)throw new OtherBusinessError();
           await requestedVenue(client,row,choice.org,choice.business);
         }
         prior=await priorBox(client,row,session.accountId);

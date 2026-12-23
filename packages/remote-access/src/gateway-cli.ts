@@ -66,7 +66,8 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
  let names:string[]=[];if(certificateRefresh==='1')try{names=await readdir(publicCertificates);}catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='ENOENT'))throw error;}
  const certificates=await Promise.all(names.filter(name=>name.endsWith('.pem')).sort().map(async name=>[name,createHash('sha256').update(await readFile(join(publicCertificates,name))).digest('hex')]));
  const envelope=trafficOptions?JSON.parse(await readFile(join(root,'accepted.json'),'utf8')):undefined;
- const fingerprint=gatewayTrafficFingerprint(routes,certificates,envelope,hostedStaff);if(fingerprint===lastRoutes&&alive())return;
+ const retryNames=gateOptions.production&&gateOptions.menu?authority.retryNames:[];
+ const fingerprint=gatewayTrafficFingerprint(routes,certificates,envelope,hostedStaff)+JSON.stringify(retryNames);if(fingerprint===lastRoutes&&alive())return;
  if(trafficRuntime&&routes.length===0){await stop();return;}
  const processId=trafficOptions?randomUUID():undefined;
  const traffic=trafficOptions?trafficManifestOptions(trafficOptions,envelope,trust,cell,routes,processId!):undefined;
@@ -74,7 +75,7 @@ async function apply(routes:GatewayRoute[],hostedStaff?:HostedStaffRoute){
  if(trafficOptions)await mkdir(trafficOptions.socketDirectory,{recursive:true,mode:0o700});
  await atomic('wireguard.conf',`[Interface]\nPrivateKey = ${wgKey}\nListenPort = 51820\n\n${renderWireGuard(routes)}`);
  run('wg',['syncconf','wg-cloud',join(root,'wireguard.conf')]);
- await atomic('haproxy.cfg',renderHaproxy(routes,{port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:publicCertificates,traffic,hostedStaff,guestOnly:gateOptions.production,...(process.env.GATEWAY_PROXY_SOURCE?{proxySource:process.env.GATEWAY_PROXY_SOURCE}:{})}));
+ await atomic('haproxy.cfg',renderHaproxy(routes,{port:443,publicTlsPort:8444,gatePort:8080,certificateDirectory:publicCertificates,traffic,hostedStaff,retryNames,guestOnly:gateOptions.production,...(process.env.GATEWAY_PROXY_SOURCE?{proxySource:process.env.GATEWAY_PROXY_SOURCE}:{})}));
  run('haproxy',['-c','-f',join(root,'haproxy.cfg')]);
  const previousPid=trafficRuntime&&currentTraffic?trafficRuntime.pid(currentTraffic):current?.pid;
  // The traffic supervisor must retain the predecessor's stats socket through its final sample.
@@ -101,7 +102,7 @@ try{savedContacts=await readFile(join(root,'contacts.json'),'utf8');contacts.loa
 catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='ENOENT'))console.error('gateway.contacts_unavailable');}
 const gate=createPublicGate<GatewayRoute>({contacts,beginForward:(route,startedAt)=>forwardReports.beginForward(route,startedAt),
  key:await readFile(botKeyFile),ca:process.env.GATEWAY_UPSTREAM_CA?await readFile(process.env.GATEWAY_UPSTREAM_CA):undefined,routes:()=>authority.routes,
- ...gateOptions});
+ retryName:name=>authority.retryNames.includes(name),...gateOptions});
 const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000},gate.handle);server.maxConnections=guestConnections;
 await new Promise<void>(resolve=>server.listen(8080,'127.0.0.1',resolve));
 // Delivery can wait seconds per child. Authority expiry and withdrawal must keep their own clock.

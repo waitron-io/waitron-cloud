@@ -53,7 +53,7 @@ export function screen(app: PortalApp) {
   const returnRow = app.error === 'pairUnavailable' ? app.returnRow : undefined;
   const refusal = returnRow ? undefined : app.error ?? (signingIn && !app.authenticator.requiredField ? app.authenticator.error : undefined)
     ?? (app.path === '/reset-password' && !app.ownerRecovery.passwordError ? app.ownerRecovery.error : undefined)
-    ?? (app.path === '/connect' && !app.pairing.codeError && app.pairing.error !== 'pairChoice' ? app.pairing.error : undefined)
+    ?? (app.path === '/connect' && !app.pairing.codeError && !app.pairing.businessError ? app.pairing.error : undefined)
     ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
   const passkeyRefusal = returnRow === 'passkey' ? c.pairUnavailable : signingIn && !returnRow && !refusal && app.passkeys.error ? c[app.passkeys.error] as string : '';
   const refusalText = refusal ? c[refusal] as string : '';

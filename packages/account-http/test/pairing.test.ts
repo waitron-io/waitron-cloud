@@ -923,7 +923,7 @@ test('the signed status reply says the venue belongs to another business until i
   const legalBusinessId=randomUUID();
   await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Second SL','ES')",[legalBusinessId,owner.organisationId]);
   const box=machine();box.c.venueId=venueId;const {expiresAt}=await (await box.call('start')).json();
-  const refused=await browser('approve',{...choice(box),legalBusinessId});assert.equal(refused.status,403);assert.deepEqual(await refused.json(),{error:'permission_denied'});
+  const refused=await browser('approve',{...choice(box),legalBusinessId});assert.equal(refused.status,403);assert.deepEqual(await refused.json(),{error:'venue_in_other_business'});
   const waiting={requestId:box.c.requestId,venueId,environment:'test',expiresAt,state:'awaiting_cloud'};
   const status=await box.call('status');assert.equal(status.status,200);assert.deepEqual(await status.json(),{...waiting,refusal:'venue_in_other_business'});
   assert.deepEqual(await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json(),waiting);

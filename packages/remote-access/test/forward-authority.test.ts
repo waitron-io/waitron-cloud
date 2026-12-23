@@ -50,3 +50,20 @@ test('restart with the hosted till disabled closes the cached pilot and retains 
  await authority.accept(signed({...v1,sequence:3}));
  assert.deepEqual(authority.routes,[route]);
 });
+
+test('a withdrawn printed name can show a refusal only until its last signed expiry',async()=>{
+ let time=now;
+ const make=()=>new GatewayAuthority(keys.publicKey,cellId,{persist:async()=>{},apply:async()=>{},close:async()=>{}},()=>time);
+ const authority=make(),publicHostname='v-'+route.venueId+'.example.test';
+ await authority.accept(signed({...v1,routes:[{...route,publicHostname}]}));
+ await authority.accept(signed({...v1,sequence:2,expiresAt:now+120000,routes:[{...route,publicHostname}]}));
+ const empty=signed({...v1,sequence:3,routes:[]});
+ await authority.accept(empty);
+ assert.deepEqual(authority.routes,[]);
+ assert.deepEqual(authority.retryNames,[publicHostname]);
+ const restarted=make();await restarted.restore(empty);
+ assert.deepEqual(restarted.retryNames,[]);
+ await authority.accept(signed({...v1,sequence:4,routes:[]}));
+ time+=119999;assert.deepEqual(authority.retryNames,[publicHostname]);
+ time++;assert.deepEqual(authority.retryNames,[]);
+});
