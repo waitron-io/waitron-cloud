@@ -2281,7 +2281,8 @@ test('a withdrawn menu gives a localised retry and orders get JSON until the box
  for(const path of ['/_order/collect','/_order/t/abcdefghijklmnopqrstuv']){
   const page=await f.send(path,menuAccept);
   assert.equal(page.status,503);
-  assert.match(await page.text(),/We can’t take online orders right now/);
+  const body=await page.text();
+  assert.match(body,/<h1>We can’t take online orders right now.<\/h1><\/main>/);
  }
  const response=await f.send(menuPath,menuAccept);
  assert.equal(response.status,503);

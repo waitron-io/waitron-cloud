@@ -158,6 +158,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.locator('#business-error').textContent(),'');
       assert.equal(await choice.getAttribute('aria-invalid'),'false');
       api.fail(undefined);await approve.click();await page.getByText(c.pairApproved,{exact:true}).waitFor();
+      assert.deepEqual(api.writes.at(-1),{path:'/pairing/approve',body:{requestId,code:'12345678',organisationId:businesses[1]!.organisationId,legalBusinessId:businesses[1]!.legalBusinessId}});
     } finally { await browser.close(); }
   });
 }

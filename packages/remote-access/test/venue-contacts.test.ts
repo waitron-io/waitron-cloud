@@ -114,13 +114,15 @@ test('a gateway that cannot save names and numbers says so, tries again and keep
  await waitFor(async()=>assert.equal(await readFile(gateway.file,'utf8'),'{}'));
 });
 
-test('the gateway keeps a withdrawn printed menu on the retry card through replacement',{timeout:30000},async t=>{
+test('the gateway shows the same menu card after withdrawal and after a silent replacement',{timeout:30000},async t=>{
  const gateway=await program(t),printed=route(sol,'v-'+sol,'10.77.0.2');
  await gateway.publish(2,[printed]);await gateway.applied(2);
  await gateway.publish(3,[]);await gateway.applied(3);
- assert.ok((await gateway.proxy()).includes('use_backend public_tls if { req.ssl_sni -m str '+printed.publicHostname+' }'));
+ const selectors=async()=>(await gateway.proxy()).split('use_backend public_tls if { req.ssl_sni -m str '+printed.publicHostname+' }').length-1;
+ assert.equal(await selectors(),1);
  assert.match(await gateway.page(printed.publicHostname,'/menu'),/^503.*We can’t open this menu right now/);
  assert.match(await gateway.page(solRoute.publicHostname,'/menu'),/^421/);
  await gateway.publish(4,[{...printed,installationId:randomUUID()}]);await gateway.applied(4);
+ assert.equal(await selectors(),1);
  assert.match(await gateway.page(printed.publicHostname,'/menu'),/^503.*We can’t open this menu right now/);
 });

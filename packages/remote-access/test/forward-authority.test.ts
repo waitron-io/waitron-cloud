@@ -69,7 +69,7 @@ test('a withdrawn printed name can show a refusal only until its last signed exp
  await authority.accept(signed({...v1,sequence:4,routes:[]}));
  time+=119999;assert.deepEqual(authority.retryNames,[publicHostname]);
  const replacement=signed({...v1,sequence:5,expiresAt:now+120000,routes:[{...route,installationId:randomUUID(),publicHostname}]});
- await authority.accept(replacement);
+ during=[];await authority.accept(replacement);
  assert.deepEqual(during,[publicHostname]);
  assert.deepEqual(authority.retryNames,[]);
  await authority.accept(signed({...v1,sequence:6,routes:[]}));
