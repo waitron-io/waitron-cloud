@@ -2,7 +2,7 @@ import {actionTestTotp,prepareConnectionProof} from '../../registration/test/fix
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
 import {request as httpRequest} from 'node:http';
-import {createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
+import {createHmac,createHash,generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {encryptFactorSecret} from '@waitron-cloud/identity';
@@ -874,7 +874,8 @@ test('a replacement box takes over the printed menu address and the old box is r
   const approve=(shown?:unknown)=>browser('approve',{...choice(box),...(shown===undefined?{}:{replacingInstallationId:shown})});
   const lastContactAt=(await db.pool.query('SELECT last_contact_at FROM installations WHERE id=$1',[installationId])).rows[0].last_contact_at.toISOString();
   const seen=await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json();
-  await db.pool.query("UPDATE account_rate_limits SET expires_at=now() WHERE attempts=61");
+  const counter=createHmac('sha256',Buffer.from(db.rateKey,'hex')).update(JSON.stringify(['installation-ip','192.0.2.1'])).digest('hex');
+  await db.pool.query('UPDATE account_rate_limits SET expires_at=now() WHERE key=$1',[counter]);
   assert.deepEqual(seen.replacing,{installationId,address:prior.publicHostname,lastContactAt,recentContact:true});assert.equal(seen.venueName,'Café Sol');
   for(const [shown,error] of [[undefined,'pairing_unavailable'],[randomUUID(),'pairing_unavailable'],['not-a-uuid','invalid_input'],['','invalid_input'],[null,'invalid_input']]){
     const reply=await approve(shown);assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error});

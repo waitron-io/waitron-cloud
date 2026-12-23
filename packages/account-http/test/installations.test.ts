@@ -362,6 +362,7 @@ test('only known active boxes spend the shared admission checks after refusal',a
 test('the box limit still applies on a busy address and leaves another box working',async()=>{
  const other=await connectedVenue(db,issuer,origin);
  await spend('installation-key',30,30,id);
+ await spend('installation-verified-ip',60,59);
  await spend('installation-ip',60);
  const denied=await request(renewPath,proof('renew'));
  assert.equal(denied.status,429);
@@ -375,4 +376,13 @@ test('bad signatures spend neither verified allowance',async()=>{
  assert.equal((await request(renewPath,proof('renew'))).status,200);
  const other=await connectedVenue(db,issuer,origin);
  assert.equal((await request(renewPath,other.proof('renew'))).status,429);
+});
+test('a busy address does not hide a failed box lookup',async()=>{
+ await spend('installation-ip',60);
+ await db.pool.query('ALTER TABLE installations RENAME COLUMN public_key TO missing_key');
+ try{
+  const response=await request(renewPath,proof('renew'));
+  assert.equal(response.status,503);
+  assert.equal(response.headers.get('retry-after'),'1');
+ }finally{await db.pool.query('ALTER TABLE installations RENAME COLUMN missing_key TO public_key');}
 });

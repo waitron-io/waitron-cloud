@@ -24,10 +24,18 @@ After the address limit, allow one extra indexed lookup at most and immediately 
 The watcher clarified at 21:51 that the 300 checks cover admission only.
 Keep execution checks. The two-second bound applies to the finished change.
 
+The watcher extended the scope at 22:14. Use the existing one-host HAProxy
+request timeout to buffer just the four contact paths. Check 14 renewals from
+another address during an incomplete upload and report bursts separately.
+Charge the box before the verified address. Preserve database failures.
+Check guest responses for the box ID and record the privacy requirement.
+
 Land-check:
 product: 35-75
 tests: 60-120
 files:
+- deploy/one-host/haproxy.cfg
+- packages/remote-access/test/public-gate.test.ts
 - packages/registration/src/installations.ts
 - packages/account-http/src/app.ts
 - packages/account-http/src/installations.ts

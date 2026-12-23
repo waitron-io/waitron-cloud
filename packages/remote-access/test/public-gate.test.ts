@@ -2253,3 +2253,18 @@ test('a higher setting remembers the first twenty valid IDs even after a missing
  assert.equal((await send(20)).status,200);
  await assertOrderRefusal(await send(21),429,'limit.reached');
 });
+
+test('guest pages and order replies keep the route installation ID private',async t=>{
+ const installationId='40000000-0000-4000-8000-000000000013';
+ const f=await fixture(undefined,{installationId,respond:(_req,res)=>{
+  res.setHeader('X-Installation-Id',installationId);
+  res.end('guest content');
+ }});
+ t.after(()=>f.close());
+ for(const path of ['/',menuPath,...orderPages,...orderReads]){
+  const response=await f.send(path,{authorization:'Bearer pass'});
+  assert.equal(response.status,200,path);
+  assert.equal(await response.text(),'guest content',path);
+  assert.ok(!JSON.stringify([...response.headers]).includes(installationId),path);
+ }
+});

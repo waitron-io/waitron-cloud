@@ -2,7 +2,7 @@ import {venueOverview} from './venue-overview.ts';
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {EmergencyInstallationRevoked,InstallationStore,ReplacedInstallationWentLive,transaction,type LeaseIssuer,type MachineAction,type PlanMode} from '@waitron-cloud/registration';
+import {EmergencyInstallationRevoked,InstallationError,InstallationStore,ReplacedInstallationWentLive,transaction,type LeaseIssuer,type MachineAction,type PlanMode} from '@waitron-cloud/registration';
 import {readAccountBody} from './request.ts';
 import {readSessionCookie} from './cookies.ts';
 import {AccountHttpError} from './errors.ts';
@@ -27,9 +27,13 @@ async function admitContact(c:Context,store:InstallationStore,action:MachineActi
   });
   return {body,claims};
  };
- const {body,claims}=await authenticate().catch(error=>{throw refusal??error;});
- await consume([{scope:'installation-verified-ip',subject:ip,limit:60,windowSeconds:60}]);
+ const {body,claims}=await authenticate().catch(error=>{
+  if(refusal&&((error instanceof AccountHttpError&&error.status<500)||
+   (error instanceof InstallationError&&error.code==='invalid_proof')))throw refusal;
+  throw error;
+ });
  await consume([{scope:'installation-key',subject:claims.installationId,limit:30,windowSeconds:60}]);
+ await consume([{scope:'installation-verified-ip',subject:ip,limit:60,windowSeconds:60}]);
  return body;
 }
 
