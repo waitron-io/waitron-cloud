@@ -34,7 +34,7 @@ export function setupPairingSignIn(pool: Pool, setup: Setup, value: unknown) {
   return new SetupPairingStore(pool).signIn(setupContext(value), setup);
 }
 
-export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {
+export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants'];reconnect?:PairingStore['reconnect'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {
   const {pool,origin,ip,consume,goLive}=options;
   const store=new PairingStore(pool,options.pairingCodeKeys,goLive && {
     reclaimBackup(client,id,location) {
@@ -52,7 +52,7 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
         throw error;
       }
     },
-  });
+  },options.reconnect);
   const machine=c.req.path.startsWith('/api/pairing/');
   const action=c.req.path.slice((machine?'/api/pairing/':'/api/account/pairing/').length);
   const setup = options.setupPairing;

@@ -1,7 +1,7 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import { validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+import { validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
@@ -160,6 +160,9 @@ ${link.href}`};
     return {subject,text:[subject,'',detail,new URL('/account',origin).href].join('\n')};
   }
   if(kind==='operator_notice'){
+    if(validBackupTransferNotice(message))return locale==='es'
+      ?{subject:'Waitron Cloud: fallo al transferir las copias',text:`El nuevo servidor no recibió la ubicación de las copias de seguridad. Las copias están detenidas. Usa provision-snapshot-cli.ts para recuperar la ubicación.\nID del local: ${message.venueId}`}
+      :{subject:'Waitron Cloud: backup transfer failed',text:`The replacement box did not receive the backup location. Backups have stopped. Run provision-snapshot-cli.ts to repair the assignment.\nVenue ID: ${message.venueId}`};
     if(validAddressCapNotice(message)){
       const subject=locale==='es'?'Waitron Cloud: límite de búsqueda de direcciones':'Waitron Cloud: address lookup cap';
       const detail=`${addressCapLabels[locale][message.bucket]} · ${mailPeriod(message.period,locale)} (${locale==='es'?'hora del Pacífico':'Pacific time'})`;

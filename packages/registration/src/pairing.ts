@@ -158,9 +158,10 @@ export class PairingStore {
   readonly #pool:Pool;
   readonly #codes:PairingCodes;
   readonly #goLive?:GoLiveServices;
+  readonly reconnect?: (client:PoolClient,venue:string,id:string,policyLocked:boolean)=>Promise<void>;
   constructor(pool:Pool,keys:PairingCodeKeys|null|undefined=pairingCodeKeysFromEnv(process.env),
-    goLive?:GoLiveServices){
-    this.#pool=pool;this.#codes=new PairingCodes(keys??undefined);this.#goLive=goLive;
+    goLive?:GoLiveServices,reconnect?:PairingStore["reconnect"]){
+    this.#pool=pool;this.#codes=new PairingCodes(keys??undefined);this.#goLive=goLive;this.reconnect=reconnect;
   }
   async start(c:PairingAttempt):Promise<PairingView> {
     return transaction(this.#pool,async client=>{
@@ -297,9 +298,12 @@ export class PairingStore {
       await available(client,row);
       const binding:ConnectionBinding={operationId:row.id,installationKey:row.public_key,venueId:row.requested_venue_id??'',environment:row.environment,organisationId:c.organisationId,legalBusinessId:c.legalBusinessId};
       const prior=await priorBox(client,row,row.cloud_account_id);
+      const transfer=row.environment==='production'&&row.requested_venue_id&&this.reconnect;
+      const policyLocked=transfer&&(await client.query('SELECT id FROM backup_verification_policy WHERE id=1 FOR SHARE SKIP LOCKED')).rowCount;
       const registration=new RegistrationStore(this.#pool,client);
       await registration.start(binding);await registration.approveLocal(binding,row.id);await registration.approveCloud(binding,row.cloud_account_id);
       const registered=await registration.complete(binding,row.replaces_installation_id??undefined);
+      if(transfer)await transfer(client,registered.venueId,registered.installationId,!!policyLocked);
       if(row.replaces_installation_id)await recordSecurityAuditEvent(client,{organisationId:registered.organisationId,venueId:registered.venueId,type:'replacement.approved',actorKind:'account',actorId:row.cloud_account_id,subjectKind:'replacement',subjectId:row.id,sourceId:row.id});
       else if(row.venue_name&&!(prior?.ended&&prior.address))await client.query('UPDATE venues SET display_name=$2 WHERE id=$1',[registered.venueId,row.venue_name]);
       return this.#saveResult(client,row,registered);
