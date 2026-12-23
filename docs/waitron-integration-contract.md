@@ -3509,6 +3509,10 @@ interface TableView {
   askGuests: boolean;               // while the table is free or counts as free, and while the party has no answer
                                     // about allergies yet, also when staff seated it: the next
                                     // order must carry `party`, with `guests`
+  guests: number | null;            // how many are seated: the whole party, at all its joined tables. Only a
+                                    // starting figure for `people` in "Paying", for the guest to change. Never 0;
+                                    // staff can change or clear it. null: not known, or the table is
+                                    // free or counts as free, or `movedAlone` (Proposed)
   call: "not_offered" | "none" | "calling" | "coming";
   billRequested: boolean;
   bills: { billId: string; number: number; name: string | null; paid: boolean }[];
@@ -3641,6 +3645,10 @@ type OrderSent =
   | { table: TableView; lineIds: string[] }; // table, with the bill; the new dishes
 ```
 
+**A well-formed id that is not on the menu** is a difference, not a `400`: `not_on_menu` for a dish or set menu, with its `key`, and for
+the menu version, with `key: null`; `choice` for a variant, an option, an extra or a set menu's pick. `check` says so for collection and tables, and `orders`
+for collection. **Proposed**: `orders` for a table does the same.
+
 `warnings` names each dish in this order that declares an allergen somebody at the table gave: in this order's `party`,
 on another phone or to a waiter. It never says who, and it refuses nothing. It is the only sign a phone gets of what others answered (spec section 6).
 
@@ -3682,9 +3690,9 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 
 | Status | Code | When |
 | --- | --- | --- |
-| 400 | `request.invalid` `{field}` | Not this shape, an id from another menu, or a bill that is not one of the visit's |
+| 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, or a bill that is not one of the visit's. `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`; a wrong part inside is named instead, such as `listId` or `optionSelections.x` |
 | 401 | `pass.invalid` | `table` without a valid table visit |
-| 409 | `order.changed` | A price, choice, dish or time differs: see `differences` |
+| 409 | `order.changed` | A price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
