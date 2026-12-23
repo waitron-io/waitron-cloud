@@ -2207,11 +2207,46 @@ test('the gateway honours the collection setting and counts ambiguous orders',as
 });
 
 test('a full collection counter keeps existing limits and admits new addresses',async t=>{
- const f=await fixture(undefined,{collectionLimit:1,authorize:async()=>false,respond:()=>assert.fail()});
+ const f=await fixture(undefined,{collectionLimit:1,respond:(_req,res)=>answer(res)});
  t.after(()=>f.close());
  const send=(i:number)=>post(f,{'x-waitron-client-ip':'2001:db8:'+i.toString(16)+'::1'});
- for(let i=0;i<4096;i++)assert.equal((await send(i)).status,404);
+ for(let i=0;i<4096;i++)assert.equal((await send(i)).status,200);
  f.advance(60000);
- assert.equal((await send(4096)).status,404);
+ assert.equal((await send(4096)).status,200);
  await assertOrderRefusal(await send(0),429,'limit.reached');
+});
+
+test('a refusal before dispatch leaves the collection allowance intact',async t=>{
+ let allowed=false;
+ const f=await fixture(undefined,{collectionLimit:1,authorize:async()=>allowed,respond:(_req,res)=>answer(res)});
+ t.after(()=>f.close());
+ assert.equal((await post(f)).status,404);
+ allowed=true;
+ assert.equal((await post(f)).status,200);
+});
+
+test('only a valid collection retry for the same venue gets through a full allowance',async t=>{
+ const other='luna.example.test';
+ const f=await fixture(undefined,{collectionLimit:1,respond:(_req,res)=>answer(res),
+  additionalRoutes:[{venueId:'30000000-0000-4000-8000-000000000013',installationId:'other-box',publicHostname:other,staffHostname:'staff.luna.example.test',address:'127.0.0.1',port:1}]});
+ t.after(()=>f.close());
+ const body=JSON.stringify({collection:{},submissionId:orderId});
+ assert.equal((await post(f,{},body)).status,200);
+ await assertOrderRefusal(await post(f,{host:other,'x-waitron-sni':other,origin:'https://'+other},body),429,'limit.reached');
+ assert.equal((await post(f,{},body)).status,200);
+ f.advance(600000);
+ const invalid='{"submissionId":"bad"}';
+ assert.equal((await post(f,{},invalid)).status,200);
+ await assertOrderRefusal(await post(f,{},invalid),429,'limit.reached');
+ await assertOrderRefusal(await post(f,{},body),429,'limit.reached');
+});
+
+test('a higher setting remembers the first twenty valid IDs even after a missing ID',async t=>{
+ const f=await fixture(undefined,{collectionLimit:22,respond:(_req,res)=>answer(res)});
+ t.after(()=>f.close());
+ const send=(i:number)=>post(f,{},JSON.stringify({submissionId:orderId.slice(0,-2)+String(i).padStart(2,'0')}));
+ assert.equal((await post(f)).status,200);
+ for(let i=1;i<=21;i++)assert.equal((await send(i)).status,200);
+ assert.equal((await send(20)).status,200);
+ await assertOrderRefusal(await send(21),429,'limit.reached');
 });
