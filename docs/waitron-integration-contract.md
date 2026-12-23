@@ -305,10 +305,14 @@ Other endpoints, and a box the owner stopped without replacing it, return
 `{"error":"revoked"}` without the field. Repeating a completed `revoke` still returns
 its saved result.
 
-An older box ignores the field. A box that has been refused once does not ask
-again, so it cannot learn this later. Install both the Cloud and the Waitron
-version that support the field before turning `CLOUD_PREPARATION_GO_LIVE` on for
-a real venue.
+The field needs the default service plan mode, which `deploy/one-host` uses. With
+`CLOUD_TEST_SERVICE_PLANS=1` or `CLOUD_VENUE_SERVICE_LEVELS=test`, these calls answer
+`403 {"error":"permission_denied"}` for any production venue.
+
+An older box ignores the field. Once one of these calls answers `revoked`, the box
+does not ask again, so it cannot learn this later. Install both the Cloud and the
+Waitron version that support the field before turning `CLOUD_PREPARATION_GO_LIVE`
+on for a real venue.
 
 ### Signed availability for test address lookup
 
