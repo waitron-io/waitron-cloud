@@ -12,6 +12,7 @@ import {gatewayTrafficRuntimeConfiguration,gatewayTrafficRuntimeOptions} from '.
 import {GatewayTrafficRuntime} from './gateway-traffic-runtime.ts';
 import {AlpnResponder} from './alpn-responder.ts';
 import {createPublicGate,gatewayPublicGateOptions} from './public-gate.ts';
+import {VenueContacts} from './venue-contacts.ts';
 import {isUuid,isPeerKey,verifyManifest,type GatewayRoute,type HostedStaffRoute} from './manifest.ts';
 const root=process.env.GATEWAY_STATE_DIR??'/state',input=process.env.GATEWAY_MANIFEST??'/input/manifest.json',cell=process.env.GATEWAY_CELL_ID??'';
 const statusDirectory=process.env.GATEWAY_STATUS_DIR,checkFolder=process.env.GATEWAY_CHALLENGES;
@@ -95,7 +96,10 @@ const challenges=checkFolder?new AlpnResponder({folder:checkFolder,
  routeNames:()=>new Set(!stopping&&alive()?authority.routes.flatMap(route=>[route.staffHostname,route.publicHostname]):[]),
 }):undefined;
 const forwardReports=new GatewayForwardReports(authority,{directory:process.env.GATEWAY_FORWARD_REPORT_DIR,keyFile:process.env.GATEWAY_FORWARD_REPORT_KEY,issuerKey:trust,otherKeyFiles:[wireGuardKeyFile,botKeyFile]});
-const gate=createPublicGate<GatewayRoute>({beginForward:(route,startedAt)=>forwardReports.beginForward(route,startedAt),
+const contacts=new VenueContacts();let savedContacts:string|undefined;
+try{savedContacts=await readFile(join(root,'contacts.json'),'utf8');contacts.load(savedContacts);}
+catch(error){if(!(error&&typeof error==='object'&&'code'in error&&error.code==='ENOENT'))console.error('gateway.contacts_unavailable');}
+const gate=createPublicGate<GatewayRoute>({contacts,beginForward:(route,startedAt)=>forwardReports.beginForward(route,startedAt),
  key:await readFile(botKeyFile),ca:process.env.GATEWAY_UPSTREAM_CA?await readFile(process.env.GATEWAY_UPSTREAM_CA):undefined,routes:()=>authority.routes,
  ...gateOptions});
 const server=createServer({maxHeaderSize:8192,requestTimeout:10000,headersTimeout:5000,connectionsCheckingInterval:1000},gate.handle);server.maxConnections=guestConnections;
@@ -142,6 +146,9 @@ while(!stopping){
  }
  await challenges?.refresh().catch(()=>console.error('gateway.challenges_unavailable'));
  await forwardReports.flush(Date.now());
+ contacts.keepListed(authority);
+ const contactsText=contacts.text;
+ if(contactsText!==savedContacts)try{await atomic('contacts.json',contactsText);savedContacts=contactsText;}catch{console.error('gateway.contacts_unavailable');}
  const ready=authority.hasAuthority&&alive(),challengeStatus={ready,challenges:{answerable:challenges?.answerable()??[]}};
  await atomic('status.json',JSON.stringify({sequence:authority.sequence,routes:ready?authority.routes.length:0,...challengeStatus,...gate.stats()}));
  if(statusDirectory){

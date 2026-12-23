@@ -1,9 +1,10 @@
 import {createHmac,randomBytes,timingSafeEqual,createHash} from 'node:crypto';
 import {isIP} from 'node:net';
-import {publicUnavailable} from './public-unavailable.ts';
+import {publicUnavailable,venueUnreachable} from './public-unavailable.ts';
+import {VenueContacts} from './venue-contacts.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
 import {isHostname,isUuid} from './manifest.ts';
-import {jsonType,matchOrderPath,orderBodyBytes,orderCollectionPath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
+import {jsonType,matchOrderPath,orderBodyBytes,orderCollectionPath,orderLivePath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
 import {request} from 'node:https';
 import {buffer} from 'node:stream/consumers';
 import {pipeline} from 'node:stream/promises';
@@ -11,7 +12,7 @@ import {setTimeout as wait} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
 import type {IncomingMessage,ServerResponse} from 'node:http';
 import type {ForwardCause} from './forward-report.ts';
-export interface PublicGateRoute {publicHostname:string;staffHostname:string;address:string;port:number}
+export interface PublicGateRoute {venueId?:string;publicHostname:string;staffHostname:string;address:string;port:number}
 type MenuKind='page'|'asset';
 interface MenuForward<R> {
  port:number;
@@ -20,7 +21,7 @@ interface MenuForward<R> {
 }
 export interface PublicGateOptions<R extends PublicGateRoute=PublicGateRoute> {
  key:Buffer;ca?:string|Buffer;routes:()=>R[];difficulty?:number;now?:()=>number;
- menu?:MenuForward<R>;production?:boolean;
+ menu?:MenuForward<R>;production?:boolean;contacts?:VenueContacts;
  beginForward?:(route:Readonly<R>,startedAt:number)=>((category:ForwardCause|null,observedAt:number)=>void)|undefined;
 }
 function sourceBucket(ip:string):string{
@@ -157,6 +158,8 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
  const orderFetches=new Set<string>();
+ const contacts=options.contacts??new VenueContacts();
+ const silentRoutes=new Map<string,R>();
  let menuCacheBytes=0;
  let active=0;
  const counters={challenged:0,rejected:0,forwarded:0,unavailable:0};
@@ -172,6 +175,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   while(menuCache.size>=256||menuCacheBytes+entry.body.length>32*1024*1024)removeCachedMenu(menuCache.keys().next().value!);
   menuCache.set(key,entry);menuCacheBytes+=entry.body.length;
  }
+ const contactKey=(route:R)=>route.venueId??route.publicHostname;
  /** Milliseconds until this source is admitted; 0 admits it now. */
  function admissionWait(counts:typeof buckets,source:string,limit:number):number{
   const time=now();
@@ -184,7 +188,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   return ++bucket.count<=limit?0:bucket.until-time;
  }
  async function forwardMenu(menu:MenuForward<R>,route:R,{lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
-  const visitor=new AbortController(),host=route.publicHostname;
+  const visitor=new AbortController(),host=route.publicHostname,venue=contactKey(route),root=path.split('?',1)[0]==='/';
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
@@ -199,14 +203,21 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     signal.addEventListener('abort',abort,{once:true});
    });
    // This gate owns the slot even if its authority reader fails to settle on cancellation.
-   try{return await Promise.race([menu.authorize(route,signal),cancelled]);}
+   try{
+    const allowed=await Promise.race([menu.authorize(route,signal),cancelled]);
+    if(!allowed)contacts.drop(venue);
+    return allowed;
+   }
    finally{signal.removeEventListener('abort',abort);}
   }
   let slots:MenuSlots|undefined,boxReserved=false,fetching=false,upstream:IncomingMessage|undefined;
+  const unanswered=(error:unknown):never=>{if(!visitor.signal.aborted)silentRoutes.set(venue,route);throw error;};
   const releaseBox=()=>{if(boxReserved){boxReserved=false;slots!.box--;}};
   const endFetch=()=>{if(fetching){fetching=false;orderFetches.delete(sharedRead!);}};
   try{
    const deadline=performance.now()+(kind==='asset'||sent?5000:1000);
+   // A silent box holds each place for 5 seconds, so after an unanswered request a full venue most likely means the box is gone, not that guests ask too much.
+   const noPlace=()=>refuse(isDeepStrictEqual(silentRoutes.get(venue),route)&&(kind==='page'||order?.api===false)?503:429);
    const boxAvailable=()=>(lane.byHost.get(host)?.box??0)<lane.boxPlaces&&(sharedRead===undefined||!orderFetches.has(sharedRead));
    const stored=()=>{
     const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
@@ -218,7 +229,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      cached=stored();
      if(cached||boxAvailable())break;
     }
-    if(performance.now()>=deadline){refuse(429);return;}
+    if(performance.now()>=deadline){noPlace();return;}
     await wait(20,undefined,{signal});
    }
    slots=lane.byHost.get(host)??{active:0,box:0};
@@ -240,7 +251,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     while(true){
      if(sharedRead!==undefined)cached=stored();
      if(cached||boxAvailable())break;
-     if(performance.now()>=deadline){refuse(429);return;}
+     if(performance.now()>=deadline){noPlace();return;}
      await wait(20,undefined,{signal});
     }
    }
@@ -267,7 +278,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     // A TLS peer can end the HTTP exchange with an upgrade and never produce a response event.
     outbound.once('close',()=>reject(new Error('menu_upstream_closed')));
     outbound.end(sent);
-   });
+   }).catch(unanswered);
    const status=upstream.statusCode??0,oversized=Number(upstream.headers['content-length']??0)>menuBytes;
    async function* bounded(chunks:AsyncIterable<Buffer>,kept?:Buffer[]){
     let bytes=0;
@@ -283,11 +294,13 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(order&&(status===200||boxRefusal)&&!oversized){
     // A read's sharing is checked after the whole reply is here, so nothing goes out if it stopped meanwhile.
     const chunks:Buffer[]=[];
-    for await(const _chunk of bounded(upstream,chunks));
+    try{for await(const _chunk of bounded(upstream,chunks));}
+    catch(error){if(error instanceof Error&&error.message==='menu_response_limit')throw error;unanswered(error);}
     body=Buffer.concat(chunks);
     releaseBox();
     if(boxRefusal&&req.method!=='HEAD')try{JSON.parse(body.toString());}catch{boxRefusal=false;}
    }
+   silentRoutes.delete(venue);
    // Refusing now would deny a send the box has already taken.
    if(!sent&&(!await authorized()||!current())){refuse(404);return;}
    if(!boxRefusal&&(status===404||status===429)){refuse(status);return;}
@@ -301,9 +314,10 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const canStore=cacheKey!==undefined&&expiresAt>cacheNow()&&upstream.headers.vary===undefined&&upstream.headers['set-cookie']===undefined;
    if(status===302&&kind==='page'){
     const location=upstream.headers.location;
-    const toCollection=location===orderCollectionPath&&path.split('?',1)[0]==='/';
+    const toCollection=location===orderCollectionPath&&root;
     if(location&&(toCollection||(/^\/(?:[a-z0-9-]+(?:\/[a-z0-9-]+)?)?$/i.test(location)||matchesDishPage(location))
      &&!availabilityPaths.includes(location)&&menu.match(location)==='page')){
+     if(root)contacts.setTakesCollection(venue,toCollection);
      signal.throwIfAborted();
      headers.Location=location;
      res.writeHead(302,headers);
@@ -314,6 +328,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     }
    }
    if((!body&&upstream.destroyed)||(status!==200&&!boxRefusal)||oversized){refuse(503);return;}
+   if(body&&status===200&&path.startsWith(orderLivePath))contacts.learn(venue,path===orderLivePath+'collect',body);
    signal.throwIfAborted();
    if(body){
     // Stored before it is sent, so a slow phone holds nobody else up.
@@ -326,6 +341,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const chunksToStore:Buffer[]=[];
    res.writeHead(200,headers);
    await pipeline(upstream,chunks=>bounded(chunks,canStore?chunksToStore:undefined),res,{signal});
+   if(root)contacts.setTakesCollection(venue,false);
    if(canStore&&current())
     storeMenu(cacheKey,{route,status:200,headers,body:Buffer.concat(chunksToStore),startedAt,age,expiresAt});
   }catch{
@@ -375,7 +391,13 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      lane.counters.rejected++;
      const headers:Record<string,string>=status===503||(order&&status===429)?{'Retry-After':String(retryAfter)}:{};
      if(order?.api)reply(status,JSON.stringify({error:{code:orderRefusals[status],params:{}}}),'application/json',headers);
-     else reply(status,undefined,undefined,headers,true);
+     else{
+      const contact=status===503?contacts.get(contactKey(route)):undefined;
+      if(status===503&&(order||path.split('?',1)[0]==='/'&&contact?.takesCollection)){
+       const page=venueUnreachable(contact,req.headers['accept-language']);
+       reply(503,page.body,page.type,{...page.headers,...headers});
+      }else reply(status,undefined,undefined,headers,true);
+     }
     };
     const busyFor=admissionWait(lane.buckets,source,lane.perMinute);
     if(busyFor){refuse(429,Math.ceil(busyFor/1000));return;}

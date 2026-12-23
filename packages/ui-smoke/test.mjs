@@ -165,3 +165,37 @@ test('the unavailable page stays readable and retryable in both languages, theme
   assert.equal(gate.stats().active,0);assert.equal(gate.stats().unavailable,16);
  }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
 });
+
+test('the page with a venue’s phone number stays readable in both languages, themes and widths', {timeout:60000}, async()=>{
+ const {createPublicGate}=await import('../remote-access/src/public-gate.ts');
+ const {VenueContacts}=await import('../remote-access/src/venue-contacts.ts');
+ const {randomBytes}=await import('node:crypto');
+ const venueId='30000000-0000-4000-8000-000000000012',name='Casa'.repeat(15),contacts=new VenueContacts();
+ contacts.load(JSON.stringify({[venueId]:{name,phone:'+34 922 123 456',takesCollection:true,fromCollection:true}}));
+ const gate=createPublicGate({key:randomBytes(32),production:true,contacts,menu:{port:1,match:()=>undefined,authorize:async()=>true},routes:()=>[{venueId,publicHostname:'public.example.test',staffHostname:'staff.example.test',address:'127.0.0.1',port:1}]});
+ const server=createServer((req,res)=>{req.headers.host='public.example.test';req.headers['x-waitron-sni']='public.example.test';req.headers['x-waitron-client-ip']='192.0.2.2';gate.handle(req,res);});
+ let browser;
+ try{
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const url=`http://127.0.0.1:${server.address().port}`;
+  browser=await chromium.launch();
+  for(const language of ['en','es'])for(const theme of ['light','dark'])for(const width of [320,390,1280]){
+   const context=await browser.newContext({locale:language,colorScheme:theme,viewport:{width,height:800}});
+   try{
+    const page=await context.newPage();const errors=[];page.on('pageerror',error=>errors.push(error.message));
+    const response=await page.goto(url+'/_order/collect');assert.equal(response.status(),503);
+    assert.equal(await page.locator('html').getAttribute('lang'),language);
+    assert.equal(await page.locator('h1').innerText(),name);
+    assert.equal(await page.locator('p').innerText(),language==='es'?'Ahora mismo no podemos aceptar pedidos en línea.':'We can’t take online orders right now.');
+    const call=page.getByRole('link',{name:language==='es'?'Llamar al +34 922 123 456':'Call +34 922 123 456',exact:true});
+    assert.equal(await call.getAttribute('href'),'tel:+34922123456');
+    const layout=await page.evaluate(()=>({overflow:document.documentElement.scrollWidth>innerWidth,wider:[...document.body.querySelectorAll('*')].filter(element=>{const box=element.getBoundingClientRect();return box.left<0||box.right>innerWidth||element.scrollWidth>element.clientWidth&&element.clientWidth>0;}).map(element=>element.tagName),background:getComputedStyle(document.body).backgroundColor,main:document.querySelector('main').getBoundingClientRect().toJSON()}));
+    assert.equal(layout.overflow,false,`${language} ${theme} ${width}`);assert.equal(layout.background,theme==='light'?'rgb(247, 248, 250)':'rgb(17, 24, 39)');assert(layout.main.width<=width);
+    assert.deepEqual(layout.wider,[],`${language} ${theme} ${width}`);
+    const {height}=await call.boundingBox();assert(height>=44,`${language} ${theme} ${width}: the button is ${height} px tall`);
+    if(process.env.CLOUD_UNAVAILABLE_SCREENSHOTS)await page.screenshot({path:join(process.env.CLOUD_UNAVAILABLE_SCREENSHOTS,`phone-${language}-${theme}-${width}.png`),fullPage:true});
+    assert.deepEqual(errors,[]);
+   }finally{await context.close();}
+  }
+ }finally{await browser?.close();server.closeAllConnections();await new Promise(resolve=>server.close(resolve));}
+});

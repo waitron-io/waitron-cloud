@@ -219,7 +219,8 @@ minutes without an answer from the gateway through the tunnel it looks up the ga
 This was tested in Waitron with staff traffic between local containers, not with the guest menu or on Amazon. For a box on an earlier
 version, or if you cannot tell, ask the venue to restart it, or to turn remote access off and on under
 **Cloud services** in its dashboard. Restarted too early, that box keeps the old address. Until its box
-reconnects, a venue's guests see "Try again shortly."
+reconnects, guests who open its menu see "Try again shortly." Guests who open an ordering page see "We can't take online
+orders right now.", without the venue's name or number, because the new gateway has not learned them yet.
 
 Set `CLOUD_HTTPS_BIND` and any `CLOUD_GATEWAY_UDP_BIND` in `TARGET_ENV` to the address and port the new
 machine listens on. Allow TCP 443 to the new machine and, for the guest menu, UDP 51820.

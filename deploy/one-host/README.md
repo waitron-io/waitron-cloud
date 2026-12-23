@@ -274,7 +274,7 @@ Do not set `CLOUD_CONTACT_EMAIL` on the live machine until the owner allows emai
 receipt to any address a visitor types. Before any menu goes public, open `/report` and `/contact` on the
 portal's address and check that both answer.
 
-After a database restore, [Open traffic](../../docs/database-recovery.md#open-traffic) starts the menu. That guide uses a new Compose project name, which gives the gateway an empty volume. If you kept the old name instead, stop the menu and delete the lists of boxes that the gateway saved before you follow it. Otherwise the gateway refuses the new lists and closes every menu within ten minutes. Each volume name starts with the project name and ends with the cell name. Leave out a volume that does not exist.
+After a database restore, [Open traffic](../../docs/database-recovery.md#open-traffic) starts the menu. That guide uses a new Compose project name, which gives the gateway an empty volume. If you kept the old name instead, stop the menu and delete the lists of boxes that the gateway saved before you follow it. Otherwise the gateway refuses the new lists and closes every menu within ten minutes. Deleting the volume also deletes the venue names and phone numbers it saved for [the page guests see when a box cannot be reached](../../docs/waitron-integration-contract.md#when-the-box-cannot-be-reached). Each comes back with that box's next `live` reply. Each volume name starts with the project name and ends with the cell name. Leave out a volume that does not exist.
 
 ```sh
 compose rm --stop --force gateway menu-worker
