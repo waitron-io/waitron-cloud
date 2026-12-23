@@ -3250,8 +3250,8 @@ set `GATEWAY_PRODUCTION_GUEST_MENU=1` on the gateway. Run both services with
 owner controls for the selected production venue. The production gateway
 refuses staff TLS passthrough, the old availability and browser challenge
 routes, and test traffic metering with either switch setting. With the switch
-on, it forwards guest menu traffic and the [ordering](#online-ordering-version-1) pages and reads
-over HTTPS on port 8443. Stopping sharing stops both. The gateway needs
+on, it forwards guest menu traffic and the [ordering](#online-ordering-version-1) pages, reads
+and sends over HTTPS on port 8443. Stopping sharing stops them all. The gateway needs
 to trust the box’s menu certificate for that connection. Before connecting a
 production box, verify `NODE_ENV=production` on the deployed gateway, including
 with the menu switch off. The switch alone does not remove staff passthrough.
@@ -3285,16 +3285,16 @@ The Cloud signing reader uses Contract `0.2.158`. It refuses
 
 ## Online ordering, version 1
 
-**Cleared by the watcher on 22 December 2026 with nine changes, all made here.** Cloud's pages and reads
-are built. Sending orders, SumUp's notification and the page with the phone number are not. **No box may offer ordering
-until Cloud can send orders too**: until then a `POST` to an ordering address is refused. This section carries
+**Cleared by the watcher on 22 December 2026 with nine changes, all made here; the plan for sends on 23 December with eight more.** Cloud's pages, reads
+and sends (each ordering `POST` from a guest's phone) are built. SumUp's notification and the page with the phone number are not.
+**No box may offer ordering until its venue's gateway runs a version with the sends**: an older one refuses every `POST`. This section carries
 out the owner-approved
 [online ordering design](https://github.com/clintongormley/waitron/blob/56328f651d/docs/superpowers/specs/2026-12-22-online-ordering-design.md)
 ("the spec"): collection and table codes, no delivery. **Proposed** marks a choice the spec leaves
 open. This section replaces the older [public access proposal](#public-access-and-a951-proposed)
 for ordering only.
 
-Today the gateway forwards only reads and the box accepts only reads, with no ordering. In Waitron, A2275 and A2276 build the
+Today the gateway forwards ordering reads and sends, and the box accepts only reads, with no ordering. In Waitron, A2275 and A2276 build the
 page and table orders, and A2278 the payment.
 
 ### Rules for every ordering request
@@ -3305,7 +3305,7 @@ page and table orders, and A2278 the payment.
 - **Cloud passes requests to the box and keeps no order.** The box decides everything: prices,
   totals, times, what may change. If the box cannot be reached, nothing is taken and nothing is kept
   for later. The till never waits for Cloud.
-- Reads are `GET`; pages answer `HEAD` too, and an `/_order/api/` read does not. Cloud answers any other method on a read or page
+- Reads are `GET`; pages answer `HEAD` too, and an `/_order/api/` read does not. Cloud answers a method that an ordering address does not take
   with 405 (`request.method` under `/_order/api/`), and a read or page request that has a body with 413. Everything else is `POST` with `Content-Type: application/json`, except
   [SumUp's notification](#sumups-notification).
 - A private request carries `Authorization: Bearer <pass>`. The pass is either a **table visit**
@@ -3322,10 +3322,17 @@ page and table orders, and A2278 the payment.
     has ended since. Same id with another pass or body: `409 submission.id_reused`. A repeat that arrives while the
     first try is still running waits for it.
   - **After a `503` or no answer, the phone does not know what happened.** It keeps the order as it was and sends the same
-    id again until the box itself settles it: a `200`, `409` or `410`. Only the box sends those, after looking the id
-    up. Any other answer to a repeat, such as Cloud's `403`, `404` or `429`, says nothing about the first try, so the
-    phone keeps the id.
+    id again until the box itself settles it: a `200`, `409` or `410`, a `401 pass.invalid`, or a `400` that names a `field`.
+    Only the box sends those, after looking the id up; Cloud's own `400` has empty `params`. Any other answer to a repeat,
+    such as Cloud's `403`, `404` or `429`, says nothing about the first try, so the phone keeps the id.
+  - **Any answer that is not this contract's JSON, such as a 408, 502 or 503 page, counts as no answer**: the phone sends the
+    same id again.
+  - After a box is replaced, a repeat goes to the new one, which knows the id only if its copy of the data has it.
+    Without it, the new box can take the same order a second time.
   - A refusal by the box changed nothing and is not kept. The next press then gets a new id.
+- **`visits`, `check`, `stop` and `call` have no id.** After a `503` or no answer, the page can send `visits`, `check` and `stop`
+  again. After an unknown `call` it reads the table and shows what that says, and never calls again by itself: `none` can also mean that
+  the waiter has already come. The guest can press again.
 
 ### Live reads
 
@@ -3333,7 +3340,8 @@ page and table orders, and A2278 the payment.
 table visit returns as `place`. The box answers `Cache-Control: public, max-age=5` and Cloud shares that copy
 between phones, so the box is asked about once every five seconds for each area however many phones are
 looking. While it is visible, the page asks for `live`, the order or the table every 10 seconds, and once more straight after
-each press and when the guest comes back from paying (watcher, 22 December 2026).
+each press and when the guest comes back from paying (watcher, 22 December 2026). After a payment starts, after a `stop` and on the
+return from SumUp, it asks for the order or the table each second, for at most 10 seconds, and then every 10 again.
 
 ```ts
 interface Live {
@@ -3375,7 +3383,7 @@ list `listId`, its items' `productId`, and how many may be chosen; set menu `set
 `courseId`s and choices with `menuItemId`, `productId`, `variantId` and surcharge. Dishes only staff may order are absent.
 
 **`GET /_order/api/order`**: an order's key. It is never stored by Cloud (`no-store`), nor are the
-next two. The page asks every 10 seconds while visible, as for `live`.
+next two. The page asks at the pace given under [live reads](#live-reads).
 
 ```ts
 interface OrderView {
@@ -3574,7 +3582,8 @@ kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`
 `Quote`. A guest never sends a held course.
 
 **`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill" }`. Reply `{ table: TableView }`.
-Asking twice changes nothing, so it has no `submissionId`. `bill` is today's **Bill requested**.
+Asking again while the call still stands changes nothing, so it has no `submissionId`; for no answer, see
+[the rules](#rules-for-every-ordering-request). `bill` is today's **Bill requested**.
 
 **`POST /_order/api/cancel`**, an order's key, body `{ submissionId }`. It cancels a paid collection order
 and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` fills in once SumUp has
@@ -3650,8 +3659,10 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `payment.not_offered` | The venue has no online payment account |
 | `bill.closed` `{billId}` | As when ordering |
 
-The box records the payment before it asks SumUp to create the checkout. If SumUp has not answered in about
-three seconds the reply says `starting` with no `payUrl`; the page reads the order or bill until it has one.
+**The box saves first, then answers.** It saves the payment, or the wish to stop it, before it asks SumUp, and never answers before
+that save. It then waits at most half a second for SumUp, answers, and carries on with the same SumUp call. If it cannot save
+within its 4 seconds it answers `503`. When SumUp has not answered in that half second, a start says `starting` with no
+`payUrl`, and the page [asks again](#live-reads) until it has one.
 
 **`POST /_order/api/split`**, table visit, starts an equal split or corrects it (**Change**). Reply `{ table: TableView }`.
 
@@ -3673,9 +3684,9 @@ Paying for two people is the first two `shares` added together. If two phones st
 `409 split.exists`, and the page reads the bill again.
 
 **`POST /_order/api/payments/<paymentId>/stop`**, the pass that started it, body `{}`. The page sends it when the
-guest comes back without having paid. The box asks SumUp for the result first and cancels only if it is
+guest comes back without having paid. Once the wish is saved, the box asks SumUp for the result and cancels only if it is
 not final. Reply `{ payment: PaymentView }`: `stopped`, `paid`, or `waiting` when SumUp refuses to cancel (the guest
-may be at their bank's check) or has not answered in about three seconds. Sending it twice is harmless.
+may be at their bank's check) or has not answered within half a second. Sending it twice is harmless.
 
 **The box keeps trying to cancel**, after a `stop` and after `stopsAt`, whether or not a page is open: it asks for the
 result, cancels again if that is not final, and ends only at `PAID`, `EXPIRED` or a cancellation answered 200. Waiting
@@ -3707,7 +3718,10 @@ bill. An unknown id is `404 payment.unknown`. The return proves nothing about th
 
 #### SumUp's notification
 
-**`POST /_order/sumup/<paymentId>`** is the checkout's `return_url`. SumUp calls Cloud, and Cloud passes the call to the
+**Not built yet: Cloud answers this address with 404.** The box sends SumUp no `return_url` until Cloud accepts the call. Until then
+it learns the result by asking SumUp every 5 seconds while a payment waits, and at once when the guest returns.
+
+**`POST /_order/sumup/<paymentId>`** will be the checkout's `return_url`. SumUp calls Cloud, and Cloud passes the call to the
 venue's box with an empty body. Nobody has seen its format, so Cloud accepts it with any query, any or no
 `Content-Type`, and a body of any kind, chunked included.
 
@@ -3760,9 +3774,12 @@ first order or payment.
 
 1. The pass travels in a header the page adds itself. A browser never adds it for another site, as it would a cookie.
 2. Every `POST` from a page must carry `Origin: https://<public host>`. Cloud refuses any other, or none, with
-   `403 request.foreign`, and passes the header on so the box checks it too. SumUp's notification is the one exception,
+   `403 request.foreign`, and passes the header on so the box checks it too. `Host` is the staff name, so the box compares
+   `Origin` with its public address. **The page leaves `fetch`'s `mode` alone**: with `mode: 'same-origin'` under our
+   `Referrer-Policy: no-referrer`, WebKit, the iPhone's browser engine, sends `Origin: null` and Cloud refuses every order. With the
+   default mode it sent the right `Origin` (run on 23 December 2026). SumUp's notification is the one exception,
    to this and to 3.
-3. `Content-Type` must be `application/json`, and nothing answers `OPTIONS` or sends CORS headers, so a browser stops another
+3. `Content-Type` must be `application/json`, `OPTIONS` gets the same 405 as any other wrong method and nothing sends CORS headers, so a browser stops another
    site's request before it is sent.
 4. Pages under `/_order/` carry `Content-Security-Policy: default-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`
    (lane I may add style, image or font sources; never a script source) and cannot be framed. The read-only menu still can.
@@ -3773,22 +3790,22 @@ further than `OPTIONS`; a `text/plain` request did arrive, with the other site's
 
 ### Limits
 
-Guests in a restaurant share one internet address. The menu's limit is 160 requests a minute from one address, and one
+Guests in a restaurant share one internet address. The menu's limit is 1,200 requests a minute from one address, and one
 guest opening a menu with 19 photos used 24 ([one-host guide](../deploy/one-host/README.md#add-the-guest-menu)). The target
-is **60 phones at one address**, which is a guess at a full dining room; every number below is **Proposed** and is
-settled by the load test.
+is **60 phones at one address**, which is a guess at a full dining room; every number below is **Proposed**
+unless its row says who settled it, and the load test settles the rest.
 
 | Where | What | Number | Why |
 | --- | --- | --- | --- |
-| Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 6 private reads a minute make 720. The rest is for opening pages and for the read after each press |
-| Cloud | Ordering `POST`s, from one address | 120 a minute | Two for each phone in the same minute |
-| Cloud | Menu pages, photos and files, from one address | 160 becomes 1,200 a minute, in a change of its own (D746); 160 until then | The ordering page loads the same photos. At 160, about six guests a minute can open it |
+| Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 6 private reads a minute make 720. The rest is for opening pages, for the read after each press and for asking each second around a payment, about nine more reads each time. If all 60 did that once in the same minute it would make about 1,260 before any page is opened. Past the limit, every read and page from that address gets a 429 until its minute is up, so a guest can wait that long to see that a payment went through |
+| Cloud | Ordering `POST`s, from one address | 240 a minute (watcher, 23 December 2026) | Four for each phone in the same minute |
+| Cloud | Menu pages, photos and files, from one address | 1,200 a minute (D746) | The ordering page loads the same photos. At 24 requests a guest, about fifty can open it in one minute, so 60 phones opening it in the same minute would go over |
 | Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
-| Cloud | Ordering reads and pages being answered at once, shared copies included | 8 for one venue, 16 for all venues | As the menu's, counted apart from it |
-| Cloud | Open connections from one address | 32, and 60 new in 10 seconds, become 200 and 400 | 60 phones need one each |
-| Cloud | Open guest connections, all venues | 128 becomes 400 | The proxy in front already allows 400 |
-| Cloud | Open connections at the gateway, guests and staff | 512 becomes 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the production menu gateway does not |
+| Cloud | Ordering reads and pages being answered at once, shared copies included; and, counted apart, ordering `POST`s | 8 for one venue, 16 for all venues | As the menu's, counted apart from it |
+| Cloud | Open connections from one address | 200, and 400 new in 10 seconds | 60 phones need one each |
+| Cloud | Open guest connections, all venues | 400 | The proxy in front allows 400 too |
+| Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the production menu gateway does not |
 | Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |
 | Box | One pass | 30 reads and 20 `POST`s a minute | One phone cannot use up the room's allowance |
 | Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286 |
@@ -3798,6 +3815,18 @@ settled by the load test.
 **Known limit, accepted for the pilot with one venue** (watcher, 22 December 2026): one outsider who stays inside the 1,200 a minute
 can keep a venue's two ordering read places busy, so that its guests' pages stop updating. Cloud cannot tell, because only the box
 can judge a pass. It does not touch the tills. Settle it before a second customer.
+
+**Two more known limits, accepted for the pilot with one venue** (watcher, 23 December 2026). Neither touches the tills. Settle them
+before a second customer.
+- **A few outsiders who send `POST`s as fast as they are let can delay orders.** In three runs each on 23 December 2026, with 60 phones
+  sending one order each within a minute through the real proxy and gateway to a stand-in box (40 ms away and 50 ms an answer, both
+  guesses), and each outsider keeping four requests open, a guest's order took 0.8 to 1.6 seconds
+  in the middle case and up to 27 at worst with three outsiders; with five, 1.2 to 4.1 seconds and up to 35. Every order arrived.
+- **One person can make every venue's menu and ordering unavailable while they keep it up**, by leaving requests unfinished until
+  they fill the gateway's connections. Nothing is lost.
+
+**Known, not yet accepted by anyone:** after a box is replaced, an order whose answer was lost can be taken twice, if the new box's copy
+of the data lacks it. Not tried.
 
 A `429 limit.reached` carries `Retry-After` in seconds, and the page repeats the same request by itself. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
@@ -3843,7 +3872,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `POST /_order/api/split` | Visit | `SplitBody` | `{table}` | Passes on |
 | `POST /_order/api/payments` | Key or Visit | `PayBody` | `{payment}` | Passes on |
 | `POST /_order/api/payments/<paymentId>/stop` | The pass that started it | `{}` | `{payment}` | Passes on |
-| `POST /_order/sumup/<paymentId>` | SumUp | Not read | `204`, empty | Passes on without the body |
+| `POST /_order/sumup/<paymentId>` | SumUp | Not read | `204`, empty | Not built yet; will pass on without the body |
 
 Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
 `/_order/collect` with a 302, which Cloud must accept as it does a menu address, both when it passes the reply on and in its
@@ -3853,7 +3882,7 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 
 | Status | Code | From |
 | --- | --- | --- |
-| 400 | `request.invalid` `{field}` | Either |
+| 400 | `request.invalid`: `{field}` from the box; empty `params` from Cloud, for a wrong `Content-Type` | Either |
 | 401 | `pass.invalid` | Box |
 | 403 | `request.foreign` | Either |
 | 404 | `ordering.not_offered`: the box's 404 was not JSON, so it has no ordering, or sharing is stopped | Cloud |
@@ -3864,14 +3893,17 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 | 503 | `venue.unavailable`, `Retry-After`: what happened is unknown | Either |
 
 **What Cloud checks, in order:** the hostname and its signed route (today's check); the path; the address's allowance; the
-method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit and no
-chunked body; no upgrade; a place at the box; and that sharing is allowed for the venue. It passes on `Accept` and
+method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit (413 without one) and no
+chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; and that sharing is allowed for the venue. It passes on `Accept` and
 `Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order and the table); and on a `POST` also
-`Content-Type`, `Content-Length` and `Origin`. It never passes on a cookie or the guest's address. It does not judge a pass: only the box can.
+`Content-Type`, `Content-Length` and `Origin`. It does not pass on `Content-Encoding`, so a compressed body reaches the box
+unreadable and gets its `400`. It never passes on a cookie or the guest's address. It does not judge a pass: only the box can.
 
-**After a `POST` has reached the box, its reply is always passed back.** Today Cloud checks sharing again before it
-releases a reply; for a `POST` that would tell a guest "no" about an order the kitchen already has. Reads keep the second check,
-and Cloud makes it once it has the whole reply.
+**After a `POST` has reached the box, its reply is passed back, also when sharing has stopped or the box has been replaced
+meanwhile.** Reads are checked again once Cloud has the whole reply; for a `POST` that would tell a guest "no" about an order the
+kitchen already has. Cloud sends a `POST` to the box once and never again by itself. It gives the box 10 seconds from then, however long
+the `POST` waited for its place, and lets it finish if the phone leaves. A `POST` whose phone leaves before that is not sent.
+A menu blocked by its owner or by Waitron stops sends as it stops reads: `404 ordering.not_offered`.
 Cloud passes back the box's own 4xx when it is JSON, with its `Retry-After`. A 404 that is not JSON becomes `ordering.not_offered`, and a
 429 that is not JSON becomes `limit.reached`. Any 5xx, and any other reply that is not a 200, is cut off or is over 2 MiB, becomes
 `503 venue.unavailable`. Only a 200 to `live`, `menu` or `collect` is ever shared; every other reply is sent on with

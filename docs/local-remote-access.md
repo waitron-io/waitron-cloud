@@ -9,7 +9,7 @@ The [D88 public access/A951 proposal](waitron-integration-contract.md#public-acc
 adds menu, booking, online-order and table-QR scope for the Cloud step soon after
 go-live, not go-live itself. It is unapproved and unimplemented. For ordering,
 [Online ordering, version 1](waitron-integration-contract.md#online-ordering-version-1) replaces it: the owner
-approved the design, and the gateway passes its pages and reads when a guest-menu switch is on. The existing
+approved the design, and the gateway passes its pages, reads and sends when a guest-menu switch is on. The existing
 `/_cloud/*` challenge handlers stay local to the gateway; they are not upstream
 business routes. Neither this local proof nor source reading qualifies the added scope.
 
@@ -547,7 +547,8 @@ configured resolver path, not universal router support.
 
 ## Read failures and limits
 
-A public 403 asks the browser to complete the challenge; a 429 means the source or
+A public 403 asks the browser to complete the challenge, except under `/_order/api/`, where it
+refuses a `POST` from another website; a 429 means the source or
 upstream concurrency limit has been reached. A 503 means the venue could not provide
 its public response. Unknown names and expired route authority close the TLS connection.
 `/state/status.json` reports process readiness, active route count, sequence and bot challenge/rejection/forward/failure
@@ -556,8 +557,8 @@ the integration reports health only after the real HTTPS probes succeed.
 
 The public allowlist rejects manager/setup/sync/media routes, upgrades and arbitrary
 paths. Upstream requests discard cookies and forwarded headers. They discard authorization too,
-except on the order and table [ordering reads](waitron-integration-contract.md#the-paths), which are open
-only with a guest-menu switch on. Staff
+except on the order and table [ordering reads](waitron-integration-contract.md#the-paths) and on every
+ordering `POST`, which are open only with a guest-menu switch on. Staff
 passthrough has connection limits but cannot inspect encrypted staff requests. Proof of
 work adds a cost to automation; it does not identify humans or stop a determined client
 with enough resources. Callers sharing an IPv4 address or an IPv6 /64 network

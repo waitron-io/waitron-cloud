@@ -42,9 +42,11 @@ Once it passes, remove the three pilot settings together: `CLOUD_PRODUCTION_GUES
 The owner’s 13 November direction still applies: “Online ordering requires forwarding cloud requests to the server.”
 The [ordering contract](../waitron-integration-contract.md#online-ordering-version-1) (D751, cleared by the watcher on 22 December 2026) gives ordering its own
 allowances, apart from the menu’s, and does not use the browser check. Cloud’s half is three pull requests in
-`packages/remote-access`. The first is built: the pages and reads, with their limits. Still to build: orders and SumUp’s
-notification, then the page with the venue’s phone number. No box may offer ordering before orders can be sent. The menu’s
-own allowance is 1,200 a minute (D746). The load test with 60 phones at one address and SumUp’s first real notification come before a customer uses it.
-Before a second customer, settle the [known limit](../waitron-integration-contract.md#limits): one outsider can keep a venue’s guests
-from reading their orders. The tills are not affected. After the first venue’s first weeks, look again at a
+`packages/remote-access`. Two are built: the pages and reads, then the sends, which let a guest’s phone order, change and pay. Still to
+build: the page with the venue’s phone number, and SumUp’s [notification](../waitron-integration-contract.md#sumups-notification).
+No box may offer ordering until its venue’s gateway runs the sends. The menu’s
+own allowance is 1,200 a minute (D746). The load test with 60 phones at one address, run so far only against a stand-in box, and SumUp’s first real notification come before a customer uses it.
+Before a second customer, settle the [known limits](../waitron-integration-contract.md#limits): one outsider can keep a venue’s guests
+from reading their orders, a few can delay new ones, and one can close every venue’s menu and ordering while they keep it up. The
+tills are not affected. After the first venue’s first weeks, look again at a
 [table link kept from an earlier visit](../waitron-integration-contract.md#the-visitors-pass).

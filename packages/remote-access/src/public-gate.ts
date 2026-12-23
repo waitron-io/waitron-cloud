@@ -3,8 +3,9 @@ import {isIP} from 'node:net';
 import {publicUnavailable} from './public-unavailable.ts';
 import {gatewayLiveGuestMenu,gatewayProductionGuestMenu,guestMenuAuthority} from './config.ts';
 import {isHostname,isUuid} from './manifest.ts';
-import {matchOrderPath,orderCollectionPath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
+import {jsonType,matchOrderPath,orderBodyBytes,orderCollectionPath,orderPagePolicy,orderRefusals,type OrderPath} from './order-paths.ts';
 import {request} from 'node:https';
+import {buffer} from 'node:stream/consumers';
 import {pipeline} from 'node:stream/promises';
 import {setTimeout as wait} from 'node:timers/promises';
 import {isDeepStrictEqual} from 'node:util';
@@ -124,13 +125,13 @@ interface CachedMenu<R> {
  startedAt:number;age:number;expiresAt:number;
 }
 interface MenuSlots {active:number;box:number}
-/** Menus and ordering each count their own places, so neither can use up the other's. */
+/** Menus, ordering reads and sends each count their own places, so none can use up another's. */
 interface Lane {
  perMinute:number;boxPlaces:number;active:number;byHost:Map<string,MenuSlots>;buckets:Map<string,{count:number;until:number}>;
  counters:{forwarded:number;rejected:number;hits:number};
 }
 const newLane=(perMinute:number,boxPlaces:number):Lane=>({perMinute,boxPlaces,active:0,byHost:new Map(),buckets:new Map(),counters:{forwarded:0,rejected:0,hits:0}});
-interface GuestRequest {lane:Lane;path:string;kind:MenuKind|'order';shareSeconds:number;order?:OrderPath}
+interface GuestRequest {lane:Lane;path:string;kind:MenuKind|'order';shareSeconds:number;order?:OrderPath;sent?:Buffer}
 function menuHeaders(response:IncomingMessage,kind:GuestRequest['kind'],includeBodyHeaders:boolean,shareSeconds:number):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
  for(const name of includeBodyHeaders?['content-type','content-language','content-encoding','content-length','vary']:['vary']){
@@ -153,7 +154,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
  const buckets=new Map<string,{count:number;until:number}>();
- const menuLane=newLane(1200,4),orderLane=newLane(1200,2);
+ const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
  const orderFetches=new Set<string>();
  let menuCacheBytes=0;
@@ -182,13 +183,13 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }
   return ++bucket.count<=limit?0:bucket.until-time;
  }
- async function forwardMenu(menu:MenuForward<R>,route:R,{lane,path,kind,shareSeconds,order}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
+ async function forwardMenu(menu:MenuForward<R>,route:R,{lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname;
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
   const close=()=>{if(!res.writableFinished)visitor.abort();};
   res.once('close',close);
-  const signal=AbortSignal.any([visitor.signal,AbortSignal.timeout(10000)]);
+  let signal=AbortSignal.any([visitor.signal,AbortSignal.timeout(10000)]);
   const current=()=>options.routes().some(candidate=>isDeepStrictEqual(candidate,route));
   async function authorized(){
    signal.throwIfAborted();
@@ -205,7 +206,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   const releaseBox=()=>{if(boxReserved){boxReserved=false;slots!.box--;}};
   const endFetch=()=>{if(fetching){fetching=false;orderFetches.delete(sharedRead!);}};
   try{
-   const deadline=performance.now()+(kind==='asset'?5000:1000);
+   const deadline=performance.now()+(kind==='asset'||sent?5000:1000);
    const boxAvailable=()=>(lane.byHost.get(host)?.box??0)<lane.boxPlaces&&(sharedRead===undefined||!orderFetches.has(sharedRead));
    const stored=()=>{
     const candidate=cacheKey===undefined?undefined:menuCache.get(cacheKey);
@@ -247,12 +248,15 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    if(sharedRead!==undefined){orderFetches.add(sharedRead);fetching=true;}
    if(!current()||!await authorized()||!current()){refuse(404);return;}
    lane.counters.forwarded++;
+   // The box may act on a send from here, so neither the phone leaving nor the time already waited may cut it off.
+   if(sent)signal=AbortSignal.timeout(10000);
    const startedAt=cacheNow();
    upstream=await new Promise<IncomingMessage>((resolve,reject)=>{
     const headers:Record<string,string>={host:route.staffHostname};
     if(req.headers.accept)headers.accept=req.headers.accept;
     if(req.headers['accept-language'])headers['accept-language']=req.headers['accept-language'];
     if(order?.sendsPass&&req.headers.authorization)headers.authorization=req.headers.authorization;
+    if(sent)Object.assign(headers,{'content-type':req.headers['content-type'],origin:req.headers.origin});
     const outbound=request({host:route.address,port:menu.port,servername:route.staffHostname,ca:options.ca,
      method:req.method,path,headers,timeout:5000,signal,agent:false},response=>{
       // A menu's body stays paused during the second authority read.
@@ -262,7 +266,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     outbound.once('error',reject);
     // A TLS peer can end the HTTP exchange with an upgrade and never produce a response event.
     outbound.once('close',()=>reject(new Error('menu_upstream_closed')));
-    outbound.end();
+    outbound.end(sent);
    });
    const status=upstream.statusCode??0,oversized=Number(upstream.headers['content-length']??0)>menuBytes;
    async function* bounded(chunks:AsyncIterable<Buffer>,kept?:Buffer[]){
@@ -274,17 +278,18 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      yield chunk;
     }
    }
-   let boxRefusal=order!==undefined&&status>=400&&status<500&&/^application\/json(?:\s*;|$)/i.test(upstream.headers['content-type']??'');
+   let boxRefusal=order!==undefined&&status>=400&&status<500&&jsonType.test(upstream.headers['content-type']??'');
    let body:Buffer|undefined;
    if(order&&(status===200||boxRefusal)&&!oversized){
-    // Sharing is checked after the whole reply is here, so nothing goes out if it stopped meanwhile.
+    // A read's sharing is checked after the whole reply is here, so nothing goes out if it stopped meanwhile.
     const chunks:Buffer[]=[];
     for await(const _chunk of bounded(upstream,chunks));
     body=Buffer.concat(chunks);
     releaseBox();
     if(boxRefusal&&req.method!=='HEAD')try{JSON.parse(body.toString());}catch{boxRefusal=false;}
    }
-   if(!await authorized()||!current()){refuse(404);return;}
+   // Refusing now would deny a send the box has already taken.
+   if(!sent&&(!await authorized()||!current())){refuse(404);return;}
    if(!boxRefusal&&(status===404||status===429)){refuse(status);return;}
    const headers=menuHeaders(upstream,kind,status!==302,boxRefusal?0:shareSeconds);
    if(order&&!order.api)headers['Content-Security-Policy']=String(upstream.headers['content-security-policy']||orderPagePolicy);
@@ -365,7 +370,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    const kind=order?'order':menu&&!availabilityPaths.includes(path.split('?',1)[0]!)&&path.startsWith('/')&&!path.startsWith('//')?menu.match(path):undefined;
    const source=sourceBucket(ip);
    if(menu&&kind){
-    const lane=order?orderLane:menuLane;
+    const lane=order?.send?sendLane:order?orderLane:menuLane;
     const refuse=(status:number,retryAfter=1)=>{
      lane.counters.rejected++;
      const headers:Record<string,string>=status===503||(order&&status===429)?{'Retry-After':String(retryAfter)}:{};
@@ -374,9 +379,14 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     };
     const busyFor=admissionWait(lane.buckets,source,lane.perMinute);
     if(busyFor){refuse(429,Math.ceil(busyFor/1000));return;}
-    if(req.method!=='GET'&&(req.method!=='HEAD'||order?.api)){refuse(405);return;}
-    if(req.headers.upgrade||req.headers['transfer-encoding']||Number(req.headers['content-length']??0)!==0){refuse(413);return;}
-    await forwardMenu(menu,route,{lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order},req,res,refuse);return;
+    if(order?.send?req.method!=='POST':req.method!=='GET'&&(req.method!=='HEAD'||order?.api)){refuse(405);return;}
+    if(order?.send&&req.headers.origin!==`https://${route.publicHostname}`){refuse(403);return;}
+    if(order?.send&&!jsonType.test(req.headers['content-type']??'')){refuse(400);return;}
+    const length=req.headers['content-length'];
+    if(req.headers.upgrade||req.headers['transfer-encoding']||(order?.send?Number(length??Infinity)>orderBodyBytes:Number(length??0)!==0)){refuse(413);return;}
+    // Read before waiting for a place, so a slow phone holds none.
+    const sent=order?.send?await buffer(req):undefined;
+    await forwardMenu(menu,route,{lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order,sent},req,res,refuse);return;
    }
    if(options.production){counters.rejected++;reply(404,undefined,undefined,{},true);return;}
    if(admissionWait(buckets,source,120)){counters.rejected++;reply(429);return;}
@@ -423,5 +433,5 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
   }catch{if(!res.headersSent)reply(400);else res.destroy();}
  }
  const laneStats=(lane:Lane)=>({...lane.counters,active:lane.active,buckets:lane.buckets.size});
- return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:laneStats(menuLane),order:laneStats(orderLane)}:{})})};
+ return {handle:(req:IncomingMessage,res:ServerResponse)=>{void handle(req,res);},stats:()=>({...counters,active,buckets:buckets.size,...(options.menu?{menu:laneStats(menuLane),order:laneStats(orderLane),send:laneStats(sendLane)}:{})})};
 }
