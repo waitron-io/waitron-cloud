@@ -65,12 +65,12 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
     AND legal_business_id=$3 AND environment=$4`,[row.requested_venue_id,org,business,row.environment]);
   if(!venue.rowCount)throw new PairingError('permission_denied');
 }
-/** Whether this owner chose a business that does not hold the venue. Undefined unless they own the organisation that holds it. */
-async function choseOtherBusiness(client:PoolClient,row:Row,account:string,org:string,business:string){
-  return (await client.query<{other:boolean}>(`SELECT (v.organisation_id,v.legal_business_id)<>($3,$4) AS other FROM venues v
-    JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$5 AND m.is_owner
-    WHERE v.id=$1 AND v.environment=$2 AND ${organisationScopeSql('m.account_id','m.organisation_id')}
-      AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.requested_venue_id,row.environment,org,business,account])).rows[0]?.other;
+/** Notes on the request whether this owner chose a business that does not hold the venue. Anybody but an owner of the organisation that holds it changes nothing. */
+async function noteOtherBusiness(client:PoolClient,row:Row,account:string,org:string,business:string){
+  await client.query(`UPDATE pairing_requests p SET venue_in_other_business=(v.organisation_id,v.legal_business_id)<>($2,$3) FROM venues v
+    JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$4 AND m.is_owner
+    WHERE p.id=$1 AND v.id=p.requested_venue_id AND v.environment=p.environment AND ${organisationScopeSql('m.account_id','m.organisation_id')}
+      AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.id,org,business,account]);
 }
 /** Joins `i` (installations) to its last contact, else when it was connected, and whether that is recent. */
 const installationContactSql=`CROSS JOIN LATERAL (SELECT t.contact_at,t.contact_at>clock_timestamp()-interval '5 minutes' AS recent FROM (
@@ -192,8 +192,8 @@ export class PairingStore {
     });
   }
   async #browser(id:string,code:string,token:string,csrf:string,choice?:{org:string;business:string;replacing?:string}):Promise<PairingView> {
-    let otherBusiness:boolean|undefined;
-    const result=await transaction(this.#pool,async client=>{
+    let noted=false,refusal:unknown=new PairingError('pairing_unavailable');
+    const answer=async(client:PoolClient)=>{
       const proof=choice?await requireConnectionProof(client,token,csrf):undefined;
       const session=proof??await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const row=await lock(client,id);
@@ -215,7 +215,8 @@ export class PairingStore {
           if(preparation.organisation_id!==choice.org||preparation.legal_business_id!==choice.business)throw new PairingError('permission_denied');
         }else{
           await permission(client,session.accountId,choice.org,choice.business);
-          otherBusiness=await choseOtherBusiness(client,row,session.accountId,choice.org,choice.business);
+          await noteOtherBusiness(client,row,session.accountId,choice.org,choice.business);
+          await client.query('SAVEPOINT noted');noted=true;
           await requestedVenue(client,row,choice.org,choice.business);
         }
         prior=await priorBox(client,row,session.accountId);
@@ -239,13 +240,13 @@ export class PairingStore {
       const name=preparation?preparation.display_name:reply.replacing||reply.keptAddress?prior!.name:row.venue_name;
       if(name)reply.venueName=name;
       return reply;
-    }).catch(async error=>{
-      // The refusal rolled its transaction back, so the note for the box needs its own write.
-      if(otherBusiness!==undefined)await this.#pool.query('UPDATE pairing_requests SET venue_in_other_business=$2 WHERE id=$1 AND cloud_account_id IS NULL',[id,otherBusiness]);
-      throw error;
-    });
-    // Commit the failed-code count before returning the refusal to the caller.
-    if(!result)throw new PairingError('pairing_unavailable');return result;
+    };
+    // Commit the failed-code count or the note for the box, and nothing else, before refusing the caller.
+    const result=await transaction(this.#pool,client=>answer(client).catch(async error=>{
+      if(!noted)throw error;
+      await client.query('ROLLBACK TO SAVEPOINT noted');refusal=error;return null;
+    }));
+    if(!result)throw refusal;return result;
   }
   inspect(id:string,code:string,token:string,csrf:string){return this.#browser(id,code,token,csrf);}
   /** `replacing` is the installation the owner's page said this request replaces. */

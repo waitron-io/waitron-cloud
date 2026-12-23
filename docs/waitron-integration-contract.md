@@ -382,14 +382,16 @@ approve a replacement. Repeating an approval needs the same ID as the first. The
 approval still stands if the approved box has been removed since, but the reply describes the
 venue as it is now, so it no longer has `replacing`.
 
-An approval that chooses a business other than the one holding the venue gets
-`403 permission_denied`. If the account is an owner of the organisation that holds the venue, and may
-add venues to the business it chose, the box's signed status reply then adds
-`"refusal": "venue_in_other_business"` while `state` is still `awaiting_cloud`. The field goes
-when that owner chooses the right business on the same request, even if Cloud then refuses
-that approval because of the box it would replace. For anybody else's approval, a venue ID Cloud
-does not hold, a demo venue, or a venue in the other environment, the reply stays without the
-field. Browser replies never carry it. A box that does not know the field can ignore it.
+An approval with the right code that chooses a business other than the one holding the venue gets
+`403 permission_denied`. If the request is still waiting for approval, and the account is an owner of
+the organisation that holds the venue and may add venues to the business it chose, Cloud saves a note
+on the request. While `state` is still `awaiting_cloud`, the reply to the box's signed status request
+then adds `"refusal": "venue_in_other_business"`. The reply itself is not signed. The field goes when
+an owner of that organisation chooses the right business on the same request, even if Cloud then
+refuses that approval, for example because of the box it would replace. Nobody else's approval can
+create the note or clear it, so a note an owner left stays. A wrong code, a venue ID Cloud does not
+hold, a demo venue, or a venue in the other environment creates no note. Browser replies never carry
+the field. A box that does not know it can ignore it.
 
 Version 3 signs compact JSON in this order:
 

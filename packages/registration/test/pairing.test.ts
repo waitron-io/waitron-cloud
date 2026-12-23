@@ -768,7 +768,7 @@ test('a practice copy cannot replace the real box',async()=>{
   await assert.rejects(approve(box),/permission_denied/);
   assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});assert.deepEqual(await installations(),before);
 });
-const pick=(c:PairingClaims,[org,business]:readonly [string,string],who=session)=>store.approve(c.requestId,c.code,org,business,who.token,who.csrfToken);
+const pick=(c:PairingClaims,[org,business]:readonly [string,string],who=session,target=store)=>target.approve(c.requestId,c.code,org,business,who.token,who.csrfToken);
 const refusal=async(c:PairingClaims)=>(await store.status(status(c))).refusal;
 async function secondBusiness():Promise<[string,string]> {
   const org=randomUUID(),business=randomUUID();
@@ -799,6 +799,28 @@ test('picking the right business clears the note even when that approval is refu
   // This approval does not name the box it would replace.
   await assert.rejects(approve(box),/pairing_unavailable/);
   assert.equal((await store.status(status(box))).state,'awaiting_cloud');assert.equal(await refusal(box),undefined);
+});
+test('a wrong choice that finishes late cannot bring the note back after the owner has corrected it',async()=>{
+  const old=await connectedBox(),box=await asking(old.venueId),second=await secondBusiness();
+  const only=new Pool({...db.pool.options,max:1});
+  try{
+    // The first approval has the pool's one connection. Taking it next holds up anything that approval does after its transaction.
+    const wrong=assert.rejects(pick(box,second,session,new PairingStore(only)),/permission_denied/),held=await only.connect();
+    try{await assert.rejects(approve(box),/pairing_unavailable/);}finally{held.release();}
+    await wrong;assert.equal((await store.status(status(box))).state,'awaiting_cloud');assert.equal(await refusal(box),undefined);
+  }finally{await only.end();}
+});
+test('an approval refused after it was written leaves only the cleared note',async()=>{
+  const old=await connectedBox(),box=await asking(old.venueId);await end(old.installationId);
+  await assert.rejects(pick(box,await secondBusiness()),/permission_denied/);assert.equal(await refusal(box),'venue_in_other_business');
+  const events=async()=>(await db.pool.query('SELECT id FROM security_audit_events ORDER BY id')).rows,before=await events();
+  // The sign-in ends once the approval is written, before its last check.
+  await db.pool.query(`CREATE FUNCTION end_sign_in() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN UPDATE cloud_sessions SET ended_at=clock_timestamp();RETURN NULL;END$$;
+    CREATE TRIGGER end_sign_in AFTER INSERT ON security_audit_events FOR EACH ROW EXECUTE FUNCTION end_sign_in()`);
+  try{await assert.rejects(approve(box),/session_unavailable/);}
+  finally{await db.pool.query('DROP FUNCTION end_sign_in() CASCADE');}
+  assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});assert.deepEqual(await events(),before);
+  assert.equal(await refusal(box),undefined);assert.equal((await approve(box)).state,'awaiting_local');
 });
 test('nobody but an owner of the business that holds the venue can leave a note',async()=>{
   const old=await connectedBox(),{stranger,theirs}=await strangerAccount();await end(old.installationId);
