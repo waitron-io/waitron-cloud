@@ -20,9 +20,17 @@ interface MenuForward<R> {
  authorize:(route:Readonly<R>,signal:AbortSignal)=>Promise<boolean>;
 }
 export interface PublicGateOptions<R extends PublicGateRoute=PublicGateRoute> {
+ collectionLimit?:number;
  key:Buffer;ca?:string|Buffer;routes:()=>R[];difficulty?:number;now?:()=>number;
  menu?:MenuForward<R>;production?:boolean;contacts?:VenueContacts;
  beginForward?:(route:Readonly<R>,startedAt:number)=>((category:ForwardCause|null,observedAt:number)=>void)|undefined;
+}
+function collectionKey(body:Buffer,venue:string):string|false|undefined{
+ try{
+  const value=JSON.parse(body.toString());
+  if(value&&Object.hasOwn(value,'table')&&!Object.hasOwn(value,'collection'))return false;
+  return isUuid(value?.submissionId)?venue+':'+value.submissionId:undefined;
+ }catch{return undefined;}
 }
 function sourceBucket(ip:string):string{
  if(isIP(ip)===4)return ip;
@@ -114,10 +122,13 @@ export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForw
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
   authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
 }
+const defaultCollectionLimit=20,rememberedSubmissions=20;
 export function gatewayPublicGateOptions(env:NodeJS.ProcessEnv,metered:boolean){
  const production=env.NODE_ENV==='production';
  if(production&&metered)throw new Error('guest_menu_metering_incompatible');
- return {production,menu:gatewayGuestMenu(env,metered)};
+ const collectionLimit=Number(env.GATEWAY_COLLECTION_LIMIT||defaultCollectionLimit);
+ if(!Number.isSafeInteger(collectionLimit)||collectionLimit<1)throw new Error('gateway.invalid_collection_limit');
+ return {production,collectionLimit,menu:gatewayGuestMenu(env,metered)};
 }
 const menuBytes=2*1024*1024;
 const publicMenuCache=/^public,\s*max-age=(\d+)(,\s*immutable)?$/i;
@@ -132,7 +143,7 @@ interface Lane {
  counters:{forwarded:number;rejected:number;hits:number};
 }
 const newLane=(perMinute:number,boxPlaces:number):Lane=>({perMinute,boxPlaces,active:0,byHost:new Map(),buckets:new Map(),counters:{forwarded:0,rejected:0,hits:0}});
-interface GuestRequest {lane:Lane;path:string;kind:MenuKind|'order';shareSeconds:number;order?:OrderPath;sent?:Buffer}
+interface GuestRequest {source:string;lane:Lane;path:string;kind:MenuKind|'order';shareSeconds:number;order?:OrderPath;sent?:Buffer}
 function menuHeaders(response:IncomingMessage,kind:GuestRequest['kind'],includeBodyHeaders:boolean,shareSeconds:number):Record<string,string>{
  const headers:Record<string,string>={'Cache-Control':'no-store','X-Content-Type-Options':'nosniff','Referrer-Policy':'no-referrer'};
  for(const name of includeBodyHeaders?['content-type','content-language','content-encoding','content-length','vary']:['vary']){
@@ -154,6 +165,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const difficulty=options.difficulty??16;if(!Number.isInteger(difficulty)||difficulty<8||difficulty>22)throw new Error('invalid_difficulty');
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
+ const collections=new Map<string,{count:number;until:number;ids?:Set<string>}>();
  const buckets=new Map<string,{count:number;until:number}>();
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
@@ -177,17 +189,21 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  }
  const contactKey=(route:R)=>route.venueId??route.publicHostname;
  /** Milliseconds until this source is admitted; 0 admits it now. */
- function admissionWait(counts:typeof buckets,source:string,limit:number):number{
+ function admissionWait(counts:typeof collections,source:string,limit:number,duration=60000,id?:string):number{
   const time=now();
   for(const [key,b]of counts)if(b.until<=time)counts.delete(key);
   let bucket=counts.get(source);
   if(!bucket){
-   if(counts.size>=4096)return 60000;
-   bucket={count:0,until:time+60000};counts.set(source,bucket);
+   if(counts.size>=4096)return counts===collections?0:duration;
+   bucket={count:0,until:time+duration};counts.set(source,bucket);
+  }
+  if(id){
+   if(bucket.ids?.has(id))return 0;
+   if(bucket.count<limit&&(bucket.ids?.size??0)<rememberedSubmissions)(bucket.ids??=new Set()).add(id);
   }
   return ++bucket.count<=limit?0:bucket.until-time;
  }
- async function forwardMenu(menu:MenuForward<R>,route:R,{lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number)=>void){
+ async function forwardMenu(menu:MenuForward<R>,route:R,{source,lane,path,kind,shareSeconds,order,sent}:GuestRequest,req:IncomingMessage,res:ServerResponse,refuse:(status:number,retryAfter?:number)=>void){
   const visitor=new AbortController(),host=route.publicHostname,venue=contactKey(route),root=path.split('?',1)[0]==='/';
   const cacheKey=req.method==='GET'&&!path.includes('?')?JSON.stringify([host,path]):undefined;
   const sharedRead=cacheKey!==undefined&&order&&shareSeconds>0?JSON.stringify([route,path]):undefined;
@@ -258,6 +274,15 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
    slots.box++;boxReserved=true;
    if(sharedRead!==undefined){orderFetches.add(sharedRead);fetching=true;}
    if(!current()||!await authorized()||!current()){refuse(404);return;}
+   if(sent&&order?.path==='/_order/api/orders'){
+    const id=collectionKey(sent,venue);
+    const limit=options.collectionLimit??defaultCollectionLimit;
+    const wait=id===false?0:admissionWait(collections,source,limit,600000,id);
+    if(wait){
+     if(collections.get(source)!.count===limit+1)console.error('gateway.collection_limit_reached');
+     refuse(429,Math.ceil(wait/1000));return;
+    }
+   }
    lane.counters.forwarded++;
    // The box may act on a send from here, so neither the phone leaving nor the time already waited may cut it off.
    if(sent)signal=AbortSignal.timeout(10000);
@@ -408,7 +433,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
     if(req.headers.upgrade||req.headers['transfer-encoding']||(order?.send?Number(length??Infinity)>orderBodyBytes:Number(length??0)!==0)){refuse(413);return;}
     // Read before waiting for a place, so a slow phone holds none.
     const sent=order?.send?await buffer(req):undefined;
-    await forwardMenu(menu,route,{lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order,sent},req,res,refuse);return;
+    await forwardMenu(menu,route,{source,lane,path:order?.path??path,kind,shareSeconds:order?.shareSeconds??(kind==='asset'?31536000:60),order,sent},req,res,refuse);return;
    }
    if(options.production){counters.rejected++;reply(404,undefined,undefined,{},true);return;}
    if(admissionWait(buckets,source,120)){counters.rejected++;reply(429);return;}
