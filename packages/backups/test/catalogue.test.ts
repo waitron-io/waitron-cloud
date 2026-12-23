@@ -1,4 +1,10 @@
-import {verifyPointFixture,verificationOutput} from './fixtures/verification.ts';
+import {copy} from './fixtures/backup-copy.ts';
+import {mkdtemp,readdir,rm} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
+import {buffer} from 'node:stream/consumers';
+
+import {admitPointFixture,verifyPointFixture,verificationOutput} from './fixtures/verification.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import { test, before, after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -539,4 +545,45 @@ test('retained storage follows a retired installation chain with a fresh key and
   assert.equal((await db.pool.query('SELECT count(*) FROM backup_key_versions WHERE venue_id=$1', [a.venueId])).rows[0].count, '2');
   assert.equal((await db.pool.query("SELECT state FROM installation_services WHERE installation_id=$1 AND service='retained_snapshots'", [current.installationId])).rows[0].state, 'provisioning');
   await assert.rejects(store.reserveCapture(a.installationId, randomUUID()), /backup.revoked/);
+});
+
+test('encrypted exports share the range slot and recheck permission before release',async t=>{
+  const stageRoot=await mkdtemp(join(tmpdir(),'owner-export-'));
+  t.after(()=>rm(stageRoot,{recursive:true}));
+  const options={stageRoot,enabled:true};
+  const downloads=new BackupCatalogue(db.pool,vault,storage,'existing',options);
+  const ranges=new BackupCatalogue(db.pool,vault,storage,'test-free-paid',options);
+  const r=await store.reserveCapture(a.installationId,randomUUID());
+  const {source}=copy(undefined,true,r.keys.recoveryKey);
+  objects.set(r.location.bucket+'/'+r.incomingKey,source);
+  const point=await store.publish(a.installationId,r.id,{...receipt(source),capturedAt:new Date().toISOString(),
+    retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+  const signal=new AbortController().signal, allow=async()=>{};
+  let releases=0;
+  const download=(fence=allow)=>downloads.exportSnapshot(a.venueId,point.id,fence,signal,async()=>{releases++});
+  await assert.rejects(downloads.exitArchiveKey(a.venueId,point.id,allow),/local_integration_only/);
+  await assert.rejects(ranges.exitArchiveKey(a.venueId,point.id,allow),/unverified/);
+  const verified=await capture();
+  await admitPointFixture(db.pool,verified.point.id);
+  const owner={session:randomUUID(),venueId:a.venueId,pointId:verified.point.id};
+  const range=await ranges.startExitRange(owner,allow,signal);
+  try {await assert.rejects(download(),/exit_busy/)}
+  finally {await ranges.releaseExitRange(owner,range.attemptId)}
+  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[a.venueId]);
+  await assert.rejects(ranges.exitArchiveKey(a.venueId,verified.point.id,allow),/local_integration_only/);
+  await assert.rejects(download(async()=>{
+    const files=await readdir(stageRoot,{recursive:true});
+    if(files.some(name=>name.endsWith('/export')))throw Error('revoked');
+  }),/revoked/);
+  assert.equal(releases,0);
+  assert.deepEqual(await readdir(stageRoot),[]);
+  const result=await download();
+  try {
+    assert.equal(releases,1);
+    await assert.rejects(download(),/exit_busy/);
+    const bytes=await buffer(result.open());
+    assert.equal(bytes.length,result.size);
+    assert.equal(bytes.subarray(0,5).toString(),'WBK1\x02');
+  } finally {await result.dispose()}
+  assert.deepEqual(await readdir(stageRoot),[]);
 });
