@@ -215,8 +215,9 @@ reusing an address on a local network. Moving an Amazon address was not tried.
 Only if you cannot use that address, because the region or the Amazon account is lost, change the DNS
 records of the portal and of each cell's endpoint. Wait until the old records have expired and the names
 give the new address. A box whose Waitron includes [#6884](https://github.com/clintongormley/waitron/pull/6884) needs no restart: after three
-minutes without contact it looks up the gateway's name again, about every 20 seconds, until it connects. This was tested in Waitron
-with local containers, not on Amazon. For a box on an earlier version, ask the venue to restart it, or to turn remote access off and on under
+minutes without an answer from the gateway through the tunnel it looks up the gateway's name again, about every 20 seconds, until it connects.
+This was tested in Waitron with staff traffic between local containers, not with the guest menu or on Amazon. For a box on an earlier
+version, or if you cannot tell, ask the venue to restart it, or to turn remote access off and on under
 **Cloud services** in its dashboard. Restarted too early, that box keeps the old address. Until its box
 reconnects, a venue's guests see "Try again shortly."
 
