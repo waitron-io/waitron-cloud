@@ -502,9 +502,9 @@ test('only the signed production pilot box provisions once',async t=>{
  await f.db.pool.query('UPDATE installations SET venue_id=$2 WHERE id=$1',[other.installationId,f.v.venueId]);
  const replacementLease=lease({installationId:other.installationId,publicKey:other.installationKey});
  const replacement=await f.request(other.proof('tunnel-provision',{peerPublicKey:peer()},randomUUID(),replacementLease),target);
- assert.equal(replacement.status,409);assert.deepEqual(await replacement.json(),{error:'placement_conflict'});
+ assert.equal(replacement.status,200,await replacement.clone().text());
  assert.equal(await nextAddress(),3);
- assert.deepEqual((await f.db.pool.query('SELECT installation_id FROM remote_placements')).rows,[{installation_id:f.v.installationId}]);
+ assert.deepEqual((await f.db.pool.query('SELECT installation_id FROM remote_placements')).rows,[{installation_id:other.installationId}]);
 });
 
 test('automatic mode provisions only eligible signed boxes and preserves a stopped setup on retry',async()=>{

@@ -589,7 +589,8 @@ and completion.
 
 After successful pairing, `GET /api/account/installations`
 includes the signed name as `overview.venueName` for that venue. A retry or a
-pairing without a name keeps the name already saved. Older pairings may omit it.
+pairing without a name keeps the name already saved, and so does [replacing a box that is
+still registered](../../docs/waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2). Older pairings may omit it.
 The signature is accepted within 60 seconds; retry later with a fresh signature over
 the same request. Start accepts `test` or `production` environment.
 
@@ -604,7 +605,8 @@ locally. Cloud stores its digest. From a signed-in Cloud browser, use:
 
 Both browser POSTs require the exact portal Origin, session cookie and its
 `X-CSRF-Token`. Their replies include `venueName` when the first signed start supplied
-a name. They do not renew the session. Start and approval do not create an
+a name. An owner replacing a registered box gets Cloud's saved name and `replacing` instead.
+They do not renew the session. Start and approval do not create an
 installation. Waitron polls signed status, shows the selected names locally and requires
 local administrator confirmation before signing complete with the selected IDs.
 Completion returns `registration` and state `complete`; services remain unconfigured.

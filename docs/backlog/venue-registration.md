@@ -16,6 +16,9 @@ attempt limits and binding.
   unavailable, does not prove that an offline server has stopped trading. Recovery approval also
   requires acceptance of data loss, and replacement its own explicit confirmation.
 - Replacement uses fresh keys and has separate local-manager and Cloud-owner confirmation.
+- An owner can approve replacing a box that is still registered. Cloud refuses while that box has
+  been in contact in the last five minutes, at approval and again when the new box confirms. The new
+  box replaces exactly the one named at approval, and keeps the venue's Cloud name and addresses.
 - Local business confirmation stays required.
 - Keep pairing, machine-proof and access-lease formats in Waitron's published
   `@waitron-io/contract`; Cloud keeps its configured trust and fixed wire vectors.
@@ -36,7 +39,8 @@ attempt limits and binding.
   old server follows Waitron's recovery rules.
 - Add the final-backup handover after stopping writes during a planned move.
 - Qualify production activation, route-switch interruption checks, production service setup and
-  replacement self-service. Expand diagnostics and planned-handover support before production rollout.
+  [replacing a box](../waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2)
+  that is still registered. Expand diagnostics and planned-handover support before production rollout.
 - Withdraw the old continuous writer credential and rebind `backup_managed_streams` in the joint
   continuous-backup restart slice; ordinary replacement pairing does neither. The A1018
   selected-successor retirement adapter remains separate.

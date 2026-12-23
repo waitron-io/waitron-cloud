@@ -66,10 +66,6 @@ export class TunnelProvisionMachine{
    try{await this.#store.provisionInTransaction(client,id,cellId,(body as {peerPublicKey:string}).peerPublicKey,443,
     automatic?'restore-cleared':'restore-any',this.#options.mode==='customer'?'production':'cell');}
    catch(error){
-    if((this.#options.mode==='production'||this.#options.mode==='customer')&&error instanceof Error&&error.message==='local_integration_only'){
-     await this.#authorize(client,envelope,id,initial.venue_id);
-     throw new AccountHttpError(409,'placement_conflict');
-    }
     if(error instanceof Error&&error.message==='cell_unavailable')await this.#authorize(client,envelope,id,initial.venue_id);
     if(error instanceof Error&&error.message==='permission_denied'&&
       (error.cause==='remote_plan_required'||error.cause==='venue_service_plan_required')){

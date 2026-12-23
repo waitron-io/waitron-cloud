@@ -339,11 +339,28 @@ Use the shared `@waitron-io/contract` pairing encoder and verifier. A new reques
 `venueId: ""`; its view keeps that requested value and `registration.venueId` returns
 Cloud's allocated UUID. Retries retain the original request binding. An existing id
 must belong to the permitted organisation, business and environment. A different
-installation key conflicts unless the current installation has persisted `revoked_at`.
-Then ordinary two-sided pairing requires a Cloud owner and supersedes the retired
-installation while retaining the venue id. It never reactivates the retired key.
-This applies in either environment; the tests are registration `test/registration.test.ts`
-and `test/pairing.test.ts`.
+installation key takes over the venue in one of two ways. Both need a Cloud owner,
+keep the venue id and never reactivate the old key:
+
+- The current installation already has a persisted `revoked_at`.
+- The owner approves replacing the installation that is still registered. Cloud saves
+  which one at approval. Completion revokes and supersedes that one in the same
+  transaction as it registers the new key.
+
+Replacing a registered installation gets `400 registration_conflict`, at approval and
+again at completion, if it was in contact in the last five minutes. One that has never
+been in contact counts from when it was connected. Completion also gets that code if the
+venue's current installation is not the saved one. A caller who is not an owner gets
+`403 permission_denied` at approval. The tests are registration
+`test/registration.test.ts` and `test/pairing.test.ts`.
+
+When the signed-in account is an owner and the request would replace a registered
+installation, the browser's inspection and approval replies add
+`replacing: {address, lastContactAt}`. `address` is the public menu host name, without
+`https://`, or `null`. `lastContactAt` is an ISO time, or `null` if it was never in
+contact. `venueName` is then the name Cloud holds, and is left out if Cloud has none.
+Anybody else gets the reply without `replacing`. The box's own replies never carry it.
+Completing the replacement keeps Cloud's name for the venue.
 
 Version 3 signs compact JSON in this order:
 
@@ -353,19 +370,18 @@ Version 3 signs compact JSON in this order:
 
 On start, send the venue's display name trimmed to at most 120 Unicode code
 points. Use an empty string for a nameless venue and for status and completion.
-The first start fixes the displayed name for that request. Cloud includes a
-nonempty name in authenticated browser inspection and approval replies as
-`venueName`. It is display text. The venue ID and installation key still supply
+The first start fixes the displayed name for that request. Unless the reply
+has `replacing`, Cloud includes a nonempty name in authenticated browser inspection and
+approval replies as `venueName`. It is display text. The venue ID and installation key still supply
 the binding. Upgrade the box and start again for any pairing in flight at the
 version switch. Existing installations use the separate machine-proof format.
 
-On test venues only, operator-run retained-snapshot and tunnel provisioning can reclaim
-the same venue's storage and placement from a revoked, superseded predecessor. Setup
-uses a fresh backup-key version and tunnel peer key while retaining recovery history,
+Tunnel provisioning can reclaim the same venue's placement from a revoked, superseded
+predecessor, for test and real venues. Operator-run retained-snapshot provisioning can
+reclaim its storage, by default on test venues only. Setup uses a fresh backup-key version and tunnel peer key while retaining recovery history,
 addresses and hostnames (`packages/backups/test/catalogue.test.ts` and
-`packages/remote-access/test/placement.test.ts`). Production setup and box self-service
-remain unavailable. Continuous backup is not rebound, and its old writer credential
-is not withdrawn here. Cloud revocation is not proof that an offline writer stopped;
+`packages/remote-access/test/placement.test.ts`). Continuous backup is not rebound,
+and its old writer credential is not withdrawn here. Cloud revocation is not proof that an offline writer stopped;
 the A1018 selected-successor retirement adapter remains separate.
 
 For a managed stream, `streamId` is that same authenticated Cloud venue id. Configure
@@ -703,7 +719,7 @@ limits follow the existing machine routes. Failures return `{error:code}`:
 | 401 | `invalid_proof`: signature, action, proof time, changed key or foreign/expired/untrusted lease. |
 | 403 | `remote_plan_required`: the signed installation's venue plan excludes remote access; `permission_denied`: installation outside the configured scope, changed venue or environment or a revoked or superseded installation whose plan excludes remote access; `revoked` also covers supersession; `forbidden` rejects any browser Origin. |
 | 405 | `method_not_allowed`. |
-| 409 | `placement_conflict`: changed placement, a peer key already claimed or a replacement production installation trying to take an existing placement. |
+| 409 | `placement_conflict`: changed placement, a peer key already claimed, or an existing placement whose installation this one did not replace. |
 | 429 | `rate_limited`, with `Retry-After`. |
 | 503 | `temporarily_unavailable`, with `Retry-After: 1`: disabled route, unavailable installation/cell, full cell or infrastructure failure. |
 
@@ -4074,5 +4090,6 @@ authenticated lifecycle call, including a fresh renewal after its lease expires.
 It uses the signed chart to step down. Ordinary revocation returns only
 `{"error":"revoked"}`. In the default service plan mode, a replaced box whose venue is
 now live gets [`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks) too.
-Production keeps the existing same-address replacement
-refusal. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)
+This emergency move remains limited to Test Cloud. A real venue's replacement box
+connects again with the [owner's approval](#pairing-version-3-and-managed-stream-version-2)
+and then keeps the same address. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)

@@ -132,6 +132,18 @@ export async function insertVenueInstallation(client:PoolClient,venueId:string,p
   return installation;
 }
 
+/** Hold the installation's row for an answer that stays true until commit. */
+export async function installationInContact(client:PoolClient,installationId:string):Promise<boolean>{
+  // A handover records no pairing event; the box it retired carries the time instead.
+  const {rows:[row]}=await client.query(`SELECT COALESCE(i.last_contact_at,GREATEST(
+      (SELECT max(e.occurred_at) FROM security_audit_events e WHERE e.organisation_id=v.organisation_id AND e.venue_id=v.id
+        AND e.event_type IN ('pairing.local_approved','replacement.approved')),
+      (SELECT max(p.revoked_at) FROM installations p WHERE p.superseded_by=i.id)
+    ))>clock_timestamp()-interval '5 minutes' AS recent
+    FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1`,[installationId]);
+  return row?.recent===true;
+}
+
 export class RegistrationStore {
   readonly #pool: Pool;
   readonly #client: PoolClient | undefined;
@@ -210,7 +222,8 @@ export class RegistrationStore {
       [...key(binding), accountId]);
   }
 
-  async complete(input: ConnectionBinding): Promise<Registration> {
+  /** `replaces` is the one installation an owner approved replacing while it is still registered. */
+  async complete(input: ConnectionBinding, replaces?: string): Promise<Registration> {
     try {
       return await this.#request(input, async (client, row, binding) => {
         if (!row.local_receipt_id || !row.cloud_account_id) throw new RegistrationError('approval_required');
@@ -254,8 +267,9 @@ export class RegistrationStore {
           if (installation.public_key === binding.installationKey) {
             if (installation.revoked_at) throw new RegistrationError('installation_unavailable');
           } else {
-            if (!installation.revoked_at) throw new RegistrationError('registration_conflict');
+            if (replaces ? replaces !== installation.id : !installation.revoked_at) throw new RegistrationError('registration_conflict');
             if (!isOwner) throw new RegistrationError('permission_denied');
+            if (!installation.revoked_at && await installationInContact(client, installation.id)) throw new RegistrationError('registration_conflict');
             predecessorId = installation.id;
             installation = undefined;
           }

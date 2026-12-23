@@ -2,7 +2,7 @@ import {organisationScopeSql} from '@waitron-cloud/identity';
 import {PairingCodes,pairingCodeKeysFromEnv,type PairingCodeKeys} from './pairing-codes.ts';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession,IdentityError} from '@waitron-cloud/identity';
-import {insertVenueInstallation,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
+import {insertVenueInstallation,installationInContact,RegistrationError,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
 import {transaction} from './transaction.ts';
 import {isPairingUuid,PairingError,type GoLiveBinding,type PairingAttempt} from './pairing-proof.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
@@ -13,12 +13,13 @@ interface Row {
   cloud_session_id?:string|null;cloud_security_revision?:number|null;
   id:string;public_key:string;requested_venue_id:string|null;venue_name:string|null;environment:string;code_hash:string;expires_at:Date;
   failed_codes:number;cloud_account_id:string|null;organisation_id:string|null;legal_business_id:string|null;result:Registration|null;
-  go_live:GoLiveBinding|null;
+  go_live:GoLiveBinding|null;replaces_installation_id:string|null;
 }
 export interface PairingView {
   requestId:string;venueId:string;environment:string;expiresAt:string;
   state:'awaiting_cloud'|'awaiting_local'|'complete';organisationId?:string;legalBusinessId?:string;
   venueName?:string;organisationName?:string;legalBusinessName?:string;registration?:Registration;
+  replacing?:{address:string|null;lastContactAt:string|null};
 }
 function machineBinding(row:Row,c:PairingAttempt) {
   if(row.public_key!==c.publicKey||(row.requested_venue_id??'')!==c.venueId||row.environment!==c.environment)throw new PairingError('binding_conflict');
@@ -58,6 +59,16 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
   const venue=await client.query(`SELECT id FROM venues WHERE id=$1 AND organisation_id=$2
     AND legal_business_id=$3 AND environment=$4`,[row.requested_venue_id,org,business,row.environment]);
   if(!venue.rowCount)throw new PairingError('permission_denied');
+}
+async function replacedBox(client:PoolClient,row:Row,account:string){
+  if(!row.requested_venue_id||row.go_live)return;
+  return (await client.query<{id:string;name:string|null;address:string|null;last_contact_at:Date|null;is_owner:boolean}>(`
+    SELECT i.id,v.display_name AS name,h.hostname AS address,i.last_contact_at,m.is_owner FROM venues v
+    JOIN installations i ON i.venue_id=v.id AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND i.public_key<>$3
+    JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$4
+    LEFT JOIN remote_hostnames h ON h.venue_id=v.id AND h.kind='public'
+    WHERE v.id=$1 AND v.environment=$2 AND ${organisationScopeSql('m.account_id','m.organisation_id')}
+      AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.requested_venue_id,row.environment,row.public_key,account])).rows[0];
 }
 async function pendingAuthority(client:PoolClient,row:Row){
   try{await requirePendingConnectionProof(client,row.cloud_account_id!,row.cloud_session_id!,row.cloud_security_revision!);}
@@ -169,6 +180,7 @@ export class PairingStore {
       if(row.cloud_account_id&&row.cloud_account_id!==session.accountId)throw new PairingError('permission_denied');
       const preparation=row.go_live?await preparationForOwner(client,row,session.accountId):undefined;
       if(preparation&&row.result)await available(client,row);
+      const replaced=await replacedBox(client,row,session.accountId);
       if(choice) {
         if(row.organisation_id&&(row.organisation_id!==choice.org||row.legal_business_id!==choice.business))throw new PairingError('binding_conflict');
         if(preparation){
@@ -177,15 +189,22 @@ export class PairingStore {
           await permission(client,session.accountId,choice.org,choice.business);
           await requestedVenue(client,row,choice.org,choice.business);
         }
+        if(replaced){
+          if(!replaced.is_owner)throw new PairingError('permission_denied');
+          if(row.cloud_account_id&&row.replaces_installation_id!==replaced.id||await installationInContact(client,replaced.id))
+            throw new RegistrationError('registration_conflict');
+        }
+        const replaces=row.cloud_account_id?row.replaces_installation_id:replaced?.id;
         await available(client,row);
-        await client.query('UPDATE pairing_requests SET cloud_account_id=$2,organisation_id=$3,legal_business_id=$4,cloud_session_id=$5,cloud_security_revision=$6 WHERE id=$1',[id,session.accountId,choice.org,choice.business,proof!.sessionId,proof!.securityRevision]);
+        await client.query('UPDATE pairing_requests SET cloud_account_id=$2,organisation_id=$3,legal_business_id=$4,cloud_session_id=$5,cloud_security_revision=$6,replaces_installation_id=$7 WHERE id=$1',[id,session.accountId,choice.org,choice.business,proof!.sessionId,proof!.securityRevision,replaces]);
         row.cloud_account_id=session.accountId;row.organisation_id=choice.org;row.legal_business_id=choice.business;
         await recordSecurityAuditEvent(client,{organisationId:choice.org,venueId:null,type:'pairing.cloud_approved',actorKind:'account',actorId:session.accountId,subjectKind:'pairing_request',subjectId:row.id,sourceId:row.id});
       }
       if(choice)await requireConnectionProof(client,token,csrf);
       await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const reply=await view(client,row);
-      const name=preparation?preparation.display_name:row.venue_name;
+      if(replaced?.is_owner)reply.replacing={address:replaced.address,lastContactAt:replaced.last_contact_at?.toISOString()??null};
+      const name=preparation?preparation.display_name:reply.replacing?replaced!.name:row.venue_name;
       if(name)reply.venueName=name;
       return reply;
     });
@@ -238,8 +257,9 @@ export class PairingStore {
       const binding:ConnectionBinding={operationId:row.id,installationKey:row.public_key,venueId:row.requested_venue_id??'',environment:row.environment,organisationId:c.organisationId,legalBusinessId:c.legalBusinessId};
       const registration=new RegistrationStore(this.#pool,client);
       await registration.start(binding);await registration.approveLocal(binding,row.id);await registration.approveCloud(binding,row.cloud_account_id);
-      const registered=await registration.complete(binding);
-      if(row.venue_name)await client.query('UPDATE venues SET display_name=$2 WHERE id=$1',[registered.venueId,row.venue_name]);
+      const registered=await registration.complete(binding,row.replaces_installation_id??undefined);
+      if(row.replaces_installation_id)await recordSecurityAuditEvent(client,{organisationId:registered.organisationId,venueId:registered.venueId,type:'replacement.approved',actorKind:'account',actorId:row.cloud_account_id,subjectKind:'replacement',subjectId:row.id,sourceId:row.id});
+      else if(row.venue_name)await client.query('UPDATE venues SET display_name=$2 WHERE id=$1',[registered.venueId,row.venue_name]);
       return this.#saveResult(client,row,registered);
     });
   }

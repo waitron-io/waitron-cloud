@@ -12,7 +12,7 @@ import {createHash} from 'node:crypto';
 import {migrate,migrationNames} from '../src/migrate.ts';
 import {createSession,login} from '@waitron-cloud/identity';
 import {database} from '../../account-http/test/fixtures.ts';
-import {AccountBusinessStore,AllowanceConfigStore,RegistrationStore,reserveAllowance,SetupPairingStore,SignupStore,transaction} from '../src/index.ts';
+import {AccountBusinessStore,AllowanceConfigStore,insertVenueInstallation,RegistrationStore,reserveAllowance,SetupPairingStore,SignupStore,transaction} from '../src/index.ts';
 import {PairingStore} from '../src/pairing.ts';
 import type {PairingClaims,PairingV4Claims} from '../src/pairing-proof.ts';
 let db:Awaited<ReturnType<typeof database>>;let store:PairingStore;let other:PairingStore;
@@ -561,4 +561,112 @@ test('recovered scope: pairing lists and approval retain only the recovered orga
  await setRecoveryScope(db.pool,owner.accountId);assert.deepEqual(await store.businesses(session.token),[]);
  const request=machine();await store.start(request);await assert.rejects(approve(request),/permission_denied/);
  await setRecoveryScope(db.pool,owner.accountId,owner.organisationId);assert.equal((await store.businesses(session.token)).length,1);await approve(request);
+});
+
+const inspect=(c:PairingClaims,who=session)=>store.inspect(c.requestId,c.code,who.token,who.csrfToken);
+const lastContact=(id:string,age:string|null)=>db.pool.query('UPDATE installations SET last_contact_at=clock_timestamp()-$2::interval WHERE id=$1',[id,age]);
+const installations=async()=>(await db.pool.query('SELECT id,public_key,revoked_at,superseded_by FROM installations ORDER BY id')).rows;
+const saved=async(c:PairingClaims)=>(await db.pool.query('SELECT cloud_account_id,replaces_installation_id FROM pairing_requests WHERE id=$1',[c.requestId])).rows[0];
+async function connectedBox(age:string|null='301 seconds') {
+  const box={...machine(),venueName:'Café Sol'};await store.start(box);await approve(box);
+  const registration=(await store.complete(completion(box))).registration!;
+  await lastContact(registration.installationId,age);return registration;
+}
+async function asking(venueId:string,changes:Partial<PairingClaims>={}) {
+  const box={...machine(),venueId,venueName:'Name from the asking box',...changes};await store.start(box);return box;
+}
+
+test('replacing a quiet box keeps Cloud\'s name, ends the old key and records one approval',async()=>{
+  const old=await connectedBox(),box=await asking(old.venueId);
+  const lastContactAt=(await db.pool.query('SELECT last_contact_at FROM installations WHERE id=$1',[old.installationId])).rows[0].last_contact_at.toISOString();
+  const seen=await inspect(box);
+  assert.deepEqual(seen.replacing,{address:null,lastContactAt});assert.equal(seen.venueName,'Café Sol');
+  const approved=await approve(box);assert.deepEqual(approved.replacing,seen.replacing);assert.equal(approved.venueName,'Café Sol');
+  assert.deepEqual(await approve(box),approved);
+  assert.equal((await saved(box)).replaces_installation_id,old.installationId);
+  assert.equal(Object.hasOwn(await store.start(box),'replacing'),false);assert.equal(Object.hasOwn(await store.status(status(box)),'replacing'),false);
+  const done=await store.complete(completion(box));assert.equal(Object.hasOwn(done,'replacing'),false);
+  assert.deepEqual(await other.complete(completion(box)),done);
+  assert.equal(done.registration!.venueId,old.venueId);
+  const retired=(await installations()).find(row=>row.id===old.installationId);
+  assert.ok(retired.revoked_at);assert.equal(retired.superseded_by,done.registration!.installationId);
+  assert.equal((await db.pool.query('SELECT display_name FROM venues WHERE id=$1',[old.venueId])).rows[0].display_name,'Café Sol');
+  assert.deepEqual((await db.pool.query("SELECT venue_id,actor_id,subject_id FROM security_audit_events WHERE event_type='replacement.approved'")).rows,
+    [{venue_id:old.venueId,actor_id:owner.accountId,subject_id:box.requestId}]);
+});
+test('a box in contact in the last five minutes is not replaced at approval or completion',async()=>{
+  const old=await connectedBox('290 seconds'),box=await asking(old.venueId);
+  await assert.rejects(approve(box),/registration_conflict/);
+  assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});
+  await lastContact(old.installationId,'301 seconds');await approve(box);const before=await installations();
+  // The old box's call holds its row while the replacement completes.
+  const call=await db.secondPool.connect();await call.query('BEGIN');
+  await call.query('SELECT 1 FROM installations WHERE id=$1 FOR UPDATE',[old.installationId]);
+  const pending=assert.rejects(store.complete(completion(box)),/registration_conflict/);let blocked=false;
+  try{for(let i=0;i<200&&!blocked;i++){blocked=!!(await db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",[db.schema])).rowCount;await new Promise(r=>setTimeout(r,10));}
+    await call.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[old.installationId]);
+  }finally{await call.query('COMMIT');call.release();}
+  await pending;assert.equal(blocked,true);assert.deepEqual(await installations(),before);
+});
+test('a box never in contact is protected for five minutes after it connects',async()=>{
+  const old=await connectedBox(null),box=await asking(old.venueId);
+  assert.deepEqual((await inspect(box)).replacing,{address:null,lastContactAt:null});
+  await assert.rejects(approve(box),/registration_conflict/);
+  const connectedAt=async(age:string)=>{
+    await db.pool.query('ALTER TABLE security_audit_events DISABLE TRIGGER security_audit_events_immutable');
+    await db.pool.query("UPDATE security_audit_events SET occurred_at=clock_timestamp()-$1::interval",[age]);
+    await db.pool.query('ALTER TABLE security_audit_events ENABLE TRIGGER security_audit_events_immutable');
+  };
+  await connectedAt('301 seconds');await approve(box);
+  await connectedAt('290 seconds');await assert.rejects(store.complete(completion(box)),/registration_conflict/);
+  await connectedAt('301 seconds');await store.complete(completion(box));
+
+  // A handover adds the next box without a pairing event.
+  const current=(await installations()).find(row=>!row.revoked_at)!;await connectedAt('301 seconds');
+  await transaction(db.pool,client=>insertVenueInstallation(client,old.venueId,machine().publicKey,current.id));
+  const next=await asking(old.venueId);await assert.rejects(approve(next),/registration_conflict/);
+  await db.pool.query("UPDATE installations SET revoked_at=clock_timestamp()-interval '301 seconds' WHERE id=$1",[current.id]);
+  assert.equal((await approve(next)).state,'awaiting_local');
+});
+test('two approved replacements at once leave one winner, and the other cannot take its place',async()=>{
+  const old=await connectedBox(),boxes=[await asking(old.venueId),await asking(old.venueId)];
+  for(const box of boxes)await approve(box);
+  const results=await Promise.allSettled([store.complete(completion(boxes[0]!)),other.complete(completion(boxes[1]!))]);
+  assert.deepEqual(results.map(result=>result.status).sort(),['fulfilled','rejected']);
+  const refused=results.findIndex(result=>result.status==='rejected'),loser=boxes[refused]!;
+  assert.match(String((results[refused] as PromiseRejectedResult).reason),/registration_conflict/);
+  const winner=(await installations()).find(row=>!row.revoked_at)!;await lastContact(winner.id,'301 seconds');
+  await assert.rejects(approve(loser),/registration_conflict/);
+  assert.equal((await saved(loser)).replaces_installation_id,old.installationId);
+  await assert.rejects(store.complete(completion(loser)),/registration_conflict/);
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[winner.id]);
+  await assert.rejects(store.complete(completion(loser)),/registration_conflict/);
+  assert.equal((await installations()).length,2);
+});
+test('only an owner sees or approves a replacement',async()=>{
+  const old=await connectedBox(),before=await installations();
+  const signup=new SignupStore(db.pool,db.outbox);await signup.request('stranger@example.test');
+  const mail=db.outbox.open((await db.pool.query('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 1')).rows[0]);assert.ok('token' in mail);
+  const stranger=await signup.complete(mail.token,{password,organisationName:'Other',legalBusinessName:'Other SL',countryCode:'ES'});
+  const theirs=await transaction(db.pool,c=>login(c,{email:'stranger@example.test',password}));await prepareConnectionProof(db.pool,stranger.accountId,theirs.token);
+  const refused=async()=>{
+    const box=await asking(old.venueId),{state,expiresAt}=await store.status(status(box));
+    assert.deepEqual(await inspect(box,theirs),{requestId:box.requestId,venueId:old.venueId,environment:'test',expiresAt,state,venueName:'Name from the asking box'});
+    for(const [org,business] of [[owner.organisationId,owner.legalBusinessId],[stranger.organisationId,stranger.legalBusinessId]])
+      await assert.rejects(store.approve(box.requestId,box.code,org!,business!,theirs.token,theirs.csrfToken),/permission_denied/);
+    assert.equal((await saved(box)).cloud_account_id,null);
+  };
+  await refused();
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,false,true)',[stranger.accountId,owner.organisationId]);
+  await refused();
+  const box=await asking(old.venueId);assert.ok((await inspect(box)).replacing);await approve(box);
+  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[owner.accountId]);
+  await assert.rejects(store.complete(completion(box)),/permission_denied/);assert.deepEqual(await installations(),before);
+});
+test('a practice copy cannot replace the real box',async()=>{
+  const old=await connectedBox();await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[old.venueId]);
+  const before=await installations(),box=await asking(old.venueId),seen=await inspect(box);
+  assert.equal(Object.hasOwn(seen,'replacing'),false);assert.equal(seen.venueName,'Name from the asking box');
+  await assert.rejects(approve(box),/permission_denied/);
+  assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});assert.deepEqual(await installations(),before);
 });
