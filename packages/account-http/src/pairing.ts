@@ -1,7 +1,7 @@
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {PairingError,PairingStore,RelayError,SetupPairingStore,privateManagementOrigin,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
+import {PairingError,PairingStore,PairingVenueWentLive,RelayError,SetupPairingStore,privateManagementOrigin,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
 import type {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import type {CustomerMenuCells} from '@waitron-cloud/remote-access/guest-menu';
@@ -57,7 +57,7 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
   const action=c.req.path.slice((machine?'/api/pairing/':'/api/account/pairing/').length);
   const setup = options.setupPairing;
   const actions = machine ? ['start','status','complete'] : ['businesses','inspect','approve'];
-  if (setup) actions.push(...(machine ? ['redeem'] : ['authorize', 'cancel']));
+  if (setup) actions.push(...(machine ? ['redeem'] : ['authorize', 'cancel', 'time']));
   if (setup && 'publicKey' in setup && machine) actions.push('email-grant');
   if (!actions.includes(action)) throw new AccountHttpError(404, 'not_found');
   if(c.req.method!==(action==='businesses'?'GET':'POST'))throw new AccountHttpError(405,'method_not_allowed');
@@ -127,6 +127,11 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
     return c.json(await (action==='start'?store.start(claims):action==='status'?store.status(claims):store.complete(claims)));
   }
   if(c.req.method==='POST'&&c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
+  if (setup && action === 'time') {
+    await consume([{scope: 'pairing-time-ip', subject: ip, limit: 60, windowSeconds: 60}]);
+    const body = await readAccountBody(c.req.raw, ['requestId','state','codeChallenge']);
+    return c.json(await new SetupPairingStore(pool).time(setupContext(body), setup));
+  }
   if (setup && action === 'cancel') {
     await consume([{scope: 'pairing-cancel-ip', subject: ip, limit: 60, windowSeconds: 60}]);
     const body = await readAccountBody(c.req.raw, ['requestId','state']);
@@ -141,5 +146,11 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
   }
   if(action==='businesses')return c.json({businesses:await store.businesses(token)});
   const body=await readAccountBody(c.req.raw,action==='approve'?['requestId','code','organisationId','legalBusinessId']:['requestId','code'],action==='approve'?['replacingInstallationId']:[]);
-  return c.json(await (action==='inspect'?store.inspect(body.requestId!,body.code!,token,csrf):store.approve(body.requestId!,body.code!,body.organisationId!,body.legalBusinessId!,token,csrf,body.replacingInstallationId)));
+  if(action==='inspect')return c.json(await store.inspect(body.requestId!,body.code!,token,csrf));
+  try {
+    return c.json(await store.approve(body.requestId!,body.code!,body.organisationId!,body.legalBusinessId!,token,csrf,body.replacingInstallationId));
+  } catch (error) {
+    if (error instanceof PairingVenueWentLive) return c.json({error: error.code, wentLive: error.wentLive}, 403);
+    throw error;
+  }
 }

@@ -302,7 +302,7 @@ export type { PasskeyAuthenticationOptions, PasskeyCeremonyAdapter, PasskeyRegis
 export type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 
 export type { AccountLocale, AccountNotification } from './account-input.ts';
-export {PairingStore,type PairingView} from './pairing.ts';
+export {PairingStore,PairingVenueWentLive,type PairingView} from './pairing.ts';
 export {PairingError,readGoLivePairing,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,verifyPairingDemoProof,pairingPayload,type PairingClaims,type PairingV4Claims} from './pairing-proof.ts';
 
 export {InstallationStore,installationView,EmergencyInstallationRevoked,ReplacedInstallationWentLive,type EmergencyHandoverState,type InstallationView,type DesiredService} from './installations.ts';

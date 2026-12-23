@@ -849,3 +849,16 @@ test('an approved request takes no note, and an expired one answers as before',a
   await db.pool.query("UPDATE pairing_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expired.requestId]);
   await unavailable(store.status(status(expired)));await unavailable(pick(expired,second));
 });
+
+test('only the owner selecting the matching business learns about a live venue', async () => {
+  const old = await connectedBox(), box = await asking(old.venueId);
+  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1", [old.venueId]);
+  const business = randomUUID();
+  await db.pool.query('INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,$3,$4)',
+    [business, owner.organisationId, 'Other SL', 'ES']);
+  const denied = (error: unknown) => error instanceof Error && error.message === 'permission_denied' && !('wentLive' in error);
+  await assert.rejects(approve(box), {code: 'permission_denied', wentLive: true});
+  await assert.rejects(store.approve(box.requestId, box.code, owner.organisationId, business, session.token, session.csrfToken), denied);
+  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1', [owner.accountId]);
+  await assert.rejects(approve(box), denied);
+});

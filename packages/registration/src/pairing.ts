@@ -53,17 +53,26 @@ async function view(client:PoolClient,row:Row):Promise<PairingView> {
 }
 async function permission(client:PoolClient,account:string,org:string,business:string) {
   if(!isPairingUuid(org)||!isPairingUuid(business))throw new PairingError('permission_denied');
-  const result=await client.query(`SELECT m.account_id FROM organisation_memberships m JOIN cloud_accounts a ON a.id=m.account_id
+  const result=await client.query(`SELECT m.is_owner FROM organisation_memberships m JOIN cloud_accounts a ON a.id=m.account_id
     JOIN legal_businesses b ON b.organisation_id=m.organisation_id
     WHERE m.account_id=$1 AND m.organisation_id=$2 AND b.id=$3 AND m.can_register_venues AND a.disabled_at IS NULL
     AND ${organisationScopeSql('a.id','m.organisation_id')} AND ${ordinaryOrganisationSql('m.organisation_id')} FOR SHARE OF m,a,b`,[account,org,business]);
   if(!result.rowCount)throw new PairingError('permission_denied');
+  return result.rows[0].is_owner === true;
 }
-async function requestedVenue(client:PoolClient,row:Row,org:string,business:string){
+
+export class PairingVenueWentLive extends PairingError {
+  readonly wentLive = true;
+  constructor() { super('permission_denied'); }
+}
+
+async function requestedVenue(client:PoolClient,row:Row,org:string,business:string,ownerApproving=false){
   if(!row.requested_venue_id)return;
-  const venue=await client.query(`SELECT id FROM venues WHERE id=$1 AND organisation_id=$2
-    AND legal_business_id=$3 AND environment=$4`,[row.requested_venue_id,org,business,row.environment]);
-  if(!venue.rowCount)throw new PairingError('permission_denied');
+  const venue=await client.query('SELECT environment FROM venues WHERE id=$1 AND organisation_id=$2 AND legal_business_id=$3',
+    [row.requested_venue_id,org,business]);
+  const environment = venue.rows[0]?.environment;
+  if (ownerApproving && row.environment === 'test' && environment === 'production') throw new PairingVenueWentLive();
+  if(environment !== row.environment)throw new PairingError('permission_denied');
 }
 /** Notes on the request whether this owner chose a business that does not hold the venue. Anybody but an owner of the organisation that holds it changes nothing. */
 async function noteOtherBusiness(client:PoolClient,row:Row,account:string,org:string,business:string){
@@ -215,10 +224,10 @@ export class PairingStore {
         if(preparation){
           if(preparation.organisation_id!==choice.org||preparation.legal_business_id!==choice.business)throw new PairingError('permission_denied');
         }else{
-          await permission(client,session.accountId,choice.org,choice.business);
+          const owner = await permission(client,session.accountId,choice.org,choice.business);
           await noteOtherBusiness(client,row,session.accountId,choice.org,choice.business);
           await client.query('SAVEPOINT noted');noted=true;
-          await requestedVenue(client,row,choice.org,choice.business);
+          await requestedVenue(client,row,choice.org,choice.business,owner);
         }
         prior=await priorBox(client,row,session.accountId);
         const replaced=prior?.ended?undefined:prior;

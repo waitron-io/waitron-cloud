@@ -97,8 +97,28 @@ test('setup pairing starts a signed attempt for the configured test box', async 
 
 });
 
+test('the original setup tab reads only the remaining time before sign-in', async () => {
+  const {target, start, requestId, state, challenge} = setupBox('preparation');
+  assert.equal((await request('/api/pairing/start', start, {}, target)).status, 200);
+  const context = {requestId, state, codeChallenge: challenge};
+  const time = (body = context, server = target) => request('/api/account/pairing/time', body, {origin}, server);
+  await db.pool.query("UPDATE setup_pairing_attempts SET expires_at=clock_timestamp()+interval '75 seconds' WHERE id=$1", [requestId]);
+  const reply = await time();
+  assert.equal(reply.status, 200);
+  const result = await reply.json();
+  assert.deepEqual(Object.keys(result), ['seconds']);
+  assert.ok(Number.isInteger(result.seconds) && result.seconds > 70 && result.seconds <= 75);
+  assert.equal((await request('/api/account/pairing/time', context, {}, target)).status, 403);
+  for (const refused of [await time({...context, state: challenge}), await time({...context, codeChallenge: state}),
+    await time(context, setupBox('demo').target)]) {
+    assert.deepEqual(await refused.json(), {error: 'pairing_unavailable'});
+  }
+  assert.equal((await request('/api/account/pairing/cancel', {requestId, state}, {origin}, target)).status, 200);
+  assert.deepEqual(await (await time()).json(), {error: 'pairing_unavailable'});
+});
+
 test('signed setup pairing status recovers a lost start reply', async () => {
-  const {target, start, signed, requestId} = setupBox();
+  const {target, start, signed, requestId, state, challenge} = setupBox();
   const started = await (await request('/api/pairing/start', start, {}, target)).json();
   const status = await request('/api/pairing/status', signed('status', []), {}, target);
   const pending = await status.json();
@@ -106,6 +126,8 @@ test('signed setup pairing status recovers a lost start reply', async () => {
   assert.deepEqual(pending, {requestId, state: 'awaiting_cloud', expiresAt: started.expiresAt});
 
   await db.pool.query("UPDATE setup_pairing_attempts SET expires_at=clock_timestamp() WHERE id=$1", [requestId]);
+  assert.deepEqual(await (await request('/api/account/pairing/time',
+    {requestId, state, codeChallenge: challenge}, {origin}, target)).json(), {seconds: 0});
   const expired = await request('/api/pairing/status', signed('status', []), {}, target);
   assert.equal(expired.status, 400);
   assert.deepEqual(await expired.json(), {error: 'pairing_unavailable'});
@@ -1061,4 +1083,16 @@ for(const brief of [true,false])test('Connect handles a '+(brief?'brief':'persis
     assert.equal((await place())[0].installation_id,brief?next.installationId:first.installationId);
     if(!brief)assert.ok(alarm.mock.calls.some(c=>c.arguments.includes('lock timeout')));
   }finally{await locker.query('ROLLBACK');locker.release();}
+});
+test('a live venue refusal keeps the permission status and explains it only after the right code', async () => {
+  const box = machine();
+  box.c.venueId = randomUUID();
+  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'production')",
+    [box.c.venueId, owner.organisationId, owner.legalBusinessId]);
+  assert.equal((await box.call('start')).status, 200);
+  const wrong = await browser('approve', {...choice(box), code: '87654321'});
+  assert.equal(Object.hasOwn(await wrong.json(), 'wentLive'), false);
+  const reply = await browser('approve', choice(box));
+  assert.equal(reply.status, 403);
+  assert.deepEqual(await reply.json(), {error: 'permission_denied', wentLive: true});
 });

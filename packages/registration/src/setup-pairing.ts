@@ -192,6 +192,16 @@ export class SetupPairingStore {
 
   constructor(pool: Pool) { this.#pool = pool; }
 
+  time(context: SetupPairingContext, setup: SetupPairingAccess) {
+    return transaction(this.#pool, async client => {
+      const row = await attempt(client, context.requestId, setup);
+      checkContext(row, context);
+      if (row.cancelled_at || row.redeemed_at) throw unavailable();
+      const remaining = row.expires_at.getTime() - (await now(client)).getTime();
+      return {seconds: Math.max(0, Math.ceil(remaining / 1000))};
+    });
+  }
+
   signIn(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingSignIn {
     return async (client, credentials) => {
       const row = await attempt(client, context.requestId, setup);
