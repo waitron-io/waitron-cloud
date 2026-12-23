@@ -911,3 +911,18 @@ test('after the lost box is removed, the owner sees the printed address move and
   const next=done.registration.installationId,peerPublicKey=peer();
   assert.deepEqual(await store.provision(next,cellId,peerPublicKey),{...prior,installationId:next,peerPublicKey});
 });
+
+test('the signed status reply says the venue belongs to another business until its owner picks the right one',async()=>{
+  const old=machine();await old.call('start');await browser('approve',choice(old));
+  const {registration:{venueId}}=await (await old.call('complete')).json();
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp()');
+  const legalBusinessId=randomUUID();
+  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Second SL','ES')",[legalBusinessId,owner.organisationId]);
+  const box=machine();box.c.venueId=venueId;const {expiresAt}=await (await box.call('start')).json();
+  const refused=await browser('approve',{...choice(box),legalBusinessId});assert.equal(refused.status,403);assert.deepEqual(await refused.json(),{error:'permission_denied'});
+  const waiting={requestId:box.c.requestId,venueId,environment:'test',expiresAt,state:'awaiting_cloud'};
+  const status=await box.call('status');assert.equal(status.status,200);assert.deepEqual(await status.json(),{...waiting,refusal:'venue_in_other_business'});
+  assert.deepEqual(await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json(),waiting);
+  assert.equal((await browser('approve',choice(box))).status,200);
+  const approved=await (await box.call('status')).json();assert.equal(approved.state,'awaiting_local');assert.equal(Object.hasOwn(approved,'refusal'),false);
+});

@@ -382,6 +382,15 @@ approve a replacement. Repeating an approval needs the same ID as the first. The
 approval still stands if the approved box has been removed since, but the reply describes the
 venue as it is now, so it no longer has `replacing`.
 
+An approval that chooses a business other than the one holding the venue gets
+`403 permission_denied`. If the account is an owner of the organisation that holds the venue, and may
+add venues to the business it chose, the box's signed status reply then adds
+`"refusal": "venue_in_other_business"` while `state` is still `awaiting_cloud`. The field goes
+when that owner chooses the right business on the same request, even if Cloud then refuses
+that approval because of the box it would replace. For anybody else's approval, a venue ID Cloud
+does not hold, a demo venue, or a venue in the other environment, the reply stays without the
+field. Browser replies never carry it. A box that does not know the field can ignore it.
+
 Version 3 signs compact JSON in this order:
 
 ```text

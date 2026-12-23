@@ -20,6 +20,8 @@ attempt limits and binding.
   it was in contact in the last five minutes, the approval page warns before the press. The new
   box replaces exactly the one named at approval, and keeps the venue's Cloud name and addresses.
   A box connected after the old one was removed also takes over a kept printed address, and the owner's page says so.
+- When an owner of the business that holds a venue approves its box under another business, Cloud
+  refuses and tells only that box why. Nobody else's approval can cause that note.
 - Local business confirmation stays required.
 - Keep pairing, machine-proof and access-lease formats in Waitron's published
   `@waitron-io/contract`; Cloud keeps its configured trust and fixed wire vectors.
