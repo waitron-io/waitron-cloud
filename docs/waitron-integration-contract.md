@@ -301,19 +301,18 @@ After the switch, the replaced box's signed `renew`, `configuration`, `report` o
 as `true`, only when the box is revoked and replaced and its venue is now in the
 `production` environment. A production box replaced by another production box gets
 it too, so Waitron must act on it only when the box's own saved environment is `test`.
-Other endpoints never send the field. A box the owner stopped without replacing it
-gets `{"error":"revoked"}` from these four calls. Repeating a completed `revoke` still
-returns its saved result.
+A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
+four calls. Repeating a completed `revoke` still returns its saved result.
 
-A body that Cloud accepts only from a test venue gets `401 {"error":"invalid_proof"}`
-after the switch: a renewal naming a spare, or a configuration request with
-`managementOrigin`, `paidMailFailures` or `resumePaidMail`. The box's next plain
-renewal gets the field.
+After the switch, a configuration request with `managementOrigin` gets
+`401 {"error":"invalid_proof"}`, because Cloud accepts it only from a test venue. The
+box's next plain renewal, with the body `{}`, gets the field.
 
-A `tunnel-provision` call that waits while the switch finishes can get
-`{"error":"revoked"}` without the field. When a box whose saved environment is `test`
-gets that answer, Waitron must send a plain renewal before it saves that its access
-ended.
+Other endpoints never send the field, and several answer a replaced box with a plain
+`{"error":"revoked"}`. A `tunnel-provision` call can get that answer when it overlaps
+the switch. When a box whose saved environment is `test` gets a plain `revoked` from
+any call other than these four, Waitron must send a plain renewal before it saves that
+its access ended.
 
 Go-live needs the default service plan mode, which `deploy/one-host` uses, and so
 does the field.
@@ -4052,7 +4051,7 @@ The emergency request limit is 65,536 bytes, including JSON.
 The old box receives `403 {"error":"revoked","emergencyChart":"…"}` on its next
 authenticated lifecycle call, including a fresh renewal after its lease expires.
 It uses the signed chart to step down. Ordinary revocation returns only
-`{"error":"revoked"}`. A replaced box whose venue is now live also gets
-[`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks).
+`{"error":"revoked"}`. In the default service plan mode, a replaced box whose venue is
+now live gets [`"wentLive":true`](#take-a-preparation-venue-live-in-local-checks) too.
 Production keeps the existing same-address replacement
 refusal. [D685 design](superpowers/plans/2026-12-03-d685-emergency-menu-handover.md)

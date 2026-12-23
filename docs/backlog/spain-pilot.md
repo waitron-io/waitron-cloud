@@ -11,7 +11,8 @@ server run from source and reset a password on this stack in a local rehearsal w
 still needs the owner to do the [live email step](../production-email-implementation.md#what-the-live-step-needs)
 at Amazon Paris (the code accepts it),
 a real snapshot upload and restore across [go-live](../../deploy/one-host/README.md#take-a-preparation-venue-live)
-and a Waitron release that reads [`wentLive`](../waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks), both before `CLOUD_PREPARATION_GO_LIVE` is turned on,
+before `CLOUD_PREPARATION_GO_LIVE` is turned on,
+a Waitron release that reads [`wentLive`](../waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks), also before that setting is turned on,
 the guest-only tunnel and menu switch qualified on the Spain deployment,
 a public guest check on the production setup, and the open backup steps below.
 The whole stack fitted a local virtual machine of the pilot machine's size (2 GB) on 22 and 23 December 2026,
