@@ -55,6 +55,5 @@ Before public deployment, qualify fairness for customers sharing IPv4 addresses
 or IPv6 networks, including IPv4-to-IPv6 translation. Many distinct networks can
 still exhaust all 4,096 source buckets and refuse new callers until expiry. Choose
 and test admission under that pressure. Per-venue fairness, coordinated
-limits across gateways and HAProxy connection-table pressure remain open. Verify
-IPv6 connection accounting with HAProxy's configured `stick-table type ip`; native
-gate checks do not qualify that separate layer.
+limits across gateways and HAProxy connection- and request-table pressure remain open. Check HAProxy's
+IPv6 counting with real IPv6 traffic; it is tested only with addresses sent through a trusted proxy.

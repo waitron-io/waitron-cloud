@@ -3804,7 +3804,7 @@ unless its row says who settled it, and the load test settles the rest.
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
 | Cloud | Ordering reads and pages being answered at once, shared copies included; and, counted apart, ordering `POST`s | 8 for one venue, 16 for all venues | As the menu's, counted apart from it |
 | Cloud | Open connections from one address | 200, and 400 new in 10 seconds | 60 phones need one each |
-| Cloud | Requests open at once | 4 on one HTTP/2 connection, 250 from one address | 60 phones with 4 each make 240. A phone's browser holds the rest back by itself |
+| Cloud | Requests open at once | 4 on one HTTP/2 connection, 250 from one address; an IPv6 /64 network counts as one address | 60 phones with 4 each make 240. A phone's browser holds the rest back by itself |
 | Cloud | Open guest connections, all venues | 400 | The proxy in front allows 400 too |
 | Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the production menu gateway does not |
 | Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |

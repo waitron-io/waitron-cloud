@@ -656,10 +656,9 @@ IPv6 addresses share the corresponding IPv4 allowance. The gate tracks at most
 60 seconds. Many distinct networks can still fill that table. Challenge proofs
 and access cookies remain bound to the full client address, even within one /64.
 The gate has 64 upstream slots across all sources and venues.
-Challenge requests also spend that allowance. HAProxy separately configures at most
-200 concurrent connections and a connection rate of 400 per ten seconds per full
-client address, rather than per /64. Its IPv6 connection accounting still needs
-deployment qualification. Solving a challenge grants no separate allowance. A valid
+Challenge requests also spend that allowance. HAProxy separately allows one source
+200 connections, 400 new ones in ten seconds and 250 open requests, and one HTTP/2
+connection 4 open requests. It counts an IPv6 /64 network as one source too. Solving a challenge grants no separate allowance. A valid
 customer can therefore receive a refusal because another customer shares their address or
 because a different venue occupies the available slots. These are capacity
 interactions; the session and credential checks still apply.
@@ -673,7 +672,7 @@ node --test packages/remote-access/test/public-gate.test.ts
 
 These checks use real HTTP and HTTPS sockets with an injected clock. The
 2026-09-30 receipt remains a historical measurement of its named revisions; it
-measures neither the IPv6 grouping policy nor the connection limits raised on 22 December 2026,
+measures neither the IPv6 grouping policy nor the connection and request limits set in HAProxy in December 2026,
 and does not qualify a production deployment.
 
 The profile retains those policy values. You still need to choose per-venue
