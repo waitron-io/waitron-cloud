@@ -3804,6 +3804,7 @@ unless its row says who settled it, and the load test settles the rest.
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
 | Cloud | Ordering reads and pages being answered at once, shared copies included; and, counted apart, ordering `POST`s | 8 for one venue, 16 for all venues | As the menu's, counted apart from it |
 | Cloud | Open connections from one address | 200, and 400 new in 10 seconds | 60 phones need one each |
+| Cloud | Requests open at once | 4 on one HTTP/2 connection, 250 from one address; an IPv6 /64 network counts as one address | 60 phones with 4 each make 240. A phone's browser holds the rest back by itself |
 | Cloud | Open guest connections, all venues | 400 | The proxy in front allows 400 too |
 | Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the production menu gateway does not |
 | Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |
@@ -3822,8 +3823,11 @@ before a second customer.
   sending one order each within a minute through the real proxy and gateway to a stand-in box (40 ms away and 50 ms an answer, both
   guesses), and each outsider keeping four requests open, a guest's order took 0.8 to 1.6 seconds
   in the middle case and up to 27 at worst with three outsiders; with five, 1.2 to 4.1 seconds and up to 35. Every order arrived.
-- **One person can make every venue's menu and ordering unavailable while they keep it up**, by leaving requests unfinished until
-  they fill the gateway's connections. Nothing is lost.
+- **One person with two addresses can make every venue's menu and ordering unavailable while they keep it up**, by filling the
+  gateway's 400 places for guests. Two IPv6 /64 networks count as two addresses, and one connection can have several. One address can
+  hold 250 places
+  ([test](../packages/remote-access/test/one-address.test.ts)), or more for up to 5 seconds after the proxy reloads, because
+  its count starts again. An attacker on a venue's own Wi-Fi can still shut out the guests who share it. Nothing is lost.
 
 **Known, not yet accepted by anyone:** after a box is replaced, an order whose answer was lost can be taken twice, if the new box's copy
 of the data lacks it. Not tried.
@@ -3892,7 +3896,7 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 | 429 | `limit.reached`, `Retry-After` | Either |
 | 503 | `venue.unavailable`, `Retry-After`: what happened is unknown | Either |
 
-**What Cloud checks, in order:** the hostname and its signed route (today's check); the path; the address's allowance; the
+**What Cloud checks, in order:** how many requests the address has open; the hostname and its signed route (today's check); the path; the address's allowance; the
 method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit (413 without one) and no
 chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; and that sharing is allowed for the venue. It passes on `Accept` and
 `Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order and the table); and on a `POST` also

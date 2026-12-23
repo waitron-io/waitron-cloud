@@ -134,7 +134,7 @@ the [table of local checks and limits](backlog/deployment-qualification.md) has 
 - **Remote status and DNS preview:** live DNS, certificate issuance, browser integration and deployment.
 - **Public browser check:** the supported browsers and production networks, before public exposure.
 - **Public gateway (D191):** fairness for customers sharing addresses, admission when all 4,096 source
-  buckets are full, limits across gateways, HAProxy table pressure and IPv6 accounting, before public
+  buckets are full, limits across gateways, HAProxy table pressure and a check with real IPv6 traffic, before public
   deployment. See [the gateway limits](backlog/deployment-qualification.md#public-gateway-limits-d191).
 
 ## Current state

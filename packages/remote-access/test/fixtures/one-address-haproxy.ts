@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
+import {randomUUID} from 'node:crypto';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {createServer,type Server} from 'node:http';
+import {connect,constants,type ClientHttp2Session,type ClientHttp2Stream} from 'node:http2';
+import {connect as connectTcp,type LookupFunction} from 'node:net';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
+import {setTimeout as delay} from 'node:timers/promises';
+import {test,type TestContext} from 'node:test';
+import {connect as connectTls} from 'node:tls';
+import {guestConnections,renderHaproxy} from '../../src/config.ts';
+
+const hostname='sol.example.test',photo=Buffer.alloc(200*1024,1);
+const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:hostname,address:'10.77.0.2',port:443,peerPublicKey:Buffer.alloc(32,1).toString('base64')};
+interface Sent {method?:'GET'|'POST';finish?:boolean}
+interface Answer {status:number;type?:string;retryAfter?:string;cache?:string;body:string}
+
+/** A caller as the trusted front reports it, in a PROXY v2 header. The address is 32 hexadecimal digits. */
+function throughFront(address:string){
+ const socket=connectTcp(8443,'127.0.0.1');socket.on('error',()=>{});
+ socket.write(Buffer.concat([Buffer.from('0d0a0d0a000d0a515549540a21210024','hex'),Buffer.from(address,'hex'),Buffer.alloc(16,1),Buffer.from('c35001bb','hex')]));
+ return socket;
+}
+
+/** The rendered proxy in front of a stand-in gate, which answers once it has the whole request. */
+async function start(t:TestContext,front=false){
+ const root=await mkdtemp(join(tmpdir(),'one-address-')),sessions:ClientHttp2Session[]=[],streams:ClientHttp2Stream[]=[];
+ let proxy:ChildProcess|undefined;
+ const gate:Server=createServer((req,res)=>{req.resume();req.once('end',()=>setTimeout(()=>res.end(req.url==='/photo'?photo:'ok'),20));});
+ gate.maxConnections=guestConnections;
+ t.after(async()=>{
+  for(const session of sessions)session.destroy();
+  if(proxy&&proxy.exitCode===null){const gone=new Promise(resolve=>proxy!.once('exit',resolve));proxy.kill('SIGKILL');await gone;}
+  gate.closeAllConnections();await new Promise(resolve=>gate.close(resolve));
+  await rm(root,{recursive:true,force:true});
+ });
+ await new Promise<void>(resolve=>gate.listen(8080,'127.0.0.1',resolve));
+ const certs=join(root,'certs');await mkdir(certs);
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+hostname,'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ const ca=await readFile(join(root,'cert.pem'));
+ await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,await readFile(join(root,'key.pem'))]));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:true,...(front?{proxySource:'127.0.0.1'}:{})}));
+ proxy=spawn('haproxy',['-db','-f',join(root,'haproxy.cfg')],{stdio:'ignore'});
+ const open=(address:string,initialWindowSize=65535)=>{
+  // Node passes localAddress on to the socket, though the HTTP/2 options do not declare it.
+  const options={ca,localAddress:address,settings:{initialWindowSize},lookup:((_host,wanted,done)=>
+   wanted.all?done(null,[{address:'127.0.0.1',family:4}]):done(null,'127.0.0.1',4)) as LookupFunction};
+  const session=connect('https://'+hostname+':8443',front&&address.length===32?
+   {settings:options.settings,createConnection:()=>connectTls({socket:throughFront(address),ca,servername:hostname,ALPNProtocols:['h2']})}:options);
+  session.on('error',()=>{});sessions.push(session);return session;
+ };
+ const answer=(session:ClientHttp2Session,path:string,{method='GET',finish=true}:Sent={})=>new Promise<Answer>(resolve=>{
+  const stream=session.request({':path':path,':method':method,':authority':hostname},{endStream:finish&&method==='GET'});
+  const got:Answer={status:0,body:''};streams.push(stream);stream.setEncoding('latin1');
+  stream.on('response',headers=>{got.status=headers[':status']??0;got.type=headers['content-type'];got.retryAfter=headers['retry-after'];got.cache=headers['cache-control'];});
+  stream.on('error',()=>{});stream.on('close',()=>resolve(got));stream.on('data',text=>{got.body+=text;});
+  if(method==='POST')if(finish)stream.end('{}');else stream.write('{');
+ });
+ const ask=async(...request:Parameters<typeof answer>)=>(await answer(...request)).status;
+ const held=()=>new Promise<number>((resolve,reject)=>gate.getConnections((error,count)=>error?reject(error):resolve(count)));
+ for(const until=Date.now()+10000;;){
+  const session=open('127.0.0.9');
+  if(await Promise.race([ask(session,'/ready'),delay(1000,0),new Promise<number>(resolve=>session.once('close',()=>resolve(0)))])===200){session.destroy();break;}
+  assert.ok(Date.now()<until,'the proxy must start');await delay(100);
+ }
+ /** Resolves once the attack holds at least 200 places and has stopped taking more. */
+ async function settled(){
+  for(let count=0,since=Date.now(),until=since+15000;;await delay(50)){
+   const next=await held();if(next!==count){count=next;since=Date.now();}
+   if(count>=200&&Date.now()-since>=500)return;
+   assert.ok(Date.now()<until,`the attack must hold places, not ${count}`);
+  }
+ }
+ return {open,answer,ask,settled,streams};
+}
+
+const unfinished={method:'POST',finish:false} as const,network='20010db800000001',mapped='00000000000000000000ffffc00002';
+// 110 connections with 5 requests each are more than all the gate's places, even at four a connection.
+for(const [name,sent,path,windowSize,attacker,other] of [
+ ['requests whose bodies never finish',unfinished,'/order',65535,()=>'127.0.0.2','127.0.0.3'],
+ ['answers that are never read',{},'/photo',0,()=>'127.0.0.2','127.0.0.3'],
+ ['a different address in one IPv6 /64 network for each connection',unfinished,'/order',65535,(i:number)=>network+i.toString(16).padStart(16,'0'),'20010db8000000020000000000000001'],
+ ['an IPv4 address written as IPv6',unfinished,'/order',65535,()=>mapped+'02',mapped+'03'],
+] as const)test(`one caller with ${name} leaves another address its menu, read and order, and is served again once it stops`,async t=>{
+ const {open,answer,ask,settled,streams}=await start(t,other.length===32);
+ const attackers=Array.from({length:110},(_,i)=>open(attacker(i),windowSize));
+ for(const session of attackers)for(let n=0;n<5;n++)void ask(session,path,sent);
+ await settled();
+ const guest=open(other),same=open(attacker(200));
+ assert.deepEqual(await Promise.all([ask(guest,'/menu'),ask(guest,'/read'),ask(guest,'/order',{method:'POST'})]),[200,200,200]);
+ assert.deepEqual(await answer(same,'/_order/api/orders',{method:'POST'}),
+  {status:429,type:'application/json',retryAfter:'1',cache:'no-store',body:'{"error":{"code":"limit.reached","params":{}}}'});
+ const page=await answer(same,'/menu');
+ assert.deepEqual([page.status,page.type,page.retryAfter,page.body],[429,'text/plain','1','Too Many Requests']);
+ for(const stream of streams.slice(0,100))stream.close(constants.NGHTTP2_CANCEL);
+ await delay(200);
+ for(const session of attackers)session.destroy();
+ // All 240 requests of 60 phones, so that a count left more than a little above zero is noticed.
+ const phones=Array.from({length:60},(_,i)=>open(attacker(300+i)));
+ for(const until=Date.now()+5000;;await delay(100)){
+  const refused=(await Promise.all(phones.flatMap(phone=>Array.from({length:4},()=>ask(phone,'/menu'))))).filter(status=>status!==200);
+  if(!refused.length)break;
+  assert.ok(Date.now()<until,`the address must be served again, not ${refused}`);
+ }
+});
+
+for(const [name,attacker,other] of [
+ ['IPv4 address',()=>'127.0.0.2','127.0.0.3'],
+ ['IPv6 network',(i:number)=>network+i.toString(16).padStart(16,'0'),'20010db8000000020000000000000001'],
+] as const)test(`one ${name} has 200 connections and leaves another its own`,async t=>{
+ const {open,ask}=await start(t,other.length===32);
+ const connected=await Promise.all(Array.from({length:210},(_,i)=>new Promise<boolean>(resolve=>{
+  const session=open(attacker(i));session.once('connect',()=>resolve(true));session.once('close',()=>resolve(false));
+ })));
+ assert.equal(connected.filter(Boolean).length,200);
+ assert.equal(await ask(open(other),'/menu'),200);
+});
+
+test('sixty phones at one address opening a menu with 19 photos in the same instant are all served',async t=>{
+ const {open,ask}=await start(t);
+ const answers=await Promise.all(Array.from({length:60},async()=>{
+  const phone=open('127.0.0.4'),page=await ask(phone,'/menu');
+  return [page,...await Promise.all(Array.from({length:19},()=>ask(phone,'/photo')))];
+ }));
+ assert.deepEqual(answers.flat().filter(status=>status!==200),[]);
+ assert.equal(answers.flat().length,1200);
+});
