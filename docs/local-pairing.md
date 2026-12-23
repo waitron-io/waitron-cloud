@@ -39,17 +39,24 @@ To add a venue, start in Cloud services on that venue's Waitron box.
 
 ## Connect an installed test box with Cloud sign-in
 
+Use a Waitron box set up through **Prepare**, with `WAITRON_CLOUD_ORIGIN` and an
+HTTPS `WAITRON_MANAGEMENT_ORIGIN` set. Open its dashboard at that management address.
+
+The box makes its key at the first sign-in attempt. Open **Cloud services** and
+choose **Sign in to Waitron Cloud**. Until Cloud has the key, this fails with
+"Waitron could not reach Cloud or verify its reply." The box keeps the key. Copy
+only `publicKey` from `cloud/connection.json` in the box's state folder, because
+the file also holds the private key.
+
 On a test Cloud using venue service levels, configure the account service with
-`CLOUD_SETUP_PAIRING_PUBLIC_KEY` for the box's Ed25519 public key and
-`CLOUD_SETUP_PAIRING_REDIRECT_URI` for its exact HTTPS
+`CLOUD_SETUP_PAIRING_PUBLIC_KEY` for that key and
+`CLOUD_SETUP_PAIRING_REDIRECT_URI` for the box's exact HTTPS
 `/cloud/pairing/callback` URL. For the Amazon test configuration, set both
 values in the deployment environment for the account service. Remove both
-values when the check is finished. The box makes its key at the first sign-in
-attempt and keeps it if you cancel, so start sign-in once, then copy `publicKey`
-from `cloud/connection.json` in the box's state folder.
+values when the check is finished.
 
-On a Waitron box that is not in production and has `WAITRON_CLOUD_ORIGIN` set,
-open **Cloud services** and start sign-in. Use a Cloud account with a passkey or authenticator app. If you need
+Start sign-in again in the same tab, or wait ten minutes before using another.
+Use a Cloud account with a passkey or authenticator app. If you need
 an account, choose **Create an account**. When the account is ready, sign in
 from the original setup tab and add a passkey or authenticator app. Sign in
 again with that method to return to Waitron. You have 10 minutes from opening

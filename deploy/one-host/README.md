@@ -217,7 +217,7 @@ done
 compose up -d --wait --wait-timeout 90
 ```
 
-Create each cell once. For a cell that already exists, the command prints only `remote.command_failed` and changes nothing. The portal does not depend on the gateway, so `up` can fail while the portal works. Run `compose ps` to see which service is not `healthy`. One that never became healthy shows `starting` for about two and a half minutes, then `unhealthy`.
+Create each cell once. For a cell that already exists, the command prints only `remote.command_failed` and changes nothing. The portal does not depend on the gateway, so `up` can fail while the portal works. Run `compose ps`: `postgres`, `account` and `gateway` should show `healthy`. The other services have no health check and show only `Up`. A service whose check keeps failing shows `starting` for about two and a half minutes, then `unhealthy`. One that keeps crashing shows `Restarting`.
 
 ### Check that it works
 
