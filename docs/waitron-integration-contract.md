@@ -390,7 +390,7 @@ then adds `"refusal": "venue_in_other_business"`. The reply itself is not signed
 an owner of that organisation chooses the right business on the same request, even if Cloud then
 refuses that approval, for example because of the box it would replace. Nobody else's approval can
 create the note or clear it, so a note an owner left stays. A wrong code, a venue ID Cloud does not
-hold, a demo venue, or a venue in the other environment creates no note. Browser replies never carry
+hold, a demo venue, a venue in the other environment, or a go-live request creates no note. Browser replies never carry
 the field. A box that does not know it can ignore it.
 
 Version 3 signs compact JSON in this order:
