@@ -396,6 +396,7 @@ implementation or production evidence.
   billing display, error reports, tunnel setup, staff certificates, address lookup,
   owner recovery and handovers. A known box ID can exhaust the preliminary checks
   for contact too. Keep installation IDs out of guest pages, headers and replies.
+  Slow uploads on other paths can still occupy all eight account requests and delay contact.
   See [D758](superpowers/plans/2026-12-23-d758-box-allowance.md).
   Planned and emergency moves to a spare still work on Test Cloud only. The A1018
   retirement adapter remains separate. See [the requirements and deliberate limits](backlog/venue-registration.md).

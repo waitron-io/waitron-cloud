@@ -30,11 +30,16 @@ another address during an incomplete upload and report bursts separately.
 Charge the box before the verified address. Preserve database failures.
 Check guest responses for the box ID and record the privacy requirement.
 
+At 22:30 the watcher cleared a 32 KiB proxy buffer. Check that the backend
+receives a 16 KiB contact request only after the final byte arrives. Keep
+the wait on those four paths and record the other paths' risk in the backlog.
+
 Land-check:
 product: 35-75
 tests: 60-120
 files:
 - deploy/one-host/haproxy.cfg
+- deploy/test-cloud/proxy-proof.test.mjs
 - packages/remote-access/test/public-gate.test.ts
 - packages/registration/src/installations.ts
 - packages/account-http/src/app.ts
