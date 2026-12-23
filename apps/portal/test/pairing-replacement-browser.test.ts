@@ -14,14 +14,16 @@ const view = {requestId, venueId: '693750b4-95de-4cd5-8a65-d663e5d80885', venueN
   state: 'awaiting_cloud', expiresAt: '2099-01-01T00:00:00Z'};
 const replacing = {address, lastContactAt: '2026-12-23T02:55:00.000Z'};
 const words = {
-  en: {address: 'Printed menu address', box: 'Box being replaced', contact: 'Last contact 23 Dec 2026 03:55', never: 'Not yet contacted',
-    loss: 'The box being replaced loses its Waitron Cloud connection for good. The printed codes will open the new box.',
-    replace: 'Replace the box', approve: 'Approve this venue', active: 'The box being replaced was in contact less than five minutes ago.',
-    interrupted: 'This request was interrupted. Replace the box.'},
+  en: {address: 'Printed menu address', box: 'Box being replaced', contact: 'Last contact: 23 Dec 2026 03:55', never: 'Not yet contacted',
+    loss: 'The box being replaced loses its Waitron Cloud connection for good.', codes: 'The printed codes will open the menu on the new box.',
+    title: 'Replace the box?', confirm: 'Check that this is the venue whose box you want to replace.', name: 'Venue name',
+    replace: 'Replace the box', approve: 'Approve this venue', active: 'The box being replaced was in contact with Waitron Cloud less than five minutes ago.',
+    interrupted: 'This request was interrupted.'},
   es: {address: 'Dirección impresa de la carta', box: 'Servidor que se sustituye', contact: 'Último contacto: 23 dic 2026 03:55', never: 'Sin contacto todavía',
-    loss: 'El servidor que se sustituye pierde para siempre su conexión con Waitron Cloud. Los códigos impresos abrirán el servidor nuevo.',
-    replace: 'Sustituir el servidor', approve: 'Aprobar este local', active: 'El servidor que se sustituye ha contactado hace menos de cinco minutos.',
-    interrupted: 'Esta solicitud se interrumpió. Sustituir el servidor.'},
+    loss: 'El servidor que se sustituye pierde para siempre su conexión con Waitron Cloud.', codes: 'Los códigos impresos abrirán la carta en el servidor nuevo.',
+    title: '¿Sustituir el servidor?', confirm: 'Comprueba que este es el local cuyo servidor quieres sustituir.', name: 'Nombre del local',
+    replace: 'Sustituir el servidor', approve: 'Aprobar este local', active: 'El servidor que se sustituye estuvo en contacto con Waitron Cloud hace menos de cinco minutos.',
+    interrupted: 'Esta solicitud se interrumpió.'},
 };
 const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
@@ -70,12 +72,22 @@ for (const locale of ['en', 'es'] as const) {
       await button.waitFor();
       assert.equal(await fact(page, w.address).textContent(), address);
       assert.equal(await fact(page, w.box).textContent(), w.contact);
-      assert.equal(await page.getByText(w.loss, {exact: true}).count(), 1);
+      assert.equal(await fact(page, w.box).locator('time').getAttribute('datetime'), replacing.lastContactAt);
+      const c = translations[locale];
+      assert.deepEqual(await page.locator('.pairing-details dt').allTextContents(),
+        [w.name, w.box, w.address, c.pairVenue, c.pairInstallation, c.chooseOrganisation, c.pairBusiness]);
+      assert.equal(await page.getByRole('heading', {name: w.title, exact: true}).count(), 1);
+      assert.equal(await page.title(), `${w.title} · Waitron Cloud`);
+      assert.equal(await page.getByText(w.confirm, {exact: true}).count(), 1);
+      assert.equal(await page.getByText(`${w.loss} ${w.codes}`, {exact: true}).count(), 1);
+      for (const text of [c.pairIntro, c.pairConfirm]) assert.equal(await page.getByText(text, {exact: true}).count(), 0);
       if (width === 390) {
         assert.equal(await page.evaluate(() => scrollY), 0);
-        const loss = (await page.getByText(w.loss, {exact: true}).boundingBox())!;
         const buttons = (await page.locator('wt-form-actions').filter({has: button}).boundingBox())!;
-        assert.ok(loss.y + loss.height <= buttons.y, `the loss ends at ${loss.y + loss.height}, under the buttons at ${buttons.y}`);
+        for (const line of [page.getByText(`${w.loss} ${w.codes}`, {exact: true}), fact(page, w.box)]) {
+          const box = (await line.boundingBox())!;
+          assert.ok(box.y + box.height <= buttons.y, `a line ends at ${box.y + box.height}, under the buttons at ${buttons.y}`);
+        }
       }
       assert.equal(await page.getByRole('button', {name: w.approve, exact: true}).count(), 0);
       assert.equal(await fits(page), true);
@@ -84,7 +96,8 @@ for (const locale of ['en', 'es'] as const) {
       await button.click();
       await page.getByText(translations[locale].pairApproved, {exact: true}).waitFor();
       assert.equal(api.approvals, 1);
-      for (const text of [w.address, w.box, w.loss, w.replace])
+      assert.equal(await page.getByRole('heading', {name: c.connect, exact: true}).count(), 1);
+      for (const text of [w.title, w.address, w.box, `${w.loss} ${w.codes}`, w.replace])
         assert.equal(await page.getByText(text, {exact: true}).count(), 0, 'nothing is left to replace after approval');
     });
   });
@@ -94,6 +107,8 @@ for (const locale of ['en', 'es'] as const) {
       await page.getByRole('button', {name: w.replace, exact: true}).waitFor();
       assert.equal(await fact(page, w.box).textContent(), w.never);
       assert.equal(await page.getByText(w.address, {exact: true}).count(), 0);
+      assert.equal(await page.getByText(w.loss, {exact: true}).count(), 1);
+      assert.equal(await page.getByText(w.codes).count(), 0, 'no address means no promise about printed codes');
     });
   });
 
@@ -101,7 +116,12 @@ for (const locale of ['en', 'es'] as const) {
     await inspected(locale, 390, {}, async (page, api) => {
       const button = page.getByRole('button', {name: w.approve, exact: true});
       await button.waitFor();
-      for (const text of [w.address, w.box, w.loss, w.replace]) assert.equal(await page.getByText(text, {exact: true}).count(), 0);
+      const c = translations[locale];
+      for (const text of [w.title, w.confirm, w.address, w.box, `${w.loss} ${w.codes}`, w.replace]) assert.equal(await page.getByText(text, {exact: true}).count(), 0);
+      assert.equal(await page.getByRole('heading', {name: c.connect, exact: true}).count(), 1);
+      for (const text of [c.pairIntro, c.pairConfirm]) assert.equal(await page.getByText(text, {exact: true}).count(), 1);
+      assert.deepEqual(await page.locator('.pairing-details dt').allTextContents(),
+        [w.name, c.pairVenue, c.pairInstallation, c.chooseOrganisation, c.pairBusiness]);
       api.refusal = {status: 400, error: 'registration_conflict'};
       await button.click();
       await page.getByRole('alert').getByText(translations[locale].unavailable, {exact: true}).waitFor();
@@ -125,7 +145,7 @@ for (const locale of ['en', 'es'] as const) {
     });
   });
 
-  test(`${locale}: an interrupted approval names the button on the page`, async () => {
+  test(`${locale}: an interrupted approval says only what failed`, async () => {
     await inspected(locale, 390, {replacing}, async (page, api) => {
       api.refusal = {status: 408, error: 'invalid_input'};
       await page.getByRole('button', {name: w.replace, exact: true}).click();
