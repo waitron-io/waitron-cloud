@@ -81,7 +81,7 @@ const unfinished={method:'POST',finish:false} as const,network='20010db800000001
 for(const [name,sent,path,windowSize,attacker,other] of [
  ['requests whose bodies never finish',unfinished,'/order',65535,()=>'127.0.0.2','127.0.0.3'],
  ['answers that are never read',{},'/photo',0,()=>'127.0.0.2','127.0.0.3'],
- ['a new IPv6 address in its own network for each connection',unfinished,'/order',65535,(i:number)=>network+i.toString(16).padStart(16,'0'),'20010db8000000020000000000000001'],
+ ['a different address in one IPv6 /64 network for each connection',unfinished,'/order',65535,(i:number)=>network+i.toString(16).padStart(16,'0'),'20010db8000000020000000000000001'],
  ['an IPv4 address written as IPv6',unfinished,'/order',65535,()=>mapped+'02',mapped+'03'],
 ] as const)test(`one caller with ${name} leaves another address its menu, read and order, and is served again once it stops`,async t=>{
  const {open,answer,ask,settled,streams}=await start(t,other.length===32);
@@ -97,7 +97,7 @@ for(const [name,sent,path,windowSize,attacker,other] of [
  for(const stream of streams.slice(0,100))stream.close(constants.NGHTTP2_CANCEL);
  await delay(200);
  for(const session of attackers)session.destroy();
- // All 240 requests of 60 phones, so that a count that falls only part of the way is noticed.
+ // All 240 requests of 60 phones, so that a count left more than a little above zero is noticed.
  const phones=Array.from({length:60},(_,i)=>open(attacker(300+i)));
  for(const until=Date.now()+5000;;await delay(100)){
   const refused=(await Promise.all(phones.flatMap(phone=>Array.from({length:4},()=>ask(phone,'/menu'))))).filter(status=>status!==200);

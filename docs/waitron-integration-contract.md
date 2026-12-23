@@ -3823,8 +3823,9 @@ before a second customer.
   sending one order each within a minute through the real proxy and gateway to a stand-in box (40 ms away and 50 ms an answer, both
   guesses), and each outsider keeping four requests open, a guest's order took 0.8 to 1.6 seconds
   in the middle case and up to 27 at worst with three outsiders; with five, 1.2 to 4.1 seconds and up to 35. Every order arrived.
-- **Attackers at two addresses together can make every venue's menu and ordering unavailable while they keep it up**, by filling the
-  gateway's 400 places for guests. One address can hold 250 of them
+- **One person with two addresses can make every venue's menu and ordering unavailable while they keep it up**, by filling the
+  gateway's 400 places for guests. Two IPv6 /64 networks count as two addresses, and one connection can have several. One address can
+  hold 250 places
   ([test](../packages/remote-access/test/one-address.test.ts)), or more for up to 5 seconds after the proxy reloads, because
   its count starts again. An attacker on a venue's own Wi-Fi can still shut out the guests who share it. Nothing is lost.
 
@@ -3895,7 +3896,7 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 | 429 | `limit.reached`, `Retry-After` | Either |
 | 503 | `venue.unavailable`, `Retry-After`: what happened is unknown | Either |
 
-**What Cloud checks, in order:** the hostname and its signed route (today's check); the path; the address's allowance; the
+**What Cloud checks, in order:** how many requests the address has open; the hostname and its signed route (today's check); the path; the address's allowance; the
 method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit (413 without one) and no
 chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; and that sharing is allowed for the venue. It passes on `Accept` and
 `Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order and the table); and on a `POST` also

@@ -772,7 +772,7 @@ TCP listener. Pod readiness requires both the gateway's Lease and a listening
 proxy. The load balancer's TCP check verifies a connection to the eligible
 pod. Check account HTTPS and staff access separately before the first stop.
 This policy can replace a client address with a worker address. Clients reported
-under the same address share the gateway's connection limits. The practice
+under the same address share the gateway's connection and open-request limits. The practice
 account sees the proxy's address, so public requests share its per-address limits.
 Ordinary account routes allow 120 requests per minute and sign-in allows ten
 attempts per minute from that address.
