@@ -305,19 +305,23 @@ After the switch, the replaced box's signed `renew`, `configuration`, `report` o
 "this box was replaced and its venue is live on another box". Cloud sends it, always
 as `true`, only when the box is revoked and replaced and its venue is now in the
 `production` environment. A production box replaced by another production box gets
-it too, so Waitron must act on it only when the box's own saved environment is `test`.
+it too. The box's own saved environment tells the two apart: on a `test` box the venue
+went live on another box; on a `production` box Waitron can say "Another box has
+replaced this one in Waitron Cloud."
 A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
 four calls. Repeating a completed `revoke` still returns its saved result.
 
-After the switch, a configuration request with `managementOrigin` gets
-`401 {"error":"invalid_proof"}`, because Cloud accepts it only from a test venue. The
-box's next plain renewal, with the body `{}`, gets the field.
+After the switch, a configuration request with `managementOrigin`, or a renewal that
+names a spare, gets `401 {"error":"invalid_proof"}`, because Cloud accepts them only
+from a test venue. The box's next plain renewal, with the body `{}`, gets the field.
 
 Other endpoints never send the field, and several answer a replaced box with a plain
 `{"error":"revoked"}`. A `tunnel-provision` call can get that answer when it overlaps
 the switch. When a box whose saved environment is `test` gets a plain `revoked` from
-any call other than these four, Waitron must send a plain renewal before it saves that
-its access ended.
+any call other than these four, one of the four must confirm it before Waitron saves
+that its access ended: the request already waiting to be sent, or else the box's ordinary
+renewal, which may name its spare. If that renewal gets `invalid_proof`, a plain one must
+follow. A production box that saves it without asking never learns that it was replaced.
 
 Go-live needs the default service plan mode, which `deploy/one-host` uses, and so
 does the field.
@@ -3535,8 +3539,10 @@ interface BillView {
 }
 interface DishView {
   lineId: string; name: string; choices: string[];
-  quantity: number;                 // with the cancelled ones that are still charged
-  cancelledQuantity: number;        // how many of `quantity` those are; 0 for none
+  quantity: number;                 // with the cancelled ones that are still charged; in `unit`, if there is one
+  unit: string | null;              // Proposed: "kg", for a dish sold by weight or another measure;
+                                    // null: counted in whole portions
+  cancelledQuantity: number;        // how many of `quantity` those are, in the same `unit`; 0 for none
   price: string;                    // charged now for the whole row, extras included; inside a set
                                     // menu, only its surcharge and extras
   state: "unpaid" | "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
@@ -3557,17 +3563,20 @@ or once paid, as the spec says.
 **What is charged.** Every `price` is the till's own amount after any discount on that dish, its extras or its set menu: a free dish is
 `"0.00"`, a dish at half price half. A discount on a set menu lowers its `price` and its dishes' surcharges, and none of them goes below
 `"0.00"`. A discount on the whole bill is in no `price`: it is `discount`, a positive amount, and the page shows it as one line,
-**Discount**, or none at `"0.00"`. The box always sends `discount` and `cancelledQuantity`.
+**Discount**, or none at `"0.00"`. The box always sends `discount`, `cancelledQuantity` and `unit`.
 
 - **The lines add up**: `total` is the `price` of every dish and set menu, less `discount`. A dish that is `unpaid` is not counted, nor is one being
   paid on a bill of its own, nor the set menu of either. **Proposed**: the one being paid, with its set menu, stays listed here as `being_paid` at the
   same `price`, and goes once it is paid, unless it was `unpaid`.
   A set menu at 14.00 with one surcharge of 2.00, a free beer, a 10.00 dish at half price and 3.00 off the bill:
   14.00 + 2.00 + 0.00 + 5.00 − 3.00 = `"18.00"`.
+- **Sold by weight or another measure**: `quantity` is the amount, with up to three decimals, and `unit` the short form of its unit, as
+  the menu's `unit`. The page shows both, in the guest's number format: 0.35 with `"kg"` is **0,35 kg** in Spanish. With `unit: null` it shows the
+  number alone. `price` is for the whole row, never for one `unit`.
 - **Cancelled**: a cancelled dish that is still charged stays in `quantity`, `cancelledQuantity` and `price`. One that is not charged is in none
   of them, and a row with nothing left is not sent. In a row of three with two cancelled and one of those still charged,
-  `quantity` is 2, `cancelledQuantity` 1 and `price` that of two. The page says how many are cancelled, and `state` is that of the rest. When all are, it says
-  **Cancelled** with the `price`, and ignores `state`. **Proposed**: a row with a cancelled dish has `canChange` false and an empty `moveTo`.
+  `quantity` is 2, `cancelledQuantity` 1 and `price` that of two. The page says how many, **1 cancelled, charged**, and `state` is that of the rest. When all are, it says
+  **Cancelled, charged** with the `price`, and ignores `state`. **Proposed**: a row with a cancelled dish has `canChange` false and an empty `moveTo`.
 - **Proposed: at `"0.00"` nothing is charged**, so such a row never counts a cancelled dish. That includes a cancelled dish inside a set
   menu without surcharge or extras: it is not sent, and the set menu stays in `setMenus` at its `price`, even with no dish left. When
   the set menu's other dishes are paid on their own, the box takes the cancelled one with them.
