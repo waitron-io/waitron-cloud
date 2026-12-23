@@ -1,7 +1,7 @@
 export interface PairingBusiness {organisationId:string;legalBusinessId:string;organisationName:string;legalBusinessName:string;countryCode:string;}
 export interface PairingView {requestId:string;venueId:string;environment:'test'|'production';expiresAt:string;
   state:'awaiting_cloud'|'awaiting_local'|'complete';venueName?:string;organisationId?:string;legalBusinessId?:string;organisationName?:string;legalBusinessName?:string;
-  replacing?:{installationId:string;address:string|null;lastContactAt:string|null};keptAddress?:string;}
+  replacing?:{installationId:string;address:string|null;lastContactAt:string|null;recentContact:boolean};keptAddress?:string;}
 const uuid=(v:unknown)=>typeof v==='string'&&/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(v);
 const name=(v:unknown)=>typeof v==='string'&&v.trim().length>0&&v.length<=200;
 function binding(data:Record<string,unknown>){return uuid(data.organisationId)&&uuid(data.legalBusinessId)&&name(data.organisationName)&&name(data.legalBusinessName);}
@@ -11,8 +11,8 @@ export function validBusinesses(value:unknown):boolean {
 const hostName=(v:unknown)=>typeof v==='string'&&v.trim().length>0&&v.length<=253;
 function validReplacing(value:unknown):boolean {
   if(!value||typeof value!=='object')return false;
-  const {installationId,address,lastContactAt}=value as Record<string,unknown>;
-  return uuid(installationId)&&(address===null||hostName(address))
+  const {installationId,address,lastContactAt,recentContact}=value as Record<string,unknown>;
+  return uuid(installationId)&&typeof recentContact==='boolean'&&(address===null||hostName(address))
     &&(lastContactAt===null||(typeof lastContactAt==='string'&&Number.isFinite(Date.parse(lastContactAt))));
 }
 export function validPairingView(data:Record<string,unknown>):boolean {

@@ -347,19 +347,21 @@ keep the venue id and never reactivate the old key:
   which one at approval. Completion revokes and supersedes that one in the same
   transaction as it registers the new key.
 
-Replacing a registered installation gets `400 registration_conflict`, at approval and
-again at completion, if it was in contact in the last five minutes. One that has never
-been in contact counts from when it was connected. Completion also gets that code if the
-venue's current installation is neither the saved one nor the asking box. A caller who is not an owner gets
+A box still in contact can be replaced at once; the approval page only warns the owner.
+From its next call the old key is refused. Completion gets `400 registration_conflict` if the
+venue's current installation is neither the saved one nor the asking box, or if the asking
+key is already registered, for example by a box that was itself replaced. Approval never returns that code. A caller who is not an owner gets
 `403 permission_denied` at approval. The tests are registration
 `test/registration.test.ts` and `test/pairing.test.ts`.
 
 When the signed-in account is an owner and the request would replace a registered
 installation, the browser's inspection and approval replies add
-`replacing: {installationId, address, lastContactAt}`. `installationId` is the box that
+`replacing: {installationId, address, lastContactAt, recentContact}`. `installationId` is the box that
 would be replaced. `address` is the public menu host name, without `https://`, or
-`null`. `lastContactAt` is the ISO time the five-minute rule uses: the last contact, or
-when it was connected if it was never in contact. It is `null` if Cloud knows neither. `venueName` is then the name Cloud holds, and is left out if Cloud has none.
+`null`. `lastContactAt` is the ISO time of the last contact, or of when
+it was connected if it was never in contact. It is `null` if Cloud knows neither.
+`recentContact` is `true` when that time was less than five minutes ago by Cloud's clock, and
+the page then shows its warning. `venueName` is then the name Cloud holds, and is left out if Cloud has none.
 Anybody else gets the reply without `replacing`. The box's own replies never carry it.
 Completing the replacement keeps Cloud's name for the venue.
 

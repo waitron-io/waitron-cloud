@@ -869,26 +869,25 @@ test('a replacement box takes over the printed menu address and the old box is r
   assert.equal((await renew(old,installationId)).status,200);
   const box=machine();box.c.environment='production';box.c.venueId=venueId;
   assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
-  const refused=async(reply:Response)=>{assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error:'registration_conflict'});};
   const approve=(shown?:unknown)=>browser('approve',{...choice(box),...(shown===undefined?{}:{replacingInstallationId:shown})});
-  await refused(await approve(installationId));
-  const quiet=async()=>(await db.pool.query("UPDATE installations SET last_contact_at=clock_timestamp()-interval '301 seconds' WHERE id=$1 RETURNING last_contact_at",[installationId])).rows[0].last_contact_at.toISOString();
-  const lastContactAt=await quiet();
+  const lastContactAt=(await db.pool.query('SELECT last_contact_at FROM installations WHERE id=$1',[installationId])).rows[0].last_contact_at.toISOString();
   const seen=await (await browser('inspect',{requestId:box.c.requestId,code:box.c.code})).json();
-  assert.deepEqual(seen.replacing,{installationId,address:prior.publicHostname,lastContactAt});assert.equal(seen.venueName,'Café Sol');
+  assert.deepEqual(seen.replacing,{installationId,address:prior.publicHostname,lastContactAt,recentContact:true});assert.equal(seen.venueName,'Café Sol');
   for(const [shown,error] of [[undefined,'pairing_unavailable'],[randomUUID(),'pairing_unavailable'],['not-a-uuid','invalid_input'],['','invalid_input'],[null,'invalid_input']]){
     const reply=await approve(shown);assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error});
   }
   assert.equal((await db.pool.query('SELECT cloud_account_id FROM pairing_requests WHERE id=$1',[box.c.requestId])).rows[0].cloud_account_id,null);
   assert.equal((await approve(installationId)).status,200);
-  assert.equal((await renew(old,installationId)).status,200);await refused(await box.call('complete'));
-  await quiet();const completed=await box.call('complete');assert.equal(completed.status,200,await completed.clone().text());
+  assert.equal((await renew(old,installationId)).status,200);
+  const completed=await box.call('complete');assert.equal(completed.status,200,await completed.clone().text());
   const {registration}=await completed.json();assert.equal(registration.venueId,venueId);
   assert.equal((await renew(old,installationId)).status,403);assert.equal((await renew(box,registration.installationId)).status,200);
   await assert.rejects(store.provision(registration.installationId,cellId,oldPeer),/placement_conflict/);
   const peerPublicKey=peer();
   assert.deepEqual(await store.provision(registration.installationId,cellId,peerPublicKey),{...prior,installationId:registration.installationId,peerPublicKey});
   assert.deepEqual((await store.manifest(cellId)).routes.map(route=>route.installationId),[registration.installationId]);
+  assert.deepEqual((await db.pool.query('SELECT id FROM installations WHERE revoked_at IS NULL')).rows,[{id:registration.installationId}]);
+  assert.deepEqual((await db.pool.query("SELECT venue_id,hostname FROM remote_hostnames WHERE kind='public'")).rows,[{venue_id:venueId,hostname:prior.publicHostname}]);
 });
 
 test('after the lost box is removed, the owner sees the printed address move and the venue keeps its name',async()=>{

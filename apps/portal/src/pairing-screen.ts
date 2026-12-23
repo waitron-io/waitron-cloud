@@ -42,7 +42,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
     <wt-input name="pairingCode" .label=${c.pairCode} .value=${p.code} .required=${true} .disabled=${p.pending||!!p.view}
       .error=${p.codeError?c.pairCodeError:''} autocomplete="off"
       @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;p.codeError=false;if(p.error==='pairCodeError')p.error=undefined;app.draw();}}></wt-input>
-    ${p.view?html`<p>${replacing?c.pairReplaceConfirm:c.pairConfirm}</p>${replacing?html`<p>${c.pairReplacingLoss}${printed?` ${c.pairReplacingCodes}`:nothing}</p>`:printed?html`<p>${c.pairReplacingCodes}</p>`:nothing}${details}
+    ${p.view?html`<p>${replacing?c.pairReplaceConfirm:c.pairConfirm}</p>${replacing?html`<p>${c.pairReplacingLoss}${printed?` ${c.pairReplacingCodes}`:nothing}</p>${replacing.recentContact?html`<p role="status"><strong>${c.pairReplacingActive}</strong></p>`:nothing}`:printed?html`<p>${c.pairReplacingCodes}</p>`:nothing}${details}
       ${p.businesses.length===1?nothing:
         html`<label class="business-choice">${c.pairBusiness} *<select name="legalBusinessId" aria-invalid=${p.error==='pairChoice'?'true':'false'} aria-describedby="business-error" ?disabled=${p.pending}
           @change=${(event:Event)=>{p.selected=(event.target as HTMLSelectElement).value;if(p.selected&&p.error==='pairChoice')p.error=undefined;app.draw();}}>

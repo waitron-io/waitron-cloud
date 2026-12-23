@@ -386,8 +386,8 @@ implementation or production evidence.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous
-  restart journey. An owner can approve a new box in place of one out of contact for five
-  minutes, and it keeps the guest and staff addresses; this is proved locally only.
+  restart journey. An owner can approve a new box in place of one still registered,
+  and it keeps the guest and staff addresses; this is proved locally only.
   Planned and emergency moves to a spare still work on Test Cloud only. The A1018
   retirement adapter remains separate. See [the requirements and deliberate limits](backlog/venue-registration.md).
 - **Provisioning and placement.** The [Spain rehearsal](backlog/production-deployment.md#provisioning-and-placement)

@@ -99,12 +99,14 @@ const invalidViews = [
   {name: 'kept address over 253 characters', change: (v: typeof approval) => ({...v, keptAddress: 'a'.repeat(254)})},
   {name: 'null replaced box', change: (v: typeof approval) => ({...v, replacing: null})},
   {name: 'listed replaced box', change: (v: typeof approval) => ({...v, replacing: []})},
-  {name: 'replaced box without an address', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, lastContactAt: null}})},
-  {name: 'replaced box with a blank address', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: ' ', lastContactAt: null}})},
-  {name: 'replaced box without a last contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null}})},
-  {name: 'replaced box without its id', change: (v: typeof approval) => ({...v, replacing: {address: null, lastContactAt: null}})},
-  {name: 'replaced box with an invalid id', change: (v: typeof approval) => ({...v, replacing: {installationId: 'box', address: null, lastContactAt: null}})},
-  {name: 'replaced box with an invalid last contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, lastContactAt: 'yesterday'}})},
+  {name: 'replaced box without an address', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box with a blank address', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: ' ', lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box without a last contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, recentContact: false}})},
+  {name: 'replaced box without its id', change: (v: typeof approval) => ({...v, replacing: {address: null, lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box with an invalid id', change: (v: typeof approval) => ({...v, replacing: {installationId: 'box', address: null, lastContactAt: null, recentContact: false}})},
+  {name: 'replaced box with an invalid last contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, lastContactAt: 'yesterday', recentContact: false}})},
+  {name: 'replaced box that does not say whether contact was recent', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, lastContactAt: null}})},
+  {name: 'replaced box with a non-boolean recent contact', change: (v: typeof approval) => ({...v, replacing: {installationId: requestId, address: null, lastContactAt: null, recentContact: 'no'}})},
   {name: 'incomplete accepted binding', change: (v: typeof approval) => ({...v, state: 'awaiting_local', organisationId: undefined})},
   {name: 'blank accepted business name', change: (v: typeof approval) => ({...v, state: 'complete', legalBusinessName: ' '})},
 ];
@@ -198,7 +200,7 @@ test('pairing accepts the box being replaced, with or without its address and la
   const {controller:c,replies}=harness(t);
   await c.load();
   c.code='12345678';
-  for(const replacing of [{installationId:requestId,address:'menu.example.test',lastContactAt:'2026-12-23T02:55:00.000Z'},{installationId:requestId,address:null,lastContactAt:null}]){
+  for(const replacing of [{installationId:requestId,address:'menu.example.test',lastContactAt:'2026-12-23T02:55:00.000Z',recentContact:true},{installationId:requestId,address:null,lastContactAt:null,recentContact:false}]){
     replies['/api/account/pairing/inspect']={...inspection,replacing};
     await c.inspect();
     assert.deepEqual(c.view,{...inspection,replacing});
@@ -218,7 +220,7 @@ test('pairing accepts the kept address of a venue whose box has ended', async t 
 
 test('approval names the box being replaced only when the page showed one', async t => {
   const installationId='40000000-0000-4000-8000-000000000001';
-  for(const replacing of [undefined,{installationId,address:null,lastContactAt:null}]){
+  for(const replacing of [undefined,{installationId,address:null,lastContactAt:null,recentContact:true}]){
     const {controller:c,replies,calls}=harness(t);
     replies['/api/account/pairing/inspect']={...inspection,...(replacing?{replacing}:{})};
     await c.load();c.code='12345678';await c.inspect();await c.approve();

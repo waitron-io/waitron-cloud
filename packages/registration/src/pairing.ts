@@ -2,7 +2,7 @@ import {organisationScopeSql} from '@waitron-cloud/identity';
 import {PairingCodes,pairingCodeKeysFromEnv,type PairingCodeKeys} from './pairing-codes.ts';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession,IdentityError} from '@waitron-cloud/identity';
-import {insertVenueInstallation,installationContactSql,RegistrationError,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
+import {insertVenueInstallation,RegistrationError,RegistrationStore,type ConnectionBinding,type Registration} from './index.ts';
 import {transaction} from './transaction.ts';
 import {isPairingUuid,PairingError,type GoLiveBinding,type PairingAttempt} from './pairing-proof.ts';
 import {recordSecurityAuditEvent} from './security-audit.ts';
@@ -19,7 +19,8 @@ export interface PairingView {
   requestId:string;venueId:string;environment:string;expiresAt:string;
   state:'awaiting_cloud'|'awaiting_local'|'complete';organisationId?:string;legalBusinessId?:string;
   venueName?:string;organisationName?:string;legalBusinessName?:string;registration?:Registration;
-  replacing?:{installationId:string;address:string|null;lastContactAt:string|null};
+  /** `recentContact`: `lastContactAt` was less than five minutes ago by the database's clock. */
+  replacing?:{installationId:string;address:string|null;lastContactAt:string|null;recentContact:boolean};
   /** The printed host name an ended box left behind, which the asking box takes over. */
   keptAddress?:string;
 }
@@ -62,6 +63,14 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
     AND legal_business_id=$3 AND environment=$4`,[row.requested_venue_id,org,business,row.environment]);
   if(!venue.rowCount)throw new PairingError('permission_denied');
 }
+/** Joins `i` (installations) to its last contact, else when it was connected, and whether that is recent. */
+const installationContactSql=`CROSS JOIN LATERAL (SELECT t.contact_at,t.contact_at>clock_timestamp()-interval '5 minutes' AS recent FROM (
+  SELECT COALESCE(i.last_contact_at,GREATEST(
+    (SELECT max(e.occurred_at) FROM security_audit_events e JOIN venues ev ON ev.id=e.venue_id AND ev.organisation_id=e.organisation_id
+      WHERE e.venue_id=i.venue_id AND e.event_type IN ('pairing.local_approved','replacement.approved')),
+    -- A handover records no pairing event; the box it retired carries the time instead.
+    (SELECT max(p.revoked_at) FROM installations p WHERE p.superseded_by=i.id)
+  )) AS contact_at) t) contact`;
 /** The venue's latest box, unless it is the asking one. `ended`: it was removed or stopped, and nothing has succeeded it. */
 async function priorBox(client:PoolClient,row:Row,account:string){
   if(!row.requested_venue_id||row.go_live)return;
@@ -199,7 +208,6 @@ export class PairingStore {
         // The owner approves the box the page showed. A repeat keeps the first approval's box, even once that box has ended.
         const replaces=(row.cloud_account_id?row.replaces_installation_id:replaced?.id)??undefined;
         if(choice.replacing!==replaces||replaced&&replaced.id!==replaces)throw new PairingError('pairing_unavailable');
-        if(replaced?.recent)throw new RegistrationError('registration_conflict');
         await available(client,row);
         await client.query('UPDATE pairing_requests SET cloud_account_id=$2,organisation_id=$3,legal_business_id=$4,cloud_session_id=$5,cloud_security_revision=$6,replaces_installation_id=$7 WHERE id=$1',[id,session.accountId,choice.org,choice.business,proof!.sessionId,proof!.securityRevision,replaces]);
         row.cloud_account_id=session.accountId;row.organisation_id=choice.org;row.legal_business_id=choice.business;
@@ -209,7 +217,7 @@ export class PairingStore {
       await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const reply=await view(client,row);
       if(prior?.is_owner){
-        if(!prior.ended)reply.replacing={installationId:prior.id,address:prior.address,lastContactAt:prior.contact_at?.toISOString()??null};
+        if(!prior.ended)reply.replacing={installationId:prior.id,address:prior.address,lastContactAt:prior.contact_at?.toISOString()??null,recentContact:prior.recent??false};
         else if(prior.address)reply.keptAddress=prior.address;
       }
       const name=preparation?preparation.display_name:reply.replacing||reply.keptAddress?prior!.name:row.venue_name;

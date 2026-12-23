@@ -132,18 +132,6 @@ export async function insertVenueInstallation(client:PoolClient,venueId:string,p
   return installation;
 }
 
-/**
- * Joins `i` (installations) to its last contact, else when it was connected, and whether that is recent.
- * Hold the installation's row for an answer that stays true until commit.
- */
-export const installationContactSql=`CROSS JOIN LATERAL (SELECT t.contact_at,t.contact_at>clock_timestamp()-interval '5 minutes' AS recent FROM (
-  SELECT COALESCE(i.last_contact_at,GREATEST(
-    (SELECT max(e.occurred_at) FROM security_audit_events e JOIN venues ev ON ev.id=e.venue_id AND ev.organisation_id=e.organisation_id
-      WHERE e.venue_id=i.venue_id AND e.event_type IN ('pairing.local_approved','replacement.approved')),
-    -- A handover records no pairing event; the box it retired carries the time instead.
-    (SELECT max(p.revoked_at) FROM installations p WHERE p.superseded_by=i.id)
-  )) AS contact_at) t) contact`;
-
 export class RegistrationStore {
   readonly #pool: Pool;
   readonly #client: PoolClient | undefined;
@@ -269,8 +257,6 @@ export class RegistrationStore {
           } else {
             if (replaces ? replaces !== installation.id : !installation.revoked_at) throw new RegistrationError('registration_conflict');
             if (!isOwner) throw new RegistrationError('permission_denied');
-            if (!installation.revoked_at && (await client.query(
-              `SELECT contact.recent FROM installations i ${installationContactSql} WHERE i.id=$1`, [installation.id])).rows[0].recent) throw new RegistrationError('registration_conflict');
             predecessorId = installation.id;
             installation = undefined;
           }

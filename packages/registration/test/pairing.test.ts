@@ -581,7 +581,7 @@ test('replacing a quiet box keeps Cloud\'s name, ends the old key and records on
   const old=await connectedBox(),box=await asking(old.venueId);
   const lastContactAt=(await db.pool.query('SELECT last_contact_at FROM installations WHERE id=$1',[old.installationId])).rows[0].last_contact_at.toISOString();
   const seen=await inspect(box);
-  assert.deepEqual(seen.replacing,{installationId:old.installationId,address:null,lastContactAt});assert.equal(seen.venueName,'Café Sol');
+  assert.deepEqual(seen.replacing,{installationId:old.installationId,address:null,lastContactAt,recentContact:false});assert.equal(seen.venueName,'Café Sol');
   const approved=await replace(box,old.installationId);assert.deepEqual(approved.replacing,seen.replacing);assert.equal(approved.venueName,'Café Sol');
   assert.deepEqual(await replace(box,old.installationId),approved);
   assert.equal((await saved(box)).replaces_installation_id,old.installationId);
@@ -595,42 +595,50 @@ test('replacing a quiet box keeps Cloud\'s name, ends the old key and records on
   assert.deepEqual((await db.pool.query("SELECT venue_id,actor_id,subject_id FROM security_audit_events WHERE event_type='replacement.approved'")).rows,
     [{venue_id:old.venueId,actor_id:owner.accountId,subject_id:box.requestId}]);
 });
-test('a box in contact in the last five minutes is not replaced at approval or completion',async()=>{
-  const old=await connectedBox('290 seconds'),box=await asking(old.venueId);
-  await assert.rejects(replace(box,old.installationId),/registration_conflict/);
-  assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});
-  await lastContact(old.installationId,'301 seconds');await replace(box,old.installationId);const before=await installations();
+test('an owner replaces a box in contact a moment ago, even while it calls in',async()=>{
+  const old=await connectedBox('1 second'),address=await printedAddress(old),box=await asking(old.venueId);
+  assert.equal((await inspect(box)).replacing!.recentContact,true);
+  assert.equal((await replace(box,old.installationId)).state,'awaiting_local');
   // The old box's call holds its row while the replacement completes.
   const call=await db.secondPool.connect();await call.query('BEGIN');
   await call.query('SELECT 1 FROM installations WHERE id=$1 FOR UPDATE',[old.installationId]);
-  const pending=assert.rejects(store.complete(completion(box)),/registration_conflict/);let blocked=false;
+  const pending=store.complete(completion(box));let blocked=false;
   try{for(let i=0;i<200&&!blocked;i++){blocked=!!(await db.secondPool.query("SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'",[db.schema])).rowCount;await new Promise(r=>setTimeout(r,10));}
     await call.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[old.installationId]);
   }finally{await call.query('COMMIT');call.release();}
-  await pending;assert.equal(blocked,true);assert.deepEqual(await installations(),before);
+  const {registration}=await pending;assert.equal(blocked,true);
+  const rows=await installations(),retired=rows.find(row=>row.id===old.installationId);
+  assert.ok(retired.revoked_at);assert.equal(retired.superseded_by,registration!.installationId);
+  assert.deepEqual(rows.filter(row=>!row.revoked_at).map(row=>[row.id,row.public_key]),[[registration!.installationId,box.publicKey]]);
+  assert.deepEqual((await db.pool.query("SELECT venue_id,hostname FROM remote_hostnames WHERE kind='public'")).rows,[{venue_id:old.venueId,hostname:address}]);
 });
-test('a box never in contact is protected for five minutes after it connects',async()=>{
+test('an approval that showed no replacement never ends a box connected since',async()=>{
+  const old=await connectedBox(),box=await asking(old.venueId);await end(old.installationId);await approve(box);
+  const first=await asking(old.venueId);await approve(first);await store.complete(completion(first));
+  const before=await installations();
+  await assert.rejects(store.complete(completion(box)),/registration_conflict/);assert.deepEqual(await installations(),before);
+});
+test('a box never in contact counts as in contact from when it connected',async()=>{
   const old=await connectedBox(null),box=await asking(old.venueId);
   const shown=async(c:PairingClaims)=>(await inspect(c)).replacing!;
   const connected=(await db.pool.query("SELECT occurred_at FROM security_audit_events WHERE event_type='pairing.local_approved'")).rows[0].occurred_at.toISOString();
-  assert.deepEqual(await shown(box),{installationId:old.installationId,address:null,lastContactAt:connected});
-  await assert.rejects(replace(box,old.installationId),/registration_conflict/);
+  assert.deepEqual(await shown(box),{installationId:old.installationId,address:null,lastContactAt:connected,recentContact:true});
   const connectedAt=async(age:string)=>{
     await db.pool.query('ALTER TABLE security_audit_events DISABLE TRIGGER security_audit_events_immutable');
     await db.pool.query("UPDATE security_audit_events SET occurred_at=clock_timestamp()-$1::interval",[age]);
     await db.pool.query('ALTER TABLE security_audit_events ENABLE TRIGGER security_audit_events_immutable');
   };
-  await connectedAt('301 seconds');await replace(box,old.installationId);
-  await connectedAt('290 seconds');await assert.rejects(store.complete(completion(box)),/registration_conflict/);
-  await connectedAt('301 seconds');await store.complete(completion(box));
+  await connectedAt('301 seconds');assert.equal((await shown(box)).recentContact,false);
+  await connectedAt('290 seconds');assert.equal((await shown(box)).recentContact,true);
+  await replace(box,old.installationId);await store.complete(completion(box));
 
   // A handover adds the next box without a pairing event.
   const current=(await installations()).find(row=>!row.revoked_at)!;await connectedAt('301 seconds');
   const {id}=await transaction(db.pool,client=>insertVenueInstallation(client,old.venueId,machine().publicKey,current.id));
   const retiredAt=(await installations()).find(row=>row.id===current.id)!.revoked_at.toISOString();
-  const next=await asking(old.venueId);assert.equal((await shown(next)).lastContactAt,retiredAt);
-  await assert.rejects(replace(next,id),/registration_conflict/);
+  const next=await asking(old.venueId);assert.deepEqual(await shown(next),{installationId:id,address:null,lastContactAt:retiredAt,recentContact:true});
   await db.pool.query("UPDATE installations SET revoked_at=clock_timestamp()-interval '301 seconds' WHERE id=$1",[current.id]);
+  assert.equal((await shown(next)).recentContact,false);
   assert.equal((await replace(next,id)).state,'awaiting_local');
 
   // Nothing says when this box connected or was last in contact.
@@ -638,7 +646,7 @@ test('a box never in contact is protected for five minutes after it connects',as
   await db.pool.query('ALTER TABLE security_audit_events DISABLE TRIGGER security_audit_events_immutable');
   await db.pool.query('DELETE FROM security_audit_events');
   await db.pool.query('ALTER TABLE security_audit_events ENABLE TRIGGER security_audit_events_immutable');
-  const last=await asking(unknown.venueId);assert.equal((await shown(last)).lastContactAt,null);
+  const last=await asking(unknown.venueId);assert.deepEqual(await shown(last),{installationId:unknown.installationId,address:null,lastContactAt:null,recentContact:false});
   assert.equal((await replace(last,unknown.installationId)).state,'awaiting_local');
 });
 test('two approved replacements at once leave one winner, and the other cannot take its place',async()=>{

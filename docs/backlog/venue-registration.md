@@ -16,8 +16,8 @@ attempt limits and binding.
   unavailable, does not prove that an offline server has stopped trading. Recovery approval also
   requires acceptance of data loss, and replacement its own explicit confirmation.
 - Replacement uses fresh keys and has separate local-manager and Cloud-owner confirmation.
-- An owner can approve replacing a box that is still registered. Cloud refuses while that box has
-  been in contact in the last five minutes, at approval and again when the new box confirms. The new
+- An owner can approve replacing a box that is still registered, with no wait (owner, 2026-12-23). If
+  it was in contact in the last five minutes, the approval page warns before the press. The new
   box replaces exactly the one named at approval, and keeps the venue's Cloud name and addresses.
   A box connected after the old one was removed also takes over a kept printed address, and the owner's page says so.
 - Local business confirmation stays required.
