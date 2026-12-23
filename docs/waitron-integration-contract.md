@@ -363,12 +363,21 @@ when it was connected if it was never in contact. It is `null` if Cloud knows ne
 Anybody else gets the reply without `replacing`. The box's own replies never carry it.
 Completing the replacement keeps Cloud's name for the venue.
 
-The browser sends that ID back as `replacingInstallationId` when it approves, and leaves
-the field out when the reply had no `replacing`. Cloud answers `400 pairing_unavailable`
+If the old installation is already revoked, for example after **Remove venue**, there is
+no box to replace and no `replacing`. If the venue still has a public menu host name, the
+asking box takes it over when it sets up its tunnel. An owner's inspection and approval
+replies then add `keptAddress`, that host name without `https://`. `venueName` is again the
+name Cloud holds, or left out, and completion keeps it. Anybody else, and the box itself,
+gets the reply without `keptAddress`. Without a kept host name, the name sent by the asking
+box is shown and saved.
+
+The browser sends `installationId` back as `replacingInstallationId` when it approves, and
+leaves the field out when the reply had no `replacing`. Cloud answers `400 pairing_unavailable`
 and saves nothing if this differs from the box it would replace now: another box, none
 where one was shown, or one where none was shown. A page that never sends the field cannot
-approve a replacement. Repeating an approval needs the same ID as the first and gives the
-same result, even if the approved box has been removed since.
+approve a replacement. Repeating an approval needs the same ID as the first. The
+approval still stands if the approved box has been removed since, but the reply describes the
+venue as it is now, so it no longer has `replacing`.
 
 Version 3 signs compact JSON in this order:
 
@@ -379,7 +388,7 @@ Version 3 signs compact JSON in this order:
 On start, send the venue's display name trimmed to at most 120 Unicode code
 points. Use an empty string for a nameless venue and for status and completion.
 The first start fixes the displayed name for that request. Unless the reply
-has `replacing`, Cloud includes a nonempty name in authenticated browser inspection and
+has `replacing` or `keptAddress`, Cloud includes a nonempty name in authenticated browser inspection and
 approval replies as `venueName`. It is display text. The venue ID and installation key still supply
 the binding. Upgrade the box and start again for any pairing in flight at the
 version switch. Existing installations use the separate machine-proof format.

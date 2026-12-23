@@ -683,12 +683,15 @@ test('a repeated approval stands after the approved box has ended',async()=>{
   await assert.rejects(replace(box),/pairing_unavailable/);
   assert.equal((await store.complete(completion(box))).state,'complete');assert.equal((await replace(box,old.installationId)).state,'complete');
 });
-test('only an owner sees or approves a replacement',async()=>{
-  const old=await connectedBox(),before=await installations();
+async function strangerAccount() {
   const signup=new SignupStore(db.pool,db.outbox);await signup.request('stranger@example.test');
   const mail=db.outbox.open((await db.pool.query('SELECT * FROM email_outbox ORDER BY created_at DESC LIMIT 1')).rows[0]);assert.ok('token' in mail);
   const stranger=await signup.complete(mail.token,{password,organisationName:'Other',legalBusinessName:'Other SL',countryCode:'ES'});
   const theirs=await transaction(db.pool,c=>login(c,{email:'stranger@example.test',password}));await prepareConnectionProof(db.pool,stranger.accountId,theirs.token);
+  return {stranger,theirs};
+}
+test('only an owner sees or approves a replacement',async()=>{
+  const old=await connectedBox(),before=await installations(),{stranger,theirs}=await strangerAccount();
   const refused=async()=>{
     const box=await asking(old.venueId),{state,expiresAt}=await store.status(status(box));
     assert.deepEqual(await inspect(box,theirs),{requestId:box.requestId,venueId:old.venueId,environment:'test',expiresAt,state,venueName:'Name from the asking box'});
@@ -702,6 +705,53 @@ test('only an owner sees or approves a replacement',async()=>{
   const box=await asking(old.venueId);assert.ok((await inspect(box)).replacing);await replace(box,old.installationId);
   await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[owner.accountId]);
   await assert.rejects(store.complete(completion(box)),/permission_denied/);assert.deepEqual(await installations(),before);
+});
+async function printedAddress({venueId,installationId}:{venueId:string;installationId:string}) {
+  const cell=randomUUID(),address='carta.cafesol.example';
+  await db.pool.query("INSERT INTO remote_cells(id,country,provider,environment,suffix,subnet,public_key,endpoint) VALUES($1,'ES','aws','test','menu.example.test',21,'cell key','gateway.example.test:51820')",[cell]);
+  await db.pool.query("INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port) VALUES($1,$2,$3,'10.77.21.2','peer key',443)",[venueId,installationId,cell]);
+  await db.pool.query("INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname) VALUES('staff.example',$1,'staff','staff.example'),($2,$1,'public','v.example')",[venueId,address]);
+  return address;
+}
+const cloudName=async(venueId:string)=>(await db.pool.query('SELECT display_name FROM venues WHERE id=$1',[venueId])).rows[0].display_name;
+const end=(id:string)=>db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[id]);
+test('after the old box has ended, only an owner sees the kept printed address and Cloud\'s name',async()=>{
+  const old=await connectedBox('1 second'),keptAddress=await printedAddress(old),{stranger,theirs}=await strangerAccount();
+  const early=await asking(old.venueId);assert.equal(Object.hasOwn(await inspect(early),'keptAddress'),false,'the old box is still registered');
+  await end(old.installationId);
+  const today=async()=>{
+    const box=await asking(old.venueId),{state,expiresAt}=await store.status(status(box));
+    const plain={requestId:box.requestId,venueId:old.venueId,environment:'test',expiresAt,state,venueName:'Name from the asking box'};
+    assert.deepEqual(await inspect(box,theirs),plain);return {box,plain};
+  };
+  const outside=await today();
+  await assert.rejects(store.approve(outside.box.requestId,outside.box.code,owner.organisationId,owner.legalBusinessId,theirs.token,theirs.csrfToken),/permission_denied/);
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,false,true)',[stranger.accountId,owner.organisationId]);
+  const {box:theirBox,plain}=await today();
+  assert.deepEqual(await store.approve(theirBox.requestId,theirBox.code,owner.organisationId,owner.legalBusinessId,theirs.token,theirs.csrfToken),
+    {...plain,state:'awaiting_local',organisationId:owner.organisationId,legalBusinessId:owner.legalBusinessId,organisationName:'Café Sol',legalBusinessName:'Café Sol SL'});
+  await assert.rejects(store.complete(completion(theirBox)),/permission_denied/);
+  const copied=await inspect(await asking(old.venueId,{environment:'production'}));
+  assert.equal(Object.hasOwn(copied,'keptAddress'),false);assert.equal(copied.venueName,'Name from the asking box');
+
+  const box=await asking(old.venueId),seen=await inspect(box);
+  assert.equal(seen.keptAddress,keptAddress);assert.equal(seen.venueName,'Café Sol');assert.equal(Object.hasOwn(seen,'replacing'),false);
+  const approved=await approve(box);assert.equal(approved.keptAddress,keptAddress);assert.equal(approved.venueName,'Café Sol');
+  assert.deepEqual(await approve(box),approved);
+  for(const reply of [await store.start(box),await store.status(status(box)),await store.complete(completion(box))])
+    for(const field of ['keptAddress','venueName'])assert.equal(Object.hasOwn(reply,field),false);
+  assert.equal(await cloudName(old.venueId),'Café Sol');
+  // The box that is connected can still rename the venue by pairing again.
+  const again={...machine(),publicKey:box.publicKey,venueId:old.venueId,venueName:'Café Luna'};await store.start(again);
+  assert.equal(Object.hasOwn(await inspect(again),'keptAddress'),false);
+  await approve(again);await store.complete(completion(again));assert.equal(await cloudName(old.venueId),'Café Luna');
+});
+test('without a kept address, a box connected after the old one has ended names the venue',async()=>{
+  const old=await connectedBox('1 second');await end(old.installationId);
+  const box=await asking(old.venueId),seen=await inspect(box);
+  for(const field of ['keptAddress','replacing'])assert.equal(Object.hasOwn(seen,field),false);
+  assert.equal(seen.venueName,'Name from the asking box');
+  await approve(box);await store.complete(completion(box));assert.equal(await cloudName(old.venueId),'Name from the asking box');
 });
 test('a practice copy cannot replace the real box',async()=>{
   const old=await connectedBox();await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[old.venueId]);

@@ -890,3 +890,25 @@ test('a replacement box takes over the printed menu address and the old box is r
   assert.deepEqual(await store.provision(registration.installationId,cellId,peerPublicKey),{...prior,installationId:registration.installationId,peerPublicKey});
   assert.deepEqual((await store.manifest(cellId)).routes.map(route=>route.installationId),[registration.installationId]);
 });
+
+test('after the lost box is removed, the owner sees the printed address move and the venue keeps its name',async()=>{
+  const old=machine();old.c.environment='production';
+  assert.equal((await old.call('start',{venueName:'Café Sol'})).status,200);assert.equal((await browser('approve',choice(old))).status,200);
+  const {registration:{venueId,installationId}}=await (await old.call('complete')).json();
+  const store=new RemoteAccessStore(db.pool),cellId=randomUUID(),peer=()=>randomBytes(32).toString('base64');
+  await store.createCell({id:cellId,country:'ES',provider:'aws',environment:'production',suffix:'menu.example.test',subnet:21,publicKey:peer(),endpoint:'gateway.example.test:51820'});
+  const prior=await store.provision(installationId,cellId,peer());
+  const removed=await request('/api/account/installations/remove',{installationId},{origin,cookie,'x-csrf-token':csrf});assert.equal(removed.status,200,await removed.clone().text());
+  const box=machine();box.c.environment='production';box.c.venueId=venueId;
+  assert.equal((await box.call('start',{venueName:'Name from the asking box'})).status,200);
+  for(const reply of [await browser('inspect',{requestId:box.c.requestId,code:box.c.code}),await browser('approve',choice(box))]){
+    assert.equal(reply.status,200);const seen=await reply.json();
+    assert.equal(seen.keptAddress,prior.publicHostname);assert.equal(seen.venueName,'Café Sol');assert.equal(Object.hasOwn(seen,'replacing'),false);
+  }
+  const status=await box.call('status');assert.equal(status.status,200);assert.equal(Object.hasOwn(await status.json(),'keptAddress'),false);
+  const completed=await box.call('complete');assert.equal(completed.status,200);const done=await completed.json();
+  assert.equal(Object.hasOwn(done,'keptAddress'),false);
+  const {installations}=await (await request('/api/account/installations',undefined,{cookie})).json();assert.equal(installations[0].overview.venueName,'Café Sol');
+  const next=done.registration.installationId,peerPublicKey=peer();
+  assert.deepEqual(await store.provision(next,cellId,peerPublicKey),{...prior,installationId:next,peerPublicKey});
+});

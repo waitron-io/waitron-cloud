@@ -129,6 +129,28 @@ for (const locale of ['en', 'es'] as const) {
     });
   });
 
+  test(`${locale}: after the old box has ended the ordinary page says the printed address moves`, async () => {
+    await inspected(locale, 390, {keptAddress: address}, async (page, api) => {
+      const button = page.getByRole('button', {name: w.approve, exact: true}), c = translations[locale];
+      await button.waitFor();
+      assert.equal(await page.getByRole('heading', {name: c.connect, exact: true}).count(), 1);
+      for (const text of [c.pairIntro, c.pairConfirm, w.codes]) assert.equal(await page.getByText(text, {exact: true}).count(), 1);
+      assert.equal(await page.locator('.pairing-details').evaluate(list => list.previousElementSibling?.textContent), w.codes);
+      assert.equal(await fact(page, w.address).textContent(), address);
+      assert.deepEqual(await page.locator('.pairing-details dt').allTextContents(),
+        [w.name, w.address, c.pairVenue, c.pairInstallation, c.chooseOrganisation, c.pairBusiness]);
+      for (const text of [w.title, w.confirm, w.box, w.replace]) assert.equal(await page.getByText(text, {exact: true}).count(), 0);
+      assert.equal(await page.getByText(w.loss).count(), 0);
+      assert.equal(await fits(page), true);
+      await page.evaluate(axe.source);
+      assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
+      await button.click();
+      await page.getByText(c.pairApproved, {exact: true}).waitFor();
+      assert.equal(api.approvals, 1);
+      for (const text of [w.address, w.codes]) assert.equal(await page.getByText(text, {exact: true}).count(), 0);
+    });
+  });
+
   test(`${locale}: a box still in contact refuses the approval, which can be pressed again`, async () => {
     await inspected(locale, 390, {replacing}, async (page, api) => {
       const button = page.getByRole('button', {name: w.replace, exact: true});

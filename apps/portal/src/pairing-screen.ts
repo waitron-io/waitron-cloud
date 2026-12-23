@@ -21,12 +21,13 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
   const view = p.view;
   const approved = view && view.state !== 'awaiting_cloud';
   const replacing = p.replacing;
+  const printed = replacing ? replacing.address : approved ? undefined : view?.keptAddress;
   const business = approved ? view : p.businesses.length === 1 ? p.businesses[0] : undefined;
   const details = view ? html`<dl class="pairing-details">
     ${view.venueName ? html`<dt>${c.pairVenueName}</dt><dd>${view.venueName}</dd>` : nothing}
     ${replacing ? html`<dt>${c.pairReplacing}</dt><dd>${replacing.lastContactAt
-      ? html`${c.lastContact}: <time datetime=${replacing.lastContactAt}>${formatDateTime(replacing.lastContactAt, app.locale)}</time>` : c.neverContacted}</dd>
-      ${replacing.address ? html`<dt>${c.pairReplacingAddress}</dt><dd>${replacing.address}</dd>` : nothing}` : nothing}
+      ? html`${c.lastContact}: <time datetime=${replacing.lastContactAt}>${formatDateTime(replacing.lastContactAt, app.locale)}</time>` : c.neverContacted}</dd>` : nothing}
+    ${printed ? html`<dt>${c.pairReplacingAddress}</dt><dd>${printed}</dd>` : nothing}
     <dt>${c.pairVenue}</dt><dd class="venue-id">${view.venueId || c.pairNewVenue}</dd>
     <dt>${c.pairInstallation}</dt><dd>${view.environment === 'test' ? c.pairTest : c.pairProduction}</dd>
     ${business ? html`<dt>${c.chooseOrganisation}</dt><dd>${business.organisationName}</dd>
@@ -41,7 +42,7 @@ export function pairingScreen(app:PortalApp,redLine:()=>string){
     <wt-input name="pairingCode" .label=${c.pairCode} .value=${p.code} .required=${true} .disabled=${p.pending||!!p.view}
       .error=${p.codeError?c.pairCodeError:''} autocomplete="off"
       @wt-change=${(event:CustomEvent<{value:string}>)=>{p.code=event.detail.value;p.codeError=false;if(p.error==='pairCodeError')p.error=undefined;app.draw();}}></wt-input>
-    ${p.view?html`<p>${replacing?c.pairReplaceConfirm:c.pairConfirm}</p>${replacing?html`<p>${c.pairReplacingLoss}${replacing.address?` ${c.pairReplacingCodes}`:nothing}</p>`:nothing}${details}
+    ${p.view?html`<p>${replacing?c.pairReplaceConfirm:c.pairConfirm}</p>${replacing?html`<p>${c.pairReplacingLoss}${printed?` ${c.pairReplacingCodes}`:nothing}</p>`:printed?html`<p>${c.pairReplacingCodes}</p>`:nothing}${details}
       ${p.businesses.length===1?nothing:
         html`<label class="business-choice">${c.pairBusiness} *<select name="legalBusinessId" aria-invalid=${p.error==='pairChoice'?'true':'false'} aria-describedby="business-error" ?disabled=${p.pending}
           @change=${(event:Event)=>{p.selected=(event.target as HTMLSelectElement).value;if(p.selected&&p.error==='pairChoice')p.error=undefined;app.draw();}}>

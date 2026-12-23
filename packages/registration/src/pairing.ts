@@ -20,6 +20,8 @@ export interface PairingView {
   state:'awaiting_cloud'|'awaiting_local'|'complete';organisationId?:string;legalBusinessId?:string;
   venueName?:string;organisationName?:string;legalBusinessName?:string;registration?:Registration;
   replacing?:{installationId:string;address:string|null;lastContactAt:string|null};
+  /** The printed host name an ended box left behind, which the asking box takes over. */
+  keptAddress?:string;
 }
 function machineBinding(row:Row,c:PairingAttempt) {
   if(row.public_key!==c.publicKey||(row.requested_venue_id??'')!==c.venueId||row.environment!==c.environment)throw new PairingError('binding_conflict');
@@ -60,11 +62,12 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
     AND legal_business_id=$3 AND environment=$4`,[row.requested_venue_id,org,business,row.environment]);
   if(!venue.rowCount)throw new PairingError('permission_denied');
 }
-async function replacedBox(client:PoolClient,row:Row,account:string){
+/** The venue's latest box, unless it is the asking one. `ended`: it was removed or stopped, and nothing has succeeded it. */
+async function priorBox(client:PoolClient,row:Row,account:string){
   if(!row.requested_venue_id||row.go_live)return;
-  return (await client.query<{id:string;name:string|null;address:string|null;contact_at:Date|null;recent:boolean|null;is_owner:boolean}>(`
-    SELECT i.id,v.display_name AS name,h.hostname AS address,contact.contact_at,contact.recent,m.is_owner FROM venues v
-    JOIN installations i ON i.venue_id=v.id AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND i.public_key<>$3
+  return (await client.query<{id:string;ended:boolean;name:string|null;address:string|null;contact_at:Date|null;recent:boolean|null;is_owner:boolean}>(`
+    SELECT i.id,i.revoked_at IS NOT NULL AS ended,v.display_name AS name,h.hostname AS address,contact.contact_at,contact.recent,m.is_owner FROM venues v
+    JOIN installations i ON i.venue_id=v.id AND i.superseded_by IS NULL AND i.public_key<>$3
     JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$4
     LEFT JOIN remote_hostnames h ON h.venue_id=v.id AND h.kind='public'
     ${installationContactSql}
@@ -181,7 +184,7 @@ export class PairingStore {
       if(row.cloud_account_id&&row.cloud_account_id!==session.accountId)throw new PairingError('permission_denied');
       const preparation=row.go_live?await preparationForOwner(client,row,session.accountId):undefined;
       if(preparation&&row.result)await available(client,row);
-      let replaced=choice?undefined:await replacedBox(client,row,session.accountId);
+      let prior=choice?undefined:await priorBox(client,row,session.accountId);
       if(choice) {
         if(row.organisation_id&&(row.organisation_id!==choice.org||row.legal_business_id!==choice.business))throw new PairingError('binding_conflict');
         if(preparation){
@@ -190,7 +193,8 @@ export class PairingStore {
           await permission(client,session.accountId,choice.org,choice.business);
           await requestedVenue(client,row,choice.org,choice.business);
         }
-        replaced=await replacedBox(client,row,session.accountId);
+        prior=await priorBox(client,row,session.accountId);
+        const replaced=prior?.ended?undefined:prior;
         if(replaced&&!replaced.is_owner)throw new PairingError('permission_denied');
         // The owner approves the box the page showed. A repeat keeps the first approval's box, even once that box has ended.
         const replaces=(row.cloud_account_id?row.replaces_installation_id:replaced?.id)??undefined;
@@ -204,8 +208,11 @@ export class PairingStore {
       if(choice)await requireConnectionProof(client,token,csrf);
       await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const reply=await view(client,row);
-      if(replaced?.is_owner)reply.replacing={installationId:replaced.id,address:replaced.address,lastContactAt:replaced.contact_at?.toISOString()??null};
-      const name=preparation?preparation.display_name:reply.replacing?replaced!.name:row.venue_name;
+      if(prior?.is_owner){
+        if(!prior.ended)reply.replacing={installationId:prior.id,address:prior.address,lastContactAt:prior.contact_at?.toISOString()??null};
+        else if(prior.address)reply.keptAddress=prior.address;
+      }
+      const name=preparation?preparation.display_name:reply.replacing||reply.keptAddress?prior!.name:row.venue_name;
       if(name)reply.venueName=name;
       return reply;
     });
@@ -260,11 +267,12 @@ export class PairingStore {
       await requestedVenue(client,row,c.organisationId,c.legalBusinessId);
       await available(client,row);
       const binding:ConnectionBinding={operationId:row.id,installationKey:row.public_key,venueId:row.requested_venue_id??'',environment:row.environment,organisationId:c.organisationId,legalBusinessId:c.legalBusinessId};
+      const prior=await priorBox(client,row,row.cloud_account_id);
       const registration=new RegistrationStore(this.#pool,client);
       await registration.start(binding);await registration.approveLocal(binding,row.id);await registration.approveCloud(binding,row.cloud_account_id);
       const registered=await registration.complete(binding,row.replaces_installation_id??undefined);
       if(row.replaces_installation_id)await recordSecurityAuditEvent(client,{organisationId:registered.organisationId,venueId:registered.venueId,type:'replacement.approved',actorKind:'account',actorId:row.cloud_account_id,subjectKind:'replacement',subjectId:row.id,sourceId:row.id});
-      else if(row.venue_name)await client.query('UPDATE venues SET display_name=$2 WHERE id=$1',[registered.venueId,row.venue_name]);
+      else if(row.venue_name&&!(prior?.ended&&prior.address))await client.query('UPDATE venues SET display_name=$2 WHERE id=$1',[registered.venueId,row.venue_name]);
       return this.#saveResult(client,row,registered);
     });
   }
