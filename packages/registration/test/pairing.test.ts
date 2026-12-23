@@ -768,3 +768,84 @@ test('a practice copy cannot replace the real box',async()=>{
   await assert.rejects(approve(box),/permission_denied/);
   assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});assert.deepEqual(await installations(),before);
 });
+const pick=(c:PairingClaims,[org,business]:readonly [string,string],who=session,target=store)=>target.approve(c.requestId,c.code,org,business,who.token,who.csrfToken);
+const refusal=async(c:PairingClaims)=>(await store.status(status(c))).refusal;
+async function secondBusiness():Promise<[string,string]> {
+  const org=randomUUID(),business=randomUUID();
+  await db.pool.query("INSERT INTO organisations(id,name) VALUES($1,'Second')",[org]);
+  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Second SL','ES')",[business,org]);
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,org]);
+  return [org,business];
+}
+test('an owner who picks another of their businesses is refused, and only the box is told why',async()=>{
+  const old=await connectedBox();await end(old.installationId);
+  const box=await asking(old.venueId),before=await store.status(status(box));assert.equal(Object.hasOwn(before,'refusal'),false);
+  await assert.rejects(pick(box,await secondBusiness()),/permission_denied/);
+  const told={...before,refusal:'venue_in_other_business'};assert.equal(told.state,'awaiting_cloud');
+  assert.deepEqual(await store.status(status(box)),told);assert.deepEqual(await other.status(status(box)),told);
+  for(const reply of [await inspect(box),await store.start(box)])assert.equal(Object.hasOwn(reply,'refusal'),false);
+  assert.equal(Object.hasOwn(await approve(box),'refusal'),false);assert.equal(await refusal(box),undefined);
+  const done=await store.complete(completion(box));assert.equal(Object.hasOwn(done,'refusal'),false);assert.equal(done.registration!.venueId,old.venueId);
+});
+test('the box is told when the owner picks another legal business in the same organisation',async()=>{
+  const old=await connectedBox(),business=randomUUID();await end(old.installationId);
+  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Third SL','ES')",[business,owner.organisationId]);
+  const box=await asking(old.venueId);await assert.rejects(pick(box,[owner.organisationId,business]),/permission_denied/);
+  assert.equal(await refusal(box),'venue_in_other_business');
+});
+test('picking the right business clears the note even when that approval is refused',async()=>{
+  const old=await connectedBox(),box=await asking(old.venueId);
+  await assert.rejects(pick(box,await secondBusiness()),/permission_denied/);assert.equal(await refusal(box),'venue_in_other_business');
+  // This approval does not name the box it would replace.
+  await assert.rejects(approve(box),/pairing_unavailable/);
+  assert.equal((await store.status(status(box))).state,'awaiting_cloud');assert.equal(await refusal(box),undefined);
+});
+test('a wrong choice that finishes late cannot bring the note back after the owner has corrected it',async()=>{
+  const old=await connectedBox(),box=await asking(old.venueId),second=await secondBusiness();
+  const only=new Pool({...db.pool.options,max:1});
+  try{
+    // The first approval has the pool's one connection. Taking it next holds up anything that approval does after its transaction.
+    const wrong=assert.rejects(pick(box,second,session,new PairingStore(only)),/permission_denied/),held=await only.connect();
+    try{await assert.rejects(approve(box),/pairing_unavailable/);}finally{held.release();}
+    await wrong;assert.equal((await store.status(status(box))).state,'awaiting_cloud');assert.equal(await refusal(box),undefined);
+  }finally{await only.end();}
+});
+test('an approval refused after it was written leaves only the cleared note',async()=>{
+  const old=await connectedBox(),box=await asking(old.venueId);await end(old.installationId);
+  await assert.rejects(pick(box,await secondBusiness()),/permission_denied/);assert.equal(await refusal(box),'venue_in_other_business');
+  const events=async()=>(await db.pool.query('SELECT id FROM security_audit_events ORDER BY id')).rows,before=await events();
+  // The sign-in ends once the approval is written, before its last check.
+  await db.pool.query(`CREATE FUNCTION end_sign_in() RETURNS trigger LANGUAGE plpgsql AS $$BEGIN UPDATE cloud_sessions SET ended_at=clock_timestamp();RETURN NULL;END$$;
+    CREATE TRIGGER end_sign_in AFTER INSERT ON security_audit_events FOR EACH ROW EXECUTE FUNCTION end_sign_in()`);
+  try{await assert.rejects(approve(box),/session_unavailable/);}
+  finally{await db.pool.query('DROP FUNCTION end_sign_in() CASCADE');}
+  assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});assert.deepEqual(await events(),before);
+  assert.equal(await refusal(box),undefined);assert.equal((await approve(box)).state,'awaiting_local');
+});
+test('nobody but an owner of the business that holds the venue can leave a note',async()=>{
+  const old=await connectedBox(),{stranger,theirs}=await strangerAccount();await end(old.installationId);
+  const second=await secondBusiness(),foreign=[stranger.organisationId,stranger.legalBusinessId] as const;
+  const quiet=async(who:string,box:PairingClaims,refused:Promise<unknown>,code=/permission_denied/)=>{
+    await assert.rejects(refused,code,who);const {expiresAt,...reply}=await store.status(status(box));
+    assert.ok(expiresAt);assert.deepEqual(reply,{requestId:box.requestId,venueId:box.venueId,environment:box.environment,state:'awaiting_cloud'},who);
+  };
+  for(const venueId of [old.venueId,randomUUID()]){const box=await asking(venueId);await quiet('a stranger',box,pick(box,foreign,theirs));}
+  await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,false,true)',[stranger.accountId,owner.organisationId]);
+  let box=await asking(old.venueId);await quiet('a member',box,pick(box,foreign,theirs));
+  box=await asking(randomUUID());await quiet('an unknown number',box,pick(box,second));
+  box=await asking(old.venueId,{environment:'production'});await quiet('a practice copy',box,pick(box,second));
+  box=await asking(old.venueId);await quiet('a wrong code',box,pick({...box,code:'87654321'},second),/pairing_unavailable/);
+  await db.pool.query('UPDATE organisation_memberships SET can_register_venues=false WHERE organisation_id=$1',[second[0]]);
+  box=await asking(old.venueId);await quiet('an owner who may not add venues there',box,pick(box,second));
+  await db.pool.query('UPDATE organisation_memberships SET can_register_venues=true WHERE organisation_id=$1',[second[0]]);
+  await db.pool.query("UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 day' WHERE id=$1",[old.venueId,owner.accountId]);
+  box=await asking(old.venueId);await quiet('a demo venue',box,pick(box,second));
+});
+test('an approved request takes no note, and an expired one answers as before',async()=>{
+  const old=await connectedBox(),second=await secondBusiness();await end(old.installationId);
+  const approved=await asking(old.venueId);await approve(approved);await assert.rejects(pick(approved,second),/binding_conflict/);
+  assert.equal((await store.status(status(approved))).state,'awaiting_local');assert.equal(await refusal(approved),undefined);
+  const expired=await asking(old.venueId);await assert.rejects(pick(expired,second),/permission_denied/);
+  await db.pool.query("UPDATE pairing_requests SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[expired.requestId]);
+  await unavailable(store.status(status(expired)));await unavailable(pick(expired,second));
+});

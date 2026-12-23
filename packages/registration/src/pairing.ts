@@ -13,7 +13,7 @@ interface Row {
   cloud_session_id?:string|null;cloud_security_revision?:number|null;
   id:string;public_key:string;requested_venue_id:string|null;venue_name:string|null;environment:string;code_hash:string;expires_at:Date;
   failed_codes:number;cloud_account_id:string|null;organisation_id:string|null;legal_business_id:string|null;result:Registration|null;
-  go_live:GoLiveBinding|null;replaces_installation_id:string|null;
+  go_live:GoLiveBinding|null;replaces_installation_id:string|null;venue_in_other_business:boolean;
 }
 export interface PairingView {
   requestId:string;venueId:string;environment:string;expiresAt:string;
@@ -23,6 +23,8 @@ export interface PairingView {
   replacing?:{installationId:string;address:string|null;lastContactAt:string|null;recentContact:boolean};
   /** The printed host name an ended box left behind, which the asking box takes over. */
   keptAddress?:string;
+  /** Only in the asking box's status reply. */
+  refusal?:'venue_in_other_business';
 }
 function machineBinding(row:Row,c:PairingAttempt) {
   if(row.public_key!==c.publicKey||(row.requested_venue_id??'')!==c.venueId||row.environment!==c.environment)throw new PairingError('binding_conflict');
@@ -62,6 +64,13 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
   const venue=await client.query(`SELECT id FROM venues WHERE id=$1 AND organisation_id=$2
     AND legal_business_id=$3 AND environment=$4`,[row.requested_venue_id,org,business,row.environment]);
   if(!venue.rowCount)throw new PairingError('permission_denied');
+}
+/** Notes on the request whether this owner chose a business that does not hold the venue. Anybody but an owner of the organisation that holds it changes nothing. */
+async function noteOtherBusiness(client:PoolClient,row:Row,account:string,org:string,business:string){
+  await client.query(`UPDATE pairing_requests p SET venue_in_other_business=(v.organisation_id,v.legal_business_id)<>($2,$3) FROM venues v
+    JOIN organisation_memberships m ON m.organisation_id=v.organisation_id AND m.account_id=$4 AND m.is_owner
+    WHERE p.id=$1 AND v.id=p.requested_venue_id AND v.environment=p.environment AND ${organisationScopeSql('m.account_id','m.organisation_id')}
+      AND ${ordinaryOrganisationSql('m.organisation_id')}`,[row.id,org,business,account]);
 }
 /** Joins `i` (installations) to its last contact, else when it was connected, and whether that is recent. */
 const installationContactSql=`CROSS JOIN LATERAL (SELECT t.contact_at,t.contact_at>clock_timestamp()-interval '5 minutes' AS recent FROM (
@@ -163,7 +172,12 @@ export class PairingStore {
     });
   }
   async status(c:PairingAttempt):Promise<PairingView> {
-    return transaction(this.#pool,async client=>{const row=await lock(client,c.requestId);machineBinding(row,c);await available(client,row);return view(client,row);});
+    return transaction(this.#pool,async client=>{
+      const row=await lock(client,c.requestId);machineBinding(row,c);await available(client,row);
+      const reply=await view(client,row);
+      if(reply.state==='awaiting_cloud'&&row.venue_in_other_business)reply.refusal='venue_in_other_business';
+      return reply;
+    });
   }
   async businesses(token:string) {
     return transaction(this.#pool,async client=>{
@@ -178,7 +192,8 @@ export class PairingStore {
     });
   }
   async #browser(id:string,code:string,token:string,csrf:string,choice?:{org:string;business:string;replacing?:string}):Promise<PairingView> {
-    const result=await transaction(this.#pool,async client=>{
+    let noted=false,refusal:unknown=new PairingError('pairing_unavailable');
+    const answer=async(client:PoolClient)=>{
       const proof=choice?await requireConnectionProof(client,token,csrf):undefined;
       const session=proof??await resolveSession(client,token,{csrfToken:csrf,touch:false});
       const row=await lock(client,id);
@@ -200,6 +215,8 @@ export class PairingStore {
           if(preparation.organisation_id!==choice.org||preparation.legal_business_id!==choice.business)throw new PairingError('permission_denied');
         }else{
           await permission(client,session.accountId,choice.org,choice.business);
+          await noteOtherBusiness(client,row,session.accountId,choice.org,choice.business);
+          await client.query('SAVEPOINT noted');noted=true;
           await requestedVenue(client,row,choice.org,choice.business);
         }
         prior=await priorBox(client,row,session.accountId);
@@ -223,9 +240,13 @@ export class PairingStore {
       const name=preparation?preparation.display_name:reply.replacing||reply.keptAddress?prior!.name:row.venue_name;
       if(name)reply.venueName=name;
       return reply;
-    });
-    // Commit the failed-code count before returning the refusal to the caller.
-    if(!result)throw new PairingError('pairing_unavailable');return result;
+    };
+    // Commit the failed-code count or the note for the box, and nothing else, before refusing the caller.
+    const result=await transaction(this.#pool,client=>answer(client).catch(async error=>{
+      if(!noted)throw error;
+      await client.query('ROLLBACK TO SAVEPOINT noted');refusal=error;return null;
+    }));
+    if(!result)throw refusal;return result;
   }
   inspect(id:string,code:string,token:string,csrf:string){return this.#browser(id,code,token,csrf);}
   /** `replacing` is the installation the owner's page said this request replaces. */
