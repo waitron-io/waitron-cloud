@@ -1,0 +1,129 @@
+import assert from 'node:assert/strict';
+import {readFile} from 'node:fs/promises';
+import {test} from 'node:test';
+import {build} from 'esbuild';
+import {chromium, type Page} from 'playwright';
+import axe from 'axe-core';
+import {translations} from '../src/locale.ts';
+
+const requestId = '10000000-0000-4000-8000-000000000001';
+const business = {organisationId: '20000000-0000-4000-8000-000000000001', legalBusinessId: '30000000-0000-4000-8000-000000000001',
+  organisationName: 'Casa Prueba', legalBusinessName: 'Casa Prueba SL', countryCode: 'ES'};
+const address = 'v-693750b4-95de-4cd5-8a65-d663e5d80885.es.waitron.io';
+const view = {requestId, venueId: '693750b4-95de-4cd5-8a65-d663e5d80885', venueName: 'Casa Prueba', environment: 'production',
+  state: 'awaiting_cloud', expiresAt: '2099-01-01T00:00:00Z'};
+const replacing = {address, lastContactAt: '2026-12-23T02:55:00.000Z'};
+const words = {
+  en: {address: 'Printed menu address', box: 'Box being replaced', contact: 'Last contact 23 Dec 2026 03:55', never: 'Not yet contacted',
+    loss: 'The box being replaced loses its Waitron Cloud connection for good. The printed codes will open the new box.',
+    replace: 'Replace the box', approve: 'Approve this venue', active: 'The box being replaced was in contact less than five minutes ago.',
+    interrupted: 'This request was interrupted. Replace the box.'},
+  es: {address: 'Dirección impresa de la carta', box: 'Servidor que se sustituye', contact: 'Último contacto: 23 dic 2026 03:55', never: 'Sin contacto todavía',
+    loss: 'El servidor que se sustituye pierde para siempre su conexión con Waitron Cloud. Los códigos impresos abrirán el servidor nuevo.',
+    replace: 'Sustituir el servidor', approve: 'Aprobar este local', active: 'El servidor que se sustituye ha contactado hace menos de cinco minutos.',
+    interrupted: 'Esta solicitud se interrumpió. Sustituir el servidor.'},
+};
+const bundle = await build({stdin: {contents: `
+ import {applyTokens} from '@waitron-io/ui-core/tokens';
+ import {PortalApp} from './src/app.ts';
+ applyTokens(document.body);
+ new PortalApp(document.querySelector('#portal'));
+`, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
+const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
+
+async function inspected(locale: 'en' | 'es', width: number, extra: object, run: (page: Page, api: {approvals: number; refusal?: {status: number; error: string}}) => Promise<void>) {
+  const browser = await chromium.launch({headless: true});
+  try {
+    const page = await browser.newPage({locale, timezoneId: 'Europe/Madrid', viewport: {width, height: 900}});
+    page.setDefaultTimeout(4000);
+    const api: Parameters<typeof run>[1] = {approvals: 0};
+    await page.route('https://portal.test/connect', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
+    await page.route('**/api/account/**', route => {
+      const path = new URL(route.request().url()).pathname.replace('/api/account', '');
+      if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
+      if (path === '/action-proof') return route.fulfill({json: {methods: ['app', 'recovery'], freshUntil: '2099-01-01T00:00:00Z'}});
+      if (path === '/pairing/businesses') return route.fulfill({json: {businesses: [business]}});
+      if (path === '/pairing/inspect') return route.fulfill({json: {...view, ...extra}});
+      if (path === '/pairing/approve') {
+        api.approvals++;
+        return api.refusal ? route.fulfill({status: api.refusal.status, json: {error: api.refusal.error}})
+          : route.fulfill({json: {...view, ...extra, ...business, state: 'awaiting_local'}});
+      }
+      return route.fulfill({status: 503, json: {error: 'unavailable'}});
+    });
+    await page.goto(`https://portal.test/connect#request=${requestId}`);
+    await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
+    await page.locator('input[name=pairingCode]').fill('12345678');
+    await page.getByRole('button', {name: translations[locale].pairInspect, exact: true}).click();
+    await page.locator('.pairing-details').waitFor();
+    await run(page, api);
+  } finally { await browser.close(); }
+}
+const fact = (page: Page, label: string) => page.locator('.pairing-details dt').getByText(label, {exact: true}).locator('+ dd');
+const fits = (page: Page) => page.evaluate(() => document.documentElement.scrollWidth <= innerWidth);
+
+for (const locale of ['en', 'es'] as const) {
+  const w = words[locale];
+  for (const width of [375, 390, 1280]) test(`${locale} ${width}: the approval page says which box is replaced and what it loses`, async () => {
+    await inspected(locale, width, {replacing}, async (page, api) => {
+      const button = page.getByRole('button', {name: w.replace, exact: true});
+      await button.waitFor();
+      assert.equal(await fact(page, w.address).textContent(), address);
+      assert.equal(await fact(page, w.box).textContent(), w.contact);
+      assert.equal(await page.getByText(w.loss, {exact: true}).count(), 1);
+      assert.equal(await page.getByRole('button', {name: w.approve, exact: true}).count(), 0);
+      assert.equal(await fits(page), true);
+      await page.evaluate(axe.source);
+      assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
+      await button.click();
+      await page.getByText(translations[locale].pairApproved, {exact: true}).waitFor();
+      assert.equal(api.approvals, 1);
+      for (const text of [w.address, w.box, w.loss, w.replace])
+        assert.equal(await page.getByText(text, {exact: true}).count(), 0, 'nothing is left to replace after approval');
+    });
+  });
+
+  test(`${locale}: a box never in contact and without a printed address says so briefly`, async () => {
+    await inspected(locale, 390, {replacing: {address: null, lastContactAt: null}}, async page => {
+      await page.getByRole('button', {name: w.replace, exact: true}).waitFor();
+      assert.equal(await fact(page, w.box).textContent(), w.never);
+      assert.equal(await page.getByText(w.address, {exact: true}).count(), 0);
+    });
+  });
+
+  test(`${locale}: without a box to replace the page keeps its button and its message`, async () => {
+    await inspected(locale, 390, {}, async (page, api) => {
+      const button = page.getByRole('button', {name: w.approve, exact: true});
+      await button.waitFor();
+      for (const text of [w.address, w.box, w.loss, w.replace]) assert.equal(await page.getByText(text, {exact: true}).count(), 0);
+      api.refusal = {status: 400, error: 'registration_conflict'};
+      await button.click();
+      await page.getByRole('alert').getByText(translations[locale].unavailable, {exact: true}).waitFor();
+      assert.equal(await page.getByText(w.active, {exact: true}).count(), 0);
+    });
+  });
+
+  test(`${locale}: a box still in contact refuses the approval, which can be pressed again`, async () => {
+    await inspected(locale, 390, {replacing}, async (page, api) => {
+      const button = page.getByRole('button', {name: w.replace, exact: true});
+      api.refusal = {status: 400, error: 'registration_conflict'};
+      await button.click();
+      await page.getByRole('alert').getByText(w.active, {exact: true}).waitFor();
+      assert.equal(await fact(page, w.box).textContent(), w.contact);
+      assert.equal(await fits(page), true);
+      assert.equal(await page.getByRole('button', {name: translations[locale].signout, exact: true}).isEnabled(), true);
+      api.refusal = undefined;
+      await button.click();
+      await page.getByText(translations[locale].pairApproved, {exact: true}).waitFor();
+      assert.equal(api.approvals, 2);
+    });
+  });
+
+  test(`${locale}: an interrupted approval names the button on the page`, async () => {
+    await inspected(locale, 390, {replacing}, async (page, api) => {
+      api.refusal = {status: 408, error: 'invalid_input'};
+      await page.getByRole('button', {name: w.replace, exact: true}).click();
+      await page.getByRole('alert').getByText(w.interrupted, {exact: true}).waitFor();
+    });
+  });
+}

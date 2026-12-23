@@ -47,7 +47,8 @@ export class PairingController {
   #failure(result:Extract<ApiResult<unknown>,{ok:false}>,write=false){
     this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
     const cause=bodyRefusal(result);
-    this.error=cause?`${write?'pairingApprove':'pairing'}Request${cause}`:result.code==='enrollment_required'?'pairEnrollment':result.code==='proof_required'?'actionProofUnavailable':result.status===429?'limited':result.status===401?'pairSession':result.code==='pairing_unavailable'?'pairUnavailable'
+    this.error=cause?`${write?this.view?.replacing?'pairingReplace':'pairingApprove':'pairing'}Request${cause}`:result.code==='enrollment_required'?'pairEnrollment':result.code==='proof_required'?'actionProofUnavailable':result.status===429?'limited':result.status===401?'pairSession':result.code==='pairing_unavailable'?'pairUnavailable'
+      :write&&this.view?.replacing&&result.code==='registration_conflict'?'pairReplacingActive'
       :result.status===403||result.code==='binding_conflict'?'pairPermission':write&&(result.status===0||result.status>=500)?'pairUncertain':'unavailable';
   }
   async load(){

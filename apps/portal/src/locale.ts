@@ -11,7 +11,7 @@ const bodyRefusalActions = {
   account:'continue', accountCreate:'create', accountReset:'sendReset', accountPassword:'savePassword',
   factorSignIn:'login', factorVerify:'factorVerify', factor:'factorRefresh', sessionRevoke:'sessionRevoke', sessionSignOut:'sessionSignOut', logout:'signout',
   alerts:'alertsSave', snapshots:'latestSnapshots', diagnostic:'diagnosticDownload', installations:'refreshStatus',
-  recovery:'recoveryCheckRequest', recoveryInspect:'pairInspect', pairing:'pairInspect', pairingApprove:'pairApprove', remote:'refreshStatus', translationConsent:'translationConsentRefresh', usage:'usageRefresh',
+  recovery:'recoveryCheckRequest', recoveryInspect:'pairInspect', pairing:'pairInspect', pairingApprove:'pairApprove', pairingReplace:'pairReplace', remote:'refreshStatus', translationConsent:'translationConsentRefresh', usage:'usageRefresh',
 } as const;
 type BodyRefusalCopyKey = `${keyof typeof bodyRefusalActions}Request${'Interrupted'|'Size'|'Format'}`;
 function bodyRefusalCopy(copy: typeof enBase): Record<BodyRefusalCopyKey,string> {
@@ -434,6 +434,9 @@ const enBase = {
   pairIntro:'Enter the code from Cloud services in your Waitron dashboard.', pairInspect:'Check code',
   pairBusiness:'Legal business', pairChoice:'Choose a business for this venue.', pairApprove:'Approve this venue', pairEnrollment:'Your account has no passkey or authenticator app.',
   pairConfirm:'Check that this is the venue you want to connect.', pairVenue:'Venue identifier', pairVenueName:'Venue name', pairInstallation:'Installation', pairBackToAccount:'Back to your account', pairNewVenue:'New venue', pairTest:'Test installation', pairProduction:'Production installation',
+  pairReplacingAddress:'Printed menu address', pairReplacing:'Box being replaced', pairReplacingContact:'Last contact {time}', pairReplace:'Replace the box',
+  pairReplacingLoss:'The box being replaced loses its Waitron Cloud connection for good. The printed codes will open the new box.',
+  pairReplacingActive:'The box being replaced was in contact less than five minutes ago.',
   pairApproved:'Approved in Cloud. Return to Waitron, check the selected business and confirm the connection there.',
   pairComplete:'This venue is connected. Return to Waitron to manage its services.',
   pairMissing:'Open Cloud services in your Waitron dashboard and use its Open Cloud link.',
@@ -933,6 +936,9 @@ const esBase: typeof enBase = {
   pairIntro:'Introduce el código de Servicios Cloud en tu panel de Waitron.', pairInspect:'Comprobar código',
   pairBusiness:'Negocio legal', pairChoice:'Elige un negocio para este local.', pairApprove:'Aprobar este local', pairEnrollment:'Tu cuenta no tiene ninguna llave de acceso ni app de autenticación.',
   pairConfirm:'Comprueba que este es el local que quieres conectar.', pairVenue:'Identificador del local', pairVenueName:'Nombre del local', pairInstallation:'Instalación', pairBackToAccount:'Volver a tu cuenta', pairNewVenue:'Nuevo local', pairTest:'Instalación de prueba', pairProduction:'Instalación de producción',
+  pairReplacingAddress:'Dirección impresa de la carta', pairReplacing:'Servidor que se sustituye', pairReplacingContact:'Último contacto: {time}', pairReplace:'Sustituir el servidor',
+  pairReplacingLoss:'El servidor que se sustituye pierde para siempre su conexión con Waitron Cloud. Los códigos impresos abrirán el servidor nuevo.',
+  pairReplacingActive:'El servidor que se sustituye ha contactado hace menos de cinco minutos.',
   pairApproved:'Aprobado en Cloud. Vuelve a Waitron, comprueba el negocio elegido y confirma allí la conexión.',
   pairComplete:'Este local está conectado. Vuelve a Waitron para gestionar sus servicios.',
   pairMissing:'Abre Servicios Cloud en tu panel de Waitron y utiliza su enlace Abrir Cloud.',

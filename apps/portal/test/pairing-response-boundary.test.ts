@@ -93,6 +93,12 @@ const invalidViews = [
   {name: 'non-text venue name', change: (v: typeof approval) => ({...v, venueName: 7})},
   {name: 'blank venue name', change: (v: typeof approval) => ({...v, venueName: ' '})},
   {name: 'venue name over 120 code points', change: (v: typeof approval) => ({...v, venueName: '🌙'.repeat(121)})},
+  {name: 'null replaced box', change: (v: typeof approval) => ({...v, replacing: null})},
+  {name: 'listed replaced box', change: (v: typeof approval) => ({...v, replacing: []})},
+  {name: 'replaced box without an address', change: (v: typeof approval) => ({...v, replacing: {lastContactAt: null}})},
+  {name: 'replaced box with a blank address', change: (v: typeof approval) => ({...v, replacing: {address: ' ', lastContactAt: null}})},
+  {name: 'replaced box without a last contact', change: (v: typeof approval) => ({...v, replacing: {address: null}})},
+  {name: 'replaced box with an invalid last contact', change: (v: typeof approval) => ({...v, replacing: {address: null, lastContactAt: 'yesterday'}})},
   {name: 'incomplete accepted binding', change: (v: typeof approval) => ({...v, state: 'awaiting_local', organisationId: undefined})},
   {name: 'blank accepted business name', change: (v: typeof approval) => ({...v, state: 'complete', legalBusinessName: ' '})},
 ];
@@ -180,4 +186,16 @@ test('pairing accepts a venue name of 120 Unicode code points', async t => {
   assert.deepEqual(c.view,{...inspection,venueName});
   await c.approve();
   assert.deepEqual(c.view,{...approval,venueName});
+});
+
+test('pairing accepts the box being replaced, with or without its address and last contact', async t => {
+  const {controller:c,replies}=harness(t);
+  await c.load();
+  c.code='12345678';
+  for(const replacing of [{address:'menu.example.test',lastContactAt:'2026-12-23T02:55:00.000Z'},{address:null,lastContactAt:null}]){
+    replies['/api/account/pairing/inspect']={...inspection,replacing};
+    await c.inspect();
+    assert.deepEqual(c.view,{...inspection,replacing});
+    assert.equal(c.error,undefined);
+  }
 });
