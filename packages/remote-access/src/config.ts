@@ -3,6 +3,8 @@ import {isIP} from 'node:net';
 export interface TrafficRenderOptions {socket:string;operationalSources:readonly string[]}
 export const gatewayAlpnPort=8445;
 export const guestConnections=400;
+// A venue's phones share one address: 60 of them, each with this many requests open, fit under the address's limit.
+const requestsPerConnection=4,requestsPerAddress=250;
 export const guestMenuAuthority={host:'10.79.0.3',port:3445};
 interface HaproxyOptions {alpnPort?:number;port:number;publicTlsPort:number;gatePort:number;certificateDirectory:string;traffic?:TrafficRenderOptions;proxySource?:string;guestOnly?:boolean;hostedStaff?:HostedStaffRoute}
 export function gatewayLiveGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):boolean{
@@ -69,6 +71,7 @@ backend ${name(r,kind,'public')}
  return `global
   maxconn ${2*guestConnections+300}
   hard-stop-after 5s
+  tune.h2.fe.max-concurrent-streams ${requestsPerConnection}
   log stdout format raw local0
 ${o.traffic?`  stats socket ${o.traffic.socket} mode 600 level operator\n`:''}defaults
   mode tcp
@@ -98,6 +101,9 @@ frontend public_https
   mode http
   timeout http-request 10s
   timeout http-keep-alive 10s
+  stick-table type ip size 10000 expire 1m store conn_cur
+  http-request track-sc1 src
+  http-request deny deny_status 429 if { sc1_conn_cur gt ${requestsPerAddress} }
   http-request set-header X-Waitron-Client-IP %[src]
   http-request set-header X-Waitron-SNI %[ssl_fc_sni]
   http-request del-header Forwarded

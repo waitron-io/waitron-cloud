@@ -47,6 +47,6 @@ build: the page with the venue’s phone number, and SumUp’s [notification](..
 No box may offer ordering until its venue’s gateway runs the sends. The menu’s
 own allowance is 1,200 a minute (D746). The load test with 60 phones at one address, run so far only against a stand-in box, and SumUp’s first real notification come before a customer uses it.
 Before a second customer, settle the [known limits](../waitron-integration-contract.md#limits): one outsider can keep a venue’s guests
-from reading their orders, a few can delay new ones, and one can close every venue’s menu and ordering while they keep it up. The
-tills are not affected. After the first venue’s first weeks, look again at a
+from reading their orders, a few can delay new ones, and attackers at two addresses together can close every venue’s menu and
+ordering while they keep it up. The tills are not affected. After the first venue’s first weeks, look again at a
 [table link kept from an earlier visit](../waitron-integration-contract.md#the-visitors-pass).
