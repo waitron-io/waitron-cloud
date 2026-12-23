@@ -9,11 +9,13 @@ In `packages/remote-access/src` I ran both searches below.
 
 From the root, `rg -n 'noteOtherBusiness|pairPermission|business-choice' packages/registration/src/pairing.ts apps/portal/src/{pairing-controller,pairing-screen,locale}.ts` found the existing choice and refusal. Reuse the owner check for this approval (`pairing.ts:69–74,217–220`).
 
-## Why guests saw a browser error
+## Likely cause of the browser error
 
 After revocation at 18:53:59 UTC, D757 step 7 saw four `ERR_CONNECTION_CLOSED` samples at 18:54:11–56, then 503 at 18:55:11 (`~/waitron-campaign/receipts/d757/rehearsal.md:39`, local time). No route list was captured then. Later, on the same gateway with `curl --resolve` and the guest trust certificate, the unlisted name still had a certificate but gave exit 35, HTTP 000. The listed name gave 503 (`~/waitron-campaign-e/receipts/d764/control.txt:12–16`).
 
-`placement.ts:388` drops the revoked box. Without its route, HAProxy closes the connection before HTTPS (`config.ts:57–58,91–100`). The gate would then refuse the missing route with 421 (`public-gate.ts:381–382`).
+`placement.ts:388` drops the revoked box. Without its route, HAProxy closes the connection before HTTPS (`config.ts:57–58,91–100`). If reached, the gate would refuse the missing route with 421 (`public-gate.ts:381–382`).
+
+The gateway logged DNS work at 18:55:05 UTC (`docker logs` on the rehearsal gateway). I infer the replacement took over the address (`placement.ts:132–137`) and its route was published by the first 503. The timing of that publication is unverified.
 
 ## Current design
 
@@ -26,9 +28,9 @@ After revocation at 18:53:59 UTC, D757 step 7 saw four `ERR_CONNECTION_CLOSED` s
 
 ## Changes and checks
 
-- [ ] **Guest.** Only with production menus enabled (`gateway-cli.ts`), let unmatched printed names (`v-<venue ID>.<zone>`, `placement.ts:147–148`) reach `public_tls` after exact routes in `config.ts`. Require a matching certificate. In `public-gate.ts`, check the request host matches the secure connection. For a missing route on those names, return the existing 503 with `Retry-After: 1` and `no-store` for GET or HEAD menu pages only, before cache or forwarding. Keep other refusals and require a current signed route and sharing permission to resume.
-- [ ] **Portal.** Use the result of this approval’s owner-scoped update in `noteOtherBusiness` (RETURNING), never a saved flag from another attempt. Keep the box note and permission denial. Only for that confirmed mismatch expose `venue_in_other_business` on the approval 403. Show “This venue belongs to a different business.” or “Este local pertenece a otro negocio.” Keep the list and approval button usable for the same request. For other denials keep only the first sentence of `pairPermission`. No business identity disclosed. Test both outcomes in registration and HTTP, including a non-owner and the same request corrected.
-- [ ] **See each check fail first, then pass.** Extend the real proxy fixture through `one-address.test.ts` for trusted HTTPS without a route and rejection of staff and unknown names. In `public-gate.test.ts` check both languages, headers, no old menu or box calls, mismatched hosts, blocked orders and recovery on the replacement. In `pairing-choice-browser.test.ts` check the actual words and approve the same request after switching business. Lane P reads both screens in English and Spanish, light and dark, at 390 and 1280 pixels.
+- [ ] **Guest.** Only when both gateOptions.production and gateOptions.menu are set (`gateway-cli.ts`), let unmatched printed names (`v-<venue ID>.<zone>`, `placement.ts:147–148`) reach `public_tls` after exact routes in `config.ts`. Anchor the match at the start with v-, a UUID and a literal dot. Keep strict-sni for the exact certificate match. This also reaches former venues while their certificate remains valid, subject to watcher clearance. In `public-gate.ts`, keep the check that the request host matches the secure connection. For a missing route on those names, reuse the existing reply for 503 with `Retry-After: 1` and `no-store` for GET or HEAD menu pages only, before cache or forwarding. Keep 421 for orders and other missing-route requests and require a current signed route and sharing permission to resume.
+- [ ] **Portal.** Use the result of this approval’s owner-scoped update in `noteOtherBusiness` (RETURNING), never a saved flag from another attempt. Keep the box note and permission denial. Only for that confirmed mismatch expose `venue_in_other_business` on the approval 403. Show “This venue belongs to a different business.” or “Este local pertenece a otro negocio.” Use the existing business-error beside the list, clear on change, and keep approval on the same request. With no selector use the form error. Leave generic denials unchanged. Accept the new code only on approval 403 in api.ts. Update the integration contract and the box-only test title, retaining permission and privacy checks. No business identity disclosed. Test both outcomes in registration and HTTP, including a non-owner and the same request corrected.
+- [ ] **See each check fail first, then pass.** Extend the real proxy fixture through `one-address.test.ts` for trusted HTTPS without a route and rejection of staff and unknown names. In `public-gate.test.ts` check both languages, headers, no old menu or box calls, mismatched hosts, blocked orders and recovery on the replacement. In `pairing-choice-browser.test.ts` check the words beside the list and clearing on choice. Lane P reads both screens in English and Spanish, light and dark, at 390 and 1280 pixels.
 
 Record local results in `docs/backlog.md`. No new route, certificate, Waitron change or deployment. Expect about 55 product and 120 test lines added.
 
@@ -46,6 +48,9 @@ files:
 - packages/registration/test/pairing.test.ts
 - packages/account-http/src/pairing.ts
 - packages/account-http/test/pairing*.ts
+- apps/portal/src/api.ts
+- apps/portal/src/pairing-screen.ts
+- docs/waitron-integration-contract.md
 - apps/portal/src/pairing-controller.ts
 - apps/portal/src/locale.ts
 - apps/portal/test/pairing-choice-browser.test.ts
