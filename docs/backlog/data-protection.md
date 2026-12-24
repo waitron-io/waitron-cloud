@@ -15,7 +15,7 @@ at that time. The rehearsal runs cleanup on a simulated day 90 and saves an olde
 verified snapshot that would have expired under the daily retention rule.
 In an opted-in LAN test account, the [private stage](../local-backups.md#use-disk-stages-for-the-local-publication-trial)
 holds a single verified copy for 4 MiB replies. The
-[pinned checker](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker)
+[LAN checker pinned then](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker), from Waitron `71daa2410a`,
 verified a 512 MiB synthetic archive. The
 [matched browser runs](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#isolate-and-fix-browser-memory-growth)
 saved identical SQLite from a near-508 MiB archive, with peak memory above idle of 189 MiB in

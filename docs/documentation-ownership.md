@@ -93,6 +93,9 @@ source local node identity and run Waitron's restore hooks, while Cloud register
 replacement as a distinct installation with fresh credentials. Its point-in-time
 inspection path must not become an in-place rollback of a live ledger.
 
+24 December 2026: restoring a retained snapshot also needs the venue's master key
+([contract](waitron-integration-contract.md#the-mark-in-each-backup)).
+
 The [integration contract](waitron-integration-contract.md) now maps inspected interfaces,
 backup contents, per-secret custody, manifests and restore hooks to proposed Cloud
 operations. It includes key rotation and old snapshots, the externally keyed target

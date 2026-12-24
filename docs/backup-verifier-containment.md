@@ -183,7 +183,9 @@ records. With 1 GiB of disk scratch, the new checker passed both. It refused the
 without its `backup-mark.json` (`archive_invalid`) and passed the same copy repacked with it. The
 `71daa2410a` checker refused both copies (`archive_invalid`). With the default 256 MiB in-memory
 scratch, both checkers stopped at `resource_limit` on that second copy. These runs used no Cloud database job, no
-upload and no Amazon host. A box on a later Waitron with a changed database needs another rebuild.
+upload and no Amazon host. The service rehearsals that read these files, through `integration-verification-target.mjs` or the
+[release rehearsal's](local-deployment.md) `--streamed` build, were not run with them. A later Waitron can need another rebuild even
+without a database change: [when to switch](#switch-to-the-checker-from-another-waitron-release).
 
 ## Use a private disk for the venue-level trial
 

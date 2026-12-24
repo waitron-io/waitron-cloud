@@ -1185,8 +1185,8 @@ settings, stop the guest gateway and confirm the same for each venue.
 | --- | --- |
 | Continuous replica | Waitron writes the Litestream replica directly to its assigned object-store scope. Cloud verifies Waitron's signed pointer and freezes that generation for recovery. Its `writtenAt` is the recoverable time; Cloud does not invent a time from an upload. The local SeaweedFS proof covers exact prefix isolation and recovery, while the selected production provider still needs the same conditional-write and recovery checks. |
 | Retained snapshot | Waitron creates a consistent, independently recoverable artifact using its manifest and module contributions. Cloud retains, catalogues and verifies it under the agreed daily/monthly policy. Do not expose a raw SQLite file as a complete server backup unless all required state is accounted for. |
-| Configuration and module-owned state | Waitron declares the exact captured contents and missing-optional-file rules. The current archive captures `backup.env` and `modules.json` when present, sealed to the restaurant's master key, which Cloud does not hold. Managed archive restore discards `backup.env`, because a replacement must not resume the source destination. |
-| Backup decryption and application vault keys | Cloud-managed recovery delivers only the required backup-key version to the authorised target. The encrypted Waitron state currently carries `secrets.env`, which holds the application vault key. The version 3 local receipt proves that this file does not contain the backup recovery key and that the vault state survives both restore paths. Preserve customer-managed archive key custody. |
+| Configuration and module-owned state | Waitron declares the exact captured contents and missing-optional-file rules. The current archive captures `backup.env` when present, sealed to the venue's master key, which Cloud does not hold. The module selection is in the database copy, which Cloud's key opens. Managed archive restore discards `backup.env`, because a replacement must not resume the source destination. |
+| Backup decryption and application vault keys | Cloud-managed recovery delivers only the required backup-key version to the authorised target. The encrypted Waitron state currently carries `secrets.env`, which holds the application vault key. It is sealed to the venue's master key, so Cloud's backup key alone does not open it. The version 3 local receipt proves that this file does not contain the backup recovery key and that the vault state survives both restore paths. Preserve customer-managed archive key custody. |
 | Machine and TLS keys | Issue fresh Cloud installation credentials. `cloud/connection.json` and the separate `cloud/staff.*` certificate files stay outside both the required and optional archive state. The local CA and server keys under `tls/` remain part of Waitron's recovery state; they are not the Cloud staff TLS key. |
 
 Waitron's current [state-secret list](https://github.com/clintongormley/waitron/blob/005f791c239aae9ac21cb5a8f52895c604889611/apps/server/src/state-secrets.ts)
@@ -1211,18 +1211,23 @@ machine public key.
 
 ### The mark in each backup
 
-Each backup holds `backup-mark.json`, a checksum of every other entry except `restore-key.json`. Only the restaurant's master key, or a
+Each backup holds `backup-mark.json`, a checksum of every other entry except `restore-key.json`. Only the venue's master key, or a
 backup key made from it, can make the mark. Cloud passes the mark and the entries it covers on unchanged and in the same order; otherwise
-the box refuses the backup. Cloud cannot test the mark: a checked copy is not proof that nobody changed it. Cloud's checker only
-refuses a copy without one well-formed mark. Build it from a Waitron version that knows the mark, or it refuses every copy that has one.
-The continuous replica has no mark.
+the box refuses the backup. So restoring a Cloud copy also needs the venue's master key: it checks the mark and opens
+the sealed files. A backup key made from it can check the mark but cannot open them. Cloud cannot
+test whether the mark matches: a checked copy is not proof that nobody changed it. Of the mark, Cloud's checker tests only that there is
+exactly one and that it is well formed. Build it from a Waitron version that knows the mark, or it refuses every copy that has one.
+The continuous replica has no mark. Source: Waitron [#7016](https://github.com/clintongormley/waitron/pull/7016),
+`apps/server/src/backup-mark.ts`.
 
 Cloud must never choose, hold or hand over a box's own backup key: whoever has it can make a mark that the box accepts. The backup keys
 and key versions that this contract says Cloud holds or delivers are Cloud's own.
 
-**One draft would break this.** `backup-stream-configure` answers with a `recoveryKey` made by Cloud, for the box to use as its backup key
+**One route would break this.** `backup-stream-configure`, which the test Cloud switches on, answers with a `recoveryKey` made by Cloud, for the box to use as its backup key
 (`configuration` in [managed-streams.ts](../packages/backups/src/managed-streams.ts)). Only tests and rehearsals call it; Waitron does not.
-Take the key out of the answer before a box uses it.
+Two rehearsals (`scripts/test-local-backups.mjs` and `integration-stream.mjs`) save the key in the box's `backup.env`, so they must change
+too. Take the key out of the answer before a box uses the route, and settle then what the
+`recoveryKey` in the managed recovery kit is for.
 
 ### Choosing a checked snapshot on the box
 
@@ -3140,6 +3145,8 @@ The future Cloud launcher derives before spawning the Waitron child. It passes o
 Cloud drops transient source-ring/payload references and its temporary child environment after spawn returns or fails. Store no handoff payload in files, arguments, database, logs or receipts.
 The child validates and removes the inherited payload from `process.env` on success or failure before venue locking/placement, retaining decoded purpose keys only until exit on startup failure, locked stop or fixed expiry. The child’s OS startup-environment records may remain visible until its exit; no absence-of-observability promise is made. After confirmed declaration cancels that stop, lifetime belongs to parts 4–6 and is not agreed here.
 While Cloud retains that backup generation and its existing held backup key, it can re-read the archived ring and re-derive the keys. Existing [snapshot retention](../packages/backups/src/retention.ts) and [historical-backup keys](local-backups.md) are unchanged. This promises no physical RAM erasure and adds no cleanup protocol.
+
+24 December 2026: since Waitron [#4810](https://github.com/clintongormley/waitron/pull/4810), archives seal `secrets.env` and `backup.env` to the venue's master key, so Cloud's held key no longer opens them. Waitron's reader is built. Cloud's launcher is not, and it first needs a new agreement on where these keys come from.
 
 The published examples cover original versions 7/3, no previous key, absent/empty current version 1 and wrong-key/purpose/version refusal. Missing/malformed payload refusals are prospective startup cases; neither the new reader nor Cloud delivery is qualified by those examples.
 The copy binding and fixed start-plus-30-minute deadline remain unchanged. Cloud’s supplier remains unbuilt until the real selected-backup-to-launch consumer exists; this agreement unblocks lane J’s reader, not P6 hosting or activation.

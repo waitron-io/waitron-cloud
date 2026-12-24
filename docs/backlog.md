@@ -458,8 +458,8 @@ implementation or production evidence.
   upload against the provider before enabling it. Production custody, release
   qualification, provider isolation, capacity and lifecycle policies remain open.
   The venue-level test worker can use bounded disk scratch. Raising the 512 MiB
-  ceiling still needs year-sized recovery. The pinned LAN checker verified a small
-  Spanish archive. Fiscal verification still needs qualification in the deployed
+  ceiling still needs year-sized recovery. The earlier LAN checker, from Waitron
+  `71daa2410a`, verified a small Spanish archive. Fiscal verification still needs qualification in the deployed
   service. [Box identity](backlog/data-lifecycle.md#cloud-backup-box-identity-d451) (D451) is unqualified: keep
   snapshots unavailable and deployment enforcement off until its gates pass.
   See [the requirements and deliberate limits](backlog/data-lifecycle.md).

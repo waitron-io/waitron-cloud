@@ -29,8 +29,10 @@ activation.
   The Amazon and LAN checkers (`amazon-test-target.json` and `streamed-target.json`) are built from
   Waitron `948e12ea6e`, which marks its backups, and
   [passed copies made by it](../backup-verifier-containment.md#change-the-worker-with-the-checker)
-  on a Mac. The Amazon test Cloud and the LAN worker still have to be switched to them. A box on a
-  later Waitron with a changed database needs another rebuild. `target.json` stays at Waitron `8eed667ab0`, repeated in
+  on a Mac. The Amazon test Cloud and the LAN worker still have to be switched to them, and
+  the service rehearsals that read these files have not been run with them. A later Waitron can need another rebuild even
+  without a database change:
+  [when to switch](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release). `target.json` stays at Waitron `8eed667ab0`, repeated in
   `backup-verifier-runtime.mjs` and `verification-target.ts`, because the older rehearsals use it.
   Nothing emails the operator when a box loses contact altogether: a closed restaurant
   looks the same. At the first size warning, start the year-sized work below.
