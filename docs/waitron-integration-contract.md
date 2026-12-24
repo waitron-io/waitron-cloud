@@ -3725,9 +3725,9 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
 | 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
 | 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have presented it for payment. On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
-| 409 | `bill.limit_reached` | The order would take the table's bill over the venue's limit for a simplified receipt. A collection order over it is the 400 above |
 | 409 | `bill.payment_in_progress` | A card payment waits on that bill |
 | 409 | `bill.refund_in_progress` | A refund waits on that bill |
+| 409 | `bill.limit_reached` | The order would take the table's bill over the venue's limit for a simplified receipt. A collection order over it is the 400 above |
 | 409 | `submission.id_reused` | The same id with another body or pass |
 | 410 | `visit.ended` | The visit has [ended](#the-visitors-pass) |
 
@@ -3818,6 +3818,7 @@ SumUp**, such as its `paymentId`, never the order's: SumUp refuses a second chec
 **An unanswered copy** (this and the next paragraph: watcher, 24 December 2026) is a collection order that was not yet paid in the data a new box started
 from, after a restore or an emergency switch, until staff say whether it was paid on the old box. The old box may have taken the
 money, so a new payment is `409 copied_bill.unanswered`. The order does not expire, and its `payBy` and `stopsAt` are `null`.
+Staff cannot answer for a guest's order yet, so today it stays unpaid.
 
 **Repeating a payment for a collection order**, with the same `submissionId`, key and body, never starts a second one: the answer is the payment as it
 stands now. Once the key has ended, or while the order is an unanswered copy, that is only what the box has saved. It does not ask SumUp, and `payUrl` is `null`.
@@ -3850,6 +3851,9 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `payment.in_progress` `{paymentId}` | The last payment, for this order or from this phone, has no final answer, or the money for this order has come and the box has not yet closed the order as paid |
 | `order.not_payable` `{state}` | The collection order is already paid, expired or cancelled |
 | `copied_bill.unanswered` | A new payment for an [unanswered copy](#paying) |
+| `invoice_delivery.email_unavailable` | Collection: the box cannot email the receipt now |
+| `bill.payments_received` | Collection: the order holds other money, such as cash taken at the till |
+| `working_order.not_open` | Collection: the order is no longer open, and no other code here says why |
 | `payment.dishes_taken` `{lineIds}` | Those dishes are paid, being paid, or `unpaid` from another phone |
 | `set_menu.moves_with_set_menu` `{dishName}` | Only some of a set menu's dishes were chosen; the till's own refusal |
 | `split.none` | `share`, but the bill has no split |
