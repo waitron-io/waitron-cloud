@@ -7,7 +7,7 @@ import {monitoringScreen} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
-import {html,nothing} from 'lit';
+import {html,nothing,type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import type {AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
@@ -17,6 +17,30 @@ function boxState(i:AccountInstallation){
   :!i.lastContactAt?'accessPending'
   :Date.parse(i.lastContactAt)<now-300000?'accessOffline'
   :!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=now?'accessStale':'accessActive';
+}
+
+function venueRow(app:PortalApp,href:string|undefined,title:string,status:TemplateResult){
+ const label=html`<strong>${title}</strong> <span>${status}</span>`;
+ return href?html`<a class="venue-link" href=${href} @click=${(event:MouseEvent)=>app.follow(event,href)}>
+   ${label}<wt-icon name="chevron-right"></wt-icon></a>`:html`<div class="venue-link">${label}</div>`;
+}
+
+function remoteStatus(app:PortalApp,i:AccountInstallation){
+ const c=app.copy,m=i.monitoring,service=i.services.find(s=>s.service==='remote_access')!;
+ const cutoff=Date.now()-300000;
+ const fresh=(time:string|null)=>!!time&&Date.parse(time)>cutoff;
+ if(i.revokedAt)return c.accessStopped;
+ if(service.state!=='ready')return {unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,failed:c.serviceFailed}[service.state];
+ if(!fresh(service.observedAt))return c.healthUnknown;
+ if(service.health==='failed')return c.healthFailed;
+ if(service.health==='degraded'||i.menuBlockedByWaitron)return c.healthDegraded;
+ if(service.health!=='healthy')return c.healthUnknown;
+ if(i.environment==='production')return c.healthHealthy;
+ if(m?.incidents.some(({kind})=>kind!=='snapshot_stale'&&kind!=='verification_failed'))return c.healthDegraded;
+ if(!m?.enabled||!m.fresh||!fresh(m.checkedAt)||!m.remoteChecks)return c.healthUnknown;
+ const checks=[m.remoteChecks.public,m.remoteChecks.staff];
+ if(checks.some(check=>check?.status==='failed'&&fresh(check.checkedAt)))return c.healthFailed;
+ return checks.every(check=>check?.status==='healthy'&&fresh(check.checkedAt))?c.healthHealthy:c.healthUnknown;
 }
 
 export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
@@ -43,9 +67,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const venueLink=(i:AccountInstallation)=>{
   const href='/account/venues/'+i.venueId, state=boxState(i);
   const problem=state!=='accessActive'&&state!=='accessPending';
-  return html`<a class="venue-link" href=${href} @click=${(event:MouseEvent)=>app.follow(event,href)}>
-    <strong>${app.venueTitle(i)}</strong> <span>${problem?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[state]}</span>
-    <wt-icon name="chevron-right"></wt-icon></a>`;
+  return venueRow(app,href,app.venueTitle(i),html`${problem?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[state]}`);
  };
  const canWithdrawPaidMail=(i:AccountInstallation)=>i.revokedAt&&i.canRevoke&&i.paidMailConsent;
  const removedPaidMail=remoteOnly&&!venueId?controller.installations.filter(i=>i.portalRemovedAt&&canWithdrawPaidMail(i)):[];
@@ -81,6 +103,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     </details>
     ${monitoringScreen(app,i)}
     ${i.canRevoke?backupScreen(app,i.venueId):nothing}
+    ${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${remoteStatus(app,i)}`)}
+    ${i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
     ${i.canRevoke?sentReportsScreen(app,i.venueId):nothing}
     ${i.countryFeatureRequestsAvailable?countryFeatureRequestsScreen(app,i.venueId):nothing}
     ${i.canRevoke?html`<p class="help">${c.diagnosticHelp}</p><wt-button .disabled=${controller.pending||app.diagnostics.pending||!!app.diagnostics.waiting}

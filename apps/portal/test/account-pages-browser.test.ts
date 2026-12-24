@@ -133,6 +133,14 @@ test('restaurant and remote links open only the requested venue in the second bu
   sibling.organisationId = target.organisationId;
   sibling.overview.organisationName = 'Zest Group';
   const {page} = await account(t, true, false, [installation('2', 'Alba'), target, sibling]);
+  await page.goto(origin + '/account/venues/' + target.venueId);
+  await page.getByRole('heading', {name: 'Zest Café'}).waitFor();
+  const link = page.locator('main a[href^="/account/remote-access/"]');
+  assert.equal(await link.count(), 1);
+  await link.click();
+  await page.waitForURL(origin + '/account/remote-access/' + target.venueId);
+  await page.goBack();
+  await page.waitForURL(origin + '/account/venues/' + target.venueId);
   for (const section of ['venues', 'remote-access']) {
     await page.goto(origin + '/account/' + section + '/' + target.venueId);
     for (const reload of [false, true]) {
@@ -143,6 +151,22 @@ test('restaurant and remote links open only the requested venue in the second bu
       assert.equal(await page.locator('#venue-organisation').count(), 0);
     }
   }
+});
+
+test('a live restaurant uses the box report until it expires without a refresh', async t => {
+  const venue = installation('2', 'Alba');
+  venue.environment = 'production';
+  Object.assign(venue.services.find(s => s.service === 'remote_access')!,
+    {state: 'ready', health: 'healthy', observedAt: '2026-12-24T11:55:02Z'});
+  const {page} = await account(t, true, false, [venue]);
+  await page.clock.install({time: new Date('2026-12-24T11:59:00Z')});
+  await page.clock.pauseAt(new Date('2026-12-24T12:00:00Z'));
+  await page.goto(origin + '/account/venues');
+  await page.getByRole('heading', {name: 'Alba'}).waitFor();
+  const row = page.locator('main a[href^="/account/remote-access/"]');
+  assert.equal(await row.getByText('Working', {exact: true}).count(), 1);
+  await page.clock.runFor(2000);
+  assert.equal(await row.getByText('Health unknown').count(), 1);
 });
 
 test('a preparation restaurant links back to the business picker even when alone in its business', async t => {
