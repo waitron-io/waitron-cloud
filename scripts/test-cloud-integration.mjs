@@ -327,7 +327,7 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
     page.setDefaultTimeout(10_000);
     const response = await page.goto(origin + '/account/venues');
     assert.equal(response.status(), 200, 'integration.exit_portal');
-    await page.getByRole('button', {name: 'View snapshots', exact: true}).click();
+    await page.getByRole('button', {name: 'View backups', exact: true}).click();
     await page.locator('#snapshot-choice').selectOption(pointId);
     const requests = new Map();
     if (archive || rangeSize) {

@@ -39,7 +39,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
   ${expired?html`<p role="status">${c.recoveryExpired}</p>`:nothing}
   ${r.view&&(!op||op.status==='pending')&&!expired&&proofRequested?html`${r.error==='pairEnrollment'||app.actionProof.status?.methods.every(m=>m==='email')?html`<a href="/account" @click=${(event:MouseEvent)=>app.follow(event,'/account')}>${c.accountSecurity}</a>`:accountActionProofScreen(app,2)}`:nothing}
   ${op?html`${!complete?html`<p role="status">${op.status==='closed'?c.recoveryClosed:op.status==='restored'?c.recoveryRestored:op.source.kind==='continuous'?c.recoveryApprovedContinuous:c.recoveryApprovedSnapshot}</p>`:nothing}
-    <dl>${op.source.kind==='continuous'?html`<dt>${c.recoveryRecoverable}</dt><dd><time datetime=${op.source.recoverableAt}>${formatDateTime(op.source.recoverableAt,app.locale)}</time></dd>`:op.pointId?html`<dt>${c.snapshotIdentifier}</dt><dd>${op.pointId}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd>${op.venueId}</dd></dl>
+    <dl>${op.source.kind==='continuous'?html`<dt>${c.recoveryRecoverable}</dt><dd><time datetime=${op.source.recoverableAt}>${formatDateTime(op.source.recoverableAt,app.locale)}</time></dd>`:op.pointId?html`<dt>${c.backupIdentifier}</dt><dd>${op.pointId}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd>${op.venueId}</dd></dl>
     ${op.status==='pending'&&!expired&&selectingSnapshot?html`<p>${c.recoverySnapshotLoss}</p>`:nothing}
     ${op.status==='pending'&&!expired?html`<p>${c.recoveryReauthoriseHelp}</p>${approval}`:nothing}
     ${op.status!=='closed'&&!expired?html`<p>${c.recoveryCancelHelp}</p><wt-button .disabled=${disabled} @click=${()=>{app.error=undefined;void r.close();}}>${c.recoveryCancel}</wt-button>`:nothing}`:nothing}
@@ -64,7 +64,7 @@ export function recoveryScreen(app:PortalApp,redLine:()=>string){
       ${b.error?html`<wt-button .disabled=${sourceDisabled} @click=${()=>{void b.load();}}>${c.retry}</wt-button>`:nothing}
       ${accepted==='snapshot'?html`<p>${c.recoveryAcceptsSnapshot}</p><p role="status">${check==='checked'?c.recoverySnapshotChecked:check==='none'&&!noCheckedSnapshots?c.recoverySnapshotNone:check==='unavailable'?c.recoverySnapshotCheckUnavailable:nothing}</p>`:nothing}
       ${accepted==='continuous'?html`<p>${continuous?c.recoveryAcceptsContinuous:c.recoveryContinuousUnavailable}</p>`:nothing}
-      ${noCheckedSnapshots?html`<p>${b.page?.points.length?c.recoveryNoCheckedSnapshots:c.noSnapshots}</p>`:nothing}
+      ${noCheckedSnapshots?html`<p>${b.page?.points.length?c.recoveryNoCheckedSnapshots:c.noBackups}</p>`:nothing}
       ${ready?html`
         ${continuous?html`<label class="disclosure"><input type="radio" name="recovery-source" .checked=${usingContinuous} ?disabled=${sourceDisabled} @change=${()=>b.selectContinuous()}> ${c.recoveryContinuous}</label>
           <dl><dt>${c.recoveryRecoverable}</dt><dd><time datetime=${continuous.recoverableAt}>${formatDateTime(continuous.recoverableAt,app.locale)}</time></dd><dt>${c.recoveryChecked}</dt><dd><time datetime=${continuous.checkedAt}>${formatDateTime(continuous.checkedAt,app.locale)}</time></dd></dl>`:nothing}

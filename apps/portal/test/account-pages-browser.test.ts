@@ -120,7 +120,7 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
   await titles.first().waitFor();
   assert.deepEqual(await titles.allTextContents(),['Alba Bakery','Venue · 33333333','Zest Café']);
   const venue=page.locator('article.installation').first();
-  const detail=venue.getByText('No verified snapshot yet',{exact:true});
+  const detail=venue.getByText('No verified daily or monthly backup yet',{exact:true});
   const translation=venue.getByText('Menu translation',{exact:true});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});
   assert.equal(await alerts.evaluate(element=>Boolean(document.querySelector('article.installation:last-of-type')!

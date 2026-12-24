@@ -598,15 +598,27 @@ export class PortalApp {
     else {await recovery.approve();return;}
     this.draw();
   }
-  async downloadBackup(action:BackupDownload){
+  async downloadBackup(action:BackupDownload,resuming=false){
     const b=this.backups,page=b.page,point=b.selected;
     if(!b.canDownload(action)||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
+    b.pendingDownload=undefined;
     b.downloadProof=true;
     const route=this.#route,proved=await this.#requireActionProof();
     if(route!==this.#route||page!==b.page||point!==b.selected||!b.downloadProof)return;
     if(this.actionProof.status?.methods.every(method=>method==='email'))b.downloadError='pairEnrollment';
-    else if(!proved)b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
-    else{b.downloadProof=false;await b.download(action,()=>this.#requireActionProof());return;}
+    else if(!proved){
+      b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
+      if(!this.actionProof.error&&this.actionProof.status)b.pendingDownload=()=>this.downloadBackup(action,true);
+    }
+    else{
+      b.downloadProof=false;
+      if(action==='download-manifest')this.draw();
+      const transfer=b.download(action,()=>this.#requireActionProof());
+      if(action!=='download')await transfer;
+      if(resuming&&route===this.#route&&page===b.page&&point===b.selected&&document.activeElement===document.body)
+        this.root.querySelector<HTMLElement>(`[data-download="${action}"]`)?.focus({preventScroll:true});
+      return transfer;
+    }
     this.draw();
   }
   async startPaymentMethod(kind:'card'|'direct_debit'){

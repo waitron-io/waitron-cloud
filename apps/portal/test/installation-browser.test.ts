@@ -25,7 +25,7 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   await page.getByRole('button',{name:remove,exact:true}).waitFor();
   await page.getByRole('heading',{name:`${c.venueTitle} · ${installed.venueId.slice(0,8)}`,exact:true}).waitFor();
   await page.locator('.venue-details summary').click();
-  await page.getByText(locale==='en'?'No verified snapshot yet':'Todavía no hay una instantánea verificada',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'No verified daily or monthly backup yet':'Todavía no hay una copia diaria o mensual verificada',{exact:true}).waitFor();
   const downloadStarted=page.waitForEvent('download');await page.getByRole('button',{name:c.diagnosticDownload,exact:true}).click();const download=await downloadStarted;
   assert.match(download.suggestedFilename(),/^waitron-cloud-diagnostic-[0-9a-f]{8}-\d{8}T\d{6}Z\.json$/);
   const downloadPath=await download.path();assert.ok(downloadPath);const diagnostic=JSON.parse(await readFile(downloadPath,'utf8'));

@@ -60,6 +60,10 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await stream.waitFor();
    assert.equal(await stream.isChecked(),true);
    assert.equal(await snapshot.count(),0);
+   const empty=unavailable.length
+    ?locale==='en'?'There are no checked daily or monthly backups for this venue.':'No hay copias diarias ni mensuales verificadas de este local.'
+    :locale==='en'?'No daily or monthly backups have been stored for this venue.':'No se han guardado copias diarias ni mensuales de este local.';
+   assert.equal(await source.locator('p').first().innerText(),empty);
    await venueChoice.selectOption('');
   }
   // The newest checked copy can be beyond the first catalogue page.
@@ -73,7 +77,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await snapshot.check();
   assert.equal(await page.getByLabel(c.chooseSnapshot,{exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:c.olderSnapshots,exact:true}).count(),0);
-  const loss=page.getByRole('checkbox',{name:locale==='en'?/losing.*changes.*snapshot/i:/perder.*cambios.*instantánea/i});
+  const loss=page.getByRole('checkbox',{name:locale==='en'?/losing.*changes.*backup/i:/perder.*cambios.*copia de seguridad/i});
   assert.equal(await stopped.isChecked(),false);assert.equal(await loss.isChecked(),false);assert.equal(await approve.isEnabled(),false);
   await stopped.check();await loss.check();defaultPointId=null;
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
@@ -84,7 +88,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   defaultPointId=first;
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
   await snapshot.check();
-  assert.match(await page.locator('p').filter({hasText:locale==='en'?/choose.*snapshot.*replacement server/i:/elige.*instantánea.*servidor de sustitución/i}).innerText(),locale==='en'?/changes.*lost/i:/se perderán.*cambios/i);
+  assert.match(await page.locator('p').filter({hasText:locale==='en'?/choose.*backup.*replacement server/i:/elige.*copia de seguridad.*servidor de sustitución/i}).innerText(),locale==='en'?/changes.*lost/i:/se perderán.*cambios/i);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.RECOVERY_APPROVAL_RECEIPT_DIR){await mkdir(process.env.RECOVERY_APPROVAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_APPROVAL_RECEIPT_DIR}/${locale}-${theme}-${width}.png`,fullPage:true});}
   await stopped.check();assert.equal(await approve.isEnabled(),false);await loss.check();
@@ -121,16 +125,16 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.locator('wt-input[name="recoveryCode"] input').fill('00123456');
   await page.getByRole('button',{name:c.pairInspect,exact:true}).click();
   await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(venue);
-  await page.getByText(locale==='en'?/no snapshot.*checked for this box/i:/ninguna instantánea.*comprobada.*servidor/i).waitFor();
+  await page.getByText(locale==='en'?/no backup.*checked for this box/i:/ninguna copia de seguridad.*comprobada.*servidor/i).waitFor();
   assert.equal(await page.getByRole('radio',{name:c.recoveryContinuous,exact:true}).count(),0);
   assert.equal(await page.getByText(c.recoveryExpired,{exact:true}).count(),0);
   status='checked';
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
-  await page.getByText(locale==='en'?/^A snapshot.*checked for this box/i:/^Hay una instantánea.*comprobada.*servidor/i).waitFor();
+  await page.getByText(locale==='en'?/^A backup.*checked for this box/i:/^Hay una copia de seguridad.*comprobada.*servidor/i).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.RECOVERY_APPROVAL_RECEIPT_DIR){await mkdir(process.env.RECOVERY_APPROVAL_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.RECOVERY_APPROVAL_RECEIPT_DIR}/compatibility-${locale}-${theme}-${width}.png`,fullPage:true});}
   await page.getByRole('checkbox',{name:c.recoveryStopped,exact:true}).check();
-  await page.getByRole('checkbox',{name:locale==='en'?/losing.*changes.*snapshot/i:/perder.*cambios.*instantánea/i}).check();
+  await page.getByRole('checkbox',{name:locale==='en'?/losing.*changes.*backup/i:/perder.*cambios.*copia de seguridad/i}).check();
   await page.getByRole('button',{name:c.recoveryApprove,exact:true}).click();
   await page.getByText(c.recoveryApprovedSnapshot,{exact:true}).waitFor();
   assert.deepEqual(approvals,[{requestId:request,code:'00123456',source:'snapshot',venueId:venue,oldServerUnavailable:'true',acceptDataLoss:'true'}]);

@@ -171,7 +171,10 @@ remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#
 **Data protection and venue exit (D101).** The owner lets this proceed in cleared slices, on our best
 reading of the rules, with a specialist confirming later. The [local owner export](waitron-integration-contract.md#owner-backup-download-d765-local)
 covers practice and real venues in account tests. After go-live you can download
-practice backups for 30 days. Deployment configuration and the joint restore
+practice backups for 30 days. In local English and Spanish browser tests, the selected backup
+or database downloads when you confirm your sign-in (D769). If Cloud could not check your
+sign-in and you used **Try again**, press Download again after confirming.
+Deployment configuration and the joint restore
 rehearsal remain open. Test Cloud also rehearses the 90-day deadline. Open: support and machine-key controls before a real exit, paid-month cancellation,
 the external vault archive format, sealing and deletion, slice 5's production enforcement, and all six
 lawyer questions. AI sending and the final destruction step stay disabled.
