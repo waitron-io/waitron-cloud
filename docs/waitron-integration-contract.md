@@ -3511,7 +3511,8 @@ interface OrderView {
 ```
 
 It never repeats the customer's name or email, because a link can be passed on. `expired` is an order
-whose payment had not come by `payBy`. Other states keep their meaning once reached.
+whose payment had not come by `payBy`. Other states keep their meaning once reached,
+except that an unpaid order the guest [gave up](#paying) reads `cancelled` until `payBy` and `expired` after.
 
 **`GET /_order/api/table`** and **`GET /_order/api/table/<billId>`**: a table visit. Both return
 `TableView`; the second adds `bill`. Before a bill is chosen, no dish or amount is shown. Once a phone has opened a
@@ -3801,7 +3802,8 @@ Asking again while the call still stands changes nothing, so it has no `submissi
 **`POST /_order/api/cancel`**, an order's key, body `{ submissionId }`. It cancels a paid collection order
 and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` fills in once SumUp has
 confirmed. `409 order.cannot_cancel {state}` once preparation is due to start, or if it was never paid.
-An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying).
+An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying). Pressing **Menu** after
+a payment has started [gives it up sooner](#paying), once SumUp has cancelled that payment.
 
 ### Paying
 
@@ -3893,6 +3895,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `split.too_many` `{left}` | `share` for more people than are left |
 | `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed |
 | `payment.not_offered` | The venue has no online payment account |
+| `bill.tip_not_allowed` | A `tip` above zero, and the venue has tips switched off (watcher, 24 December 2026) |
 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled |
 
 **The box saves first, then answers.** It saves the payment, or the wish to stop it, before it asks SumUp, and never answers before
@@ -3919,10 +3922,21 @@ interface SplitView {
 Paying for two people is the first two `shares` added together. If two phones start a split at once, the second gets
 `409 split.exists`, and the page reads the bill again.
 
-**`POST /_order/api/payments/<paymentId>/stop`**, the pass that started it, body `{}`. The page sends it when the
-guest comes back without having paid. Once the wish is saved, the box asks SumUp for the result and cancels only if it is
+**`POST /_order/api/payments/<paymentId>/stop`**, the pass that started it, body `{}`. At a table, the page sends it
+when the guest comes back without having paid; for a collection order, see below. Once the wish is saved, the box asks SumUp for the result and cancels only if it is
 not final. Reply `{ payment: PaymentView }`: `stopped`, `paid`, or `waiting` when SumUp refuses to cancel (the guest
 may be at their bank's check) or has not answered within half a second. Sending it twice is harmless.
+
+**Giving up an unpaid collection order** (watcher, 24 December 2026). For a collection order, a guest who comes back without having
+paid keeps the order and **Pay**, and the page sends nothing. When they press **Menu** and a payment has started, the page
+sends this request with the order's key and body `{ "leave": true }`:
+- If the reply is `stopped`, the box has also cancelled the order and its time is free for others, unless the order is an
+  [unanswered copy](#paying) or has another payment that is waiting or paid. Until `payBy` the order reads `cancelled` and a new payment is
+  `409 order.not_payable {state: "cancelled"}`; from `payBy` both say `expired`.
+- If the reply is `waiting`, the order and its time stay. The box goes on cancelling the payment, but does not remember to give
+  up the order. The page, while it is open, sends the request again once the payment is `stopped`. Otherwise the order ends at
+  `payBy`, or when the payment gets its final answer if that is later.
+- With `{}` the order stays, so the guest can pay again.
 
 **The box keeps trying to cancel**, after a `stop` and after `stopsAt`, whether or not a page is open: it asks for the
 result, cancels again if that is not final, and ends only at `PAID`, `EXPIRED` or a cancellation answered 200. Waiting
@@ -3941,7 +3955,8 @@ What the states mean, from the [trial](https://github.com/clintongormley/waitron
 | Cancellation answered 409: at the bank's check, already paid, or already expired | Ask for the result: `paid`, `stopped` (`EXPIRED`), or still `waiting` | Only if `EXPIRED` |
 | `PAID` after the sum was released | `refunded`, by itself, and a manager is told | It was already |
 
-A stopped payment releases its sum at once. A collection order and its time stay until `payBy`, so the guest can pay again.
+A stopped payment releases its sum at once. A collection order and its time stay until `payBy`, so the guest can pay again,
+unless the page [gave the order up](#paying).
 
 #### The return
 
@@ -4196,7 +4211,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `POST /_order/api/cancel` | Key | `{submissionId}` | `OrderView` | Passes on |
 | `POST /_order/api/split` | Visit | `SplitBody` | `{table}` | Passes on |
 | `POST /_order/api/payments` | Key or Visit | `PayBody` | `{payment}` | Passes on |
-| `POST /_order/api/payments/<paymentId>/stop` | The pass that started it | `{}` | `{payment}` | Passes on |
+| `POST /_order/api/payments/<paymentId>/stop` | The pass that started it | `{}`, or `{"leave": true}` with a key | `{payment}` | Passes on |
 | `POST /_order/sumup/<paymentId>` | SumUp | Not read | `204`, empty | Not built yet; will pass on without the body |
 
 Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
