@@ -724,22 +724,22 @@ Switching organisation or account clears the open catalogue.
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
 `"cursor":"<nextCursor>"` from the preceding response. Send the session cookie, exact
 Origin and CSRF token. This read does not renew your session. The list and download requests except range reads share
-30 requests per account per minute across API workers. A cursor belongs to one venue, including
-when its boundary snapshot is subsequently deleted.
+30 requests per account per minute across API workers. A cursor belongs to one venue,
+even if the backup at the end of the previous page has since been deleted.
 
 The response contains `venueId`, `points`, `nextCursor`, `defaultPointId` and
 `continuousRecovery` (null or the latest recoverable time, time checked and source node ID).
 Test venues with downloads enabled receive `exitDownloadAvailable:true` while the lifecycle allows downloads.
 Once service has ended, the list also includes `exitRecovery` with `effectiveEndAt` and `deadlineAt`
 in UTC and an `expired` boolean. The deadline is fixed at 90 days after service ended.
-Ordinary cleanup stops starting snapshot deletions at recorded service end in
-both test plan modes. An available verified snapshot can outlast its `expiresAt`.
+Ordinary cleanup stops starting daily and monthly backup deletions at recorded service end in
+both test plan modes. An available verified backup can outlast its `expiresAt`.
 The dates remain visible after expiry. While a venue is being purged or has been purged,
 the response omits the dates and download flags. Each point includes only `id`, `capturedAt`,
 `verification`, `retention`, `expiresAt` and `protection`. Protection is `fallback`,
 `recovery` or null; `recovery` takes precedence when both protections apply. It describes retention, separately from current verification.
 The catalogue omits archive locations and keys.
-Only undeleted snapshots appear; an unprovisioned venue has an empty list.
+Only undeleted daily and monthly backups appear. An unprovisioned venue has an empty list.
 
 With storage and a private staging directory configured, the list includes
 `exportAvailable:true` while downloads are open. As the venue owner, confirm your
@@ -759,7 +759,7 @@ The list shows `failed` for a failed check and `pending` otherwise.
 You cannot use a preparation backup for Cloud restore.
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified
-encrypted snapshot up to 16 MiB. POST to `/api/account/backups/download-key` to save its
+encrypted backup up to 16 MiB. POST to `/api/account/backups/download-key` to save its
 matching recovery key. POST to `/api/account/backups/download-manifest` to save a JSON
 file with `archiveManifestVersion`, `capturedAt`, `archiveSha256` and `laterChanges`
 (`unknown`). The manifest identifies the qualified encrypted archive and leaves the key
@@ -770,17 +770,17 @@ after reading the archive. At the deadline, all three routes return HTTP 410 wit
 An archive transfer the server already approved can finish. All three responses are attachments
 with `Cache-Control: no-store`. Test mode and test venue ownership are required on all three routes.
 
-Daily snapshots have 30-day ordinary retention and monthly snapshots have 12 calendar
-months, calculated in UTC for both display and cleanup. The last snapshot that passed verification remains protected even if a later
-check fails; before any verification succeeds, the newest snapshot is kept. Active,
+Daily backups have 30-day ordinary retention and monthly backups have 12 calendar
+months, calculated in UTC for both display and cleanup. The last backup that passed verification remains protected even if a later
+check fails; before any verification succeeds, the newest backup is kept. Active,
 unexpired recovery operations also prevent deletion. Expiry dates do not guarantee
 when deletion occurs. There is no customer deletion action in this screen.
 
-Continuous backups normally provide the newest recovery point; snapshots are archives
-and a fallback. The screen selects the latest currently verified snapshot when it is
-on the page. To start guided snapshot recovery, open the `/recover` link from the
+Continuous backups normally provide the newest recovery point. If continuous
+data is lost, you can use a daily or monthly backup. To start recovery from
+one of these backups, open the `/recover` link from the
 replacement server and enter its matching code. The local test flow authorises a
-verified snapshot and lets Waitron download, validate and stage its existing cold
+verified backup and lets Waitron download, validate and stage its existing cold
 restore. Complete continuous server replacement and production activation still
 require the remaining Waitron contract.
 
