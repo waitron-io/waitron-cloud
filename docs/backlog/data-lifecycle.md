@@ -23,7 +23,10 @@ activation.
 - **Backup problems email (D760).** Built and tested locally: the account server
   [tells the operator](../authenticated-captures.md#get-told-about-backup-problems) about refused,
   unchecked and large copies. Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
-  email service and the checker's private disk space. Nothing emails the operator when a real venue's box
+  email service, the checker's private disk space and a
+  [checker built from the boxes' release](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
+  The committed checker is still Waitron `8eed667ab0`; its first rebuild waits for Waitron #7016.
+  Nothing emails the operator when a real venue's box
   stops sending copies or never sends one. At the first size warning, start the year-sized work below.
 - **Year-sized backups.** Keep the test Cloud's 512 MiB limit until a genuine year-sized backup
   passes capture, retained verification, preview and staging. Use Lane M's trimmed 3.31 GB
