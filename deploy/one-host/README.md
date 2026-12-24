@@ -93,6 +93,7 @@ Two optional services let a guest scan a table's QR code and read the menu. The 
 The gateway allows 20 collection attempts per internet address in ten minutes. To change that number, set
 `CLOUD_GATEWAY_COLLECTION_LIMIT` to a positive integer in your settings file. An invalid value prevents the gateway from starting.
 Guests who share an address on Wi-Fi or a mobile network share the allowance across all venues on that gateway. Table orders and refusals before forwarding do not count.
+One address also gets 60 price checks a minute for collection orders. This number has no setting.
 The gateway remembers the first 20 valid order IDs per address with their venues for those ten minutes. Retries of those orders are free. If you raise the limit, retries of orders beyond those 20 count again. See the [ordering limits](../../docs/waitron-integration-contract.md#limits).
 
 A *cell* is one gateway with its own range of box addresses. Create both cells, `production` for real venues and `preparation` for preparation venues. Run one gateway at a time, because each needs UDP port 51820 on its own public address. A second venue of the other kind needs a second public address first (about 3.65 US dollars a month) and a second gateway, which this stack does not run.

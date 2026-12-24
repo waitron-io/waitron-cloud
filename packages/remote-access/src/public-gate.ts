@@ -32,6 +32,10 @@ function collectionKey(body:Buffer,venue:string):string|false|undefined{
   return isUuid(value?.submissionId)?venue+':'+value.submissionId:undefined;
  }catch{return undefined;}
 }
+/** The box counts a check as collection only when its body names `collection`. */
+function namesCollection(body:Buffer):boolean{
+ try{return Object.hasOwn(JSON.parse(body.toString()),'collection');}catch{return false;}
+}
 function sourceBucket(ip:string):string{
  if(isIP(ip)===4)return ip;
  // URL canonicalisation handles embedded IPv4 without adding a dependency to the source-only gateway image.
@@ -122,7 +126,7 @@ export function gatewayGuestMenu(env:NodeJS.ProcessEnv,metered:boolean):MenuForw
  if(gatewayLiveGuestMenu(env,metered))return {port:8443,match:matchGuestMenu,
   authorize:({venueId},signal)=>authorizeGuestMenu(venueId,signal)};
 }
-const defaultCollectionLimit=20,rememberedSubmissions=20;
+const collectionChecksPerMinute=60,defaultCollectionLimit=20,rememberedSubmissions=20;
 export function gatewayPublicGateOptions(env:NodeJS.ProcessEnv,metered:boolean){
  const production=env.NODE_ENV==='production';
  if(production&&metered)throw new Error('guest_menu_metering_incompatible');
@@ -166,6 +170,7 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
  const now=options.now??Date.now;
  const cacheNow=options.now??(()=>performance.now());
  const collections=new Map<string,{count:number;until:number;ids?:Set<string>}>();
+ const collectionChecks=new Map<string,{count:number;until:number}>();
  const buckets=new Map<string,{count:number;until:number}>();
  const menuLane=newLane(1200,4),orderLane=newLane(1200,2),sendLane=newLane(240,2);
  const menuCache=new Map<string,CachedMenu<R>>();
@@ -282,6 +287,10 @@ export function createPublicGate<R extends PublicGateRoute>(options:PublicGateOp
      if(collections.get(source)!.count===limit+1)console.error('gateway.collection_limit_reached');
      refuse(429,Math.ceil(wait/1000));return;
     }
+   }
+   if(sent&&order?.path==='/_order/api/check'&&namesCollection(sent)){
+    const wait=admissionWait(collectionChecks,source,collectionChecksPerMinute);
+    if(wait){refuse(429,Math.ceil(wait/1000));return;}
    }
    lane.counters.forwarded++;
    // The box may act on a send from here, so neither the phone leaving nor the time already waited may cut it off.
