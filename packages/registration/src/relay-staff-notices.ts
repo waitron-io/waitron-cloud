@@ -76,11 +76,12 @@ export function relayStaffNotice(body: RelayStaffNotice) {
       const {change, editorName} = body.facts;
       const role = 'builtInKey' in body.facts ? builtInRoles[body.facts.builtInKey][language] : body.facts.roleName;
       const added = change === 'added';
+      const roleSuffix = 'builtInKey' in body.facts ? `: ${role}` : '';
       return language === 'es' ? {
-        subject: added ? 'Rol añadido' : 'Rol quitado',
+        subject: added ? 'Rol añadido' + roleSuffix : 'Rol quitado',
         text: `${venue}\n\n${editorName} te ${added ? 'añadió al' : 'quitó del'} rol ${role} el ${at}.\n`,
       } : {
-        subject: added ? 'Role added' : 'Role removed',
+        subject: added ? 'Role added' + roleSuffix : 'Role removed',
         text: `${venue}\n\n${editorName} ${added ? 'added you to' : 'removed you from'} ${role} on ${at}.\n`,
       };
     }
@@ -163,8 +164,8 @@ function relayBoxNotice(body: BoxNotice) {
       : render('AEAT certificate expired', `The AEAT certificate expired on ${date}. Sales continue, but fiscal records wait until you install a new one in Venue settings.`);
     const days = new Intl.NumberFormat(body.locale, {style: 'unit', unit: 'day', unitDisplay: 'long'}).format(facts.daysLeft);
     return spanish
-      ? render('Caduca pronto el certificado de la AEAT', `El certificado de la AEAT caduca el ${date} (${facts.daysLeft === 0 ? 'hoy' : `dentro de ${days}`}). Instala uno nuevo en Ajustes del local antes de que caduque para evitar que los registros fiscales queden en espera.`)
-      : render('AEAT certificate expires soon', `The AEAT certificate expires on ${date} (${facts.daysLeft === 0 ? 'today' : `in ${days}`}). Install a new certificate in Venue settings before it expires to keep fiscal records flowing.`);
+      ? render(facts.daysLeft === 0 ? 'Caduca hoy el certificado de la AEAT' : 'Caduca pronto el certificado de la AEAT', `El certificado de la AEAT caduca el ${date} (${facts.daysLeft === 0 ? 'hoy' : `dentro de ${days}`}). Instala uno nuevo en Ajustes del local antes de que caduque para evitar que los registros fiscales queden en espera.`)
+      : render(facts.daysLeft === 0 ? 'AEAT certificate expires today' : 'AEAT certificate expires soon', `The AEAT certificate expires on ${date} (${facts.daysLeft === 0 ? 'today' : `in ${days}`}). Install a new certificate in Venue settings before it expires to keep fiscal records flowing.`);
   }
   switch (body.facts.code) {
     case 'storage.space_low':
@@ -226,8 +227,8 @@ function relayBoxNotice(body: BoxNotice) {
       const {editorName, previousAccount, newAccount, changedAt, changedAtOffset} = body.facts;
       const at = observedTime(body.locale, changedAt, changedAtOffset);
       return spanish
-        ? render('Cambió la cuenta bancaria del local', `${editorName ?? 'Un administrador'} cambió la cuenta bancaria el ${at}. Cuenta anterior: ${previousAccount ?? 'ninguna'}. Cuenta nueva: ${newAccount ?? 'ninguna'}. Si no esperabas este cambio, revisa los ajustes del local.`)
-        : render('The venue’s bank account changed', `${editorName ?? 'An administrator'} changed the bank account on ${at}. Previous account: ${previousAccount ?? 'none'}. New account: ${newAccount ?? 'none'}. If you weren’t expecting this change, check the venue settings.`);
+        ? render('Cambió la cuenta bancaria del local', `${editorName ?? 'Un administrador'} cambió la cuenta bancaria el ${at}.\n\nCuenta anterior: ${previousAccount ?? 'ninguna'}\n\nCuenta nueva: ${newAccount ?? 'ninguna'}\n\nSi no esperabas este cambio, revisa los ajustes del local.`)
+        : render('The venue’s bank account changed', `${editorName ?? 'An administrator'} changed the bank account on ${at}.\n\nPrevious account: ${previousAccount ?? 'none'}\n\nNew account: ${newAccount ?? 'none'}\n\nIf you weren’t expecting this change, check the venue settings.`);
     }
   }
 }
