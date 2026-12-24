@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
@@ -69,7 +70,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         assert.equal((options.at(-1) as {options: {rp: {id: string}}}).options.rp.id, new URL(f.origin).hostname);
         assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id = $1', [owner.id])).rows[0].count, '1');
 
-        await page.getByRole('button', {name: c.signout, exact: true}).click();
+        await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
         await page.getByText(c.signedOut, {exact: true}).waitFor();
         await page.getByRole('button', {name: c.passkeySignIn, exact: true}).click();
         await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
@@ -117,7 +118,7 @@ test('real resident passkeys enrol, authenticate once, stay account-scoped, and 
         await prepareBrowserActionWindow(f,page);await page.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).click();
         await page.getByText(c.passkeyRemoved, {exact: true}).waitFor();
         assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id = $1', [owner.id])).rows[0].count, '0');
-        await page.getByRole('button', {name: c.signout, exact: true}).click();
+        await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
         await page.getByText(c.signedOut, {exact: true}).waitFor();
         await page.getByLabel(c.email).fill(owner.email);
         await page.locator('input[name=password]').fill(password);

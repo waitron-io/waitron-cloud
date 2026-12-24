@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import { test } from 'node:test';
@@ -38,7 +39,7 @@ for (const locale of ['en','es'] as const) test(`real ${locale} signup, sessions
     assert.equal((await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString(),before);
     await Promise.all([page.waitForResponse('**/session/activity'),page.keyboard.press('Tab')]);
     assert.ok((await f.db.pool.query('SELECT last_seen_at FROM cloud_sessions WHERE ended_at IS NULL')).rows[0].last_seen_at.toISOString()>before);
-    await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByText(c.signedOut).waitFor();
+    await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByText(c.signedOut).waitFor();
     assert.equal((await context.request.get(`${f.origin}/api/account/session`)).status(),401);
     await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);
     await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();

@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {after, before, test, type TestContext} from 'node:test';
@@ -101,6 +102,7 @@ test('secondary account controls start collapsed and remain available', async t 
   const sessions = security.getByText('A session ends after 30 minutes without activity or after 12 hours, whichever comes first.', {exact: true});
   assert.equal(await credentials.isVisible(), false);
   assert.equal(await sessions.isVisible(), false);
+  await openAccountMenu(page);
   await page.getByRole('button', {name: 'Sign out', exact: true}).waitFor();
   await security.locator('summary').filter({hasText: 'Password and email'}).click();
   await credentials.waitFor();
@@ -174,6 +176,7 @@ test('the Venues page counts session activity and returns an expired session to 
 test('a person can sign out from Venues', async t => {
   const {page} = await account(t);
   await page.goto(origin + '/account/venues');
+  await openAccountMenu(page);
   await page.getByRole('button', {name: 'Sign out', exact: true}).click();
   await page.waitForURL(origin + '/login');
   assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).count(), 0);
@@ -339,6 +342,7 @@ test('staff history clears as soon as sign-out begins', async t => {
     await route.fulfill({status: 204});
   });
   const logout = page.waitForRequest(request => request.url().endsWith('/api/account/logout'));
+  await openAccountMenu(page);
   await page.getByRole('button', {name: 'Sign out', exact: true}).click();
   await logout;
   const historyVisible = await row.isVisible();
@@ -493,9 +497,9 @@ test('the service alert action stays below its language selector while scrolling
   await language.waitFor();
   const save = page.getByRole('button', {name: 'Save alert preferences'});
   await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
-  const signOut = page.getByRole('button', {name: 'Sign out', exact: true});
+  const accountButton = page.getByRole('button', {name: 'Your account', exact: true});
   assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
-  assert.ok((await save.boundingBox())!.y >= await signOut.evaluate(e => e.getBoundingClientRect().bottom));
+  assert.ok((await save.boundingBox())!.y >= await accountButton.evaluate(e => e.getBoundingClientRect().bottom));
 });
 
 test('account reload keeps the desktop column while checking without exposing account controls', async t => {
@@ -556,4 +560,29 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await page.setViewportSize({width: 1280, height: 844});
   await nav.waitFor();
   assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Venues');
+});
+
+for (const width of [390, 1280]) test('account controls share one dismissible menu at ' + width, async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width, height: 844});
+  await page.goto(origin + '/account');
+  await page.getByRole('region', {name: 'Account security'}).waitFor();
+  const accountButton = page.getByRole('button', {name: 'Your account', exact: true});
+  const language = page.getByRole('combobox', {name: 'Language', exact: true});
+  assert.equal(await language.isVisible(), false);
+  assert.equal(await page.getByRole('button', {name: 'Sign out', exact: true}).isVisible(), false);
+  if (width === 390) await page.getByRole('button', {name: 'Menu', exact: true}).click();
+  await accountButton.press('Enter');
+  await language.waitFor();
+  if (width === 390) assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).isVisible(), false);
+  await page.keyboard.press('Escape');
+  await language.waitFor({state: 'hidden'});
+  assert.ok(await accountButton.evaluate(el => document.activeElement === el));
+  await accountButton.click();
+  await page.mouse.click(10, 500);
+  await language.waitFor({state: 'hidden'});
+  await accountButton.click();
+  await language.selectOption('es');
+  await page.getByRole('button', {name: 'Cerrar sesión', exact: true}).waitFor();
+  assert.equal(await page.locator('html').getAttribute('lang'), 'es');
 });

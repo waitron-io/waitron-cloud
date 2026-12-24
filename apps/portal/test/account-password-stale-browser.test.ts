@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -79,7 +80,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             await page.screenshot({path: `${process.env.ACCOUNT_REQUIRED_RECEIPT_DIR}/${locale}-${theme}-${width}-${flow}.png`});
           }
           const alternate = locale === 'en' ? 'es' : 'en';
-          await page.getByRole('combobox', {name: c.language, exact: true}).selectOption(alternate); await settled();
+          await openAccountMenu(page);await page.getByRole('combobox', {name: c.language, exact: true}).selectOption(alternate); await settled();
           assert.equal(await input.inputValue(), value, 'language changes keep the typed input');
           await page.getByRole('combobox', {name: translations[alternate].language, exact: true}).selectOption(locale); await settled();
           assert.equal(await input.inputValue(), value);

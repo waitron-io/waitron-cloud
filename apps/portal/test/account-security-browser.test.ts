@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {randomBytes, randomUUID} from 'node:crypto';
@@ -201,6 +202,7 @@ test('sign out remains available while a passkey prompt is open', async t => {
         const signOut = page.getByRole('button', {name: c.signout, exact: true});
         await page.locator('.sessions summary').click();
         // Startup work has its own sign-out guards; isolate the browser prompt after it settles.
+        await openAccountMenu(page);
         await signOut.and(page.locator(':enabled')).waitFor();
 
         const options = page.waitForResponse('**/passkeys/registration/options');
@@ -210,6 +212,7 @@ test('sign out remains available while a passkey prompt is open', async t => {
         const revokeCurrent = page.getByRole('button', {name: c.sessionSignOut, exact: true});
         t.diagnostic(JSON.stringify({pending: [...pending.values()], trace}));
         assert.equal(await revokeCurrent.isDisabled(), false);
+        await openAccountMenu(page);
         assert.equal(await signOut.isDisabled(), false);
         await signOut.click();
         await page.getByRole('heading', {name: c.login, exact: true}).waitFor();

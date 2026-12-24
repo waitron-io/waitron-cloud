@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -57,7 +58,7 @@ test(`password-only recognition ${locale} ${colorScheme} ${width}`,async()=>{
     if(process.env.EMAIL_SIGN_IN_RECEIPT_DIR)await page.screenshot({path:`${process.env.EMAIL_SIGN_IN_RECEIPT_DIR}/remember-${locale}-${colorScheme}-${width}.png`,fullPage:true});
     await completeBrowserEmail(f,page,email,locale);await page.getByText(c.accountIntro).waitFor();
     const cookie=(await context.cookies()).find(cookie=>cookie.name==='cloud_browser');assert.ok(cookie?.httpOnly);assert.equal(cookie.sameSite,'Lax');
-    await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByText(c.signedOut).waitFor();
+    await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByText(c.signedOut).waitFor();
     await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);
     const reply=page.waitForResponse('**/api/account/login');await page.getByRole('button',{name:c.login,exact:true}).click();assert.equal((await reply).status(),200);await page.getByText(c.accountIntro).waitFor();
     assert.equal((await f.db.pool.query("SELECT count(*) FROM email_outbox WHERE kind='sign_in_check'")).rows[0].count,'1');

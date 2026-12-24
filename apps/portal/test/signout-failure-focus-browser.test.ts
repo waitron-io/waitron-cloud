@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -42,8 +43,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const signOut=page.getByRole('button',{name:c.signout,exact:true});
-   await signOut.waitFor();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-   await signOut.scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>scrollY>500),true,'the button starts well below the summary');
+   await page.getByRole('button',{name:c.account,exact:true}).waitFor();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+   assert.equal(await page.evaluate(()=>scrollY>500),true,'start well down the account page');
+   await openAccountMenu(page);await signOut.waitFor();
    const waitForHandler=()=>t.waitFor(()=>{assert.equal(handlerEntered,true,'the first logout route handler must enter');},{timeout:4000});
    if(handler==='missing'){
     await signOut.click();let timer:ReturnType<typeof setTimeout>|undefined;
@@ -63,6 +65,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await page.getByText(c.signedOut,{exact:true}).count(),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(process.env.SIGNOUT_FOCUS_RECEIPT_DIR){await mkdir(process.env.SIGNOUT_FOCUS_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.SIGNOUT_FOCUS_RECEIPT_DIR}/${locale}-${theme}-${width}${handler==='normal'?'':`-${handler}`}.png`});}
+   await page.keyboard.press('Escape');
+   await signOut.waitFor({state:'hidden'});
+   assert.equal(await page.getByText(message,{exact:true}).count(),1);
+   await summary.getByText(message,{exact:true}).waitFor();
+   await openAccountMenu(page);
    await signOut.click();await page.getByText(c.signedOut,{exact:true}).waitFor();assert.equal(attempts,2);
    assert.equal(await summary.getByText(message,{exact:true}).count(),0);
   }finally{release();await browser.close();}

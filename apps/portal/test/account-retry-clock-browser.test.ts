@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
@@ -74,7 +75,7 @@ for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280])
       else if (scenario === 'authenticator') await page.evaluate(() => (window as any).app.authenticator.refresh());
       else if (scenario === 'security') await page.evaluate(() => (window as any).app.security.load());
       else if (scenario === 'session') await page.evaluate(() => (window as any).app.session.check());
-      else if (scenario === 'logout') await page.getByRole('button', {name: c.signout, exact: true}).click();
+      else if (scenario === 'logout') { await openAccountMenu(page); await page.getByRole('button', {name: c.signout, exact: true}).click(); }
       else await page.locator('#submit').click();
       await page.waitForFunction(() => (window as any).app.waiting > 0);
       const wait = scenario === 'email' ? 300_000 : 2_000;

@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {prepareBrowserActionWindow} from './fixtures.ts';
 import assert from 'node:assert/strict';
 import {createHmac,randomUUID} from 'node:crypto';
@@ -37,7 +38,7 @@ test('first authenticator sign-in uses an unused adjacent code after enrolment r
     const response=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/account/login/factor');
     await page.locator('input[name=factorProof]').fill(signInCode(secret));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();
     assert.equal((await response).status(),200,'a fresh adjacent proof must sign in after the enrolment step rolls over');await page.getByText(c.accountIntro).waitFor();await prepareBrowserActionWindow(f,page);
-    await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();
+    await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();
     await page.locator('input[name=email]').fill(owner.email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await page.getByText(c.factorLoginHelp,{exact:true}).waitFor();
     const replay=page.waitForResponse(r=>new URL(r.url()).pathname==='/api/account/login/factor');
     await page.locator('input[name=factorProof]').fill(totp(secret,-1));await page.getByRole('button',{name:c.factorVerify,exact:true}).click();

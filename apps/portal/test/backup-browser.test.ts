@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
 import {readFile} from 'node:fs/promises';
@@ -216,7 +217,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    const secondTab=await context.newPage();
    try{
     await secondTab.goto(f.origin+'/account');
-    await secondTab.getByRole('button',{name:c.signout,exact:true}).waitFor();
+    await openAccountMenu(secondTab);await secondTab.getByRole('button',{name:c.signout,exact:true}).waitFor();
     assert.equal(await secondTab.evaluate(stageIsPresent,true),true);
    }finally{await secondTab.close();}
    const replaceSession=(route:import('playwright').Route)=>route.fulfill({json:{accountId:randomUUID(),expiresAt:new Date(Date.now()+60_000).toISOString()}});

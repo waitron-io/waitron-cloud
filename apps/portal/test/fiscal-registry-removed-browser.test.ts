@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -44,7 +45,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account');
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      await page.getByRole('button', {name: c.signout, exact: true}).waitFor();
+      await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).waitFor();
       if (process.env.REGISTRY_REMOVAL_RECEIPT_DIR) {
         await mkdir(process.env.REGISTRY_REMOVAL_RECEIPT_DIR, {recursive: true});
         await page.screenshot({path: `${process.env.REGISTRY_REMOVAL_RECEIPT_DIR}/${locale}-${theme}-${width}.png`, fullPage: true});
@@ -59,7 +60,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('heading', {name: c.recoveryTitle, exact: true}).waitFor();
       assert.equal(await page.locator('h1').evaluate(node => node === document.activeElement), true);
       await page.locator('a.brand').click();
-      await page.getByRole('button', {name: c.signout, exact: true}).click();
+      await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
       await page.getByRole('heading', {name: c.login, exact: true}).waitFor();
       assert.equal(new URL(page.url()).pathname, '/login');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);

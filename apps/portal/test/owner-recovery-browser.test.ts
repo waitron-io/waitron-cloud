@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
 import assert from 'node:assert/strict';
@@ -152,7 +153,7 @@ test('reset link recovers through the real Cloud box decision, then enrolls a ne
 
   const c=translations.en,email=(await f.db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[box.accountId])).rows[0].email;
   const confined=async()=>{const response=await context.request.get(f.origin+'/api/account/installations');assert.equal(response.status(),200);assert.deepEqual((await response.json()).installations.map((i:{installationId:string})=>i.installationId),[box.installationId]);};
-  const signout=async()=>{await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();};
+  const signout=async()=>{await openAccountMenu(page);await page.getByRole('button',{name:c.signout,exact:true}).click();await page.getByRole('heading',{name:c.login,exact:true}).waitFor();};
   const passwordLogin=async()=>{await page.locator('input[name=email]').fill(email);await page.locator('input[name=password]').fill('A fresh box recovered password');await page.getByRole('button',{name:c.login,exact:true}).click();await page.locator('input[name=factorProof]').waitFor();};
   await confined();await signout();await page.getByRole('button',{name:c.passkeySignIn,exact:true}).click();await page.getByText(c.accountIntro,{exact:true}).waitFor();await confined();
   await page.getByRole('button',{name:c.actionProofPasskey,exact:true}).click();await page.getByText(c.actionProofReady,{exact:true}).waitFor();

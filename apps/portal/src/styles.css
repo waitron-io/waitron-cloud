@@ -26,6 +26,14 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
 }
 .account-bar .brand { width: min(100%, 208px); display: grid; align-items: center; min-height: 44px; }
 .account-bar .business { overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-weight: 500; }
+.account-toggle { min-width: 44px; height: 44px; background: none; border: 0; font: inherit; color: inherit; }
+#account-menu {
+  inset: 56px 16px auto auto; margin: 0; padding: 16px; width: min(240px, 85vw);
+  box-sizing: border-box; border: 1px solid var(--wt-color-border);
+  background: var(--wt-color-surface-raised); color: inherit;
+}
+#account-menu .language { margin-bottom: 16px; font-size: 1rem; }
+#account-menu select { min-height: 44px; }
 .phone-menu { display: none; }
 .account-bar ~ :is(main, footer) { grid-column: 2; min-width: 0; margin: 24px 32px; }
 .account-nav {
@@ -46,7 +54,7 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
   #portal:has(> .account-bar) { grid-template-columns: minmax(0, 1fr); grid-template-rows: 96px 1fr auto; }
   .account-bar { grid-template-columns: auto minmax(0, 1fr) auto; grid-template-rows: 52px 44px; padding: 0 16px; gap: 0 12px; }
   .account-bar .brand { grid-column: 1 / 3; width: min(100%, 215px); }
-  .account-bar .language { grid-area: 1 / 3; }
+  .account-bar .account-toggle { grid-area: 1 / 3; }
   .phone-menu { display: block; grid-area: 2 / 1; min-width: 44px; height: 44px; background: none; border: 0; font: inherit; color: inherit; }
   .account-bar .business { grid-area: 2 / 2 / 3 / -1; }
   .account-bar ~ :is(main, footer) { grid-column: 1; margin: 16px; }

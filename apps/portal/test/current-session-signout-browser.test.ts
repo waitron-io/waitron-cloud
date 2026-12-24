@@ -1,4 +1,4 @@
-import {openNavigation} from './open-account-menu.ts';
+import {openAccountMenu, openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -107,7 +107,9 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
           await openNavigation(page, c);
           await venues.click();
           await installations;
+          await openAccountMenu(page);
           await signOut.click({trial: true});
+          await page.keyboard.press('Escape');
         }
         holdEntry = true;
         const check = page.waitForRequest('**/api/account/session');
@@ -115,6 +117,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         await (onVenues ? venues : page.getByRole('link', {name: c.accountLink, exact: true})).click();
         await check;
         if (!onVenues) await page.locator('.sessions summary').click();
+        if (readiness !== 'session revoke') await openAccountMenu(page);
         const button = readiness === 'session revoke'
           ? page.getByRole('button', {name: c.sessionRevoke, exact: true}) : signOut;
         await button.evaluate(element => element.scrollIntoView({block: 'center'}));
@@ -148,6 +151,7 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
           else await app.session.check();
         }, scenario);
       } else if (scenario === 'logout') {
+        await openAccountMenu(page);
         await page.getByRole('button', {name: c.signout, exact: true}).click();
       } else {
         const recheck = ['navigate-away', 'single-navigation', 'navigate-signup', 'new-session', 'navigate-protected'].includes(scenario) ? page.waitForRequest('**/api/account/session') : undefined;

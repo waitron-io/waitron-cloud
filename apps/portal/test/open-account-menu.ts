@@ -6,3 +6,7 @@ export async function openNavigation(page: Page, c: Copy) {
     await page.getByRole('button', {name: c.menu, exact: true}).click();
   }
 }
+
+export async function openAccountMenu(page: Page) {
+  await page.locator('header button[popovertarget="account-menu"]').click();
+}
