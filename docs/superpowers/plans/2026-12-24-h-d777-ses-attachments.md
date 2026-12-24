@@ -24,8 +24,10 @@ with no file. No new report format, dependency, AWS access, real email or rollou
 - [ ] **Red.** In `test/relay-ses-smtp.test.ts` add “SES keeps invoice and receipt PDFs
   and the daily report link”. Reuse `invoice` and `dailyReportTotals` from
   `test/fixtures/paid-relay.ts`. Send through the same local setup as the probe.
-  Check each accepted message in `smtp.captured`. Require one PDF for plain F1 and linked F2.
-  These cover the two invoice template paths in `relay-smtp.ts:28–33`.
+  Check each accepted message in `smtp.captured`. Require exactly one attachment for plain F1, corrective R1 and linked F2.
+  Use a 2 KiB synthetic PDF with every byte value. Join wrapped attachment lines before decoding.
+  Assert the F2 link survives (https://cafe.example.test/_order/o/abcdefghijklmnop).
+  The daily report contract specifies no file (docs/transactional-email-relay-contract.md:530).
   Run the command below and confirm the count fails with zero PDFs received.
 - [ ] **Fix.** Export `RelayTemplate` from `src/relay-smtp.ts`. In `src/smtp-mailer.ts`
   use `RelayTemplate & {replyTo?: string}` for the renderer’s result. Pass only the
@@ -33,15 +35,15 @@ with no file. No new report format, dependency, AWS access, real email or rollou
   addresses unchanged and file and URL access disabled.
 - [ ] **Green.** Run the same command again. Decode each received PDF and compare its
   bytes, filename and `application/pdf` type with the fixture. Check the links and
-  report totals above. Record the local result and outstanding live checks in `docs/backlog.md`.
+  report totals above. Record the local result and outstanding live checks (Amazon acceptance up to the 1 MiB limit and display in mail apps) in `docs/backlog.md`.
 
 `pnpm --dir packages/registration exec node --test test/relay-ses-smtp.test.ts`
 
-**Size.** Five files, about 5 product lines and 35 test lines added.
+**Size.** Five files, about 5 product lines and 45 test lines added.
 
 Land-check:
 product: 4-8
-tests: 25-50
+tests: 30-60
 files:
 - docs/backlog.md
 - docs/superpowers/plans/2026-12-24-h-d777-ses-attachments.md
