@@ -32,11 +32,10 @@ Status: open. Production qualification remains unfinished.
   owner-confirmed Cloud replacement issues fresh installation and tunnel keys.
   Only a verified snapshot can be approved. Production activation remains separate work.
   Use Cloud-managed recovery keys by default for the stream and managed snapshots:
-  an authorised owner must not need the original server. Restoring a kept backup needs
-  the restaurant's master key. No key means no restore. Preserve the existing owner-held
-  key model for customer-managed archives.
-  24 December 2026: restoring a retained snapshot also needs the venue's master key, from its recovery pack
-  ([contract](../waitron-integration-contract.md#the-mark-in-each-backup)).
+  an authorised owner must not need the original server. Restoring a retained snapshot
+  needs the venue's master key, from its recovery pack
+  ([contract](../waitron-integration-contract.md#the-mark-in-each-backup)). No key means
+  no restore. Preserve the existing owner-held key model for customer-managed archives.
   Normally restore the latest recoverable continuous Litestream backup. Retained
   snapshots provide point-in-time archives and recovery if continuous backup data
   disappears. Start with daily snapshots retained for 30 days and monthly snapshots

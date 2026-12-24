@@ -420,7 +420,7 @@ has local synthetic transfer/concurrency evidence through that ceiling; deployme
 uplinks, actual archive assembly/restoration and live-provider validation remain open.
 Callers own and close their object clients.
 
-## Recover a test venue without copying keys
+## Recover a test venue from Cloud
 
 Start with **Restore from Waitron Cloud** on the replacement server's setup screen.
 Open its Cloud link, sign in as an owner and enter the eight-digit code shown on the
@@ -433,7 +433,8 @@ Confirm that the old server and any surviving server with newer data are stopped
 or permanently unavailable.
 
 Return to the replacement after approval. For a snapshot, choose a checked copy
-in setup, review its capture time and confirm the restore. Refresh the list if
+in setup, enter that copy's master key or choose its recovery pack, review its capture
+time and confirm the restore. Refresh the list if
 the copy is no longer available. Waitron validates the encrypted archive after
 downloading it. If Waitron refuses the copy during **Review backup**, choose another
 checked copy in setup. The same approval covers it until Cloud records the restore,

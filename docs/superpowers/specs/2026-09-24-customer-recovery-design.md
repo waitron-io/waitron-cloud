@@ -3,8 +3,8 @@
 > 24 December 2026 (D766): the box can choose another checked copy until Cloud records the
 > restore. See [the current contract](../../waitron-integration-contract.md#choosing-a-checked-snapshot-on-the-box).
 >
-> 24 December 2026: The person types the master key. Restoring a kept backup needs the restaurant's
-> master key. No key means no restore. See
+> 24 December 2026: the person enters the chosen snapshot's master key or chooses the recovery
+> pack that holds it. No key means no restore. See
 > [the contract](../../waitron-integration-contract.md#the-mark-in-each-backup).
 
 Continue the authorised local integration sequence. An owner should recover a failed

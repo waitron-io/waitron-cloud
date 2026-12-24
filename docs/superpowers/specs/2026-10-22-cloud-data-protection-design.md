@@ -261,8 +261,8 @@ exclude keys/payloads from logs; a billing contact alone cannot obtain the datab
 Warn plainly: **You are now responsible for keeping your fiscal records. Download and
 check your copies.** Do not invent a fiscal retention period or change any fiscal row.
 
-> 24 December 2026, on the portable decryption key above: That key opens the database. The sealed
-> secrets still need the restaurant's master key. See
+> 24 December 2026, on the portable decryption key above: that key opens the database. The sealed
+> secrets still need the venue's master key. See
 > [the contract](../../waitron-integration-contract.md#the-mark-in-each-backup).
 
 At effective end, stop uploads, scheduled captures, translation, messaging and support

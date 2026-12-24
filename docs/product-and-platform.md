@@ -243,8 +243,8 @@ deletion and subscription cancellation still need their own policies.
 
 You can restore onto a replacement server yourself without waiting for staff approval
 or assistance, subject to your account's recovery permissions.
-The agreed journey is to install Waitron, sign into Cloud, choose your venue and
-restore its backup. The agreed interface defaults to the latest recoverable
+The agreed journey is to install Waitron, sign into Cloud, choose your venue, give its
+master key and restore its backup. The agreed interface defaults to the latest recoverable
 continuous backup and lets you explicitly choose a retained snapshot. Show the
 recovery point's time before confirmation, so falling back to older data is visible.
 
@@ -258,10 +258,11 @@ safe activation of the replacement with Waitron's recovery logic.
 
 Confirmed default: Cloud-managed backups, including retained snapshots, support
 recovery through your authorised Cloud account. Cloud keeps the key that opens the
-database copy. Restoring a kept backup needs the restaurant's master key. No key means
-no restore. Cloud must protect and supply the recovery secrets needed by an
-authorised replacement even when the original server is lost. The recovery service
-therefore has the technical ability to open the database in these backups. Staff access still
+database copy. Restoring a retained snapshot also needs the venue's master key, from its
+recovery pack ([contract](waitron-integration-contract.md#the-mark-in-each-backup)). No key
+means no restore. Cloud must protect the key it keeps and supply it to an authorised
+replacement even when the original server is lost. The recovery service therefore has the
+technical ability to open the database in a retained snapshot. Staff access still
 requires the agreed approval and audit controls; service access does not grant staff
 routine access to customer data.
 
@@ -303,7 +304,7 @@ The venue, subscription and customer-facing addresses carry across automatically
 2. Choose your existing venue and **Replace server**.
 3. Select the recovery point, defaulting to the latest continuous backup, with a
    retained snapshot available as an explicit alternative.
-4. Restore and verify the data before enabling trading.
+4. Give the venue's master key, then restore and verify the data before enabling trading.
 5. Complete the handover under Waitron's recovery rules, retire the old server's Cloud
    credentials and move remote access to the replacement.
 

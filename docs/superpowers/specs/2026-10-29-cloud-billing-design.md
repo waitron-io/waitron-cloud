@@ -388,8 +388,9 @@ sounds better").
    administrator sign-in. Restoring needs no key from the person: Cloud holds it. If nobody
    signs in within 30 minutes, the copy shuts down (driver's call for the limit).
 
-   > 24 December 2026: Restoring a kept backup needs the restaurant's master key. No key means no
-   > restore. See [the contract](../../waitron-integration-contract.md#the-mark-in-each-backup).
+   > 24 December 2026: "needs no key from the person" is no longer true. The emergency start
+   > needs the venue's master key typed in, also from the live stream (owner, 21 November 2026).
+   > No key means no restore.
 
 7. **The administrator signs in to that copy**, with their own Waitron password and
    authenticator code, which came across in the backup. Cloud never checks staff

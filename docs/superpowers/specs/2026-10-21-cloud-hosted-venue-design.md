@@ -244,8 +244,8 @@ Verification must restore the exact artifact in isolation without activation, fi
 
 Keep backup decryption, application vault access, installation credentials, membership keys and staff TLS private keys separate. Cloud-managed recovery must work without the original server or an owner-saved backup key, preserving required old key versions. Customer-managed archives keep owner-held custody. Staff TLS keys belong to the endpoint, even when hosted; access still follows approved support controls. A hosted external vault requires the integration contract's `external-vault-archive-v2` dependency before capture/restore can omit a bundled vault key. A947's proposed on-site shared credential ring is not approval of Cloud custody. Test lost-server recovery and key rotation before retirement of any retained key dependency.
 
-> 24 December 2026, on recovery without an owner-saved backup key above: Restoring a kept backup needs
-> the restaurant's master key. No key means no restore. See
+> 24 December 2026, on recovery without an owner-saved backup key above: restoring a retained snapshot
+> needs the venue's master key. No key means no restore. See
 > [the contract](../../waitron-integration-contract.md#the-mark-in-each-backup).
 
 The owner chose AWS's key service for machine-scoped restore/verification. Human
