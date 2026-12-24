@@ -869,6 +869,14 @@ If the approving sign-in has ended or expired, machine `read` and `restored`
 return `403 {"error":"proof_required"}`. Authorise the same pending recovery
 again on `/recover` with fresh proof and both confirmations before retrying.
 
+Each time Cloud releases a snapshot to a box, the account log records
+`Cloud recovery copy released`, the request ID and the snapshot ID. A box can download
+several copies under one approval, and its `backup_recoveries` row names only the last one
+chosen. Find the venue in that table, where `id` is the request ID. The one-host stack
+keeps at most about 10 MB of this log and loses it when the account container is
+replaced, so save the lines you need before an update. Continuous recovery writes no such
+line.
+
 Recovery has the same measured shared-address and known-ID trade-offs as pairing.
 Twelve concurrent fresh-key starts behind one address admit 10 and refuse two. Random
 UUID guesses do not spend a real request's code budget, while five concurrent wrong
@@ -878,7 +886,8 @@ deployment threat assessment.
 
 See the [wire contract](../../docs/superpowers/specs/2026-09-24-customer-recovery-design.md)
 and [local walkthrough](../../docs/local-backups.md#recover-a-test-venue-without-copying-keys).
-These endpoints refuse production venues and continuous records. Recovery reports do
+These endpoints refuse a production venue unless customer snapshot settings are on. Those
+settings accept snapshots only, and so does every version-2 request. Recovery reports do
 not enrol a replacement, change routing or establish permission to trade.
 
 ## Optional authenticator app

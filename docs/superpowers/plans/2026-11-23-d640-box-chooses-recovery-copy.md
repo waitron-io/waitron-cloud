@@ -1,5 +1,8 @@
 # D640 · Choose the recovery copy on the box
 
+> 24 December 2026 (D766): the box can choose another checked copy until Cloud records the
+> restore. See [the current contract](../../waitron-integration-contract.md#choosing-a-checked-snapshot-on-the-box).
+
 “Why? it would be much friendlier to do it from the box” (owner, quoted in Lane A’s
 19:00 note and the D640 queue, 23 November). Cloud approves snapshot recovery for
 the venue. The box lists its checked copies newest first and binds recovery to the

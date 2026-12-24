@@ -73,14 +73,23 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
   if(action==='select')return machineJson(await recovery.select(body.id!,proof));
   if(action==='info')return machineJson(await recovery.target(body.id!,'info',proof));
   if(action==='restored'){await recovery.target(body.id!,'restored',proof);return machineJson({...('version' in body&&body.version===2?{version:2 as const}:{}),status:'restored'});}
-  let permission:VenuePermission|undefined,destination:string|undefined;
+  let permission:VenuePermission|undefined,destination:string|undefined,pointId:string|undefined;
+  // The proof signs the archive digest, which two copies can share.
+  const sameCopy=(access:RecoveryAccess)=>{
+   if('point' in access){
+    if(pointId!==undefined&&access.point.id!==pointId)throw new Error('backup.invalid_proof');
+    pointId=access.point.id;
+   }
+   return access;
+  };
   const read=async()=>{
-   if(captures.planMode!=='test-venue-levels')return recovery.target(body.id!,'read',proof);
+   if(captures.planMode!=='test-venue-levels')return sameCopy(await recovery.target(body.id!,'read',proof));
    return transaction(pool,async client=>{
     const access=await new BackupRecovery(pool,captures.vault,origin,client,captures.planMode,captures.customerSnapshotsOnly).target(body.id!,'read',proof);
     // Target admission holds venue authority through this snapshot; provider work happens after commit.
     const current=await readVenuePermissions(client,'stream' in access?access.stream.venueId:access.point.venueId,'test-venue-levels');
     if(permission&&(current.revision!==permission.revision||current.organisationId!==permission.organisationId||current.legalBusinessId!==permission.legalBusinessId||current.venueId!==permission.venueId))throw new Error('backup.conflict');
+    sameCopy(access);
     const currentDestination=recoveryDestination(access);
     if(destination!==undefined&&currentDestination!==destination)throw new Error('backup.conflict');
     permission??=current;destination??=currentDestination;
@@ -97,7 +106,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
    return machineJson({source:current.source,recoveryKit,operationExpiresAt:current.operationExpiresAt});
   }
   const grant=await captures.grant(first.location,{kind:'restore',bucket:first.location.bucket,scope:first.point.objectKey});
-  // Owner cancellation can commit while the provider issues credentials. Recheck before disclosing keys.
+  // Cancellation or another choice of copy can commit while the provider issues credentials. Recheck before disclosing keys.
   const current=await read(),expires=Date.parse(grant.expiresAt);
   if(!Number.isFinite(expires)||expires<=Date.now()||expires>Date.now()+901000||!grant.credentials.accessKeyId||!grant.credentials.secretAccessKey||!grant.credentials.sessionToken)throw new AccountHttpError(503,'temporarily_unavailable');
   if(!('point' in current))throw new AccountHttpError(503,'temporarily_unavailable');
