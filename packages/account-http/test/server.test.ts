@@ -468,6 +468,11 @@ test('CLI exposes only encrypted export with configured staging and requires a s
   const settings={...backupSettings(),CLOUD_INSTALLATION_ISSUER_KEY:key,CLOUD_BACKUP_STAGE_ROOT:root};
   const stage=join(root,'exit-download');
   if(configured)await mkdir(stage);
+  if(configured&&process.platform!=='linux'){
+   const refused=await cli(settings).exited;
+   assert.equal(refused.code,1);assert.match(refused.stderr,/requires Linux flock/);
+   assert.deepEqual(await readdir(root),['exit-download']);continue;
+  }
   const server=cli(configured?settings:{});
   try{
    const port=await server.ready();

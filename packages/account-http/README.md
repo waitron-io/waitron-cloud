@@ -723,7 +723,7 @@ Switching organisation or account clears the open catalogue.
 
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
 `"cursor":"<nextCursor>"` from the preceding response. Send the session cookie, exact
-Origin and CSRF token. This read does not renew your session. The list and non-range downloads share
+Origin and CSRF token. This read does not renew your session. The list and download requests except range reads share
 30 requests per account per minute across API workers. A cursor belongs to one venue, including
 when its boundary snapshot is subsequently deleted.
 

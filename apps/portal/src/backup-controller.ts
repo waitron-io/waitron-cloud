@@ -5,7 +5,7 @@ import type {Copy} from './locale.ts';
 import type {BackupDownload,BackupExport,BackupPage} from './backup-types.ts';
 export class BackupController {
  venueId:string|undefined;page:BackupPage|undefined;selected:string|undefined;selectedSource:'continuous'|'snapshot'|undefined;pending=false;
- downloadProof=false;downloadError:keyof Copy|undefined;
+ exporting=false;downloadProof=false;downloadError:keyof Copy|undefined;
  #listError:keyof Copy|undefined;
  #exportManifest:BackupExport['manifest']|undefined;
  #download:AbortController|undefined;
@@ -21,7 +21,7 @@ export class BackupController {
  cancelDownload(){
   this.downloadError=undefined;
   this.#exportManifest=undefined;
-  this.#download?.abort();this.#download=undefined;this.downloadProof=false;
+  this.exporting=false;this.#download?.abort();this.#download=undefined;this.downloadProof=false;
  }
  get downloading(){return !!this.#download;}
  get exportManifest(){return this.#exportManifest;}
@@ -50,6 +50,7 @@ export class BackupController {
    return;
   }
   if(action==='download')this.#exportManifest=undefined;
+  this.exporting=action==='download';
   const transfer=new AbortController();this.#download=transfer;this.downloadError=undefined;this.#listError=undefined;this.#changed();
   const renewProof=async()=>{
    if(!refreshProof||transfer.signal.aborted)return false;
@@ -78,11 +79,11 @@ export class BackupController {
      result.code==='download_too_large'?'snapshotDownloadTooLarge':
      result.code==='restore_key_unavailable'?'snapshotRestoreKeyUnavailable':
      result.code==='database_storage_unavailable'?(action==='download'?'snapshotBackupStorageUnavailable':'snapshotDatabaseStorageUnavailable'):
-     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':'snapshotDownloadUnavailable';
+     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':result.status===410?'snapshotDownloadUnavailable':'requestFailed';
     this.downloadProof=result.code==='proof_required'||result.code==='enrollment_required';
     if(result.code==='enrollment_required')document.dispatchEvent(new Event(enrollmentRequiredEvent));
    }
-  }finally{if(this.#download===transfer){this.#download=undefined;this.#changed();}}
+  }finally{if(this.#download===transfer){this.exporting=false;this.#download=undefined;this.#changed();}}
  }
  async load(next=false){
   if(!this.#account||!this.venueId||this.pending||this.waiting||(next&&!this.page?.nextCursor))return;

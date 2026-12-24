@@ -493,14 +493,15 @@ test('owner export releases only encrypted files and commits history and mail to
   (SELECT count(*)::int FROM email_outbox WHERE kind='backup_downloaded') AS mail`,[venueId])).rows[0],{events:released,mail:released});
  let released=0;
  for(const mode of ['existing','test-free-paid','test-venue-levels'] as const){
+  let reads=0;
   const send=exitDownload(f,mode,async(key,options)=>{
-   const data=f.objects.get(key)!;
+   reads++;const data=f.objects.get(key)!;
    return stageReadable(Readable.from([data]),data.length,options);
   },db.pool,{stageRoot,enabled:true});
   if(mode==='existing'){
    assert.deepEqual(await (await send('export')).json(),{error:'restore_key_unavailable'});
    const limited=await send('export',point.id,{maxBytes:String(source.length+21)});
-   assert.equal(limited.status,413);
+   assert.equal(limited.status,413);assert.equal(reads,1);
    assert.deepEqual(await limited.json(),{error:'download_too_large'});
    await counts();
    assert.deepEqual(await readdir(stageRoot),[]);

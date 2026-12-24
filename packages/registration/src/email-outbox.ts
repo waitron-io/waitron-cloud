@@ -101,7 +101,7 @@ export class EmailOutbox {
   async enqueueBackupDownload(client:PoolClient,organisationId:string,accountId:string,venueId:string,venueName:string|null){
     const owner=(await this.#venueOwners(client,organisationId)).find(o=>o.accountId===accountId);
     if(!owner)throw Error('backup.unavailable');
-    return this.enqueue(client,'backup_downloaded',{email:owner.email,locale:owner.locale,venueId,venueName});
+    return this.enqueue(client,'backup_downloaded',{email:owner.email,locale:owner.locale,venueId,venueName,downloadedAt:new Date().toISOString()});
   }
 
   async enqueueVenueSigningLoss(client:PoolClient,venueId:string,organisationId:string,domain:string){
@@ -184,7 +184,7 @@ export class EmailOutbox {
     } else if (kind === 'backup_downloaded' || kind === 'password_changed' || kind === 'email_changed' || kind === 'operator_notice') {
       if (kind === 'backup_downloaded') {
         if (!validBackupDownloadNotice(message)) throw new Error('Invalid queued email');
-        content = {email:message.email, venueId:message.venueId, venueName:message.venueName};
+        content = {email:message.email, venueId:message.venueId, venueName:message.venueName,downloadedAt:message.downloadedAt};
       }
       if (kind === 'operator_notice' && 'event' in message) {
         if (!validOperatorWarning(message)) throw new Error('Invalid queued email');

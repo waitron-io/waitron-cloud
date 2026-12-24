@@ -28,6 +28,8 @@ Recheck access, then commit history and the owner email together once per finish
 
 Watcher, 24 Dec 02:14. Share the LAN worker's exclusive directory lock and startup cleanup with the account CLI. Check a browser's memory limit before recording or releasing a file. Test a leftover stage, a second process and a browser without disk storage.
 
+Watcher, 24 Dec 02:20, lane P read 1. Use the existing loading button and in-place form refusal. Email every owner with the venue in the subject and the downloading account and time in the body. Migration 068 permits one owner per organisation.
+
 PR 1 landed. Proof needs PR 3. Screen and controller offer **Download backup** beside every practice and real result, even refused or unchecked. After fresh password and code, a missing key saves nothing and shows “This copy has no usable restore key.” / “Esta copia no tiene una clave de restauración válida.”
 
 Use the stored source box ID for `waitron-<time>-<box id>-<copy id>.backup.enc`. Never request the master key in the portal.
@@ -57,6 +59,7 @@ files:
 - deploy/test-cloud/runtime.mjs
 - packages/account-http/src/exit-stage.ts
 - apps/portal/src/api.ts
+- apps/portal/src/styles.css
 - deploy/test-cloud/capture-mailer.mjs
 - deploy/test-cloud/capture-mailer.test.mjs
 - packages/account-http/src/{backups,app,server-cli}.ts

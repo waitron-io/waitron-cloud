@@ -33,6 +33,7 @@ process.once('SIGINT', stop); process.once('SIGTERM', stop);
 try {
   if (process.argv.length !== 2 || !process.env.DATABASE_URL || !process.env.CLOUD_EMAIL_ACTIVE_KEY_ID || !process.env.CLOUD_EMAIL_KEYS) throw new Error();
   const stageRoot=process.env.CLOUD_BACKUP_STAGE_ROOT;
+  if(stageRoot && process.platform!=='linux')throw Error('backup.stage_platform');
   if(stageRoot && process.env.CLOUD_EXIT_STAGE_LOCKED!=='1'){
     const args=await exitWorkerArgs(stageRoot,process.argv.slice(1));
     process.execve!('/usr/bin/env',['env','flock',...args],{...process.env,CLOUD_EXIT_STAGE_LOCKED:'1'});
@@ -140,7 +141,9 @@ try {
   const reason=error instanceof Error?error.message:'';
   const bindCode=error instanceof Error?(error.cause as NodeJS.ErrnoException|undefined)?.code:undefined;
   const bindDetail=bindCode==='EADDRINUSE'||bindCode==='EADDRNOTAVAIL'?` (${bindCode})`:'';
-  console.error(reason==='cloud_operator_account_invalid'
+  console.error(reason==='backup.stage_platform'?'CLOUD_BACKUP_STAGE_ROOT requires Linux flock'
+    :reason==='test_cloud.exit_stage'?'CLOUD_BACKUP_STAGE_ROOT requires a private directory'
+    :reason==='cloud_operator_account_invalid'
     ?'Account server requires a lowercase UUID in CLOUD_OPERATOR_ACCOUNT_ID'
     :reason==='production_guest_menu_invalid'
     ?'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans'

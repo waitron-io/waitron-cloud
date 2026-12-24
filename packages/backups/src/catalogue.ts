@@ -363,10 +363,12 @@ export class BackupCatalogue {
     await fence(client);
     return {storage, selected};
   }
-  async #stageExit(venueId: string, pointId: string, fence: MutationFence, requestSignal: AbortSignal, rangeOwner?: ExitDownloadOwner, exporting = false) {
+  async #stageExit(venueId: string, pointId: string, fence: MutationFence, requestSignal: AbortSignal, rangeOwner?: ExitDownloadOwner, exporting = false, outputLimit?:number) {
     const deadline = new PublicationDeadline(Date.now() + (rangeOwner || exporting ? 25_000 : 10_000));
     const signal = AbortSignal.any([deadline.signal, requestSignal]);
-    const maxBytes = rangeOwner || exporting ? MAX_OBJECT_BYTES : exitDownloadMaxBytes;
+    // Version 2 replaces the 49-byte Cloud header with a 71-byte header.
+    const maxBytes = outputLimit!==undefined ? Math.min(MAX_OBJECT_BYTES,outputLimit-22)
+      : rangeOwner || exporting ? MAX_OBJECT_BYTES : exitDownloadMaxBytes;
     const read = () => transaction(this.#pool, client => this.#exitPoint(client, venueId, pointId, fence, deadline, maxBytes, exporting));
     const first = await deadline.run(read);
     signal.throwIfAborted();
@@ -448,7 +450,7 @@ export class BackupCatalogue {
 
   async exportSnapshot(venueId:string, pointId:string, fence:MutationFence, signal:AbortSignal, released:MutationFence, maxBytes?:number) {
     if (!this.#exitRanges) backupFail('unavailable');
-    const {source,slot}=await this.#stageExit(venueId,pointId,fence,signal,undefined,true);
+    const {source,slot}=await this.#stageExit(venueId,pointId,fence,signal,undefined,true,maxBytes);
     if (!slot) backupFail('unavailable');
     try {
       const file=join(slot.directory,'export');

@@ -100,10 +100,9 @@ export function accountMail(origin: URL, kind: AccountMailKind, message: Account
   const text = copy[locale];
   if (kind === 'backup_downloaded') {
     if (!validBackupDownloadNotice(message)) throw new Error('Invalid account email');
-    const venue = message.venueName?.trim() || message.venueId;
-    return locale === 'es'
-      ? {subject:'Copia de seguridad descargada',text:`Se ha descargado una copia de seguridad de ${venue}.`}
-      : {subject:'Backup downloaded',text:`A backup of ${venue} was downloaded.`};
+    const venue = message.venueName?.trim().replace(/[\r\n]+/g,' ') || (locale==='es'?'ID del local: ':'Venue ID: ')+message.venueId;
+    const subject=locale==='es'?`Se ha descargado una copia de seguridad de ${venue}`:`A backup of ${venue} was downloaded`;
+    return {subject,text:`${message.email} · ${mailDateTime(message.downloadedAt,locale)}`};
   }
   if (kind === 'billing_trial_reminder') {
     if (!validBillingTrialReminder(message)) throw new Error('Invalid account email');

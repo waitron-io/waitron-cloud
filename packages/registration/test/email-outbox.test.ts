@@ -527,7 +527,7 @@ test('encrypted service alerts retain legacy transitions and the reminder discri
 });
 
 test('a backup download delivers the venue and owner language once without a token', async () => {
-  const notice = {email:'owner@example.test', locale:'es' as const, venueId:randomUUID(), venueName:'Garden'};
+  const notice = {email:'owner@example.test', locale:'es' as const, downloadedAt:'2026-12-24T11:00:00Z',venueId:randomUUID(), venueName:'Garden'};
   await transaction(pool, client => outbox.enqueue(client, 'backup_downloaded', notice));
   assert.equal((await row()).token_hash, null);
   const notices: unknown[] = [];

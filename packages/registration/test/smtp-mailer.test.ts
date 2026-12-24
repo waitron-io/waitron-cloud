@@ -304,7 +304,7 @@ test('SMTP sends a download notice without a token and rejects a missing venue b
   const mailer=createSmtpAccountMailer({...base,port:smtp.port},{ca:cert}),email=message().email;
   await assert.rejects(mailer.sendBackupDownloaded({email},context()),{code:"delivery_rejected"});
   assert.equal(smtp.connections,0);
-  const notice={email,venueId:randomUUID(),venueName:'Olive House'};
+  const notice={email,downloadedAt:'2026-12-24T11:00:00Z',venueId:randomUUID(),venueName:'Olive House'};
   await mailer.sendBackupDownloaded(notice,context());
   assert.deepEqual(smtp.data[0]!.to,[email]);
   assert.match(readable(smtp.data[0]!.raw),/A backup of Olive House was downloaded/);

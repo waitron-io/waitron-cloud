@@ -24,13 +24,15 @@ export function backupScreen(app:PortalApp,venueId:string){
  const states={pending:c.snapshotPending,verified:c.snapshotVerified,failed:c.snapshotFailed};
  const date=(s:string)=>formatDateTime(s,app.locale);
  const exit=b.page?.exitRecovery;
- const exported=b.exportManifest;
+ const exported=b.exportManifest,actions=b.canDownload('download')||b.canDownload('download-database');
+ const refusal=actions&&b.downloadError;
+ const loading=b.exporting&&!b.downloadProof;
  return html`<section aria-label=${c.snapshotHistory}><h4>${c.snapshotHistory}</h4>
   <p>${c.snapshotPurpose}</p><p>${c.recoveryUnavailable}</p>
   ${exit?html`<dl><dt>${c.snapshotServiceEnded}</dt><dd><time datetime=${exit.effectiveEndAt}>${formatDateTime(exit.effectiveEndAt,app.locale,'UTC')}</time></dd>
    <dt>${c.snapshotDownloadDeadline}</dt><dd><time datetime=${exit.deadlineAt}>${formatDateTime(exit.deadlineAt,app.locale,'UTC')}</time></dd></dl>
    ${exit.expired?html`<p role="status">${c.snapshotDownloadsEnded}</p>`:html`<p>${c.snapshotFiscalWarning}</p>`}`:nothing}
-  ${b.error?html`<p role="alert">${c[b.error]}</p>`:nothing}${permissionActions(app,b.error)}
+  ${b.error&&!refusal?html`<p role="alert">${c[b.error]}</p>`:nothing}${permissionActions(app,b.error)}
   ${b.pending||b.downloading?html`<p role="status">${c.wait}</p>`:nothing}
   ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}
   ${b.page&&!b.page.points.length?html`<p>${c.noSnapshots}</p>`:nothing}
@@ -41,11 +43,11 @@ export function backupScreen(app:PortalApp,venueId:string){
     <p>${selected.verification==='verified'?c.snapshotDataChecked:selected.verification==='failed'?c.snapshotIntegrityFailed:c.snapshotCheckUnavailable}</p>
     ${selected.protection?html`<p>${selected.protection==='recovery'?c.snapshotRecoveryHold:c.snapshotFallback}</p>`:nothing}`:nothing}
   <p class="help">${c.snapshotRetentionHelp}</p>
-  ${b.canDownload('download')||b.canDownload('download-database')?html`<p>${c.snapshotLaterChanges}</p><div class="snapshot-actions">
+  ${actions?html`<p>${c.snapshotLaterChanges}</p><wt-form-actions class="in-place" .error=${refusal&&refusal!=='snapshotDownloadProof'?c[refusal]:''}>
    ${b.canDownload('download-database')?html`<wt-button .disabled=${disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download-database');}}>${c.snapshotDownloadDatabase}</wt-button>`:nothing}
-   ${b.canDownload('download')?html`<wt-button .disabled=${disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download');}}>${c.snapshotDownload}</wt-button>`:nothing}
-   ${b.canDownload('download-manifest')?html`<wt-button .disabled=${!exported||disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download-manifest');}}>${c.snapshotDownloadManifest}</wt-button>`:nothing}</div>
-   ${exported?html`<p role="status">${c.snapshotMasterKey} <span>${masterKeyName(exported)}</span></p>`:nothing}
+   ${b.canDownload('download')?html`<wt-button .loading=${loading} .disabled=${!loading&&(disabled||app.actionProof.pending)} @click=${()=>{void app.downloadBackup('download');}}>${c.snapshotDownload}</wt-button>`:nothing}
+   ${b.canDownload('download-manifest')?html`<wt-button .disabled=${!exported||disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download-manifest');}}>${c.snapshotDownloadManifest}</wt-button>`:nothing}</wt-form-actions>
+   ${exported?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(exported)}</span></p>`:nothing}
    ${b.downloadProof?(b.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:accountActionProofScreen(app)):nothing}`:nothing}
   <div class="snapshot-actions"><wt-button .disabled=${disabled} @click=${()=>{void b.load();}}>${c.latestSnapshots}</wt-button>
    ${b.page?.nextCursor?html`<wt-button .disabled=${disabled} @click=${()=>{void b.load(true);}}>${c.olderSnapshots}</wt-button>`:nothing}

@@ -195,7 +195,7 @@ test('database download forwards server refusals and the enrollment event',async
   let enrollment=0;
   document.addEventListener(enrollmentRequiredEvent,()=>{enrollment++;});
   await f.controller.download('download-database');
-  assert.equal(f.controller.error,'snapshotDownloadUnavailable');
+  assert.equal(f.controller.error,'requestFailed');
   locked=false;
   await f.controller.download('download-database');
   assert.equal(f.controller.error,'pairEnrollment');

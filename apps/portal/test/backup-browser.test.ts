@@ -106,12 +106,11 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await captureWindow('open');
   assert.deepEqual(page.viewportSize(),viewport);
   await saveDatabase.click();
-  const proofPrompt=page.getByRole('alert').filter({hasText:locale==='en'?'Verify it’s you before downloading.':'Verifica que eres tú antes de descargar.'});
-  await proofPrompt.waitFor();
+  const proofPrompt=page.locator('#action-proof-heading');
+  await proofPrompt.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');
   await page.locator('wt-input[name=actionProofCode] input').fill('1'.repeat(32));
   await page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true}).click();
   await page.getByText(c.actionProofReady,{exact:true}).waitFor();
-  assert.equal(await proofPrompt.count(),0);
   const [database]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveDatabase.click()]);
   assert.equal(database.suggestedFilename(),`waitron-backup-${verifiedId}.venue.db`);
   assert.deepEqual(await readFile((await database.path())!),venueDatabase);
@@ -127,7 +126,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    status:504,contentType:'text/html',body:'<h1>Gateway Timeout</h1>',
   }),{times:1});
   await saveArchive.click();
-  await page.getByText(c.snapshotDownloadUnavailable,{exact:true}).waitFor();
+  await page.locator('wt-form-actions.in-place').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.getByText('Gateway Timeout').count(),0);
   assert.equal(await saveArchive.isEnabled(),true);
   const [copy]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveArchive.click()]);

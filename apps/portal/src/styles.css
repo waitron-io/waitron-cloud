@@ -71,6 +71,7 @@ summary { cursor: pointer; }
 .usage dl { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: .25rem 1rem; margin-block: .4rem; }
 .usage dd { font-variant-numeric: tabular-nums; margin: 0; max-width: 14rem; overflow-wrap: anywhere; text-align: end; }
 
+.backup-key-name { white-space: nowrap; }
 .snapshot-actions, .sent-reports-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
 
 .sent-reports li { margin-block: .5rem; }
