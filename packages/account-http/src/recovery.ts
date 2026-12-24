@@ -12,6 +12,7 @@ import {readRecoveryMachineBody} from './recovery-machine-body.ts';
 import {readAccountBody} from './request.ts';
 import {AccountHttpError} from './errors.ts';
 import type {RateRule} from './rate-limit.ts';
+const requestsPerMinute=120;
 function recoveryDestination(access:RecoveryAccess){
  return JSON.stringify('stream' in access
   ?[access.source,access.stream.venueId,access.stream.location,access.stream.prefix,access.stream.readerReference,access.stream.pointerSignerPublicKey,access.stream.streamId,access.stream.generation]
@@ -30,7 +31,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
   if(owner){
    const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'',csrf=c.req.header('x-csrf-token')??'';
    const session=await transaction(pool,client=>resolveSession(client,token,{csrfToken:csrf,touch:false}));
-   await consume([{scope:'recovery-account',subject:session.accountId,limit:30,windowSeconds:60}]);
+   await consume([{scope:'recovery-account',subject:session.accountId,limit:requestsPerMinute,windowSeconds:60}]);
    // Older portal bundles validate the exact inspection reply.
    const inspectSources=action==='inspect'&&c.req.header('x-waitron-recovery-sources')==='1';
    const body=await readAccountBody(c.req.raw,['requestId','code',...(action==='approve'?['oldServerUnavailable','acceptDataLoss']:action==='replace'?['oldInstallationId','oldServerUnavailable','confirmReplacement']:[])],action==='approve'?['source','pointId','venueId']:inspectSources?['venueId']:[]),id=body.requestId!,code=body.code!;
@@ -55,7 +56,7 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
    }
    return c.json(await withReplacement(view));
   }
-  await consume([{scope:action==='start'?'recovery-start-ip':'recovery-ip',subject:options.ip,limit:action==='start'?10:30,windowSeconds:action==='start'?900:60}]);
+  await consume([{scope:action==='start'?'recovery-start-ip':'recovery-ip',subject:options.ip,limit:action==='start'?10:requestsPerMinute,windowSeconds:action==='start'?900:60}]);
   const body=await readRecoveryMachineBody(c.req.raw,action!=='start'&&action!=='status');
   const proof=body;
   const machineJson=(value:Record<string,unknown>)=>{
@@ -64,11 +65,11 @@ export async function recoveryResponse(c:Context,options:{recoveryCodeKeys:Recov
   };
   if(action==='start'||action==='status'){
    const identity=verifyRecoveryRequest(origin,action,proof);
-   await consume([{scope:action==='start'?'recovery-start-key':'recovery-key',subject:identity.publicKey,limit:action==='start'?10:30,windowSeconds:action==='start'?900:60}]);
+   await consume([{scope:action==='start'?'recovery-start-key':'recovery-key',subject:identity.publicKey,limit:action==='start'?10:requestsPerMinute,windowSeconds:action==='start'?900:60}]);
    return machineJson(await requests.machine(action,proof));
   }
   const identity=await recovery.authenticate(body.id!,action as RecoveryAction,proof);
-  await consume([{scope:'recovery-key',subject:identity.publicKey,limit:30,windowSeconds:60}]);
+  await consume([{scope:'recovery-key',subject:identity.publicKey,limit:requestsPerMinute,windowSeconds:60}]);
   if(action==='points')return machineJson(await recovery.points(body.id!,proof));
   if(action==='select')return machineJson(await recovery.select(body.id!,proof));
   if(action==='info')return machineJson(await recovery.target(body.id!,'info',proof));

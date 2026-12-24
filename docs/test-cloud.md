@@ -727,7 +727,9 @@ image upgrade. The standard feedback command keeps its own production policy.
 
 ## Rehearse backup on the Amazon test Cloud
 
-Use the exact [Amazon test verifier build](backup-verifier-containment.md#build-the-verifier-for-the-amazon-test-box).
+Use the exact [Amazon test verifier build](backup-verifier-containment.md#build-the-verifier-for-the-amazon-test-box),
+with `--commit "$revision"` in place of `--amazon-test`. Build it on the machine you will run the checker switch from: the switch saves the ID it builds,
+and a build on another machine can have a different one.
 Transfer the image privately and confirm its full `sha256:` image ID on the
 test host. Transfer `deploy/test-cloud/compose.amazon-backups.yaml` with the
 other deployment files. Set `CLOUD_TEST_AMAZON_VERIFIER_IMAGE` to that ID for the
@@ -786,15 +788,15 @@ backup worker.
 
 Wait until Juniper Test Cafe is paired, then privately confirm its active test
 installation and Connected level. Use the following from the existing Amazon
-deployment directory. Set `INSTALLATION_ID` to the confirmed installation ID
-and use the same verifier ID as startup. Running this selects the policy for the
-test Cloud database, so stop if any other venue has retained backup storage.
+deployment directory. Set `INSTALLATION_ID` to the confirmed installation ID.
+It creates the venue's backup storage, and stops if any other venue has some,
+because the checker you choose next applies to the whole test Cloud database.
 
 ```sh
 docker compose --env-file deploy/test-cloud/test.env \
   -f compose.yaml -f deploy/test-cloud/compose.yaml \
   -f deploy/test-cloud/compose.amazon.yaml exec -T account \
-  node --input-type=module - "$INSTALLATION_ID" "$CLOUD_TEST_AMAZON_VERIFIER_IMAGE" <<'JS'
+  node --input-type=module - "$INSTALLATION_ID" <<'JS'
 import assert from 'node:assert/strict';
 import {Agent} from 'node:https';
 import {createRequire} from 'node:module';
@@ -802,17 +804,13 @@ import {readFile} from 'node:fs/promises';
 import {loadRuntime, runtimeEnvironment} from './deploy/local-stack/runtime.mjs';
 import {openTestCaptureRuntime} from './deploy/test-cloud/service-runtime.mjs';
 import {BackupCatalogue} from './packages/backups/src/catalogue.ts';
-import {setVerificationPolicy} from './packages/backups/src/verification-admission.ts';
-import {transaction} from './packages/registration/src/transaction.ts';
-const [installation, image] = process.argv.slice(2);
-assert.match(image, /^sha256:[a-f0-9]{64}$/);
+const [installation] = process.argv.slice(2);
 const require = createRequire(process.cwd() + '/packages/backups/package.json');
 const {Pool} = require('pg');
 const {S3Client, CreateBucketCommand} = require('@aws-sdk/client-s3');
 const directory = '/run/local-stack', mode = 'test-venue-levels';
 const config = await loadRuntime(directory);
 const pool = new Pool({connectionString: runtimeEnvironment('migrate', config).DATABASE_URL});
-const target = JSON.parse(await readFile('./deploy/backup-verifier/amazon-test-target.json'));
 let runtime, storage;
 try {
   const {rows: [venue]} = await pool.query(`
@@ -832,11 +830,14 @@ try {
   runtime = await openTestCaptureRuntime({pool, directory, mode});
   await new BackupCatalogue(pool, runtime.options.vault, runtime.options.objects, mode)
     .provision(installation, {endpoint, bucket, region});
-  await transaction(pool, client => setVerificationPolicy(client, target, 'local.waitron-verifier@' + image, false));
-  console.log('Ready for the agreed synthetic capture');
+  console.log('Backup storage is ready');
 } finally { runtime?.close(); storage?.destroy(); await pool.end(); }
 JS
 ```
+
+Then [switch the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
+to the commit in `deploy/backup-verifier/amazon-test-target.json`, against this
+database. The image ID the command prints must be the verifier ID you used at startup.
 
 Request one backup from the paired box. Read the capture's latest attempt in the
 private database. Join `backup_points.last_attempt_id` to
@@ -845,8 +846,8 @@ byte count with the box's report. Require `admitted_at`, `status='passed'`,
 `cleanup_confirmed=true`, the current policy revision and image, and each
 required module's passing checks. Confirm the verifier child ID is absent from
 Docker. Show the owner this result and confirm Staff access still works. The
-portal row stays pending because recovery approval is off. Its normal 48-hour
-stale backup notice can still appear.
+switch saves the checker as release ready, so the portal shows a copy that
+passes as verified and Cloud offers it for recovery.
 
 To turn the route off, stop the backup worker from the owned deployment using
 the same four Compose files. Pass `CLOUD_VERIFIER_IMAGE` with the worker's
@@ -1151,8 +1152,10 @@ The temporary target receives the LAN CA and its own recovery state through priv
 input; it receives no Cloud configuration volume or master key.
 
 Continuous stream objects and database pointers are checked absent at all nine
-capture-to-recovery boundaries. Only the disposable proof database opts into
-release readiness; the deployment profile stays unavailable and enforcement off.
+capture-to-recovery boundaries. This proof sets release readiness in its own
+disposable database. On a deployed Cloud the
+[checker switch](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
+sets it. Enforcement stays off.
 
 The capture fixture uses Waitron's existing synthetic certificate generator and
 normal vault writer before capture. Without that certificate, the genuine archive
@@ -1278,6 +1281,9 @@ runtime investigations; they cannot certify the current version 2 contract.
 Ordinary recovery keeps its separate fiscal authority requirement.
 Keep snapshots unavailable and deployment enforcement off until the remaining Cloud
 implementation, complete integration proof and release gates pass.
+The [checker switch](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
+makes snapshots available, so do not run it on a Cloud with real venues before then. The Amazon
+test Cloud, with one synthetic venue, is the exception.
 
 ### Save a verified backup while the test box stays online
 

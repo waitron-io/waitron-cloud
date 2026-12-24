@@ -6,7 +6,7 @@ and data alone.
 The dormant proof runner and [evidence assembler](../test-cloud.md#assemble-the-local-evidence-before-release-qualification)
 are built; their Linux receipts keep their original source and do not qualify the current
 release image. Publication remains `unqualified`, the complete-integration and shipping
-flags stay false, snapshots stay unavailable, plan enforcement and deployed translation stay
+flags stay false, snapshots stay unavailable except in the Amazon rehearsal below, plan enforcement and deployed translation stay
 off and address providers stay disabled. No image publication, account, provider resource
 or spending is authorised here. The [test Cloud guide](../test-cloud.md) keeps historical
 failure diagnostics.
@@ -21,7 +21,7 @@ Open on the [Amazon test Cloud](../superpowers/plans/2026-11-16-test-cloud-aws.m
 - After Stockholm, [upgrade the Amazon test Cloud](../backup-verifier-containment.md#build-the-verifier-for-the-amazon-test-box).
   The owner resets the test box to the pinned Waitron release before the fresh
   [guided pairing and capture](../test-cloud.md#rehearse-backup-on-the-amazon-test-cloud).
-  Recovery approval remains off.
+  Those steps now save the checker as release ready, so Cloud offers a copy that passes.
 - Automatic remote access needs the same fresh pairing, the assigned Staff page on mobile
   data, and confirmation that the box switch stops access.
 - A phone check of how long a synthetic menu takes to reappear after sharing is enabled

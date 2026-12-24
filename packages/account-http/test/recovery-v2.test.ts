@@ -129,6 +129,18 @@ test('snapshot inspection shares the existing request-code limit',async()=>{
  assert.deepEqual(await inspect.json(),{error:'unavailable'});
 });
 
+test('one box address and one account each get 120 recovery requests a minute',async()=>{
+ const f=await fixture(),t=machineTarget();
+ assert.equal((await f.requests.machine('start',t.envelope('start'))).version,2);
+ const inspect=(address:string)=>f.app.request(origin+'/api/account/recovery/inspect',{method:'POST',headers:{'content-type':'application/json',origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken},body:JSON.stringify({requestId:t.id,code:t.code})},{incoming:{socket:{remoteAddress:address}}});
+ for(let n=1;n<=120;n++){
+  assert.equal((await f.post('status',t.envelope('status'))).status,200);
+  assert.equal((await inspect('198.51.100.'+n)).status,200);
+ }
+ assert.equal((await f.post('status',t.envelope('status'))).status,429);
+ assert.equal((await inspect('198.51.100.200')).status,429);
+});
+
 test('machine HTTP accepts a 32-owner target above the generic 16KiB body cap without widening owner forms',async()=>{
  const f=await fixture(),target=otherTarget();for(const m of target.modules){m.packageVersion='v'.repeat(256);}
  // Recompute a valid large descriptor independently of the HTTP reader.

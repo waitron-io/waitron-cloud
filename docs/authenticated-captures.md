@@ -85,10 +85,11 @@ has a backup location, a box that has not been removed and any of these problems
 
 The email lists every such venue by ID, practice venues included. A problem that starts after that
 day's email waits for the next one. If copies are refused, or still unchecked a day later, soon after
-a Waitron release, the checker is probably older than the box. Rebuild it from that release and save its
-new policy. The [build script](backup-verifier-containment.md) uses the Waitron version pinned in
-`deploy/backup-verifier/`, so change that first. Only
-`packages/account-http/src/server-cli.ts` runs this, not the test Cloud's own account worker.
+a Waitron release, the checker is probably older than the box.
+[Switch to the checker from that release](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
+No email comes if copies still pass, which can happen when a release changes a module's checks, package
+version or dependencies without a new migration. Updated boxes are then offered none.
+Only `packages/account-http/src/server-cli.ts` runs this, not the test Cloud's own account worker.
 
 **This email does not tell you when a box stops sending copies, or when a venue has never sent one.**
 For real venues, nothing emails you about these. Run [`pnpm operations:status`](operations-status.md)
@@ -109,8 +110,9 @@ Before you switch on Cloud backups for a venue:
    `CLOUD_VERIFIER_SCRATCH_VOLUME` on the backup worker. The default 256 MB of memory for working files
    cannot check compressed backups, which Waitron has made since #4204. The rest of that section is for
    the test Cloud: its worker checks test venues only.
-4. Build the checker, and save its policy, from the release the venue's box runs. There is no command for
-   that yet.
+4. [Switch to the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
+   from the release the venue's box runs. This makes snapshots available, so wait until the
+   [release gates](test-cloud.md#release-driver-handoff) have passed.
 
 Run the tests with:
 

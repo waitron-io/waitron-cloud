@@ -1,3 +1,4 @@
+import {isDeepStrictEqual} from 'node:util';
 import type {Proof} from './recovery.ts';
 import {parseBackupVerificationJson,validateBackupVerificationTarget,type BackupVerificationTarget} from './verification-protocol.ts';
 export type RecoveryMachineEnvelope=Proof&({version?:1;target?:never}|{version:2;target:BackupVerificationTarget});
@@ -8,6 +9,18 @@ export function snapshotRecoveryTarget(value:unknown):BackupVerificationTarget{
  const target=validateBackupVerificationTarget(value);
  if(Buffer.byteLength(JSON.stringify(target))>30000)throw Error('backup.invalid_proof');
  return target;
+}
+/**
+ * Whether `box` can take a copy `checker` checked. The same rule as Waitron's
+ * `apps/server/src/cloud-recovery-v2.ts`: a box refuses a copy its own rule does not take.
+ */
+export function takesCopyCheckedBy(box:BackupVerificationTarget,checker:BackupVerificationTarget):boolean{
+ return checker.modules.every(checked=>{
+  const own=box.modules.find(module=>module.name===checked.name);
+  return own!==undefined&&own.packageVersion===checked.packageVersion&&own.migrationTable===checked.migrationTable
+   &&own.semanticsVersion===checked.semanticsVersion&&isDeepStrictEqual(own.requires,checked.requires)
+   &&(own.schema>checked.schema||(own.schema===checked.schema&&own.migrationDigest===checked.migrationDigest&&own.policyDigest===checked.policyDigest));
+ });
 }
 export function recoveryNegotiation(proof:RecoveryMachineEnvelope){
  if(proof.version===undefined||proof.version===1){if(Object.hasOwn(proof,'target'))throw Error('backup.invalid_proof');return {version:1 as const,target:null};}

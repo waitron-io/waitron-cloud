@@ -40,8 +40,7 @@ The Stockholm and Kind service rehearsals and the single-host Amazon backup work
 release and backup format, which the build checks against the compiled verifier.
 
 For the single-host test Cloud upgrade after Stockholm, use the matching Cloud image, verifier
-image and database policy. Stop the worker and resolve any pending restore journal or child
-container before switching to an empty state volume. Keep the old state for rollback.
+image and database policy. Follow [these steps](#change-the-worker-with-the-checker).
 
 On your isolated Linux Docker host, set `WAITRON_CHECKOUT` to a checkout that
 contains the pinned commit and set `NODE_AUTH_TOKEN` as for a local verifier
@@ -55,8 +54,125 @@ git -C "$WAITRON_CHECKOUT" fetch --no-tags https://github.com/clintongormley/wai
 node scripts/build-backup-verifier.mjs --amazon-test
 ```
 
-This builds a local image. The Amazon trial needs a separately configured upload
+This builds a local image from the committed target. It does not change which checker the
+database names. The Amazon trial needs a separately configured upload
 and test backup worker before a paired box can use it.
+
+`--commit "$revision"` builds the image that the
+[checker switch](#switch-to-the-checker-from-another-waitron-release) builds. Its ID differs from
+the `--amazon-test` image because it writes its own description instead of checking the committed one.
+
+## Switch to the checker from another Waitron release
+
+The checker is the verifier image, built from one Waitron release. After a release that changes
+Waitron's database or backup format, copies from updated boxes are refused until you switch to
+a checker built from that release. Also switch after a release that changes a module's data checks,
+package version, dependencies or check version without a new migration: copies can still pass then,
+so no [warning email](authenticated-captures.md#get-told-about-backup-problems) is sent, but updated
+boxes are offered none. One command builds the checker, prints how it differs from the one in
+use, and saves it after you type `yes`.
+
+Run it from a clean checkout of this repository on a machine with Docker, using the same
+processor type as the Cloud host. `WAITRON_CHECKOUT` is a Waitron checkout that contains the release,
+`NODE_AUTH_TOKEN` can read its private packages, and `DATABASE_URL` is the Cloud database.
+
+```sh
+git -C "$WAITRON_CHECKOUT" fetch --tags https://github.com/clintongormley/waitron.git
+node packages/backups/src/checker-switch-cli.ts v1.2.3
+```
+
+Give the version as its tag or as a full 40-character commit. The command lists each module that
+was added or removed, has a higher or lower database number, has the same number with changed
+contents, or has other changed details. `yes` saves the checker as the one in use and as
+**release ready**, which lets Cloud offer the copies it passes. Do not run it on a Cloud with real
+venues until the [release gates](test-cloud.md#release-driver-handoff) allow snapshots there.
+Any other answer changes nothing. An unknown version, a failed build or an invalid description also changes nothing. Running it
+again with the same description and image says that the checker is already in use. If Docker no
+longer has the earlier build in its cache, a new build can have a different image ID, and the
+command then asks again.
+
+**Choose the moment.** After a switch every copy is checked again, one at a time, and none is
+offered until it has passed. A restaurant that needs a copy from Cloud meanwhile finds none. A
+venue whose copies have not passed again can also count as having no checked copy from the last
+48 hours, and its owner can get that email. Have the new worker ready before you type `yes`.
+
+A recovery already under way is affected too. If its download has not started, the person can
+choose the copy again once it has passed. After that, the box cannot report the restore or finish
+replacing the old box, even when the copy passes again. Before you switch, wait until this lists nothing:
+
+```sql
+SELECT id, venue_id, status, expires_at FROM backup_recoveries
+WHERE source_kind='snapshot' AND status<>'closed' AND expires_at>now();
+```
+
+A finished recovery stays listed until its hour is up. Also check that any box just replaced shows
+that it is connected, because it cannot collect its new registration after a switch.
+
+### Change the worker with the checker
+
+The command changes the database only. The backup worker keeps the image it was started with, and
+an image that does not match the database checks nothing. For the Amazon test Cloud, do the rest
+by hand in this order:
+
+1. Run the command and answer `no`. Note the image ID it prints after `local.waitron-verifier@`.
+   The image is tagged `waitron-backup-verifier:<commit>`.
+2. Save the checker's description into this repository, and get that change reviewed and merged.
+   The worker refuses a checker whose Waitron commit is not the one in this file.
+
+   ```sh
+   docker run --rm --network none --entrypoint cat <image ID> /verifier/target.json \
+     > deploy/backup-verifier/amazon-test-target.json
+   ```
+
+3. Build the Cloud image from that change. Load it and the checker image as in step 1 of the
+   [image upgrade](test-cloud.md#upgrade-the-shared-test-cloud-image); the deployment driver
+   refuses a changed Cloud image. Confirm that the host shows the same checker image ID. A
+   different ID does not match what the command saves.
+4. Stop the `backup-worker` container, then resolve any
+   [unfinished check](#use-a-private-disk-for-the-venue-level-trial) with the old image. Then do
+   step 2 of the image upgrade, which stops the other services and keeps PostgreSQL running.
+5. Set the old checker's state aside. The worker refuses to start with state saved under another
+   checker image. `<Cloud image ID>` is the old or the new one.
+
+   ```sh
+   docker run --rm --network none --user 0 --entrypoint mv \
+     -v waitron-cloud-test_test-backup-verifier-state:/state <Cloud image ID> \
+     /state/verifier-controller /state/verifier-controller-<old Waitron commit>
+   ```
+
+6. Run the command again and type `yes`. Check that it prints the image ID you loaded.
+7. Do steps 3 and 4 of the image upgrade. Include `deploy/test-cloud/compose.amazon-backups.yaml`
+   among the Compose files, and set `CLOUD_VERIFIER_IMAGE` to the new checker image ID.
+8. Confirm that the worker passes a copy.
+
+To go back, stop the services, resolve any unfinished check and set the new state aside in the
+same way. Run the command with the earlier release and compare the image ID it prints with the
+earlier checker's. If they match, rename the old state back to `verifier-controller`. If not, load
+the image it built and leave both states aside. Then start that checker with the earlier Cloud
+image. If the new Cloud image added a database migration, the earlier one refuses to start: build a
+Cloud image from the current source with the earlier `amazon-test-target.json` instead. Every copy
+is checked again then too.
+
+A worker started outside Compose with `pnpm backup:worker` takes the checker's commit from
+`CLOUD_VERIFIER_WAITRON_REVISION` instead of the file in step 2. Without that setting it accepts only
+the commit in `deploy/test-cloud/backup-verifier-runtime.mjs`, or the one in `streamed-target.json` when
+`CLOUD_VERIFIER_SCRATCH_VOLUME` is set. The local stack's `backups` profile does not pass the setting,
+so it cannot follow a switch. Before starting such a worker with another checker image, stop it,
+resolve any unfinished check and rename `verifier-controller` in its `LOCAL_STACK_CONFIG_DIR`. A venue-level test worker started with
+`node deploy/test-cloud/backup-worker.mjs` takes it from `streamed-target.json`. A Cloud with no
+backup worker checks nothing, so a switch there leaves every copy unchecked.
+
+The Amazon host publishes no database port. Reach it from the build machine through SSH: forward
+a local port to port 5432 at the address `docker inspect` gives for the `postgres` container, and
+use `runtimeEnvironment('migrate', …)`'s `DATABASE_URL` with that local port in place of
+`postgres:5432`. Keep the URL out of shell history and logs.
+
+On 24 December 2026 the command was run on a Mac against a throwaway database, from the pinned
+Amazon release to Waitron `280095271b`. It built the image, listed the changes, kept the policy
+after `no`, saved it after `yes` and then reported it as already in use. Renaming the state was
+tried on a Mac: the worker's state check then accepted the new image, and the old one again after
+the rename back. The steps on the Amazon host, the SSH route and a check of a real copy with that
+image were not run.
 
 ## Use a private disk for the venue-level trial
 
@@ -79,7 +195,7 @@ docker volume create --driver local --label cloud.backup-verifier.scratch=waitro
   --opt type=none --opt o=bind --opt "device=$scratch/mount/work" "$volume"
 ```
 
-Build the paired Waitron image with `node scripts/build-backup-verifier.mjs --streamed`.
+The switch command below builds the paired Waitron image.
 When you update the image, stop the worker. After an unclean stop, wait for the old attempt's
 deadline, up to five minutes. From the previous Cloud checkout, run
 `node deploy/test-cloud/backup-worker.mjs --once` with the old image, controller state and policy.
@@ -106,30 +222,19 @@ the volume name in `CLOUD_VERIFIER_SCRATCH_VOLUME` and the worker's separate 5 G
 the host. Keep the loop mount's `nodev,nosuid,noexec` flags when remounting it. The
 child sees the volume as its only writable mount at `/scratch`.
 
-Before starting the worker, set its disposable database's verification policy to
-the streamed target. The policy pins the target and image together so a different
-image cannot qualify a snapshot. With `DATABASE_URL` pointing at the venue-level
-test database and the same `CLOUD_VERIFIER_IMAGE` set, run this from the repository root.
+Before starting the worker, [switch its disposable database](#switch-to-the-checker-from-another-waitron-release)
+to the release named in the streamed target. The policy pins the target and image together
+so a different image cannot qualify a snapshot. With `DATABASE_URL` pointing at the
+venue-level test database, `WAITRON_CHECKOUT` and `NODE_AUTH_TOKEN` set as for a build, run
+this from the repository root. Then set `CLOUD_VERIFIER_IMAGE` to the image ID it prints,
+the part after `local.waitron-verifier@`.
 
 ```sh
-node --input-type=module <<'JS'
-import {createRequire} from 'node:module';
-import {transaction} from './packages/registration/src/index.ts';
-import {setVerificationPolicy} from './packages/backups/src/verification-admission.ts';
-import target from './deploy/backup-verifier/streamed-target.json' with {type:'json'};
+node packages/backups/src/checker-switch-cli.ts \
+  "$(node -p 'require("./deploy/backup-verifier/streamed-target.json").runtime.revision')"
+```
 
-const {DATABASE_URL, CLOUD_VERIFIER_IMAGE} = process.env;
-if (!DATABASE_URL || !/^sha256:[a-f0-9]{64}$/.test(CLOUD_VERIFIER_IMAGE ?? ''))
-  throw Error('Set the test database URL and the pinned verifier image ID');
-const {Pool} = createRequire(new URL('./packages/registration/package.json', import.meta.url))('pg');
-const pool = new Pool({connectionString: DATABASE_URL});
-try {
-  await transaction(pool, client =>
-    setVerificationPolicy(client, target, 'local.waitron-verifier@' + CLOUD_VERIFIER_IMAGE, true));
-} finally {
-  await pool.end();
-}
-JS
+```sh
 CLOUD_VENUE_SERVICE_LEVELS=test node deploy/test-cloud/backup-worker.mjs --once
 ```
 
