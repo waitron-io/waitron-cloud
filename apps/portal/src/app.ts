@@ -953,7 +953,7 @@ export class PortalApp {
     const input=this.root.querySelector('wt-input[name=ownerTransferEmail]')?.shadowRoot?.querySelector('input')?.value;if(input!==undefined)this.transfers.email=input;
     if(!await this.#requireActionProof())return;
     if(await this.transfers.act(action,this.locale,id)){
-      for(const controller of [this.installations,this.backups,this.sentReports,this.countryFeatureRequests,this.recovery,this.remote,this.alerts,this.translationConsent,this.billing,this.diagnostics,this.businesses])controller.account(undefined);
+      for(const controller of [this.installations,this.backups,this.sentReports,this.countryFeatureRequests,this.recovery,this.remote,this.translationConsent,this.billing,this.diagnostics,this.businesses])controller.account(undefined);
       await this.session.check({fresh:true});
     }
   }

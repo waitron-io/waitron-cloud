@@ -82,7 +82,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.waitForFunction(() => (window as unknown as {alertActivityApp: {session: {state: {expiresAt?: string}}}}).alertActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
       await page.waitForFunction(() => !(window as unknown as {alertActivityApp: {alerts: {pending: boolean}}}).alertActivityApp.alerts.pending);
       await section.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
-      assert.equal(reads, 2, 'returning to Venues keeps already loaded alert preferences');
+      assert.equal(reads, 2, 'returning to Account keeps already loaded alert preferences');
       assert.deepEqual(writes, ['/session/activity'], 'preferences retry never saves choices');
     } finally { releaseActivity(); releaseRetry(); await browser.close(); }
   });
