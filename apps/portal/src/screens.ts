@@ -142,14 +142,7 @@ export function screen(app: PortalApp) {
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
     ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
-  return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
-    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
-      <wt-card>${restaurant ? nothing : html`<h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>`}
-      ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
-        ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
-          : html`<p>${c.receiveBusinessSignup}</p>
-            <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
-      <form novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
+  const form = html`<form novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
         ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.connect.active && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
         ${content}
@@ -159,5 +152,13 @@ export function screen(app: PortalApp) {
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${cooldown(c, app.waiting, app.waitingForSignupEmail)}
-      </form>`}</wt-card></main>${footLinks(app)}`;
+      </form>`;
+  return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
+    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
+      ${restaurant ? form : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+      ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
+        ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
+          : html`<p>${c.receiveBusinessSignup}</p>
+            <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
+      ${form}`}</wt-card>`}</main>${footLinks(app)}`;
 }

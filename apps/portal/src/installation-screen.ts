@@ -54,7 +54,7 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
      <wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
        .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>void controller.load()}></wt-button>
    </div>
-   <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'muted':'warning'}></dashboard-status-dot>${c[state]}</div>
+   <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'muted':'warning'}></dashboard-status-dot><span>${c[state]}${state==='accessOffline'&&venue.lastContactAt?html` · ${c.lastContact} <time datetime=${venue.lastContactAt}>${formatDateTime(venue.lastContactAt,app.locale)}</time>`:nothing}</span></div>
  </div>`;
 }
 
@@ -93,6 +93,14 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
     ` : html`
     ${i.revokedAt?html`<p>${c.remoteRevoked}</p>`:nothing}
+    <div class="restaurant-cards">
+    ${i.canRevoke?html`<wt-card>${backupScreen(app,i.venueId)}</wt-card>`:nothing}
+    <wt-card>
+    ${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${remoteStatus(app,i)}`)}
+    ${i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
+    ${monitoringScreen(app,i)}
+    </wt-card>
+    <wt-card>
     <details class="venue-details"><summary>${c.venueDetails}</summary>
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
     <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd><dt>${c.accessExpires}</dt><dd>${date(i.leaseExpiresAt)}</dd>
@@ -101,10 +109,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       ${i.overview.verifiedSnapshotAt&&Date.parse(i.overview.verifiedSnapshotAt)<Date.now()-172800000?html`<p>${c.snapshotOld}</p>`:nothing}`:nothing}
     ${i.canRevoke?translationConsentScreen(app,i.venueId):nothing}
     </details>
-    ${monitoringScreen(app,i)}
-    ${i.canRevoke?backupScreen(app,i.venueId):nothing}
-    ${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${remoteStatus(app,i)}`)}
-    ${i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
     ${i.canRevoke?sentReportsScreen(app,i.venueId):nothing}
     ${i.countryFeatureRequestsAvailable?countryFeatureRequestsScreen(app,i.venueId):nothing}
     ${i.canRevoke?html`<p class="help">${c.diagnosticHelp}</p><wt-button .disabled=${controller.pending||app.diagnostics.pending||!!app.diagnostics.waiting}
@@ -113,7 +117,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
     ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${c.removeBackupDates}</p>`:nothing}</div>
       <wt-form-actions><wt-button .disabled=${controller.pending} @click=${()=>controller.choose()}>${c.cancelRemove}</wt-button><wt-button .disabled=${disabled} @click=${()=>{void controller.remove();}}>${c.confirmRemove}</wt-button></wt-form-actions></div>`
       :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
-    `}
+    </wt-card>
+    </div>`}
   </article>`)}
   ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${app.venueTitle(i)}</h3>${withdrawPaidMail(i)}</article>`)}
   ${remoteOnly?html`<p role="status">${controller.paidMailWithdrawn?c.venuePaidSaved:nothing}</p>`:nothing}

@@ -137,6 +137,11 @@ test('restaurant and remote links open only the requested venue in the second bu
   await page.getByRole('heading', {name: 'Zest Café'}).waitFor();
   const link = page.locator('main a[href^="/account/remote-access/"]');
   assert.equal(await link.count(), 1);
+  const cards = page.locator('main wt-card');
+  assert.equal(await cards.count(), 3);
+  assert.ok(await cards.nth(0).getByRole('button', {name:'View backups'}).isVisible());
+  assert.ok(await cards.nth(1).getByRole('link', {name:/Remote access/}).isVisible());
+  assert.ok(await cards.nth(2).getByText('Details', {exact:true}).isVisible());
   await link.click();
   await page.waitForURL(origin + '/account/remote-access/' + target.venueId);
   await page.goBack();
@@ -226,6 +231,11 @@ test('venue links sort by signed name and show the selected box status before de
   assert.equal(await links.first().locator('dashboard-status-dot').count(),0);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot'))),[false,true,true,false,true]);
   assert.equal(await page.locator('article.installation').count(),0);
+  await links.last().click();
+  const offline=page.locator('main [role="status"]').filter({hasText:'Box not connected'});
+  await offline.waitFor();
+  assert.deepEqual(await offline.locator('time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime'))),[old]);
+  await page.goBack();
   await links.first().click();
   await page.waitForURL(origin+'/account/venues/'+live.venueId);
   const venue=page.locator('article.installation');
