@@ -212,7 +212,7 @@ test('package selection reads the captured lockfile and refuses unknown or mixed
  const previousCloudUi=historicalUi('0.2.30','resolution: {integrity: sha512-1PhncKtXnoXOLDGoGNRlUuYkF5kHrorjEUxkO7c7ZKAD3uLYtwPA/no5wSBid+WGjTuZQz/pWmWYmqXLvHC6AQ==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.30/7ea571c6a407a83e7b513020f086929dcb9b15fa}');
  const previousUi=historicalUi('0.2.34','resolution: {integrity: sha512-59/NOGjBOVcOoS6+/yR0c/5caZe3ZfC7lSfnFExs8fcmHMIXcJVRsbVmLNxAwB2Nn6IVzKI8jmeXi9aiSNXxgw==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.34/43f624221a8a7499dea2d9d49a93237f16b6ecca}');
  const previousPair=historicalUi('0.2.45','resolution: {integrity: sha512-a3Y06SKZ3ImEvyEdi4vGV5KNVLpU14j6o/t4Bi9NnJCMftmR3SGW2SqupEmpbymrz5Rgq2dka5HBxQbwIvDjXQ==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.45/5065de6d3dff095336b4c41d55b1ad69515393a2}',withContract(abandonContract));
- for(const [lock,version] of [[previousPair,'0.2.45'],[legacy,'0.1.0'],[previous,'0.2.1'],[preceding,'0.2.10'],[previousCloudUi,'0.2.30'],[previousUi,'0.2.34']]){
+ for(const [lock,version] of [[lastPair,'0.2.161'],[previousPair,'0.2.45'],[legacy,'0.1.0'],[previous,'0.2.1'],[preceding,'0.2.10'],[previousCloudUi,'0.2.30'],[previousUi,'0.2.34']]){
   assert.ok(lock.includes(`'@waitron-io/ui-core@${version}':`),'historical package key must match its archive');
   assert.ok(lock.includes(`'@waitron-io/ui-core@${version}(lit@3.3.3)':`),'historical snapshot must match its archive');
   assert.equal(lock.split(`'@waitron-io/ui-core':\n        specifier: ${version}\n        version: ${version}(`).length-1,2,'both historical consumers must match their archive');
