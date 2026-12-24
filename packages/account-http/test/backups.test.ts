@@ -573,12 +573,20 @@ test('only an unexpired practice archive can be exported after retirement',async
  const deadline=async(days:number)=>(await db.pool.query(
   "UPDATE backup_points SET keep_until=clock_timestamp()+$2*interval '1 day' WHERE id=$1 RETURNING keep_until",
   [point.id,days])).rows[0].keep_until.toISOString();
+ await db.pool.query("UPDATE venues SET environment='test',venue_kind='preparation' WHERE id=$1",[venueId]);
+ await deadline(1);
+ assert.deepEqual((await (await send('list')).json()).points,[]);
+ assert.equal((await send('export',point.id)).status,410);
+ await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[venueId]);
  const until=await deadline(1);
  const list=async()=>await (await send('list')).json();
  const page=await list();
  assert.equal(page.defaultPointId,null);
  assert.deepEqual(page.points.map((p:{id:string,practiceUntil:string})=>[p.id,p.practiceUntil]),[[point.id,until]]);
  assert.equal(page.points[0].verification,'failed');
+ const other=await recoveryFixture(db);
+ const foreign=exitDownload({...f,session:other.session},'existing',async()=>assert.fail('unexpected storage access'),db.pool,{stageRoot,enabled:true});
+ for(const action of ['list','export'])assert.equal((await foreign(action,point.id)).status,403);
  const result=await send('export',point.id);
  assert.equal(result.status,200);
  assert.equal(Buffer.from(await result.arrayBuffer()).subarray(0,5).toString(),'WBK1\x02');
@@ -598,4 +606,7 @@ test('only an unexpired practice archive can be exported after retirement',async
  assert.deepEqual((await list()).points,[]);
  assert.equal((await send('export',point.id)).status,410);
  assert.equal((await db.pool.query("SELECT count(*) FROM security_audit_events WHERE venue_id=$1 AND event_type='backup.downloaded'",[venueId])).rows[0].count,'1');
+ await deadline(1);
+ assert.equal((await send.endSession()).status,204);
+ for(const action of ['list','export'])assert.equal((await send(action,point.id)).status,401);
 });

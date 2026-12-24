@@ -752,11 +752,11 @@ restore key returns `restore_key_unavailable`. Cloud records the download and
 queues the owner email before sending the attachment. See the
 [route checks](test/backups.test.ts).
 
-After go-live, a practice copy has a `practiceUntil` timestamp. Use that deadline
-in place of its ordinary expiry. The list preserves a failed check as `failed`.
-Other preparation copies show `pending` and cannot qualify for Cloud restore.
-You can list it as the venue owner and download
-it after confirming your sign-in. Both stop at the deadline, 30 days after go-live.
+Cloud keeps preparation backups for 30 days after go-live. Each backup’s
+`practiceUntil` replaces its ordinary expiry. Until then, as the venue owner
+you can list these backups and confirm your sign-in to download one.
+The list shows `failed` for a failed check and `pending` otherwise.
+You cannot use a preparation backup for Cloud restore.
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified
 encrypted snapshot up to 16 MiB. POST to `/api/account/backups/download-key` to save its

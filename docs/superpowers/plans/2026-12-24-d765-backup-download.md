@@ -72,15 +72,15 @@ files:
 
 ## PR 6 · D759 after PR 5
 
-Use the next free migration after PR 5. In the go-live transaction set `deleting=true` and nullable `keep_until` to switch time plus 30 days. Skip deleting or deleted rows. Guard both deletion and ordinary expiry in `cleanupOne`. Exclude kept copies from `cleanupCapture`. List and download each enforce expiry even if storage retains versions. Only an unexpired practice copy of this now-real venue bypasses the deleting check. Keep all other checks.
+Use the next free migration after PR 5. In the go-live transaction set `deleting=true` and nullable `keep_until` to switch time plus 30 days. Skip deleting or deleted rows. Guard both deletion and ordinary expiry in `cleanupOne`. Let `cleanupCapture` remove leftover temporary uploads while preserving the published backup. List and download each enforce expiry even if storage retains versions. Only an unexpired practice copy of this now-real venue bypasses the deleting check. Keep all other checks.
 
 Return `practiceUntil`. In date order show “Preparation” / “Preparación”. Keep a failed check beside that label and its warning below the details. Hide live recovery and retention advice when only preparation copies are listed or one is selected (watcher, 24 Dec 03:47, lane E questions.md). Show only Captured, “Kept until” / “Se conserva hasta” and Identifier. Never auto-select one (`backup-controller.ts:89`).
 
 **Test first**
 
-- `account-http/test/{pairing,backups}.test.ts` — failed switch rolls back both fields. List and download on day 29, neither on day 31 even with cleanup paused. Deny both to another owner, staff and signed-out users. Watcher, 24 Dec 03:34 in lane E questions.md, requires fresh proof only for download. Reject damage. No real copy qualifies through this exception.
-- `backups/test/{catalogue,worker,recovery}.test.ts` — survive ordinary expiry through day 29, clean up by day 31, retain old key until last kept copy goes. Even without real copies, never verify, offer for Cloud restore, default to or count a practice copy as newest.
-- `portal/test/backup-{controller,browser,qualification-browser}.test.ts` — labels, details, explicit choice and restore filename. A live box cannot reset from its screen. Restore on a second empty box by USB with the practice pack and three confirmations. Expect Preparation, data and staff sign-in. Reject the real pack and Cloud sign-in or Connect to the now-real venue.
+- `backups/test/replacement.test.ts` and `account-http/test/backups.test.ts` — failed switch rolls back both fields. List and download on day 29, neither on day 31 even with cleanup paused. Deny both to another owner, staff and signed-out users. Watcher, 24 Dec 03:34 in lane E questions.md, requires fresh proof only for download. Reject damage. No real copy qualifies through this exception.
+- `backups/test/{catalogue,worker,replacement}.test.ts` — survive ordinary expiry through day 29, clean up by day 31, retain old key until last kept copy goes. Even without real copies, never verify, offer for Cloud restore, default to or count a practice copy as newest.
+- `portal/test/backup-{controller,browser}.test.ts` — labels, details, explicit choice and restore filename. A live box cannot reset from its screen. The joint rehearsal below still has to cover the following steps. Restore on a second empty box by USB with the practice pack and three confirmations. Expect Preparation, data and staff sign-in. Reject the real pack and Cloud sign-in or Connect to the now-real venue.
 
 ~~~
 Land-check:

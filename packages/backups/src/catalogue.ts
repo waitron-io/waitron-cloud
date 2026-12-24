@@ -887,7 +887,6 @@ export class BackupCatalogue {
       const l=await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
       const row=(await client.query(`SELECT c.id,EXISTS(SELECT 1 FROM backup_points p WHERE p.id=c.id) AS published
         FROM backup_captures c WHERE c.venue_id=$1 AND c.cleaned_at IS NULL
-        AND NOT EXISTS(SELECT 1 FROM backup_points p WHERE p.id=c.id AND p.deleted_at IS NULL AND p.keep_until>clock_timestamp())
         AND(c.expired_at IS NOT NULL OR c.created_at+interval '24 hours 16 minutes'<=clock_timestamp())
         ORDER BY c.created_at,c.id LIMIT 1`,[venueId])).rows[0];
       if(!row)return null;

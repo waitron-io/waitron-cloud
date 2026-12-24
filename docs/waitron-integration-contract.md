@@ -36,14 +36,14 @@ after confirming their sign-in. A missing usable key returns
 `restore_key_unavailable`. The portal saves
 `waitron-<UTC capture time>-<source box id>-<point id>.backup.enc`.
 Download eligibility is separate from verification for Cloud restore.
+See [export tests](../packages/backups/test/backup-export.test.ts) and
+[account checks](../packages/account-http/test/backups.test.ts).
 
 When you go live, Cloud keeps the practice snapshots still available at the switch
 for 30 days (720 hours). The owner's list includes their UTC deadline in
 `practiceUntil`. Choose a practice copy explicitly to download it. Cloud excludes
 it from recovery and verification from the switch onwards. At the deadline the
 list omits it and export returns 410 even if storage cleanup has yet to run.
-See [export tests](../packages/backups/test/backup-export.test.ts) and
-[account checks](../packages/account-http/test/backups.test.ts).
 
 ## Local implementation update, 2026-09-27
 
