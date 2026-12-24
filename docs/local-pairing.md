@@ -61,7 +61,8 @@ Use a Cloud account with a passkey or authenticator app. If you need
 an account, choose **Create an account**. When the account is ready, sign in
 from the original setup tab and add a passkey or authenticator app. Sign in
 again with that method to return to Waitron. The request lasts one hour. When it
-ends, the page returns to the box by itself. Start again from Waitron.
+ends, the page returns to the box by itself, or after you confirm that you saved your
+recovery codes if they are on screen. Then start again from Waitron.
 The same tab returns to your box and Cloud files the saved venue under the
 matching business. Cloud ignores spaces and hyphens when it compares tax
 numbers and keeps the number as entered. For a new account, Cloud prepares an

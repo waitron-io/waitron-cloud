@@ -257,7 +257,7 @@ An operation ID is scoped to its installation key; changing other binding fields
 an error. A different installation cannot consume the request or its approval receipt.
 
 A setup request, where the box asks for a Cloud sign-in through `SetupPairingStore`, lasts
-one hour from its first `start`.
+one hour from its first `start`. Redeeming it moves its end to the end of the Cloud session.
 
 `approveLocal` and `approveCloud` persist the approvals. For a new registration,
 `complete` locks the request, checks both approvals and current permission, and records it in the

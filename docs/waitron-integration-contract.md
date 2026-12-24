@@ -166,7 +166,9 @@ must not activate trading or change fiscal identity.
 
 Use pairing version 4 for a configured, installed and unpaired test box with
 an existing Cloud account. The [setup pairing contract](superpowers/plans/2026-11-20-cloud-setup-pairing.md#1-connect-an-installed-test-box)
-sets the signed request formats and the same-tab sign-in round trip. The box
+sets the signed request formats and the same-tab sign-in round trip. The one-hour life,
+`pairing_expired` and `accountEmail` described [below](#test-box-sign-in-before-the-venue-form)
+replace that plan's ten minutes and reply shapes. The box
 sends its signed venue details after redeeming a short-lived Cloud code. Cloud
 files a new venue and preserves the matching business's billing address. If the
 account has one business in the venue's country with no tax number and no
@@ -183,10 +185,17 @@ If you need an account, finish signup and return to the
 Use the same endpoints, argument arrays and field limits as version 4. Sign with
 `waitron-cloud-pair-v5` as the first array value and keep `test` as the environment.
 
-A request in any setup pairing format lasts one hour from its first signed start, and `expiresAt` in the start reply gives its end. After the hour or a
-cancellation, the box keeps hearing `400 pairing_unavailable`. The portal page, which holds the
-request's secret, hears `400 pairing_expired` and returns to the box by itself with `error=expired`
-or `error=access_denied`.
+Until it is redeemed, a request in any setup pairing format lasts one hour from its first signed
+start. `expiresAt` in the start reply gives that end; redeem moves it to the end of the Cloud
+session. If the hour passes or the request is cancelled before redeem, the box hears
+`400 pairing_unavailable`. The portal page, which holds the request's secret, hears
+`400 pairing_expired` when it signs in with the request or asks for the return code. It then goes
+back to the box by itself with `error=expired` or `error=access_denied`. If recovery codes are on
+screen, it waits for their button.
+
+When the page's own hour is over, it sends `/api/account/pairing/cancel` with `onlyIfEnded: "true"`.
+Cloud answers `returnUrl` for a request that has ended. For a live one it changes nothing and answers
+`remainingMs`, because the device's clock may be wrong.
 
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
