@@ -143,7 +143,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const actionProof=new AccountActionProofStore(pool,factor.keys,factor.policy,outbox);
   const ownerTransfers=new OwnerTransferStore(pool,outbox);
   const accountBusinesses = new AccountBusinessStore(pool, config.countryCode ?? 'ES');
-  const accountSecurity=new AccountSecurityStore(pool,outbox,options.passwordScreening);
+  const accountSecurity=new AccountSecurityStore(pool,outbox,options.passwordScreening,config.contactEmail);
   const authenticator=new AuthenticatorFactorStore(pool,factor.keys,factor.policy,outbox);
   const recoveryCodeKeys=options.recoveryCodeKeys===undefined?(recoveryCodeKeysFromEnv(process.env)??null):options.recoveryCodeKeys;
   const pairingCodeKeys=options.pairingCodeKeys===undefined?(pairingCodeKeysFromEnv(process.env)??null):options.pairingCodeKeys;

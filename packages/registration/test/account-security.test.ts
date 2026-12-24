@@ -60,7 +60,7 @@ test('password change rechecks the session after password screening waits',async
 });
 
 async function pendingEmail(){
-  const s=store();await openProofWindow(pool,actor.token);
+  const s=new registration.AccountSecurityStore(pool,outbox,undefined,'help@example.test');await openProofWindow(pool,actor.token);
   await s.email(actor.token,actor.csrfToken,'NEW@example.test','es');
   const row=(await pool.query("SELECT * FROM email_outbox WHERE kind='email_change'")).rows[0];
   assert.ok(row,'email verification must be queued');
@@ -82,6 +82,7 @@ test('email changes only after verification by the initiating session, then ends
   const notices=(await pool.query("SELECT * FROM email_outbox WHERE kind='email_changed'")).rows.map(row=>outbox.open(row));
   assert.deepEqual(notices.map(m=>m.email).sort(),[email,'new@example.test'].sort());
   assert.ok(notices.every(m=>m.locale==='es'));
+  assert.ok(notices.every(m=>'contactEmail' in m&&m.contactEmail==='help@example.test'));
 });
 
 test('duplicate addresses have the same accepted answer, cannot replace the address and queue no verification',async()=>{

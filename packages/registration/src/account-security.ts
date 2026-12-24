@@ -21,7 +21,10 @@ export class AccountSecurityError extends Error {
 const digest=(value:string)=>createHash('sha256').update(value).digest('hex');
 export class AccountSecurityStore {
   readonly #pool:Pool;readonly #outbox:EmailOutbox;readonly #screening:PasswordScreeningProvider|undefined;
-  constructor(pool:Pool,outbox:EmailOutbox,screening?:PasswordScreeningProvider){this.#pool=pool;this.#outbox=outbox;this.#screening=screening;}
+  readonly #contactEmail:string|undefined;
+  constructor(pool:Pool,outbox:EmailOutbox,screening?:PasswordScreeningProvider,contactEmail?:string){
+    this.#contactEmail=normaliseEmail(contactEmail);
+    this.#pool=pool;this.#outbox=outbox;this.#screening=screening;}
   async password(token:string,csrfToken:string,password:string,locale:AccountLocale='en'){
     if(!validNewPassword(password)||!validLocale(locale))throw new PasswordRecoveryError('recovery_invalid');
     const admitted=await transaction(this.#pool,c=>requireAccountActionProof(c,token,csrfToken));
@@ -69,7 +72,7 @@ export class AccountSecurityStore {
         ||(await client.query('SELECT 1 FROM cloud_credentials WHERE email=$1',[pending.email])).rowCount)throw new AccountSecurityError();
       await client.query('UPDATE cloud_credentials SET email=$2,email_verified_at=clock_timestamp() WHERE account_id=$1',[session.accountId,pending.email]);
       await this.#endAuthority(client,session.accountId);
-      for(const email of [pending.previous_email,pending.email])await this.#outbox.enqueue(client,'email_changed',{email,locale:pending.locale});
+      for(const email of [pending.previous_email,pending.email])await this.#outbox.enqueue(client,'email_changed',{email,locale:pending.locale,...(this.#contactEmail?{contactEmail:this.#contactEmail}:{})});
       if(!(await client.query('UPDATE cloud_email_changes SET consumed_at=clock_timestamp() WHERE token_hash=$1 AND expires_at>clock_timestamp() RETURNING token_hash',[digest(verification)])).rowCount)throw new AccountSecurityError();
     });}catch(error){
       if(error&&typeof error==='object'&&'code' in error&&error.code==='23505')throw new AccountSecurityError();

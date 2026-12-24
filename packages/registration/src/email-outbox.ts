@@ -8,7 +8,7 @@ import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID }
 import type { Pool, PoolClient } from 'pg';
 import type { SignupMailer } from './signup.ts';
 import type { PasswordRecoveryMailer } from './password-recovery.ts';
-import { validBackupDownloadNotice, type BackupDownloadNotice, validContactMessage, validReportReceipt, type ContactMessage, type ContactMessageFailedNotice, type ReportReceipt, validMenuBlockedNotice, type MenuBlockedNotice, type BackupTransferNotice,type BackupAlarmNotice,type MenuBlockMailFailedNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, type PaidMailPauseNotice, validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+import { validBackupDownloadNotice, type BackupDownloadNotice, validContactMessage, validReportReceipt, type ContactMessage, type ContactMessageFailedNotice, type ReportReceipt, validMenuBlockedNotice, type MenuBlockedNotice, type BackupTransferNotice,type BackupAlarmNotice,type MenuBlockMailFailedNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, type PaidMailPauseNotice, validOwnerTransferMail, validOperatorWarning, validVenueSigningNotice, type VenueSigningNotice, type AddressCapNotice, type SignupVolumeNotice,type OwnerTransferMail, normaliseEmail, validLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
 import { EmailDeliveryError, type EmailDeliveryFailure, type EmailDeliveryReceipt, type EmailDeliveryContext } from './email-delivery.ts';
 import {transaction,TransactionDrainExpired,type TransactionOptions} from './transaction.ts';
 import type {MailWorkerShutdown} from './mail-worker-loop.ts';
@@ -146,12 +146,12 @@ export class EmailOutbox {
       :{...alert,event:'contact_message_failed',sentAt:alert.sentAt.toISOString()});
   }
 
-  async enqueue(client: PoolClient, kind: Exclude<EmailKind, 'billing_trial_reminder'>, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | BackupTransferNotice | BackupAlarmNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | BackupDownloadNotice | ReportReceipt): Promise<string> {
+  async enqueue(client: PoolClient, kind: Exclude<EmailKind, 'billing_trial_reminder'>, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | BackupTransferNotice | BackupAlarmNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | BackupDownloadNotice | EmailChangedNotice | ReportReceipt): Promise<string> {
     if (!['backup_downloaded', 'verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause','menu_blocked','contact_message','report_receipt'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
     if(kind==='service_alert')return (await this.enqueueServiceAlerts(client,[message as ServiceAlert]))[0]!;
     let tokenHash: string | null = null;
     let expiresAt: Date;
-    let content: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | BackupTransferNotice | BackupAlarmNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | BackupDownloadNotice | ReportReceipt = {email: message.email};
+    let content: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | BackupTransferNotice | BackupAlarmNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | BackupDownloadNotice | EmailChangedNotice | ReportReceipt = {email: message.email};
     if(kind==='menu_blocked'){
       if(!validMenuBlockedNotice(message))throw new Error('Invalid queued email');
       const {email,accountId,organisationId,venueId,blockId,venueName,ground,rule,facts,explanation,reportLed,authority,orderReference,orderDate,scope,challenge,blockedAt,contactEmail}=message;
@@ -182,6 +182,9 @@ export class EmailOutbox {
       content={email:message.email,offerId:message.offerId,event:message.event};
       expiresAt=(await client.query("SELECT clock_timestamp()+interval '24 hours' AS expiry")).rows[0].expiry;
     } else if (kind === 'backup_downloaded' || kind === 'password_changed' || kind === 'email_changed' || kind === 'operator_notice') {
+      if(kind==='email_changed' && 'contactEmail' in message){
+        content={email:message.email,contactEmail:message.contactEmail};
+      }
       if (kind === 'backup_downloaded') {
         if (!validBackupDownloadNotice(message)) throw new Error('Invalid queued email');
         content = {email:message.email, venueId:message.venueId, venueName:message.venueName,downloadedAt:message.downloadedAt};

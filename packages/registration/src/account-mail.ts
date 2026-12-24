@@ -1,7 +1,7 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import { validBackupAlarmNotice, validBackupDownloadNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+import { validBackupAlarmNotice, validBackupDownloadNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
@@ -94,7 +94,7 @@ function contactMessageMail({form,text,from,name,address,childAbuse,sentAt}:Cont
     :[`${subject}, sent on ${when}.`,'',`Web address: ${address}`,`Sexual abuse of children: ${childAbuse?'Yes':'No'}`,
     `Name: ${name??'Not given'}`,`Email: ${from??'Not given'}`,'','What is illegal, and why?',text]).join('\n')};
 }
-export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder): {subject: string; text: string; replyTo?: string} {
+export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | EmailChangedNotice | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder): {subject: string; text: string; replyTo?: string} {
   if (message.locale !== undefined && !validLocale(message.locale)) throw new Error('Invalid account email');
   const locale = message.locale ?? 'en';
   const text = copy[locale];
@@ -221,10 +221,14 @@ ${link.href}`};
   }
   if(kind==='email_changed'){
     const subject=locale==='en'?'Your Waitron Cloud email changed':'Tu correo de Waitron Cloud ha cambiado';
-    const link=new URL('/forgot-password',origin);
+    const link=new URL('/login',origin);
     link.hash=new URLSearchParams({lang:locale}).toString();
-    const label=locale==='en'?'Reset password with the new email address':'Restablecer la contraseña con el nuevo correo';
-    return {subject,text:[subject,locale==='en'?'Existing sessions have ended. If you did not make this change, contact support.':'Se han cerrado las sesiones existentes. Si no has realizado este cambio, contacta con soporte.','',label+':',link.href].join('\n')};
+    const contact='contactEmail' in message?message.contactEmail:undefined;
+    const warning=locale==='en'
+      ?'Existing sessions have ended. If you did not make this change, '+(contact?'write to '+contact+'.':'contact support.')
+      :'Se han cerrado las sesiones existentes. Si no has realizado este cambio, '+(contact?'escribe a '+contact+'.':'contacta con soporte.');
+    const label=locale==='en'?'Sign in with the new email address':'Inicia sesión con el nuevo correo';
+    return {subject,text:[subject,warning,'',label+':',link.href].join('\n')};
   }
   if(kind==='email_change'){
     if(!('token' in message)||!/^[A-Za-z0-9_-]{43}$/.test(message.token)||!Number.isFinite(Date.parse(message.expiresAt)))throw new Error('Invalid account email');

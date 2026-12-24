@@ -38,11 +38,14 @@ for(const locale of ['en','es'] as const)test(`email change verification and not
   const check=accountMail(new URL('https://cloud.example'),'email_change',{email:'new@example.test',token,expiresAt:'2030-01-01T12:00:00Z',locale});
   assert.equal(check.subject,locale==='en'?'Verify your new Waitron Cloud email':'Verifica tu nuevo correo de Waitron Cloud');
   assert.ok(check.text.includes(`/account#change=${token}&lang=${locale}`));assert.ok(check.text.includes(linkExpiry[locale]));
-  const notice=accountMail(new URL('https://cloud.example'),'email_changed',{email:'old@example.test',locale});
+  const notice=accountMail(new URL('https://cloud.example'),'email_changed',{email:'old@example.test',locale,contactEmail:'help@example.test'});
   assert.equal(notice.subject,locale==='en'?'Your Waitron Cloud email changed':'Tu correo de Waitron Cloud ha cambiado');
-  const label=locale==='en'?'Reset password with the new email address':'Restablecer la contraseña con el nuevo correo';
-  assert.ok(notice.text.includes(label+':\nhttps://cloud.example/forgot-password#lang='+locale));
-  assert.doesNotMatch(notice.text,/token=/);assert.ok(notice.text.includes('/forgot-password'));
+  const label=locale==='en'?'Sign in with the new email address':'Inicia sesión con el nuevo correo';
+  assert.ok(notice.text.includes(label+':\nhttps://cloud.example/login#lang='+locale));
+  assert.doesNotMatch(notice.text,/token=/);assert.doesNotMatch(notice.text,/forgot-password/);
+  assert.ok(notice.text.includes(locale==='en'?'write to help@example.test':'escribe a help@example.test'));
+  const unset=accountMail(new URL('https://cloud.example'),'email_changed',{email:'old@example.test',locale});
+  assert.ok(unset.text.includes(locale==='en'?'contact support.':'contacta con soporte.'));
 });
 for (const locale of ['en', 'es'] as const) for (const kind of ['verification', 'password_reset', 'password_changed'] as const) {
   test(`${kind} renders ${locale} mail with private fragment links`, () => {
