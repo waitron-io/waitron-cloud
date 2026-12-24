@@ -6,9 +6,9 @@ import type {FeatureComment, FeatureRequestText} from './api.ts';
 import type {PortalApp} from './app.ts';
 import {permissionActions} from './permission-actions.ts';
 
-export function featureRequestItems<T extends FeatureRequestText>(entries: T[], operator: boolean, actions: (entry: T) => TemplateResult) {
+export function featureRequestItems<T extends FeatureRequestText>(entries: T[], actions: (entry: T) => TemplateResult) {
  return html`<ul>${repeat(entries, entry => entry.id, entry => html`<li>
-  ${operator ? html`<h3 dir="auto">${entry.title}</h3>` : html`<h3 dir="auto">${entry.title}</h3>`}
+  <h3 dir="auto">${entry.title}</h3>
   <p dir="auto">${entry.description}</p>${actions(entry)}
  </li>`)}</ul>`;
 }
@@ -74,7 +74,7 @@ export function countryFeatureRequestsScreen(app: PortalApp, venueId: string) {
   <h2 id=${titleId} tabindex="-1">${c.countryFeatureRequestsTitle}</h2>
   ${list.error ? html`<p role="alert">${c[list.error]}</p>${permissionActions(app, list.error)}` : nothing}
   ${list.pending && !list.requests ? html`<p role="status">${c.wait}</p>` : nothing}
-  ${list.requests?.length ? featureRequestItems(list.requests, false, entry => html`
+  ${list.requests?.length ? featureRequestItems(list.requests, entry => html`
    <div role="status" id=${`votes-${entry.id}`} tabindex="-1"><span>${entry.voteCount === 1 ? c.featureOneVote : c.featureVotes.replace('{count}', String(entry.voteCount))}</span>
     ${entry.voted ? html` · <span>${c.featureVoted}</span>` : nothing}</div>
    ${entry.voted ? nothing : html`<button class="text-button" type="button" ?disabled=${unavailable}

@@ -17,7 +17,7 @@ for (const locale of ['en', 'es'] as const) for (const kind of ['public', 'staff
       assert.ok(mail.text.includes(base.venueId));
       if (condition === 'probe_stale') {
         assert.ok(mail.text.includes(locale === 'en' ? 'Refresh status' : 'Actualizar estado'));
-        assert.match(mail.text, locale === 'en' ? /Refresh status below the venue list/ : /Actualizar estado debajo de la lista de locales/);
+        assert.match(mail.text, locale === 'en' ? /Refresh status at the top of the venue page/ : /Actualizar estado en la parte superior de la página del local/);
         assert.match(mail.text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
         assert.doesNotMatch(mail.text, locale === 'en' ? /failed its latest/ : /falló en la última/);
       } else {

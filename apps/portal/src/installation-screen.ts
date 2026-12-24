@@ -44,7 +44,7 @@ function remoteStatus(app:PortalApp,i:AccountInstallation){
  return checks.every(result=>result==='healthy')?c.healthHealthy:c.healthUnknown;
 }
 
-function sectionNames(app:PortalApp):Record<string,string>{
+export function sectionNames(app:PortalApp):Record<string,string>{
  const c=app.copy;
  return {details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
   requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:c.removeVenue};
@@ -142,6 +142,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   </article>`)}
   ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${app.venueTitle(i)}</h3>${withdrawPaidMail(i)}</article>`)}
   ${remoteOnly?html`<p role="status">${controller.paidMailWithdrawn?c.venuePaidSaved:nothing}</p>`:nothing}
-  ${remoteOnly||list?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
+  ${remoteOnly||list||!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;
 }

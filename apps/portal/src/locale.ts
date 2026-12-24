@@ -347,8 +347,8 @@ const enBase = {
   monitorStaffHealthy:"Staff access passed its latest external check.",
   monitorPublicFailed:"The public website failed its latest external check. Check the venue internet connection. Open Remote access and check the selected hostname and status.",
   monitorStaffFailed:"Staff access failed its latest external check. Check the venue internet connection. Open Remote access and check the selected hostname and status.",
-  monitorPublicUnknown:"Public website monitoring is unknown because no recent external check is available. Use Refresh status below the venue list to look for new checks. A missing recent check does not confirm an outage.",
-  monitorStaffUnknown:"Staff access monitoring is unknown because no recent external check is available. Use Refresh status below the venue list to look for new checks. A missing recent check does not confirm an outage.",
+  monitorPublicUnknown:"Public website monitoring is unknown because no recent external check is available. Use Refresh status at the top of the venue page to look for new checks. A missing recent check does not confirm an outage.",
+  monitorStaffUnknown:"Staff access monitoring is unknown because no recent external check is available. Use Refresh status at the top of the venue page to look for new checks. A missing recent check does not confirm an outage.",
 
   diagnosticDownload:"Download diagnostic report",
   diagnosticHelp:"Download a redacted report of this venue’s current Cloud status to share when troubleshooting.",
@@ -847,8 +847,8 @@ const esBase: typeof enBase = {
   monitorStaffHealthy:"El acceso del personal superó la última comprobación externa.",
   monitorPublicFailed:"El sitio público falló en la última comprobación externa. Comprueba la conexión a internet del local. Abre Acceso remoto y comprueba el nombre seleccionado y el estado.",
   monitorStaffFailed:"El acceso del personal falló en la última comprobación externa. Comprueba la conexión a internet del local. Abre Acceso remoto y comprueba el nombre seleccionado y el estado.",
-  monitorPublicUnknown:"La supervisión del sitio público es desconocida porque no hay una comprobación externa reciente. Usa Actualizar estado debajo de la lista de locales para buscar nuevas comprobaciones. La falta de una comprobación reciente no confirma una caída.",
-  monitorStaffUnknown:"La supervisión del acceso del personal es desconocida porque no hay una comprobación externa reciente. Usa Actualizar estado debajo de la lista de locales para buscar nuevas comprobaciones. La falta de una comprobación reciente no confirma una caída.",
+  monitorPublicUnknown:"La supervisión del sitio público es desconocida porque no hay una comprobación externa reciente. Usa Actualizar estado en la parte superior de la página del local para buscar nuevas comprobaciones. La falta de una comprobación reciente no confirma una caída.",
+  monitorStaffUnknown:"La supervisión del acceso del personal es desconocida porque no hay una comprobación externa reciente. Usa Actualizar estado en la parte superior de la página del local para buscar nuevas comprobaciones. La falta de una comprobación reciente no confirma una caída.",
 
   diagnosticDownload:"Descargar informe de diagnóstico",
   diagnosticHelp:"Descarga un informe sin datos sensibles sobre el estado actual de Cloud de este local para compartirlo al investigar un problema.",

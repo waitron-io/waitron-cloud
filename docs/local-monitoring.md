@@ -54,7 +54,7 @@ Public website and staff access have separate check results and dates.
   status. The [remote setup guide](local-remote-access.md#set-up-your-venue-in-the-account-portal)
   explains how to review a custom name's DNS record. Do not change a working
   name merely because an external check failed; changing it can interrupt access.
-- If monitoring is unknown, use **Refresh status** below the venue list to look
+- If monitoring is unknown, use **Refresh status** at the top of the venue page to look
   for new observations. A missing recent check does not establish an outage, and
   refreshing does not start a probe or repair the route.
 

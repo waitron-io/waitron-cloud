@@ -348,7 +348,7 @@ listener directly.
 
 ## Download a customer diagnostic
 
-An organisation owner can choose **Download diagnostic** on a venue card in the account
+An organisation owner can open **More**, then **Diagnostics** and **Download diagnostic report** in the account
 portal. The portal downloads a versioned JSON document for that installation. It includes
 the installation and venue IDs, environment, configuration revision, access dates,
 redacted service health, monitoring incidents, public and staff check status, and latest

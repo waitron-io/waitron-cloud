@@ -79,7 +79,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           const text = await message.innerText();
           if (scenario === 'stale') {
             assert.ok(text.includes(c.refreshStatus));
-            assert.match(text, locale === 'en' ? /Refresh status below the venue list/ : /Actualizar estado debajo de la lista de locales/);
+            assert.match(text, locale === 'en' ? /Refresh status at the top of the venue page/ : /Actualizar estado en la parte superior de la página del local/);
             assert.match(text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
             assert.equal(await group.getByText(c[`monitor${kind}Failed`], {exact: true}).count(), 0);
           } else {

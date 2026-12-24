@@ -208,6 +208,9 @@ test('one venue replaces the list address so Back returns to Account', async t =
   await page.goto(origin + '/account');
   await page.getByRole('link', {name: 'Venues', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
+  const length=await page.evaluate(()=>history.length);
+  await page.getByRole('link',{name:'Venues',exact:true}).click();
+  assert.equal(await page.evaluate(()=>history.length),length);
   assert.equal(await page.locator('main').getByRole('link', {name: 'Venues', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account');
@@ -866,4 +869,40 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   assert.match(await cards.first().innerText(),/latest backup failed/);
   assert.doesNotMatch(await cards.nth(1).innerText(),/backup|Monitoring/);
   for(const index of [1,2])assert.equal((await cards.nth(index).boundingBox())?.height,64);
+});
+
+test('retry a restaurant link after the first read fails',async t=>{
+  const venue=installation('2','Alba');
+  const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
+  const url=origin+'/account/venues/'+venue.venueId+'/details';
+  await page.route('**/api/account/installations',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
+  await page.goto(url);
+  await page.getByRole('alert').waitFor();
+  assert.equal(page.url(),url);
+  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('heading',{name:'Details',exact:true}).waitFor();
+  assert.match(await page.title(),/Details.*Alba/);
+});
+
+test('the sole restaurant takes focus from the loading heading',async t=>{
+  const {page}=await account(t,true,false,[installation('2','Alba')]);
+  await page.goto(origin+'/account');
+  await page.getByRole('link',{name:'Venues',exact:true}).click();
+  await page.getByRole('heading',{name:'Alba'}).waitFor();
+  assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'Alba');
+});
+
+test('a removal warning and confirmation stay off other restaurants',async t=>{
+  const venue=installation('2','Alba');
+  const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
+  await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
+  await page.getByRole('button',{name:'Remove venue',exact:true}).click();
+  await page.getByRole('button',{name:'Confirm removal'}).click();
+  await page.getByRole('alert').waitFor();
+  await page.getByRole('link',{name:'Alba'}).click();
+  await page.locator('main a[href="/account/venues"]').click();
+  await page.getByRole('link',{name:/Zest/}).click();
+  assert.equal(await page.getByRole('alert').count(),0);
+  await page.goBack();await page.goBack();await page.goBack();
+  assert.equal(await page.getByRole('button',{name:'Confirm removal'}).count(),0);
 });

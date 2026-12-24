@@ -180,6 +180,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const saved=await readFile((await copy.path())!);
   assert.deepEqual(openBackupExport(saved),backupPayload(payload));
   await page.getByText('2026-11-23 · 227W',{exact:true}).waitFor();
+  await openVenueSection(page,'details');await page.goBack();
+  assert.equal(await saveManifest.isEnabled(),true);
   const [checksum]=await Promise.all([page.waitForEvent('download',{timeout:5000}),saveManifest.click()]);
   assert.equal(checksum.suggestedFilename(),`waitron-backup-${verifiedId}.manifest.json`);
   assert.deepEqual(JSON.parse(await readFile((await checksum.path())!,'utf8')),{

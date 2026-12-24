@@ -30,6 +30,7 @@ import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairin
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
+import {sectionNames} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import { focusRedLine } from './page-parts.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
@@ -433,6 +434,7 @@ export class PortalApp {
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       return;
     }
+    if(route&&controller.error&&!['pairSession','forbidden','permissionBusiness'].includes(controller.error))return;
     const list = route ? '/account/' + route[1] : '/account/venues';
     const next = !route && available.length === 1 && !controller.error
       ? list + '/' + available[0]!.venueId : list;
@@ -447,8 +449,10 @@ export class PortalApp {
     if(this.path==='/recover'&&this.backups.venueId&&!this.installations.visible.some(i=>i.venueId===this.backups.venueId&&i.canRevoke&&i.environment==='test')){this.backups.close();this.recovery.choose(undefined);}
     document.documentElement.lang = this.locale;
     const title = this.title(); document.title = `${title} · Waitron Cloud`;
+    const focusedTitle=document.activeElement?.matches('main h1')?document.activeElement:null;
     render(screen(this), this.root);
     if (this.connect.active) this.connect.settle();
+    if(focusedTitle&&!focusedTitle.isConnected)this.focusHeading();
     clearTimeout(this.#timer);
     if (this.waiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
   }
@@ -478,7 +482,7 @@ export class PortalApp {
     const route = this.venueRoute;
     if (route?.[1] === 'venues' && this.session.state.kind === 'authenticated') {
       const venue = this.installations.visible.find(i => i.venueId === route[2]);
-      if (venue) return this.venueTitle(venue);
+      if (venue) return route[3]?sectionNames(this)[route[3]]+' · '+this.venueTitle(venue):this.venueTitle(venue);
     }
     if (this.accountPage) return c[this.accountPage];
     return c.login;
@@ -506,7 +510,10 @@ export class PortalApp {
     this.sentReports.close();
     this.staffHistory.account(undefined);
     this.countryFeatureRequests.close();
-    this.backups.cancelDownload();
+    const venue=this.venueRoute?.[2];
+    const base='/account/venues/'+venue;
+    if(!venue||this.venueRoute?.[1]!=='venues'||(path!==base&&!path.startsWith(base+'/')))this.backups.cancelDownload();
+    if(this.venueRoute?.[3]==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
@@ -556,7 +563,9 @@ export class PortalApp {
   follow(event: MouseEvent, path: string, skipCurrent = false) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (!skipCurrent || path !== this.path) this.navigate(path);
+    const soleVenue=path==='/account/venues'&&this.venueRoute?.[1]==='venues'&&!this.venueRoute[3]
+      &&this.installations.installations.filter(i=>!i.portalRemovedAt).length===1;
+    if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
       this.focusHeading();
