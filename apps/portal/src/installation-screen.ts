@@ -145,6 +145,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   </article>`)}
   ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${app.venueTitle(i)}</h3>${withdrawPaidMail(i)}</article>`)}
   ${remoteOnly?html`<p role="status">${controller.paidMailWithdrawn?c.venuePaidSaved:nothing}</p>`:nothing}
-  ${remoteOnly||list||!venues.length?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
+  ${remoteOnly||controller.loaded&&(list||!venues.length)?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;
 }

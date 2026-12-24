@@ -241,6 +241,9 @@ test('venue links sort by signed name and show the selected box status before de
   await offline.waitFor();
   assert.match(await offline.locator('time').innerText(),/^(Today|Yesterday) [0-9]{2}:[0-9]{2}$/);
   await page.locator('main wt-banner[tone=warning]').getByText('No verified backup in 48 hours',{exact:true}).waitFor();
+  const gap=await page.locator('main wt-banner[tone=warning]').evaluate(banner=>
+    banner.getBoundingClientRect().top-banner.previousElementSibling!.getBoundingClientRect().bottom);
+  assert.ok(gap>=8, 'backup warning needs space below the button, got '+gap);
   assert.deepEqual(await offline.locator('time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime'))),[old]);
   await page.goBack();
   await links.first().click();
@@ -891,8 +894,14 @@ test('retry a restaurant link after the first read fails',async t=>{
 
 test('the sole restaurant takes focus from the loading heading',async t=>{
   const {page}=await account(t,true,false,[installation('2','Alba')]);
+  await page.route('**/api/account/installations',async route=>{
+    await new Promise(resolve=>setTimeout(resolve,500));
+    await route.fallback();
+  });
   await page.goto(origin+'/account');
   await page.getByRole('link',{name:'Venues',exact:true}).click();
+  await page.getByText('Please wait',{exact:false}).first().waitFor();
+  assert.equal(await page.getByRole('button',{name:'Refresh status'}).count(),0);
   await page.getByRole('heading',{name:'Alba'}).waitFor();
   assert.equal(await page.evaluate(()=>document.activeElement?.textContent?.trim()),'Alba');
 });
@@ -900,6 +909,7 @@ test('the sole restaurant takes focus from the loading heading',async t=>{
 test('a removal warning and confirmation stay off other restaurants',async t=>{
   const venue=installation('2','Alba');
   const {page}=await account(t,true,false,[venue,installation('3','Zest')]);
+  await page.route('**/api/account/installations/remove',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}));
   await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
   await page.getByRole('button',{name:'Remove venue',exact:true}).click();
   await page.getByRole('button',{name:'Confirm removal'}).click();
@@ -922,4 +932,43 @@ test('a blocked menu changes the status of an otherwise working service',async t
   const remote=page.locator('main wt-card').nth(1);
   assert.match(await remote.innerText(),/Guest menu · Blocked by Waitron/);
   assert.match(await remote.innerText(),/Needs attention/);
+});
+
+test('leaving removal keeps the server wait without showing a stale refusal',async t=>{
+  const venue=installation('2','Alba');
+  const {page}=await account(t,true,false,[venue]);
+  const held=page.waitForRequest('**/api/account/installations/remove');
+  let release!: () => void;
+  const reply = new Promise<void>(resolve => { release = resolve; });
+  t.after(release);
+  await page.route('**/api/account/installations/remove',async route=>{
+    await reply;
+    await route.fulfill({status:429,headers:{'retry-after':'60'},json:{error:'limited'}});
+  });
+  await page.goto(origin+'/account/venues/'+venue.venueId+'/remove');
+  await page.getByRole('button',{name:'Remove venue',exact:true}).click();
+  await page.getByRole('button',{name:'Confirm removal'}).click();
+  await held;
+  await page.getByRole('link',{name:'Alba'}).click();
+  const refresh=page.locator('main wt-button[shape=round]');
+  const response=page.waitForResponse('**/api/account/installations/remove');
+  release();
+  await response;
+  await page.waitForFunction(()=>document.querySelector<HTMLElement & {loading:boolean}>('main wt-button[shape=round]')?.loading===false);
+  assert.equal(await refresh.getByRole('button').isDisabled(),true);
+  assert.equal(await page.getByRole('alert').count(),0);
+});
+
+test('after a failed Refresh, Venues stays on the list until a successful read',async t=>{
+  const venue=installation('2','Alba');
+  const {page}=await account(t,true,false,[venue]);
+  await page.goto(origin+'/account/venues/'+venue.venueId);
+  await page.getByRole('heading',{name:'Alba'}).waitFor();
+  await page.route('**/api/account/installations',r=>r.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
+  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.getByRole('alert').waitFor();
+  await page.getByRole('link',{name:'Venues',exact:true}).click();
+  assert.equal(page.url(),origin+'/account/venues');
+  await page.getByRole('button',{name:'Refresh status'}).click();
+  await page.waitForURL(origin+'/account/venues/'+venue.venueId);
 });

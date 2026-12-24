@@ -54,12 +54,9 @@ Public website and staff access have separate check results and dates.
   status. The [remote setup guide](local-remote-access.md#set-up-your-venue-in-the-account-portal)
   explains how to review a custom name's DNS record. Do not change a working
   name merely because an external check failed; changing it can interrupt access.
-- The portal treats checks that are five minutes old as unknown, even when you configure a longer alert interval.
-- If monitoring is unknown, use **Refresh status** at the top of the venue page to look
-  for new observations. A missing recent check does not establish an outage, and
-  refreshing does not start a probe or repair the route.
+- A missing recent check does not establish an outage. The round refresh button
+  reads stored observations. It does not start a probe or repair the route.
 
-In Spanish, the controls are **Acceso remoto** and **Actualizar estado**.
 You must still own the organisation to open remote setup for an active venue.
 These checks show your configuration and the latest observations. On the local
 proof stack, use the [operator tools](local-remote-access.md#keep-a-local-gateway-configured)
@@ -111,6 +108,8 @@ local schedule needs a different bound:
 CLOUD_REMOTE_PROBE_STALE_SECONDS=300 \
 pnpm monitor:worker
 ```
+
+The portal shows checks five minutes old or older as unknown even if the worker allows longer.
 
 Probe freshness accepts 1 to 86,400 seconds. Invalid values stop the worker instead
 of silently changing incident behavior.

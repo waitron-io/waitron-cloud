@@ -162,9 +162,11 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.waitForTimeout(1200);
   assert.equal(await page.evaluate(stageIsPresent,true),true);
   const capturedAt=(await f.db.pool.query('SELECT captured_at FROM backup_points WHERE id=$1',[verifiedId])).rows[0].captured_at.toISOString();
-  await page.route('**/api/account/backups/export',route=>route.fulfill({
-   status:504,contentType:'text/html',body:'<h1>Gateway Timeout</h1>',
-  }),{times:1});
+  await page.route('**/api/account/backups/export',async route=>{
+    await openVenueSection(page,'details');await page.goBack();
+    assert.equal(await page.locator('[data-download="download"]').evaluate(el=>(el as HTMLElement & {loading:boolean}).loading),true);
+    await route.fulfill({status:504,contentType:'text/html',body:'<h1>Gateway Timeout</h1>'});
+  },{times:1});
   await saveArchive.click();
   await page.locator('wt-form-actions.in-place').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.getByText('Gateway Timeout').count(),0);

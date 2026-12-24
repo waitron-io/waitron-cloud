@@ -61,7 +61,11 @@ export class InstallationController {
     this.confirming=undefined;this.#reconcile();
    }
   }
-  else if(this.confirming===selected.installationId)this.#failure(result,true);this.#changed();
+  else {
+   this.#failure(result,true);
+   if(this.confirming!==selected.installationId)this.error=undefined;
+  }
+  this.#changed();
  }
  async withdrawPaidMail(installationId:string){
   if(!this.#account||this.pending||this.waiting||!this.installations.some(i=>i.installationId===installationId

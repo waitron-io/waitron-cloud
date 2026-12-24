@@ -420,12 +420,16 @@ export class PortalApp {
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
     return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
   }
+  get #soleVenue() {
+    const controller=this.installations;
+    const available=controller.installations.filter(i=>!i.portalRemovedAt);
+    return available.length===1&&!controller.error ? available[0] : undefined;
+  }
   #resolveVenue() {
     const route = this.venueRoute;
     const controller = this.installations;
     if ((!route && this.path !== '/account/venues') || !controller.loaded || controller.pending) return;
-    const available = controller.installations.filter(i => !i.portalRemovedAt);
-    const target = available.find(i => i.venueId === route?.[2]);
+    const target = controller.installations.find(i => !i.portalRemovedAt && i.venueId === route?.[2]);
     if (target) {
       if (route?.[3] && (route[1] !== 'venues' || !venueSections(target).includes(route[3]))) {
         this.path = '/account/' + route[1] + '/' + target.venueId;
@@ -434,10 +438,10 @@ export class PortalApp {
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       return;
     }
-    if(route&&controller.error&&!['pairSession','forbidden','permissionBusiness'].includes(controller.error))return;
+    if(route&&(controller.error==='unavailable'||controller.error==='limited'))return;
     const list = route ? '/account/' + route[1] : '/account/venues';
-    const next = !route && available.length === 1 && !controller.error
-      ? list + '/' + available[0]!.venueId : list;
+    const sole = !route && this.#soleVenue;
+    const next = sole ? list + '/' + sole.venueId : list;
     if (next !== this.path) {
       this.path = next;
       history.replaceState(null, '', next);
@@ -564,7 +568,7 @@ export class PortalApp {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const soleVenue=path==='/account/venues'&&this.venueRoute?.[1]==='venues'&&!this.venueRoute[3]
-      &&this.installations.installations.filter(i=>!i.portalRemovedAt).length===1;
+      &&this.#soleVenue?.venueId===this.venueRoute[2];
     if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
