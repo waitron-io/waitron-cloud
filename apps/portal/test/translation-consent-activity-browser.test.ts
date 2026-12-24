@@ -17,7 +17,7 @@ async function showTranslation(page:Page) {
   await page.locator('article.installation').waitFor();
   await page.evaluate(id=>{
     const app=(window as any).translationActivityApp;
-    app.path='/account/venues/'+id+'/translation';app.draw();
+    app.path='/account/venues/'+id+'/translation';history.replaceState(null,'',app.path);app.draw();
   },venue);
 }
 
