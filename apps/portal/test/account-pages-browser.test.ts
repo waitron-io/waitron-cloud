@@ -1,3 +1,4 @@
+import {addVirtualAuthenticator} from './fixtures.ts';
 import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
@@ -682,12 +683,15 @@ test('the tablet boundary uses the full height drawer below the banner', async t
 test('pressing the dimmed page dismisses the drawer without pressing Add a passkey', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 1100});
+  const authenticator = await addVirtualAuthenticator(page.context(), page);
+  t.after(() => authenticator.close());
   await page.goto(origin + '/account');
   const add = page.getByRole('button', {name: 'Add a passkey', exact: true});
   await add.waitFor();
   const box = (await add.boundingBox())!;
   const x = box.x + box.width - 12, y = box.y + box.height / 2;
-  assert.ok(x > 248 && y > 96 && y < 1100,JSON.stringify(box));
+  assert.ok(x > 248 && y > 96 && y < 1100, JSON.stringify(box));
+  await add.click({trial: true, position: {x: box.width - 12, y: box.height / 2}});
   await add.evaluate(el => el.addEventListener('click', () => el.setAttribute('data-pressed', 'yes')));
   await page.locator('.phone-menu').click();
   await page.mouse.click(x, y);
