@@ -167,12 +167,23 @@ a local port to port 5432 at the address `docker inspect` gives for the `postgre
 use `runtimeEnvironment('migrate', …)`'s `DATABASE_URL` with that local port in place of
 `postgres:5432`. Keep the URL out of shell history and logs.
 
-On 24 December 2026 the command was run on a Mac against a throwaway database, from the pinned
-Amazon release to Waitron `280095271b`. It built the image, listed the changes, kept the policy
-after `no`, saved it after `yes` and then reported it as already in use. Renaming the state was
+On 24 December 2026 the command was run on a Mac against a throwaway database, from the
+Amazon release pinned then, `71daa2410a`, to Waitron `280095271b`. It built the image, listed the
+changes, kept the policy after `no`, saved it after `yes` and then reported it as already in use. Renaming the state was
 tried on a Mac: the worker's state check then accepted the new image, and the old one again after
 the rename back. The steps on the Amazon host, the SSH route and a check of a real copy with that
 image were not run.
+
+Later that day the command built the checker from Waitron
+`948e12ea6ecf19b3b126a0c74a9734e1de491875`. After `no`, its description was saved as both
+`amazon-test-target.json` and `streamed-target.json`, and the `--amazon-test` and `--streamed`
+builds accepted it. On the same Mac the worker's own container call then checked copies made by
+that Waitron's Cloud backup code, one of a practice venue and one of a venue with four fiscal
+records. With 1 GiB of disk scratch, the new checker passed both. It refused the second copy
+without its `backup-mark.json` (`archive_invalid`) and passed the same copy repacked with it. The
+`71daa2410a` checker refused both copies (`archive_invalid`). With the default 256 MiB in-memory
+scratch, both checkers stopped at `resource_limit` on that second copy. These runs used no Cloud database job, no
+upload and no Amazon host. A box on a later Waitron with a changed database needs another rebuild.
 
 ## Use a private disk for the venue-level trial
 
