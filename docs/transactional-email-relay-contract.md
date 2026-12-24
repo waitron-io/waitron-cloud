@@ -380,10 +380,10 @@ In this pilot, the box sends a full-disk warning only through its saved mail
 server. Cloud accepts the code so it shares the same wire shape as low space.
 
 On test Cloud, apply migrations 081 and 082, upgrade the email workers, then
-upgrade the HTTP API before the box starts sending these classes. Use the same
-order, with no migration, before a box sends a new alert code such as
-`backup.overdue` or `backup.resumed`. The box sender and setup wording ship in
-Waitron. The box uses its existing certificate reminder job to supply the facts.
+upgrade the HTTP API before the box starts sending these classes. A new alert
+code such as `backup.overdue` or `backup.resumed` needs no migration of its own.
+Apply any that the release brings, then use the same order before a box sends the
+code. The box sender and setup wording ship in Waitron. The box uses its existing certificate reminder job to supply the facts.
 Before rolling workers back, stop sending classes or codes the old workers cannot
 read and let their queued messages finish or cancel them. An older worker can fail
 such a message as `payload_unavailable` after admission has charged for it. An
