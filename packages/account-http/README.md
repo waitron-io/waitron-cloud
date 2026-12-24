@@ -713,7 +713,7 @@ fresh observation. A healthy report is not proof of a restorable backup. The loc
 integration runner exercises the protocol with synthetic observations; the next service
 adapters must supply actual measurements and separately scoped authority.
 
-## Browse snapshots
+## Browse backups
 
 Open **View backups** on a venue card to inspect your retained backup history. You
 must own the organisation. Choose a backup to see its capture time, verification

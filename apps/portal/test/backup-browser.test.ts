@@ -15,10 +15,23 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const viewport={width:375,height:812};
   const context=await f.browser.newContext({locale,timezoneId:'Europe/Madrid',colorScheme:'light',viewport}),page=await context.newPage();page.setDefaultTimeout(4000);const c=translations[locale];
   await page.goto(f.origin+'/login');await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
+  await page.route('**/api/account/installations',async route=>{
+   const response=await route.fetch(),data=await response.json(),now=new Date().toISOString();
+   data.installations[0].monitoring={enabled:true,fresh:true,checkedAt:now,incidents:[{kind:'snapshot_stale',openedAt:now,changedAt:now}]};
+   await route.fulfill({response,json:data});
+  });
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
-  const browse=locale==='en'?'View backups':'Ver copias de seguridad',refresh=locale==='en'?'Latest backups':'Últimas copias de seguridad',older=locale==='en'?'Older backups':'Copias de seguridad anteriores',choose=locale==='en'?'Choose a backup':'Elige una copia de seguridad';
-  await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No backups have been stored for this venue.':'No se han guardado copias de seguridad de este local.',{exact:true}).waitFor();
+  await page.setViewportSize({width:390,height:900});
+  await page.locator('.venue-details summary').click();
+  await page.getByText(locale==='en'?'There is no verified daily backup from the last 48 hours. Check the server’s backups.':'No hay una copia diaria verificada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
+  const picture=(state:string)=>page.screenshot({path:new URL(`../dist/backup-exit-${locale}-light-390-${state}.png`,import.meta.url).pathname,fullPage:true});
+  await picture('alert');
+  await page.locator('.venue-details summary').click();
+  const browse=locale==='en'?'View backups':'Ver copias de seguridad',refresh=locale==='en'?'Latest backups':'Últimas copias',older=locale==='en'?'Older backups':'Copias anteriores',choose=locale==='en'?'Choose a backup':'Elige una copia de seguridad';
+  await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No daily or monthly backups have been stored for this venue.':'No se han guardado copias diarias ni mensuales de este local.',{exact:true}).waitFor();
   await page.getByRole('heading',{name:locale==='en'?'Backup history':'Historial de copias de seguridad',exact:true}).waitFor();
+  await picture('empty');
+  await page.setViewportSize(viewport);
   await f.db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','catalogue-browser','local')",[v.venueId,v.installationId]);await f.db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'unusable-fixture')",[v.venueId]);
   let verifiedId='',failedId='';
   for(let n=0;n<52;n++){
@@ -81,6 +94,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    exportsStarted++;
    if(exportsStarted===1){
     await page.waitForFunction(()=>document.querySelector<HTMLElement & {loading:boolean}>('[data-download="download"]')?.loading);
+    assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute("data-download")),"download");
     await captureWindow('loading');
    }
    const body=route.request().postDataJSON();assert.equal(body.venueId,v.venueId);
@@ -271,6 +285,11 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   expired=false;
   await admitPointFixture(f.db.pool,failedId,'invalid','archive_invalid');
   await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[v.venueId]);
+  await page.unroute('**/api/account/installations');
+  await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+  await page.locator('.venue-details summary').click();
+  await page.locator('.venue-details').getByText(c.pairProduction,{exact:false}).waitFor();
+  await page.locator('.venue-details summary').click();
   await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
   await page.getByRole('button',{name:refresh,exact:true}).click();
   await choices.locator('option[value=""]').waitFor({state:'attached'});
@@ -281,7 +300,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   for(const copy of [c.snapshotPurpose,c.recoveryUnavailable,c.snapshotRetentionHelp])
    assert.equal(await history.getByText(copy,{exact:true}).count(),0,copy);
   await captureWindow('unselected');
-  assert.ok((await choices.locator(`option[value="${failedId}"]`).innerText()).includes(` · ${preparation} · ${c.snapshotFailed} · `));
+  assert.ok((await choices.locator(`option[value="${failedId}"]`).innerText()).includes(` · ${c.snapshotFailed} · ${preparation} · `));
   await choices.selectOption(failedId);
   await history.getByText(c.snapshotIntegrityFailed,{exact:true}).waitFor();
   await captureWindow('failed');
@@ -295,6 +314,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await captureWindow('practice');
   const [practiceFile]=await Promise.all([page.waitForEvent('download'),saveArchive.click()]);
   assert.equal(practiceFile.suggestedFilename(),filename);
+  await saveArchive.waitFor();
+  assert.equal(await saveManifest.count(),0);
+  await captureWindow('production');
   await page.unroute('**/api/account/backups/list',flag);
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:refresh,exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await choices.count(),0);
  }finally{await f.close();}

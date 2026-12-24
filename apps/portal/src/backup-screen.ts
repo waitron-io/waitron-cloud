@@ -24,7 +24,7 @@ export function backupScreen(app:PortalApp,venueId:string){
  const states={pending:c.snapshotPending,verified:c.snapshotVerified,failed:c.snapshotFailed};
  const preparationOnly=selected?!!selected.practiceUntil:!!b.page?.points.length&&b.page.points.every(p=>p.practiceUntil);
  const result=(p:BackupPointView)=>p.practiceUntil
-  ?p.verification==='failed'?`${c.snapshotPractice} · ${c.snapshotFailed}`:c.snapshotPractice
+  ?p.verification==='failed'?`${c.snapshotFailed} · ${c.snapshotPractice}`:c.snapshotPractice
   :states[p.verification];
  const date=(s:string)=>formatDateTime(s,app.locale);
  const exit=b.page?.exitRecovery;
@@ -40,7 +40,7 @@ export function backupScreen(app:PortalApp,venueId:string){
   ${b.pending||b.downloading?html`<p role="status">${c.wait}</p>`:nothing}
   ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}
   ${b.page&&!b.page.points.length?html`<p>${c.noBackups}</p>`:nothing}
-  ${b.page?.points.length?html`<div class="business-choice"><label for="snapshot-choice">${c.chooseSnapshot}</label><select id="snapshot-choice" ?disabled=${disabled} @change=${(e:Event)=>b.select((e.target as HTMLSelectElement).value)}>${!selected?html`<option value="" disabled selected>${c.chooseSnapshot}</option>`:nothing}${b.page.points.map(p=>html`<option value=${p.id} .selected=${p.id===b.selected}>${date(p.capturedAt)} · ${result(p)} · ${p.id.slice(0,8)}</option>`)}</select></div>`:nothing}
+  ${b.page?.points.length?html`<div class="business-choice"><label for="snapshot-choice">${c.chooseSnapshot}</label><select id="snapshot-choice" ?disabled=${disabled} @change=${(e:Event)=>b.select((e.target as HTMLSelectElement).value)}>${!selected?html`<option value="" disabled selected></option>`:nothing}${b.page.points.map(p=>html`<option value=${p.id} .selected=${p.id===b.selected}>${date(p.capturedAt)} · ${result(p)} · ${p.id.slice(0,8)}</option>`)}</select></div>`:nothing}
   ${selected?html`<dl><dt>${c.snapshotCaptured}</dt><dd><time datetime=${selected.capturedAt}>${date(selected.capturedAt)}</time></dd>
     ${selected.practiceUntil?html`<dt>${c.snapshotKeptUntil}</dt><dd><time datetime=${selected.practiceUntil}>${date(selected.practiceUntil)}</time></dd>`
     :html`<dt>${c.snapshotCheck}</dt><dd>${states[selected.verification]}</dd>
