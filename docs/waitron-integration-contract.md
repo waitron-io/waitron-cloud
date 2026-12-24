@@ -441,7 +441,7 @@ and its old writer credential is not withdrawn here. Cloud revocation is not pro
 the A1018 selected-successor retirement adapter remains separate.
 
 For a managed stream, `streamId` is that same authenticated Cloud venue id. Configure
-with exactly `{revision,sourceNodeId,pointerSignerPublicKey}`. Use the full returned
+with exactly `{revision,sourceNodeId,pointerSignerPublicKey}`. The reply's `recoveryKey` [must go](#the-mark-in-each-backup) before a box uses this. Use the full returned
 `streams/<Cloud venue id>/` folder and read `current.json` directly inside it. The signed
 pointer body uses `streamId`, retaining signature purpose `waitron.stream.pointer.v1`.
 A managed recovery kit is `WAITRON-RECOVERY-KIT-2:` followed by base64url JSON
@@ -1185,7 +1185,7 @@ settings, stop the guest gateway and confirm the same for each venue.
 | --- | --- |
 | Continuous replica | Waitron writes the Litestream replica directly to its assigned object-store scope. Cloud verifies Waitron's signed pointer and freezes that generation for recovery. Its `writtenAt` is the recoverable time; Cloud does not invent a time from an upload. The local SeaweedFS proof covers exact prefix isolation and recovery, while the selected production provider still needs the same conditional-write and recovery checks. |
 | Retained snapshot | Waitron creates a consistent, independently recoverable artifact using its manifest and module contributions. Cloud retains, catalogues and verifies it under the agreed daily/monthly policy. Do not expose a raw SQLite file as a complete server backup unless all required state is accounted for. |
-| Configuration and module-owned state | Waitron declares the exact captured contents and missing-optional-file rules. The current archive captures `backup.env` and `modules.json` when present. Managed archive restore discards `backup.env`, because a replacement must not resume the source destination. |
+| Configuration and module-owned state | Waitron declares the exact captured contents and missing-optional-file rules. The current archive captures `backup.env` and `modules.json` when present, sealed to the restaurant's master key, which Cloud does not hold. Managed archive restore discards `backup.env`, because a replacement must not resume the source destination. |
 | Backup decryption and application vault keys | Cloud-managed recovery delivers only the required backup-key version to the authorised target. The encrypted Waitron state currently carries `secrets.env`, which holds the application vault key. The version 3 local receipt proves that this file does not contain the backup recovery key and that the vault state survives both restore paths. Preserve customer-managed archive key custody. |
 | Machine and TLS keys | Issue fresh Cloud installation credentials. `cloud/connection.json` and the separate `cloud/staff.*` certificate files stay outside both the required and optional archive state. The local CA and server keys under `tls/` remain part of Waitron's recovery state; they are not the Cloud staff TLS key. |
 
@@ -1208,6 +1208,21 @@ application vault state byte for byte, proves both recovered local node IDs, and
 checks that the replacement does not inherit `backup.env`, Cloud machine authority
 or staff TLS material. The replacement then registers with a fresh installation and
 machine public key.
+
+### The mark in each backup
+
+Each backup holds `backup-mark.json`, a checksum of every other entry except `restore-key.json`. Only the restaurant's master key, or a
+backup key made from it, can make the mark. Cloud passes the mark and the entries it covers on unchanged and in the same order; otherwise
+the box refuses the backup. Cloud cannot test the mark: a checked copy is not proof that nobody changed it. Cloud's checker only
+refuses a copy without one well-formed mark. Build it from a Waitron version that knows the mark, or it refuses every copy that has one.
+The continuous replica has no mark.
+
+Cloud must never choose, hold or hand over a box's own backup key: whoever has it can make a mark that the box accepts. The backup keys
+and key versions that this contract says Cloud holds or delivers are Cloud's own.
+
+**One draft would break this.** `backup-stream-configure` answers with a `recoveryKey` made by Cloud, for the box to use as its backup key
+(`configuration` in [managed-streams.ts](../packages/backups/src/managed-streams.ts)). Only tests and rehearsals call it; Waitron does not.
+Take the key out of the answer before a box uses it.
 
 ### Choosing a checked snapshot on the box
 
