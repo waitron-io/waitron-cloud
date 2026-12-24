@@ -48,20 +48,23 @@ export async function warnAboutBackups(pool: Pool, limiter: AccountRateLimiter, 
   if (warned) logVenues(warned);
 }
 
-// Any copy that arrived counts, whatever its check said; the daily email covers refused ones. The days restart
-// with the active key, made when the present box got its place. A box just back from a closure is in contact at
-// once, so it must also have renewed its Cloud key at least a day ago and two days after that last copy.
-const stoppedOrArrived = `SELECT l.venue_id AS "venueId",since.at<clock_timestamp()-interval '3 days' AS stopped FROM backup_locations l
-  CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE ${kept('p')}) arrived
-  CROSS JOIN LATERAL (SELECT GREATEST(arrived.at,k.created_at) AS at,k.created_at AS placed FROM backup_key_versions k
+// Any copy that arrived counts, whatever its check said; the daily email covers refused ones. When the operator
+// was told, every kept copy was over three days old, so a newer one arrived since. The days restart with the
+// active key, made when the present box got its place. A box just back from a closure is in contact at once, so it
+// must also have renewed its Cloud key at least a day ago and two days after that last copy, which is then over
+// three days old.
+// stopped_told_at is compared outside the subqueries: after another server saves, PostgreSQL rereads only the
+// locked row.
+const arrived = "newest.at>l.stopped_told_at-interval '3 days'";
+const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRUE AS stopped FROM backup_locations l
+  CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE ${kept('p')}) newest
+  CROSS JOIN LATERAL (SELECT GREATEST(newest.at,k.created_at) AS at,k.created_at AS placed FROM backup_key_versions k
     WHERE k.venue_id=l.venue_id AND k.version=l.active_key_version OFFSET 0) since
-  WHERE CASE WHEN since.at>=clock_timestamp()-interval '3 days'
-    THEN l.stopped_told_at IS NOT NULL AND arrived.at>clock_timestamp()-interval '3 days'
-    ELSE (l.stopped_told_at IS NULL OR l.stopped_told_at<since.placed) AND EXISTS(SELECT 1 FROM installations i
-      WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL AND i.last_contact_at>clock_timestamp()-interval '15 minutes'
-        AND EXISTS(SELECT 1 FROM security_audit_events e JOIN venues v ON v.id=e.venue_id AND v.organisation_id=e.organisation_id
-          WHERE v.id=l.venue_id AND e.event_type='installation.credentials_renewed' AND e.subject_id=i.id
-            AND e.occurred_at>since.at+interval '2 days' AND e.occurred_at<clock_timestamp()-interval '1 day')) END
+  WHERE ${arrived} OR (l.stopped_told_at IS NULL OR l.stopped_told_at<since.placed) AND EXISTS(SELECT 1 FROM installations i
+    WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL AND i.last_contact_at>clock_timestamp()-interval '15 minutes'
+      AND EXISTS(SELECT 1 FROM security_audit_events e JOIN venues v ON v.id=e.venue_id AND v.organisation_id=e.organisation_id
+        WHERE v.id=l.venue_id AND e.event_type='installation.credentials_renewed' AND e.subject_id=i.id
+          AND e.occurred_at>since.at+interval '2 days' AND e.occurred_at<clock_timestamp()-interval '1 day'))
   ORDER BY 1 FOR NO KEY UPDATE OF l SKIP LOCKED`;
 
 /** Tells the operator once when a connected box has sent no copy for three days, and once when one arrives. */

@@ -214,6 +214,30 @@ test('no copy for three days sends one email, none for 40 more days, and one whe
   assert.deepEqual(await emails(), [line(venue, 'stopped'), line(venue, 'arrived'), line(venue, 'stopped')]);
 });
 
+test('a copy that is over three days old by the next pass is still reported, and so is the box stopping again', async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 100});
+  await renewed(venue, 24.5);
+  await stoppedPass();
+  await copy(venue);
+  await hoursPass(73);
+  const expected = [line(venue, 'stopped'), line(venue, 'arrived'), line(venue, 'stopped')];
+  for (const sent of [2, 3, 3]) {
+    await stoppedPass();
+    assert.deepEqual(await emails(), expected.slice(0, sent));
+  }
+});
+
+test('a copy whose upload began before the email and finished after it is an arrival', async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 100});
+  await renewed(venue, 24.5);
+  await stoppedPass();
+  await copy(venue, {hours: 20});
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped'), line(venue, 'arrived')]);
+});
+
 test('a venue that never sent a copy counts from when it got its place', async () => {
   const recent = await connectedPlace(71), venue = await connectedPlace(73);
   await renewed(recent, 24.5);
@@ -321,6 +345,42 @@ test('two servers send one email, and a failed save sends it on the next pass', 
   }
   assert.equal(waiting, 1);
   assert.deepEqual(await emails(), [line(venue, 'stopped')]);
+});
+
+test('a server that read the venues before another saved sends neither email again', async t => {
+  const venue = await connectedPlace(), blocker = await db.pool.connect();
+  /** The second server reads the venues, then waits before locking any until the first has finished. */
+  async function overlap(expected: ReturnType<typeof line>[]) {
+    const client = await db.secondPool.connect(), query = client.query.bind(client) as (text: string, values?: unknown[]) => unknown;
+    const held = t.mock.method(client, 'query', (text: string, values?: unknown[]) =>
+      query(text.replace('ORDER BY 1 FOR', 'ORDER BY 1,(SELECT pg_advisory_xact_lock_shared(767)::text) FOR'), values));
+    let second: Promise<void> | undefined, waiting = 0;
+    try {
+      await blocker.query('SELECT pg_advisory_lock(767)');
+      second = stoppedPass(operator, {connect: async () => client} as unknown as typeof db.pool);
+      for (const deadline = Date.now() + 10_000; !waiting && Date.now() < deadline;) {
+        waiting = (await blocker.query("SELECT count(*)::integer AS n FROM pg_locks WHERE locktype='advisory' AND NOT granted")).rows[0].n;
+      }
+      assert.equal(waiting, 1);
+      await stoppedPass();
+      assert.deepEqual(await emails(), expected);
+    } finally {
+      await blocker.query('SELECT pg_advisory_unlock(767)');
+      await second;
+      held.mock.restore();
+    }
+    assert.deepEqual(await emails(), expected);
+  }
+  try {
+    await copy(venue, {hours: 100});
+    await renewed(venue, 30);
+    await overlap([line(venue, 'stopped')]);
+    await copy(venue);
+    await overlap([line(venue, 'stopped'), line(venue, 'arrived')]);
+    assert.equal(await told(venue), false);
+  } finally {
+    blocker.release();
+  }
 });
 
 test('without an operator a stopped box is logged once a day, and naming one sends the email', async t => {
