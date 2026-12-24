@@ -49,6 +49,10 @@ files:
 - packages/backups/src/catalogue.ts
 - packages/backups/src/backup-export.ts
 - scripts/test-cloud-integration.mjs
+- scripts/test-cloud-exit-download.test.mjs
+- deploy/one-host/haproxy.cfg
+- deploy/test-cloud/proxy.cfg
+- apps/portal/src/api.ts
 - deploy/test-cloud/capture-mailer.mjs
 - deploy/test-cloud/capture-mailer.test.mjs
 - packages/account-http/src/{backups,app,server-cli}.ts

@@ -93,7 +93,12 @@ account and its storage service. The 5 GiB account stage fits one near-2 GiB
 publication at a time in the raised-ceiling trial. After the trial, stop the services using the mounts before
 unmounting the two filesystems. Remove only the stage directory you created.
 
-In either test account mode, the account disk also holds the verified exit copy. Keep
+For an owner download, allow just over 1 GiB for a 512 MiB copy. Cloud stages
+the source and the finished encrypted file together. One download at a time
+uses this space, including the test database download. The account server
+uses `CLOUD_BACKUP_STAGE_ROOT` with backup storage configured
+([server setup](../packages/account-http/src/server-cli.ts)).
+The LAN test worker uses `CLOUD_EXIT_STAGE_ROOT` instead. Keep
 the account mount private so only its worker can use it. At startup the worker locks
 the directory before clearing any abandoned `exit-download` stage inside it. A second
 worker using the same disk refuses to start. Export `CLOUD_EXIT_RANGE_DOWNLOADS=1`

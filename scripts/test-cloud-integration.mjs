@@ -32,7 +32,7 @@ export {completeCleanup};
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const composeOrigin = 'https://waitron.local:3000', defaultWaitronRevision = '8eed667ab0586a3144ed7911b57cf50fcb3b0766', historicalWaitronRevision = 'ec91a9e34d2daba146f4ee61850ea4136ad5cfb7';
-const exitWaitronRevision = '5cc7bf033ad3af159fd622ed7de210eb8bcf4124';
+const exitWaitronRevision = '7db730462e733b409cd62cd54a3734eb2075368f';
 const digest = /^sha256:[a-f0-9]{64}$/;
 const cancellation = new AsyncLocalStorage();
 const runSignal = () => cancellation.getStore()?.cleanup ? undefined : cancellation.getStore()?.signal;
@@ -330,24 +330,26 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
     await page.getByRole('button', {name: 'View snapshots', exact: true}).click();
     await page.locator('#snapshot-choice').selectOption(pointId);
     const requests = new Map();
-    if (rangeSize) {
+    if (archive || rangeSize) {
       page.on('request', request => {
         const route = new URL(request.url()).pathname;
-        if (route.startsWith('/api/account/backups/download-range/'))
+        if (archive ? /^\/api\/account\/backups\/(export|download)/.test(route) : route.startsWith('/api/account/backups/download-range/'))
           requests.set(request, {route: route.split('/').at(-1), at: performance.now()});
       });
       page.on('response', response => {
         const record = requests.get(response.request());
-        if (record) Object.assign(record, {status: response.status(), responseAt: performance.now()});
+        if (record) Object.assign(record, {status: response.status(), responseAt: performance.now(), length: Number(response.headers()['content-length'])});
       });
     }
     const clickedAt = performance.now();
-    const [download] = await Promise.all([page.waitForEvent('download', {timeout: 60_000}),
+    const [download] = await Promise.all([page.waitForEvent('download', {timeout: archive ? 90_000 : 60_000}),
       page.getByRole('button', {name: archive ? 'Download backup' : 'Download database', exact: true}).click()]);
     const downloadMs = performance.now() - clickedAt;
-    assert.equal(download.suggestedFilename(), `waitron-backup-${pointId}.${archive ? 'backup.enc' : 'venue.db'}`);
+    const stamp = archive && new Date(archive.capturedAt).toISOString().replace(/[-:]/g, '').slice(0, 15);
+    assert.equal(download.suggestedFilename(), archive
+      ? `waitron-${stamp}Z-${archive.sourceNodeId}-${pointId}.backup.enc` : `waitron-backup-${pointId}.venue.db`);
     let rangeTransfer;
-    if (rangeSize) {
+    if (!archive && rangeSize) {
       const trace = [...requests.values()];
       const stage = trace[0], release = trace.at(-1), replies = trace.slice(1, -1);
       assert.deepEqual([stage?.route, stage?.status, release?.route, release?.status], ['start', 200, 'release', 204]);
@@ -364,7 +366,10 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
       const [checksum] = await Promise.all([page.waitForEvent('download'),
         page.getByRole('button',{name:'Download backup manifest',exact:true}).click()]);
       assert.equal(checksum.suggestedFilename(), `waitron-backup-${pointId}.manifest.json`);
-      return {bytes: await readFile(filename), manifest: parseIntegrationJson(await readFile(await checksum.path(),'utf8')), rangeTransfer};
+      const [reply] = requests.values();
+      const exportTransfer = {requests: [...requests].map(([req, row]) => [req.method(), row.route, row.status]),
+        firstByteMs: reply.responseAt - reply.at, contentLength: reply.length};
+      return {bytes: await readFile(filename), manifest: parseIntegrationJson(await readFile(await checksum.path(),'utf8')), exportTransfer};
     }
     const {DatabaseSync} = await import('node:sqlite');
     const database = new DatabaseSync(filename, {readOnly: true});
@@ -382,7 +387,7 @@ async function proveExitDownload({api, browser, request, directory, openSaved, m
   const archivePath = join(directory, 'exit.backup.enc'), keyPath = join(directory, 'exit.key');
   const manifestPath = join(directory, 'exit.manifest.json');
   const browserFile = {origin, port, session: browser, pointId, rangeSize: ranged ? archive.bytes : undefined};
-  const archiveSave = await saveExitFile({...browserFile, archive: true, masterKeyName});
+  const archiveSave = await saveExitFile({...browserFile, archive: request, masterKeyName});
   if (ranged) assert.equal((await api('/api/account/backups/download', body, browser)).status, 413);
   for (const [path, saveTo, type] of [
     ...(ranged ? [] : [['download', archivePath, 'application/octet-stream']]), ['download-key', keyPath, 'text/plain; charset=utf-8'],
@@ -417,7 +422,7 @@ async function proveExitDownload({api, browser, request, directory, openSaved, m
   assert.equal(database.sha256, opened.databaseSha256, 'integration.exit_browser_matches_verified_database');
   await online();
   return {sha256, bytes: archiveSave.bytes.length, archiveVersion: 2, masterKeyId, sourceSha256: opened.sourceSha256,
-    offline: true, boxOnline: true, database, ...(ranged && {rangeTransfer: archiveSave.rangeTransfer})};
+    offline: true, boxOnline: true, database, exportTransfer: archiveSave.exportTransfer};
 }
 
 export async function captureInboxWitness(readInbox, signal) {

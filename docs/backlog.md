@@ -166,8 +166,9 @@ sales, signed tunnel provisioning, connected-machine isolation and deployment of
 remain open. Admission stays CLOSED. [State and gates](backlog/hosted-venues.md#box-tunnel-and-staff-certificate-a951).
 
 **Data protection and venue exit (D101).** The owner lets this proceed in cleared slices, on our best
-reading of the rules, with a specialist confirming later. Test Cloud rehearses the owner download and
-the 90-day deadline. Open: support and machine-key controls before a real exit, paid-month cancellation,
+reading of the rules, with a specialist confirming later. The [local owner export](waitron-integration-contract.md#owner-backup-download-d765-local)
+covers practice and real venues. The joint restore rehearsal and 30-day practice
+retention remain open. Test Cloud also rehearses the 90-day deadline. Open: support and machine-key controls before a real exit, paid-month cancellation,
 the external vault archive format, sealing and deletion, slice 5's production enforcement, and all six
 lawyer questions. AI sending and the final destruction step stay disabled.
 [Decisions, limits and open work](backlog/data-protection.md).

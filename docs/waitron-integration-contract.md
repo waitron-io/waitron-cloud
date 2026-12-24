@@ -26,6 +26,19 @@ capture/restore interfaces before wiring backup operations to Waitron. The older
 PostgreSQL source below remains a reference for historical contracts. Registration,
 permissions and service configuration can proceed against the current SQLite application.
 
+## Owner backup download (D765, local)
+
+Waitron [#6993](https://github.com/clintongormley/waitron/pull/6993) supplies
+`restore-key.json` inside the Cloud copy. Cloud uses its salt and one-file key
+with a fresh nonce to encrypt the unchanged archive in version 2 format.
+The owner sends `venueId` and `pointId` to `POST /api/account/backups/export`
+after confirming their sign-in. A missing usable key returns
+`restore_key_unavailable`. The portal saves
+`waitron-<UTC capture time>-<source box id>-<point id>.backup.enc`.
+Download eligibility is separate from verification for Cloud restore.
+See [export tests](../packages/backups/test/backup-export.test.ts) and
+[account checks](../packages/account-http/test/backups.test.ts).
+
 ## Local implementation update, 2026-09-27
 
 Pairing, lifecycle and the shared remote gateway now have executable local proofs.
