@@ -3882,7 +3882,7 @@ type OrderDecision =
 | `sent` | Staff accepted, and the order was placed. The page then reads the table |
 | `withdrawn` | The guest took it back |
 | `declined` | **Staff pressed Decline.** Phone ordering stops at that table |
-| `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. **Proposed**: or a dish had a new [allergy warning](#sending-an-order). `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
+| `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. Or a dish had a new [allergy warning](#sending-an-order), which the guest's phone then shows (watcher, 24 December 2026). `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
 
 - **The first answer counts.** Taking back an order that has an answer changes nothing and returns that answer, so a guest can press **Take back** and read `sent`.
 - **Sending the order again does not tell its state.** The same id gets the first answer, `waiting`, even after staff have accepted or declined it. Only
