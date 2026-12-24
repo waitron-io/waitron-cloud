@@ -63,6 +63,8 @@ export function captureLink(url: URL, replace: (url: string) => void, historySta
 
 export interface SetupPairingLink {requestId: string; state: string; codeChallenge: string}
 const setupStorageKey = 'cloud.setupPairing';
+export const setupLifetimeMs = 3_600_000;
+const setupReturnMs = 86_400_000;
 const pairingToken = /^[A-Za-z0-9_-]{43}$/;
 const pairingId = /^[a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12}$/;
 
@@ -76,7 +78,13 @@ export function forgetSetupPairingLink() {
   try { sessionStorage.removeItem(setupStorageKey); } catch { /* The current page can still sign in. */ }
 }
 
-export function captureSetupPairingLink(url: URL): SetupPairingLink | undefined {
+export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {
+  try { sessionStorage.setItem(setupStorageKey, JSON.stringify({...link, expiresAt: endsAt})); }
+  catch { /* The current page can still sign in. */ }
+}
+
+/** endsAt is this device's estimate. Only Cloud knows whether the request has ended. */
+export function captureSetupPairingLink(url: URL): {link: SetupPairingLink; endsAt: number} | undefined {
   if (url.pathname !== '/login' && url.pathname !== '/signup') { forgetSetupPairingLink(); return; }
   if (url.pathname === '/login' && url.search) {
     forgetSetupPairingLink();
@@ -84,15 +92,16 @@ export function captureSetupPairingLink(url: URL): SetupPairingLink | undefined 
     const link = {requestId: query.get('request_id') ?? '', state: query.get('state') ?? '',
       codeChallenge: query.get('code_challenge') ?? ''};
     if (query.size !== 4 || query.get('code_challenge_method') !== 'S256' || !validSetupPairingLink(link)) return;
-    try { sessionStorage.setItem(setupStorageKey, JSON.stringify({...link, expiresAt: Date.now() + 600_000})); }
-    catch { /* The current page can still sign in. */ }
-    return link;
+    const endsAt = Date.now() + setupLifetimeMs;
+    storeSetupPairingLink(link, endsAt);
+    return {link, endsAt};
   }
   try {
     const stored = JSON.parse(sessionStorage.getItem(setupStorageKey) ?? 'null');
-    if (stored && typeof stored.expiresAt === 'number' && stored.expiresAt > Date.now() && validSetupPairingLink(stored)) {
+    const endsAt: unknown = stored?.expiresAt;
+    if (typeof endsAt === 'number' && endsAt + setupReturnMs > Date.now() && validSetupPairingLink(stored)) {
       const {requestId, state, codeChallenge} = stored;
-      return {requestId, state, codeChallenge};
+      return {link: {requestId, state, codeChallenge}, endsAt};
     }
   } catch { /* Unavailable or invalid tab storage carries no authority. */ }
   forgetSetupPairingLink();

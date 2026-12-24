@@ -166,7 +166,9 @@ must not activate trading or change fiscal identity.
 
 Use pairing version 4 for a configured, installed and unpaired test box with
 an existing Cloud account. The [setup pairing contract](superpowers/plans/2026-11-20-cloud-setup-pairing.md#1-connect-an-installed-test-box)
-sets the signed request formats and the same-tab sign-in round trip. The box
+sets the signed request formats and the same-tab sign-in round trip. The one-hour life and
+`pairing_expired` described [below](#test-box-sign-in-before-the-venue-form) replace that plan's
+ten minutes. Its redeem and status replies also carry `accountEmail` in the state `account_bound`. The box
 sends its signed venue details after redeeming a short-lived Cloud code. Cloud
 files a new venue and preserves the matching business's billing address. If the
 account has one business in the venue's country with no tax number and no
@@ -181,13 +183,30 @@ or disposable Cloud configured for your box's exact public key and HTTPS callbac
 If you need an account, finish signup and return to the
 [original tab](local-pairing.md#connect-an-installed-test-box-with-cloud-sign-in).
 Use the same endpoints, argument arrays and field limits as version 4. Sign with
-`waitron-cloud-pair-v5` as the first array value and keep `test` as the environment. The initial sign-in attempt lasts 10 minutes.
+`waitron-cloud-pair-v5` as the first array value and keep `test` as the environment.
+
+Until it is redeemed, a request in any setup pairing format lasts one hour from its first signed
+start. `expiresAt` in the start reply gives that end; redeem moves it to the end of the Cloud
+session. If the hour passes or the request is cancelled before redeem, the box hears
+`400 pairing_unavailable`. The portal page, which holds the request's secret, hears
+`400 pairing_expired` when it signs in with the request or asks for the return code. It then goes
+back to the box by itself with `error=expired` or `error=access_denied`. If recovery codes are on
+screen, it waits for their button.
+
+To go back by itself, when its own hour is over or after `pairing_expired`, the page sends
+`/api/account/pairing/cancel` with `onlyIfEnded: "true"`. Cloud answers `returnUrl` for a request that
+has ended. For a live one it changes nothing and answers `remainingMs`, the milliseconds left, because
+the device's clock may be wrong. A redeemed request gets `400 pairing_unavailable`. Without
+`onlyIfEnded`, the call cancels a live request.
+
+In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
+`accountEmail`, the email address of the Cloud account that signed in.
 
 For an account with no memberships and no recovery restriction, signed redeem
 creates an organisation and an empty business in the test Cloud's country.
 When Cloud creates that business or finds one eligible business with no tax number
 and no venues in that country, it creates a placeholder venue and registers the box. Redeem and signed status then return `requestId`, `state: "account_bound"`,
-`expiresAt` and `provisionalRegistration`. The provisional object contains
+`expiresAt`, `accountEmail` and `provisionalRegistration`. The provisional object contains
 `installationId`, `venueId`, `organisationId` and `legalBusinessId`. Other accounts
 receive a bound reply without that object and file the venue on save. If you skip
 sign-in, you can enter the details manually and connect later.

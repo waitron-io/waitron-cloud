@@ -129,8 +129,9 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
   if(c.req.method==='POST'&&c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
   if (setup && action === 'cancel') {
     await consume([{scope: 'pairing-cancel-ip', subject: ip, limit: 60, windowSeconds: 60}]);
-    const body = await readAccountBody(c.req.raw, ['requestId','state']);
-    return c.json(await new SetupPairingStore(pool).cancel(body.requestId!, body.state!, setup));
+    const body = await readAccountBody(c.req.raw, ['requestId','state'], ['onlyIfEnded']);
+    if (body.onlyIfEnded !== undefined && body.onlyIfEnded !== 'true') throw new AccountHttpError(400, 'invalid_input');
+    return c.json(await new SetupPairingStore(pool).cancel(body.requestId!, body.state!, setup, body.onlyIfEnded === 'true'));
   }
   const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'';const csrf=c.req.header('x-csrf-token')??'';
   const session=await transaction(pool,client=>resolveSession(client,token,{touch:false,...(action==='businesses'?{}:{csrfToken:csrf})}));

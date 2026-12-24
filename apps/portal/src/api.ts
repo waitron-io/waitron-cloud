@@ -132,6 +132,7 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/security-audit/read')return status===200&&validStaffHistoryPage(value,body?.organisationId);
   if(path==='/sent-reports/read')return status===200&&validSentReportDetail(value);
   if (path === '/pairing/businesses') return validBusinesses(data.businesses);
+  if (path === '/pairing/cancel' && body?.onlyIfEnded && typeof data.remainingMs === 'number') return status === 200 && data.remainingMs > 0;
   if (path === '/pairing/authorize' || path === '/pairing/cancel') return status === 200 && typeof data.returnUrl === 'string';
   if (path === '/pairing/inspect' || path === '/pairing/approve') return validPairingView(data);
   if(path==='/installations') return Array.isArray(data.installations)&&data.installations.every(v=>validInstallation(v)&&typeof v.canRevoke==='boolean');
@@ -195,7 +196,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if (response.ok && (path==='/security/password'||path==='/security/email/verify'||path==='/action-proof/email/verify'||path==='/action-proof/factor'||path==='/action-proof/passkey/verify'||path === '/logout' || path === '/sessions/revoke' || path === '/passkeys/remove' || path === '/authenticator/cancel') && response.status === 204) return {ok: true, value: undefined as T};
     const value: unknown = await response.json().catch(() => null);
     if (response.ok && validResult(path, value, response.status, body)) return {ok: true, value: value as T};
-    const codes = ['proof_required','enrollment_required','dns_not_verified','hostname_conflict','revision_conflict','remote_not_placed','invalid_hostname','pairing_unavailable', 'permission_denied', 'binding_conflict', 'invalid_input', 'credentials_invalid', 'unauthenticated', 'session_expired', 'forbidden', 'link_unavailable', 'password_compromised', 'rate_limited', 'temporarily_unavailable'];
+    const codes = ['proof_required','enrollment_required','dns_not_verified','hostname_conflict','revision_conflict','remote_not_placed','invalid_hostname','pairing_unavailable', 'pairing_expired', 'permission_denied', 'binding_conflict', 'invalid_input', 'credentials_invalid', 'unauthenticated', 'session_expired', 'forbidden', 'link_unavailable', 'password_compromised', 'rate_limited', 'temporarily_unavailable'];
     if(path==='/pairing/approve'&&response.status===403)codes.push('venue_in_other_business');
     if ([400, 503].includes(response.status) && ['/signup/request', '/password-reset/request'].includes(path)) codes.push('browser_check_failed');
     if (response.status === 429 && ['/signup/request', '/signup/complete'].includes(path)) codes.push('signup_rate_limited');

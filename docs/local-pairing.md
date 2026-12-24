@@ -55,12 +55,14 @@ On a test Cloud using venue service levels, configure the account service with
 values in the deployment environment for the account service. Remove both
 values when the check is finished.
 
-Start sign-in again in the same tab, or wait ten minutes before using another.
+Start sign-in again in the same tab, or wait until the first request ends, an hour
+after it started, before using another.
 Use a Cloud account with a passkey or authenticator app. If you need
 an account, choose **Create an account**. When the account is ready, sign in
 from the original setup tab and add a passkey or authenticator app. Sign in
-again with that method to return to Waitron. You have 10 minutes from opening
-Cloud sign-in. If time runs out, start again from Waitron.
+again with that method to return to Waitron. The request lasts one hour. When it
+ends, the page returns to the box by itself, or after you confirm that you saved your
+recovery codes if they are on screen. Then start again from Waitron.
 The same tab returns to your box and Cloud files the saved venue under the
 matching business. Cloud ignores spaces and hyphens when it compares tax
 numbers and keeps the number as entered. For a new account, Cloud prepares an

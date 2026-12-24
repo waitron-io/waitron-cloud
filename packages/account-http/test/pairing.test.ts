@@ -491,6 +491,170 @@ test('setup pairing cancel returns to the bound box without an account', async (
   assert.ok(Number(limited.headers.get('retry-after')) > 0);
 });
 
+const expireSetup = (requestId: string) => db.pool.query(`UPDATE setup_pairing_attempts
+  SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour' WHERE id=$1`, [requestId]);
+async function openedSetup(version: Parameters<typeof setupBox>[0] = 'preparation') {
+  const box = setupBox(version);
+  assert.equal((await request('/api/pairing/start', box.start, {}, box.target)).status, 200);
+  const pairing = {requestId: box.requestId, state: box.state, codeChallenge: box.challenge};
+  const signIn = async (offset = 0, setupPairing = pairing) => request('/api/account/login/factor',
+    {...await setupFactorChallenge(box.target, box.keysForAuthenticator, offset), setupPairing}, {origin}, box.target);
+  const authorize = (headers: Record<string, string>, body = pairing) =>
+    request('/api/account/pairing/authorize', body, {origin, ...headers}, box.target);
+  const cancel = () => request('/api/account/pairing/cancel', {requestId: box.requestId, state: box.state}, {origin}, box.target);
+  const redeem = (code: string) => request('/api/pairing/redeem', box.signed('redeem', [code, box.verifier]), {}, box.target);
+  return {box, pairing, signIn, authorize, cancel, redeem};
+}
+async function answers(reply: Response, status: number, error: string) {
+  assert.deepEqual([reply.status, await reply.json()], [status, {error}]);
+}
+const returnedCode = async (reply: Response) => {
+  assert.equal(reply.status, 200);
+  return new URL((await reply.json()).returnUrl).searchParams.get('code')!;
+};
+
+for (const version of [4, 5, 'demo', 'preparation'] as const) test(`a request lasts one hour: ${version}`, async () => {
+  const box = setupBox(version), before = Date.now();
+  const started = await (await request('/api/pairing/start', box.start, {}, box.target)).json();
+  const minutes = (Date.parse(started.expiresAt) - before) / 60_000;
+  assert.ok(minutes > 59.9 && minutes < 60.5, String(minutes));
+  const status = await (await request('/api/pairing/status', box.signed('status', []), {}, box.target)).json();
+  assert.equal(status.expiresAt, started.expiresAt);
+});
+
+test('a request still connects in its last minute', async () => {
+  const {box, pairing, authorize, redeem} = await openedSetup();
+  await db.pool.query(`UPDATE setup_pairing_attempts SET started_at=started_at-interval '59 minutes',
+    expires_at=expires_at-interval '59 minutes' WHERE id=$1`, [box.requestId]);
+  const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  assert.equal((await redeem(await returnedCode(await authorize(headers)))).status, 200);
+});
+
+test('at 60 minutes a sign-in is told that the request ended, and opens no session', async () => {
+  const {box, signIn} = await openedSetup();
+  const sessions = async () => (await db.pool.query('SELECT count(*)::int AS n FROM cloud_sessions')).rows[0].n;
+  const before = await sessions();
+  await expireSetup(box.requestId);
+  await answers(await signIn(), 400, 'pairing_expired');
+  assert.equal(await sessions(), before);
+});
+
+test('at 60 minutes the return code is refused as ended', async () => {
+  const {box, pairing, authorize} = await openedSetup();
+  const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  await expireSetup(box.requestId);
+  await answers(await authorize(headers), 400, 'pairing_expired');
+});
+
+test('at 60 minutes the redemption is refused as the box hears it today', async () => {
+  const {box, pairing, authorize, redeem} = await openedSetup();
+  const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  const code = await returnedCode(await authorize(headers));
+  await db.pool.query(`UPDATE setup_pairing_attempts SET expires_at=clock_timestamp() WHERE id=$1`, [box.requestId]);
+  await answers(await redeem(code), 400, 'pairing_unavailable');
+});
+
+test('two sessions: the second is told taken, and the first still connects', async () => {
+  const {box, pairing, signIn, authorize, redeem} = await openedSetup();
+  const first = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  await answers(await signIn(1), 400, 'pairing_unavailable');
+  const other = {cookie, 'x-csrf-token': csrf};
+  await answers(await authorize(other), 403, 'permission_denied');
+  assert.equal((await redeem(await returnedCode(await authorize(first)))).status, 200);
+  await answers(await authorize(first), 400, 'pairing_unavailable');
+  await answers(await authorize(other), 403, 'permission_denied');
+});
+
+for (const [how, error] of [['its hour', 'expired'], ['cancelling', 'access_denied']] as const)
+  test(`after ${how} both sessions are told that the request ended`, async () => {
+    const {box, pairing, signIn, authorize, cancel} = await openedSetup();
+    const first = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+    if (how === 'cancelling') assert.equal((await cancel()).status, 200);
+    else await expireSetup(box.requestId);
+    await answers(await signIn(1), 400, 'pairing_expired');
+    await answers(await authorize(first), 400, 'pairing_expired');
+    await answers(await authorize({cookie, 'x-csrf-token': csrf}), 400, 'pairing_expired');
+    const returned = new URL((await (await cancel()).json()).returnUrl);
+    assert.equal(returned.searchParams.get('error'), error);
+  });
+
+test('without the secret an ended request is not told apart, and the box itself hears what it hears today', async () => {
+  const {box, pairing, signIn, authorize, redeem} = await openedSetup();
+  const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  const wrong = {...pairing, state: randomBytes(32).toString('base64url')};
+  await expireSetup(box.requestId);
+  await answers(await signIn(1, wrong), 400, 'pairing_unavailable');
+  await answers(await authorize(headers, wrong), 400, 'pairing_unavailable');
+  await answers(await authorize(headers, {...pairing, requestId: randomUUID()}), 400, 'pairing_unavailable');
+  await answers(await redeem(randomBytes(32).toString('base64url')), 400, 'pairing_unavailable');
+  await answers(await request('/api/pairing/status', box.signed('status', []), {}, box.target), 400, 'pairing_unavailable');
+  await answers(await request('/api/pairing/start', box.start, {}, box.target), 400, 'pairing_unavailable');
+});
+
+const setupRow = async (requestId: string) => (await db.pool.query('SELECT * FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows[0];
+const returnIfEnded = (box: ReturnType<typeof setupBox>, changes: Record<string, string> = {}) => request('/api/account/pairing/cancel',
+  {requestId: box.requestId, state: box.state, onlyIfEnded: 'true', ...changes}, {origin}, box.target);
+
+for (const tied of [false, true]) test(`an automatic return leaves a live request alone: ${tied ? 'tied to another session' : 'not signed in'}`, async () => {
+  const {box, pairing, authorize, redeem} = await openedSetup();
+  let headers = tied ? await signInForSetup(box.target, box.keysForAuthenticator, pairing) : undefined;
+  const issued = headers && await returnedCode(await authorize(headers));
+  const before = await setupRow(box.requestId), reply = await returnIfEnded(box);
+  assert.equal(reply.status, 200);
+  const body = await reply.json();
+  assert.deepEqual(Object.keys(body), ['remainingMs']);
+  assert.ok(body.remainingMs > 59.5 * 60_000 && body.remainingMs <= 60 * 60_000, String(body.remainingMs));
+  assert.deepEqual(await setupRow(box.requestId), before);
+  headers ??= await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  assert.equal((await redeem(issued ?? await returnedCode(await authorize(headers)))).status, 200);
+});
+
+for (const [how, error] of [['its hour', 'expired'], ['cancelling', 'access_denied']] as const)
+  test(`an automatic return goes back to the box after ${how}`, async () => {
+    const {box, cancel} = await openedSetup();
+    if (how === 'cancelling') assert.equal((await cancel()).status, 200);
+    else await expireSetup(box.requestId);
+    const reply = await returnIfEnded(box);
+    assert.equal(reply.status, 200);
+    const returned = new URL((await reply.json()).returnUrl);
+    assert.equal(returned.origin + returned.pathname, box.redirectUri);
+    assert.deepEqual(Object.fromEntries(returned.searchParams), {request_id: box.requestId, state: box.state, error});
+  });
+
+test('an automatic return is refused for a wrong secret, an unknown request and a redeemed one', async () => {
+  const {box, pairing, authorize, redeem} = await openedSetup();
+  const wrong = {state: randomBytes(32).toString('base64url')};
+  await answers(await returnIfEnded(box, wrong), 400, 'pairing_unavailable');
+  await answers(await returnIfEnded(box, {requestId: randomUUID()}), 400, 'pairing_unavailable');
+  await answers(await returnIfEnded(box, {onlyIfEnded: 'false'}), 400, 'invalid_input');
+  const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  assert.equal((await redeem(await returnedCode(await authorize(headers)))).status, 200);
+  await answers(await returnIfEnded(box), 400, 'pairing_unavailable');
+  const other = await openedSetup();
+  await expireSetup(other.box.requestId);
+  await answers(await returnIfEnded(other.box, wrong), 400, 'pairing_unavailable');
+});
+
+for (const version of [4, 5, 'demo', 'preparation'] as const)
+  test(`only a box with the right key is told the address: ${version}`, async () => {
+    const box = setupBox(version), status = (proof: object) => request('/api/pairing/status', proof, {}, box.target);
+    assert.equal((await request('/api/pairing/start', box.start, {}, box.target)).status, 200);
+    const pairing = {requestId: box.requestId, state: box.state, codeChallenge: box.challenge};
+    const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+    assert.equal(Object.hasOwn(await (await status(box.signed('status', []))).json(), 'accountEmail'), false);
+    const authorized = await request('/api/account/pairing/authorize', pairing, {origin, ...headers}, box.target);
+    const redeemed = await request('/api/pairing/redeem',
+      box.signed('redeem', [await returnedCode(authorized), box.verifier]), {}, box.target);
+    assert.equal((await redeemed.json()).accountEmail, 'owner@example.test');
+    const bound = await (await status(box.signed('status', []))).json();
+    assert.deepEqual([bound.state, bound.accountEmail], ['account_bound', 'owner@example.test']);
+    const foreign = generateKeyPairSync('ed25519');
+    const foreignKey = foreign.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
+    const refused = await status(box.signed('status', [], foreign.privateKey, foreignKey));
+    assert.ok([400, 401].includes(refused.status));
+    assert.equal((await refused.text()).includes('owner@example.test'), false);
+  });
+
 
 test('signed machines and browser approval link two distinct venues with durable retry',async()=>{
   const a=machine(),b=machine();assert.equal((await browser('businesses')).status,200);

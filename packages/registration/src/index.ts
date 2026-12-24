@@ -364,7 +364,7 @@ export {OwnerTransferStore,OwnerTransferError,type OwnerTransferView} from './ow
 export {organisationScopeSql,requireOrganisationScope} from '@waitron-cloud/identity';
 
 export {OwnerRecoveryStore,OwnerRecoveryError,type OwnerRecoveryBinding} from './owner-recovery.ts';
-export {SetupPairingStore,type SetupPairingAccess,type SetupPairingContext,type SetupPairingSignIn} from './setup-pairing.ts';
+export {SetupPairingStore,SetupRequestEndedError,type SetupPairingAccess,type SetupPairingContext,type SetupPairingSignIn} from './setup-pairing.ts';
 export {testInboxFrom,venueMailSigningJoin} from './venue-mail-sender.ts';
 export {lockPaidMailPause,resumePaidMail,type PaidMailPause} from './paid-mail-pause.ts';
 export {staffProblemReports} from './staff-problem-reports.ts';
