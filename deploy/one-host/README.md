@@ -261,7 +261,7 @@ Leave the account's menu settings in place until each box stops showing its menu
 Update every email worker, and check that no old one still runs, before you set `CLOUD_CONTACT_EMAIL` or
 update the account service. `docker ps --filter label=com.docker.compose.service=email-worker` lists the
 ones on this machine, including those of another Compose project.
-A worker left from the previous version can give up on a report after about 45 minutes, with no alert. Set
+A worker left from the previous version can give up on a report or an email to the operator after about 45 minutes, with no alert. Set
 `CLOUD_IMAGE` to the new image, then run:
 
 ```sh

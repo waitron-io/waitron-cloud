@@ -108,7 +108,7 @@ also finishes without a retry. Generic SMTP records `delivery_rejected`. An SES
 worker outside the capture pilot records `delivery_configuration` before creating
 a provider attempt. `payload_unavailable` records a missing key or failed payload
 validation. The worker uses `attempts_exhausted` when reclaiming an abandoned eighth
-attempt (the hundredth for an email about a menu block, a report or a contact message). After a normal eighth failure, `last_error` retains the observed failure
+attempt (the hundredth for an email about a menu block, a report or a contact message, or to the operator). After a normal eighth failure, `last_error` retains the observed failure
 instead. Use `status = 'failed'` to find exhausted retries and permanent rejections. Terminal rows retain metadata
 but erase the recipient and token ciphertext. Accepted production sends also retain
 `transport` and a stable `message_id` for investigation. A repeated ID does not

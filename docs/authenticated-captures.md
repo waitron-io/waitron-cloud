@@ -89,13 +89,16 @@ a Waitron release, the checker is probably older than the box.
 [Switch to the checker from that release](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
 No email comes if copies still pass, which can happen when a release changes a module's checks, package
 version or dependencies without a new migration. Updated boxes are then offered none.
-Only `packages/account-http/src/server-cli.ts` runs this, not the test Cloud's own account worker.
 
-A separate email tells you once when a connected box has sent no copy for over three days, and once
-when a copy arrives again, whatever its check says. For a venue that never sent one, or whose box was
-replaced, the days count from when its present box got its backup location. A box just back from a closure
-gets about a day to send first. Removing Waitron Cloud backups on a connected box also causes the email:
-Cloud cannot tell the difference.
+A separate email tells you once when a connected box has sent no copy for over three days, and once when a
+copy arrives again, whatever its check says. The days count from when the upload of its last copy began, or
+from when its present box got its backup location if that is later or no copy was ever sent. A box just back
+from a closure gets about a day to send first, unless it was also switched on earlier, two days or more
+after that copy. Removing Waitron Cloud backups on a connected box also causes the email: Cloud cannot tell
+the difference. Each of these emails is sent only to the address the operator's account had when Cloud
+queued it. If that address changes first, the email is not sent and does not come again.
+
+Only `packages/account-http/src/server-cli.ts` queues these emails, not the test Cloud's own account worker.
 
 **Nothing emails you when a box loses contact with Cloud**, because a closed restaurant looks the same.
 Run [`pnpm operations:status`](operations-status.md) and read the `missing` and `stale` counts under
