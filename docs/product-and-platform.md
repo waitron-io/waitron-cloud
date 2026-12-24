@@ -243,8 +243,8 @@ deletion and subscription cancellation still need their own policies.
 
 You can restore onto a replacement server yourself without waiting for staff approval
 or assistance, subject to your account's recovery permissions.
-The agreed journey is to install Waitron, sign into Cloud, choose your venue and
-restore its backup. The agreed interface defaults to the latest recoverable
+The agreed journey is to install Waitron, sign into Cloud, choose your venue, give its
+master key and restore its backup. The agreed interface defaults to the latest recoverable
 continuous backup and lets you explicitly choose a retained snapshot. Show the
 recovery point's time before confirmation, so falling back to older data is visible.
 
@@ -257,16 +257,14 @@ safe activation of the replacement with Waitron's recovery logic.
 ### Recovery keys and existing Waitron designs
 
 Confirmed default: Cloud-managed backups, including retained snapshots, support
-recovery through your authorised Cloud account without requiring a separately saved
-encryption key. Cloud must protect and supply the recovery secrets needed by an
-authorised replacement even when the original server is lost. The recovery service
-therefore has the technical ability to unlock these backups. Staff access still
+recovery through your authorised Cloud account. Cloud keeps the key that opens the
+database copy. Restoring also needs the venue's master key, from its
+recovery pack ([contract](waitron-integration-contract.md#the-mark-in-each-backup)). No key
+means no restore. Cloud must protect the key it keeps and supply it to an authorised
+replacement even when the original server is lost. The recovery service therefore has the
+technical ability to open the database in these backups. Staff access still
 requires the agreed approval and audit controls; service access does not grant staff
 routine access to customer data.
-
-24 December 2026: restoring a retained snapshot also needs the venue's master key, from its recovery pack
-([contract](waitron-integration-contract.md#the-mark-in-each-backup)). Cloud's key opens the database copy,
-but not the sealed `secrets.env` or `backup.env`.
 
 This builds on existing Waitron decisions. The continuous stream uses provider
 encryption under a per-venue key, and the cloud-node design assigns vault-key delivery
@@ -286,7 +284,7 @@ TLS private keys distinct in the integration contract. Authorising managed recov
 does not settle which individual secrets are captured or change the proposed
 venue-only custody of staff TLS private keys. Define per-secret capture, delivery
 and replacement rules, and test recovery without the original server or a saved
-backup key (a retained snapshot also needs the venue's master key). The backup format and module restore hooks remain Waitron's responsibility.
+backup key (the venue's master key is still needed). The backup format and module restore hooks remain Waitron's responsibility.
 
 ## Venue identity and server replacement
 
@@ -306,7 +304,7 @@ The venue, subscription and customer-facing addresses carry across automatically
 2. Choose your existing venue and **Replace server**.
 3. Select the recovery point, defaulting to the latest continuous backup, with a
    retained snapshot available as an explicit alternative.
-4. Restore and verify the data before enabling trading.
+4. Give the venue's master key, then restore and verify the data before enabling trading.
 5. Complete the handover under Waitron's recovery rules, retire the old server's Cloud
    credentials and move remote access to the replacement.
 

@@ -2,6 +2,10 @@
 
 > 24 December 2026 (D766): the box can choose another checked copy until Cloud records the
 > restore. See [the current contract](../../waitron-integration-contract.md#choosing-a-checked-snapshot-on-the-box).
+>
+> 24 December 2026: the person enters the chosen snapshot's master key or chooses the recovery
+> pack that holds it. No key means no restore. See
+> [the contract](../../waitron-integration-contract.md#the-mark-in-each-backup).
 
 Continue the authorised local integration sequence. An owner should recover a failed
 venue server through the replacement's setup wizard and their Cloud account, without

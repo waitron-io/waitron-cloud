@@ -905,7 +905,7 @@ fresh recovery request after that refusal; do not raise the guess allowance with
 deployment threat assessment.
 
 See the [wire contract](../../docs/superpowers/specs/2026-09-24-customer-recovery-design.md)
-and [local walkthrough](../../docs/local-backups.md#recover-a-test-venue-without-copying-keys).
+and [local walkthrough](../../docs/local-backups.md#recover-a-test-venue-from-cloud).
 These endpoints refuse a production venue unless customer snapshot settings are on. Those
 settings accept snapshots only, and so does every version-2 request. Recovery reports do
 not enrol a replacement, change routing or establish permission to trade.

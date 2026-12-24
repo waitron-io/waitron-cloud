@@ -387,6 +387,12 @@ sounds better").
    a copy that does not sell, file with AEAT or take payments. Its only page is an
    administrator sign-in. Restoring needs no key from the person: Cloud holds it. If nobody
    signs in within 30 minutes, the copy shuts down (driver's call for the limit).
+
+   > 24 December 2026: "needs no key from the person" is no longer true. The venue's master key,
+   > typed in, replaces the emergency code in this section, and nothing starts without it (owner,
+   > 21 November 2026,
+   > [Waitron A1323](https://github.com/clintongormley/waitron/blob/main/docs/backlog/box.md#a1323-one-master-key-for-the-venue)).
+
 7. **The administrator signs in to that copy**, with their own Waitron password and
    authenticator code, which came across in the backup. Cloud never checks staff
    passwords itself. If they hold `node.promote` and the owner's setting is on, they make

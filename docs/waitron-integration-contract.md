@@ -3063,7 +3063,7 @@ and part 4 requests for future implementation.
 | --- | --- |
 | 1: facts; 2: code and issue date | Separate reads above. Billing display v1 remains closed. |
 | 3: addresses | Follow owner-approved A1188 section 13 items 5–6: separate emergency name, separate code-entry origin, never locally pointed at the box. No staff password enters the code-entry page; the copy itself still runs on Cloud's machines. |
-| 4: locked restore | Agreed part 3 item 1 and its TOTP input amendment below: distinct fresh node and installation identities, immutable copy binding and Cloud's held backup key. Cloud's read-only placement reader fetches the files; the locked copy gets no bucket credential before confirmation. Cloud must wire in A1425 part 3 placement and qualify A947/A1018. |
+| 4: locked restore | Agreed part 3 item 1 and its TOTP input amendment below: distinct fresh node and installation identities, immutable copy binding and Cloud's held backup key ([no longer enough](#totp-purpose-key-input-amendment-17-november-2026), 24 December 2026). Cloud's read-only placement reader fetches the files; the locked copy gets no bucket credential before confirmation. Cloud must wire in A1425 part 3 placement and qualify A947/A1018. |
 | 5: copy identity/certificate | Agreed part 3 item 2 below: launcher-delivered certificate/key PEM for the same emergency hostname, with Waitron terminating TLS and a copy-deadline lease cap. Staff certificate v1 stays unchanged; issuance, key cleanup and production qualification remain open. |
 | 6: still open; 7: box last heard | Agreed part 3 item 3 below: authenticated copy-operation status, current eligibility and the bound source installation's last accepted control contact, or explicit null. These facts cannot replace a fresh declaration read or its two-minute refusal. |
 | 8: declaration confirmation | The part 4 agreement below binds the exact declaration to the stored copy operation and requires verified withdrawal of the source's remote access and backup writes before a confirmed reply. |
@@ -3921,6 +3921,9 @@ Asking again while the call still stands changes nothing, so it has no `submissi
 **`POST /_order/api/cancel`**, an order's key, body `{ submissionId }`. It cancels a paid collection order
 and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` fills in once SumUp has
 confirmed. `409 order.cannot_cancel {state}` once preparation is due to start, or if it was never paid.
+`409 order.refund_unavailable {phone}` if SumUp is not connected, so the box cannot send the refund. `phone` is the one
+on the receipt of the order's department, a string or `null`. The page says "The order could not be cancelled." and shows the number if there is one
+(watcher, 24 December 2026; A2280, Waitron [#7095](https://github.com/clintongormley/waitron/pull/7095), not released).
 An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying). Pressing **Menu** after
 a payment has started [gives it up sooner](#paying), once SumUp has cancelled that payment.
 

@@ -420,7 +420,7 @@ has local synthetic transfer/concurrency evidence through that ceiling; deployme
 uplinks, actual archive assembly/restoration and live-provider validation remain open.
 Callers own and close their object clients.
 
-## Recover a test venue without copying keys
+## Recover a test venue from Cloud
 
 Start with **Restore from Waitron Cloud** on the replacement server's setup screen.
 Open its Cloud link, sign in as an owner and enter the eight-digit code shown on the
@@ -433,14 +433,15 @@ Confirm that the old server and any surviving server with newer data are stopped
 or permanently unavailable.
 
 Return to the replacement after approval. For a snapshot, choose a checked copy
-in setup, review its capture time and confirm the restore. Refresh the list if
+in setup, enter that copy's master key or choose its recovery pack, review its capture
+time and confirm the restore. Refresh the list if
 the copy is no longer available. Waitron validates the encrypted archive after
 downloading it. If Waitron refuses the copy during **Review backup**, choose another
 checked copy in setup. The same approval covers it until Cloud records the restore,
 the request closes or one hour has passed since approval. If the sign-in that approved
-it has ended, approve the same request again first. For continuous recovery, check the approved recovery time and
-confirm the restore. Waitron uses one frozen recovery kit and follows its signed
-live pointer. Recovery keys and storage credentials go to the replacement server.
+it has ended, approve the same request again first. Waitron's setup restores only
+snapshots from Cloud; it has no continuous recovery from Cloud yet.
+Recovery keys and storage credentials go to the replacement server.
 The authorised status in Cloud means the replacement has permission to recover.
 Check the result in setup before you trade.
 
