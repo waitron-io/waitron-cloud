@@ -41,14 +41,16 @@ Use the stored source box ID for `waitron-<time>-<box id>-<copy id>.backup.enc`.
 
 ~~~
 Land-check:
-product: 170-220
-tests: 250-320
+product: 280-340
+tests: 250-380
 files:
 - packages/registration/migrations/*_backup_downloads.sql
 - packages/registration/src/{migrate,security-audit,account-input,account-mail,email-outbox,local-mailer,smtp-mailer}.ts
 - packages/backups/src/catalogue.ts
 - packages/backups/src/backup-export.ts
 - scripts/test-cloud-integration.mjs
+- deploy/test-cloud/capture-mailer.mjs
+- deploy/test-cloud/capture-mailer.test.mjs
 - packages/account-http/src/{backups,app,server-cli}.ts
 - apps/portal/src/{app,backup-*,staff-history-screen,locale}.ts
 - packages/{registration,backups,account-http}/test/**
