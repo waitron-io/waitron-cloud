@@ -1,6 +1,8 @@
 import {retentionExpirySql} from './retention.ts';
 import {randomUUID} from 'node:crypto';
-import {mkdir,rm} from 'node:fs/promises';
+import {exportBackup} from './backup-export.ts';
+import {createReadStream} from 'node:fs';
+import {mkdir,rm,stat} from 'node:fs/promises';
 import {join} from 'node:path';
 import type {Readable} from 'node:stream';
 import {finished} from 'node:stream/promises';
@@ -345,27 +347,29 @@ export class BackupCatalogue {
   }
   get exitRangesEnabled() { return this.#exitRanges?.enabled === true; }
 
-  async #exitPoint(client: PoolClient, venueId: string, pointId: string, fence: MutationFence, deadline: PublicationDeadline, maxBytes = exitDownloadMaxBytes) {
-    if (this.#planMode !== 'test-free-paid' && this.#planMode !== 'test-venue-levels') backupFail('local_integration_only');
+  async #exitPoint(client: PoolClient, venueId: string, pointId: string, fence: MutationFence, deadline: PublicationDeadline, maxBytes = exitDownloadMaxBytes, exporting = false) {
+    if (!(exporting && this.#planMode === 'existing') && this.#planMode !== 'test-free-paid' && this.#planMode !== 'test-venue-levels') backupFail('local_integration_only');
     // The database must release its locks even when the HTTP request times out first.
     await client.query("SELECT set_config('transaction_timeout',$1,true)",[`${deadline.remaining()}ms`]);
     await fence(client);
     await lockVerificationPolicy(client);
-    const storage = location(await lockVenue(client, venueId));
+    const storage = location(await lockBackupLocation(client, venueId, exporting));
     const {rows:[row]} = await client.query<StoredPoint>(`SELECT ${pointColumns} FROM ${qualifiedPoints}
       WHERE p.id=$1 AND p.venue_id=$2 AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL`, [pointId, venueId]);
     if (!row) backupFail('unavailable');
     const selected = decodedPoint(row);
-    if (selected.verification !== 'verified') backupFail('unverified');
+    if (!exporting && selected.verification !== 'verified') backupFail('unverified');
     if (selected.size > maxBytes) backupFail('download_too_large');
     await fence(client);
     return {storage, selected};
   }
-  async #stageExit(venueId: string, pointId: string, fence: MutationFence, requestSignal: AbortSignal, rangeOwner?: ExitDownloadOwner) {
-    const deadline = new PublicationDeadline(Date.now() + (rangeOwner ? 25_000 : 10_000));
+  async #stageExit(venueId: string, pointId: string, fence: MutationFence, requestSignal: AbortSignal, rangeOwner?: ExitDownloadOwner, exporting = false, outputLimit?:number) {
+    const deadline = new PublicationDeadline(Date.now() + (rangeOwner || exporting ? 25_000 : 10_000));
     const signal = AbortSignal.any([deadline.signal, requestSignal]);
-    const maxBytes = rangeOwner ? MAX_OBJECT_BYTES : exitDownloadMaxBytes;
-    const read = () => transaction(this.#pool, client => this.#exitPoint(client, venueId, pointId, fence, deadline, maxBytes));
+    // Version 2 replaces the 49-byte Cloud header with a 71-byte header.
+    const maxBytes = outputLimit!==undefined ? Math.min(MAX_OBJECT_BYTES,outputLimit-22)
+      : rangeOwner || exporting ? MAX_OBJECT_BYTES : exitDownloadMaxBytes;
+    const read = () => transaction(this.#pool, client => this.#exitPoint(client, venueId, pointId, fence, deadline, maxBytes, exporting));
     const first = await deadline.run(read);
     signal.throwIfAborted();
     const objects = this.#objects(first.storage);
@@ -442,6 +446,34 @@ export class BackupCatalogue {
       this.#expireExitStage(slot, 1000);
       throw error;
     });
+  }
+
+  async exportSnapshot(venueId:string, pointId:string, fence:MutationFence, signal:AbortSignal, released:MutationFence, maxBytes?:number) {
+    if (!this.#exitRanges) backupFail('unavailable');
+    const {source,slot}=await this.#stageExit(venueId,pointId,fence,signal,undefined,true,maxBytes);
+    if (!slot) backupFail('unavailable');
+    try {
+      const file=join(slot.directory,'export');
+      const point=slot.selected!;
+      const keys=await transaction(this.#pool,client=>pointKeys(client,this.#vault,venueId,point.keyVersion));
+      await exportBackup(source,keys.recoveryKey,file,signal);
+      const {size}=await stat(file);
+      if(maxBytes!==undefined&&size>maxBytes)backupFail('download_too_large');
+      await transaction(this.#pool,async client=>{
+        const current=await this.#exitPoint(client,venueId,pointId,fence,new PublicationDeadline(Date.now()+10_000),MAX_OBJECT_BYTES,true);
+        this.#matchExitStage(source,point,slot.storage!,current);
+        signal.throwIfAborted();
+        await released(client);
+        signal.throwIfAborted();
+      });
+      signal.throwIfAborted();
+      this.#expireExitStage(slot);
+      return {size,capturedAt:point.capturedAt,sourceNodeId:point.sourceNodeId,
+        open:()=>this.#trackExitStream(slot,createReadStream(file)),dispose:()=>this.#closeExitStage(slot)};
+    } catch(error) {
+      await this.#closeExitStage(slot);
+      throw error;
+    }
   }
 
   async exitArchive(venueId: string, pointId: string, fence: MutationFence, requestSignal: AbortSignal) {

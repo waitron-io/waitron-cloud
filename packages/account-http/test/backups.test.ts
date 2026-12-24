@@ -1,3 +1,4 @@
+import {copy} from '../../backups/test/fixtures/backup-copy.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {Pool} from 'pg';
@@ -476,4 +477,70 @@ test('exit download rechecks key authority if proof expires while waiting on the
  const refusal=await response!;
  assert.equal(refusal.status,403);
  assert.deepEqual(await refusal.json(),{error:'proof_required'});
+});
+
+test('owner export releases only encrypted files and commits history and mail together in every plan mode',async t=>{
+ const f=await recoveryFixture(db),{venueId,installationId}=f.installed;
+ const stageRoot=await mkdtemp(join(tmpdir(),'cloud-export-'));
+ t.after(()=>rm(stageRoot,{recursive:true,force:true}));
+ const capture=await f.catalogue.reserveCapture(installationId,randomUUID());
+ const {source}=copy(undefined,true,capture.keys.recoveryKey);
+ f.objects.set(capture.incomingKey,source);
+ const sourceNodeId=randomUUID(),capturedAt='2026-01-02T03:04:05.321Z';
+ const point=await f.catalogue.publish(installationId,capture.id,{...receipt(source),capturedAt,retention:'daily',sourceNodeId,modules:{core:1}});
+ const counts=async()=>assert.deepEqual((await db.pool.query(`SELECT
+  (SELECT count(*)::int FROM security_audit_events WHERE venue_id=$1 AND event_type='backup.downloaded') AS events,
+  (SELECT count(*)::int FROM email_outbox WHERE kind='backup_downloaded') AS mail`,[venueId])).rows[0],{events:released,mail:released});
+ let released=0;
+ for(const mode of ['existing','test-free-paid','test-venue-levels'] as const){
+  let reads=0;
+  const send=exitDownload(f,mode,async(key,options)=>{
+   reads++;const data=f.objects.get(key)!;
+   return stageReadable(Readable.from([data]),data.length,options);
+  },db.pool,{stageRoot,enabled:true});
+  if(mode==='existing'){
+   assert.deepEqual(await (await send('export')).json(),{error:'restore_key_unavailable'});
+   const limited=await send('export',point.id,{maxBytes:String(source.length+21)});
+   assert.equal(limited.status,413);assert.equal(reads,1);
+   assert.deepEqual(await limited.json(),{error:'download_too_large'});
+   await counts();
+   assert.deepEqual(await readdir(stageRoot),[]);
+  }
+  if(mode==='test-free-paid')await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[venueId]);
+  const result=await send('export',point.id);
+  assert.equal(result.status,200);
+  assert.equal(result.headers.get('content-disposition'),`attachment; filename="waitron-20260102T030405Z-${sourceNodeId}-${point.id}.backup.enc"`);
+  assert.match(result.headers.get('cache-control')!,/no-store/);
+  released++;
+  await counts();
+  const bytes=Buffer.from(await result.arrayBuffer());
+  assert.equal(bytes.length,Number(result.headers.get('content-length')));
+  assert.equal(bytes.subarray(0,5).toString(),'WBK1\x02');
+  assert.equal((await (await send('list')).json()).exportAvailable,true);
+  for(const action of ['download','download-key','download-manifest','download-range/start','download-range/read','download-range/release']){
+   const fields:Record<string,string>=action.endsWith('/read')?{attemptId:randomUUID(),offset:'0'}:action.endsWith('/release')?{attemptId:randomUUID()}:{};
+   assert.equal((await send(action,point.id,fields)).status,mode==='existing'?404:403,action);
+  }
+  await counts();
+  if(mode==='test-venue-levels'){
+   const interrupted=await send('export',point.id);
+   assert.equal(interrupted.status,200);
+   released++;
+   const reader=interrupted.body!.getReader();
+   const first=await reader.read();
+   assert.ok(first.value && first.value.length>0 && first.value.length<bytes.length);
+   await reader.cancel();
+   await t.waitFor(async()=>assert.deepEqual(await readdir(stageRoot),[]),{timeout:2000});
+   await counts();
+   await db.pool.query("ALTER TABLE email_outbox ADD CONSTRAINT refuse_download CHECK(kind <> 'backup_downloaded') NOT VALID");
+   try {assert.equal((await send('export',point.id)).status,503);await counts()}
+   finally {await db.pool.query('ALTER TABLE email_outbox DROP CONSTRAINT refuse_download')}
+   await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[f.owner.accountId]);
+   assert.equal((await send('export',point.id)).status,403);
+   await db.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[f.owner.accountId]);
+   await db.pool.query("UPDATE cloud_sessions SET action_proved_at=NULL WHERE account_id=$1",[f.owner.accountId]);
+   assert.deepEqual(await (await send('export',point.id)).json(),{error:'proof_required'});
+   await counts();
+  }
+ }
 });

@@ -29,7 +29,14 @@ test('a test venue owner saves SQLite, opens the backup with one master key, and
   assert.equal(large.masterKeyId, archive.masterKeyId);
   assert.equal(large.boxOnline, true);
   assert.equal(large.database.sqliteIntegrity, 'ok');
-  for (const route of [large.rangeTransfer, large.database.rangeTransfer]) {
+  for (const saved of [archive, large]) {
+    const {requests, firstByteMs, contentLength} = saved.exportTransfer;
+    assert.deepEqual(requests, [['POST', 'export', 200]]);
+    assert.ok(firstByteMs > 0 && firstByteMs <= 60_000);
+    assert.equal(saved.bytes, contentLength);
+  }
+  {
+    const route = large.database.rangeTransfer;
     assert.ok(route.stageMs > 0 && route.stageMs < 10_000);
     assert.ok(route.longestReplyMs > 0 && route.longestReplyMs < 30_000);
     assert.ok(route.downloadMs >= route.transferMs);

@@ -600,7 +600,7 @@ export class PortalApp {
   }
   async downloadBackup(action:BackupDownload){
     const b=this.backups,page=b.page,point=b.selected;
-    if(!b.downloadable||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
+    if(!b.canDownload(action)||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
     b.downloadProof=true;
     const route=this.#route,proved=await this.#requireActionProof();
     if(route!==this.#route||page!==b.page||point!==b.selected||!b.downloadProof)return;

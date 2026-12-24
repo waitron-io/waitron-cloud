@@ -152,7 +152,8 @@ export function browserCsrfToken() {
 export async function accountRequest<T>(path: string, body?: Record<string, unknown>, signal?: AbortSignal, csrfOverride?: string, options?: {recoverySources?: boolean}): Promise<ApiResult<T>> {
   const keyDownload = path === '/backups/download-key';
   const manifestDownload = path === '/backups/download-manifest';
-  const wholeDownload = keyDownload || manifestDownload || path === '/backups/download';
+  const exporting = path === '/backups/export';
+  const wholeDownload = exporting || keyDownload || manifestDownload || path === '/backups/download';
   const rangeRead = path === '/backups/download-range/read';
   const rangeRelease = path === '/backups/download-range/release';
   const download = wholeDownload || rangeRead || rangeRelease || path === '/backups/download-range/start';
@@ -169,9 +170,9 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     headers['X-CSRF-Token'] = csrfOverride ?? browserCsrfToken();
   }
   try {
-    const timeout = AbortSignal.timeout(download ? 30_000 : 15_000);
+    const timeout = exporting ? undefined : AbortSignal.timeout(download ? 30_000 : 15_000);
     const response = await fetch(`/api/account${path}`, {method: body ? 'POST' : 'GET', credentials: 'same-origin',
-      headers, ...(body ? {body: JSON.stringify(body)} : {}), signal: signal ? AbortSignal.any([signal, timeout]) : timeout,
+      headers, ...(body ? {body: JSON.stringify(body)} : {}), signal: !timeout ? signal : signal ? AbortSignal.any([signal, timeout]) : timeout,
       ...(download ? {mode: 'same-origin', redirect: 'error', cache: 'no-store'} : {})});
     if (rangeRead && response.ok) {
       if (response.status === 206 && response.body && response.headers.get('content-type') === 'application/octet-stream') return {ok:true,value:response as T};
@@ -200,6 +201,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     if ([400, 503].includes(response.status) && ['/signup/request', '/password-reset/request'].includes(path)) codes.push('browser_check_failed');
     if (response.status === 429 && ['/signup/request', '/signup/complete'].includes(path)) codes.push('signup_rate_limited');
     if (response.status === 429 && path === '/signup/complete') codes.push('signup_domain_limited');
+    if(exporting&&response.status===400)codes.push('restore_key_unavailable');
     if(download&&response.status===413)codes.push('download_too_large');
     if(businessPath&&response.status===400)codes.push('country_unavailable');
     if(businessPath&&response.status===409)codes.push('business_match_ambiguous');

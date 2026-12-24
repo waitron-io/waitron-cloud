@@ -83,3 +83,16 @@ test('test capture delivers handover invitations and outcomes through the loopba
  assert.equal(messages.length,3);assert.match(messages[0],/https:\/\/waitron\.local:3000\/receive-business#lang=en\r\n/);
  assert.match(messages[1],/accepted/i);assert.match(messages[2],/cancelled/i);
 });
+
+test('backup download notices reach the owner through both loopback mailers',async t=>{
+ const {createTestCaptureMailer}=await api(),{port,messages}=await sink(t);
+ for(const mailer of [createLocalAccountMailer({port}),createTestCaptureMailer({origin:'https://waitron.local:3000',port})]){
+  await mailer.sendBackupDownloaded({email:'owner@example.test',venueName:null,downloadedAt:'2026-12-24T11:00:00Z',venueId:'33333333-4444-4555-8666-777777777777'});
+ }
+ assert.equal(messages.length,2);
+ for(const mail of messages){
+  assert.match(mail,/To: owner@example.test/);
+  assert.match(mail,/Subject: A backup of Venue ID:/);
+  assert.match(mail,/33333333-4444-4555-8666-777777777777/);
+ }
+});

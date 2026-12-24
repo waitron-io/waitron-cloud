@@ -1,3 +1,4 @@
+import {exitWorkerArgs,openExitStage} from './exit-stage.ts';
 import {billingMethodsOptionsFromEnv} from './billing-methods.ts';
 import {sweepTranslationJobs} from '@waitron-cloud/translation';
 import {captureRuntime} from '@waitron-cloud/backups/capture-config';
@@ -31,6 +32,12 @@ const stop = () => {
 process.once('SIGINT', stop); process.once('SIGTERM', stop);
 try {
   if (process.argv.length !== 2 || !process.env.DATABASE_URL || !process.env.CLOUD_EMAIL_ACTIVE_KEY_ID || !process.env.CLOUD_EMAIL_KEYS) throw new Error();
+  const stageRoot=process.env.CLOUD_BACKUP_STAGE_ROOT;
+  if(stageRoot && process.platform!=='linux')throw Error('backup.stage_platform');
+  if(stageRoot && process.env.CLOUD_EXIT_STAGE_LOCKED!=='1'){
+    const args=await exitWorkerArgs(stageRoot,process.argv.slice(1));
+    process.execve!('/usr/bin/env',['env','flock',...args],{...process.env,CLOUD_EXIT_STAGE_LOCKED:'1'});
+  }
   const planMode=parsePlanMode(process.env.CLOUD_TEST_SERVICE_PLANS,process.env.CLOUD_VENUE_SERVICE_LEVELS);
   const productionGuestMenuVenueId=process.env.CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID;
   validateProductionGuestMenu(productionGuestMenuVenueId,process.env.NODE_ENV==='production',planMode);
@@ -92,7 +99,8 @@ try {
       WHERE v.environment='production' LIMIT 1`)).rowCount)console.error('Cloud backup storage requires CLOUD_BACKUP settings');
     if (translation) await sweepTranslationJobs(pool);
     const addressLookup=addressLookupOptionsFromEnv(process.env);
-    running = await startAccountServer({venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
+    const exitRanges=await openExitStage(captures?stageRoot:undefined,process.env.CLOUD_EXIT_STAGE_LOCKED);
+    running = await startAccountServer({exitRanges,venueMailDnsSuffix:process.env.CLOUD_VENUE_MAIL_DNS_SUFFIX||undefined,operatorAccountId:process.env.CLOUD_OPERATOR_ACCOUNT_ID,localMetrics,planMode,allowances,billingAccount,billingMethods,addressLookup,staffCertificates,translation,productionGuestMenuVenueId,tunnelProvision,preparationGoLive,captures:captures?.options,pool, outbox, config, factor, portalAssets, leaseIssuer, leaseTrust, passwordScreening, host: process.env.CLOUD_HTTP_HOST ?? '127.0.0.1', port: Number(portText)});
     const address = running.server.address();
     if (!address || typeof address === 'string') throw new Error();
     console.log(JSON.stringify({status: 'listening', port: address.port}));
@@ -133,7 +141,9 @@ try {
   const reason=error instanceof Error?error.message:'';
   const bindCode=error instanceof Error?(error.cause as NodeJS.ErrnoException|undefined)?.code:undefined;
   const bindDetail=bindCode==='EADDRINUSE'||bindCode==='EADDRNOTAVAIL'?` (${bindCode})`:'';
-  console.error(reason==='cloud_operator_account_invalid'
+  console.error(reason==='backup.stage_platform'?'CLOUD_BACKUP_STAGE_ROOT requires Linux flock'
+    :reason==='test_cloud.exit_stage'?'CLOUD_BACKUP_STAGE_ROOT requires a private directory'
+    :reason==='cloud_operator_account_invalid'
     ?'Account server requires a lowercase UUID in CLOUD_OPERATOR_ACCOUNT_ID'
     :reason==='production_guest_menu_invalid'
     ?'CLOUD_PRODUCTION_GUEST_MENU_VENUE_ID must be a lowercase UUID in production with existing plans'

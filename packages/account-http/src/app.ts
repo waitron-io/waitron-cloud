@@ -185,8 +185,10 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     }
     await client.query('RELEASE SAVEPOINT reconnect_backup');
   }
-  const exitDownloads=options.captures&&(options.planMode==='test-free-paid'||options.planMode==='test-venue-levels')
+  const downloads=options.captures&&['existing','test-free-paid','test-venue-levels'].includes(options.planMode??'existing')
     ?new BackupCatalogue(pool,options.captures.vault,options.captures.objects,options.planMode,options.exitRanges):undefined;
+  const exitDownloads=options.planMode==='test-free-paid'||options.planMode==='test-venue-levels'?downloads:undefined;
+  const exports=options.exitRanges?downloads:undefined;
   const translation=options.translation&&options.leaseIssuer?(options.translationMachine??new TranslationMachine(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,undefined,options.planMode,allowances)):undefined;
   const staffScope=options.tunnelProvision?.mode==='production'?options.tunnelProvision:
     options.tunnelProvision?.mode==='customer'?options.tunnelProvision.cells:undefined;
@@ -299,7 +301,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(['/api/account/billing/method/start','/api/account/billing/method/verify'].includes(c.req.path))return billingMethodsResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methods:billingMethods});
     if(billingAccountPaths.includes(c.req.path))return billingAccountResponse(c,{pool,origin:config.portalOrigin,consume,billing:billingAccount,methodsEnabled:!!billingMethods,backupEndEnabled:options.planMode==='test-venue-levels'&&!!exitDownloads});
     if(c.req.path==='/api/account/alerts')return alertPreferencesResponse(c,{pool,origin:config.portalOrigin,consume});
-    if(c.req.path.startsWith('/api/account/backups/'))return backupResponse(c,{pool,origin:config.portalOrigin,consume,exitDownloads});
+    if(c.req.path.startsWith('/api/account/backups/'))return backupResponse(c,{pool,origin:config.portalOrigin,consume,exitDownloads,exports,outbox});
     const featureAction = featureCountry && countryFeatureRequestActions.find(action => c.req.path === '/api/account/country-feature-requests/' + action);
     if(featureCountry&&featureAction)
       return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,action:featureAction,consume});

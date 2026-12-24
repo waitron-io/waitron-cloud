@@ -6,7 +6,7 @@ import {retentionExpirySql} from '@waitron-cloud/backups/retention';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {LifecycleStore,requireConnectionProof,transaction} from '@waitron-cloud/registration';
+import {type EmailOutbox,recordSecurityAuditEvent,LifecycleStore,requireConnectionProof,transaction} from '@waitron-cloud/registration';
 import {readSessionCookie} from './cookies.ts';
 import {readAccountBody} from './request.ts';
 import {AccountHttpError} from './errors.ts';
@@ -30,18 +30,21 @@ async function ownerVenue(client:PoolClient,venueId:string,accountId:string):Pro
  if(!rows[0])throw new AccountHttpError(403,'permission_denied');
  return rows[0].environment;
 }
-export async function backupResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
- const {pool,origin,consume,exitDownloads}=options;
+export async function backupResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
+ const {pool,origin,consume,exports,outbox}=options;
  const action=c.req.path.slice('/api/account/backups/'.length);
+ const exporting=action==='export';
+ const exitDownloads=exporting?exports:options.exitDownloads;
  const range=exitDownloads?.exitRangesEnabled&&['download-range/start','download-range/read','download-range/release'].includes(action);
- if(action!=='list'&&(!exitDownloads||!range&&!['download','download-key','download-manifest'].includes(action)))throw new AccountHttpError(404,'not_found');
+ if(action!=='list'&&(!exitDownloads||!exporting&&!range&&!['download','download-key','download-manifest'].includes(action)))throw new AccountHttpError(404,'not_found');
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
  const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'',csrfToken=c.req.header('x-csrf-token')??'';
  const fields=action==='list'?['venueId']:['venueId','pointId'];
  if(action==='download-range/read')fields.push('attemptId','offset');
  if(action==='download-range/release')fields.push('attemptId');
- const body=await readAccountBody(c.req.raw,fields,action==='list'?['cursor']:[]),venueId=body.venueId!;
+ const body=await readAccountBody(c.req.raw,fields,action==='list'?['cursor']:exporting?['maxBytes']:[]),venueId=body.venueId!;
+ if(body.maxBytes!==undefined&&(!/^[1-9]\d*$/.test(body.maxBytes)||!Number.isSafeInteger(Number(body.maxBytes))))throw new AccountHttpError(400,'invalid_input');
  if(!uuid(venueId))throw new AccountHttpError(400,'invalid_input');
  const after=action==='list'?cursor(body.cursor,venueId):null;
  const attemptId=body.attemptId;
@@ -56,10 +59,12 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
   if(!uuid(pointId))throw new AccountHttpError(400,'invalid_input');
   const fence=async(client:PoolClient)=>{
    const proof=await requireConnectionProof(client,token,csrfToken);
-   if(await ownerVenue(client,venueId,proof.accountId)!=='test')throw new AccountHttpError(403,'permission_denied');
+   if(await ownerVenue(client,venueId,proof.accountId)!=='test'&&!exporting)throw new AccountHttpError(403,'permission_denied');
    if(!(await LifecycleStore.readExitRecovery(client,venueId)).allowed)throw new AccountHttpError(410,'unavailable');
   };
    if(rangeOwner){
+    if(action!=='download-range/start'&&await transaction(pool,client=>ownerVenue(client,venueId,identity.accountId))!=='test')
+     throw new AccountHttpError(403,'permission_denied');
     if(action==='download-range/start')return Response.json(await exitDownloads.startExitRange(rangeOwner,fence,c.req.raw.signal),{headers:securityHeaders});
     if(action==='download-range/release'){
      await exitDownloads.releaseExitRange(rangeOwner,attemptId!);
@@ -81,13 +86,21 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
     return new Response(key+'\n',{headers:{...securityHeaders,'content-type':'text/plain; charset=utf-8',
      'content-disposition':`attachment; filename="waitron-backup-${pointId}.key"`}});
    }
-   const source=await exitDownloads.exitArchive(venueId,pointId,fence,c.req.raw.signal);
+   const source=exporting?await exitDownloads.exportSnapshot(venueId,pointId,fence,c.req.raw.signal,async client=>{
+    const {rows:[venue]}=await client.query('SELECT organisation_id,display_name FROM venues WHERE id=$1',[venueId]);
+    const sourceId=await outbox.enqueueBackupDownload(client,venue.organisation_id,identity.accountId,venueId,venue.display_name);
+    await recordSecurityAuditEvent(client,{organisationId:venue.organisation_id,venueId,type:'backup.downloaded',
+     actorKind:'account',actorId:identity.accountId,subjectKind:'venue',subjectId:venueId,sourceId});
+   },body.maxBytes===undefined?undefined:Number(body.maxBytes)):await exitDownloads.exitArchive(venueId,pointId,fence,c.req.raw.signal);
    try{
+    const filename='capturedAt' in source
+     ?`waitron-${source.capturedAt.slice(0,19).replace(/[-:]/g,'')}Z-${source.sourceNodeId}-${pointId}.backup.enc`
+     :`waitron-backup-${pointId}.backup.enc`;
     const stream=source.open();
     stream.once('close',()=>{void source.dispose().catch(()=>{});});
     return new Response(Readable.toWeb(stream) as ReadableStream<Uint8Array>,{headers:{...securityHeaders,
-     'content-type':'application/octet-stream','content-length':String(source.receipt.size),
-     'content-disposition':`attachment; filename="waitron-backup-${pointId}.backup.enc"`}});
+     'content-type':'application/octet-stream','content-length':String('receipt' in source?source.receipt.size:source.size),
+     'content-disposition':`attachment; filename="${filename}"`}});
    }catch(error){await source.dispose();throw error;}
  }
  }catch(error){
@@ -98,6 +111,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
    ['backup.unavailable','backup.unverified','backup.download_too_large'].includes(reason)
   ))await exitDownloads.releaseExitRange(rangeOwner,attemptId).catch(()=>{});
   switch(reason){
+   case 'backup.restore_key_unavailable':throw new AccountHttpError(400,'restore_key_unavailable');
    case 'backup.invalid_range':throw new AccountHttpError(400,'invalid_input');
    case 'backup.unverified':throw new AccountHttpError(400,'unverified');
    case 'backup.download_too_large':throw new AccountHttpError(413,'download_too_large');
@@ -126,9 +140,9 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
    WHERE s.venue_id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND s.generation IS NOT NULL
    AND s.observed_at>clock_timestamp()-interval '5 minutes'`,[venueId])).rows[0];
   const points=result.rows.slice(0,50).map(p=>({id:p.id as string,capturedAt:p.captured_at.toISOString() as string,verification:p.verification as string,retention:p.retention as string,expiresAt:p.expires_at.toISOString() as string,protection:p.protection as string|null}));
-  const exit=exitDownloads&&environment==='test'?await LifecycleStore.readExitRecovery(client,venueId):undefined;
+  const exit=exports||exitDownloads&&environment==='test'?await LifecycleStore.readExitRecovery(client,venueId):undefined;
   await resolveSession(client,token,{csrfToken,touch:false});
-  return {venueId,points,...(exit?.allowed?{exitDownloadAvailable:true}:{}),...(exit?.window?{exitRecovery:exit.window}:{}),
+  return {venueId,points,...(exports&&exit?.allowed?{exportAvailable:true}:{}),...(exitDownloads&&environment==='test'&&exit?.allowed?{exitDownloadAvailable:true}:{}),...(exit?.window?{exitRecovery:exit.window}:{}),
    nextCursor:result.rows.length>50?Buffer.from(JSON.stringify([venueId,points.at(-1)!.id])).toString('base64url'):null,defaultPointId:defaultPoint?.id??null,
    continuousRecovery:stream?{recoverableAt:stream.recoverable_at.toISOString(),checkedAt:stream.observed_at.toISOString(),sourceNodeId:stream.source_node_id}:null};
  }));

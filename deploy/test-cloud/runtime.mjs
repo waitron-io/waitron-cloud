@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process';
-import {lstat,rm} from 'node:fs/promises';
+import {exitWorkerArgs,exitStageBusy} from '../../packages/account-http/src/exit-stage.ts';
+export {openExitStage} from '../../packages/account-http/src/exit-stage.ts';
 import {constants} from 'node:os';
-import {join} from 'node:path';
 import {setImmediate as nextTurn} from 'node:timers/promises';
 import {pathToFileURL} from 'node:url';
 import {loadRuntime,runtimeEnvironment,checkConsumerDatabase,canonicalHttpsOrigin} from '../local-stack/runtime.mjs';
@@ -10,7 +10,6 @@ import {parsePlanMode} from '../../packages/registration/src/organisation-plans.
 import {allowanceOptionsFromEnv} from '../../packages/registration/src/billing-allowance-rules.ts';
 import {readVenueMailSigningConfig} from '../../packages/remote-access/src/venue-mail-signing-config.ts';
 const commands={'action-demo':'packages/registration/src/cloud-action-cli.ts',migrate:'packages/registration/src/migrate-cli.ts',account:'deploy/test-cloud/account-worker.mjs',storage:'deploy/test-cloud/storage-worker.mjs',email:'deploy/test-cloud/email-worker.mjs',monitor:'packages/registration/src/monitor-cli.ts',usage:'packages/registration/src/usage-reconcile-cli.ts',probe:'packages/remote-access/src/probe-cli.ts',backup:'deploy/test-cloud/backup-worker.mjs',gateway:'packages/remote-access/src/gateway-cli.ts',manifest:'deploy/test-cloud/remote-worker.mjs',reconcile:'packages/remote-access/src/reconciler-cli.ts',translation:'packages/translation/src/worker-cli.ts'};
-const exitStageBusy=73;
 export function testRuntimeCommand(role){if(!Object.hasOwn(commands,role))throw new Error('test_cloud.role_invalid');return commands[role];}
 export function testRuntimeEnvironment(role,config,environment={}){
  testRuntimeCommand(role);
@@ -115,19 +114,9 @@ export function testRuntimeEnvironment(role,config,environment={}){
  return result;
 }
 export async function spawnExitWorker(directory,args,options){
- const info=await lstat(directory);
- if(!info.isDirectory()||(info.mode&0o077))throw Error('test_cloud.exit_stage');
- // A directory lock survives exec and belongs to the worker until the process exits.
- return spawn('flock',['--nonblock','--no-fork','--conflict-exit-code',String(exitStageBusy),'--',directory,process.execPath,...args],{
+ return spawn('flock',await exitWorkerArgs(directory,args),{
   ...options,env:{...options.env,CLOUD_EXIT_STAGE_LOCKED:'1'}
  });
-}
-
-export async function openExitStage(directory,locked,enabled=false){
- if(directory===undefined)return undefined;
- if(locked!=='1')throw Error('test_cloud.exit_stage');
- await rm(join(directory,'exit-download'),{force:true,recursive:true});
- return {stageRoot:directory,enabled};
 }
 
 export async function launchTestRuntime(role,directory=process.env.LOCAL_STACK_CONFIG_DIR??'/run/local-stack',demoCommand='--fail'){

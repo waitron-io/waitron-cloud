@@ -9,6 +9,9 @@ const continuous={recoverableAt:'2026-01-02T12:00:00.000Z',checkedAt:'2026-01-02
 const page={venueId:venue,points:[point],nextCursor:'next',defaultPointId:venue,continuousRecovery:continuous};
 test('catalogue validates bounded public metadata and refuses malformed success responses',()=>{
  assert.equal(validBackupPage(page),true);
+ assert.equal(validBackupPage({...page,exportAvailable:true}),true);
+ assert.equal(validBackupPage({...page,exportAvailable:true,exitDownloadAvailable:true}),true);
+ assert.equal(validBackupPage({...page,exportAvailable:'true'}),false);
  for(const patch of [{points:Array(51).fill(point)},{points:[{...point,verification:'uploaded'}]},{points:[{...point,expiresAt:'bad'}]},{venueId:'bad'},
   {continuousRecovery:{...continuous,checkedAt:'bad'}},{continuousRecovery:{...continuous,sourceNodeId:'bad'}},{continuousRecovery:{...continuous,bucket:'secret'}}])assert.equal(validBackupPage({...page,...patch}),false);
  assert.equal(validBackupPage({...page,continuousRecovery:null}),true);
@@ -78,4 +81,20 @@ for(const [status,cause] of [[408,'Interrupted'],[413,'Size'],[415,'Format']] as
  c.account('owner');c.venueId=venue;c.page=page as NonNullable<typeof c.page>;await c.load(next);
  assert.equal(c.error,`snapshotsRequest${cause}`);assert.equal(c.pending,false);assert.equal(c.page,page);
  assert.deepEqual(calls,[{path:'/backups/list',body:{venueId:venue,...(next?{cursor:'next'}:{})}}]);
+});
+
+test('owners can export every listed result without raw database access',()=>{
+ const c=new BackupController(()=>{});
+ c.selected=venue;
+ for(const verification of ['pending','failed','verified'] as const){
+  c.page={venueId:venue,points:[{...point,retention:'daily',protection:null,verification}],nextCursor:null,defaultPointId:null,continuousRecovery:null,exportAvailable:true};
+  assert.equal(c.canDownload('download'),true);
+  assert.equal(c.canDownload('download-database'),false);
+  c.page.exitDownloadAvailable=true;
+  assert.equal(c.canDownload('download-database'),verification==='verified');
+  assert.equal(c.canDownload('download-manifest'),verification==='verified');
+  delete c.page.exportAvailable;
+  assert.equal(c.canDownload('download-manifest'),false);
+  assert.equal(c.canDownload('download'),false);
+ }
 });

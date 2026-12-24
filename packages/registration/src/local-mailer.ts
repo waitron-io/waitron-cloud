@@ -9,7 +9,7 @@ import type { AccountEmail, AccountNotification, AccountSignInCheck, OwnerTransf
 import nodemailer from 'nodemailer';
 
 /** Development capture only; the SMTP host is fixed to loopback and has no production configuration. */
-export function createLocalAccountMailer(options: {port?: number; portalOrigin?: string} = {}): SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer & ContactMailer {
+export function createLocalAccountMailer(options: {port?: number; portalOrigin?: string} = {}): SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer & ContactMailer & {sendBackupDownloaded?(message:AccountNotification):Promise<void>} {
   const port = options.port ?? 1125;
   let origin: URL;
   try { origin = new URL(options.portalOrigin ?? 'http://localhost:3000'); }
@@ -32,6 +32,7 @@ export function createLocalAccountMailer(options: {port?: number; portalOrigin?:
     await send(message.email, rendered.subject, rendered.text, rendered.replyTo);
   };
   return {
+    sendBackupDownloaded: message => action('backup_downloaded', message),
     sendContactMessage: message => action('contact_message', message),
     sendReportReceipt: message => action('report_receipt', message),
     sendMenuBlocked: message => action('menu_blocked', message),

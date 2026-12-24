@@ -39,6 +39,13 @@ export interface SignupVolumeNotice extends AccountNotification {
 
 const noticeId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 
+export type BackupDownloadNotice = AccountNotification & {downloadedAt:string;venueId:string;venueName:string|null};
+export function validBackupDownloadNotice(message:AccountNotification):message is BackupDownloadNotice {
+  const {venueId,venueName,downloadedAt}=message as Partial<BackupDownloadNotice>;
+  return typeof downloadedAt==='string' && Number.isFinite(Date.parse(downloadedAt)) && typeof venueId==='string' && noticeId.test(venueId)
+    && (venueName===null || typeof venueName==='string' && venueName.length<=320);
+}
+
 export interface BillingTrialReminder extends AccountNotification {
   accountId: string;
   organisationId: string;

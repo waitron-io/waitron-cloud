@@ -140,7 +140,7 @@ for(const disk of ['absent','refused'])test(`a browser with disk storage ${disk}
    t.after(()=>{if(previous)Object.defineProperty(navigator,name,previous);else Reflect.deleteProperty(navigator,name);});
   }
  }
- f.replies.push({body:{...page,exitDownloadAvailable:true}});
+ f.replies.push({body:{...page,exportAvailable:true,exitDownloadAvailable:true}});
  await f.controller.open(venueId);
  workerRefusals(t,{status:413,code:'download_too_large'});
  await f.controller.download('download');
@@ -149,7 +149,7 @@ for(const disk of ['absent','refused'])test(`a browser with disk storage ${disk}
 
 test('backup download preserves the account enrollment event and distinguishes CSRF from loss of ownership',async t=>{
   const f=fixture(t);
-  const downloadable={...page,exitDownloadAvailable:true};
+  const downloadable={...page,exportAvailable:true,exitDownloadAvailable:true};
   f.replies.push({body:downloadable});
   await f.controller.open(venueId);
   let enrollment=0;
@@ -169,7 +169,7 @@ test('backup download preserves the account enrollment event and distinguishes C
 
 test('a storage refusal identifies the backup that could not be saved',async t=>{
   const f=fixture(t);
-  f.replies.push({body:{...page,exitDownloadAvailable:true}});
+  f.replies.push({body:{...page,exportAvailable:true,exitDownloadAvailable:true}});
   await f.controller.open(venueId);
   workerRefusals(t,{status:503,code:'database_storage_unavailable'});
   await f.controller.download('download');
@@ -190,12 +190,12 @@ test('database download forwards server refusals and the enrollment event',async
     Object.defineProperty(object,name,{configurable:true,value});
     t.after(()=>{if(previous)Object.defineProperty(object,name,previous);else Reflect.deleteProperty(object,name);});
   }
-  f.replies.push({body:{...page,exitDownloadAvailable:true}});
+  f.replies.push({body:{...page,exportAvailable:true,exitDownloadAvailable:true}});
   await f.controller.open(venueId);
   let enrollment=0;
   document.addEventListener(enrollmentRequiredEvent,()=>{enrollment++;});
   await f.controller.download('download-database');
-  assert.equal(f.controller.error,'snapshotDownloadUnavailable');
+  assert.equal(f.controller.error,'requestFailed');
   locked=false;
   await f.controller.download('download-database');
   assert.equal(f.controller.error,'pairEnrollment');
@@ -214,7 +214,7 @@ test('startup retries while a previous page still holds the file',async t=>{
 
 test('changing snapshot clears a download refusal and keeps a catalogue refusal visible',async t=>{
   const f=fixture(t);
-  f.replies.push({body:{...page,exitDownloadAvailable:true,points:[page.points[0],olderPage.points[0]]}});
+  f.replies.push({body:{...page,exportAvailable:true,exitDownloadAvailable:true,points:[page.points[0],olderPage.points[0]]}});
   await f.controller.open(venueId);
   workerRefusals(t,{status:403,code:'proof_required'});
   await f.controller.download('download');

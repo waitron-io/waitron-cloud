@@ -1293,6 +1293,14 @@ database offline and, for a box that keeps its vault key in its settings file,
 rehearse restoring the encrypted backup on an isolated replacement. Save and
 check your copies before the deadline so you can use them after access closes.
 
+With [private staging](local-backups.md#use-disk-stages-for-the-local-publication-trial),
+you can also use **Download backup** for an unchecked or refused snapshot.
+You need a usable restore key in the copy and the matching recovery pack to
+open it. Saving a copy does not establish that it will restore. Cloud records
+the download in Activity and queues an email to the owner before sending the
+file, even if the transfer then stops. Retrying creates another entry.
+See the [owner download checks](../packages/account-http/test/backups.test.ts).
+
 Sign in as the owner of a synthetic test venue. Open **View snapshots** and
 choose a verified snapshot. Select **Download database** to save the venue’s
 SQLite database. If asked, confirm your sign-in and select **Download database**
@@ -1306,13 +1314,12 @@ name an earlier master key. A snapshot without a usable key record still offers
 **Download database**. The manifest gives the capture time and SHA-256 checksum
 of the file you just saved. Later changes may be missing. After
 service ends, Backups reminds you to keep your fiscal records and check your copies
-while the downloads are open. The ordinary test portal accepts verified archives
-up to 16 MiB. Set `CLOUD_EXIT_RANGE_DOWNLOADS=1` with the
-[private LAN stage](local-backups.md#use-disk-stages-for-the-local-publication-trial)
-to save verified archives up to 512 MiB in a LAN test account. Use a regular
-browser window for large saves so it can stage them on disk. The browser
-saves SQLite databases up to 512 MiB after opening. For a ranged backup or
-SQLite download, the browser keeps a temporary copy for ten minutes while
+while the downloads are open. With private staging you can download an
+encrypted backup from a source up to 512 MiB. For **Download database**,
+set `CLOUD_EXIT_RANGE_DOWNLOADS=1` for verified archives over 16 MiB and
+up to 512 MiB. Use a regular browser window for large saves so the browser
+can stage them on disk. The browser saves SQLite databases up to 512 MiB
+after opening. For a disk save, it keeps a temporary copy for ten minutes while
 the portal stays open. It clears the copy
 sooner if you save another database, sign out or change accounts. If the page
 closes before clearing the file, opening the portal clears it. Opening another
@@ -1353,12 +1360,12 @@ capture succeeded and the verifier returned `secret_unavailable` before any modu
 checks. The same source passed all 17 checks with its key in the encrypted backup.
 [Waitron’s verifier](https://github.com/clintongormley/waitron/blob/5cc7bf033ad3af159fd622ed7de210eb8bcf4124/apps/server/src/backup-verification-secrets.ts#L78-L95)
 
-Backups offers only verified copies. The
+Cloud restore requires a verified copy. The
 [external vault archive contract](waitron-integration-contract.md#external-vault-archive-compatibility-dependency)
 needs to be implemented before this layout can reach setup.
 
 Use the disposable Cloud image and a verifier built from Waitron revision
-`5cc7bf033ad3af159fd622ed7de210eb8bcf4124`. Build against that revision’s own
+`7db730462e733b409cd62cd54a3734eb2075368f`. Build against that revision’s own
 verification target, which the rehearsal reads from the image.
 On your disposable Docker host, give the verifier a private 1 GiB ext4 volume
 using the [Amazon scratch settings](#rehearse-backup-on-the-amazon-test-cloud).
@@ -1371,7 +1378,7 @@ with `pnpm --dir apps/portal exec playwright install --with-deps chromium`.
 
 ```sh
 TEST_CLOUD_INTEGRATION_IMAGE=<local-cloud-image-id> \
-TEST_CLOUD_INTEGRATION_WAITRON_REVISION=5cc7bf033ad3af159fd622ed7de210eb8bcf4124 \
+TEST_CLOUD_INTEGRATION_WAITRON_REVISION=7db730462e733b409cd62cd54a3734eb2075368f \
 TEST_CLOUD_INTEGRATION_WAITRON_IMAGE=<local-verifier-image-id> \
 TEST_CLOUD_EXIT_VERIFIER_VOLUME=<private-verifier-volume> \
 TEST_CLOUD_EXIT_STAGE=<private-worker-staging-directory> \
@@ -1384,8 +1391,8 @@ disabled, the pinned Waitron opener uses the master key and compares every
 opened byte with the stored copy. Chromium saves the SQLite
 database for a small archive and for a second archive of about 20 MiB. The test
 checks SQLite integrity and compares each file with the independently opened
-archive. It records the larger file's staging and transfer times apart from
-local opening. It checks that the original box still serves with the same
+archive. It checks for one export per backup and a first byte within 60 seconds.
+It records staging and transfer times for the larger database. It checks that the original box still serves with the same
 installation after the downloads. It then ends
 service for that same synthetic venue and records a fixed cutoff 90 days later.
 The plan stays paid and a signed request for a new snapshot grant returns HTTP 403.

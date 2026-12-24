@@ -4,7 +4,7 @@ import { request, type ClientRequest } from 'node:http';
 import { connect, createServer, type Socket } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdir,readdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { generateKeyPairSync,randomBytes,randomUUID,sign } from 'node:crypto';
@@ -456,9 +456,40 @@ test('connection resets during parser rejection do not crash the CLI or leak dia
     const outcome = await running.stop(); assert.equal(outcome.code, 0); assert.equal(outcome.stderr, '');
   } finally {if (running.child.exitCode === null) await running.stop();}
 });
+function backupSettings(){
+ return {CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),CLOUD_BACKUP_ENDPOINT:'https://store.test',CLOUD_BACKUP_REGION:'local',CLOUD_BACKUP_ACCESS_KEY:'operator-secret',CLOUD_BACKUP_SECRET_KEY:'private-secret',CLOUD_BACKUP_AUTHORITY:JSON.stringify({issuer:'https://issuer.test',audience:'backup',keyId:'test',privateKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString(),roles:{capture:'capture',stream:'stream',restore:'restore'}})};
+}
+test('CLI exposes only encrypted export with configured staging and requires a session',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'cloud-export-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const body=JSON.stringify({venueId:randomUUID(),pointId:randomUUID()});
+ const key=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ for(const configured of [false,true]){
+  const settings={...backupSettings(),CLOUD_INSTALLATION_ISSUER_KEY:key,CLOUD_BACKUP_STAGE_ROOT:root};
+  const stage=join(root,'exit-download');
+  if(configured)await mkdir(stage);
+  if(configured&&process.platform!=='linux'){
+   const refused=await cli(settings).exited;
+   assert.equal(refused.code,1);assert.match(refused.stderr,/requires Linux flock/);
+   assert.deepEqual(await readdir(root),['exit-download']);continue;
+  }
+  const server=cli(configured?settings:{});
+  try{
+   const port=await server.ready();
+   assert.equal((await send(port,'/backups/export',body).result).status,configured?401:404);
+   assert.equal((await send(port,'/backups/download-key',body).result).status,404);
+   if(configured){
+    assert.deepEqual(await readdir(root),[]);
+    await mkdir(stage);
+    const second=cli(settings);
+    try {assert.equal((await second.exited).code,73);assert.deepEqual(await readdir(root),['exit-download'])}
+    finally {if(second.child.exitCode===null)await second.stop()}
+   }
+  }finally{await server.stop()}
+ }
+});
 test('CLI identifies the missing installation issuer without logging backup secrets',async()=>{
- const {generateKeyPairSync,randomBytes}=await import('node:crypto');
- const outcome=await cli({CLOUD_INSTALLATION_ISSUER_KEY:'',CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),CLOUD_BACKUP_ENDPOINT:'https://store.test',CLOUD_BACKUP_REGION:'local',CLOUD_BACKUP_ACCESS_KEY:'operator-secret',CLOUD_BACKUP_SECRET_KEY:'private-secret',CLOUD_BACKUP_AUTHORITY:JSON.stringify({issuer:'https://issuer.test',audience:'backup',keyId:'test',privateKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString(),roles:{capture:'capture',stream:'stream',restore:'restore'}})}).exited;
+ const outcome=await cli({CLOUD_INSTALLATION_ISSUER_KEY:'',...backupSettings()}).exited;
  assert.equal(outcome.code,1);assert.equal(outcome.stdout,'');assert.equal(outcome.stderr,'Account server requires CLOUD_INSTALLATION_ISSUER_KEY when backup capture is configured\n');
 });
 

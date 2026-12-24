@@ -5,7 +5,7 @@ import type {Copy} from './locale.ts';
 import type {BackupDownload,BackupExport,BackupPage} from './backup-types.ts';
 export class BackupController {
  venueId:string|undefined;page:BackupPage|undefined;selected:string|undefined;selectedSource:'continuous'|'snapshot'|undefined;pending=false;
- downloadProof=false;downloadError:keyof Copy|undefined;
+ exporting=false;downloadProof=false;downloadError:keyof Copy|undefined;
  #listError:keyof Copy|undefined;
  #exportManifest:BackupExport['manifest']|undefined;
  #download:AbortController|undefined;
@@ -21,12 +21,17 @@ export class BackupController {
  cancelDownload(){
   this.downloadError=undefined;
   this.#exportManifest=undefined;
-  this.#download?.abort();this.#download=undefined;this.downloadProof=false;
+  this.exporting=false;this.#download?.abort();this.#download=undefined;this.downloadProof=false;
  }
  get downloading(){return !!this.#download;}
  get exportManifest(){return this.#exportManifest;}
  get error(){return this.downloadError??this.#listError;}
- get downloadable(){return this.page?.exitDownloadAvailable===true&&this.page.points.some(point=>point.id===this.selected&&point.verification==='verified');}
+ canDownload(action:BackupDownload){
+  const point=this.page?.points.find(p=>p.id===this.selected);
+  return !!point&&(action==='download'?this.page?.exportAvailable===true:
+   this.page?.exitDownloadAvailable===true&&point.verification==='verified'&&
+   (action!=='download-manifest'||this.page.exportAvailable===true));
+ }
  selectContinuous(){if(this.page?.continuousRecovery){this.cancelDownload();this.selectedSource='continuous';this.#changed();}}
  // The catalogue default covers older pages without binding the recovery to a copy.
  get hasCheckedSnapshot(){return !!this.page?.defaultPointId;}
@@ -38,13 +43,14 @@ export class BackupController {
  resumeDownloadProof(){this.#finishProof?.(true);}
  async download(action:BackupDownload,refreshProof?:()=>Promise<boolean>){
   const venueId=this.venueId,pointId=this.selected;
-  if(!this.#account||!venueId||!pointId||!this.downloadable||this.pending||this.#download||this.waiting)return;
+  if(!this.#account||!venueId||!pointId||!this.canDownload(action)||this.pending||this.#download||this.waiting)return;
   if(action==='download-manifest'){
    if(this.#exportManifest)saveBackupBlob(new Blob([JSON.stringify(this.#exportManifest)+'\n'],{type:'application/json'}),
     `waitron-backup-${pointId}.manifest.json`);
    return;
   }
   if(action==='download')this.#exportManifest=undefined;
+  this.exporting=action==='download';
   const transfer=new AbortController();this.#download=transfer;this.downloadError=undefined;this.#listError=undefined;this.#changed();
   const renewProof=async()=>{
    if(!refreshProof||transfer.signal.aborted)return false;
@@ -61,7 +67,7 @@ export class BackupController {
    }
   };
   try{
-   const result=await downloadDatabase(venueId,pointId,transfer.signal,{kind:action==='download'?'archive':undefined,renewProof});
+   const result=await downloadDatabase(venueId,pointId,transfer.signal,{capturedAt:action==='download'?this.page!.points.find(p=>p.id===pointId)!.capturedAt:undefined,renewProof});
    if(transfer.signal.aborted)return;
    if(result.ok){
     if(result.value)this.#exportManifest=result.value.manifest;
@@ -73,11 +79,11 @@ export class BackupController {
      result.code==='download_too_large'?'snapshotDownloadTooLarge':
      result.code==='restore_key_unavailable'?'snapshotRestoreKeyUnavailable':
      result.code==='database_storage_unavailable'?(action==='download'?'snapshotBackupStorageUnavailable':'snapshotDatabaseStorageUnavailable'):
-     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':'snapshotDownloadUnavailable';
+     result.code==='database_open_failed'?'snapshotDatabaseOpenFailed':result.status===410?'snapshotDownloadUnavailable':'requestFailed';
     this.downloadProof=result.code==='proof_required'||result.code==='enrollment_required';
     if(result.code==='enrollment_required')document.dispatchEvent(new Event(enrollmentRequiredEvent));
    }
-  }finally{if(this.#download===transfer){this.#download=undefined;this.#changed();}}
+  }finally{if(this.#download===transfer){this.exporting=false;this.#download=undefined;this.#changed();}}
  }
  async load(next=false){
   if(!this.#account||!this.venueId||this.pending||this.waiting||(next&&!this.page?.nextCursor))return;
