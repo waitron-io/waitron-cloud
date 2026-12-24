@@ -43,7 +43,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const signOut=page.getByRole('button',{name:c.signout,exact:true});
-   await page.getByRole('button',{name:c.account,exact:true}).waitFor();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+   await page.getByRole('button',{name:c.account,exact:true}).waitFor();
+   await page.waitForFunction(()=>document.documentElement.scrollHeight-innerHeight>500);
+   await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
    assert.equal(await page.evaluate(()=>scrollY>500),true,'start well down the account page');
    await openAccountMenu(page);await signOut.waitFor();
    const waitForHandler=()=>t.waitFor(()=>{assert.equal(handlerEntered,true,'the first logout route handler must enter');},{timeout:4000});
