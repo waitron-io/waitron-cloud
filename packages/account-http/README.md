@@ -718,7 +718,7 @@ adapters must supply actual measurements and separately scoped authority.
 
 ## Browse backups
 
-Open **View backups** on a venue card to inspect your retained backup history. You
+Open **View backups** on the restaurant page to inspect your retained backup history. You
 must own the organisation. Choose a backup to see its capture time, verification
 result, retention class and ordinary expiry date. The list shows up to 50 backups;
 use **Older backups** for the next page or **Latest backups** to start again.

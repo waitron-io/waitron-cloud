@@ -19,7 +19,7 @@ export function recentCheck(check:RemoteCheck|null,cutoff:number){
 export function backupAlerts(app:PortalApp,i:AccountInstallation){
  const m=i.monitoring,c=app.copy;
  if(!m?.enabled)return nothing;
- return m.incidents.map(({kind})=>kind==='snapshot_stale'?html`<p>${c.monitorSnapshotStale}</p>`:
+ return m.incidents.map(({kind})=>kind==='snapshot_stale'?html`<wt-banner tone="warning" .message=${c.noRecentBackup}></wt-banner>`:
   kind==='verification_failed'?html`<p>${c.monitorVerificationFailed}</p>`:nothing);
 }
 export function monitoringScreen(app:PortalApp,installation:AccountInstallation){
@@ -27,7 +27,7 @@ export function monitoringScreen(app:PortalApp,installation:AccountInstallation)
  if(!m?.enabled)return details?html`<p>${c.monitorOff}</p>`:nothing;
  const cutoff=Date.now()-300000;
  const fresh=m.fresh&&m.checkedAt&&Date.parse(m.checkedAt)>cutoff;
- const clear=!m.incidents.length&&(!m.remoteChecks||Object.values(m.remoteChecks).every(check=>recentCheck(check,cutoff)==='healthy'));
+ const clear=!m.incidents.some(i=>details||!installation.canRevoke||!['snapshot_stale','verification_failed'].includes(i.kind))&&(!m.remoteChecks||Object.values(m.remoteChecks).every(check=>recentCheck(check,cutoff)==='healthy'));
  const copy={disconnected:c.monitorDisconnected,snapshot_stale:c.monitorSnapshotStale,verification_failed:c.monitorVerificationFailed};
  const current=new Set(m.incidents.map(i=>i.kind));
  if(!details&&!m.remoteChecks&&!current.has('disconnected')&&(installation.canRevoke||!m.incidents.length))return nothing;

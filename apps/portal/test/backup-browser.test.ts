@@ -125,6 +125,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   assert.equal(await saveDatabase.count(),0);
   assert.equal(await saveArchive.count(),1);
   await warning.waitFor();
+  assert.equal(await page.locator('wt-banner[tone=warning]').filter({has:warning}).count(),1);
   await choices.selectOption(verifiedId);
   await page.getByText(locale==='en'?'Later changes may be missing.':'Puede que falten cambios posteriores.',{exact:true}).waitFor();
   await captureWindow('open');

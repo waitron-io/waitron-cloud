@@ -235,6 +235,7 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
   text-decoration: none;
   overflow-wrap: anywhere;
 }
+section > .venue-link { padding-block: .5rem; }
 .venue-link + .venue-link { border-block-start: 1px solid var(--wt-color-border); }
 .venue-link strong { margin-inline-end: auto; font-weight: 600; }
 .venue-link span { text-align: end; }

@@ -1,3 +1,4 @@
+import '@waitron-io/ui-core/components/wt-banner';
 import {permissionActions} from './permission-actions.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {formatDateTime} from './dates.ts';
@@ -35,7 +36,7 @@ export function backupScreen(app:PortalApp,venueId:string){
   ${preparationOnly?nothing:html`<p>${c.snapshotPurpose}</p><p>${c.recoveryUnavailable}</p>`}
   ${exit?html`<dl><dt>${c.snapshotServiceEnded}</dt><dd><time datetime=${exit.effectiveEndAt}>${formatDateTime(exit.effectiveEndAt,app.locale,'UTC')}</time></dd>
    <dt>${c.snapshotDownloadDeadline}</dt><dd><time datetime=${exit.deadlineAt}>${formatDateTime(exit.deadlineAt,app.locale,'UTC')}</time></dd></dl>
-   ${exit.expired?html`<p role="status">${c.snapshotDownloadsEnded}</p>`:html`<p>${c.snapshotFiscalWarning}</p>`}`:nothing}
+   ${exit.expired?html`<wt-banner tone="warning" .message=${c.snapshotDownloadsEnded}></wt-banner>`:html`<wt-banner tone="warning" .message=${c.snapshotFiscalWarning}></wt-banner>`}`:nothing}
   ${b.error&&!refusal?html`<p role="alert">${c[b.error]}</p>`:nothing}${permissionActions(app,b.error)}
   ${b.pending||b.downloading?html`<p role="status">${c.wait}</p>`:nothing}
   ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}

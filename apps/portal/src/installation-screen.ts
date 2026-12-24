@@ -1,3 +1,6 @@
+import {formatRecentMinute} from '@waitron-io/ui-core';
+import '@waitron-io/ui-core/components/wt-lozenge';
+import '@waitron-io/ui-core/components/wt-banner';
 import '@waitron-io/ui-core/components/wt-disclosure';
 import '@waitron-io/ui-core/components/dashboard-status-dot';
 import {permissionActions} from './permission-actions.ts';
@@ -55,17 +58,17 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  const refresh=html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
        .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>void controller.load()}></wt-button>`;
  const base='/account/venues/'+venue.venueId;
- if(app.venueRoute?.[3])return html`<a class="tap-link" href=${base} @click=${(e:MouseEvent)=>app.follow(e,base)}>${app.venueTitle(venue)}</a>
+ if(app.venueRoute?.[3])return html`<a class="tap-link" href=${base} @click=${(e:MouseEvent)=>app.follow(e,base)}><wt-icon name="chevron-left"></wt-icon>${app.venueTitle(venue)}</a>
    <div class="restaurant-title"><h1 tabindex="-1">${sectionNames(app)[app.venueRoute[3]]}</h1>${refresh}</div>`;
  const multiple=controller.organisations.length>1||controller.visible.length>1;
  return html`<div class="restaurant-header">
-   ${multiple?html`<a class="tap-link" href="/account/venues" @click=${(e:MouseEvent)=>app.follow(e,'/account/venues')}>${c.venues}</a>`:nothing}
+   ${multiple?html`<a class="tap-link" href="/account/venues" @click=${(e:MouseEvent)=>app.follow(e,'/account/venues')}><wt-icon name="chevron-left"></wt-icon>${c.venues}</a>`:nothing}
    <div class="restaurant-title">
      <h1 tabindex="-1">${app.venueTitle(venue)}</h1>
-     ${venue.overview?.preparation?html`<strong>${c.snapshotPractice}</strong>`:nothing}
+     ${venue.overview?.preparation?html`<wt-lozenge tone="neutral">${c.snapshotPractice}</wt-lozenge>`:nothing}
      ${refresh}
    </div>
-   <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'muted':'warning'}></dashboard-status-dot><span>${c[state]}${state==='accessOffline'&&venue.lastContactAt?html` · ${c.lastContact} <time datetime=${venue.lastContactAt}>${formatDateTime(venue.lastContactAt,app.locale)}</time>`:nothing}</span></div>
+   <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'muted':'warning'}></dashboard-status-dot><span>${c[state]}${state==='accessOffline'&&venue.lastContactAt?html` · ${c.lastContact} <time datetime=${venue.lastContactAt}>${formatRecentMinute(venue.lastContactAt,app.locale)}</time>`:nothing}</span></div>
  </div>`;
 }
 
