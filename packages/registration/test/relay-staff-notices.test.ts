@@ -308,6 +308,84 @@ test('new notice classes refuse invalid facts and fields', () => {
   }
 });
 
+const overdue = {code: 'backup.overdue', failing: [{place: 'off_box', lastGood: '2026-12-21'}], others: []};
+const resumed = {code: 'backup.resumed', working: [{place: 'off_box', day: '2026-12-25'}], failing: []};
+
+for (const [name, facts, english, spanish] of [
+  ['one failing place and no other', overdue,
+    ['Backups are failing:', 'Off-box storage: last good backup 21 Dec 2026.'],
+    ['Las copias de seguridad fallan:', 'Almacenamiento fuera del servidor: última copia correcta, 21 dic 2026.']],
+  ['two failing places, one refused and one never made, with others present', {...overdue,
+    failing: [{place: 'off_box', lastGood: '2026-12-21', refused: true}, {place: 'folder', failingSince: '2026-12-22'}],
+    others: [{place: 'cloud', lastGood: '2026-12-23'}, {place: 'stream', upToDate: true}]},
+    ['Backups are failing:', 'Off-box storage: last good backup 21 Dec 2026. It refused the box access.',
+      'Backup folder: no good backup since at least 22 Dec 2026.',
+      'Other backups: Waitron Cloud, last good backup 23 Dec 2026; continuous copy, up to date.'],
+    ['Las copias de seguridad fallan:',
+      'Almacenamiento fuera del servidor: última copia correcta, 21 dic 2026. No permitió el acceso de este servidor.',
+      'Carpeta de copias: ninguna copia correcta desde al menos el 22 dic 2026.',
+      'Otras copias: Waitron Cloud, última copia correcta, 23 dic 2026; copia continua, al día.']],
+  ['a refused first backup', {...overdue, failing: [{place: 'spare', failingSince: '2026-12-22', refused: true}]},
+    ['Backups are failing:', 'Copy on the spare box: no good backup since at least 22 Dec 2026. It refused the box access.'],
+    ['Las copias de seguridad fallan:',
+      'Copia en el servidor de reserva: ninguna copia correcta desde al menos el 22 dic 2026. No permitió el acceso de este servidor.']],
+  ['one place working again', resumed,
+    ['Working again: Off-box storage, 25 Dec 2026.'],
+    ['Vuelve a funcionar: Almacenamiento fuera del servidor, 25 dic 2026.']],
+  ['one place working again and one still failing', {...resumed, failing: [{place: 'folder'}]},
+    ['Working again: Off-box storage, 25 Dec 2026. Still failing: Backup folder.'],
+    ['Vuelve a funcionar: Almacenamiento fuera del servidor, 25 dic 2026. Sigue fallando: Carpeta de copias.']],
+  ['two places working again and two still failing', {...resumed,
+    working: [...resumed.working, {place: 'cloud', day: '2026-12-24'}], failing: [{place: 'folder'}, {place: 'other'}]},
+    ['Working again: Off-box storage, 25 Dec 2026; Waitron Cloud, 24 Dec 2026. Still failing: Backup folder, Another backup destination.'],
+    ['Vuelven a funcionar: Almacenamiento fuera del servidor, 25 dic 2026; Waitron Cloud, 24 dic 2026. Siguen fallando: Carpeta de copias, Otro destino de copias.']],
+] as const) {
+  test(`Cloud words the free backup email for ${name}`, () => {
+    const stopped = facts.code === 'backup.overdue';
+    for (const [locale, subject, lines] of [
+      ['en-GB', stopped ? 'a backup has stopped working' : 'backups are working again', english],
+      ['es-ES', stopped ? 'una copia de seguridad ha dejado de funcionar' : 'las copias de seguridad vuelven a funcionar', spanish],
+    ] as const) {
+      const submitted = {...common, locale, class: 'box_alert', facts};
+      const body = relayBody(JSON.stringify(submitted), true);
+      assert.deepEqual(body, submitted);
+      assert.equal(paidRelayMessage(body), false);
+      assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), {
+        subject: `Cafe Norte: ${subject}`,
+        text: ['Cafe Norte', ...lines].join('\n\n') + '\n',
+        html: ['Cafe Norte', ...lines].map(line => `<p>${line}</p>`).join(''),
+      });
+    }
+  });
+}
+
+test('backup emails refuse unknown or repeated places, extra fields, bad days and missing entries', () => {
+  const [failing] = overdue.failing;
+  const [working] = resumed.working;
+  const stream = {place: 'stream', upToDate: true};
+  const invalid = [
+    ...[[], {}, [null], ['off_box'], [{...failing, place: 'toString'}], [{...failing, place: ['off_box']}],
+      [{...failing, place: 'stream'}], [stream], [failing, failing], [{place: 'off_box'}],
+      [{...failing, failingSince: '2026-12-22'}], [{...failing, lastGood: '2026-02-30'}],
+      [{place: 'off_box', failingSince: '22 Dec 2026'}], [{...failing, refused: false}], [{...failing, text: 'extra'}],
+    ].map(value => ({...overdue, failing: value})),
+    ...[undefined, [failing], [stream, stream], [{...stream, upToDate: false}], [{...stream, lastGood: '2026-12-23'}],
+      [{place: 'stream', lastGood: '2026-12-23'}], [{place: 'cloud', upToDate: true}], [{place: 'cloud', lastGood: '2026-02-30'}],
+      [{place: 'cloud', failingSince: '2026-12-22'}], [{place: 'cloud', lastGood: '2026-12-23', refused: true}],
+    ].map(others => ({...overdue, others})),
+    {...overdue, text: 'extra'},
+    ...[[], [working, working], [{place: 'off_box'}], [{...working, day: '2026-02-30'}], [{...working, place: 'stream'}],
+      [{...working, text: 'extra'}]].map(value => ({...resumed, working: value})),
+    ...[undefined, [{place: 'off_box'}], [{place: 'unknown'}], [{place: 'stream'}], [{place: 'folder', day: '2026-12-25'}],
+      [{place: 'folder'}, {place: 'folder'}]].map(value => ({...resumed, failing: value})),
+    {...resumed, text: 'extra'},
+  ];
+  for (const facts of invalid) {
+    assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', class: 'box_alert', facts}), true),
+      {code: 'invalid_message'}, JSON.stringify(facts));
+  }
+});
+
 const hoursOrigin = 'https://manage.example.test';
 const attendance = {class: 'attendance_question', facts: {businessDay: '2026-01-02', missing: 'both'}};
 const hours = {class: 'monthly_hours_reminder', facts: {

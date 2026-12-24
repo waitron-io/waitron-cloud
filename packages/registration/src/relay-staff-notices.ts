@@ -20,6 +20,15 @@ export const builtInRoles = {
   admin: {en: 'Admin', es: 'Administrador'},
 } as const;
 
+export const backupPlaces = {
+  folder: {en: 'Backup folder', es: 'Carpeta de copias'},
+  off_box: {en: 'Off-box storage', es: 'Almacenamiento fuera del servidor'},
+  cloud: {en: 'Waitron Cloud', es: 'Waitron Cloud'},
+  spare: {en: 'Copy on the spare box', es: 'Copia en el servidor de reserva'},
+  stream: {en: 'continuous copy', es: 'copia continua'},
+  other: {en: 'Another backup destination', es: 'Otro destino de copias'},
+} as const;
+
 export function relayStaffNotice(body: RelayStaffNotice) {
   const language = body.locale.startsWith('es') ? 'es' : 'en';
   if (body.class === 'box_alert' || body.class === 'certificate_reminder') return relayBoxNotice(body);
@@ -88,7 +97,9 @@ export function relayStaffNotice(body: RelayStaffNotice) {
 }
 
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert' | 'certificate_reminder'}>;
-type ClockFacts = Extract<Extract<BoxNotice, {class: 'box_alert'}>['facts'], {code: 'clock.corrected'}>;
+type BoxAlertFacts = Extract<BoxNotice, {class: 'box_alert'}>['facts'];
+type ClockFacts = Extract<BoxAlertFacts, {code: 'clock.corrected'}>;
+type BackupFacts = Extract<BoxAlertFacts, {code: 'backup.overdue' | 'backup.resumed'}>;
 
 function observedTime(locale: string, timestamp: string, offset: number): string {
   const minutes = Math.abs(offset);
@@ -151,6 +162,35 @@ function clockNotice(locale: string, spanish: boolean, facts: ClockFacts): [stri
     : ["The box's clock was set", `${source} The clock ${step}, from ${before} to ${after}.`];
 }
 
+function backupNotice(venue: string, spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
+  const name = (place: keyof typeof backupPlaces) => backupPlaces[place][spanish ? 'es' : 'en'];
+  if (facts.code === 'backup.resumed') {
+    const working = facts.working.map(entry => `${name(entry.place)}, ${day(entry.day)}`).join('; ');
+    const failing = facts.failing.map(entry => name(entry.place)).join(', ');
+    return spanish ? [
+      `${venue}: las copias de seguridad vuelven a funcionar`,
+      `${facts.working.length === 1 ? 'Vuelve' : 'Vuelven'} a funcionar: ${working}.`
+        + (failing && ` ${facts.failing.length === 1 ? 'Sigue' : 'Siguen'} fallando: ${failing}.`),
+    ] : [
+      `${venue}: backups are working again`,
+      `Working again: ${working}.` + (failing && ` Still failing: ${failing}.`),
+    ];
+  }
+  const lastGood = spanish ? 'última copia correcta,' : 'last good backup';
+  const since = spanish ? 'ninguna copia correcta desde al menos el' : 'no good backup since at least';
+  const refused = spanish ? ' No permitió el acceso de este servidor.' : ' It refused the box access.';
+  const lines = facts.failing.map(entry => `${name(entry.place)}: `
+    + ('lastGood' in entry ? `${lastGood} ${day(entry.lastGood)}.` : `${since} ${day(entry.failingSince)}.`)
+    + (entry.refused ? refused : ''));
+  const others = facts.others.map(entry => `${name(entry.place)}, `
+    + ('lastGood' in entry ? `${lastGood} ${day(entry.lastGood)}` : spanish ? 'al día' : 'up to date')).join('; ');
+  if (others) lines.push(`${spanish ? 'Otras copias' : 'Other backups'}: ${others}.`);
+  return [
+    `${venue}: ${spanish ? 'una copia de seguridad ha dejado de funcionar' : 'a backup has stopped working'}`,
+    [spanish ? 'Las copias de seguridad fallan:' : 'Backups are failing:', ...lines].join('\n\n'),
+  ];
+}
+
 function relayBoxNotice(body: BoxNotice) {
   const spanish = body.locale.startsWith('es');
   const day = (date: string) => mailDay(date, body.locale, 'UTC');
@@ -196,6 +236,9 @@ function relayBoxNotice(body: BoxNotice) {
         ? render('No se hizo la copia por falta de espacio', `La copia necesita ${needed} libres y el disco tiene ${available}.`)
         : render('Backup skipped due to low disk space', `The backup needs ${needed} free and the disk has ${available}.`);
     }
+    case 'backup.overdue':
+    case 'backup.resumed':
+      return render(...backupNotice(body.displayName, spanish, body.facts, day));
     case 'upgrade.rolled_back': {
       const {fromVersion, toVersion} = body.facts;
       return spanish

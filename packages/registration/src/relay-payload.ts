@@ -1,7 +1,7 @@
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
-import {builtInRoles, securityChanges} from './relay-staff-notices.ts';
+import {backupPlaces, builtInRoles, securityChanges} from './relay-staff-notices.ts';
 export class RelayMessageError extends Error {
  readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict'|'paid_mail_paused';
  readonly retryAfter:number|undefined;
@@ -41,7 +41,14 @@ type ClockFacts = {
   person?: string;
   device?: string;
 };
+type BackupPlace = Exclude<keyof typeof backupPlaces, 'stream'>;
+type BackupFacts =
+  | {code: 'backup.overdue';
+      failing: (({place: BackupPlace; lastGood: string} | {place: BackupPlace; failingSince: string}) & {refused?: true})[];
+      others: ({place: BackupPlace; lastGood: string} | {place: 'stream'; upToDate: true})[]}
+  | {code: 'backup.resumed'; working: {place: BackupPlace; day: string}[]; failing: {place: BackupPlace}[]};
 type BoxAlertFacts =
+  | BackupFacts
   | {code: 'storage.space_low' | 'storage.disk_full'}
   | {code: 'backup.archives_deleted'; count: number; date: string; lastDate: string}
   | {code: 'backup.run_stopped'; neededBytes: number; availableBytes: number}
@@ -155,6 +162,18 @@ function maskedAccount(value: unknown): boolean {
   return /^[A-Z]{2}\d{2}•{7,26}[A-Z0-9]{4}$/u.test(compact)
     && compact.match(/.{1,4}/gu)!.join(' ') === parts[1];
 }
+/** Each place can appear once in the whole message, so both lists share `seen`. */
+function backupEntries(value: unknown, seen: Set<string>, valid: (entry: Record<string, unknown>) => boolean): value is unknown[] {
+  return Array.isArray(value) && value.every(entry => {
+    if (!object(entry) || typeof entry.place !== 'string' || !Object.hasOwn(backupPlaces, entry.place)
+      || seen.has(entry.place)) return false;
+    seen.add(entry.place);
+    return valid(entry);
+  });
+}
+function datedBackup(entry: Record<string, unknown>, field: string, extra: string[] = []): boolean {
+  return entry.place !== 'stream' && exact(entry, ['place', field, ...extra]) && calendarDate(entry[field]);
+}
 function validBoxAlert(facts: unknown): boolean {
   if (!object(facts)) return false;
   switch (facts.code) {
@@ -180,6 +199,23 @@ function validBoxAlert(facts: unknown): boolean {
     case 'backup.run_stopped':
       return exact(facts, ['code', 'neededBytes', 'availableBytes'])
         && whole(facts.neededBytes, 0) && whole(facts.availableBytes, 0);
+    case 'backup.overdue': {
+      const seen = new Set<string>();
+      return exact(facts, ['code', 'failing', 'others'])
+        && backupEntries(facts.failing, seen, entry => {
+          const refused = Object.hasOwn(entry, 'refused');
+          return (!refused || entry.refused === true)
+            && datedBackup(entry, Object.hasOwn(entry, 'lastGood') ? 'lastGood' : 'failingSince', refused ? ['refused'] : []);
+        }) && facts.failing.length > 0
+        && backupEntries(facts.others, seen, entry => entry.place === 'stream'
+          ? exact(entry, ['place', 'upToDate']) && entry.upToDate === true : datedBackup(entry, 'lastGood'));
+    }
+    case 'backup.resumed': {
+      const seen = new Set<string>();
+      return exact(facts, ['code', 'working', 'failing'])
+        && backupEntries(facts.working, seen, entry => datedBackup(entry, 'day')) && facts.working.length > 0
+        && backupEntries(facts.failing, seen, entry => entry.place !== 'stream' && exact(entry, ['place']));
+    }
     case 'upgrade.rolled_back':
       return exact(facts, ['code', 'fromVersion', 'toVersion'])
         && releaseVersion(facts.fromVersion) && releaseVersion(facts.toVersion);
