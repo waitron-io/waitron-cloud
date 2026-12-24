@@ -3627,7 +3627,7 @@ interface OrderBody {
   table?: {                         // with a table visit
     bill: { billId: string }
         | { newBill: { name: string | null;
-                       knownSeated: boolean } };   // Proposed: true once the page has shown the guest
+                       knownSeated: boolean } };   // true once the page has shown the guest
                                     // that the table is seated: "Start my own bill", or
                                     // a new order when the party has no unpaid bill,
                                     // also after a stopped payment
@@ -3699,12 +3699,14 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   which wait.
 - **Part 6b of A2276 comes in two steps**, whatever else this section and [the visitor's pass](#the-visitors-pass) say. `check` and `orders` answer
   the same, except where one is named:
-  - **Before the first**, a phone can neither seat a party nor start a bill. `newBill` is `400 request.invalid` with the field `table.bill` at a
-    seated table, never `table.seated`, and `409 table.not_open` at one that is free or counts as free.
-  - **Between the two**, a phone can seat a party at a table that is free or counts as free, and starts its first bill. If the table was so at the
-    scan and a party has come since, `orders` answers `409 table.seated` with the `TableView`. Any other `newBill` at a seated table is still that `400`,
-    also with `knownSeated: true`.
-  - **After the second**, this section holds as written.
+  - **Before the first**, a phone can neither seat a party nor start a bill. `newBill` is `400 request.invalid` with the field `table.bill`, never
+    `table.seated`, at a seated table, and also at one that is free or counts as free where guests seat themselves. Where a waiter seats the
+    guests, it is `409 table.not_open` at those.
+  - **Between the two**, where guests seat themselves, a phone can seat a party at a table that is free or counts as free, and starts its first
+    bill. Where a waiter seats them, that is still `409 table.not_open`. If the table was free or counted as free when the phone scanned, and a party
+    has been seated since, `check` answers with the prices and `orders` answers `409 table.seated` with the `TableView`. Any other `newBill` at a
+    seated table is still that `400`. `knownSeated: true` changes neither answer yet.
+  - **After the second**, both sections hold as written.
 - **A dish the box can send to no kitchen station**: `check` and `orders` for a table answer `409 ordering.not_open`
   (watcher, 24 December 2026). **Proposed**: with `state: "off"` and `opensAt: null`.
 - **A table's bill at its limit**: if the order would take the bill over the venue's limit for a simplified receipt, `check` and `orders` answer
@@ -3716,8 +3718,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 - **A table staff seated**: until the party has an answer about allergies, `askGuests` is true and an order without `party` is refused with
   `409 table.guests_needed`. The page then reads the table, asks what is missing and sends the order again. **It never asks for a number staff
   gave** (watcher, 24 December 2026): when the view's `guests` is a number, the page asks only about allergies and sends that
-  number in `party`; when it is `null`, it asks both. **Proposed**: `check` never answers `table.guests_needed`,
-  `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
+  number in `party`; when it is `null`, it asks both. `check` never answers `table.guests_needed` or
+  `table.seated` (watcher, 24 December 2026). **Proposed**: nor `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
 - **How many guests**: `party.guests` counts only while the party has no number. A number staff gave stays.
 - **An allergy a guest has typed is never lost and never removes another** (watcher, 23 December 2026). Any order may carry `party`, also when `askGuests` is
   false; one that only adds an allergy sends `{ "guests": null, "allergies": […] }`. The box adds the allergies to the party's and never replaces or
@@ -3729,7 +3731,7 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 - **A first order that comes too late**, because another phone or staff seated the party first: the box refuses it with `409 table.seated` and the
   `TableView` as `params`, so that the guest chooses a bill or starts one. It never makes a second bill by itself. The box compares its own
   times only, never the phone's: a `newBill` order is late if its visit was opened before the party came to the visit's table, and the guest's own
-  choice if after. **Proposed**: with `knownSeated: true` it is never late, or a phone that scanned first could never start a bill of its own. It
+  choice if after. With `knownSeated: true` it is never late, or a phone that scanned first could never start a bill of its own (watcher, 24 December 2026). It
   keeps its visit, so the order can reach only that party, and gets `410 visit.ended` once that party is finished.
 - **A card payment waiting on the bill**: the box refuses the order, or a change to a dish, with `409 bill.payment_in_progress` and writes nothing. The
   page keeps the order, shows "A card payment is in progress on this bill." and leaves the send button to press again. **Proposed**: once paying by phone is
@@ -4008,7 +4010,8 @@ corrected receipt waiting. A party that has had no bill paid, nor its last one m
 - **While a table does not count as free**, a scan belongs to the party there. That can be the wrong party: the old guests have left, but a dish was never
   marked served. New guests can still order, but join the old party. **A known limit** (watcher, 24 December 2026): until that party is finished, or 12
   hours after their scan, the old guests' phones can open the new guests' bills, with their names and dishes. The box does not hide them: finishing
-  the party is what ends the old visits. The new guests do not see a bill paid before their scan (below).
+  the party is what ends the old visits. The new guests do not see a bill paid
+  before their scan (below), but they do see the old guests' unpaid bills and any they start later.
 
 **When staff move a bill.** A phone that has opened a bill stays with that bill; before that, it follows the party. If staff move just that
 bill to another table, the phone follows it there and is shown that bill, its table's name and the number of guests there, never the
@@ -4033,7 +4036,7 @@ other bills is not followed once it leaves: the guest scans again. No clock is c
 - **Cancelled, or gone because its only dishes were never paid for**: that read is `409 bill.closed {billId}`, and the page reads the table without a bill.
 - **At the counter**: every request that names the bill is `410 visit.ended`, until staff move it back to a table.
 - **Moved alone to another table** (`movedAlone`): the page never offers "Start my own bill", nor a new order once that bill is paid. A guest
-  who wants either scans that table's code.
+  who wants either scans that table's code (watcher, 24 December 2026).
 - **Not one of the visit's bills**: every request that names it is `400 request.invalid {field}`.
 
 **`POST /_order/api/visits`**, body `{ "tableCode": "…" }`. Reply `{ "pass": "…", "endsAt": "…", "table": TableView }`.
