@@ -316,7 +316,7 @@ const enBase = {
   remoteClose:"Close details",
 
   serviceAlerts:"Service alerts",
-  alertsHelp:"Choose email alerts for venues you own. New incidents and their recovery use this preference. You can change it at any time.",
+  alertsHelp:"Choose email alerts for venues you own.",
   alertsReceive:"Receive service alerts by email",
   alertsLanguage:"Email language",
   alertsSave:"Save alert preferences",
@@ -808,7 +808,7 @@ const esBase: typeof enBase = {
   remoteClose:"Cerrar detalles",
 
   serviceAlerts:"Alertas de servicio",
-  alertsHelp:"Elige las alertas por correo de los locales que administras como propietario. Esta preferencia se aplica a las nuevas incidencias y a su recuperación. Puedes cambiarla cuando quieras.",
+  alertsHelp:"Elige las alertas por correo de los locales que administras como propietario.",
   alertsReceive:"Recibir alertas de servicio por correo",
   alertsLanguage:"Idioma del correo",
   alertsSave:"Guardar preferencias de alertas",
