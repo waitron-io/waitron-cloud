@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import {createHash, generateKeyPairSync, randomBytes, randomUUID} from 'node:crypto';
+import {test} from 'node:test';
+import type {BrowserContext, Page} from 'playwright';
+import {SetupPairingStore, SignupStore} from '@waitron-cloud/registration';
+import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
+import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
+import {translations} from '../src/locale.ts';
+import {addVirtualAuthenticator, completeBrowserEmail, prepareBrowserActionWindow, startPortalFixture} from './fixtures.ts';
+
+const c = translations.en, password = 'A synthetic setup owner password';
+const redirectUri = 'https://box.example.test/cloud/pairing/callback';
+const minute = 60_000;
+
+async function setup(t: {after(fn: () => Promise<void>): void}) {
+  const publicKey = generateKeyPairSync('ed25519').publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
+  const f = await startPortalFixture(undefined, undefined,
+    {keys: {activeKeyId: 'browser', keys: {browser: 'ac'.repeat(32)}}, policy: emailLoginPolicy},
+    undefined, false, undefined, undefined, undefined, undefined, {publicKey, redirectUri});
+  t.after(() => f.close());
+  const email = `hour-${randomUUID()}@example.test`, signup = new SignupStore(f.db.pool, f.db.outbox);
+  await signup.request(email);
+  const mail = f.db.outbox.open((await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='verification'")).rows[0]);
+  assert.ok('token' in mail);
+  await signup.complete(mail.token, {password, organisationName: 'Café Sol', legalBusinessName: 'Sol SL', countryCode: 'ES'});
+  async function start() {
+    const requestId = randomUUID(), state = randomBytes(32).toString('base64url');
+    const {authorizationUrl} = await new SetupPairingStore(f.db.pool).start({origin: f.origin, requestId, publicKey,
+      issuedAt: Date.now(), action: 'start', args: [redirectUri, state, createHash('sha256').update(randomBytes(32)).digest('base64url')]});
+    return {requestId, authorizationUrl};
+  }
+  const expire = (requestId: string) => f.db.pool.query(`UPDATE setup_pairing_attempts
+    SET started_at=started_at-interval '1 hour',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, [requestId]);
+  async function open(context?: BrowserContext) {
+    context ??= await f.browser.newContext({locale: 'en'});
+    const page = await context.newPage(), calls: string[] = [];
+    page.setDefaultTimeout(8000);
+    page.on('request', request => { if (request.method() === 'POST') calls.push(new URL(request.url()).pathname.replace('/api/account', '')); });
+    await page.route('https://box.example.test/**', route => route.fulfill({contentType: 'text/plain', body: 'Waitron'}));
+    return {context, page, calls};
+  }
+  async function signIn(page: Page) {
+    await page.getByLabel(c.email).fill(email);
+    await page.locator('input[name=password]').fill(password);
+    await page.getByRole('button', {name: c.login, exact: true}).click();
+    await completeBrowserEmail(f, page, email);
+  }
+  return {f, start, expire, open, signIn};
+}
+async function returned(page: Page) {
+  await page.waitForURL(redirectUri + '?**');
+  return new URL(page.url()).searchParams;
+}
+const passkeyButton = (page: Page) => page.getByRole('button', {name: c.passkeySignIn, exact: true});
+
+test('a second sign-in never ends the first one\'s request; once it has ended the page returns to the box', async t => {
+  const {f, start, expire, open, signIn} = await setup(t);
+  async function person() {
+    const opened = await open(), authenticator = await addVirtualAuthenticator(opened.context, opened.page);
+    t.after(() => authenticator.close());
+    await opened.page.goto(f.origin + '/login');
+    await signIn(opened.page);
+    await opened.page.getByText(c.accountIntro, {exact: true}).waitFor();
+    await prepareBrowserActionWindow(f, opened.page);
+    await opened.page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
+    await opened.page.getByText(c.passkeyAdded, {exact: true}).waitFor();
+    await opened.context.clearCookies();
+    return opened;
+  }
+  const first = await person(), second = await person();
+  const request = await start();
+  await second.page.goto(request.authorizationUrl);
+  await first.page.goto(request.authorizationUrl);
+  await passkeyButton(first.page).click();
+  assert.ok((await returned(first.page)).get('code'));
+
+  const refused = second.page.waitForResponse('**/passkeys/authentication/verify');
+  await passkeyButton(second.page).click();
+  const reply = await refused;
+  assert.deepEqual([reply.status(), await reply.json()], [400, {error: 'pairing_unavailable'}]);
+  await second.page.getByRole('alert').filter({hasText: c.pairUnavailable}).waitFor();
+  assert.deepEqual((await second.page.locator('.form-message').allTextContents()).map(text => text.trim()), [c.pairUnavailable]);
+  await second.page.waitForTimeout(1000);
+  assert.equal(second.page.url(), f.origin + '/login');
+  assert.equal(second.calls.includes('/pairing/cancel'), false);
+  await first.page.goto(request.authorizationUrl);
+  assert.ok((await returned(first.page)).get('code'), 'the first sign-in still connects');
+
+  await expire(request.requestId);
+  await passkeyButton(second.page).click();
+  assert.equal((await returned(second.page)).get('error'), 'expired');
+  assert.equal(second.calls.filter(path => path === '/pairing/cancel').length, 1);
+
+  await first.page.goto(request.authorizationUrl);
+  assert.equal((await returned(first.page)).get('error'), 'expired', 'a refused return goes back too');
+
+  const cancelled = await start();
+  await second.page.goto(cancelled.authorizationUrl);
+  await f.db.pool.query('UPDATE setup_pairing_attempts SET cancelled_at=clock_timestamp() WHERE id=$1', [cancelled.requestId]);
+  await passkeyButton(second.page).click();
+  assert.equal((await returned(second.page)).get('error'), 'access_denied');
+});
+
+test('an open page returns to the box by itself after 60 minutes, and not before', async t => {
+  const {f, start, expire, open} = await setup(t);
+  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  await page.clock.install();
+  await page.goto(authorizationUrl);
+  await passkeyButton(page).waitFor();
+  await page.clock.fastForward(59 * minute);
+  await page.waitForTimeout(300);
+  assert.equal(page.url(), f.origin + '/login');
+  assert.equal(calls.includes('/pairing/cancel'), false);
+  await expire(requestId);
+  await page.clock.fastForward(minute);
+  assert.equal((await returned(page)).get('error'), 'expired');
+});
+
+for (const event of ['pageshow', 'visibilitychange'] as const)
+  test(`a page that slept through the hour returns to the box on ${event}`, async t => {
+    const {start, expire, open} = await setup(t);
+    const {page} = await open(), {requestId, authorizationUrl} = await start();
+    await page.clock.install();
+    await page.goto(authorizationUrl);
+    await passkeyButton(page).waitFor();
+    await expire(requestId);
+    // The wall clock moves without running the page's timers, as on a sleeping phone.
+    await page.clock.setSystemTime(Date.now() + 61 * minute);
+    await page.evaluate(name => { (name === 'pageshow' ? window : document).dispatchEvent(new Event(name)); }, event);
+    assert.equal((await returned(page)).get('error'), 'expired');
+  });
+
+test('a reload after the hour returns to the box, and an ended request is never sent with a sign-in', async t => {
+  const {f, start, expire, open} = await setup(t);
+  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  await page.clock.install();
+  await page.goto(authorizationUrl);
+  await passkeyButton(page).waitFor();
+  await expire(requestId);
+  await page.route('**/api/account/pairing/cancel',
+    route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 2});
+  await page.clock.setSystemTime(Date.now() + 61 * minute);
+  calls.length = 0;
+  await page.reload();
+  const refusal = page.locator('.form-message').filter({hasText: c.pairUnavailable});
+  await refusal.waitFor();
+  await page.getByLabel(c.email).fill('owner@example.test');
+  await page.locator('input[name=password]').fill(password);
+  await page.getByRole('button', {name: c.login, exact: true}).click();
+  await page.waitForFunction(() => !document.querySelector('wt-button[loading]'));
+  await refusal.waitFor();
+  assert.equal(page.url(), f.origin + '/login');
+  await passkeyButton(page).click();
+  assert.equal((await returned(page)).get('error'), 'expired');
+  assert.deepEqual(calls, Array(3).fill('/pairing/cancel'));
+  await page.goto(f.origin + '/login');
+  await passkeyButton(page).waitFor();
+  assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0, 'a returned request is forgotten');
+});
+
+test('the recovery codes stay on screen after the hour until their button is pressed', async t => {
+  const {f, start, expire, open, signIn} = await setup(t);
+  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  await page.clock.install();
+  await page.goto(authorizationUrl);
+  await signIn(page);
+  await page.getByRole('heading', {name: c.enrollmentRequiredTitle, exact: true}).waitFor();
+  await prepareBrowserActionWindow(f, page);
+  await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
+  const secret = await page.locator('.factor-secret').textContent();
+  assert.ok(secret);
+  await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(secret));
+  await page.getByRole('button', {name: c.factorActivate, exact: true}).click();
+  await page.locator('.factor-codes').waitFor();
+  await expire(requestId);
+  await page.clock.fastForward(61 * minute);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.waitForTimeout(500);
+  assert.equal(await page.locator('.factor-codes code').count(), 10);
+  assert.equal(calls.includes('/pairing/cancel'), false);
+  await page.getByRole('button', {name: c.factorCodesSaved, exact: true}).click();
+  assert.equal((await returned(page)).get('error'), 'expired');
+});

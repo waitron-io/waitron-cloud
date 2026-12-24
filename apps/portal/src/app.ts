@@ -91,6 +91,8 @@ export class PortalApp {
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
+  #setupEndsAt = 0;
+  #setupTimer: ReturnType<typeof setTimeout> | undefined;
   #enrollmentRestricted = false;
   #signOutCheck: PortalSession | undefined;
   #routeEntrySession: PortalSession | undefined;
@@ -123,8 +125,8 @@ export class PortalApp {
       }
       this.draw();
     });
-    this.authenticator = new AuthenticatorController(() => this.draw());
-    this.passkeys = new PasskeyController(() => this.draw());
+    this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
+    this.passkeys = new PasskeyController(() => this.draw(), this.#request);
     this.passkeyFirst = this.passkeys.preferred;
     this.security = new AccountSecurityController(() => this.draw(), async reason => {
       const session = this.session;
@@ -206,7 +208,9 @@ export class PortalApp {
       this.draw();
     });
     window.addEventListener('pagehide', () => { this.staffEmail.open(); this.#staffEmailSignin=false; this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.#returnEndedSetup(); });
     window.addEventListener('pageshow', event => {
+      this.#returnEndedSetup();
       if (event.persisted) {
         this.session = this.#session();
         if (this.turnstileSiteKey) this.#pageHidden=false;
@@ -219,7 +223,10 @@ export class PortalApp {
   }
   #capture() {
     const url = new URL(location.href);
-    this.setupPairing = captureSetupPairingLink(url);
+    const setup = captureSetupPairingLink(url);
+    this.setupPairing = setup?.link;
+    this.#setupEndsAt = setup?.endsAt ?? 0;
+    this.#watchSetup();
     this.staffEmail.open(captureStaffEmailProof(url));
     const {pairingCode, ...link} = captureLink(url, path => history.replaceState(history.state, '', path),
       {...history.state,pairingRequestId:this.pairing.requestId?undefined:history.state?.pairingRequestId});
@@ -238,7 +245,7 @@ export class PortalApp {
   }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
-    if (this.path === '/login' && this.setupPairing && state.kind === 'authenticated'
+    if (this.path === '/login' && this.setupPairing && !this.#setupEnded && state.kind === 'authenticated'
       && !state.enrollmentRequired && !this.#setupEnrollment && !this.#setupResumeAttempted) {
       this.#setupResumeAttempted = true;
       void this.returnToSetup(false, true);
@@ -656,6 +663,7 @@ export class PortalApp {
     this.link.cancelRecoveryToken=undefined;
   }
   async submit() {
+    if (this.path === '/login' && this.#setupEnded) { this.#returnEndedSetup(); return; }
     if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){const route=this.#route;this.readFields();await this.ownerRecovery.submit(this.locale);this.#showOwnerRecovery(route);return;}
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
@@ -722,6 +730,24 @@ export class PortalApp {
     this.draw(); if (this.error || Object.keys(this.errors).length) this.#focusErrors(); else this.focusHeading();
   }
   #signedInPath(){return this.#operatorSignin?.path??(this.#staffEmailSignin?staffEmailPath:undefined)??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
+  get #setupEnded() { return !!this.setupPairing && Date.now() >= this.#setupEndsAt; }
+  #watchSetup(delay = this.#setupEndsAt - Date.now()) {
+    clearTimeout(this.#setupTimer);
+    if (this.setupPairing) this.#setupTimer = setTimeout(() => this.#returnEndedSetup(), Math.max(0, delay));
+  }
+  #returnEndedSetup() {
+    if (!this.#setupEnded) { this.#watchSetup(); return; }
+    // Recovery codes are shown once, so only their own button leaves the page.
+    if (this.factorCodes.length) return;
+    if (this.pending || this.authenticator.pending) { this.#watchSetup(1000); return; }
+    void this.returnToSetup(true);
+  }
+  // Only pairing_expired returns by itself: the return cancels the request, which would end one that another sign-in took.
+  #request: typeof accountRequest = async <T>(...args: Parameters<typeof accountRequest>) => {
+    const reply = await accountRequest<T>(...args);
+    if (!reply.ok && reply.code === 'pairing_expired') { this.#setupEndsAt = 0; this.#watchSetup(); }
+    return reply;
+  };
   async returnToSetup(cancel = false, resume = false, passkey = false) {
     const link = this.setupPairing;
     if (!link || this.pending) return;
@@ -730,7 +756,7 @@ export class PortalApp {
     this.pending = true;
     this.draw();
     const {requestId, state} = link;
-    const reply = await accountRequest<{returnUrl: string}>(cancel ? '/pairing/cancel' : '/pairing/authorize',
+    const reply = await this.#request<{returnUrl: string}>(cancel ? '/pairing/cancel' : '/pairing/authorize',
       cancel ? {requestId, state} : {...link});
     if (route !== this.#route) return;
     if (reply.ok) {
@@ -773,6 +799,7 @@ export class PortalApp {
     this.draw();if(this.authenticator.error)this.#focusErrors();else this.focusHeading();
   }
   async completeFactorLogin() {
+    if (this.#setupEnded) { this.#returnEndedSetup(); return; }
     this.readFields();
     this.error = undefined;
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
@@ -804,6 +831,7 @@ export class PortalApp {
     void this.session.check();
   }
   async signInWithPasskey(autofill = false) {
+    if (this.#setupEnded) { this.#returnEndedSetup(); return; }
     const route = this.#route;
     if (!autofill) this.error = undefined;
     this.authenticator.fence();this.factorCodes=[];

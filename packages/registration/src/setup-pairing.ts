@@ -65,12 +65,19 @@ interface SignIn {
   password_hash: string | null;
 }
 
+type BoundSignIn = SignIn & {email: string | null};
+
 const codeHash = (value: string) => createHash('sha256').update(value).digest('hex');
 type SignInAuthority = Pick<SignIn, 'id' | 'action_security_revision' | 'password_hash'>;
 type AttemptAuthority = Pick<Attempt, 'cloud_session_id' | 'cloud_security_revision' | 'credential_hash'>;
 
 const credentialHash = (session: SignInAuthority) => session.password_hash === null ? null : codeHash(session.password_hash);
 const unavailable = () => new PairingError('pairing_unavailable');
+/** Only the portal page is told, and only with the request's secret. The box keeps hearing pairing_unavailable. */
+export class SetupRequestEndedError extends PairingError {
+  readonly reason = 'pairing_expired';
+  constructor() { super('pairing_unavailable'); }
+}
 const now = async (client: PoolClient): Promise<Date> =>
   (await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
 
@@ -89,9 +96,13 @@ function checkContext(row: Attempt, context: SetupPairingContext) {
   if (row.state !== context.state || row.code_challenge !== context.codeChallenge) throw unavailable();
 }
 
-function statusView(requestId: string, row: Pick<Attempt, 'redeemed_at' | 'expires_at'>, provisional?: Registration | null) {
+async function requireNotEnded(client: PoolClient, row: Attempt) {
+  if (!row.redeemed_at && (row.cancelled_at || row.expires_at <= await now(client))) throw new SetupRequestEndedError();
+}
+
+function statusView(requestId: string, row: Pick<Attempt, 'redeemed_at' | 'expires_at'>, accountEmail: string | null, provisional?: Registration | null) {
   return {requestId, state: row.redeemed_at ? 'account_bound' as const : 'awaiting_cloud' as const,
-    expiresAt: row.expires_at.toISOString(), ...(provisional ? {provisionalRegistration: provisional} : {})};
+    expiresAt: row.expires_at.toISOString(), ...(row.redeemed_at && accountEmail ? {accountEmail} : {}), ...(provisional ? {provisionalRegistration: provisional} : {})};
 }
 
 function completedView(requestId: string, expiresAt: Date, registration: Registration) {
@@ -114,7 +125,7 @@ async function boundSession(client: PoolClient, row: Attempt, registering: boole
   if (!(await client.query(`SELECT id FROM cloud_accounts WHERE id=$1 AND disabled_at IS NULL FOR ${registering ? 'UPDATE' : 'SHARE'}`,
     [row.cloud_account_id])).rowCount) throw unavailable();
   if (row.intent !== null) await requireVerifiedAccount(client, row.cloud_account_id);
-  const session = (await client.query<SignIn>(`SELECT s.id,s.absolute_expires_at,s.action_security_revision,c.password_hash
+  const session = (await client.query<BoundSignIn>(`SELECT s.id,s.absolute_expires_at,s.action_security_revision,c.password_hash,c.email
     FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
     WHERE s.id=$1 AND s.account_id=$2 AND s.ended_at IS NULL FOR SHARE OF s`,
   [row.cloud_session_id, row.cloud_account_id])).rows[0];
@@ -196,12 +207,12 @@ export class SetupPairingStore {
     return async (client, credentials) => {
       const row = await attempt(client, context.requestId, setup);
       checkContext(row, context);
+      await requireNotEnded(client, row);
       const session = (await client.query<SignIn>(`SELECT s.id,s.created_at,s.absolute_expires_at,
         s.action_security_revision,c.password_hash FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
         WHERE s.token_hash=$1 AND s.account_id=$2 AND s.ended_at IS NULL`,
       [codeHash(credentials.token), credentials.accountId])).rows[0];
-      if (!session || row.cancelled_at || row.cloud_session_id || session.created_at < row.started_at || row.expires_at <= await now(client))
-        throw unavailable();
+      if (!session || row.cloud_session_id || session.created_at < row.started_at) throw unavailable();
       if (row.intent !== null) await requireVerifiedAccount(client, credentials.accountId);
 
       // Pairing authority belongs to this request and gives the session no extra account permissions.
@@ -218,9 +229,10 @@ export class SetupPairingStore {
         FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id) WHERE s.token_hash=$1`, [codeHash(token)])).rows[0]!;
       const row = await attempt(client, context.requestId, setup);
       checkContext(row, context);
+      await requireNotEnded(client, row);
       if (row.cloud_account_id !== browser.accountId || !sameAuthority(row, session))
         throw new PairingError('permission_denied');
-      if (row.cancelled_at || row.redeemed_at || row.expires_at <= await now(client)) throw unavailable();
+      if (row.redeemed_at) throw unavailable();
       const code = randomBytes(32).toString('base64url');
       await client.query(`UPDATE setup_pairing_attempts SET code_hash=$2,
         code_expires_at=LEAST(expires_at,clock_timestamp()+interval '60 seconds') WHERE id=$1`,
@@ -284,7 +296,7 @@ export class SetupPairingStore {
       await client.query(`UPDATE setup_pairing_attempts SET redeemed_at=$2,expires_at=$3,
         code_hash=NULL,code_expires_at=NULL,provisional_registration=$4 WHERE id=$1`,
       [requestId, time, session.absolute_expires_at, provisional ?? null]);
-      return statusView(requestId, {redeemed_at: time, expires_at: session.absolute_expires_at}, provisional);
+      return statusView(requestId, {redeemed_at: time, expires_at: session.absolute_expires_at}, session.email, provisional);
     });
   }
 
@@ -377,10 +389,10 @@ export class SetupPairingStore {
     const {origin, requestId, publicKey, intent = null, args: [redirectUri, state, codeChallenge]} = claims;
     return transaction(this.#pool, async client => {
       const version = claims.version ?? 4;
-      await client.query(`INSERT INTO setup_pairing_attempts (id,public_key,redirect_uri,state,code_challenge,version,intent)
-        VALUES ($1,$2,$3,$4,$5,$6,$7) ON CONFLICT (id) DO NOTHING`, [requestId, publicKey, redirectUri, state, codeChallenge, version, intent]);
+      await client.query(`INSERT INTO setup_pairing_attempts (id,public_key,redirect_uri,state,code_challenge,version,intent,expires_at)
+        VALUES ($1,$2,$3,$4,$5,$6,$7,CURRENT_TIMESTAMP + interval '1 hour') ON CONFLICT (id) DO NOTHING`, [requestId, publicKey, redirectUri, state, codeChallenge, version, intent]);
       const row = (await client.query<StartRow>(`SELECT public_key,redirect_uri,state,code_challenge,version,intent,
-        started_at + interval '10 minutes' AS start_expires_at, cancelled_at IS NULL AND expires_at > clock_timestamp() AS available
+        started_at + interval '1 hour' AS start_expires_at, cancelled_at IS NULL AND expires_at > clock_timestamp() AS available
         FROM setup_pairing_attempts WHERE id=$1 FOR UPDATE`, [requestId])).rows[0];
       if (!row?.available) throw unavailable();
       if (row.public_key !== publicKey || row.redirect_uri !== redirectUri || row.state !== state || row.code_challenge !== codeChallenge
@@ -397,9 +409,9 @@ export class SetupPairingStore {
 
   async status({requestId, publicKey, version = 4, intent = null}: SetupClaims<'status'>) {
     const row = (await this.#pool.query<Pick<Attempt, 'redeemed_at' | 'expires_at' | 'result' | 'provisional_registration'> & AttemptAuthority & {
-      session_id: string | null; action_security_revision: number; password_hash: string | null;
+      session_id: string | null; action_security_revision: number; password_hash: string | null; email: string | null;
     }>(`SELECT a.redeemed_at,a.expires_at,a.result,a.provisional_registration,a.cloud_session_id,a.cloud_security_revision,a.credential_hash,
-        s.id AS session_id,s.action_security_revision,c.password_hash
+        s.id AS session_id,s.action_security_revision,c.password_hash,c.email
       FROM setup_pairing_attempts a
       LEFT JOIN cloud_accounts owner ON owner.id=a.cloud_account_id AND owner.disabled_at IS NULL
       LEFT JOIN cloud_sessions s ON s.id=a.cloud_session_id AND s.account_id=owner.id AND s.ended_at IS NULL
@@ -418,6 +430,6 @@ export class SetupPairingStore {
     if (row.redeemed_at && (!row.session_id || !sameAuthority(row, {
       id: row.session_id, action_security_revision: row.action_security_revision, password_hash: row.password_hash,
     }))) throw unavailable();
-    return statusView(requestId, row, row.provisional_registration);
+    return statusView(requestId, row, row.email, row.provisional_registration);
   }
 }

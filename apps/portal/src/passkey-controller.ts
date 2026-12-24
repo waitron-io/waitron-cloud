@@ -106,6 +106,7 @@ export class PasskeyController {
       ? result.status === 408 ? 'passkeyRequestInterrupted' : result.status === 413 ? 'passkeyRequestSize' : result.status === 415 ? 'passkeyRequestFormat' : undefined
       : undefined;
     this.error = result.code==='proof_required'||password && result.code === 'credentials_invalid' ? 'actionProofUnavailable'
+      : result.code === 'pairing_unavailable' ? 'pairUnavailable'
       : result.status === 429 ? 'limited'
       : result.status === 401 ? refusal === 'signIn' ? 'passkeyNotAccepted' : 'pairSession'
       : result.status === 403 ? 'forbidden'

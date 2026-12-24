@@ -26,7 +26,7 @@ export class AuthenticatorController {
   #failure(result:Extract<ApiResult<unknown>,{ok:false}>,change=false,context?:'factor'|'factorSignIn'|'factorVerify'){
     this.#retryUntil=performance.now()+result.retryAfterMs;
     const cause=context&&bodyRefusal(result);
-    this.error=result.code==='proof_required'?'actionProofUnavailable':cause?`${context}Request${cause}`:result.status===429?'limited':result.code==='credentials_invalid'?'credentials':result.status===403?'forbidden'
+    this.error=result.code==='proof_required'?'actionProofUnavailable':result.code==='pairing_unavailable'?'pairUnavailable':cause?`${context}Request${cause}`:result.status===429?'limited':result.code==='credentials_invalid'?'credentials':result.status===403?'forbidden'
       :change&&(result.status===0||result.status>=500)?'factorChangeUncertain':'factorUnavailable';
   }
   #managementFailure(result:Extract<ApiResult<unknown>,{ok:false}>,change=false){

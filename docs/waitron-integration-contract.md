@@ -181,13 +181,21 @@ or disposable Cloud configured for your box's exact public key and HTTPS callbac
 If you need an account, finish signup and return to the
 [original tab](local-pairing.md#connect-an-installed-test-box-with-cloud-sign-in).
 Use the same endpoints, argument arrays and field limits as version 4. Sign with
-`waitron-cloud-pair-v5` as the first array value and keep `test` as the environment. The initial sign-in attempt lasts 10 minutes.
+`waitron-cloud-pair-v5` as the first array value and keep `test` as the environment.
+
+A request in any setup pairing format lasts one hour from its first signed start, and `expiresAt` in the start reply gives its end. After the hour or a
+cancellation, the box keeps hearing `400 pairing_unavailable`. The portal page, which holds the
+request's secret, hears `400 pairing_expired` and returns to the box by itself with `error=expired`
+or `error=access_denied`.
+
+In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
+`accountEmail`, the email address of the Cloud account that signed in.
 
 For an account with no memberships and no recovery restriction, signed redeem
 creates an organisation and an empty business in the test Cloud's country.
 When Cloud creates that business or finds one eligible business with no tax number
 and no venues in that country, it creates a placeholder venue and registers the box. Redeem and signed status then return `requestId`, `state: "account_bound"`,
-`expiresAt` and `provisionalRegistration`. The provisional object contains
+`expiresAt`, `accountEmail` and `provisionalRegistration`. The provisional object contains
 `installationId`, `venueId`, `organisationId` and `legalBusinessId`. Other accounts
 receive a bound reply without that object and file the venue on save. If you skip
 sign-in, you can enter the details manually and connect later.

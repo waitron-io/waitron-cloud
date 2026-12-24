@@ -55,7 +55,7 @@ import {countryFeatureRequestActions, countryFeatureRequestsResponse} from './co
 import {contactActions,installationResponse} from './installations.ts';
 import {InstallationError,SecurityAuditError,UsageError,migrationNames,type LeaseIssuer} from '@waitron-cloud/registration';
 import {pairingResponse} from './pairing.ts';
-import {PairingError,RegistrationError} from '@waitron-cloud/registration';
+import {PairingError,RegistrationError,SetupRequestEndedError} from '@waitron-cloud/registration';
 import { securityHeaders } from './portal.ts';
 import { Hono } from 'hono';
 import type { Context } from 'hono';
@@ -98,6 +98,7 @@ function publicError(error: unknown): AccountHttpError {
     return new AccountHttpError(401, 'unauthenticated');
   }
   if (error instanceof InstallationError) return new AccountHttpError(error.code==='invalid_proof'?401:error.code==='revoked'||error.code==='permission_denied'?403:error.code==='unavailable'?503:400,error.code);
+  if (error instanceof SetupRequestEndedError) return new AccountHttpError(400, error.reason);
   if (error instanceof PairingError) return new AccountHttpError(error.code === 'invalid_proof' ? 401 : error.code === 'permission_denied' ? 403 : 400, error.code);
   if (error instanceof RegistrationError) return new AccountHttpError(
     error.code === 'permission_denied' ? 403 : error.code === 'business_match_ambiguous' ? 409 : 400, error.code);
