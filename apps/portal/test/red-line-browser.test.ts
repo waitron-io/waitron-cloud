@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {readFile} from 'node:fs/promises';
 import {after, before, test} from 'node:test';
@@ -438,7 +439,7 @@ for (const locale of ['en', 'es'] as const) {
       await sent;
       await page.locator('.brand').click();
       await page.waitForURL('**/account');
-      await page.locator('header select').focus();
+      await openAccountMenu(page);await page.locator('header select').focus();
       wait.release(ok(boxRequest));
       await (await answered).finished();
       await page.waitForTimeout(100);

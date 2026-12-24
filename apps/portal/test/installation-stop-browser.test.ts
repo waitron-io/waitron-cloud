@@ -1,3 +1,4 @@
+import {openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile, mkdir} from 'node:fs/promises';
@@ -51,9 +52,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const nav=page.getByRole('navigation',{name:c.accountNav});
   const billingChoice=page.getByRole('combobox',{name:c.billingVenue,exact:true});
   if(checkBilling){
+   await openNavigation(page, c);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();
    await billingChoice.waitFor();
    assert.deepEqual(await billingChoice.locator('option').evaluateAll(options=>options.map(option=>(option as HTMLOptionElement).value)),[first,second]);
+   await openNavigation(page, c);
    await nav.getByRole('link',{name:c.venues,exact:true}).click();
   }
   for(const change of ['permission','organisation','fallback','unchanged'] as const)await t.test(`${change}: only the still offered confirmation remains`,async()=>{
@@ -86,9 +89,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    }
   });
   if(checkBilling){
+   await openNavigation(page, c);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();
    await page.getByText(second,{exact:true}).waitFor();
    assert.equal(await billingChoice.count(),0);
+   await openNavigation(page, c);
    await nav.getByRole('link',{name:c.venues,exact:true}).click();
    loseRemovalReply=true;
    await page.locator('article.installation').filter({has:page.getByRole('heading',{name:'Second venue',exact:true})}).getByRole('button',{name:remove,exact:true}).click();
@@ -97,9 +102,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.getByRole('region',{name:c.installations,exact:true}).locator(':scope > wt-button').getByRole('button',{name:c.refreshStatus,exact:true}).click();
    await page.getByRole('heading',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
    assert.equal(await page.getByText(c.addVenue,{exact:true}).count(),1);
+   await openNavigation(page, c);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();
    await page.getByText(c.billingEmpty,{exact:true}).waitFor();
    assert.equal(await billingChoice.count(),0);
+   await openNavigation(page, c);
    await nav.getByRole('link',{name:c.venues,exact:true}).click();
    assert.equal(await page.getByText('Removed test venues are still available in Recovery.',{exact:true}).count(),1);
   }

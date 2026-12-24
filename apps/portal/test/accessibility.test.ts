@@ -1,3 +1,5 @@
+import {mockActionProof} from './action-proof-fixture.ts';
+import {openAccountMenu, openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import axe from 'axe-core';
@@ -9,9 +11,16 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
     const f=await startPortalFixture(undefined,undefined,undefined,undefined,false,undefined,undefined,undefined,undefined,undefined,undefined,'contact@example.test');
     try {
       const page=await f.browser.newPage({locale,colorScheme,viewport:{width:375,height:812}});page.setDefaultTimeout(5000);
-      await page.route('**/api/account/session',route=>route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+600_000).toISOString(),billingTrialAvailable:true}}));
+      await page.route(/\/api\/account\/session(\/activity)?$/,route=>route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+600_000).toISOString(),billingTrialAvailable:true}}));
       const id='12345678-1234-4234-8234-123456789abc',services=['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}));
       await page.route('**/api/account/installations',route=>route.fulfill({json:{installations:[{installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,overview:{organisationName:'Café Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},services}]}}));
+      await page.route('**/api/account/action-proof', route => mockActionProof(route));
+      await page.route('**/api/account/translation-consent', route => route.fulfill({json: {consents: []}}));
+      await page.route('**/api/account/businesses', route => route.fulfill({json: {organisations: [], businesses: [], canStartOrganisation: false}}));
+      await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations: [], offers: []}}));
+      await page.route('**/api/account/passkeys', route => route.fulfill({json: {passkeys: []}}));
+      await page.route('**/api/account/authenticator', route => route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}}));
+      await page.route('**/api/account/sessions', route => route.fulfill({json: {sessions: []}}));
       await page.route('**/api/account/alerts', route => route.fulfill({json: {enabled: false, locale}}));
       await page.route('**/api/account/billing/read', route => route.fulfill({json: {venues: []}}));
       const c = translations[locale];
@@ -23,7 +32,16 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
         if (route === '/receive-business') await page.getByRole('link', {name: c.accountLink, exact: true}).waitFor();
         if (route in headings) {
           await page.getByRole('heading', {level: 1, name: headings[route], exact: true}).waitFor();
+          await openNavigation(page, c);
           await page.getByRole('navigation', {name: c.accountNav}).locator('a[aria-current="page"]').waitFor();
+          await page.evaluate(axe.source);
+          assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          await openAccountMenu(page);
+          await page.getByRole('button', {name: c.signout, exact: true}).waitFor();
+          assert.deepEqual(await page.evaluate(async () => (await window.axe.run(document)).violations), []);
+          assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+          await page.keyboard.press('Escape');
         }
         if (route === '/account') {
           await page.getByText(c.accountIntro, {exact: true}).waitFor();

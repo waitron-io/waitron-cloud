@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
@@ -73,7 +74,7 @@ for (const delayed of ['/authenticator', '/installations']) test(`a passkey prom
       });
       t.diagnostic(JSON.stringify(state));
       assert.equal(await page.getByRole('button', {name: c.sessionSignOut, exact: true}).isDisabled(), false);
-      const signOut = page.getByRole('button', {name: c.signout, exact: true});
+      await openAccountMenu(page);const signOut = page.getByRole('button', {name: c.signout, exact: true});
       assert.deepEqual(state, {pending: false, routeEntrySessionPending: false,
         waiting: 0, pairing: false, installations: delayed === '/installations',
         remote: false, recovery: false, security: false,

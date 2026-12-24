@@ -69,8 +69,23 @@ export function screen(app: PortalApp) {
   const accountPage = app.accountPage;
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
-  const accountNav = accountPage && state.kind === 'authenticated' && !state.enrollmentRequired
-    ? html`<nav class="account-nav" aria-label=${c.accountNav}><ul role="list">
+  const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
+  const logoutError = signedIn && accountPage && refusal === 'logoutFailed';
+  const menuOpen = app.root.querySelector('#account-menu:popover-open');
+  const banner = accountPage && (signedIn || (app.path !== '/' && (state.kind === 'checking' || state.kind === 'unavailable'))) ? {
+    signedIn, checking: state.kind === 'checking',
+    refresh: () => { if (logoutError) app.draw(); },
+    actions: html`<wt-form-actions .error=${logoutError && menuOpen ? redLine() : ''}>
+      <wt-button .loading=${app.pending} .disabled=${app.logoutDisabled || app.diagnostics.pending}
+        @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`,
+    business: accountPage === 'venues' || accountPage === 'remoteAccess'
+      ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
+  } : undefined;
+  const accountNav = accountPage && signedIn
+    ? html`<nav id="account-nav" @beforetoggle=${(event: ToggleEvent) => {
+        const nav = event.currentTarget as HTMLElement;
+        if (event.newState === 'open') nav.style.setProperty('--drawer-top', nav.previousElementSibling!.getBoundingClientRect().bottom + 'px');
+      }} popover=${app.phoneLayout.matches ? 'auto' : nothing} class="account-nav" aria-label=${c.accountNav}><ul role="list">
       ${Object.entries(accountPages).filter(([, page]) => page !== 'staffEmailTitle' && (page !== 'billing' || state.billingTrialAvailable === true))
         .map(([path, page]) => html`<li><a href=${path} aria-current=${page === accountPage ? 'page' : nothing}
           @click=${(event: MouseEvent) => app.follow(event, path, true)}>${c[page === 'account' ? 'accountLink' : page]}</a></li>`)}
@@ -91,16 +106,14 @@ export function screen(app: PortalApp) {
   else if (app.path === '/login' && app.authenticator.challenge) content = authenticatorLoginScreen(app, redLine());
   else if (app.notice && !['signedOut', 'sessionExpired','factorChanged','factorRemoved','factorChangeUncertain'].includes(app.notice)) content = html`<p role="status">${c[app.notice]}</p>${link('/login', c.login)}`;
   else if (accountPage) {
-    const signout = () => html`<wt-form-actions .error=${redLine()}><wt-button .disabled=${app.logoutDisabled || app.diagnostics.pending}
-      @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`;
     const accountContent = () => {
       switch (accountPage) {
-        case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}${signout()}<p>${link('/forgot-password', c.forgot)}</p>`;
-        case 'venues': return html`${installationScreen(app)}${signout()}`;
-        case 'remoteAccess': return html`${installationScreen(app, true)}${app.remote.installationId ? accountActionProofScreen(app, 2) : nothing}${signout()}`;
-        case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}${app.staffHistory.error === 'permissionBusiness' ? nothing : signout()}</div>`;
-        case 'staffEmailTitle': return html`${staffEmailScreen(app)}${signout()}`;
-        case 'billing': return html`${billingScreen(app)}${app.billing.venue?.paymentMethods || app.billing.venue?.backupEnd?.scheduled === false ? accountActionProofScreen(app, 2) : nothing}${signout()}`;
+        case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}<p>${link('/forgot-password', c.forgot)}</p>`;
+        case 'venues': return html`${installationScreen(app)}`;
+        case 'remoteAccess': return html`${installationScreen(app, true)}${app.remote.installationId ? accountActionProofScreen(app, 2) : nothing}`;
+        case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}</div>`;
+        case 'staffEmailTitle': return html`${staffEmailScreen(app)}`;
+        case 'billing': return html`${billingScreen(app)}${app.billing.venue?.paymentMethods || app.billing.venue?.backupEnd?.scheduled === false ? accountActionProofScreen(app, 2) : nothing}`;
       }
     };
     content = state.kind === 'authenticated'
@@ -125,8 +138,8 @@ export function screen(app: PortalApp) {
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
     ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
-  return html`${pageHeader(app, event => app.follow(event, '/'))}
-    ${accountNav}<main><wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+  return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
+    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
           : html`<p>${c.receiveBusinessSignup}</p>

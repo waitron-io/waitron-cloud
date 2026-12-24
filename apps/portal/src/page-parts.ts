@@ -1,15 +1,23 @@
 import {html, nothing} from 'lit';
 import {keyed} from 'lit/directives/keyed.js';
 import type {WtFormActions} from '@waitron-io/ui-core/components/wt-form-actions';
+import '@waitron-io/ui-core/components/wt-icon';
 import './turnstile-widget.ts';
 import {cloudLogo} from './cloud-logo.ts';
 import type {Copy, Locale} from './locale.ts';
 
-export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void) {
+export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void, account?: {signedIn: boolean; checking: boolean; business?: string; actions: ReturnType<typeof html>; refresh(): void}) {
   const c = page.copy;
-  return html`<header><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
-    <label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
-      @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label></header>`;
+  const language = html`<label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
+      @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label>`;
+  return html`<header class=${account ? 'account-bar' : nothing}><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
+    ${account?.signedIn ? html`<button class="phone-menu" popovertarget="account-nav" aria-label=${c.menu}><wt-icon name="hamburger"></wt-icon></button>
+      <span class="business">${account.business}</span>` : nothing}
+    ${account?.checking ? nothing : !account?.signedIn ? language : html`
+      <button class="account-toggle" popovertarget="account-menu" aria-label=${c.accountMenu}><wt-icon name="account-person" size="lg"></wt-icon></button>
+      <div id="account-menu" popover="auto" @toggle=${account.refresh}>${language}${account.actions}</div>`}
+  </header>`;
+
 }
 
 const publicForms = {report: 'reportTitle', contact: 'contactTitle'} as const;

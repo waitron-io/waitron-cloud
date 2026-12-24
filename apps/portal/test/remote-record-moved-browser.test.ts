@@ -1,3 +1,4 @@
+import {openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -52,6 +53,7 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
   await page.addStyleTag({content:styles});
   await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.getByRole('group',{name:c.monitorStaff,exact:true}).getByText(c.monitorRecordMoved,{exact:true}).waitFor();
+  await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.remoteAccess,exact:true}).click();
   await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();
   const panel=page.getByRole('region',{name:c.remoteSetupTitle,exact:true});

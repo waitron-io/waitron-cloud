@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -39,7 +40,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.route('https://portal.test/**', async route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
         if (!route.request().url().includes('/api/account/')) return route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
-        if (path === '/session') return route.fulfill(signedIn ? {json: {accountId: 'owner', expiresAt: new Date(Date.now() + 3600000).toISOString()}} : {status: 401, json: {error: 'session_invalid'}});
+        if (path === '/session' || path === '/session/activity') return route.fulfill(signedIn ? {json: {accountId: 'owner', expiresAt: new Date(Date.now() + 3600000).toISOString()}} : {status: 401, json: {error: 'session_invalid'}});
         if (path === '/passkeys/authentication/options') {optionRequests++; return route.fulfill({json: {ceremonyId: id, options: {challenge: 'YWJj', rpId: 'portal.test', userVerification: 'required'}}});}
         if (path === '/passkeys/authentication/verify') {verifications++; signedIn = true; if (holdVerify) await verifiedReply; return route.fulfill({json: {accountId: 'owner'}});}
         if (path === '/login') {signedIn = true; return route.fulfill({json: {accountId: 'owner'}});}
@@ -85,7 +86,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.evaluate(() => localStorage.getItem('cloud.passkeyFirst')), 'true');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});
       const completed = verifications, beforeSignOut = optionRequests;
-      await page.getByRole('button', {name: c.signout, exact: true}).click();
+      await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
       await t.waitFor(() => assert.ok(optionRequests > beforeSignOut, 'signing out offers passkeys again'), {timeout: 4000});
       assert.ok((await page.getByRole('button', {name: c.passkeySignIn, exact: true}).boundingBox())!.y < (await page.locator('input[name=email]').boundingBox())!.y, 'same-tab sign-out picks up the newly saved preference');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: true});
@@ -95,7 +96,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(verifications, completed + 1, 'returning autofill completes verification without an explicit button click');
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});
       const beforeSecondSignOut = optionRequests;
-      await page.getByRole('button', {name: c.signout, exact: true}).click();
+      await openAccountMenu(page);await page.getByRole('button', {name: c.signout, exact: true}).click();
       await t.waitFor(() => assert.ok(optionRequests > beforeSecondSignOut, 'sign-out after an autofill sign-in offers it again'), {timeout: 4000});
       signedIn = false;
       await cdp.send('WebAuthn.setAutomaticPresenceSimulation', {authenticatorId: authenticator.authenticatorId, enabled: false});

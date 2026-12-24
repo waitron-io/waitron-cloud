@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -25,7 +26,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   try{
    const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
    const c=translations[locale],status=handler==='408'?408:handler==='413'?413:handler==='415'?415:503;
-   const message=status===408?c.logoutRequestInterrupted:status===413?c.logoutRequestSize:status===415?c.logoutRequestFormat:c.logoutFailed;let signedIn=true,attempts=0;
+   const message=c.logoutFailed;let signedIn=true,attempts=0;
    await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
    await page.route('**/api/account/**',async route=>{
     const endpoint=new URL(route.request().url()).pathname.replace('/api/account','');
@@ -42,8 +43,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const signOut=page.getByRole('button',{name:c.signout,exact:true});
-   await signOut.waitFor();await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
-   await signOut.scrollIntoViewIfNeeded();assert.equal(await page.evaluate(()=>scrollY>500),true,'the button starts well below the summary');
+   await page.getByRole('button',{name:c.accountMenu,exact:true}).waitFor();
+   await page.waitForFunction(()=>document.documentElement.scrollHeight-innerHeight>500);
+   await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
+   assert.equal(await page.evaluate(()=>scrollY>500),true,'start well down the account page');
+   await openAccountMenu(page);await signOut.waitFor();
    const waitForHandler=()=>t.waitFor(()=>{assert.equal(handlerEntered,true,'the first logout route handler must enter');},{timeout:4000});
    if(handler==='missing'){
     await signOut.click();let timer:ReturnType<typeof setTimeout>|undefined;
@@ -55,7 +59,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    }
    const response=page.waitForResponse('**/api/account/logout');await signOut.click();await waitForHandler();
    assert.equal(await signOut.isDisabled(),true,'sign-out remains disabled while pending');assert.equal(attempts,1);
-   release();assert.equal((await response).status(),status);
+   const spinning=await page.locator('#account-menu wt-button wt-spinner').isVisible();
+   if(process.env.SIGNOUT_FOCUS_RECEIPT_DIR&&handler==='normal'){await mkdir(process.env.SIGNOUT_FOCUS_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.SIGNOUT_FOCUS_RECEIPT_DIR}/pending-${locale}-${theme}-${width}.png`});}
+   release();assert.equal((await response).status(),status);assert.ok(spinning);
    const summary=page.locator('.form-message');await summary.getByText(message,{exact:true}).waitFor();
    const box=await summary.boundingBox();assert.ok(box);assert.equal(box.y>=0&&box.y+box.height<=900,true,'the red line is visible without manual scrolling');
    assert.equal(await page.evaluate(()=>document.activeElement?.shadowRoot?.activeElement?.matches('.form-message')),true);
@@ -63,6 +69,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    assert.equal(await page.getByText(c.signedOut,{exact:true}).count(),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(process.env.SIGNOUT_FOCUS_RECEIPT_DIR){await mkdir(process.env.SIGNOUT_FOCUS_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.SIGNOUT_FOCUS_RECEIPT_DIR}/${locale}-${theme}-${width}${handler==='normal'?'':`-${handler}`}.png`});}
+   await page.keyboard.press('Escape');
+   await signOut.waitFor({state:'hidden'});
+   assert.equal(await page.getByText(message,{exact:true}).count(),1);
+   await summary.getByText(message,{exact:true}).waitFor();
+   assert.ok(await summary.evaluate(el => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight));
+   await openAccountMenu(page);
    await signOut.click();await page.getByText(c.signedOut,{exact:true}).waitFor();assert.equal(attempts,2);
    assert.equal(await summary.getByText(message,{exact:true}).count(),0);
   }finally{release();await browser.close();}

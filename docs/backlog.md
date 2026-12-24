@@ -144,7 +144,10 @@ the [table of local checks and limits](backlog/deployment-qualification.md) has 
 Accounts, sign-in and recovery, pairing, remote access, backups with verified restores,
 monitoring, email, guest menus, translation, handover and the test-only billing pages are
 built and exercised by local or test-Cloud checks. The portal has Account, Venues, Remote
-access and, for eligible accounts, Billing. **Only the Spain account portal is deployed:** it has
+access and, for eligible accounts, Billing. In the local build, use the sidebar or the phone
+Menu to switch pages. Open Your account to change language or sign out
+([browser checks](../apps/portal/test/account-pages-browser.test.ts)).
+**Only the Spain account portal is deployed:** it has
 been publicly reachable at `es.waitron.io` since 7 December 2026, with signup closed and no
 customers. Live providers, account email and the other public services remain open. This
 file owns Cloud product and platform work; Waitron's backlog owns the on-prem application

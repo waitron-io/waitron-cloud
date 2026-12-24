@@ -1,3 +1,4 @@
+import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -55,11 +56,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     await page.addStyleTag({content: styles});
     await page.addScriptTag({content: bundle.outputFiles[0]!.text});
     const signOut = page.getByRole('button', {name: copy.signout, exact: true});
-    await signOut.click();
+    await openAccountMenu(page);await signOut.click();
     await t.waitFor(() => assert.equal(attempts, 1), {timeout: 4000});
     await page.locator('a.brand').click();
     await page.waitForFunction(() => location.pathname === '/account');
-    await signOut.click();
+    await openAccountMenu(page);await signOut.click();
     await t.waitFor(() => assert.equal(attempts, 2), {timeout: 4000});
     const summary = page.locator('.form-message');
     if (newer === 'failed') {
