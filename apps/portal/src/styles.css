@@ -224,3 +224,17 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
 .tap-link { display: flex; align-items: center; width: fit-content; min-height: var(--wt-tap-min); overflow-wrap: anywhere; }
 .contact-email .tap-link { margin-block: -1em; }
 .company span { display: block; overflow-wrap: anywhere; }
+.venue-link {
+  display: flex;
+  align-items: center;
+  gap: .5rem;
+  min-height: 4rem;
+  color: var(--wt-color-text);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+.venue-link + .venue-link { border-block-start: 1px solid var(--wt-color-border); }
+.venue-link strong { margin-inline-end: auto; font-weight: 600; }
+.venue-link span { text-align: end; }
+.venue-link wt-icon { flex: none; color: var(--wt-color-text-muted); }
+.venue-link:hover strong { text-decoration: underline; }

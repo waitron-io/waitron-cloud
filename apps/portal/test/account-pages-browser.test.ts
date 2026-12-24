@@ -164,14 +164,29 @@ test('one venue replaces the list address so Back returns to Account', async t =
   await page.waitForURL(origin + '/account');
 });
 
-test('venue cards sort by signed name and disclose secondary status', async t => {
-  const {page,calls}=await account(t,true,false,[installation('2','Zest Café'),installation('3'),installation('4','Alba Bakery')]);
+test('venue links sort by signed name and show the selected box status before details', async t => {
+  const now = new Date().toISOString(), old = new Date(Date.now()-360000).toISOString();
+  const live = {...installation('4','Alba Bakery'), lastContactAt:now, leaseExpiresAt:'2099-01-01T00:00:00Z'};
+  const {page,calls}=await account(t,true,false,[
+    {...installation('2','Zest Café'),lastContactAt:old,leaseExpiresAt:old},installation('3'),live,
+    {...installation('5','Bay'),revokedAt:old}, {...installation('6','Dune'),lastContactAt:now}
+  ]);
   await page.goto(origin+'/account/venues');
-  const titles=page.locator('article.installation').getByRole('heading',{level:3});
-  await titles.first().waitFor();
+  const links=page.locator('main a[href^="/account/venues/"]');
+  await page.getByText('Alba Bakery',{exact:true}).waitFor();
   assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
-  assert.deepEqual(await titles.allTextContents(),['Alba Bakery','Venue · 33333333','Zest Café']);
-  const venue=page.locator('article.installation').first();
+  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.replace(/\s+/g,' ').trim())),[
+    'Alba Bakery Box connected','Bay Cloud access stopped','Dune Server status is out of date',
+    'Venue · 33333333 Waiting for the box','Zest Café Box not connected'
+  ]);
+  assert.equal(await links.first().locator('dashboard-status-dot').count(),0);
+  assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>!!row.querySelector('dashboard-status-dot'))),[false,true,true,false,true]);
+  assert.equal(await page.locator('article.installation').count(),0);
+  await links.first().click();
+  await page.waitForURL(origin+'/account/venues/'+live.venueId);
+  const venue=page.locator('article.installation');
+  await venue.getByText('Box connected',{exact:true}).waitFor();
+  assert.equal(await venue.count(),1);
   const detail=venue.getByText('No verified daily or monthly backup yet',{exact:true});
   const translation=venue.getByText('Menu translation',{exact:true});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});

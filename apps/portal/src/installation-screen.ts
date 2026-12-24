@@ -1,3 +1,4 @@
+import '@waitron-io/ui-core/components/dashboard-status-dot';
 import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
@@ -15,6 +16,19 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const title=(i:AccountInstallation)=>i.overview?.venueName??`${c.venueTitle} · ${i.venueId.slice(0,8)}`;
  const venueId=app.venueRoute?.[2];
  const venues=controller.visible.filter(i=>!venueId||i.venueId===venueId).sort((a,b)=>title(a).localeCompare(title(b),app.locale)||a.venueId.localeCompare(b.venueId));
+ const list=!remoteOnly&&!venueId;
+ const now=Date.now();
+ const boxState=(i:AccountInstallation)=>i.revokedAt?'accessStopped'
+  :!i.lastContactAt?'accessPending'
+  :Date.parse(i.lastContactAt)<now-300000?'accessOffline'
+  :!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=now?'accessStale':'accessActive';
+ const venueLink=(i:AccountInstallation)=>{
+  const href='/account/venues/'+i.venueId, state=boxState(i);
+  const problem=state!=='accessActive'&&state!=='accessPending';
+  return html`<a class="venue-link" href=${href} @click=${(event:MouseEvent)=>app.follow(event,href)}>
+    <strong>${title(i)}</strong> <span>${problem?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[state]}</span>
+    <wt-icon name="chevron-right"></wt-icon></a>`;
+ };
  const canWithdrawPaidMail=(i:AccountInstallation)=>i.revokedAt&&i.canRevoke&&i.paidMailConsent;
  const removedPaidMail=remoteOnly&&!venueId?controller.installations.filter(i=>i.portalRemovedAt&&canWithdrawPaidMail(i)):[];
  const withdrawPaidMail=(i:AccountInstallation)=>html`<p>${c.venuePaidNoBox}</p>
@@ -32,13 +46,13 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
   ${!remoteOnly&&controller.installations.length?html`<p class="help">${c.addVenue}</p>`:nothing}
-  ${repeat(venues,i=>i.installationId,i=>html`<article class="installation"><h3>${title(i)}</h3>
+  ${list?repeat(venues,i=>i.installationId,venueLink):repeat(venues,i=>i.installationId,i=>html`<article class="installation"><h3>${title(i)}</h3>
     ${remoteOnly ? html`
       ${i.revokedAt ? html`<p role="status">${c.accessStopped}</p><p>${c.remoteRevoked}</p>` : nothing}
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
       ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
     ` : html`
-    <p role="status">${i.revokedAt?c.accessStopped:!i.lastContactAt?c.accessPending:!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=Date.now()||Date.parse(i.lastContactAt)<Date.now()-300000?c.accessStale:c.accessActive}</p>
+    <p role="status">${c[boxState(i)]}</p>
     ${i.revokedAt?html`<p>${c.remoteRevoked}</p>`:nothing}
     <details class="venue-details"><summary>${c.venueDetails}</summary>
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
