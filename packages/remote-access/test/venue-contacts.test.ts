@@ -81,13 +81,12 @@ async function program(t:TestContext,saved?:string|'folder'){
  const status=async()=>JSON.parse(await readFile(join(state,'status.json'),'utf8')) as {ready:boolean;sequence:number};
  const applied=(sequence:number)=>waitFor(async()=>{const now=await status();assert.ok(now.ready&&now.sequence===sequence,output);});
  await applied(1);
- const page=()=>new Promise<string>((resolve,reject)=>{
-  const host='sol.example.test';
-  request({host:'127.0.0.1',port,path:'/_order/collect',headers:{host,'x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}},response=>{
+ const page=(host='sol.example.test',path='/_order/collect')=>new Promise<string>((resolve,reject)=>{
+  request({host:'127.0.0.1',port,path,headers:{host,accept:'text/html','x-waitron-client-ip':'192.0.2.2','x-waitron-sni':host}},response=>{
    let body='';response.on('data',chunk=>{body+=chunk;}).on('end',()=>resolve(response.statusCode+body)).on('error',reject);
   }).on('error',reject).end();
  });
- return {file,publish,applied,page,output:()=>output};
+ return {file,publish,applied,page,proxy:()=>readFile(join(state,'haproxy.cfg'),'utf8'),output:()=>output};
 }
 
 test('the gateway program starts with the saved number and forgets a venue its next list leaves out',{timeout:30_000},async t=>{
@@ -113,4 +112,17 @@ test('a gateway that cannot save names and numbers says so, tries again and keep
  await gateway.applied(2);
  await rm(gateway.file,{recursive:true});
  await waitFor(async()=>assert.equal(await readFile(gateway.file,'utf8'),'{}'));
+});
+
+test('the gateway shows the same menu card after withdrawal and after a silent replacement',{timeout:30000},async t=>{
+ const gateway=await program(t),printed=route(sol,'v-'+sol,'10.77.0.2');
+ await gateway.publish(2,[printed]);await gateway.applied(2);
+ await gateway.publish(3,[]);await gateway.applied(3);
+ const selectors=async()=>(await gateway.proxy()).split('use_backend public_tls if { req.ssl_sni -m str '+printed.publicHostname+' }').length-1;
+ assert.equal(await selectors(),1);
+ assert.match(await gateway.page(printed.publicHostname,'/menu'),/^503.*We can’t open this menu right now/);
+ assert.match(await gateway.page(solRoute.publicHostname,'/menu'),/^421/);
+ await gateway.publish(4,[{...printed,installationId:randomUUID()}]);await gateway.applied(4);
+ assert.equal(await selectors(),1);
+ assert.match(await gateway.page(printed.publicHostname,'/menu'),/^503.*We can’t open this menu right now/);
 });

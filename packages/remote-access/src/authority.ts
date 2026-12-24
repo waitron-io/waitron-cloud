@@ -19,6 +19,12 @@ export class GatewayAuthority {
   return Object.freeze({cellId:manifest.cellId,...manifest.reporter,installationId:route.installationId,venueId:route.venueId,
    revision:route.revision,routeId:'public_availability',routeBinding:routeBinding(route),manifestSequence:manifest.sequence,manifestExpiresAt:manifest.expiresAt});
  }
+ #withdrawn=new Map<string,number>();
+ get retryNames(){
+  const now=this.#now();
+  for(const [name,expiry] of this.#withdrawn)if(expiry<=now)this.#withdrawn.delete(name);
+  return [...this.#withdrawn.keys()];
+ }
  get sequence(){return this.#sequence;}
  async accept(envelope:unknown){
   const candidate=envelope as Partial<ManifestEnvelope>|null;
@@ -28,7 +34,14 @@ export class GatewayAuthority {
   if(value.version===3&&!this.#hooks.allowHostedStaff)throw new Error('invalid_manifest');
   try{
    if(!retry){await this.#hooks.persist(envelope);this.#sequence=value.sequence;this.#pending={payload:candidate!.payload!,signature:candidate!.signature!};}
+   // A withdrawal grants no forwarding rights. Only the printed name can outlive its route.
+   if(this.#manifest)for(const route of this.#manifest.routes)
+    if(route.publicHostname.startsWith('v-'+route.venueId+'.'))this.#withdrawn.set(route.publicHostname,this.#manifest.expiresAt);
    await this.#hooks.apply(value.routes.map(route=>({...route})),value.version===3?{...value.hostedStaff}:undefined);this.#manifest=value;this.#pending=undefined;
+   for(const route of value.routes){
+    this.#withdrawn.delete(route.publicHostname);
+    this.#withdrawn.delete(route.staffHostname);
+   }
   }
   catch(error){this.#manifest=undefined;await this.#hooks.close();throw error;}
  }

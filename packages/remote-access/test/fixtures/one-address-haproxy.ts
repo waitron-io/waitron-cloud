@@ -14,6 +14,7 @@ import {guestConnections,renderHaproxy} from '../../src/config.ts';
 
 const hostname='sol.example.test',photo=Buffer.alloc(200*1024,1);
 const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:hostname,address:'10.77.0.2',port:443,peerPublicKey:Buffer.alloc(32,1).toString('base64')};
+const withdrawn='v-'+route.venueId+'.example.test',unknown='v-'+randomUUID()+'.example.test';
 interface Sent {method?:'GET'|'POST';finish?:boolean}
 interface Answer {status:number;type?:string;retryAfter?:string;cache?:string;body:string}
 
@@ -38,10 +39,10 @@ async function start(t:TestContext,front=false){
  });
  await new Promise<void>(resolve=>gate.listen(8080,'127.0.0.1',resolve));
  const certs=join(root,'certs');await mkdir(certs);
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+hostname,'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+[hostname,withdrawn,unknown,route.staffHostname].join(',DNS:'),'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const ca=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,await readFile(join(root,'key.pem'))]));
- await writeFile(join(root,'haproxy.cfg'),renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:true,...(front?{proxySource:'127.0.0.1'}:{})}));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:true,retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}));
  proxy=spawn('haproxy',['-db','-f',join(root,'haproxy.cfg')],{stdio:'ignore'});
  const open=(address:string,initialWindowSize=65535)=>{
   // Node passes localAddress on to the socket, though the HTTP/2 options do not declare it.
@@ -73,7 +74,7 @@ async function start(t:TestContext,front=false){
    assert.ok(Date.now()<until,`the attack must hold places, not ${count}`);
   }
  }
- return {open,answer,ask,settled,streams};
+ return {open,answer,ask,settled,streams,ca};
 }
 
 const unfinished={method:'POST',finish:false} as const,network='20010db800000001',mapped='00000000000000000000ffffc00002';
@@ -126,4 +127,16 @@ test('sixty phones at one address opening a menu with 19 photos in the same inst
  }));
  assert.deepEqual(answers.flat().filter(status=>status!==200),[]);
  assert.equal(answers.flat().length,1200);
+});
+
+test('only the withdrawn printed name can still reach the gate with its certificate',async t=>{
+ const {ca}=await start(t);
+ const accepted=(servername:string)=>new Promise<boolean>(resolve=>{
+  const socket=connectTls({host:'127.0.0.1',port:8443,servername,ca});
+  socket.once('secureConnect',()=>{resolve(true);socket.destroy();});
+  socket.once('error',()=>resolve(false));
+ });
+ assert.equal(await accepted(withdrawn),true);
+ assert.equal(await accepted(route.staffHostname),false);
+ assert.equal(await accepted(unknown),false);
 });

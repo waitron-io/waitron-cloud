@@ -30,6 +30,14 @@ export function venueUnreachable(contact:{name:string|null;phone:string|null}|un
   headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
 }
 
+export function menuUnreachable(language:string|undefined){
+ const locale=chosenLocale(language);
+ const title=locale==='es'?'Ahora mismo no podemos abrir esta carta.':'We can’t open this menu right now.';
+ const retry=locale==='es'?'Volver a intentar':'Try again';
+ return {body:card(locale,title,`<a href="">${retry}</a>`),type:'text/html; charset=utf-8',
+  headers:{'Vary':'Accept-Language','Content-Language':locale,'Content-Security-Policy':policy}};
+}
+
 export function publicUnavailable(accept:string|undefined,language:string|undefined){
  const types=preferences(accept);
  const json=types.find(p=>p.value==='application/json')?.q??types.find(p=>p.value==='application/*')?.q??0;

@@ -405,10 +405,12 @@ approve a replacement. Repeating an approval needs the same ID as the first. The
 approval still stands if the approved box has been removed since, but the reply describes the
 venue as it is now, so it no longer has `replacing`.
 
-An approval with the right code that chooses a business other than the one holding the venue gets
+If the code is right but the chosen business does not hold the venue, approval normally gets
 `403 permission_denied`. If the request is still waiting for approval, and the account is an owner of
 the organisation that holds the venue and may add venues to the business it chose, Cloud saves a note
-on the request. While `state` is still `awaiting_cloud`, the reply to the box's signed status request
+on the request and answers that approval with `403 venue_in_other_business` instead. A saved note
+from an earlier attempt does not determine the browser answer. While `state` is still `awaiting_cloud`,
+the reply to the box's signed status request
 then adds `"refusal": "venue_in_other_business"`. The reply itself is not signed. The field goes when
 an owner of that organisation chooses the right business on the same request, even if Cloud then
 refuses that approval, for example because of the box it would replace. Nobody else's approval can
@@ -4194,14 +4196,20 @@ page that finds no free place gets the 503 instead of the 429, until that box an
 
 ### When the box cannot be reached
 
-Whenever Cloud answers a page under `/_order/` with a 503, for whatever reason, the guest sees Cloud's own plain page: the venue's
+When a Waitron-issued `v-<venue ID>` address loses its route on a production menu gateway, that gateway remembers
+the name until the last signed route expires or the gateway restarts. With a working certificate
+and no current route, menu pages including `/` get a 503 with a button to retry the same address.
+Ordering pages get the ordering card without contact details. Order API requests get
+`503 venue.unavailable`. These replies use neither a saved menu nor a connection to a box.
+
+With a current route, whenever Cloud answers a page under `/_order/` with a 503, for whatever reason, the guest sees Cloud's own plain page: the venue's
 name, "We can't take online orders right now." and a **Call** link with the phone number. It is in English or Spanish, whichever the
 browser prefers, as on Cloud's "Venue unavailable" page. A browser asking for Catalan, Galician or Basque counts as asking for Spanish, and
 one that asks for none of these gets English. It also appears when the box answers badly, and when Cloud's own sharing check is down, still
 with the last known name and number.
 The venue's main address, `/`, shows it too, but only while the venue takes collection orders: that is, when the box's last good
 answer to `/` led to `/_order/collect`. A request from an open page gets `503 venue.unavailable`, and that page shows the same words
-with the number it already has. All other menu pages keep "Try again shortly."
+with the number it already has. Other menu pages get the same retry card as a withdrawn menu.
 
 - **Where the number comes from.** Cloud has no phone number for a venue of its own, and Waitron has none for the venue as a whole, only one on
   each department's receipt. The box sends it in `live` as `venue.phone`: the number of the department that collection orders go to, or of the
@@ -4266,7 +4274,7 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 | 404 | `ordering.not_offered`: the box's 404 was not JSON, so it has no ordering, or sharing is stopped | Cloud |
 | 405, 413 | `request.method`, `request.too_large` | Either |
 | 410 | `visit.ended`, `order.closed` | Box |
-| 421 | Today's page for an unknown hostname | Cloud |
+| 421 | Unknown hostname at the gate, except for the withdrawn addresses above | Cloud |
 | 429 | `limit.reached`, `Retry-After` | Either |
 | 503 | `venue.unavailable`, `Retry-After`: what happened is unknown | Either |
 

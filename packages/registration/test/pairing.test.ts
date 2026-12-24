@@ -777,10 +777,10 @@ async function secondBusiness():Promise<[string,string]> {
   await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,true,true)',[owner.accountId,org]);
   return [org,business];
 }
-test('an owner who picks another of their businesses is refused, and only the box is told why',async()=>{
+test('an owner who picks another of their businesses is refused, and the owner and box are told why',async()=>{
   const old=await connectedBox();await end(old.installationId);
   const box=await asking(old.venueId),before=await store.status(status(box));assert.equal(Object.hasOwn(before,'refusal'),false);
-  await assert.rejects(pick(box,await secondBusiness()),/permission_denied/);
+  await assert.rejects(pick(box,await secondBusiness()),{message:'permission_denied',reason:'venue_in_other_business'});
   const told={...before,refusal:'venue_in_other_business'};assert.equal(told.state,'awaiting_cloud');
   assert.deepEqual(await store.status(status(box)),told);assert.deepEqual(await other.status(status(box)),told);
   for(const reply of [await inspect(box),await store.start(box)])assert.equal(Object.hasOwn(reply,'refusal'),false);
@@ -826,10 +826,18 @@ test('nobody but an owner of the business that holds the venue can leave a note'
   const old=await connectedBox(),{stranger,theirs}=await strangerAccount();await end(old.installationId);
   const second=await secondBusiness(),foreign=[stranger.organisationId,stranger.legalBusinessId] as const;
   const quiet=async(who:string,box:PairingClaims,refused:Promise<unknown>,code=/permission_denied/)=>{
-    await assert.rejects(refused,code,who);const {expiresAt,...reply}=await store.status(status(box));
+    await assert.rejects(refused,error=>{
+      assert.ok(error instanceof Error);assert.match(error.message,code);
+      assert.equal('reason' in error,false);return true;
+    },who);const {expiresAt,...reply}=await store.status(status(box));
     assert.ok(expiresAt);assert.deepEqual(reply,{requestId:box.requestId,venueId:box.venueId,environment:box.environment,state:'awaiting_cloud'},who);
   };
   for(const venueId of [old.venueId,randomUUID()]){const box=await asking(venueId);await quiet('a stranger',box,pick(box,foreign,theirs));}
+  const noted=await asking(old.venueId);
+  await assert.rejects(pick(noted,second),/permission_denied/);
+  assert.equal(await refusal(noted),'venue_in_other_business');
+  await assert.rejects(pick(noted,foreign,theirs),error=>error instanceof Error&&error.message==='permission_denied'&&!('reason' in error));
+  assert.equal(await refusal(noted),'venue_in_other_business');
   await db.pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner,can_register_venues) VALUES($1,$2,false,true)',[stranger.accountId,owner.organisationId]);
   let box=await asking(old.venueId);await quiet('a member',box,pick(box,foreign,theirs));
   box=await asking(randomUUID());await quiet('an unknown number',box,pick(box,second));

@@ -116,7 +116,9 @@ the [table of local checks and limits](backlog/deployment-qualification.md) has 
 - **Installation:** server permissions, local confirmation and live delivery.
 - **Pairing:** the same three, plus the combined continuous-recovery journey through its final
   source restart and refresh. Keep that service unavailable until then. The next slice starts
-  with an isolated restart/refresh diagnostic.
+  with an isolated restart/refresh diagnostic. Local Chromium checks cover changing the
+  business on the same request after the owner sees a mismatch (D764). Going live has its
+  own business check and still gives the general refusal.
 - **Alert preferences:** server authority, deployed browser integration and production mail delivery.
 - **Translation consent:** server authority, deployed browser integration and
   [translation release checks](backlog/translation.md#translation-consent-deployment-qualification).
@@ -194,7 +196,9 @@ closure need fresh observations. A late confirmation after the former box
 returns still needs a same-pair check.
 Before switching on Spain's production menus, verify the deployed account can
 reach the guest gateway over trusted HTTPS and the live dish link and photo load.
-Production recovery at the original address remains open.
+Local D764 checks cover the proxy accepting a withdrawn printed name and the gateway
+returning menu and ordering cards until the last signed route expires. A gateway restart loses that
+temporary name. Custom addresses are outside this check. Production recovery at the original address remains open.
 [Menu backlog](backlog/guest-menu.md)
 
 ## EU Digital Services Act duties (D731)
