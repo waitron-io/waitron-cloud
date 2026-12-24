@@ -278,14 +278,14 @@ test('approval for the venue does not list copies checked for a different target
  await assert.rejects(f.recovery.select(t.id,t.envelope('select',f.point.id)),/invalid_input/);
 });
 
-test('selection cannot change once a competing read acquires the venue lock first',async()=>{
+test('a selection waiting behind a download follows it and withdraws the downloaded copy',async()=>{
  const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(f);
  await f.requests.machine('start',t.envelope('start'));
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
  const blocker=await db.secondPool.connect();
  const blockerId=(await blocker.query('SELECT pg_backend_pid() AS id')).rows[0].id;
  const until=Date.now()+3000;
- let read:Promise<unknown>|undefined,select:Promise<unknown>|undefined;
+ let read:ReturnType<typeof f.recovery.target>|undefined,select:ReturnType<typeof f.recovery.select>|undefined;
  try{
   await blocker.query('BEGIN');
   await blocker.query('SELECT venue_id FROM backup_locations WHERE venue_id=$1 FOR UPDATE',[f.installed.venueId]);
@@ -296,18 +296,71 @@ test('selection cannot change once a competing read acquires the venue lock firs
    await new Promise(resolve=>setTimeout(resolve,10));
   }
   select=f.recovery.select(t.id,t.envelope('select',other.id));
-  const refused=assert.rejects(select,/conflict/);
-  void refused.catch(()=>{});
+  void select.catch(()=>{});
+  while((await db.secondPool.query('SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND cardinality(pg_blocking_pids(pid))>0',[db.schema])).rowCount!==2){
+   assert(Date.now()<until,'selection waits behind the download');
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
   await blocker.query('COMMIT');
-  await read;
-  await refused;
+  const downloaded=await read;
+  assert.equal('point' in downloaded&&downloaded.point.id,f.point.id);
+  assert.equal((await select).point.id,other.id);
  }finally{
   await blocker.query('ROLLBACK');
   blocker.release();
   await Promise.allSettled([read,select]);
  }
- const retry=await f.recovery.select(t.id,t.envelope('select',f.point.id));
- assert.equal(retry.point.id,f.point.id);
+ const retry=await f.recovery.select(t.id,t.envelope('select',other.id));
+ assert.equal(retry.point.id,other.id);
+ for(const action of ['read','restored'] as const)await assert.rejects(f.recovery.target(t.id,action as 'read',t.envelope(action,f.point.digest)),/invalid_proof/);
+});
+
+test('another checked copy can be chosen after a download until the restore is recorded',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(f);
+ const venueApproval={source:'snapshot' as const,venueId:f.installed.venueId,oldServerUnavailable:true,acceptDataLoss:true};
+ const approve=(input:Parameters<typeof f.requests.approve>[4])=>f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,input);
+ await f.requests.machine('start',t.envelope('start'));
+ const expiresAt=(await approve(f.input)).operation?.expiresAt;
+ await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
+ assert.equal((await f.recovery.select(t.id,t.envelope('select',f.point.id))).point.id,f.point.id);
+ const selected=await f.recovery.select(t.id,t.envelope('select',other.id));
+ assert.equal(selected.point.id,other.id);
+ assert.equal(selected.operationExpiresAt,expiresAt);
+ for(const action of ['read','restored'] as const)await assert.rejects(f.recovery.target(t.id,action as 'read',t.envelope(action,f.point.digest)),/invalid_proof/);
+ await assert.rejects(approve(f.input),/conflict/);
+ assert.equal((await approve(venueApproval)).operation?.pointId,other.id);
+ await verifyPointFixture(db.pool,f.catalogue,other.id);
+ await assert.rejects(f.recovery.target(t.id,'read',t.envelope('read',other.digest)),/unverified/);
+ await f.recovery.select(t.id,t.envelope('select',other.id));
+ const downloaded=await f.recovery.target(t.id,'read',t.envelope('read',other.digest));
+ assert.equal('point' in downloaded&&downloaded.point.id,other.id);
+ assert.equal(downloaded.operationExpiresAt,expiresAt);
+ await f.recovery.target(t.id,'restored',t.envelope('restored',other.digest));
+ await assert.rejects(f.recovery.select(t.id,t.envelope('select',f.point.id)),/conflict/);
+});
+
+for(const end of ['closed','expired'] as const)test(`a ${end} recovery refuses another copy after a download`,async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(f);
+ await f.requests.machine('start',t.envelope('start'));
+ await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
+ await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
+ if(end==='closed')await f.recovery.close(f.session.token,f.session.csrfToken,t.id);
+ else await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[t.id]);
+ await assert.rejects(f.recovery.select(t.id,t.envelope('select',other.id)),/unavailable/);
+});
+
+test('clean-up can remove a copy the box moved on from but keeps the chosen copy',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),chosen=await anotherCopy(f),newest=await anotherCopy(f);
+ await f.requests.machine('start',t.envelope('start'));
+ await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
+ await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
+ await f.recovery.select(t.id,t.envelope('select',chosen.id));
+ const cleanup=()=>f.catalogue.cleanupOne(f.installed.venueId,new Date(Date.now()+400*86400000));
+ assert.equal(await cleanup(),f.point.id);
+ assert.equal(await cleanup(),null);
+ assert.deepEqual([f.point,chosen,newest].map(p=>f.objects.has(p.objectKey)),[false,true,true]);
+ await f.recovery.close(f.session.token,f.session.csrfToken,t.id);
+ assert.equal(await cleanup(),chosen.id);
 });
 
 test('box listing and new selections share the entry and whole-response size limits',async()=>{
