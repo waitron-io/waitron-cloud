@@ -14,6 +14,7 @@ import {AlertController} from './alert-controller.ts';
 import {BackupController} from './backup-controller.ts';
 import {clearAbandonedDatabaseDownload} from './backup-database-download.ts';
 import type {BackupDownload} from './backup-types.ts';
+import type {AccountInstallation} from './installation-types.ts';
 import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
 import {PasskeyController} from './passkey-controller.ts';
@@ -447,6 +448,9 @@ export class PortalApp {
     clearTimeout(this.#timer);
     if (this.waiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
   }
+  venueTitle(i: AccountInstallation): string {
+    return i.overview?.venueName ?? `${this.copy.venueTitle} · ${i.venueId.slice(0,8)}`;
+  }
   title(): string {
     const c = this.copy;
     if (this.connect.active) return this.connect.title();
@@ -467,6 +471,11 @@ export class PortalApp {
     if (this.path === '/signup') return c[this.link.token ? 'completeSignup' : 'signup'];
     if (this.path === '/forgot-password') return c.forgot;
     if (this.path === '/reset-password') return this.ownerRecovery.stage==='idle'?c.reset:c.ownerRecoveryTitle;
+    const route = this.venueRoute;
+    if (route?.[1] === 'venues' && this.session.state.kind === 'authenticated') {
+      const venue = this.installations.visible.find(i => i.venueId === route[2]);
+      if (venue) return this.venueTitle(venue);
+    }
     if (this.accountPage) return c[this.accountPage];
     return c.login;
   }

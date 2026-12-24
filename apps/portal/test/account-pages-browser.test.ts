@@ -56,7 +56,7 @@ test('the account navigation opens distinct pages and restores the selection on 
   const current = nav.locator('a[aria-current="page"]');
   await current.waitFor();
   assert.equal(await current.textContent(), 'Account');
-  assert.equal(await page.getByRole('heading', {name: 'Your venues', exact: true}).count(), 0);
+  assert.equal(await page.getByRole('region', {name: 'Your venues', exact: true}).count(), 0);
   assert.equal(await page.getByRole('heading', {name: 'Connected trial', exact: true}).count(), 0);
   assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'), calls.join(', '));
 
@@ -64,7 +64,8 @@ test('the account navigation opens distinct pages and restores the selection on 
   await page.waitForURL(origin + '/account/venues');
   const heading = page.getByRole('heading', {level: 1, name: 'Venues', exact: true});
   assert.equal(await heading.evaluate(element => document.activeElement === element), true);
-  await page.getByRole('heading', {name: 'Your venues', exact: true}).waitFor();
+  await page.getByRole('region', {name: 'Your venues', exact: true}).waitFor();
+  assert.deepEqual(await page.locator('main').getByRole('heading').allTextContents(), ['Venues']);
   assert.equal(await page.getByRole('heading', {name: 'Account security', exact: true}).count(), 0);
   assert.ok(!calls.includes('/billing/read'), calls.join(', '));
   const historyLength = await page.evaluate(() => history.length);
@@ -175,6 +176,7 @@ test('venue links sort by signed name and show the selected box status before de
   const links=page.locator('main a[href^="/account/venues/"]');
   await page.getByText('Alba Bakery',{exact:true}).waitFor();
   assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
+  assert.doesNotMatch(await page.locator('main').innerText(), /Cloud Company|Add a venue/);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.replace(/\s+/g,' ').trim())),[
     'Alba Bakery Box connected','Bay Cloud access stopped','Dune Server status is out of date',
     'Venue · 33333333 Waiting for the box','Zest Café Box not connected'
@@ -187,6 +189,13 @@ test('venue links sort by signed name and show the selected box status before de
   const venue=page.locator('article.installation');
   await venue.getByText('Box connected',{exact:true}).waitFor();
   assert.equal(await venue.count(),1);
+  assert.deepEqual(await page.locator("main h1").allTextContents(), ["Alba Bakery"]);
+  assert.equal(await page.getByRole("heading",{name:"Alba Bakery",exact:true}).count(),1);
+  const refresh=page.getByRole('button',{name:'Refresh status',exact:true});
+  assert.equal((await refresh.boundingBox())?.width,44);
+  const reads=calls.filter(call=>call==='/installations').length;
+  await Promise.all([page.waitForResponse(response=>response.url().endsWith('/installations')),refresh.click()]);
+  assert.equal(calls.filter(call=>call==='/installations').length,reads+1);
   const detail=venue.getByText('No verified daily or monthly backup yet',{exact:true});
   const translation=venue.getByText('Menu translation',{exact:true});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});

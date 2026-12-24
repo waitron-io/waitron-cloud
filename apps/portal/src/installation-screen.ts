@@ -13,10 +13,10 @@ import type {AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
 export function installationScreen(app:PortalApp, remoteOnly = false){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
- const title=(i:AccountInstallation)=>i.overview?.venueName??`${c.venueTitle} · ${i.venueId.slice(0,8)}`;
  const venueId=app.venueRoute?.[2];
- const venues=controller.visible.filter(i=>!venueId||i.venueId===venueId).sort((a,b)=>title(a).localeCompare(title(b),app.locale)||a.venueId.localeCompare(b.venueId));
+ const venues=controller.visible.filter(i=>!venueId||i.venueId===venueId).sort((a,b)=>app.venueTitle(a).localeCompare(app.venueTitle(b),app.locale)||a.venueId.localeCompare(b.venueId));
  const list=!remoteOnly&&!venueId;
+ const refresh=()=>void controller.load();
  const now=Date.now();
  const boxState=(i:AccountInstallation)=>i.revokedAt?'accessStopped'
   :!i.lastContactAt?'accessPending'
@@ -26,7 +26,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   const href='/account/venues/'+i.venueId, state=boxState(i);
   const problem=state!=='accessActive'&&state!=='accessPending';
   return html`<a class="venue-link" href=${href} @click=${(event:MouseEvent)=>app.follow(event,href)}>
-    <strong>${title(i)}</strong> <span>${problem?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[state]}</span>
+    <strong>${app.venueTitle(i)}</strong> <span>${problem?html`<dashboard-status-dot tone="warning"></dashboard-status-dot>`:nothing}${c[state]}</span>
     <wt-icon name="chevron-right"></wt-icon></a>`;
  };
  const canWithdrawPaidMail=(i:AccountInstallation)=>i.revokedAt&&i.canRevoke&&i.paidMailConsent;
@@ -40,14 +40,16 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const labels={remote_access:c.remoteAccess,continuous_backup:c.continuousBackup,retained_snapshots:c.retainedSnapshots};
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
  const health={unknown:c.healthUnknown,healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
- return html`<section aria-label=${c.installations}><h2>${c.installations}</h2>
+ return html`<section aria-label=${c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
+  ${!remoteOnly&&venueId?html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
+    .disabled=${disabled} .loading=${controller.pending} @click=${refresh}></wt-button>`:nothing}
   ${controller.error?html`<p role="alert">${c[controller.error]}</p>`:nothing}${permissionActions(app,controller.error)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
-  ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
+  ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}
-  ${!remoteOnly&&controller.installations.length?html`<p class="help">${c.addVenue}</p>`:nothing}
-  ${list?repeat(venues,i=>i.installationId,venueLink):repeat(venues,i=>i.installationId,i=>html`<article class="installation"><h3>${title(i)}</h3>
-    ${remoteOnly ? html`
+  ${!remoteOnly&&!venues.length&&controller.installations.length?html`<p class="help">${c.addVenue}</p>`:nothing}
+  ${list?repeat(venues,i=>i.installationId,venueLink):repeat(venues,i=>i.installationId,i=>html`<article class="installation">
+    ${remoteOnly ? html`<h3>${app.venueTitle(i)}</h3>
       ${i.revokedAt ? html`<p role="status">${c.accessStopped}</p><p>${c.remoteRevoked}</p>` : nothing}
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
       ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
@@ -74,8 +76,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
     `}
   </article>`)}
-  ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${title(i)}</h3>${withdrawPaidMail(i)}</article>`)}
+  ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${app.venueTitle(i)}</h3>${withdrawPaidMail(i)}</article>`)}
   ${remoteOnly?html`<p role="status">${controller.paidMailWithdrawn?c.venuePaidSaved:nothing}</p>`:nothing}
-  <wt-button .disabled=${disabled} @click=${()=>{void controller.load();}}>${c.refreshStatus}</wt-button>
+  ${remoteOnly||list?html`<wt-button .disabled=${disabled} @click=${refresh}>${c.refreshStatus}</wt-button>`:nothing}
  </section>`;
 }
