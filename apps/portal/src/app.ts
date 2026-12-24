@@ -176,6 +176,7 @@ export class PortalApp {
     this.sentReports = new SentReportsController(() => this.draw());
     this.countryFeatureRequests = new CountryFeatureRequestsController(() => this.draw());
     this.installations = new InstallationController(() => {
+      this.#resolveVenue();
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
       if(this.remote.installationId&&!this.installations.visible.some(i=>i.installationId===this.remote.installationId
@@ -339,7 +340,12 @@ export class PortalApp {
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
   }
+  get venueRoute() {
+    return /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.exec(this.path);
+  }
   get accountPage() {
+    const route = this.venueRoute;
+    if (route) return route[1] === 'venues' ? 'venues' : 'remoteAccess';
     const path = this.path === '/' ? '/account' : this.path;
     return Object.hasOwn(accountPages, path) ? accountPages[path as keyof typeof accountPages] : undefined;
   }
@@ -411,6 +417,24 @@ export class PortalApp {
     }
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
     return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
+  }
+  #resolveVenue() {
+    const route = this.venueRoute;
+    const controller = this.installations;
+    if ((!route && this.path !== '/account/venues') || !controller.loaded || controller.pending) return;
+    const available = controller.installations.filter(i => !i.portalRemovedAt);
+    const target = available.find(i => i.venueId === route?.[2]);
+    if (target) {
+      if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
+      return;
+    }
+    const list = route ? '/account/' + route[1] : '/account/venues';
+    const next = !route && available.length === 1 && !controller.error
+      ? list + '/' + available[0]!.venueId : list;
+    if (next !== this.path) {
+      this.path = next;
+      history.replaceState(null, '', next);
+    }
   }
   draw() {
     this.remote.expireForward();
@@ -501,6 +525,7 @@ export class PortalApp {
     this.pending = false; this.reveal = false;
     // Keep the cooldown across in-page navigation. Full reloads rely on the server limit.
     this.installations.showRecovery(path==='/recover');
+    this.#resolveVenue();
     this.draw(); this.focusHeading();
     if (this.routeEntrySessionPending) {
       void session.check().finally(() => {

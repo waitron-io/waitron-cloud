@@ -112,18 +112,59 @@ test('secondary account controls start collapsed and remain available', async t 
   await sessions.waitFor();
 });
 
+const first='11111111-1111-4111-8111-111111111111';
+const installation=(digit:string,venueName?:string)=>{
+  const id=digit.repeat(8)+'-1111-4111-8111-111111111111';
+  return {installationId:id,venueId:id,organisationId:first,legalBusinessId:first,environment:'test',revision:0,
+    revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
+    overview:{organisationName:'Cloud Company',businessName:'Cloud Company SL',countryCode:'ES',
+      latestSnapshotAt:null,verifiedSnapshotAt:null,...(venueName ? {venueName} : {})},
+    services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({
+      service,state:'unconfigured',health:'unknown',failure:null,observedAt:null
+    }))};
+};
+
+test('restaurant and remote links open only the requested venue in the second business', async t => {
+  const target = installation('3', 'Zest Café');
+  target.organisationId = target.venueId;
+  target.overview.organisationName = 'Zest Group';
+  const sibling = installation('4', 'Other Café');
+  sibling.organisationId = target.organisationId;
+  sibling.overview.organisationName = 'Zest Group';
+  const {page} = await account(t, true, false, [installation('2', 'Alba'), target, sibling]);
+  for (const section of ['venues', 'remote-access']) {
+    await page.goto(origin + '/account/' + section + '/' + target.venueId);
+    for (const reload of [false, true]) {
+      if (reload) await page.reload();
+      await page.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
+      assert.equal(await page.locator('header .business').textContent(), 'Zest Group');
+      assert.doesNotMatch(await page.locator('main').innerText(), /Alba|Other Café/);
+      assert.equal(await page.locator('#venue-organisation').count(), 0);
+    }
+  }
+});
+
+test('a removed restaurant link returns to the list without opening a different restaurant', async t => {
+  const stamp = '2026-12-01T10:00:00Z';
+  const removed = {...installation('3', 'Gone'), revokedAt: stamp, portalRemovedAt: stamp};
+  const {page} = await account(t, true, false, [installation('2', 'Alba'), removed]);
+  await page.goto(origin + '/account/venues/' + removed.venueId);
+  await page.getByText('Alba', {exact: true}).waitFor();
+  assert.equal(page.url(), origin + '/account/venues');
+  assert.doesNotMatch(await page.locator('main').innerText(), /Gone/);
+});
+
+test('one venue replaces the list address so Back returns to Account', async t => {
+  const venue = installation('2', 'Alba');
+  const {page} = await account(t, true, false, [venue]);
+  await page.goto(origin + '/account');
+  await page.getByRole('link', {name: 'Venues', exact: true}).click();
+  await page.waitForURL(origin + '/account/venues/' + venue.venueId);
+  await page.goBack();
+  await page.waitForURL(origin + '/account');
+});
+
 test('venue cards sort by signed name and disclose secondary status', async t => {
-  const first='11111111-1111-4111-8111-111111111111';
-  const installation=(digit:string,venueName?:string)=>{
-    const id=first.replaceAll('1',digit);
-    return {installationId:id,venueId:id,organisationId:first,legalBusinessId:first,environment:'test',revision:0,
-      revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,
-      overview:{organisationName:'Cloud Company',businessName:'Cloud Company SL',countryCode:'ES',
-        latestSnapshotAt:null,verifiedSnapshotAt:null,...(venueName ? {venueName} : {})},
-      services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({
-        service,state:'unconfigured',health:'unknown',failure:null,observedAt:null
-      }))};
-  };
   const {page,calls}=await account(t,true,false,[installation('2','Zest Café'),installation('3'),installation('4','Alba Bakery')]);
   await page.goto(origin+'/account/venues');
   const titles=page.locator('article.installation').getByRole('heading',{level:3});
