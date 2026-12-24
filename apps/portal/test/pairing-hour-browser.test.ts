@@ -158,6 +158,134 @@ test('a reload after the hour returns to the box, and an ended request is never 
   assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0, 'a returned request is forgotten');
 });
 
+const cancels = (calls: string[]) => calls.filter(path => path === '/pairing/cancel').length;
+const formMessages = async (page: Page) => (await page.locator('.form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
+async function clockForward(page: Page) {
+  await page.clock.setSystemTime(Date.now() + 61 * minute);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+}
+
+test('a clock corrected forward never ends a live request: the page stays, signs in, and returns at the real end', async t => {
+  const {f, start, expire, open} = await setup(t);
+  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  await page.clock.install();
+  await page.goto(authorizationUrl);
+  await passkeyButton(page).waitFor();
+  await page.getByLabel(c.email).fill('owner@example.test');
+  const asked = page.waitForResponse('**/pairing/cancel');
+  await clockForward(page);
+  const answer = await asked;
+  await page.waitForTimeout(500);
+  assert.equal(page.url(), f.origin + '/login');
+  assert.deepEqual(Object.keys(await answer.json()), ['remainingMs']);
+  assert.deepEqual(await formMessages(page), []);
+  assert.equal(await page.getByLabel(c.email).inputValue(), 'owner@example.test');
+  const row = (await f.db.pool.query('SELECT cancelled_at FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows[0];
+  assert.equal(row.cancelled_at, null);
+
+  await page.reload();
+  await passkeyButton(page).waitFor();
+  await page.waitForTimeout(500);
+  assert.equal(cancels(calls), 1, 'the corrected end survives a reload');
+  await page.getByLabel(c.email).fill('owner@example.test');
+  await page.locator('input[name=password]').fill(password);
+  const signedIn = page.waitForResponse('**/api/account/login');
+  await page.getByRole('button', {name: c.login, exact: true}).click();
+  assert.equal((await signedIn).status(), 401);
+
+  await expire(requestId);
+  await page.clock.fastForward(61 * minute);
+  assert.equal((await returned(page)).get('error'), 'expired');
+});
+
+test('a press on a page whose clock is wrong still sends the sign-in', async t => {
+  const {start, open} = await setup(t);
+  const {page, calls} = await open(), {authorizationUrl} = await start();
+  await page.clock.install();
+  await page.goto(authorizationUrl);
+  await passkeyButton(page).waitFor();
+  await page.clock.setSystemTime(Date.now() + 61 * minute);
+  await page.getByLabel(c.email).fill('owner@example.test');
+  await page.locator('input[name=password]').fill(password);
+  const signedIn = page.waitForResponse('**/api/account/login');
+  await page.getByRole('button', {name: c.login, exact: true}).click();
+  assert.equal((await signedIn).status(), 401);
+  assert.equal(cancels(calls), 1);
+});
+
+test('a clock moved back a month does not stop the page returning within the hour', async t => {
+  const {start, expire, open} = await setup(t);
+  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  await page.clock.install();
+  await page.goto(authorizationUrl);
+  await passkeyButton(page).waitFor();
+  await page.clock.setSystemTime(Date.now() - 30 * 24 * 60 * minute);
+  await page.evaluate(() => {
+    const scheduled = setTimeout, seen: number[] = [];
+    Object.assign(window, {seen});
+    window.setTimeout = ((fn: () => void, delay: number) => { seen.push(delay); return scheduled(fn, delay); }) as typeof setTimeout;
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
+  const delays = await page.evaluate(() => (window as unknown as {seen: number[]}).seen);
+  assert.ok(delays.length > 0 && Math.max(...delays) <= 60 * minute, String(delays));
+  assert.equal(cancels(calls), 0);
+  await expire(requestId);
+  await page.clock.fastForward(61 * minute);
+  assert.equal((await returned(page)).get('error'), 'expired');
+});
+
+for (const [failure, answer] of [['no network', undefined], ['429', 429], ['503', 503]] as const)
+  test(`a return that failed by itself is tried again by itself: ${failure}`, async t => {
+    const {f, start, expire, open} = await setup(t);
+    const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+    await page.clock.install();
+    await page.goto(authorizationUrl);
+    await passkeyButton(page).waitFor();
+    await expire(requestId);
+    await page.route('**/api/account/pairing/cancel', route => answer
+      ? route.fulfill({status: answer, json: {error: answer === 429 ? 'rate_limited' : 'temporarily_unavailable'}}) : route.abort(), {times: 2});
+    await clockForward(page);
+    await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+    await page.getByLabel(c.email).focus();
+    await page.clock.fastForward(20_000);
+    await page.waitForTimeout(300);
+    assert.equal(cancels(calls), 1);
+    const again = page.waitForEvent('requestfinished', request => request.url().endsWith('/pairing/cancel')).catch(() => undefined);
+    const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/pairing/cancel')).catch(() => undefined);
+    await page.clock.fastForward(11_000);
+    await Promise.race([again, failed]);
+    await page.waitForTimeout(300);
+    assert.equal(cancels(calls), 2);
+    assert.equal(page.url(), f.origin + '/login');
+    assert.deepEqual(await formMessages(page), [c.pairUnavailable]);
+    assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).isEnabled(), true);
+    assert.equal(await page.getByLabel(c.email).evaluate(input => input.matches(':focus')), true, 'a retry leaves the person where they were');
+    await page.clock.fastForward(31_000);
+    assert.equal((await returned(page)).get('error'), 'expired');
+  });
+
+test('a return refused as unavailable is not tried again by itself', async t => {
+  const {f, start, open} = await setup(t);
+  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  await page.clock.install();
+  await page.goto(authorizationUrl);
+  await passkeyButton(page).waitFor();
+  await f.db.pool.query('UPDATE setup_pairing_attempts SET state=$2 WHERE id=$1', [requestId, randomBytes(32).toString('base64url')]);
+  await clockForward(page);
+  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+  await page.clock.fastForward(5 * minute);
+  await page.waitForTimeout(300);
+  assert.equal(cancels(calls), 1);
+});
+
+test('pressing Back to Waitron still cancels a live request', async t => {
+  const {start, open} = await setup(t);
+  const {page} = await open(), {authorizationUrl} = await start();
+  await page.goto(authorizationUrl);
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true}).click();
+  assert.equal((await returned(page)).get('error'), 'access_denied');
+});
+
 test('the recovery codes stay on screen after the hour until their button is pressed', async t => {
   const {f, start, expire, open, signIn} = await setup(t);
   const {page, calls} = await open(), {requestId, authorizationUrl} = await start();

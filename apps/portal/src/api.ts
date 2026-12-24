@@ -132,6 +132,7 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/security-audit/read')return status===200&&validStaffHistoryPage(value,body?.organisationId);
   if(path==='/sent-reports/read')return status===200&&validSentReportDetail(value);
   if (path === '/pairing/businesses') return validBusinesses(data.businesses);
+  if (path === '/pairing/cancel' && body?.onlyIfEnded && typeof data.remainingMs === 'number') return status === 200 && data.remainingMs > 0;
   if (path === '/pairing/authorize' || path === '/pairing/cancel') return status === 200 && typeof data.returnUrl === 'string';
   if (path === '/pairing/inspect' || path === '/pairing/approve') return validPairingView(data);
   if(path==='/installations') return Array.isArray(data.installations)&&data.installations.every(v=>validInstallation(v)&&typeof v.canRevoke==='boolean');

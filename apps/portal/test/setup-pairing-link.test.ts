@@ -34,6 +34,13 @@ test('a tab counts one hour from opening the request and keeps it a day longer, 
   assert.equal(captureSetupPairingLink(reloaded), undefined, 'it is removed, not only hidden');
 });
 
+test('a reload keeps a request stored as {requestId, state, codeChallenge, expiresAt}', t => {
+  tab(t);
+  const expiresAt = Date.now() + 60_000;
+  sessionStorage.setItem('cloud.setupPairing', JSON.stringify({...link, expiresAt}));
+  assert.deepEqual(captureSetupPairingLink(reloaded), {link, endsAt: expiresAt});
+});
+
 test('with tab storage blocked the open page keeps the request and a reload is a plain sign-in page', t => {
   tab(t, true);
   assert.deepEqual(captureSetupPairingLink(opened)?.link, link);

@@ -591,6 +591,50 @@ test('without the secret an ended request is not told apart, and the box itself 
   await answers(await request('/api/pairing/start', box.start, {}, box.target), 400, 'pairing_unavailable');
 });
 
+const setupRow = async (requestId: string) => (await db.pool.query('SELECT * FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows[0];
+const returnIfEnded = (box: ReturnType<typeof setupBox>, changes: Record<string, string> = {}) => request('/api/account/pairing/cancel',
+  {requestId: box.requestId, state: box.state, onlyIfEnded: 'true', ...changes}, {origin}, box.target);
+
+for (const tied of [false, true]) test(`an automatic return leaves a live request alone: ${tied ? 'tied to another session' : 'not signed in'}`, async () => {
+  const {box, pairing, authorize, redeem} = await openedSetup();
+  let headers = tied ? await signInForSetup(box.target, box.keysForAuthenticator, pairing) : undefined;
+  const issued = headers && await returnedCode(await authorize(headers));
+  const before = await setupRow(box.requestId), reply = await returnIfEnded(box);
+  assert.equal(reply.status, 200);
+  const body = await reply.json();
+  assert.deepEqual(Object.keys(body), ['remainingMs']);
+  assert.ok(body.remainingMs > 59.5 * 60_000 && body.remainingMs <= 60 * 60_000, String(body.remainingMs));
+  assert.deepEqual(await setupRow(box.requestId), before);
+  headers ??= await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  assert.equal((await redeem(issued ?? await returnedCode(await authorize(headers)))).status, 200);
+});
+
+for (const [how, error] of [['its hour', 'expired'], ['cancelling', 'access_denied']] as const)
+  test(`an automatic return goes back to the box after ${how}`, async () => {
+    const {box, cancel} = await openedSetup();
+    if (how === 'cancelling') assert.equal((await cancel()).status, 200);
+    else await expireSetup(box.requestId);
+    const reply = await returnIfEnded(box);
+    assert.equal(reply.status, 200);
+    const returned = new URL((await reply.json()).returnUrl);
+    assert.equal(returned.origin + returned.pathname, box.redirectUri);
+    assert.deepEqual(Object.fromEntries(returned.searchParams), {request_id: box.requestId, state: box.state, error});
+  });
+
+test('an automatic return is refused for a wrong secret, an unknown request and a redeemed one', async () => {
+  const {box, pairing, authorize, redeem} = await openedSetup();
+  const wrong = {state: randomBytes(32).toString('base64url')};
+  await answers(await returnIfEnded(box, wrong), 400, 'pairing_unavailable');
+  await answers(await returnIfEnded(box, {requestId: randomUUID()}), 400, 'pairing_unavailable');
+  await answers(await returnIfEnded(box, {onlyIfEnded: 'false'}), 400, 'invalid_input');
+  const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  assert.equal((await redeem(await returnedCode(await authorize(headers)))).status, 200);
+  await answers(await returnIfEnded(box), 400, 'pairing_unavailable');
+  const other = await openedSetup();
+  await expireSetup(other.box.requestId);
+  await answers(await returnIfEnded(other.box, wrong), 400, 'pairing_unavailable');
+});
+
 for (const version of [4, 5, 'demo', 'preparation'] as const)
   test(`only a box with the right key is told the address: ${version}`, async () => {
     const box = setupBox(version), status = (proof: object) => request('/api/pairing/status', proof, {}, box.target);

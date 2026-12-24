@@ -300,11 +300,13 @@ export class SetupPairingStore {
     });
   }
 
-  cancel(requestId: string, state: string, setup: SetupPairingAccess) {
+  /** onlyIfEnded leaves a live request as it is and answers how long it has left. */
+  cancel(requestId: string, state: string, setup: SetupPairingAccess, onlyIfEnded = false): Promise<{returnUrl: string} | {remainingMs: number}> {
     return transaction(this.#pool, async client => {
       const row = await attempt(client, requestId, setup);
       if (row.state !== state || row.redeemed_at) throw unavailable();
-      const expired = row.expires_at <= await now(client);
+      const remainingMs = row.expires_at.getTime() - (await now(client)).getTime(), expired = remainingMs <= 0;
+      if (onlyIfEnded && !expired && !row.cancelled_at) return {remainingMs};
       await client.query(`UPDATE setup_pairing_attempts SET cancelled_at=COALESCE(cancelled_at,clock_timestamp()),
         code_hash=NULL,code_expires_at=NULL WHERE id=$1`, [requestId]);
       return returnToBox(row, requestId, {error: expired ? 'expired' : 'access_denied'});

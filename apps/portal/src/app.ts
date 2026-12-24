@@ -24,7 +24,7 @@ import { render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, setupLifetimeMs, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
@@ -93,6 +93,7 @@ export class PortalApp {
   #setupResumeAttempted = false;
   #setupEndsAt = 0;
   #setupTimer: ReturnType<typeof setTimeout> | undefined;
+  #setupReturn: Promise<boolean> | undefined;
   #enrollmentRestricted = false;
   #signOutCheck: PortalSession | undefined;
   #routeEntrySession: PortalSession | undefined;
@@ -208,9 +209,9 @@ export class PortalApp {
       this.draw();
     });
     window.addEventListener('pagehide', () => { this.staffEmail.open(); this.#staffEmailSignin=false; this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
-    document.addEventListener('visibilitychange', () => { if (!document.hidden) this.#returnEndedSetup(); });
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) void this.#returnEndedSetup(); });
     window.addEventListener('pageshow', event => {
-      this.#returnEndedSetup();
+      void this.#returnEndedSetup();
       if (event.persisted) {
         this.session = this.#session();
         if (this.turnstileSiteKey) this.#pageHidden=false;
@@ -663,7 +664,7 @@ export class PortalApp {
     this.link.cancelRecoveryToken=undefined;
   }
   async submit() {
-    if (this.path === '/login' && this.#setupEnded) { this.#returnEndedSetup(); return; }
+    if (this.path === '/login' && this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){const route=this.#route;this.readFields();await this.ownerRecovery.submit(this.locale);this.#showOwnerRecovery(route);return;}
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}
     if(this.path==='/login' && this.authenticator.challenge){await this.completeFactorLogin();return;}
@@ -731,23 +732,68 @@ export class PortalApp {
   }
   #signedInPath(){return this.#operatorSignin?.path??(this.#staffEmailSignin?staffEmailPath:undefined)??(this.recovery.requestId?'/recover':this.pairing.requestId?'/connect':'/account');}
   get #setupEnded() { return !!this.setupPairing && Date.now() >= this.#setupEndsAt; }
-  #watchSetup(delay = this.#setupEndsAt - Date.now()) {
+  #watchSetup(delay?: number) {
     clearTimeout(this.#setupTimer);
-    if (this.setupPairing) this.#setupTimer = setTimeout(() => this.#returnEndedSetup(), Math.max(0, delay));
+    // A clock moved back must not put the end more than an hour away.
+    this.#setupEndsAt = Math.min(this.#setupEndsAt, Date.now() + setupLifetimeMs);
+    if (this.setupPairing) this.#setupTimer = setTimeout(() => void this.#returnEndedSetup(), Math.max(0, delay ?? this.#setupEndsAt - Date.now()));
   }
-  #returnEndedSetup() {
-    if (!this.#setupEnded) { this.#watchSetup(); return; }
+  /** True when the request is still live, so a press can go on. */
+  async #returnEndedSetup(press = false): Promise<boolean> {
+    if (!this.#setupEnded) { this.#watchSetup(); return true; }
+    if (this.#setupReturn) return this.#setupReturn;
+    if (this.#setupReturnHeld()) return false;
+    this.#setupReturn = this.#askEndedSetup(this.setupPairing!, press);
+    try { return await this.#setupReturn; } finally { this.#setupReturn = undefined; }
+  }
+  #setupReturnHeld() {
     // Recovery codes are shown once, so only their own button leaves the page.
-    if (this.factorCodes.length) return;
-    if (this.pending || this.authenticator.pending) { this.#watchSetup(1000); return; }
-    void this.returnToSetup(true);
+    if (this.factorCodes.length) return true;
+    if (!this.pending && !this.authenticator.pending) return false;
+    this.#watchSetup(1000);
+    return true;
   }
-  // Only pairing_expired returns by itself: the return cancels the request, which would end one that another sign-in took.
+  /** This device's clock may be wrong, so Cloud decides: onlyIfEnded never cancels a live request. */
+  async #askEndedSetup(link: SetupPairingLink, press: boolean) {
+    const route = this.#route, {requestId, state} = link;
+    if (press) { this.#clearRefusal(); this.pending = true; this.draw(); }
+    const reply = await this.#request<{returnUrl: string; remainingMs?: number}>('/pairing/cancel', {requestId, state, onlyIfEnded: 'true'});
+    if (this.setupPairing?.requestId !== requestId) return false;
+    if (route !== this.#route) { this.#watchSetup(0); return false; }
+    if (press) this.pending = false;
+    const shown = this.error === 'pairUnavailable' && this.returnRow === 'back';
+    if (reply.ok && reply.value.remainingMs !== undefined) {
+      this.#setupEndsAt = Date.now() + reply.value.remainingMs;
+      storeSetupPairingLink(link, this.#setupEndsAt);
+      this.#watchSetup();
+      if (shown) this.error = undefined;
+      this.draw();
+      return true;
+    }
+    if (this.#setupReturnHeld()) return false;
+    if (reply.ok && this.#goToBox(link, reply.value.returnUrl, true)) return false;
+    if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);
+    this.error = 'pairUnavailable'; this.returnRow = 'back';
+    this.draw();
+    if (press) this.#focusRefusal(); else if (!shown) this.#focusUnlessTyping();
+    return false;
+  }
   #request: typeof accountRequest = async <T>(...args: Parameters<typeof accountRequest>) => {
     const reply = await accountRequest<T>(...args);
     if (!reply.ok && reply.code === 'pairing_expired') { this.#setupEndsAt = 0; this.#watchSetup(); }
     return reply;
   };
+  #goToBox({requestId, state}: SetupPairingLink, returnUrl: string, cancel: boolean) {
+    const url = URL.parse(returnUrl);
+    if (!url || url.protocol !== 'https:' || url.pathname !== '/cloud/pairing/callback'
+      || url.username || url.password || url.hash || url.searchParams.size !== 3
+      || url.searchParams.get('request_id') !== requestId || url.searchParams.get('state') !== state
+      || !(cancel ? ['access_denied', 'expired'].includes(url.searchParams.get('error') ?? '')
+        : /^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('code') ?? ''))) return false;
+    forgetSetupPairingLink();
+    location.replace(url.href);
+    return true;
+  }
   async returnToSetup(cancel = false, resume = false, passkey = false) {
     const link = this.setupPairing;
     if (!link || this.pending) return;
@@ -759,18 +805,7 @@ export class PortalApp {
     const reply = await this.#request<{returnUrl: string}>(cancel ? '/pairing/cancel' : '/pairing/authorize',
       cancel ? {requestId, state} : {...link});
     if (route !== this.#route) return;
-    if (reply.ok) {
-      const url = URL.parse(reply.value.returnUrl);
-      if (url && url.protocol === 'https:' && url.pathname === '/cloud/pairing/callback'
-        && !url.username && !url.password && !url.hash && url.searchParams.size === 3
-        && url.searchParams.get('request_id') === requestId && url.searchParams.get('state') === state
-        && (cancel ? ['access_denied', 'expired'].includes(url.searchParams.get('error') ?? '')
-          : /^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('code') ?? ''))) {
-        forgetSetupPairingLink();
-        location.replace(url.href);
-        return;
-      }
-    }
+    if (reply.ok && this.#goToBox(link, reply.value.returnUrl, cancel)) return;
     this.pending = false;
     if (!resume) { this.error = 'pairUnavailable'; this.returnRow = cancel ? 'back' : passkey ? 'passkey' : undefined; }
     this.draw();
@@ -799,7 +834,7 @@ export class PortalApp {
     this.draw();if(this.authenticator.error)this.#focusErrors();else this.focusHeading();
   }
   async completeFactorLogin() {
-    if (this.#setupEnded) { this.#returnEndedSetup(); return; }
+    if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     this.readFields();
     this.error = undefined;
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
@@ -831,7 +866,7 @@ export class PortalApp {
     void this.session.check();
   }
   async signInWithPasskey(autofill = false) {
-    if (this.#setupEnded) { this.#returnEndedSetup(); return; }
+    if (this.#setupEnded && !await this.#returnEndedSetup(!autofill)) return;
     const route = this.#route;
     if (!autofill) this.error = undefined;
     this.authenticator.fence();this.factorCodes=[];
