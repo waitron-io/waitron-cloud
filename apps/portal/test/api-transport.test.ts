@@ -33,7 +33,6 @@ const writes = [
   {path: '/recovery/inspect', body: {venueId: 'venue', recoveryId: 'recovery'}},
   {path: '/remote-access/status', body: {venueId: 'venue'}},
   {path: '/remote-access/dns', body: {venueId: 'venue', hostname: 'cafe.example.test'}},
-  {path: '/usage/read', body: {organisationId: 'organisation'}},
   {path: '/security-audit/read', body: {organisationId: 'organisation', limit: 50, cursor: 'exact_cursor'}},
   {path: '/diagnostics/read', body: {installationId: 'installation'}},
   {path: '/backups/list', body: {venueId: 'venue', cursor: null}},

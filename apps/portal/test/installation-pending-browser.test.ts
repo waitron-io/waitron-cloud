@@ -44,7 +44,6 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await gate;
         return refreshFails ? route.fulfill({status: 503, json: {error: 'unavailable'}}) : route.fulfill({json: {installations: refreshed}});
       }
-      if (path.endsWith('/usage/read')) return route.fulfill({json: {version: 1, organisationId: route.request().postDataJSON().organisationId, storage: {currentBytes: '0', addedBytes: '0', removedBytes: '0'}, transfer: {uploadedBytes: '0', restoredBytes: '0'}, operations: {installationCompleted: '0', monitoringProbes: '0'}, messages: {sent: '0', failed: '0', expired: '0', cancelled: '0'}, latestEventAt: null, measuredThrough: null}});
       calls.push({path, body: route.request().postData() ? route.request().postDataJSON() : null});
       if (path.endsWith('/backups/list')) return route.fulfill({json: {venueId: route.request().postDataJSON().venueId, points: [{id: point, capturedAt: '2026-10-23T10:00:00.000Z', verification: 'verified', retention: 'daily', expiresAt: '2026-11-23T10:00:00.000Z', protection: 'fallback'}], nextCursor: 'older', defaultPointId: point, continuousRecovery: {recoverableAt: '2026-10-23T10:00:00.000Z', checkedAt: '2026-10-23T10:00:00.000Z', sourceNodeId: second}}});
       if (path.endsWith('/translation-consent')) return route.fulfill({json: {consents: []}});

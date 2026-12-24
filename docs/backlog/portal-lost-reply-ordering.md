@@ -22,18 +22,6 @@ its role in the historical CI failure remain open. On recurrence, compare
 the stop and proof requests with route teardown and server receipt.
 [Fix and experiments](https://github.com/waitron-io/waitron-cloud/pull/1422)
 
-## Usage rate-limit wait (D530)
-
-A usage wait and a translation-consent wait failed in the
-[same CI job](https://github.com/waitron-io/waitron-cloud/actions/runs/41183089824/job/124484426019) (PR #598). The
-usage failure lacked the request boundary. On recurrence use the named stage,
-endpoint events and controller snapshot to reproduce the usage wait before
-changing the fixture. A response event records headers, a finished event
-records completion, and neither establishes controller acceptance. Node subtest
-failures bypass the snapshot. Its 250 ms budget preserves the original
-four-second page wait and two-minute test deadline.
-[Usage evidence and controls](https://github.com/waitron-io/waitron-cloud/pull/836)
-
 ## Consent database waits (D530)
 
 The consent requests reached the server without a recorded completion. On

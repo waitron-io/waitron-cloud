@@ -50,9 +50,6 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (path.endsWith('/sessions')) return route.fulfill({json: {sessions: [{id, current: true, createdAt: stamp, lastUsedAt: stamp, expiresAt: expiry}]}});
         if (path.endsWith('/alerts')) return route.fulfill({json: {enabled: false, locale}});
         if (path.endsWith('/translation-consent')) return route.fulfill({json: {consents: []}});
-        if (path.endsWith('/usage/read')) return route.fulfill({json: {version: 1, organisationId: id,
-          storage: {currentBytes: '0', addedBytes: '0', removedBytes: '0'}, transfer: {uploadedBytes: '0', restoredBytes: '0'},
-          operations: {installationCompleted: '0', monitoringProbes: '0'}, messages: {sent: '0', failed: '0', expired: '0', cancelled: '0'}, latestEventAt: null, measuredThrough: null}});
         unexpected.push(path); return route.fulfill({status: 500, json: {error: 'unplanned_request'}});
       });
       await page.goto(`https://portal.test/${panel === 'recovery' ? 'recover#request=' + id : panel === 'remote' ? 'account/remote-access' : 'account/venues'}`);

@@ -2,7 +2,7 @@ import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
 import {remoteScreen} from './remote-screen.ts';
-import {alertScreen,monitoringScreen} from './alert-screen.ts';
+import {monitoringScreen} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
@@ -10,7 +10,6 @@ import {html,nothing} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import type {AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
-import {usageScreen} from './usage-screen.ts';
 export function installationScreen(app:PortalApp, remoteOnly = false){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
  const title=(i:AccountInstallation)=>i.overview?.venueName??`${c.venueTitle} · ${i.venueId.slice(0,8)}`;
@@ -63,6 +62,5 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
   ${repeat(removedPaidMail,i=>i.venueId,i=>html`<article class="installation"><h3>${title(i)}</h3>${withdrawPaidMail(i)}</article>`)}
   ${remoteOnly?html`<p role="status">${controller.paidMailWithdrawn?c.venuePaidSaved:nothing}</p>`:nothing}
   <wt-button .disabled=${disabled} @click=${()=>{void controller.load();}}>${c.refreshStatus}</wt-button>
-  ${remoteOnly ? nothing : usageScreen(app)}
- </section>${remoteOnly ? nothing : alertScreen(app)}`;
+ </section>`;
 }

@@ -91,6 +91,9 @@ test('secondary account controls start collapsed and remain available', async t 
   await page.goto(origin + '/account');
   const security = page.getByRole('region', {name: 'Account security', exact: true});
   await security.waitFor();
+  const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
+  assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
+    .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   const credentials = security.getByLabel('New password', {exact: true});
   const sessions = security.getByText('A session ends after 30 minutes without activity or after 12 hours, whichever comes first.', {exact: true});
   assert.equal(await credentials.isVisible(), false);
@@ -123,8 +126,7 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
   const detail=venue.getByText('No verified daily or monthly backup yet',{exact:true});
   const translation=venue.getByText('Menu translation',{exact:true});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});
-  assert.equal(await alerts.evaluate(element=>Boolean(document.querySelector('article.installation:last-of-type')!
-    .compareDocumentPosition(element)&Node.DOCUMENT_POSITION_FOLLOWING)),true);
+  assert.equal(await alerts.count(),0);
   assert.equal(await detail.isVisible(),false);
   assert.equal(await translation.isVisible(),false);
   await venue.locator('summary').filter({hasText:'Details'}).click();

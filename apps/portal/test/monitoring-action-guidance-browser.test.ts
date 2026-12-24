@@ -50,7 +50,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         body: '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="portal" class="portal"></div></body></html>'}));
       await page.route('**/api/account/**', route => {
         const request = route.request(), endpoint = new URL(request.url()).pathname.replace('/api/account', '');
-        if (request.method() !== 'GET' && !['/session/activity', '/usage/read', '/remote-access/status'].includes(endpoint)) writes.push(endpoint);
+        if (request.method() !== 'GET' && !['/session/activity', '/remote-access/status'].includes(endpoint)) writes.push(endpoint);
         if (endpoint === '/session' || endpoint === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
         if (endpoint === '/installations') return route.fulfill({json: {installations: [installation()]}});
         if (endpoint === '/remote-access/status') {

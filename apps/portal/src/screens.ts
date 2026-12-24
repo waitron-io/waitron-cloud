@@ -11,6 +11,7 @@ import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
+import {alertScreen} from './alert-screen.ts';
 import {accountSecurityScreen} from './account-security-screen.ts';
 import { html, nothing } from 'lit';
 import { submitOnEnter } from '@waitron-io/ui-core/submit-on-enter';
@@ -94,7 +95,7 @@ export function screen(app: PortalApp) {
       @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`;
     const accountContent = () => {
       switch (accountPage) {
-        case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${ownerTransferScreen(app)}${signout()}<p>${link('/forgot-password', c.forgot)}</p>`;
+        case 'account': return html`<p>${c.accountIntro}</p>${accountBusinessesScreen(app, countries, countryNames)}${accountSecurityScreen(app)}${alertScreen(app)}${ownerTransferScreen(app)}${signout()}<p>${link('/forgot-password', c.forgot)}</p>`;
         case 'venues': return html`${installationScreen(app)}${signout()}`;
         case 'remoteAccess': return html`${installationScreen(app, true)}${app.remote.installationId ? accountActionProofScreen(app, 2) : nothing}${signout()}`;
         case 'staffHistory': return html`<div class="staff-history">${staffHistoryScreen(app)}${app.staffHistory.error === 'permissionBusiness' ? nothing : signout()}</div>`;

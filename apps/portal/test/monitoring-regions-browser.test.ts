@@ -53,10 +53,9 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         body: '<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"></head><body><div id="portal" class="portal"></div></body></html>'}));
       await page.route('**/api/account/**', route => {
         const path = new URL(route.request().url()).pathname.replace('/api/account', '');
-        if (route.request().method() !== 'GET' && path !== '/session/activity' && path !== '/usage/read') writes.push(path);
+        if (route.request().method() !== 'GET' && path !== '/session/activity') writes.push(path);
         if (path === '/session' || path === '/session/activity') return route.fulfill({json: {accountId: 'owner', expiresAt: '2099-01-01T00:00:00Z'}});
         if (path === '/installations') return route.fulfill({json: {installations: installations()}});
-        if (path === '/usage/read') return route.fulfill({json: {version: 1, organisationId: '00000000-0000-4000-8000-000000000010', storage: {currentBytes: '0', addedBytes: '0', removedBytes: '0'}, transfer: {uploadedBytes: '0', restoredBytes: '0'}, operations: {installationCompleted: '0', monitoringProbes: '0'}, messages: {sent: '0', failed: '0', expired: '0', cancelled: '0'}, latestEventAt: null, measuredThrough: null}});
         if (path === '/alerts') return route.fulfill({json: {enabled: false, locale}});
         if (path === '/passkeys') return route.fulfill({json: {passkeys: []}});
         if (path === '/sessions') return route.fulfill({json: {sessions: []}});

@@ -7,7 +7,6 @@ import {chromium} from 'playwright';
 import {translations} from '../src/locale.ts';
 
 const id='20000000-0000-4000-8000-000000000001';
-const summary={version:1,organisationId:id,storage:{currentBytes:'1536',addedBytes:'0',removedBytes:'0'},transfer:{uploadedBytes:'0',restoredBytes:'0'},operations:{installationCompleted:'0',monitoringProbes:'0'},messages:{sent:'0',failed:'0',expired:'0',cancelled:'0'},latestEventAt:null,measuredThrough:'2026-10-24T00:00:00.000Z'};
 const bundle=await build({stdin:{contents:`
  import {applyTokens} from '@waitron-io/ui-core/tokens';
  import {PortalApp} from './src/app.ts';
@@ -32,7 +31,6 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
       if(new URL(route.request().url()).pathname==='/api/account/owner-transfers')return route.fulfill({json:{organisations:[],offers:[]}});
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:'2027-01-01T00:00:00.000Z'}});
-   if(path.endsWith('/usage/read'))return route.fulfill({json:summary});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[{installationId:id,venueId:id,organisationId:id,legalBusinessId:id,environment:'test',revision:0,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null})),overview:{organisationName:'Café Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null}}]}});
    if(path.endsWith('/authenticator'))return route.fulfill({json:{active:false,version:0,recoveryCodesRemaining:0,available:true}});
    if(path.endsWith('/passkeys'))return route.fulfill({json:{passkeys:[]}});
