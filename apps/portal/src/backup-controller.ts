@@ -18,7 +18,9 @@ export class BackupController {
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
  async open(venueId:string){if(!this.#account)return;this.close();this.venueId=venueId;await this.load();this.#changed();}
  close(){this.cancelDownload();this.#generation++;this.venueId=undefined;this.page=undefined;this.selected=undefined;this.selectedSource=undefined;this.pending=false;this.#listError=undefined;}
+ pendingDownload:(()=>void)|undefined;
  cancelDownload(){
+  this.pendingDownload=undefined;
   this.downloadError=undefined;
   this.#exportManifest=undefined;
   this.exporting=false;this.#download?.abort();this.#download=undefined;this.downloadProof=false;
@@ -40,7 +42,11 @@ export class BackupController {
   if(this.selected!==id)this.cancelDownload();
   this.selected=id;this.selectedSource='snapshot';this.#changed();
  }}
- resumeDownloadProof(){this.#finishProof?.(true);}
+ resumeDownloadProof(){
+  const start=this.pendingDownload;
+  this.pendingDownload=undefined;
+  if(start)start();else this.#finishProof?.(true);
+ }
  async download(action:BackupDownload,refreshProof?:()=>Promise<boolean>){
   const venueId=this.venueId,pointId=this.selected;
   if(!this.#account||!venueId||!pointId||!this.canDownload(action)||this.pending||this.#download||this.waiting)return;

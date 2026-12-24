@@ -601,12 +601,20 @@ export class PortalApp {
   async downloadBackup(action:BackupDownload){
     const b=this.backups,page=b.page,point=b.selected;
     if(!b.canDownload(action)||b.pending||b.downloading||b.waiting||this.actionProof.pending)return;
+    b.pendingDownload=undefined;
     b.downloadProof=true;
     const route=this.#route,proved=await this.#requireActionProof();
     if(route!==this.#route||page!==b.page||point!==b.selected||!b.downloadProof)return;
     if(this.actionProof.status?.methods.every(method=>method==='email'))b.downloadError='pairEnrollment';
-    else if(!proved)b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
-    else{b.downloadProof=false;await b.download(action,()=>this.#requireActionProof());return;}
+    else if(!proved){
+      b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
+      if(!this.actionProof.error&&this.actionProof.status)b.pendingDownload=async()=>{
+        await this.downloadBackup(action);
+        if(route===this.#route&&page===b.page&&point===b.selected&&!b.downloadProof&&document.activeElement===document.body)
+          this.root.querySelector<HTMLElement>(`[data-download="${action}"]`)?.focus();
+      };
+    }
+    else{b.downloadProof=false;if(action==='download-manifest')this.draw();await b.download(action,()=>this.#requireActionProof());return;}
     this.draw();
   }
   async startPaymentMethod(kind:'card'|'direct_debit'){

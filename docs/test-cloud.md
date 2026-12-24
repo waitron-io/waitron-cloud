@@ -1294,23 +1294,23 @@ rehearse restoring the encrypted backup on an isolated replacement. Save and
 check your copies before the deadline so you can use them after access closes.
 
 With [private staging](local-backups.md#use-disk-stages-for-the-local-publication-trial),
-you can also use **Download backup** for an unchecked or refused snapshot.
+you can also use **Download backup** for an unchecked or refused backup.
 You need a usable restore key in the copy and the matching recovery pack to
 open it. Saving a copy does not establish that it will restore. Cloud records
 the download in Activity and queues an email to the owner before sending the
 file, even if the transfer then stops. Retrying creates another entry.
 See the [owner download checks](../packages/account-http/test/backups.test.ts).
 
-Sign in as the owner of a synthetic test venue. Open **View snapshots** and
-choose a verified snapshot. Select **Download database** to save the venue’s
-SQLite database. If asked, confirm your sign-in and select **Download database**
-again. Your browser checks and opens the encrypted copy on your computer. Keep the
+Sign in as the owner of a synthetic test venue. Open **View backups** and
+choose a verified backup. Select **Download database** to save the venue’s
+SQLite database. If asked, confirm your sign-in. The download starts automatically.
+Your browser checks and opens the encrypted copy on your computer. Keep the
 saved database private because it can contain staff and customer records.
 
 Select **Download backup**, then **Download backup manifest** to keep a version 2
-encrypted copy of the same snapshot with its box state and checksum. Match the
-displayed master key name to your recovery pack. An older snapshot can
-name an earlier master key. A snapshot without a usable key record still offers
+encrypted copy of the same backup with its box state and checksum. Match the
+displayed master key name to your recovery pack. An older backup can
+name an earlier master key. A backup without a usable key record still offers
 **Download database**. The manifest gives the capture time and SHA-256 checksum
 of the file you just saved. Later changes may be missing. After
 service ends, Backups reminds you to keep your fiscal records and check your copies

@@ -39,20 +39,20 @@ export function backupScreen(app:PortalApp,venueId:string){
   ${b.error&&!refusal?html`<p role="alert">${c[b.error]}</p>`:nothing}${permissionActions(app,b.error)}
   ${b.pending||b.downloading?html`<p role="status">${c.wait}</p>`:nothing}
   ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}
-  ${b.page&&!b.page.points.length?html`<p>${c.noSnapshots}</p>`:nothing}
+  ${b.page&&!b.page.points.length?html`<p>${c.noBackups}</p>`:nothing}
   ${b.page?.points.length?html`<div class="business-choice"><label for="snapshot-choice">${c.chooseSnapshot}</label><select id="snapshot-choice" ?disabled=${disabled} @change=${(e:Event)=>b.select((e.target as HTMLSelectElement).value)}>${!selected?html`<option value="" disabled selected>${c.chooseSnapshot}</option>`:nothing}${b.page.points.map(p=>html`<option value=${p.id} .selected=${p.id===b.selected}>${date(p.capturedAt)} · ${result(p)} · ${p.id.slice(0,8)}</option>`)}</select></div>`:nothing}
   ${selected?html`<dl><dt>${c.snapshotCaptured}</dt><dd><time datetime=${selected.capturedAt}>${date(selected.capturedAt)}</time></dd>
     ${selected.practiceUntil?html`<dt>${c.snapshotKeptUntil}</dt><dd><time datetime=${selected.practiceUntil}>${date(selected.practiceUntil)}</time></dd>`
     :html`<dt>${c.snapshotCheck}</dt><dd>${states[selected.verification]}</dd>
     <dt>${c.snapshotRetention}</dt><dd>${selected.retention==='daily'?c.snapshotDaily:c.snapshotMonthly}</dd><dt>${c.snapshotExpiry}</dt><dd><time datetime=${selected.expiresAt}>${date(selected.expiresAt)}</time></dd>`}
-    <dt>${c.snapshotIdentifier}</dt><dd>${selected.id}</dd></dl>
+    <dt>${c.backupIdentifier}</dt><dd>${selected.id}</dd></dl>
     ${selected.practiceUntil&&selected.verification!=='failed'?nothing:html`<p>${selected.verification==='verified'?c.snapshotDataChecked:selected.verification==='failed'?c.snapshotIntegrityFailed:c.snapshotCheckUnavailable}</p>`}
     ${!selected.practiceUntil&&selected.protection?html`<p>${selected.protection==='recovery'?c.snapshotRecoveryHold:c.snapshotFallback}</p>`:nothing}`:nothing}
   ${preparationOnly?nothing:html`<p class="help">${c.snapshotRetentionHelp}</p>`}
   ${actions?html`<p>${c.snapshotLaterChanges}</p><wt-form-actions class="in-place" .error=${refusal&&refusal!=='snapshotDownloadProof'?c[refusal]:''}>
-   ${b.canDownload('download-database')?html`<wt-button .disabled=${disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download-database');}}>${c.snapshotDownloadDatabase}</wt-button>`:nothing}
-   ${b.canDownload('download')?html`<wt-button .loading=${loading} .disabled=${!loading&&(disabled||app.actionProof.pending)} @click=${()=>{void app.downloadBackup('download');}}>${c.snapshotDownload}</wt-button>`:nothing}
-   ${b.canDownload('download-manifest')?html`<wt-button .disabled=${!exported||disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download-manifest');}}>${c.snapshotDownloadManifest}</wt-button>`:nothing}</wt-form-actions>
+   ${b.canDownload('download-database')?html`<wt-button data-download="download-database" .disabled=${disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download-database');}}>${c.snapshotDownloadDatabase}</wt-button>`:nothing}
+   ${b.canDownload('download')?html`<wt-button data-download="download" .loading=${loading} .disabled=${!loading&&(disabled||app.actionProof.pending)} @click=${()=>{void app.downloadBackup('download');}}>${c.snapshotDownload}</wt-button>`:nothing}
+   ${b.canDownload('download-manifest')?html`<wt-button data-download="download-manifest" .disabled=${!exported||disabled||app.actionProof.pending} @click=${()=>{void app.downloadBackup('download-manifest');}}>${c.snapshotDownloadManifest}</wt-button>`:nothing}</wt-form-actions>
    ${exported?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(exported)}</span></p>`:nothing}
    ${b.downloadProof?(b.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:accountActionProofScreen(app)):nothing}`:nothing}
   <div class="snapshot-actions"><wt-button .disabled=${disabled} @click=${()=>{void b.load();}}>${c.latestSnapshots}</wt-button>

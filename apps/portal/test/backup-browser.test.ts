@@ -16,8 +16,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const context=await f.browser.newContext({locale,timezoneId:'Europe/Madrid',colorScheme:'light',viewport}),page=await context.newPage();page.setDefaultTimeout(4000);const c=translations[locale];
   await page.goto(f.origin+'/login');await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
-  const browse=locale==='en'?'View snapshots':'Ver instantáneas',refresh=locale==='en'?'Latest snapshots':'Últimas instantáneas',older=locale==='en'?'Older snapshots':'Instantáneas anteriores',choose=locale==='en'?'Choose a snapshot':'Elige una instantánea';
-  await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No snapshots have been stored for this venue.':'No se han guardado instantáneas de este local.',{exact:true}).waitFor();
+  const browse=locale==='en'?'View backups':'Ver copias de seguridad',refresh=locale==='en'?'Latest backups':'Últimas copias de seguridad',older=locale==='en'?'Older backups':'Copias de seguridad anteriores',choose=locale==='en'?'Choose a backup':'Elige una copia de seguridad';
+  await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No backups have been stored for this venue.':'No se han guardado copias de seguridad de este local.',{exact:true}).waitFor();
+  await page.getByRole('heading',{name:locale==='en'?'Backup history':'Historial de copias de seguridad',exact:true}).waitFor();
   await f.db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','catalogue-browser','local')",[v.venueId,v.installationId]);await f.db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'unusable-fixture')",[v.venueId]);
   let verifiedId='',failedId='';
   for(let n=0;n<52;n++){
@@ -27,7 +28,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await admitPointFixture(f.db.pool,verifiedId);
   await page.getByRole('button',{name:refresh,exact:true}).click();const choices=page.getByLabel(choose,{exact:true});await choices.waitFor();assert.equal(await choices.locator('option').count(),50);assert.equal(await choices.inputValue(),verifiedId);
   await page.getByText(locale==='en'?'Verified':'Verificada',{exact:true}).waitFor();await choices.selectOption({index:0});await page.getByText(locale==='en'?'Awaiting verification':'Pendiente de verificación',{exact:true}).waitFor();
-  await page.getByText(locale==='en'?'To restore a snapshot, open the Cloud recovery link from the replacement server’s setup screen.':'Para restaurar una instantánea, abre el enlace de recuperación de Cloud desde la configuración del servidor de sustitución.',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'To restore a backup, open the Cloud recovery link from the replacement server’s setup screen.':'Para restaurar una copia de seguridad, abre el enlace de recuperación de Cloud desde la configuración del servidor de sustitución.',{exact:true}).waitFor();
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);await page.screenshot({path:new URL(`../dist/backups-${locale}.png`,import.meta.url).pathname,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth).map(e=>({tag:e.tagName,width:e.getBoundingClientRect().width})))));
   await page.getByRole('button',{name:older,exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('#snapshot-choice option').length===2);assert.equal(await page.getByRole('button',{name:older,exact:true}).count(),0);
   await page.getByRole('button',{name:refresh,exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('#snapshot-choice option').length===50);
@@ -56,7 +57,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const captureWindow=async(state:string)=>{
    for(const colorScheme of ['light','dark'] as const)for(const width of [390,1280]){
     await page.emulateMedia({colorScheme});await page.setViewportSize({width,height:900});
-    await choices.evaluate(element=>element.scrollIntoView({block:'start'}));
+    await (state==='proof'?page.locator('#action-proof-heading'):choices).evaluate(element=>element.scrollIntoView({block:'start'}));
     assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
     await page.screenshot({path:new URL(`../dist/backup-exit-${locale}-${colorScheme}-${width}-${state}.png`,import.meta.url).pathname,fullPage:true});
    }
@@ -69,13 +70,19 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    assert.deepEqual(route.request().postDataJSON(),{kind:'recovery',code:'1'.repeat(32)});
    proof=true;return route.fulfill({status:204});
   });
+  let exportsStarted=0;
   const payload={keyRecords:[numberedKeyRecord]};
   const archive=backupBytes(payload),key=recoveryKey+'\n';
   const manifest=backupManifest(archive);
   const bytes=Buffer.from(await readFile(new URL('./fixtures/waitron-version-2.backup.b64',import.meta.url),'utf8'),'base64');
   const filename=`waitron-20260101T120000Z-box-${verifiedId}.backup.enc`;
-  await page.route('**/api/account/backups/export',route=>{
+  await page.route('**/api/account/backups/export',async route=>{
    assert.equal(route.request().method(),'POST');assert.ok(route.request().headers()['x-csrf-token']);
+   exportsStarted++;
+   if(exportsStarted===1){
+    await page.waitForFunction(()=>document.querySelector<HTMLElement & {loading:boolean}>('[data-download="download"]')?.loading);
+    await captureWindow('loading');
+   }
    const body=route.request().postDataJSON();assert.equal(body.venueId,v.venueId);
    if(body.pointId!==verifiedId)return route.fulfill({status:400,json:{error:'restore_key_unavailable'}});
    return route.fulfill({body:bytes,contentType:'application/octet-stream',headers:{
@@ -105,13 +112,23 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.getByText(locale==='en'?'Later changes may be missing.':'Puede que falten cambios posteriores.',{exact:true}).waitFor();
   await captureWindow('open');
   assert.deepEqual(page.viewportSize(),viewport);
-  await saveDatabase.click();
   const proofPrompt=page.locator('#action-proof-heading');
+  const code=page.locator('wt-input[name=actionProofCode] input');
+  const confirm=page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true});
+  await saveArchive.click();
+  await proofPrompt.waitFor();
+  await code.fill('123');
+  await confirm.click();
+  await page.locator('.action-proof [role=alert]').filter({hasText:c.factorCodeInvalid}).waitFor();
+  assert.equal(exportsStarted,0);
+  await choices.selectOption({index:0});
+  await proofPrompt.waitFor({state:'hidden'});
+  await choices.selectOption(verifiedId);
+  await saveDatabase.click();
   await proofPrompt.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');
-  await page.locator('wt-input[name=actionProofCode] input').fill('1'.repeat(32));
-  await page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true}).click();
-  await page.getByText(c.actionProofReady,{exact:true}).waitFor();
-  const [database]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveDatabase.click()]);
+  await code.fill('1'.repeat(32));
+  const [database]=await Promise.all([page.waitForEvent('download',{timeout:5000}),confirm.click()]);
+  assert.equal(exportsStarted,0);
   assert.equal(database.suggestedFilename(),`waitron-backup-${verifiedId}.venue.db`);
   assert.deepEqual(await readFile((await database.path())!),venueDatabase);
   const stageIsPresent = async (expected:boolean) => {
@@ -129,7 +146,14 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.locator('wt-form-actions.in-place').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.getByText('Gateway Timeout').count(),0);
   assert.equal(await saveArchive.isEnabled(),true);
-  const [copy]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveArchive.click()]);
+  proof=false;
+  await saveArchive.click();
+  await proofPrompt.waitFor();
+  await captureWindow('proof');
+  await code.fill('1'.repeat(32));
+  const [copy]=await Promise.all([page.waitForEvent('download',{timeout:15000}),confirm.click()]);
+  assert.equal(exportsStarted,1);
+  await page.waitForFunction(()=>document.activeElement?.getAttribute('data-download')==='download');
   assert.equal(copy.suggestedFilename(),filename);
   const saved=await readFile((await copy.path())!);
   assert.deepEqual(openBackupExport(saved),backupPayload(payload));
@@ -140,6 +164,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    ...JSON.parse(manifest),capturedAt,archiveVersion:2,archiveSha256:createHash('sha256').update(saved).digest('hex'),
    masterKeyId:'0011223344556677',masterKeyDay:'2026-11-23',
   });
+  assert.equal(await proofPrompt.count(),0);
   await captureWindow('saved');
   await choices.selectOption({index:0});
   let unexpected=0;
@@ -263,7 +288,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   assert.ok((await choices.locator(`option[value="${verifiedId}"]`).innerText()).includes(` · ${preparation} · ${verifiedId.slice(0,8)}`));
   await choices.selectOption(verifiedId);
   const details=page.getByRole('region',{name:c.snapshotHistory,exact:true}).locator('dl dt');
-  assert.deepEqual(await details.allTextContents(),[c.snapshotCaptured,locale==='en'?'Kept until':'Se conserva hasta',c.snapshotIdentifier]);
+  assert.deepEqual(await details.allTextContents(),[c.snapshotCaptured,locale==='en'?'Kept until':'Se conserva hasta',locale==='en'?'Backup identifier':'Identificador de la copia de seguridad']);
   assert.equal(await saveDatabase.count(),0);
   await saveArchive.waitFor();
   assert.equal(await history.getByText(c.snapshotIntegrityFailed,{exact:true}).count(),0);
