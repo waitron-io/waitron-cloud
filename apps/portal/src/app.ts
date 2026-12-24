@@ -210,7 +210,10 @@ export class PortalApp {
     });
     window.addEventListener('pagehide', () => { this.staffEmail.open(); this.#staffEmailSignin=false; this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
     document.addEventListener('visibilitychange', () => { if (!document.hidden) void this.#returnEndedSetup(); });
+    // Fires when the browser gives up leaving, for instance on its Stop button. Without it, a reload frees the page.
+    (window as {navigation?: EventTarget}).navigation?.addEventListener('navigateerror', () => this.#leaving(false));
     window.addEventListener('pageshow', event => {
+      if (event.persisted) this.#leaving(false);
       void this.#returnEndedSetup();
       if (event.persisted) {
         this.session = this.#session();
@@ -246,11 +249,7 @@ export class PortalApp {
   }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
-    if (this.path === '/login' && this.setupPairing && !this.#setupEnded && state.kind === 'authenticated'
-      && !state.enrollmentRequired && !this.#setupEnrollment && !this.#setupResumeAttempted) {
-      this.#setupResumeAttempted = true;
-      void this.returnToSetup(false, true);
-    }
+    this.#resumeSetup(state);
     if (state.kind !== 'authenticated' || this.#passkeyAddRequest?.accountId !== state.accountId) {
       this.#passkeyAddRequest = undefined;
     }
@@ -320,13 +319,19 @@ export class PortalApp {
     else this.draw();
     this.#offerPasskeys();
   }
+  #resumeSetup(state = this.session.state) {
+    if (this.path !== '/login' || !this.setupPairing || this.#setupEnded || state.kind !== 'authenticated'
+      || state.enrollmentRequired || this.#setupEnrollment || this.#setupResumeAttempted) return;
+    this.#setupResumeAttempted = true;
+    void this.returnToSetup(false, true);
+  }
   #loadBusinessOptions() {
     if (this.businesses.attempted) return;
     if (this.accountPage === 'account' || this.accountPage === 'staffHistory' || (this.path === '/connect' && this.pairing.loaded && !this.pairing.businesses.length))
       void this.businesses.request('/businesses');
   }
   #offerPasskeys() {
-    if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered) return;
+    if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length) return;
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
   }
@@ -736,15 +741,17 @@ export class PortalApp {
     clearTimeout(this.#setupTimer);
     // A clock moved back must not put the end more than an hour away.
     this.#setupEndsAt = Math.min(this.#setupEndsAt, Date.now() + setupLifetimeMs);
-    if (this.setupPairing) this.#setupTimer = setTimeout(() => void this.#returnEndedSetup(), Math.max(0, delay ?? this.#setupEndsAt - Date.now()));
+    // Once the wait is over Cloud is asked, whatever this device's clock says by then.
+    if (this.setupPairing) this.#setupTimer = setTimeout(() => { this.#setupEndsAt = 0; void this.#returnEndedSetup(); }, Math.max(0, delay ?? this.#setupEndsAt - Date.now()));
   }
   /** True when the request is still live, so a press can go on. */
   async #returnEndedSetup(press = false): Promise<boolean> {
     if (!this.#setupEnded) { this.#watchSetup(); return true; }
-    if (this.#setupReturn) return this.#setupReturn;
-    if (this.#setupReturnHeld()) return false;
-    this.#setupReturn = this.#askEndedSetup(this.setupPairing!, press);
-    try { return await this.#setupReturn; } finally { this.#setupReturn = undefined; }
+    if (!this.#setupReturn && this.#setupReturnHeld()) return false;
+    this.#setupReturn ??= this.#askEndedSetup(this.setupPairing!, press).finally(() => { this.#setupReturn = undefined; });
+    const live = await this.#setupReturn;
+    if (press && !live && this.error === 'pairUnavailable') this.#focusRefusal();
+    return live;
   }
   #setupReturnHeld() {
     // Recovery codes are shown once, so only their own button leaves the page.
@@ -761,21 +768,23 @@ export class PortalApp {
     if (this.setupPairing?.requestId !== requestId) return false;
     if (route !== this.#route) { this.#watchSetup(0); return false; }
     if (press) this.pending = false;
-    const shown = this.error === 'pairUnavailable' && this.returnRow === 'back';
     if (reply.ok && reply.value.remainingMs !== undefined) {
       this.#setupEndsAt = Date.now() + reply.value.remainingMs;
       storeSetupPairingLink(link, this.#setupEndsAt);
       this.#watchSetup();
-      if (shown) this.error = undefined;
+      if (this.error === 'pairUnavailable' && this.returnRow === 'back') this.error = undefined;
       this.draw();
+      if (!press) this.#resumeSetup();
       return true;
     }
     if (this.#setupReturnHeld()) return false;
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, true)) return false;
-    if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);
     this.error = 'pairUnavailable'; this.returnRow = 'back';
+    if (!reply.ok && reply.code === 'pairing_unavailable') {
+      // Someone else's sign-in used it, so this is now an ordinary sign-in page.
+      forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;
+    } else if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);
     this.draw();
-    if (press) this.#focusRefusal(); else if (!shown) this.#focusUnlessTyping();
     return false;
   }
   #request: typeof accountRequest = async <T>(...args: Parameters<typeof accountRequest>) => {
@@ -791,8 +800,15 @@ export class PortalApp {
       || !(cancel ? ['access_denied', 'expired'].includes(url.searchParams.get('error') ?? '')
         : /^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('code') ?? ''))) return false;
     forgetSetupPairingLink();
+    this.#leaving(true);
     location.replace(url.href);
     return true;
+  }
+  /** A slow box leaves this page on screen: recovery codes shown now would be lost, so nothing can be pressed. */
+  #leaving(leaving: boolean) {
+    if (this.root.inert === leaving) return;
+    this.root.inert = this.pending = leaving;
+    this.draw();
   }
   async returnToSetup(cancel = false, resume = false, passkey = false) {
     const link = this.setupPairing;
@@ -847,7 +863,7 @@ export class PortalApp {
   async manageFactor(action:'begin'|'activate'|'regenerate'|'remove'|'cancel'|'refresh',passkeyRecovery=false){
     this.readFields();const route=this.#route;
     if(!['activate','cancel','refresh'].includes(action)&&!await this.#requireActionProof())return;
-    if(route!==this.#route)return;
+    if(route!==this.#route||this.pending)return;
     if(action==='begin'||action==='cancel'||action==='refresh'){await this.authenticator[action]();if(route===this.#route){this.draw();this.focusHeading();}return;}
     const result=await this.authenticator[action]();if(route!==this.#route)return;
     if(!result){
