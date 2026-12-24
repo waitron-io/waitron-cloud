@@ -163,6 +163,19 @@ test('early setup resumes only with the same account and installation key after 
   assert.equal((await db.pool.query('SELECT 1 FROM installations')).rowCount, 1);
 });
 
+test('early setup accepts a second live request with the same account and installation key', async () => {
+  const store = new SetupPairingStore(db.pool);
+  const older = await boundSetupBox(store, 'B12345678', 'Café Sol', {version: 5});
+  const newer = await boundSetupBox(store, 'B12345678', 'Café Sol', {version: 5, publicKey: older.base.publicKey});
+  assert.ok(older.redeemed.provisionalRegistration);
+  assert.deepEqual(newer.redeemed.provisionalRegistration, older.redeemed.provisionalRegistration);
+  assert.equal((await store.status({...older.base, action: 'status', args: []})).state, 'account_bound');
+  assert.deepEqual((await store.complete(newer.complete, newer.settings, 'ES')).registration, older.redeemed.provisionalRegistration);
+  await unavailable(store.status({...older.base, action: 'status', args: []}));
+  await unavailable(store.complete(older.complete, older.settings, 'ES'));
+  for (const table of ['venues', 'installations']) assert.equal((await db.pool.query(`SELECT 1 FROM ${table}`)).rowCount, 1);
+});
+
 test('setup pairing uses the empty business created at signup and fills its tax number', async () => {
   const store = new SetupPairingStore(db.pool);
   const box = await boundSetupBox(store, 'B-1234 5678', 'Café Sol');
