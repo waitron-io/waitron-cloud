@@ -26,9 +26,14 @@ activation.
   Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
   email service, the checker's private disk space and a
   [checker built from the boxes' release](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
-  The committed checkers are still old: `target.json` is Waitron `8eed667ab0`, repeated in
-  `backup-verifier-runtime.mjs` and `verification-target.ts`; `amazon-test-target.json` and
-  `streamed-target.json` are `71daa2410a`. Their first rebuild waits for Waitron #7016.
+  The Amazon and LAN checkers (`amazon-test-target.json` and `streamed-target.json`) are built from
+  Waitron `948e12ea6e`, which marks its backups, and
+  [passed copies made by it](../backup-verifier-containment.md#change-the-worker-with-the-checker)
+  on a Mac. The Amazon test Cloud and the LAN worker still have to be switched to them, and
+  the service rehearsals that read these files have not been run with them. A later Waitron can need another rebuild even
+  without a database change:
+  [when to switch](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release). `target.json` stays at Waitron `8eed667ab0`, repeated in
+  `backup-verifier-runtime.mjs` and `verification-target.ts`, because the older rehearsals use it.
   Nothing emails the operator when a box loses contact altogether: a closed restaurant
   looks the same. At the first size warning, start the year-sized work below.
 - **Year-sized backups.** Keep the test Cloud's 512 MiB limit until a genuine year-sized backup
@@ -36,11 +41,11 @@ activation.
   synthetic database, about 1 GB compressed, and ask Lane I for private transfer into one isolated
   55-minute Linux slot (an estimate). At the measured growth a venue reaches the 4 GiB expanded
   limit after about 15–16 months; Cloud then reports capture failure and keeps the last copy.
-  The pinned LAN checker verified an encrypted archive of exactly 512 MiB with a 1 GiB memory
-  limit and private disk scratch following the
+  The earlier LAN checker, from Waitron `71daa2410a`, verified an encrypted archive of exactly
+  512 MiB with a 1 GiB memory limit and private disk scratch following the
   [local qualification](../superpowers/plans/2026-11-26-d642-large-download-qualification.md#verify-a-512-mib-backup-on-the-lan-worker).
   The year-sized capture, preview and staging still need testing.
-- **Fiscal verification** passed on a small synthetic Spanish archive with the pinned LAN
+- **Fiscal verification** passed on a small synthetic Spanish archive with that earlier LAN
   checker during the same local qualification. Qualification in the deployed service stays open.
 - **Deployment measurements:** uplink bandwidth, spool volume, shutdown latency during copy and
   encryption, provider policies, transfer interruption, expiry and cancellation at scale, worker

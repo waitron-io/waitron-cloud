@@ -264,6 +264,10 @@ therefore has the technical ability to unlock these backups. Staff access still
 requires the agreed approval and audit controls; service access does not grant staff
 routine access to customer data.
 
+24 December 2026: restoring a retained snapshot also needs the venue's master key, from its recovery pack
+([contract](waitron-integration-contract.md#the-mark-in-each-backup)). Cloud's key opens the database copy,
+but not the sealed `secrets.env` or `backup.env`.
+
 This builds on existing Waitron decisions. The continuous stream uses provider
 encryption under a per-venue key, and the cloud-node design assigns vault-key delivery
 to a Cloud secrets service using machine identity. The new decision extends managed
@@ -282,7 +286,7 @@ TLS private keys distinct in the integration contract. Authorising managed recov
 does not settle which individual secrets are captured or change the proposed
 venue-only custody of staff TLS private keys. Define per-secret capture, delivery
 and replacement rules, and test recovery without the original server or a saved
-backup key. The backup format and module restore hooks remain Waitron's responsibility.
+backup key (a retained snapshot also needs the venue's master key). The backup format and module restore hooks remain Waitron's responsibility.
 
 ## Venue identity and server replacement
 
