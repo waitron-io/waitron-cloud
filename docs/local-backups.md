@@ -5,6 +5,17 @@ For non-activating archive verification and separately authorised recovery, use 
 [existing joint and paired proofs](test-cloud.md#backup-verifier-boundary).
 The legacy runner creates no AWS resources and requires no live customer credentials.
 
+## Check practice backups after go-live
+
+Run the [account test](../packages/account-http/test/backups.test.ts) from the repository root.
+
+```sh
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test --test-name-pattern='only an unexpired practice' test/backups.test.ts
+```
+
+The test switches a practice venue to production, then moves the deadline
+to check access on either side while the file remains in storage.
+
 ## Exercise test free and paid plans
 
 The opt-in test plan boundary rejects new backup provisioning, capture reservation,

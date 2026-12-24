@@ -242,6 +242,22 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   assert.equal(await saveManifest.count(),0);
   assert.equal(await warning.count(),0);
   await captureWindow('ended');
+  serviceEnded=false;
+  expired=false;
+  await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[v.venueId]);
+  await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
+  await page.getByRole('button',{name:refresh,exact:true}).click();
+  await choices.locator('option').filter({hasText:locale==='en'?'Practice':'Práctica'}).first().waitFor({state:'attached'});
+  assert.equal(await choices.inputValue(),'');
+  assert.equal(await saveArchive.count(),0);
+  await choices.selectOption(verifiedId);
+  const details=page.getByRole('region',{name:c.snapshotHistory,exact:true}).locator('dl dt');
+  assert.deepEqual(await details.allTextContents(),[c.snapshotCaptured,locale==='en'?'Kept until':'Se conserva hasta',c.snapshotIdentifier]);
+  assert.equal(await saveDatabase.count(),0);
+  await saveArchive.waitFor();
+  await captureWindow('practice');
+  const [practiceFile]=await Promise.all([page.waitForEvent('download'),saveArchive.click()]);
+  assert.equal(practiceFile.suggestedFilename(),filename);
   await page.unroute('**/api/account/backups/list',flag);
   await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:refresh,exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await choices.count(),0);
  }finally{await f.close();}

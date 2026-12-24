@@ -78,7 +78,7 @@ Return `practiceUntil`. In date order replace the result with “Practice” / �
 
 **Test first**
 
-- `account-http/test/{pairing,backups}.test.ts` — failed switch rolls back both fields. List and download on day 29, neither on day 31 even with cleanup paused. Deny both to another owner, staff, signed-out users or anyone without fresh proof. Reject damage. No real copy qualifies through this exception.
+- `account-http/test/{pairing,backups}.test.ts` — failed switch rolls back both fields. List and download on day 29, neither on day 31 even with cleanup paused. Deny both to another owner, staff and signed-out users. Watcher, 24 Dec 03:34 in lane E questions.md, requires fresh proof only for download. Reject damage. No real copy qualifies through this exception.
 - `backups/test/{catalogue,worker,recovery}.test.ts` — survive ordinary expiry through day 29, clean up by day 31, retain old key until last kept copy goes. Even without real copies, never verify, offer for Cloud restore, default to or count a practice copy as newest.
 - `portal/test/backup-{controller,browser,qualification-browser}.test.ts` — labels, details, explicit choice and restore filename. A live box cannot reset from its screen. Restore on a second empty box by USB with the practice pack and three confirmations. Expect Preparation, data and staff sign-in. Reject the real pack and Cloud sign-in or Connect to the now-real venue.
 

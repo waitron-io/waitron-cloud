@@ -220,6 +220,8 @@ async function active(client: PoolClient, id: string, mode: PlanMode, customerOn
 }
 const metadataColumns = `p.id,p.venue_id AS "venueId",p.installation_id AS "installationId",p.key_version AS "keyVersion",p.kind,p.object_key AS "objectKey",p.digest,p.size,p.captured_at AS "capturedAt",p.retention,p.source_node_id AS "sourceNodeId",p.modules,p.deleting,p.deleted_at AS "deletedAt"`;
 const pointColumns = `${metadataColumns},CASE WHEN p.kind='snapshot' THEN COALESCE(q.current_verification,'pending') ELSE p.verification END AS verification`;
+export const keptPracticeSql = `p.deleting AND p.keep_until > clock_timestamp()
+  AND EXISTS (SELECT 1 FROM venues v WHERE v.id=p.venue_id AND v.environment='production')`;
 const qualifiedPoints = `backup_points p LEFT JOIN backup_point_qualification q ON q.point_id=p.id`;
 type StoredPoint = Omit<BackupPoint, "size" | "capturedAt" | "deletedAt"> & {
   size: string | number;
@@ -355,7 +357,8 @@ export class BackupCatalogue {
     await lockVerificationPolicy(client);
     const storage = location(await lockBackupLocation(client, venueId, exporting));
     const {rows:[row]} = await client.query<StoredPoint>(`SELECT ${pointColumns} FROM ${qualifiedPoints}
-      WHERE p.id=$1 AND p.venue_id=$2 AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL`, [pointId, venueId]);
+      WHERE p.id=$1 AND p.venue_id=$2 AND p.kind='snapshot' AND p.deleted_at IS NULL
+        AND (NOT p.deleting OR ($3 AND ${keptPracticeSql}))`, [pointId, venueId, exporting]);
     if (!row) backupFail('unavailable');
     const selected = decodedPoint(row);
     if (!exporting && selected.verification !== 'verified') backupFail('unverified');
@@ -836,6 +839,7 @@ export class BackupCatalogue {
       const result = await client.query(
         `SELECT p.id,p.object_key FROM backup_points p WHERE p.venue_id=$1 AND p.deleted_at IS NULL
     AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
+    AND (p.keep_until IS NULL OR p.keep_until <= $2)
     AND (p.deleting OR ((${retentionExpirySql})<=$2
      AND p.id IS DISTINCT FROM (SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY EXISTS(SELECT 1 FROM backup_verifications v WHERE v.point_id=q.id AND v.outcome='verified') DESC,q.captured_at DESC,q.id DESC LIMIT 1)))
     ORDER BY p.deleting DESC,p.captured_at,p.id LIMIT 1`,
@@ -883,6 +887,7 @@ export class BackupCatalogue {
       const l=await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
       const row=(await client.query(`SELECT c.id,EXISTS(SELECT 1 FROM backup_points p WHERE p.id=c.id) AS published
         FROM backup_captures c WHERE c.venue_id=$1 AND c.cleaned_at IS NULL
+        AND NOT EXISTS(SELECT 1 FROM backup_points p WHERE p.id=c.id AND p.deleted_at IS NULL AND p.keep_until>clock_timestamp())
         AND(c.expired_at IS NOT NULL OR c.created_at+interval '24 hours 16 minutes'<=clock_timestamp())
         ORDER BY c.created_at,c.id LIMIT 1`,[venueId])).rows[0];
       if(!row)return null;

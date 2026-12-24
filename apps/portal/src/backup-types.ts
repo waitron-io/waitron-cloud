@@ -1,4 +1,4 @@
-export interface BackupPointView {id:string;capturedAt:string;expiresAt:string;verification:'pending'|'verified'|'failed';retention:'daily'|'monthly';protection:'fallback'|'recovery'|null;}
+export interface BackupPointView {practiceUntil?:string;id:string;capturedAt:string;expiresAt:string;verification:'pending'|'verified'|'failed';retention:'daily'|'monthly';protection:'fallback'|'recovery'|null;}
 export interface ContinuousRecoveryView {recoverableAt:string;checkedAt:string;sourceNodeId:string;}
 interface ExitRecoveryView {effectiveEndAt:string;deadlineAt:string;expired:boolean;}
 export interface BackupPage {venueId:string;points:BackupPointView[];nextCursor:string|null;defaultPointId:string|null;continuousRecovery:ContinuousRecoveryView|null;exportAvailable?:true;exitDownloadAvailable?:true;exitRecovery?:ExitRecoveryView;}
@@ -13,7 +13,7 @@ export function validBackupPage(value:unknown):value is BackupPage{
   &&(exit===undefined||!!exit&&typeof exit==='object'&&!Array.isArray(exit)&&keys(exit,['effectiveEndAt','deadlineAt','expired'])&&date(exit.effectiveEndAt)&&date(exit.deadlineAt)&&typeof exit.expired==='boolean')
   &&(stream===null||!!stream&&typeof stream==='object'&&!Array.isArray(stream)&&keys(stream as Record<string,unknown>,['recoverableAt','checkedAt','sourceNodeId'])&&date((stream as Record<string,unknown>).recoverableAt)&&date((stream as Record<string,unknown>).checkedAt)&&id((stream as Record<string,unknown>).sourceNodeId))
   &&(v.defaultPointId===null||id(v.defaultPointId))&&(v.nextCursor===null||(typeof v.nextCursor==='string'&&/^[A-Za-z0-9_-]{1,256}$/.test(v.nextCursor)))
-  &&Array.isArray(v.points)&&v.points.length<=50&&new Set(v.points.map(p=>p?.id)).size===v.points.length&&v.points.every(p=>p&&typeof p==='object'&&!Array.isArray(p)&&keys(p,['id','capturedAt','expiresAt','retention','verification','protection'])&&id(p.id)&&date(p.capturedAt)&&date(p.expiresAt)&&['pending','verified','failed'].includes(p.verification as string)&&['daily','monthly'].includes(p.retention as string)&&(p.protection===null||['fallback','recovery'].includes(p.protection as string)));
+  &&Array.isArray(v.points)&&v.points.length<=50&&new Set(v.points.map(p=>p?.id)).size===v.points.length&&v.points.every(p=>p&&typeof p==='object'&&!Array.isArray(p)&&keys(p,['id','capturedAt','expiresAt','retention','verification','protection',...(date(p.practiceUntil)?['practiceUntil']:[])])&&id(p.id)&&date(p.capturedAt)&&date(p.expiresAt)&&['pending','verified','failed'].includes(p.verification as string)&&['daily','monthly'].includes(p.retention as string)&&(p.protection===null||['fallback','recovery'].includes(p.protection as string)));
 }
 export type BackupDownload = 'download'|'download-manifest'|'download-database';
 export const backupArchiveLimit = 512 * 1024 ** 2;

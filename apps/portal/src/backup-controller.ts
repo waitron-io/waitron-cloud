@@ -29,7 +29,7 @@ export class BackupController {
  canDownload(action:BackupDownload){
   const point=this.page?.points.find(p=>p.id===this.selected);
   return !!point&&(action==='download'?this.page?.exportAvailable===true:
-   this.page?.exitDownloadAvailable===true&&point.verification==='verified'&&
+   !point.practiceUntil&&this.page?.exitDownloadAvailable===true&&point.verification==='verified'&&
    (action!=='download-manifest'||this.page.exportAvailable===true));
  }
  selectContinuous(){if(this.page?.continuousRecovery){this.cancelDownload();this.selectedSource='continuous';this.#changed();}}
@@ -92,7 +92,11 @@ export class BackupController {
   const result=await this.#request<BackupPage>('/backups/list',{venueId,...(next?{cursor:this.page!.nextCursor!}:{})});
   if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&result.value.venueId===venueId){
-   const previousSource=this.selectedSource,previousPoint=this.selected;this.page=result.value;this.selected=this.page.points.some(p=>p.id===previousPoint)?previousPoint:this.page.points.find(p=>p.id===this.page!.defaultPointId)?.id??this.page.points[0]?.id;
+   const previousSource=this.selectedSource,previous=this.page?.points.find(p=>p.id===this.selected);
+   this.page=result.value;
+   const ordinary=this.page.points.filter(p=>!p.practiceUntil);
+   this.selected=this.page.points.find(p=>p.id===previous?.id&&p.practiceUntil===previous.practiceUntil)?.id
+    ??ordinary.find(p=>p.id===result.value.defaultPointId)?.id??ordinary[0]?.id;
    this.selectedSource=previousSource==='snapshot'&&this.selected?'snapshot':this.page.continuousRecovery?'continuous':this.selected?'snapshot':undefined;
   }else if(!result.ok){
    this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);

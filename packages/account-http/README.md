@@ -752,6 +752,10 @@ restore key returns `restore_key_unavailable`. Cloud records the download and
 queues the owner email before sending the attachment. See the
 [route checks](test/backups.test.ts).
 
+After go-live, a practice copy has a `practiceUntil` timestamp. Use that deadline
+in place of its ordinary expiry. You can list it as the venue owner and download
+it after confirming your sign-in. Both stop at the deadline, 30 days after go-live.
+
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified
 encrypted snapshot up to 16 MiB. POST to `/api/account/backups/download-key` to save its
 matching recovery key. POST to `/api/account/backups/download-manifest` to save a JSON
