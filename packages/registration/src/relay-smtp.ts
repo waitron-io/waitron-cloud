@@ -72,8 +72,8 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
    const directions=pinRecovery
     ?(spanish?'Usa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.'
      :"Use these six digits in 'Forgot PIN?' on your till.")
-    :(spanish?'Usa estos seis dígitos en el Panel para restablecer tu contraseña.'
-     :'Use these six digits on the Dashboard to reset your password.');
+    :(spanish?'En el Panel, introduce estos seis dígitos en el campo «Contraseña».'
+     :'On the Dashboard, enter these six digits in the “Password” field.');
    return {subject,text:`${text}\n${directions}\n`};
   }
   const directions=spanish

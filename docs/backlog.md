@@ -237,8 +237,8 @@ multi-gateway coordination remain production gates.
 The relay reports permanent recipient refusal in message status. Verify the
 protected report download and repeat the paired delivery checks. With Waitron A2010,
 check that staff can use the emailed invitation digits to choose a first PIN on a
-paired till or set a password on the Dashboard. Check the time zone on each deadline and that digits from the two
-recovery emails work in **Forgot PIN?** on the till and in Dashboard password reset.
+paired till or set a password on the Dashboard. Check the time zone on each code’s expiry time.
+Check that the digits from the two recovery emails work in **Forgot PIN?** on the till and in Dashboard password reset.
 Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs notice
 delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).

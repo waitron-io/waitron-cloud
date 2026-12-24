@@ -30,14 +30,14 @@ for (const [locale, subjects, labels, expiry, invitationDirections, resetDirecti
     '\nEnter these six digits on your till.\n\n' +
     'Dashboard: https://manage.example.test\n' +
     'Sign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.\n\nIf you weren’t expecting this invitation, you can ignore it.\n',
-    '\nUse these six digits on the Dashboard to reset your password.\n',
+    '\nOn the Dashboard, enter these six digits in the “Password” field.\n',
     "\nUse these six digits in 'Forgot PIN?' on your till.\n"],
   ['es-ES', ['Invitación a Waitron', 'Restablece tu contraseña de Waitron', 'Restablece tu PIN de Waitron'],
     ['Contraseña temporal', 'Contraseña temporal', 'Código de recuperación del PIN'], 'Caduca: 1 ene 2026 20:15 (GMT-5)',
     '\nIntroduce estos seis dígitos en tu caja.\n\n' +
     'Panel: https://manage.example.test\n' +
     'Inicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.\n\nSi no esperabas esta invitación, puedes ignorarla.\n',
-    '\nUsa estos seis dígitos en el Panel para restablecer tu contraseña.\n',
+    '\nEn el Panel, introduce estos seis dígitos en el campo «Contraseña».\n',
     '\nUsa estos seis dígitos en «¿Has olvidado el PIN?» en tu caja.\n'],
 ] as const) {
   const directions = [invitationDirections, resetDirections, pinDirections];
@@ -126,6 +126,16 @@ for (const [locale, emailSubject, securityText, roleText, date] of [
   });
 }
 
+test('link invitations show the zone at the deadline and can be ignored', () => {
+  for (const [month, zone] of [['01', 'CET'], ['07', 'CEST']]) {
+    const body = relayBody(JSON.stringify({...common, locale: 'es', version: 1, timeZone: 'Europe/Madrid',
+      class: 'invitation', token: 'A'.repeat(43), expiresAt: '2026-'+month+'-02T01:15:00.000Z'}), true);
+    const {text} = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.ok(text.includes('(' + zone + ')'));
+    assert.match(text, /puedes ignorarla/);
+  }
+});
+
 test('email change prints the code deadline when it differs from the message deadline', () => {
   const body = relayBody(JSON.stringify({...common, locale: 'en-GB', version: 1,
     class: 'email_change', code: '014529', codeExpiresAt: at}), true);
@@ -198,6 +208,7 @@ test('saved role labels stay literal in text and are escaped in HTML', () => {
       facts: {...role.facts, editorName: 'Ana & Bea', roleName}};
     const body = relayBody(JSON.stringify(submitted), true) as RelayBody;
     const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(rendered.subject, 'Role added');
     assert.ok(rendered.text.includes('Ana & Bea added you to ' + roleName));
     assert.ok(rendered.html?.includes('Ana &amp; Bea added you to ' + htmlLabel));
     assert.doesNotMatch(rendered.html!, /<service>/);
@@ -240,6 +251,8 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
       assert.match(text, english ? en : es);
       if (kind === 'certificate_reminder' && facts.stage === 'due') {
         assert.match(subject, english ? /expires today/ : /Caduca hoy/);
+        const later = renderPaid({class: kind, facts: {...facts, daysLeft: 7}}, locale);
+        assert.match(later.subject, english ? /expires soon/ : /Caduca pronto/);
       }
       assert.ok(subject.length > 0);
       assert.doesNotMatch(text, /https?:\/\//);

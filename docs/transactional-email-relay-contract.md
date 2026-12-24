@@ -91,8 +91,9 @@ as purpose and recipient in the fragment. The invitation code email shows the gr
 verified Dashboard address as plain text. It labels the code as a temporary password and
 tells you to enter the six digits on your till, or to sign in to the Dashboard with your
 email and the temporary password in the **Password** field. The Dashboard then asks you
-to choose your own password. The password reset email
-tells you to use the six digits on the Dashboard to reset your password. The PIN recovery
+to choose your own password. You can ignore an unexpected invitation. The password reset
+email also labels the six digits as a temporary password and names the Dashboard’s
+**Password** field. Code expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till. Password reset and PIN recovery code emails
 contain no address. Email change carries a code and uses `/`
 on the same verified origin. Cloud refuses caller-provided

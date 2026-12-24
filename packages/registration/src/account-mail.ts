@@ -221,7 +221,10 @@ ${link.href}`};
   }
   if(kind==='email_changed'){
     const subject=locale==='en'?'Your Waitron Cloud email changed':'Tu correo de Waitron Cloud ha cambiado';
-    return {subject,text:[subject,locale==='en'?'Existing sessions have ended. If you did not make this change, contact support.':'Se han cerrado las sesiones existentes. Si no has realizado este cambio, contacta con soporte.','',locale==='en'?'Reset password:':'Restablecer contraseña:',new URL('/forgot-password',origin).href].join('\n')};
+    const link=new URL('/forgot-password',origin);
+    link.hash=new URLSearchParams({lang:locale}).toString();
+    const label=locale==='en'?'Reset password with the new email address':'Restablecer la contraseña con el nuevo correo';
+    return {subject,text:[subject,locale==='en'?'Existing sessions have ended. If you did not make this change, contact support.':'Se han cerrado las sesiones existentes. Si no has realizado este cambio, contacta con soporte.','',label+':',link.href].join('\n')};
   }
   if(kind==='email_change'){
     if(!('token' in message)||!/^[A-Za-z0-9_-]{43}$/.test(message.token)||!Number.isFinite(Date.parse(message.expiresAt)))throw new Error('Invalid account email');
