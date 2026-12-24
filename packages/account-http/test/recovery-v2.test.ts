@@ -231,7 +231,7 @@ test('signed box requests list and select a copy after venue-only approval',asyn
  await expectError('points',t.envelope('points'),410,'unavailable');
 });
 
-for(const mode of ['existing','test-venue-levels'] as const)test(`changing copy while storage access is issued releases no key in ${mode} mode`,async()=>{
+for(const mode of ['existing','test-venue-levels'] as const)test(`changing copy while storage access is issued releases no key in ${mode} mode`,async context=>{
  const f=await fixture(false,mode),t=machineTarget();
  if(mode==='test-venue-levels'){
   const billing=new BillingStore(db.pool),scope={organisationId:f.owner.organisationId,legalBusinessId:f.owner.legalBusinessId};
@@ -246,15 +246,18 @@ for(const mode of ['existing','test-venue-levels'] as const)test(`changing copy 
  assert.equal((await f.post('start',t.envelope('start'))).status,200);
  assert.equal((await f.post('approve',{requestId:t.id,code:t.code,source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:'true',acceptDataLoss:'true'},true)).status,200);
  assert.equal((await f.post('select',t.envelope('select',f.point.id))).status,200);
+ const info=context.mock.method(console,'info',()=>{}),released=()=>info.mock.calls.map(call=>call.arguments).filter(([message])=>message==='Cloud recovery copy released');
  let changed:number|undefined;
  f.duringGrant(async()=>{changed=(await f.post('select',t.envelope('select',other.id))).status;});
  const refused=await f.post('read',t.envelope('read',f.point.digest));
  assert.equal(changed,200);
  assert.equal(refused.status,401);
  assert.deepEqual(await refused.json(),{error:'invalid_proof'});
+ assert.deepEqual(released(),[]);
  f.duringGrant();
  const read=await f.post('read',t.envelope('read',other.digest));
  assert.equal(read.status,200);
  assert.equal((await read.json()).point.id,other.id);
+ assert.deepEqual(released(),[['Cloud recovery copy released',t.id,other.id]]);
  assert.equal(f.grants(),2);
 });
