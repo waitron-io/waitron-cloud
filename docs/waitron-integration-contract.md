@@ -3818,13 +3818,14 @@ SumUp**, such as its `paymentId`, never the order's: SumUp refuses a second chec
 **An unanswered copy** (this and the next paragraph: watcher, 24 December 2026) is a collection order that was not yet paid in the data a new box started
 from, after a restore or an emergency switch, until staff say whether it was paid on the old box. The old box may have taken the
 money, so a new payment is `409 copied_bill.unanswered`. The order does not expire, and its `payBy` and `stopsAt` are `null`.
-If a payment already in that data turns out to be paid, the order closes as paid without staff. Until A2334, staff cannot answer for a
+If a payment with no final answer in that data turns out to be paid, the order closes as paid without staff. Until A2334, staff cannot answer for a
 guest's order. **Proposed**: after this refusal the page says "This order can't be paid online now." and stops offering **Pay**.
-An order placed while the box was still confirming its time also has a `null` `payBy` and `stopsAt`, until it has.
+An order placed while the box was still confirming its time also has a `null` `payBy` and `stopsAt`, until it has;
+`payBy` is then ten minutes after the time was confirmed.
 
 **Repeating a payment for a collection order**, with the same `submissionId`, key and body, never starts a second one: the answer is the payment as it
-stands now. Once the key has ended, or while the order is an unanswered copy, that is only what the box has saved. It does not ask SumUp, and `payUrl` is `null`,
-so the page shows the saved state and does not wait for a `payUrl`.
+stands now. Once the key has ended, or while the order is an unanswered copy, that is only what the box has saved. It does not ask SumUp, and `payUrl` is `null`.
+When `stopsAt` is `null` or has passed, the page shows the saved state and does not wait for a `payUrl`.
 
 The card is charged `toBill` + `tip`, and only `toBill` comes off the bill. The box works out its own `toBill` and
 refuses a different one with `409 payment.amount_changed {toBill, owed}`:
@@ -3868,7 +3869,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 **The box saves first, then answers.** It saves the payment, or the wish to stop it, before it asks SumUp, and never answers before
 that save. It then waits at most half a second for SumUp, answers, and carries on with the same SumUp call. If it cannot save
 within its 4 seconds it answers `503`. When SumUp has not answered in that half second, a start says `starting` with no
-`payUrl`, and the page [asks again](#live-reads) until it has one.
+`payUrl`, and the page [asks again](#live-reads) until it has one, except when `stopsAt` is `null` or has passed.
 
 **`POST /_order/api/split`**, table visit, starts an equal split or corrects it (**Change**). Reply `{ table: TableView }`.
 
