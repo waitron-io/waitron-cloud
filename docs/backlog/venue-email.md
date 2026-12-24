@@ -165,9 +165,11 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 ## Remaining paid delivery checks
 
 - Add Catalan (`ca-ES`), Valencian (`ca-ES-valencia`), Galician (`gl-ES`) and Basque (`eu-ES`)
-  to invoice emails. Cloud accepts English and Spanish codes (`packages/registration/src/relay-payload.ts:323`).
-  Accept each new code and translate the subject, message, duplicate label and privacy notice
-  (`packages/registration/src/relay-paid-templates.ts:53–64`). Once each template is ready,
+  to invoice emails. For invoices, Cloud accepts English and Spanish codes (`relayBody` in
+  `packages/registration/src/relay-payload.ts`).
+  Accept each new code and translate the subject, message, duplicate label, privacy notice
+  and “View order” label (`invoiceCopy` in `packages/registration/src/relay-paid-templates.ts`),
+  then have `relayInvoice` choose it. Once each template is ready,
   have the Waitron box request the invoice’s own language instead of Spanish. Check that the
   guest receives the translated email with the original PDF.
 
@@ -178,7 +180,7 @@ pause stops every venue's mail, so one venue must not be able to cause it.
   daily-summary check on Amazon Test Cloud at 96 MiB. Open the captured link
   from an A2004 box while signed out, signed in without `report.view`, and
   signed in with it. The paired invoice already passed at 96 MiB in a separate
-  run. [Report and invoice checks](../transactional-email-relay-contract.md#daily-reports-and-invoices) ·
+  run. [Report and invoice checks](../transactional-email-relay-contract.md#upgrade-and-check-paid-mail) ·
   [Invoice result](https://github.com/waitron-io/waitron-cloud/pull/1582).
 - Qualify live shared sending and signing-key rotation, feedback that pauses a
   venue, and retry after lifting a hard bounce. Waitron still needs its pause
@@ -190,8 +192,8 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 
 ## Still to decide
 
-- **Data protection.** At level 2 Cloud handles the venue's customers' email addresses and
-  invoice PDFs, so Cloud becomes a data processor for them. The free relay carries staff account email and notices.
+- **Data protection.** At level 2 Cloud handles the venue's customers' email addresses,
+  invoice PDFs, order numbers and private order links, so Cloud becomes a data processor for them. The free relay carries staff account email and notices.
 - **The box's half.** Without a mail server, a paid venue's box hands every email to Cloud.
   Waitron's backlog has the entry, next to its A987 entry.
 - **What an email costs Cloud**, so the paid plan covers it.

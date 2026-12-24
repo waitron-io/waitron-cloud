@@ -619,3 +619,13 @@ test('Ready stops at half of the box’s hourly limit and receipts use the rest'
  assert.deepEqual(await c.submit(c.receipt('en')), [429, 'rate_limited']);
  assert.equal(await c.charged(), 4);
 });
+
+for (const limit of [1, 3]) test(`Ready rounds half of an hourly limit of ${limit} down`, async t => {
+ const c = await collection(t, {grantLimit: limit, epoch: new Date(Date.now() - 60000).toISOString()});
+ const half = Math.floor(limit / 2);
+ for (let i = 0; i < half; i++) assert.equal(await c.submit(c.ready('en')), 202);
+ assert.deepEqual(await c.submit(c.ready('en')), [429, 'rate_limited']);
+ for (let i = half; i < limit; i++) assert.equal(await c.submit(c.receipt('en')), 202);
+ assert.deepEqual(await c.submit(c.receipt('en')), [429, 'rate_limited']);
+ assert.equal(await c.charged(), limit);
+});

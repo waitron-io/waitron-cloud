@@ -274,7 +274,7 @@ function closedBills(value: unknown): boolean {
 function invoiceFacts(value: unknown): boolean {
   if (!object(value)) return false;
   const fields = ['invoiceNumber', 'invoiceType', 'total', 'duplicate'];
-  // A receipt is never refused because of its link; admission and the worker drop one they do not accept.
+  // No link makes a receipt invalid; admission and the worker drop one they do not accept.
   if (Object.hasOwn(value, 'orderUrl')) fields.push('orderUrl');
   const privacy = value.privacy;
   return exact(value, privacy === undefined ? fields : [...fields, 'privacy'])

@@ -242,7 +242,8 @@ recovery emails work in **Forgot PIN?** on the till and in Dashboard password re
 Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs notice
 delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).
-The production mail limits are undecided; “order ready” emails share the monthly allowance, the bounce pause and the hourly limit per recipient with receipts, so they can stop receipts too.
+Cloud can send a collection order’s receipt with its link, and its “order ready” email. Local Mailpit tests cover both; check them with a paired Waitron box on Test Cloud.
+The production mail limits are undecided; “order ready” emails share the monthly allowance, the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.
 Add invoice emails in Catalan, Valencian, Galician and Basque, then switch the box to the matching template.
 [Venue email backlog](backlog/venue-email.md).
 

@@ -352,7 +352,9 @@ test('paid notices render their declared facts in both languages', () => {
 test('only the new templates and alert codes require paid relay', () => {
   const isPaid = (notice: {class: string; facts: unknown}) =>
     paidRelayMessage(relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true) as RelayBody);
-  for (const notice of [attendance, hours, ...paidAlerts.map(([facts]) => ({class: 'box_alert', facts}))]) {
+  const paid = [attendance, hours, {class: 'collection_ready', locale: 'en', facts: {orderNumber: 42}},
+    ...paidAlerts.map(([facts]) => ({class: 'box_alert', facts}))];
+  for (const notice of paid) {
     assert.equal(isPaid(notice), true, JSON.stringify(notice));
   }
   const free = [
