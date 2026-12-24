@@ -3511,7 +3511,8 @@ interface OrderView {
 ```
 
 It never repeats the customer's name or email, because a link can be passed on. `expired` is an order
-whose payment had not come by `payBy`. Other states keep their meaning once reached.
+whose payment had not come by `payBy`. Other states keep their meaning once reached,
+except that an unpaid order the guest [gave up](#paying) reads `cancelled` until `payBy` and `expired` after.
 
 **`GET /_order/api/table`** and **`GET /_order/api/table/<billId>`**: a table visit. Both return
 `TableView`; the second adds `bill`. Before a bill is chosen, no dish or amount is shown. Once a phone has opened a
@@ -3609,7 +3610,7 @@ or once paid, as the spec says.
 ### Sending an order
 
 **`POST /_order/api/check`** and **`POST /_order/api/orders`** take the same body. `check` writes
-nothing and needs no `submissionId`; the page calls it when the guest opens the order. `orders` does
+nothing and needs no `submissionId`; at a table, the page calls it when the guest opens the order and after each change made there. `orders` does
 the same check again and then acts. A `check` with `table` needs the table visit.
 
 ```ts
@@ -3684,7 +3685,7 @@ when the box cannot tell which line. `check` says so in its `200`, and `orders` 
 on another phone or to a waiter. It never says who, and it refuses nothing. It is the only sign a phone gets of what others answered (spec section 6).
 
 - **Collection**: `orders` holds the time and the order, unpaid (`waiting_for_payment`), until `payBy`: ten minutes
-  from this first try, through any other tries. If a payment has no final answer by then, they are held until it has one.
+  from this first try, through any other tries, unless the guest [gives it up](#paying) first. If a payment has no final answer by then, they are held until it has one.
   Nothing reaches the kitchen and no receipt exists until the money is confirmed. The page then opens
   `/_order/o/<orderKey>` as the order's address and [starts the payment](#paying). **Proposed**: one press
   of **Pay** makes both requests, so that starting a payment is one path for collection and tables.
@@ -3801,7 +3802,8 @@ Asking again while the call still stands changes nothing, so it has no `submissi
 **`POST /_order/api/cancel`**, an order's key, body `{ submissionId }`. It cancels a paid collection order
 and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` fills in once SumUp has
 confirmed. `409 order.cannot_cancel {state}` once preparation is due to start, or if it was never paid.
-An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying).
+An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying). Pressing **Menu** after
+a payment has started [gives it up sooner](#paying), once SumUp has cancelled that payment.
 
 ### Paying
 
@@ -3893,6 +3895,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `split.too_many` `{left}` | `share` for more people than are left |
 | `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed |
 | `payment.not_offered` | The venue has no online payment account |
+| `bill.tip_not_allowed` | A `tip` above zero, and the venue has tips switched off (watcher, 24 December 2026) |
 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled |
 
 **The box saves first, then answers.** It saves the payment, or the wish to stop it, before it asks SumUp, and never answers before
@@ -3919,10 +3922,21 @@ interface SplitView {
 Paying for two people is the first two `shares` added together. If two phones start a split at once, the second gets
 `409 split.exists`, and the page reads the bill again.
 
-**`POST /_order/api/payments/<paymentId>/stop`**, the pass that started it, body `{}`. The page sends it when the
-guest comes back without having paid. Once the wish is saved, the box asks SumUp for the result and cancels only if it is
+**`POST /_order/api/payments/<paymentId>/stop`**, the pass that started it, body `{}`. At a table, the page sends it
+when the guest comes back without having paid; for a collection order, see below. Once the wish is saved, the box asks SumUp for the result and cancels only if it is
 not final. Reply `{ payment: PaymentView }`: `stopped`, `paid`, or `waiting` when SumUp refuses to cancel (the guest
 may be at their bank's check) or has not answered within half a second. Sending it twice is harmless.
+
+**Giving up an unpaid collection order** (watcher, 24 December 2026). For a collection order, a guest who comes back without having
+paid keeps the order and **Pay**, and the page sends nothing. When they press **Menu** and a payment has started, the page
+sends this request with the order's key and body `{ "leave": true }`:
+- If the reply is `stopped`, the box has also cancelled the order and its time is free for others, unless the order is an
+  [unanswered copy](#paying) or has another payment that is waiting or paid. Until `payBy` the order reads `cancelled` and a new payment is
+  `409 order.not_payable {state: "cancelled"}`; from `payBy` both say `expired`.
+- If the reply is `waiting`, the order and its time stay. The box goes on cancelling the payment, but does not remember to give
+  up the order. The page, while it is open, sends the request again once the payment is `stopped`. Otherwise the order ends at
+  `payBy`, or when the payment gets its final answer if that is later.
+- With `{}` the order stays, so the guest can pay again.
 
 **The box keeps trying to cancel**, after a `stop` and after `stopsAt`, whether or not a page is open: it asks for the
 result, cancels again if that is not final, and ends only at `PAID`, `EXPIRED` or a cancellation answered 200. Waiting
@@ -3941,7 +3955,8 @@ What the states mean, from the [trial](https://github.com/clintongormley/waitron
 | Cancellation answered 409: at the bank's check, already paid, or already expired | Ask for the result: `paid`, `stopped` (`EXPIRED`), or still `waiting` | Only if `EXPIRED` |
 | `PAID` after the sum was released | `refunded`, by itself, and a manager is told | It was already |
 
-A stopped payment releases its sum at once. A collection order and its time stay until `payBy`, so the guest can pay again.
+A stopped payment releases its sum at once. A collection order and its time stay until `payBy`, so the guest can pay again,
+unless the page [gave the order up](#paying).
 
 #### The return
 
@@ -4086,8 +4101,9 @@ unless its row says who settled it, and the load test settles the rest.
 | Where | What | Number | Why |
 | --- | --- | --- | --- |
 | Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 6 private reads a minute make 720. The rest is for opening pages, for the read after each press and for asking each second around a payment, about nine more reads each time. If all 60 did that once in the same minute it would make about 1,260 before any page is opened. Past the limit, every read and page from that address gets a 429 until its minute is up, so a guest can wait that long to see that a payment went through |
-| Cloud | Ordering `POST`s, from one address | 240 a minute (watcher, 23 December 2026) | Four for each phone in the same minute |
+| Cloud | Ordering `POST`s, from one address | 240 a minute (watcher, 23 December 2026) | Four for each of 60 phones in the same minute. Guests choosing at a table could need about seven each (an estimate), so 240 carries about thirty of them in one minute |
 | Cloud | Collection attempts from one address per gateway | 20 in ten minutes by default (watcher, 23 December 2026) | Limits the unpaid orders one address can place |
+| Cloud | Collection price checks from one address | 60 a minute (watcher, 24 December 2026) | The box takes 300 collection checks a minute from everyone together. Without this limit, one address could send 240, or use all 300 with two bursts in one box minute. A guest collecting needs one at most: **Pay** sends the order, which makes the same check. Checks at a table are not counted here: the page sends one when the order is opened and after each change there, and thirty guests choosing at once could need about 210 `POST`s a minute (an estimate) |
 | Cloud | Menu pages, photos and files, from one address | 1,200 a minute (D746) | The ordering page loads the same photos. At 24 requests a guest, about fifty can open it in one minute, so 60 phones opening it in the same minute would go over |
 | Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
@@ -4132,7 +4148,11 @@ The gateway logs `gateway.collection_limit_reached` on the first refusal for tha
 up to 4,096 addresses in memory. Until space frees up, new addresses face only the other limits. Several addresses
 or two bursts either side of a reset can still fill collection slots.
 
-A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the collection limit. For waits of 60 seconds or less
+For `POST /_order/api/check`, the gateway counts, also at dispatch, every JSON object with a top-level `collection`, even `null` or beside a
+`table`. Repeats count, and so do malformed ones that the box refuses with a 400 without counting them. Every check
+counts towards the 240 too. No setting changes this limit. Its refusals are not logged.
+
+A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the limit on collection attempts. For waits of 60 seconds or less
 the page must repeat the same request automatically, an order only [within five minutes](#rules-for-every-ordering-request) of its
 first press. If the wait is longer, or an order's would pass those five minutes, it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
@@ -4196,7 +4216,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `POST /_order/api/cancel` | Key | `{submissionId}` | `OrderView` | Passes on |
 | `POST /_order/api/split` | Visit | `SplitBody` | `{table}` | Passes on |
 | `POST /_order/api/payments` | Key or Visit | `PayBody` | `{payment}` | Passes on |
-| `POST /_order/api/payments/<paymentId>/stop` | The pass that started it | `{}` | `{payment}` | Passes on |
+| `POST /_order/api/payments/<paymentId>/stop` | The pass that started it | `{}`, or `{"leave": true}` with a key | `{payment}` | Passes on |
 | `POST /_order/sumup/<paymentId>` | SumUp | Not read | `204`, empty | Not built yet; will pass on without the body |
 
 Photos, fonts and scripts stay at today's `/_customer-menu/` paths. With collection on, the box sends `/` to
@@ -4219,7 +4239,7 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 
 **What Cloud checks, in order:** how many requests the address has open; the hostname and its signed route (today's check); the path; the address's allowance; the
 method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit (413 without one) and no
-chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; permission to share for the venue; and finally the collection limit for order submissions. It passes on `Accept` and
+chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; permission to share for the venue; and finally, for a collection order or a collection price check, its own limit for the address. It passes on `Accept` and
 `Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order and the table); and on a `POST` also
 `Content-Type`, `Content-Length` and `Origin`. It does not pass on `Content-Encoding`, so a compressed body reaches the box
 unreadable and gets its `400`. It never passes on a cookie or the guest's address. It does not judge a pass: only the box can.

@@ -2196,6 +2196,27 @@ test('collection attempts share ten minutes per address without blocking table o
  assert.equal((await post(f,ip,body)).status,200);
 });
 
+test('one address gets 60 collection price checks a minute, apart from its table checks and orders',async t=>{
+ const f=await fixture(undefined,{respond:async(req,res)=>{await readBody(req);answer(res);}});
+ t.after(()=>f.close());
+ const path='/_order/api/check',ip={'x-waitron-client-ip':'2001:db8::1'};
+ const body='{"collection":{},"dishes":[]}';
+ for(const other of ['{"table":{},"dishes":[]}','{"dishes":[]}','{'])
+  for(let i=0;i<25;i++)assert.equal((await post(f,ip,other,path)).status,200);
+ for(let i=1;i<=60;i++)assert.equal((await post(f,ip,body,path)).status,200,`check ${i}`);
+ f.advance(20_000);
+ const forwarded=f.count();
+ const refused=await post(f,{'x-waitron-client-ip':'2001:db8::2',authorization:'Bearer bogus'},'{"table":{},"collection":null}',path+'?again');
+ assert.equal(refused.headers.get('retry-after'),'40');
+ await assertOrderRefusal(refused,429,'limit.reached');
+ assert.equal(f.count(),forwarded);
+ assert.equal((await post(f,ip,'{"dishes":[]}',path)).status,200);
+ assert.equal((await post(f,ip,body)).status,200);
+ assert.equal((await post(f,{},body,path)).status,200);
+ f.advance(40_000);
+ assert.equal((await post(f,ip,body,path)).status,200);
+});
+
 test('the gateway honours the collection setting and counts ambiguous orders',async t=>{
  const {collectionLimit}=gatewayPublicGateOptions({GATEWAY_COLLECTION_LIMIT:'2'},false);
  const f=await fixture(undefined,{collectionLimit,respond:(_req,res)=>answer(res)});
