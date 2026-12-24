@@ -95,7 +95,9 @@ export class PortalApp {
   #signOutCheck: PortalSession | undefined;
   #routeEntrySession: PortalSession | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
+  readonly phoneLayout = matchMedia('(width < 48rem)');
   constructor(root: HTMLElement) {
+    this.phoneLayout.addEventListener('change', () => { if (this.accountPage) this.draw(); });
     this.root = root;
     this.pairing = new PairingController(() => {
       this.#loadBusinessOptions();
@@ -493,7 +495,9 @@ export class PortalApp {
   follow(event: MouseEvent, path: string, skipCurrent = false) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    if (skipCurrent) this.root.querySelector<HTMLElement>('.account-nav:popover-open')?.hidePopover();
     if (!skipCurrent || path !== this.path) this.navigate(path);
+    else this.focusHeading();
   }
   openAccountSecurity(event: MouseEvent) {
     this.follow(event, '/account');

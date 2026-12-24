@@ -1,3 +1,4 @@
+import {openNavigation} from './open-account-menu.ts';
 import {prepareConnectionProof} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync, sign, randomBytes, randomUUID} from 'node:crypto';
@@ -60,6 +61,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await page.getByRole('checkbox', {name: c.recoveryStopped, exact: true}).waitFor();
     } else {
       await page.getByRole('link', {name: c.account, exact: true}).click();
+      await openNavigation(page, c);
       await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venues, exact: true}).click();
       await page.getByRole('button', {name: c.viewSnapshots, exact: true}).click();
       await page.getByLabel(c.chooseSnapshot, {exact: true}).waitFor();

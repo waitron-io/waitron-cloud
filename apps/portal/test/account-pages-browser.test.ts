@@ -124,6 +124,7 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
   await page.goto(origin+'/account/venues');
   const titles=page.locator('article.installation').getByRole('heading',{level:3});
   await titles.first().waitFor();
+  assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
   assert.deepEqual(await titles.allTextContents(),['Alba Bakery','Venue · 33333333','Zest Café']);
   const venue=page.locator('article.installation').first();
   const detail=venue.getByText('No verified daily or monthly backup yet',{exact:true});
@@ -495,4 +496,64 @@ test('the service alert action stays below its language selector while scrolling
   const signOut = page.getByRole('button', {name: 'Sign out', exact: true});
   assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
   assert.ok((await save.boundingBox())!.y >= await signOut.evaluate(e => e.getBoundingClientRect().bottom));
+});
+
+test('account reload keeps the desktop column while checking without exposing account controls', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account');
+  const nav = page.getByRole('navigation', {name: 'Cloud account'});
+  await nav.waitFor();
+  const bounds = (selector: string) => page.locator(selector).evaluate(el => {
+    const {x, width, height} = el.getBoundingClientRect();
+    return {x, width, height};
+  });
+  assert.equal((await bounds('header')).height, 64);
+  assert.equal((await nav.boundingBox())!.width, 248);
+  const main = await bounds('main');
+  assert.equal(main.x, 280);
+  assert.equal(main.width, 704);
+  let release!: () => void;
+  const session = new Promise<void>(resolve => { release = resolve; });
+  await page.route(origin + '/api/account/session', async route => {
+    await session;
+    await route.fallback();
+  });
+  try {
+    await page.reload();
+    await page.locator('wt-spinner').waitFor();
+    assert.equal((await bounds('header')).height, 64);
+    assert.equal((await bounds('main')).x, main.x);
+    assert.equal(await nav.count(), 0);
+    assert.equal(await page.locator('header button').count(), 0);
+  } finally { release(); }
+  await nav.waitFor();
+});
+
+test('phone Menu opens from the keyboard, dismisses and follows a page without extra reads', async t => {
+  const {page, calls} = await account(t, false);
+  await page.setViewportSize({width: 390, height: 844});
+  await page.goto(origin + '/account');
+  await page.getByRole('region', {name: 'Account security'}).waitFor();
+  const menu = page.getByRole('button', {name: 'Menu', exact: true});
+  const nav = page.getByRole('navigation', {name: 'Cloud account'});
+  assert.equal(await nav.isVisible(), false);
+  assert.equal((await page.locator('header').boundingBox())!.height, 96);
+  await menu.press('Enter');
+  await nav.waitFor();
+  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Account');
+  assert.equal(await nav.getByRole('link', {name: 'Billing'}).count(), 0);
+  await page.keyboard.press('Escape');
+  await nav.waitFor({state: 'hidden'});
+  assert.ok(await menu.evaluate(el => document.activeElement === el));
+  await menu.click();
+  await page.mouse.click(380, 600);
+  await nav.waitFor({state: 'hidden'});
+  assert.ok(!calls.includes('/installations') && !calls.includes('/billing/read'));
+  await menu.click();
+  await nav.getByRole('link', {name: 'Venues'}).click();
+  await nav.waitFor({state: 'hidden'});
+  assert.equal(await page.locator('h1:focus').textContent(), 'Venues');
+  await page.setViewportSize({width: 1280, height: 844});
+  await nav.waitFor();
+  assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Venues');
 });

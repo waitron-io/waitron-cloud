@@ -69,8 +69,14 @@ export function screen(app: PortalApp) {
   const accountPage = app.accountPage;
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
-  const accountNav = accountPage && state.kind === 'authenticated' && !state.enrollmentRequired
-    ? html`<nav class="account-nav" aria-label=${c.accountNav}><ul role="list">
+  const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
+  const banner = accountPage && (signedIn || state.kind === 'checking') ? {
+    signedIn,
+    business: accountPage === 'venues' || accountPage === 'remoteAccess'
+      ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
+  } : undefined;
+  const accountNav = accountPage && signedIn
+    ? html`<nav id="account-nav" popover=${app.phoneLayout.matches ? 'auto' : nothing} class="account-nav" aria-label=${c.accountNav}><ul role="list">
       ${Object.entries(accountPages).filter(([, page]) => page !== 'staffEmailTitle' && (page !== 'billing' || state.billingTrialAvailable === true))
         .map(([path, page]) => html`<li><a href=${path} aria-current=${page === accountPage ? 'page' : nothing}
           @click=${(event: MouseEvent) => app.follow(event, path, true)}>${c[page === 'account' ? 'accountLink' : page]}</a></li>`)}
@@ -125,7 +131,7 @@ export function screen(app: PortalApp) {
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
     ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
-  return html`${pageHeader(app, event => app.follow(event, '/'))}
+  return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
     ${accountNav}<main><wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`

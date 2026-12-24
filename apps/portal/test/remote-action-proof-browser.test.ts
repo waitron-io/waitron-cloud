@@ -1,3 +1,4 @@
+import {openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir,readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -35,6 +36,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(new URL(page.url()).pathname,'/account');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading','the account link focuses security');await capture('security-focus');
   enrolled=true;
+  await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.remoteAccess,exact:true}).click();
   await section.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');
   await section.getByRole('button',{name:c.remoteReview,exact:true}).click();

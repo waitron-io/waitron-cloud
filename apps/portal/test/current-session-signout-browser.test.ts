@@ -1,3 +1,4 @@
+import {openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -103,12 +104,14 @@ function sessionSignoutCase(locale: 'en' | 'es', theme: 'light' | 'dark', width:
         const signOut = page.getByRole('button', {name: c.signout, exact: true});
         if (!onVenues) {
           const installations = page.waitForResponse('**/api/account/installations');
+          await openNavigation(page, c);
           await venues.click();
           await installations;
           await signOut.click({trial: true});
         }
         holdEntry = true;
         const check = page.waitForRequest('**/api/account/session');
+        await openNavigation(page, c);
         await (onVenues ? venues : page.getByRole('link', {name: c.accountLink, exact: true})).click();
         await check;
         if (!onVenues) await page.locator('.sessions summary').click();

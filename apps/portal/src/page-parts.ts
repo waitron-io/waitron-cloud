@@ -5,11 +5,13 @@ import './turnstile-widget.ts';
 import {cloudLogo} from './cloud-logo.ts';
 import type {Copy, Locale} from './locale.ts';
 
-export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void) {
+export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: Locale): void}, follow?: (event: MouseEvent) => void, account?: {signedIn: boolean; business?: string}) {
   const c = page.copy;
-  return html`<header><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
-    <label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
-      @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label></header>`;
+  return html`<header class=${account ? 'account-bar' : nothing}><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
+    ${account?.signedIn ? html`<button class="phone-menu" popovertarget="account-nav">${c.menu}</button>
+      <span class="business">${account.business}</span>` : nothing}
+    ${account && !account.signedIn ? nothing : html`<label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
+      @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label>`}</header>`;
 }
 
 const publicForms = {report: 'reportTitle', contact: 'contactTitle'} as const;

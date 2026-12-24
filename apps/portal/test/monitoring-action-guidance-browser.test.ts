@@ -1,3 +1,4 @@
+import {openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {mkdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
@@ -96,6 +97,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       });
       await t.test('the named remote access and refresh controls expose current evidence without changing setup', async () => {
         const nav = page.getByRole('navigation', {name: c.accountNav});
+        await openNavigation(page, c);
         await nav.getByRole('link', {name: c.remoteAccess, exact: true}).click();
         await venue.getByRole('button', {name: c.remoteSetup, exact: true}).click();
         const remote = venue.locator('.remote-setup');
@@ -113,6 +115,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         if (process.env.MONITORING_ACTION_RECEIPT_DIR) await remote.screenshot({path: `${process.env.MONITORING_ACTION_RECEIPT_DIR}/${locale}-${theme}-${width}-setup.png`});
         condition = 'healthy';
         await remote.getByRole('button', {name: c.remoteClose, exact: true}).click();
+        await openNavigation(page, c);
         await nav.getByRole('link', {name: c.venues, exact: true}).click();
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).last().click();
         await monitoring.getByText(c.monitorNoAlerts, {exact: true}).waitFor();

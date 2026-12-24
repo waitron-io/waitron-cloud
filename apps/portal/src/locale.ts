@@ -438,7 +438,7 @@ const enBase = {
 
   language:'Language', login:'Sign in', signup:'Create an account', completeSignup:'Complete your account',
   forgot:'Forgot your password?', reset:'Choose a new password', account:'Your account',
-  accountNav:'Cloud account', accountLink:'Account', venues:'Venues', billing:'Billing',
+  menu:'Menu', accountNav:'Cloud account', accountLink:'Account', venues:'Venues', billing:'Billing',
   email:'Email', password:'Password', newPassword:'New password', legalName:'Legal business name',
   receiveBusinessTitle: 'Receive a business',
   receiveBusinessScope: 'The handover includes the whole organisation and all its businesses. Review and accept it in Account.',
@@ -930,7 +930,7 @@ const esBase: typeof enBase = {
 
   language:'Idioma', login:'Inicia sesión', signup:'Crea una cuenta', completeSignup:'Completa tu cuenta',
   forgot:'¿Has olvidado tu contraseña?', reset:'Elige una nueva contraseña', account:'Tu cuenta',
-  accountNav:'Cuenta de Cloud', accountLink:'Cuenta', venues:'Locales', billing:'Facturación',
+  menu:'Menú', accountNav:'Cuenta de Cloud', accountLink:'Cuenta', venues:'Locales', billing:'Facturación',
   email:'Correo electrónico', password:'Contraseña', newPassword:'Nueva contraseña', legalName:'Nombre legal del negocio',
   receiveBusinessTitle: 'Recibir un negocio',
   receiveBusinessScope: 'El traspaso incluye toda la organización y sus negocios. Revísalo y acéptalo en Cuenta.',

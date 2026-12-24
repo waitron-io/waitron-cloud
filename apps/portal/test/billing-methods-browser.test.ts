@@ -1,3 +1,4 @@
+import {openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {readFile,mkdir} from 'node:fs/promises';
@@ -181,6 +182,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(new URL(page.url()).pathname,'/account');
   assert.equal(await page.evaluate(()=>document.activeElement?.id),'account-security-heading');
   server.enrolled=true;
+  await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.billing,exact:true}).click();
   await panel.getByText(c.pairEnrollment,{exact:true}).waitFor({state:'hidden'});await start.click();
   await panel.getByRole('link',{name:c.actionProofTitle,exact:true}).waitFor();await page.waitForLoadState('networkidle');assert.equal(server.starts,0);
