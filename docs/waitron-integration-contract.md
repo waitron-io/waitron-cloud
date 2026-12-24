@@ -3836,13 +3836,13 @@ Example, a table's second round, with `askGuests` false:
 
 ### An order that waits for staff
 
-A2360 (owner, 24 December 2026; the limits' figures and their ten minutes, one waiting order at a table and what Decline stops: watcher, the same day) is planned in Waitron, not
+A2360 (owner, 24 December 2026; the limits' figures and their ten minutes, one waiting order at a table, what Decline stops and what closes an order by itself: watcher, the same day) is planned in Waitron, not
 released. The names here are lane K's. **Proposed**: the two paths, their
 replies and the codes.
 
 **Which orders wait.** At a table, the first order of a party that nobody has seated, and any order that, added to the phone
 orders placed in the last ten minutes at that table and any table joined to it, on any bill, goes over either of the restaurant's limits. They are 40 dishes and 400.00 unless it
-changes them. An order that waited counts from when staff accepted it; one that was declined, refused or taken back does not count. `orders` answers those `200 {"state":"waiting","submissionId":"…"}`. Until staff accept, nobody is seated,
+changes them. An order that waited counts from when staff accepted it; one that was declined, refused or taken back, or that closed itself, does not count. `orders` answers those `200 {"state":"waiting","submissionId":"…"}`. Until staff accept, nobody is seated,
 no bill changes, the kitchen gets nothing and nothing is charged. Wherever this contract says that an order finishes an old party, seats a new one,
 starts a bill or adds an allergy, a waiting order does so when staff accept it.
 
@@ -3864,7 +3864,7 @@ type OrderDecision =
 
 | `state` | What happened |
 | --- | --- |
-| `waiting` | Staff have not answered. There is no time limit, and nothing is accepted by itself |
+| `waiting` | Staff have not answered. The order has no time limit of its own, but closes itself once its guests' visit has ended. Nothing is accepted by itself |
 | `sent` | Staff accepted, and the order was placed. The page then reads the table |
 | `withdrawn` | The guest took it back |
 | `declined` | **Staff pressed Decline.** Phone ordering stops at that table |
@@ -3874,11 +3874,10 @@ type OrderDecision =
 - **Sending the order again does not tell its state.** The same id gets the first answer, `waiting`, even after staff have accepted or declined it. Only
   the two requests above tell.
 - **After Decline, every phone at that table gets `409 table.declined`** for a new order, however long it waits, until staff seat a party there or
-  allow phone orders there again on the till.
+  press **Allow online orders** for it on the till.
 - After `withdrawn`, `declined` or `refused` the phone keeps the dishes and any allergy typed with them. Sending them again is a new order, with a new id.
 - **A visit that is not the sender's, or an id the box does not know**, is `401 pass.invalid`.
 - **Proposed**: once the visit has ended, both answer `410 visit.ended`, whatever became of the order. This is the exception to looking the id up first.
-  A phone that follows a bill staff moved can still use both for an order on that bill, although they name no bill: the box knows it from the order.
 - **Proposed**: the page says "Waiting for a waiter to accept your order", "Order declined: phone ordering is closed for this table." or "Order
   taken back". For `refused` it uses its words for the code in `reason`. The details `orders` would have sent are missing, so the page reads the table and sends
   `check` with the same dishes to show what changed.
@@ -4149,7 +4148,7 @@ corrected receipt waiting. A party that has had no bill paid, nor its last one m
 - **The old guests' phones keep their party** and can order again after paying, on a new bill, as long as no new party has started. From the new
   party's first order they get `410 visit.ended`, except a phone that follows a bill staff moved.
 - **When the last bill was moved away**, a phone that scanned before can open only bills that left after its scan, so no later bill at the
-  old table. **Proposed**: any request of that phone that names no bill is `410 visit.ended`, except the two about [a waiting order](#an-order-that-waits-for-staff) on a bill it follows.
+  old table. **Proposed**: any request of that phone that names no bill is `410 visit.ended`.
 - **While a table does not count as free**, a scan belongs to the party there. That can be the wrong party: the old guests have left, but a dish was never
   marked served. New guests can still order, but join the old party. **A known limit** (watcher, 24 December 2026): until that party is finished, or 12
   hours after their scan, the old guests' phones can open the new guests' bills, with their names and dishes. The box does not hide them: finishing
