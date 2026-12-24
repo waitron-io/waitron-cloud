@@ -12,15 +12,17 @@ const targets = new Map([
  ['--amazon-test', 'amazon-test-target.json'],
 ]);
 const targetFile = targets.get(profile);
-if(extra.length||!targetFile)throw Error('Choose at most one verifier target: --streamed or --amazon-test');
+// An unpinned build takes its commit from the checker switch and describes itself in the image.
+const commit=profile==='--commit'?extra.shift():undefined;
+if(extra.length||!targetFile&&commit===undefined)throw Error('Choose at most one verifier target: --streamed or --amazon-test');
 const defaultImage=profile==='--amazon-test'?'waitron-backup-verifier:amazon-test':'waitron-backup-verifier:local';
 const image=process.env.CLOUD_VERIFIER_IMAGE??defaultImage;
 // Public source must remain readable by the unprivileged image user under a private caller mask.
 process.umask(0o022);
 const root=fileURLToPath(new URL('../',import.meta.url)),context=await mkdtemp(join(tmpdir(),'cloud-verifier-build-'));
 try{
- const targetBytes=await readFile(join(root,'deploy/backup-verifier',targetFile),'utf8');
- const target=JSON.parse(targetBytes);
+ const targetBytes=commit===undefined?await readFile(join(root,'deploy/backup-verifier',targetFile),'utf8'):'null';
+ const target=commit===undefined?JSON.parse(targetBytes):{runtime:{revision:commit}};
  if(!/^[a-f0-9]{40}$/.test(target.runtime?.revision??''))throw Error('Invalid pinned verifier source');
  const revision=execFileSync('git',['-C',checkout,'rev-parse','--verify',target.runtime.revision+'^{commit}'],{encoding:'utf8'}).trim();
  if(revision!==target.runtime.revision)throw Error('Invalid pinned verifier source');
@@ -34,5 +36,6 @@ try{
  await writeFile(join(context,'waitron/build/hour-release.json'),JSON.stringify(generateHourRelease({cwd:checkout,source:revision})));
  await writeFile(join(context,'verifier/target.json'),targetBytes);
  await copyFile(join(root,'deploy/backup-verifier/Dockerfile'),join(context,'Dockerfile'));
- execFileSync('docker',['build','--secret','id=npm_token,env=NODE_AUTH_TOKEN','--label','cloud.waitron-revision='+revision,'-t',image,context],{stdio:'inherit',timeout:600000});
+ // Provenance records the build time, which would give an unchanged image a new ID.
+ execFileSync('docker',['build','--secret','id=npm_token,env=NODE_AUTH_TOKEN','--provenance=false','--label','cloud.waitron-revision='+revision,'-t',image,context],{stdio:'inherit',timeout:600000});
 }finally{await rm(context,{recursive:true,force:true});}

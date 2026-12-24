@@ -71,5 +71,8 @@ fs.cpSync(context,${JSON.stringify(capture)},{recursive:true});`);await chmod(wr
   assert.equal(await readFile(join(capture,'waitron/tracked'),'utf8'),'installed release');
   assert.deepEqual(JSON.parse(await readFile(join(capture,'waitron/build/hour-release.json'),'utf8')),{sourceCommit:installed,fixture:'real-generator-boundary'});
   assert.equal(await readFile(join(capture,'verifier/target.json'),'utf8'),await readFile(join(candidate,'deploy/backup-verifier/amazon-test-target.json'),'utf8'));
+  execFileSync(process.execPath,[join(candidate,'scripts/build-backup-verifier.mjs'),'--commit',streamed],{env:buildEnv,stdio:'pipe'});
+  assert.equal(await readFile(join(capture,'waitron/tracked'),'utf8'),'later');
+  assert.equal(await readFile(join(capture,'verifier/target.json'),'utf8'),'null','an unpinned image must describe itself');
  }finally{await rm(root,{recursive:true,force:true});}
 });
