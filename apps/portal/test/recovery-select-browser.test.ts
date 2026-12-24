@@ -90,9 +90,12 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await organisation.selectOption(second);
       }
     });
-    await t.test('a test venue opened on Venues stays selected on return', async () => {
+    await t.test('browsing production backups leaves the chosen test recovery source intact', async () => {
+      await venue.selectOption(second);
+      await page.getByRole('radio', {name:c.recoverySnapshotFallback,exact:true}).waitFor();
       await openVenues();
-      await page.evaluate(async second => {await (window as any).app.backups.open(second);}, second);
+      await page.evaluate(async id => {await (window as any).app.backups.open(id);}, production);
+      assert.equal(await page.evaluate(()=>(window as any).app.backups.page.venueId),production);
       await returnToRecovery();
       assert.equal(await venue.inputValue(), second);
       assert.equal(await venue.locator('option:checked').textContent(), 'Second Café');
@@ -130,19 +133,19 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await organisation.isEnabled(), true); assert.equal(await organisation.inputValue(), second);
     });
     if (handler === 'missing') return;
-    await t.test('production backups from Venues are cleared before returning to recovery', async () => {
+    await t.test('a stale production source is cleared before returning to recovery', async () => {
       await openVenues();
-      await page.evaluate(async production => {const app = (window as any).app; await app.backups.open(production); app.recovery.stopped = true; app.recovery.acceptLoss = true;}, production);
+      await page.evaluate(async production => {const app = (window as any).app; await app.recoveryBackups.open(production); app.recovery.stopped = true; app.recovery.acceptLoss = true;}, production);
       await returnToRecovery();
       assert.equal(await page.getByRole('region', {name: c.recoverySource, exact: true}).count(), 0);
       assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
-      assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.backups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.source ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, null, false, false]);
+      assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.recoveryBackups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.source ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, null, false, false]);
       assert.deepEqual(approvals, []);
     });
     for (const source of ['snapshot', 'continuous'] as const) await t.test(`the recovery template independently hides an unoffered stale ${source} source`, async () => {
       await page.evaluate(async ({production, source}) => {
-        const app = (window as any).app; app.path = '/account/venues'; await app.backups.open(production);
-        if (source === 'continuous') {app.backups.page.continuousRecovery = {recoverableAt: '2026-10-23T10:00:00.000Z', checkedAt: '2026-10-23T10:00:00.000Z', sourceNodeId: production}; app.backups.selectContinuous();}
+        const app = (window as any).app; app.path = '/account/venues'; await app.recoveryBackups.open(production);
+        if (source === 'continuous') {app.recoveryBackups.page.continuousRecovery = {recoverableAt: '2026-10-23T10:00:00.000Z', checkedAt: '2026-10-23T10:00:00.000Z', sourceNodeId: production}; app.recoveryBackups.selectContinuous();}
         app.path = '/recover'; (window as any).renderRecovery();
       }, {production, source});
       assert.equal(await page.getByRole('region', {name: c.recoverySource, exact: true}).count(), 0);
@@ -152,13 +155,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     });
     for (const unavailable of ['permission', 'organisation', 'environment', 'removed'] as const) {await t.test(`${unavailable}: recovery clears a test source when its choice disappears`, async () => {
       await page.evaluate(async ({installations, second, first, unavailable}) => {
-        const app = (window as any).app; app.installations.installations = installations; app.installations.selectOrganisation(second); await app.backups.open(second);
+        const app = (window as any).app; app.installations.installations = installations; app.installations.selectOrganisation(second); await app.recoveryBackups.open(second);
         app.recovery.stopped = true; app.recovery.acceptLoss = true;
         if (unavailable === 'organisation') app.installations.selectOrganisation(first);
         else {app.installations.installations = installations.flatMap(i => i.venueId !== second ? [i] : unavailable === 'removed' ? [] : [{...i, ...(unavailable === 'permission' ? {canRevoke: false} : {environment: 'production'})}]); app.draw();}
       }, {installations, second, first, unavailable});
       assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
-      assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.backups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, false, false]);
+      assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.recoveryBackups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, false, false]);
     });
       await page.evaluate(({installations, second}) => {const app = (window as any).app; app.installations.installations = installations; app.installations.selectOrganisation(second);}, {installations, second});
     }

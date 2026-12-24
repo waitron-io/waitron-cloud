@@ -58,6 +58,6 @@ export function backupScreen(app:PortalApp,venueId:string){
    ${b.downloadProof?(b.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:accountActionProofScreen(app)):nothing}`:nothing}
   <div class="snapshot-actions"><wt-button .disabled=${disabled} @click=${()=>{void b.load();}}>${c.latestSnapshots}</wt-button>
    ${b.page?.nextCursor?html`<wt-button .disabled=${disabled} @click=${()=>{void b.load(true);}}>${c.olderSnapshots}</wt-button>`:nothing}
-   <wt-button @click=${()=>{b.close();app.recovery.choose(undefined);app.draw();}}>${c.closeSnapshots}</wt-button></div>
+   <wt-button @click=${()=>{b.close();app.draw();}}>${c.closeSnapshots}</wt-button></div>
  </section>`;
 }

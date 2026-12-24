@@ -12,7 +12,8 @@ export class BackupController {
  #finishProof:((proved:boolean)=>void)|undefined;
  // Relative retry waits use elapsed time; retryAt projects the remainder for the shared wall-clock countdown.
  #retryUntil=0;#account:string|undefined;#generation=0;#changed:()=>void;#request:typeof accountRequest;
- constructor(changed:()=>void,request:typeof accountRequest=accountRequest){this.#changed=changed;this.#request=request;}
+ #restaurant:boolean;
+ constructor(changed:()=>void,request:typeof accountRequest=accountRequest,mode:'recovery'|'restaurant'='recovery'){this.#restaurant=mode==='restaurant';this.#changed=changed;this.#request=request;}
  account(id:string|undefined){if(id!==this.#account){const previous=this.#account;this.#account=id;this.close();if(previous)void clearAbandonedDatabaseDownload();}}
  get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
  get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
@@ -98,6 +99,11 @@ export class BackupController {
   const result=await this.#request<BackupPage>('/backups/list',{venueId,...(next?{cursor:this.page!.nextCursor!}:{})});
   if(generation!==this.#generation)return;this.pending=false;
   if(result.ok&&result.value.venueId===venueId){
+   if(this.#restaurant){
+    this.page=next&&this.page?{...result.value,points:[...this.page.points,...result.value.points]}:result.value;
+    this.selected=undefined;this.selectedSource=undefined;
+    this.#changed();return;
+   }
    const previousSource=this.selectedSource,previous=this.page?.points.find(p=>p.id===this.selected);
    this.page=result.value;
    const ordinary=this.page.points.filter(p=>!p.practiceUntil);
