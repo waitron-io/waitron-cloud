@@ -93,7 +93,7 @@ tells you to enter the six digits on your till, or to sign in to the Dashboard w
 email and the temporary password in the **Password** field. The Dashboard then asks you
 to choose your own password. You can ignore an unexpected invitation. The password reset
 email also labels the six digits as a temporary password and names the Dashboard’s
-**Password** field. Code expiry times include the venue’s time zone. The PIN recovery
+**Password** field. Code and link expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till. Password reset and PIN recovery code emails
 contain no address. Email change carries a code and uses `/`
 on the same verified origin. Cloud refuses caller-provided
