@@ -20,3 +20,9 @@ test('Spanish calls the menu a carta, because a menú is a set meal', () => {
   assert.deepEqual(Object.values(translations.es).flatMap(text=>typeof text==='string'?text:Object.values(text)).filter(text=>/men[uú]s?\b/i.test(text)),[]);
   assert.equal(translations.es.guestMenuTitle,'Carta para clientes');
 });
+
+test('Spanish translates passkeys, including the fallback name', () => {
+  const words = Object.values(translations.es).flatMap(text => typeof text === 'string' ? text : Object.values(text));
+  assert.deepEqual(words.filter(text => /\bpasskeys?\b/i.test(text)), []);
+  assert.equal(translations.es.passkeyUnnamed, 'Llave de acceso {number}');
+});

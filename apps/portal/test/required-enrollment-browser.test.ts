@@ -32,7 +32,7 @@ test(`required passkey enrollment ${locale} ${colorScheme} ${width}`, async () =
     await page.getByText(c.accountIntro,{exact:true}).waitFor();
     assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id=$1',[id])).rows[0].count,'1');
     assert.equal(await page.getByText(c.forbidden,{exact:true}).count(),0);
-    const activityBeforeRemoval=activities.length;await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:`${c.passkeyRemove} · Passkey 1`,exact:true}).click();
+    const activityBeforeRemoval=activities.length;await prepareBrowserActionWindow(f,page);await page.getByRole('button',{name:`${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`,exact:true}).click();
     await page.getByRole('heading',{name:c.enrollmentRequiredTitle,exact:true}).waitFor();
     assert.equal(await page.getByText(c.accountIntro,{exact:true}).count(),0);
     assert.equal(activities.length,activityBeforeRemoval,'removal refresh must not borrow an activity recheck');

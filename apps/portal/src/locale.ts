@@ -1032,7 +1032,7 @@ const esBase: typeof enBase = {
   currentSession:'Esta sesión', otherSession:'Otra sesión', sessionSignedIn:'Inicio de sesión', sessionLastUsed:'Último uso', sessionExpires:'Caduca',
   sessionRevoke:'Revocar sesión', sessionSignOut:'Cerrar esta sesión', sessionRevoked:'La sesión se ha revocado.',
   sessionRevokeUncertain:'No hemos podido confirmar la revocación. Revisa la lista actualizada antes de volver a intentarlo.',
-  passkeyLastUsed:'Último uso', passkeyNeverUsed:'Nunca se ha usado', passkeyUnnamed:'Passkey {number}',
+  passkeyLastUsed:'Último uso', passkeyNeverUsed:'Nunca se ha usado', passkeyUnnamed:'Llave de acceso {number}',
 };
 const es = {...esBase,...bodyRefusalCopy(esBase)};
 export const translations: Record<Locale, Copy> = {en, es};
