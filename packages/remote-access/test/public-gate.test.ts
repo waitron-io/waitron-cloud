@@ -1246,7 +1246,7 @@ test('public menu returns 503 at its deadline even when the authority reader sta
 const orderId='50000000-0000-4000-8000-000000000012';
 const orderLive='/_order/api/live/collect';
 const orderPages=['/_order/collect','/_order/t/'+'A_-9'.repeat(6),'/_order/o/'+'k.ey'.repeat(5),'/_order/back/'+orderId];
-const orderPrivate=['/_order/api/order','/_order/api/table','/_order/api/table/'+orderId];
+const orderPrivate=['/_order/api/order','/_order/api/table','/_order/api/table/'+orderId,'/_order/api/orders/'+orderId];
 const orderReads=[orderLive,'/_order/api/live/'+orderId,`/_order/api/menu/${orderId}/es-ES`,...orderPrivate,'/_order/api/payments/'+orderId];
 const orderPolicy="default-src 'self'; script-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
 const json={'content-type':'application/json'};
@@ -1291,7 +1291,7 @@ test('an address close to an ordering address never reaches the box',async t=>{
   const f=await fixture(undefined,{gatewayEnv,installationId:'40000000-0000-4000-8000-000000000013',respond:(_req,res)=>res.end()});
   t.after(()=>f.close());
   const upper='ABCDEF00-0000-4000-8000-000000000012';
-  for(const path of ['/_order','/_order/','/_order/other','/_order/api/other','/_order/api/orders/','/_order/api/visit','/_order/api/check/'+orderId,'/_order/api/dishes','/_order/collect/','/_order//collect','//_order/collect',
+  for(const path of ['/_order','/_order/','/_order/other','/_order/api/other','/_order/api/orders/','/_order/api/orders/withdraw','/_order/api/orders/'+upper,`/_order/api/orders/${orderId}/`,`/_order/api/orders/${orderId}/other`,`/_order/api/orders/${upper}/withdraw`,`/_order/api/orders/${orderId}/withdraw/`,`/_order/api/orders/${orderId}/withdraw/${orderId}`,'/_order/api/visit','/_order/api/check/'+orderId,'/_order/api/dishes','/_order/collect/','/_order//collect','//_order/collect',
    '/_order%2fcollect','/_order/api%2Forder','/_order/../_order/collect','/_order/./collect','/_order/collect%00','/_order/collect#x','/_Order/collect',
    '/_order/t/'+'a'.repeat(21),'/_order/t/'+'a'.repeat(44),'/_order/t/'+'a'.repeat(22)+'.','/_order/o/'+'a'.repeat(15),'/_order/o/'+'a'.repeat(513),
    '/_order/back/'+upper,'/_order/api/live/'+upper,'/_order/api/live/other','/_order/api/table/'+upper,'/_order/api/table/','/_order/api/payments/','/_order/api/dishes/'+upper,`/_order/api/payments/${upper}/stop`,`/_order/api/payments/${orderId}/stop/`,'/_order/sumup/'+orderId,
@@ -1717,7 +1717,7 @@ for(const [failure,fail] of [
  assert.equal((await f.send(orderLive)).status,200);
 });
 
-const orderSends=['visits','check','orders','dishes/'+orderId,'call','cancel','split','payments',`payments/${orderId}/stop`].map(name=>'/_order/api/'+name);
+const orderSends=['visits','check','orders','dishes/'+orderId,'call','cancel','split','payments',`payments/${orderId}/stop`,`orders/${orderId}/withdraw`].map(name=>'/_order/api/'+name);
 const ordersPath='/_order/api/orders';
 const own={...json,origin:'https://'+host};
 type Gate=Awaited<ReturnType<typeof fixture>>;
@@ -2194,7 +2194,7 @@ test('collection attempts share ten minutes per address without blocking table o
  assert.equal(f.count(),20);
  assert.deepEqual(logs.mock.calls.map(call=>call.arguments),[['gateway.collection_limit_reached']]);
  assert.equal((await post(f,ip,'{"table":{}}')).status,200);
- for(const name of ['check','payments'])assert.equal((await post(f,ip,body,'/_order/api/'+name)).status,200);
+ for(const name of ['check','payments',`orders/${orderId}/withdraw`])assert.equal((await post(f,ip,body,'/_order/api/'+name)).status,200);
  assert.equal((await post(f,{},body)).status,200);
  f.advance(1);
  assert.equal((await post(f,ip,body)).status,200);
