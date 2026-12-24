@@ -166,9 +166,9 @@ must not activate trading or change fiscal identity.
 
 Use pairing version 4 for a configured, installed and unpaired test box with
 an existing Cloud account. The [setup pairing contract](superpowers/plans/2026-11-20-cloud-setup-pairing.md#1-connect-an-installed-test-box)
-sets the signed request formats and the same-tab sign-in round trip. The one-hour life,
-`pairing_expired` and `accountEmail` described [below](#test-box-sign-in-before-the-venue-form)
-replace that plan's ten minutes and reply shapes. The box
+sets the signed request formats and the same-tab sign-in round trip. The one-hour life and
+`pairing_expired` described [below](#test-box-sign-in-before-the-venue-form) replace that plan's
+ten minutes. Its redeem and status replies also carry `accountEmail` in the state `account_bound`. The box
 sends its signed venue details after redeeming a short-lived Cloud code. Cloud
 files a new venue and preserves the matching business's billing address. If the
 account has one business in the venue's country with no tax number and no
@@ -193,9 +193,11 @@ session. If the hour passes or the request is cancelled before redeem, the box h
 back to the box by itself with `error=expired` or `error=access_denied`. If recovery codes are on
 screen, it waits for their button.
 
-When the page's own hour is over, it sends `/api/account/pairing/cancel` with `onlyIfEnded: "true"`.
-Cloud answers `returnUrl` for a request that has ended. For a live one it changes nothing and answers
-`remainingMs`, because the device's clock may be wrong.
+To go back by itself, when its own hour is over or after `pairing_expired`, the page sends
+`/api/account/pairing/cancel` with `onlyIfEnded: "true"`. Cloud answers `returnUrl` for a request that
+has ended. For a live one it changes nothing and answers `remainingMs`, the milliseconds left, because
+the device's clock may be wrong. A redeemed request gets `400 pairing_unavailable`. Without
+`onlyIfEnded`, the call cancels a live request.
 
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
