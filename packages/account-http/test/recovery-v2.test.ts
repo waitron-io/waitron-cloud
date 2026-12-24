@@ -1,20 +1,21 @@
 import {test,before,after} from 'node:test';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync} from 'node:crypto';
-import {createLeaseIssuer,transaction} from '@waitron-cloud/registration';
+import {BillingStore,createLeaseIssuer,transaction,type PlanMode} from '@waitron-cloud/registration';
 import {endSession} from '@waitron-cloud/identity';
 import {database} from './fixtures.ts';
 import {createAccountApp} from '../src/app.ts';
-import {machineTarget,otherTarget,recoveryFixture,origin} from '../../backups/test/fixtures/recovery-v2.ts';
+import {anotherCopy,machineTarget,otherTarget,recoveryFixture,origin} from '../../backups/test/fixtures/recovery-v2.ts';
+import {event} from '../../registration/test/fixtures/venue-service.ts';
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
 let fixtureNumber=0;
-async function fixture(customerSnapshotsOnly=false){
- const f=await recoveryFixture(db);let grants=0,credentialBytes=6;
- const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{customerSnapshotsOnly,vault:f.vault,objects:()=>f.store,async grant(){grants++;return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
+async function fixture(customerSnapshotsOnly=false,planMode?:PlanMode){
+ const f=await recoveryFixture(db);const scopes:string[]=[];let grants=0,credentialBytes=6,duringGrant:undefined|(()=>Promise<void>);
+ const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},...(planMode?{planMode}:{}),leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{customerSnapshotsOnly,vault:f.vault,objects:()=>f.store,async grant(_location,{scope}){grants++;scopes.push(scope);await duringGrant?.();return {credentials:{accessKeyId:'access',secretAccessKey:'s'.repeat(credentialBytes),sessionToken:'temporary'},expiresAt:new Date(Date.now()+900000).toISOString()};}}});
  const bindings={incoming:{socket:{remoteAddress:'192.0.2.'+(++fixtureNumber)}}};
  const post=(action:string,body:unknown,owner=false,headers:Record<string,string>={})=>app.request(origin+(owner?'/api/account/recovery/':'/api/recovery/')+action,{method:'POST',headers:{'content-type':'application/json',...(owner?{origin,cookie:'__Host-cloud_session='+f.session.token,'x-csrf-token':f.session.csrfToken}:{}),...headers},body:typeof body==='string'?body:JSON.stringify(body)},bindings);
- return {...f,post,app,bindings,grants:()=>grants,setCredentialBytes:(bytes:number)=>{credentialBytes=bytes;}};
+ return {...f,post,app,bindings,grants:()=>grants,scopes,setCredentialBytes:(bytes:number)=>{credentialBytes=bytes;},duringGrant:(hook?:()=>Promise<void>)=>{duringGrant=hook;}};
 }
 test('the preparation account issues a restore grant for the snapshot selected by the replacement box',async()=>{
  const f=await fixture(true),t=machineTarget();
@@ -238,4 +239,35 @@ test('signed box requests list and select a copy after venue-only approval',asyn
  assert.equal(f.grants(),1);
  assert.equal((await f.post('close',{requestId:t.id,code:t.code},true)).status,200);
  await expectError('points',t.envelope('points'),410,'unavailable');
+});
+
+for(const mode of ['existing','test-venue-levels'] as const)for(const identical of [false,true])test(`changing copy${identical?' to one with identical bytes':''} while storage access is issued releases no key in ${mode} mode`,async context=>{
+ const f=await fixture(false,mode),t=machineTarget();
+ if(mode==='test-venue-levels'){
+  const billing=new BillingStore(db.pool),scope={organisationId:f.owner.organisationId,legalBusinessId:f.owner.legalBusinessId};
+  await billing.execute(scope,event(),{type:'ensure_business'});
+  const {revision}=await billing.venue(scope,f.installed.venueId);
+  await billing.transition(scope,event(),{type:'set_venue',venueId:f.installed.venueId,expectedRevision:revision,value:{level:'connected',connectedFrom:null,lapsedOn:null,scheduledLevel:null,scheduledOn:null}});
+ }
+ const other=await anotherCopy(db.pool,f,identical?{bytes:f.objects.get(f.point.objectKey)!}:{});
+ assert.notEqual(other.id,f.point.id);
+ assert.equal(other.digest===f.point.digest,identical);
+ assert.equal((await f.post('start',t.envelope('start'))).status,200);
+ assert.equal((await f.post('approve',{requestId:t.id,code:t.code,source:'snapshot',venueId:f.installed.venueId,oldServerUnavailable:'true',acceptDataLoss:'true'},true)).status,200);
+ assert.equal((await f.post('select',t.envelope('select',f.point.id))).status,200);
+ const info=context.mock.method(console,'info',()=>{}),released=()=>info.mock.calls.map(call=>call.arguments).filter(([message])=>message==='Cloud recovery copy released');
+ let changed:number|undefined;
+ f.duringGrant(async()=>{changed=(await f.post('select',t.envelope('select',other.id))).status;});
+ const refused=await f.post('read',t.envelope('read',f.point.digest));
+ assert.equal(changed,200);
+ assert.equal(refused.status,401);
+ assert.deepEqual(await refused.json(),{error:'invalid_proof'});
+ assert.deepEqual(released(),[]);
+ f.duringGrant();
+ const read=await f.post('read',t.envelope('read',other.digest));
+ assert.equal(read.status,200);
+ assert.equal((await read.json()).point.id,other.id);
+ assert.deepEqual(released(),[['Cloud recovery copy released',t.id,other.id]]);
+ assert.equal(f.grants(),2);
+ assert.deepEqual(f.scopes,[f.point.objectKey,other.objectKey]);
 });

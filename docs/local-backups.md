@@ -418,7 +418,10 @@ or permanently unavailable.
 Return to the replacement after approval. For a snapshot, choose a checked copy
 in setup, review its capture time and confirm the restore. Refresh the list if
 the copy is no longer available. Waitron validates the encrypted archive after
-downloading it. For continuous recovery, check the approved recovery time and
+downloading it. If Waitron refuses the copy during **Review backup**, choose another
+checked copy in setup. The same approval covers it until Cloud records the restore,
+the request closes or one hour has passed since approval. If the sign-in that approved
+it has ended, approve the same request again first. For continuous recovery, check the approved recovery time and
 confirm the restore. Waitron uses one frozen recovery kit and follows its signed
 live pointer. Recovery keys and storage credentials go to the replacement server.
 The authorised status in Cloud means the replacement has permission to recover.

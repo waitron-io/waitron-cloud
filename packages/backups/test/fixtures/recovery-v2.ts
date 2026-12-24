@@ -1,4 +1,5 @@
 import {generateKeyPairSync,randomBytes,randomUUID,sign} from 'node:crypto';
+import type {Pool} from 'pg';
 import {login} from '@waitron-cloud/identity';
 import {prepareConnectionProof} from '../../../registration/test/fixtures/action-proof.ts';
 import {SignupStore,RegistrationStore,transaction} from '@waitron-cloud/registration';
@@ -44,4 +45,11 @@ export async function recoveryFixture(db:Awaited<ReturnType<typeof database>>,qu
  const capture=await catalogue.reserveCapture(installed.installationId,randomUUID()),bytes=Buffer.from('encrypted archive');objects.set(capture.incomingKey,bytes);
  const point=await catalogue.publish(installed.installationId,capture.id,{...receipt(bytes),capturedAt:new Date().toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});await verifyPointFixture(db.pool,catalogue,point.id);
  return {owner,session,installed,binding,point,capture,vault,objects,store,catalogue,recovery:new BackupRecovery(db.pool,vault,origin),requests:new RecoveryRequests(db.pool,vault,origin),input:{pointId:point.id,oldServerUnavailable:true,acceptDataLoss:true}};
+}
+export async function anotherCopy(pool:Pool,f:Awaited<ReturnType<typeof recoveryFixture>>,{checked=true,modules={core:1},capturedAt=new Date().toISOString(),bytes}:{checked?:boolean;modules?:Record<string,number>;capturedAt?:string;bytes?:Buffer}={}){
+ const capture=await f.catalogue.reserveCapture(f.installed.installationId,randomUUID()),content=bytes??Buffer.from(capture.id);
+ f.objects.set(capture.incomingKey,content);
+ const point=await f.catalogue.publish(f.installed.installationId,capture.id,{...receipt(content),capturedAt,retention:'daily',sourceNodeId:randomUUID(),modules});
+ if(checked)await verifyPointFixture(pool,f.catalogue,point.id);
+ return point;
 }

@@ -397,7 +397,7 @@ export class BackupRecovery {
     return this.#transaction(async client=>{
       const {row,target,value,check}=await this.#approvedChoice(client,id,'select',proof);
       const sameChoice=row.point_id===value;
-      if(row.selection_open!==true&&!sameChoice)backupFail('conflict');
+      if(row.status!=='pending'&&!sameChoice)backupFail('conflict');
       const operationExpiresAt=row.expires_at.toISOString() as string;
       const checked=sameChoice
         ?(await offeredPoints(client,row.venue_id,target,value))[0]
@@ -405,7 +405,7 @@ export class BackupRecovery {
       if(!checked)backupFail('invalid_input');
       // A fresh choice can adopt a new check until read fixes which evidence authorised the grant.
       if(!sameChoice||(row.selection_open===true&&row.verification_attempt_id!==checked.attemptId)){
-        await client.query('UPDATE backup_recoveries SET point_id=$2,verification_attempt_id=$3,verification_target=$4 WHERE id=$1',[id,value,checked.attemptId,target]);
+        await client.query('UPDATE backup_recoveries SET point_id=$2,verification_attempt_id=$3,verification_target=$4,selection_open=true WHERE id=$1',[id,value,checked.attemptId,target]);
         Object.assign(row,{point_id:value,verification_attempt_id:checked.attemptId,verification_target:target});
       }
       const binding=await snapshotBinding(client,row,'invalid_input');
@@ -505,7 +505,7 @@ export class BackupRecovery {
         row.verification_target,
       );
       await requirePendingConnectionProof(client,row.account_id,row.cloud_session_id??null,row.cloud_security_revision??null);
-      // Fix the selection under the venue lock before a caller can issue storage credentials.
+      // Fix the check used for this copy under the venue lock before a caller can issue storage credentials.
       if(row.selection_open===true)await client.query('UPDATE backup_recoveries SET selection_open=false WHERE id=$1',[id]);
       const operationExpiresAt=row.expires_at.toISOString() as string;
       if(continuous)return {source:continuousSource(row,digest),stream:{venueId:row.venue_id,location:location(l),prefix:stream!.object_prefix,readerReference:stream!.reader_reference,pointerSignerPublicKey:stream!.pointer_signer_public_key,recoveryKey:keys.recoveryKey,streamId:stream!.venue_id,generation:stream!.generation!},operationExpiresAt};

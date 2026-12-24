@@ -1230,12 +1230,24 @@ the restore, including when it differs from a copy originally named in Cloud.
 Repeat the same selection after a lost reply. If
 `select` returns `400 invalid_input`, refresh the list and let the person
 choose again. Choosing the same copy before download can pick up a newer
-successful check for that copy. The first admitted `read` or accepted `restored`
-fixes the copy and its check. A different choice then gets `409 conflict`.
+successful check for that copy. The first admitted `read`
+fixes the check used for that copy until the box chooses another copy. Choosing
+the first copy again picks up its newest successful check. An accepted `restored`
+fixes both the copy and its check. The box can choose
+another copy after a `read`, until Cloud accepts `restored`; a different choice
+then gets `409 conflict`. Choosing another copy does not change
+`operationExpiresAt`. The earlier copy's `read` and `restored` then get
+`401 invalid_proof`, including a `read` still waiting for storage access when the
+choice changes. These two proofs sign the archive digest, not the copy ID. If two
+copies hold identical bytes, a `restored` signed for one is accepted for the
+other, and a new `read` returns the chosen one. Storage access already issued for
+the earlier copy can last up to 15 minutes, and data already downloaded cannot be
+recalled.
 Continue to sign the archive digest for `read` and `restored` after selection.
-If `info` or `read` returns `400 unverified` before any read was admitted,
-select the copy again. After an admitted read, close the request and start
-another if the saved check becomes unverified.
+If `info` or `read` returns `400 unverified` before a read of the selected copy
+was admitted, select the copy again. After an admitted read of that copy, choose
+another copy if its saved check becomes unverified, or close the request and
+start another.
 
 `points` and `select` return `409 approval_required` for an authenticated
 request awaiting owner approval, or `410 unavailable` when it expires or
@@ -1245,9 +1257,11 @@ selection returns `401 invalid_proof`. If the approving sign-in has
 ended, `select` returns `403 proof_required`. Approve the same operation
 again with fresh proof before retrying. During the rollout, inspect the existing
 request to see its current choice before repeating a named approval. A named
-approval for a different copy returns `409 conflict`. If approval still returns
-a conflict because the selected copy's saved check was superseded, close the
-request and start another.
+approval for a different copy returns `409 conflict`. So after the box changes
+copy, repeating an approval that named the earlier copy returns `409 conflict`,
+while repeating an approval of the venue alone succeeds and keeps the box's
+choice. If approval still returns a conflict because the selected copy's saved
+check was superseded, close the request and start another.
 
 ### External vault archive compatibility dependency
 

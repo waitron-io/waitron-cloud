@@ -1,5 +1,8 @@
 # Guided recovery from a Cloud snapshot
 
+> 24 December 2026 (D766): the box can choose another checked copy until Cloud records the
+> restore. See [the current contract](../../waitron-integration-contract.md#choosing-a-checked-snapshot-on-the-box).
+
 Continue the authorised local integration sequence. An owner should recover a failed
 venue server through the replacement's setup wizard and their Cloud account, without
 copying storage credentials, public keys or recovery keys. Existing Waitron documents

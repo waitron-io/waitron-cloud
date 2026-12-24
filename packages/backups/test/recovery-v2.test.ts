@@ -4,7 +4,6 @@ import {prepareConnectionProof} from '../../registration/test/fixtures/action-pr
 import {transaction} from '@waitron-cloud/registration';
 import assert from 'node:assert/strict';
 import {createPublicKey,verify,generateKeyPairSync,randomUUID,sign} from 'node:crypto';
-import {receipt} from '../src/storage.ts';
 import {ManagedStreams} from '../src/managed-streams.ts';
 import {admitPointFixture,verifyPointFixture} from './fixtures/verification.ts';
 import {requestPayloadV2,recoveryPayloadV2} from '../src/recovery-v2.ts';
@@ -12,7 +11,7 @@ import {database} from '../../account-http/test/fixtures.ts';
 import {RecoveryRequests,verifyRecoveryRequest,requestPayload} from '../src/recovery-request.ts';
 import {BackupRecovery} from '../src/recovery.ts';
 import {fixtureTarget} from './fixtures/verification.ts';
-import {machineTarget,otherTarget,recoveryFixture,origin} from './fixtures/recovery-v2.ts';
+import {anotherCopy,machineTarget,otherTarget,recoveryFixture,origin} from './fixtures/recovery-v2.ts';
 let db:Awaited<ReturnType<typeof database>>;
 before(async()=>{db=await database();});after(async()=>db?.close());
 test('preparation recovery approves only the owner’s labelled preparation venue',async()=>{
@@ -240,18 +239,9 @@ test('v2 proof expiry during an acknowledged archive-key wait prevents key discl
  }finally{Date.now=now;await blocker.query('ROLLBACK');blocker.release();await pending?.catch(()=>{});}
 });
 
-async function anotherCopy(f:Awaited<ReturnType<typeof recoveryFixture>>,checked=true,modules:Record<string,number>={core:1},capturedAt=new Date().toISOString()) {
- const capture=await f.catalogue.reserveCapture(f.installed.installationId,randomUUID());
- const bytes=Buffer.from(capture.id);
- f.objects.set(capture.incomingKey,bytes);
- const point=await f.catalogue.publish(f.installed.installationId,capture.id,{...receipt(bytes),capturedAt,retention:'daily',sourceNodeId:randomUUID(),modules});
- if(checked)await verifyPointFixture(db.pool,f.catalogue,point.id);
- return point;
-}
-
 test('box sees eligible newest-first copies and can replace a named approval before read',async()=>{
  const other=await recoveryFixture(db),f=await recoveryFixture(db),t=machineTarget();
- const newer=await anotherCopy(f),stale=await anotherCopy(f),unchecked=await anotherCopy(f,false);
+ const newer=await anotherCopy(db.pool,f),stale=await anotherCopy(db.pool,f),unchecked=await anotherCopy(db.pool,f,{checked:false});
  await f.requests.machine('start',t.envelope('start'));
  const approval=await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
  const list=await f.recovery.points(t.id,t.envelope('points'));
@@ -278,14 +268,14 @@ test('approval for the venue does not list copies checked for a different target
  await assert.rejects(f.recovery.select(t.id,t.envelope('select',f.point.id)),/invalid_input/);
 });
 
-test('selection cannot change once a competing read acquires the venue lock first',async()=>{
- const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(f);
+test('a selection waiting behind a download follows it and refuses the earlier copy afterwards',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(db.pool,f);
  await f.requests.machine('start',t.envelope('start'));
  await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
  const blocker=await db.secondPool.connect();
  const blockerId=(await blocker.query('SELECT pg_backend_pid() AS id')).rows[0].id;
  const until=Date.now()+3000;
- let read:Promise<unknown>|undefined,select:Promise<unknown>|undefined;
+ let read:ReturnType<typeof f.recovery.target>|undefined,select:ReturnType<typeof f.recovery.select>|undefined;
  try{
   await blocker.query('BEGIN');
   await blocker.query('SELECT venue_id FROM backup_locations WHERE venue_id=$1 FOR UPDATE',[f.installed.venueId]);
@@ -296,24 +286,89 @@ test('selection cannot change once a competing read acquires the venue lock firs
    await new Promise(resolve=>setTimeout(resolve,10));
   }
   select=f.recovery.select(t.id,t.envelope('select',other.id));
-  const refused=assert.rejects(select,/conflict/);
-  void refused.catch(()=>{});
+  void select.catch(()=>{});
+  while((await db.secondPool.query('SELECT 1 FROM pg_stat_activity WHERE application_name=$1 AND cardinality(pg_blocking_pids(pid))>0',[db.schema])).rowCount!==2){
+   assert(Date.now()<until,'selection waits behind the download');
+   await new Promise(resolve=>setTimeout(resolve,10));
+  }
   await blocker.query('COMMIT');
-  await read;
-  await refused;
+  const downloaded=await read;
+  assert.equal('point' in downloaded&&downloaded.point.id,f.point.id);
+  assert.equal((await select).point.id,other.id);
  }finally{
   await blocker.query('ROLLBACK');
   blocker.release();
   await Promise.allSettled([read,select]);
  }
- const retry=await f.recovery.select(t.id,t.envelope('select',f.point.id));
- assert.equal(retry.point.id,f.point.id);
+ const retry=await f.recovery.select(t.id,t.envelope('select',other.id));
+ assert.equal(retry.point.id,other.id);
+ for(const action of ['read','restored'] as const)await assert.rejects(f.recovery.target(t.id,action as 'read',t.envelope(action,f.point.digest)),/invalid_proof/);
+});
+
+test('another checked copy can be chosen after a download until the restore is recorded',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(db.pool,f);
+ const venueApproval={source:'snapshot' as const,venueId:f.installed.venueId,oldServerUnavailable:true,acceptDataLoss:true};
+ const approve=(input:Parameters<typeof f.requests.approve>[4])=>f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,input);
+ await f.requests.machine('start',t.envelope('start'));
+ const expiresAt=(await approve(f.input)).operation?.expiresAt;
+ await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
+ assert.equal((await f.recovery.select(t.id,t.envelope('select',f.point.id))).point.id,f.point.id);
+ const selected=await f.recovery.select(t.id,t.envelope('select',other.id));
+ assert.equal(selected.point.id,other.id);
+ assert.equal(selected.operationExpiresAt,expiresAt);
+ for(const action of ['read','restored'] as const)await assert.rejects(f.recovery.target(t.id,action as 'read',t.envelope(action,f.point.digest)),/invalid_proof/);
+ await assert.rejects(approve(f.input),/conflict/);
+ assert.equal((await approve(venueApproval)).operation?.pointId,other.id);
+ await verifyPointFixture(db.pool,f.catalogue,other.id);
+ await assert.rejects(f.recovery.target(t.id,'read',t.envelope('read',other.digest)),/unverified/);
+ await f.recovery.select(t.id,t.envelope('select',other.id));
+ const downloaded=await f.recovery.target(t.id,'read',t.envelope('read',other.digest));
+ assert.equal('point' in downloaded&&downloaded.point.id,other.id);
+ assert.equal(downloaded.operationExpiresAt,expiresAt);
+ await f.recovery.target(t.id,'restored',t.envelope('restored',other.digest));
+ await assert.rejects(f.recovery.select(t.id,t.envelope('select',f.point.id)),/conflict/);
+});
+
+test('a restored report signed for identical bytes records the chosen copy',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(db.pool,f,{bytes:f.objects.get(f.point.objectKey)!});
+ assert.notEqual(other.id,f.point.id);
+ assert.equal(other.digest,f.point.digest);
+ await f.requests.machine('start',t.envelope('start'));
+ await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
+ await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
+ await f.recovery.select(t.id,t.envelope('select',other.id));
+ await f.recovery.target(t.id,'restored',t.envelope('restored',f.point.digest));
+ assert.deepEqual((await db.pool.query('SELECT status,point_id FROM backup_recoveries WHERE id=$1',[t.id])).rows,[{status:'restored',point_id:other.id}]);
+});
+
+for(const end of ['closed','expired'] as const)test(`a ${end} recovery refuses another copy after a download`,async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),other=await anotherCopy(db.pool,f);
+ await f.requests.machine('start',t.envelope('start'));
+ await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
+ await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
+ if(end==='closed')await f.recovery.close(f.session.token,f.session.csrfToken,t.id);
+ else await db.pool.query("UPDATE backup_recoveries SET expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[t.id]);
+ await assert.rejects(f.recovery.select(t.id,t.envelope('select',other.id)),/unavailable/);
+});
+
+test('clean-up can remove a copy the box moved on from but keeps the chosen copy',async()=>{
+ const f=await recoveryFixture(db),t=machineTarget(),chosen=await anotherCopy(db.pool,f),newest=await anotherCopy(db.pool,f);
+ await f.requests.machine('start',t.envelope('start'));
+ await f.requests.approve(t.id,t.code,f.session.token,f.session.csrfToken,f.input);
+ await f.recovery.target(t.id,'read',t.envelope('read',f.point.digest));
+ await f.recovery.select(t.id,t.envelope('select',chosen.id));
+ const cleanup=()=>f.catalogue.cleanupOne(f.installed.venueId,new Date(Date.now()+400*86400000));
+ assert.equal(await cleanup(),f.point.id);
+ assert.equal(await cleanup(),null);
+ assert.deepEqual([f.point,chosen,newest].map(p=>f.objects.has(p.objectKey)),[false,true,true]);
+ await f.recovery.close(f.session.token,f.session.csrfToken,t.id);
+ assert.equal(await cleanup(),chosen.id);
 });
 
 test('box listing and new selections share the entry and whole-response size limits',async()=>{
  const f=await recoveryFixture(db),t=machineTarget();
  const copies=async(count:number,offset:number,modules:Record<string,number>)=>{
-  const points=await Promise.all(Array.from({length:count},(_,i)=>anotherCopy(f,false,modules,new Date(Date.parse(f.point.capturedAt)+offset+i).toISOString())));
+  const points=await Promise.all(Array.from({length:count},(_,i)=>anotherCopy(db.pool,f,{checked:false,modules,capturedAt:new Date(Date.parse(f.point.capturedAt)+offset+i).toISOString()})));
   await Promise.all(points.map(p=>admitPointFixture(db.pool,p.id)));
   return points.reverse().map(p=>p.id);
  };
