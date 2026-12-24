@@ -31,7 +31,10 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
   width: 32px; height: 32px; box-sizing: border-box; padding: 5px;
   border-radius: 50%; background: var(--wt-color-badge-neutral-tint);
 }
+.account-bar > .language { grid-column: -2; }
+.account-bar ~ main > wt-form-actions { --wt-form-actions-surface: transparent; }
 #account-menu {
+  position: absolute; max-height: calc(100dvh - 72px); overflow: auto;
   inset: 56px 16px auto auto; margin: 0; padding: 16px; width: min(240px, 85vw);
   box-sizing: border-box; border: 1px solid var(--wt-color-border);
   background: var(--wt-color-surface-raised); color: inherit;
@@ -63,7 +66,8 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
   .phone-menu wt-icon { width: 24px; height: 24px; }
   .account-bar .business { grid-area: 2 / 2 / 3 / -1; }
   .account-bar ~ :is(main, footer) { grid-column: 1; margin: 16px; }
-  .account-nav { inset: 96px auto auto 0; max-height: calc(100dvh - 96px); border: 1px solid var(--wt-color-border); background: var(--wt-color-surface-raised); }
+  .account-bar > .language { grid-area: 2 / 1 / 3 / -1; display: flex; align-items: center; justify-self: end; }
+  .account-nav { position: absolute; inset: 96px auto auto 0; max-height: calc(100dvh - 96px); border: 1px solid var(--wt-color-border); background: var(--wt-color-surface-raised); }
   .account-nav:not(:popover-open) { display: none; }
 }
 a, .text-button { color: var(--wt-color-primary); text-underline-offset: .15em; }

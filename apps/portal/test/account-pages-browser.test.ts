@@ -547,7 +547,9 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   assert.equal(await nav.isVisible(), false);
   assert.equal((await page.locator('header').boundingBox())!.height, 96);
+  await page.evaluate(() => scrollTo(0, 40));
   await menu.press('Enter');
+  assert.equal((await nav.boundingBox())!.y, (await page.locator('header').boundingBox())!.y + 96);
   await nav.waitFor();
   assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Account');
   assert.equal(await nav.getByRole('link', {name: 'Billing'}).count(), 0);
@@ -590,4 +592,51 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
   await language.selectOption('es');
   await page.getByRole('button', {name: 'Cerrar sesión', exact: true}).waitFor();
   assert.equal(await page.locator('html').getAttribute('lang'), 'es');
+});
+
+for (const name of ['Menu', 'Your account']) test('Back closes ' + name + ' before focusing the phone heading', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 390, height: 812});
+  await page.goto(origin + '/account');
+  await page.getByRole('button', {name: 'Menu', exact: true}).click();
+  await page.getByRole('link', {name: 'Venues'}).click();
+  await page.getByRole('button', {name, exact: true}).click();
+  await page.locator(':popover-open').waitFor();
+  await page.goBack();
+  await page.locator('h1:focus').filter({hasText: 'Your account'}).waitFor();
+  assert.equal(await page.locator(':popover-open').count(), 0);
+});
+
+test('a session outage keeps the account column and offers language without signed-in links', async t => {
+  const {page} = await account(t);
+  await page.route(origin + '/api/account/session', r => r.fulfill({status: 503}));
+  await page.goto(origin + '/account/venues');
+  await page.getByRole('combobox', {name: 'Language'}).waitFor();
+  assert.equal((await page.locator('main').boundingBox())!.x, 280);
+  assert.equal(await page.locator('#account-nav, .account-toggle').count(), 0);
+});
+
+test('the public header keeps language available while Home checks the session', async t => {
+  const {page} = await account(t);
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(origin + '/api/account/session', async r => { await wait; await r.fulfill({status: 401}); });
+  try {
+    await page.goto(origin + '/');
+    await page.locator('wt-spinner').waitFor();
+    assert.ok(await page.getByRole('combobox', {name: 'Language'}).isVisible());
+  } finally { release(); }
+});
+
+test('a short phone can scroll to Sign out after a refusal', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 320, height: 256});
+  await page.route(origin + '/api/account/logout', r => r.fulfill({status: 413}));
+  await page.goto(origin + '/account');
+  await openAccountMenu(page);
+  const signout = page.getByRole('button', {name: 'Sign out', exact: true});
+  await signout.click();
+  await page.locator('#account-menu wt-form-actions:focus-within').waitFor();
+  await signout.scrollIntoViewIfNeeded();
+  assert.ok(await signout.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
 });

@@ -72,8 +72,8 @@ export function screen(app: PortalApp) {
   const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
   const logoutError = signedIn && accountPage && (refusal === 'logoutFailed' || refusal?.startsWith('logoutRequest'));
   const menuOpen = app.root.querySelector('#account-menu:popover-open');
-  const banner = accountPage && (signedIn || state.kind === 'checking') ? {
-    signedIn,
+  const banner = accountPage && app.path !== '/' && (signedIn || state.kind === 'checking' || state.kind === 'unavailable') ? {
+    signedIn, checking: state.kind === 'checking',
     refresh: () => { if (logoutError) app.draw(); },
     actions: html`<wt-form-actions .error=${logoutError && menuOpen ? redLine() : ''}>
       <wt-button .disabled=${app.logoutDisabled || app.diagnostics.pending}

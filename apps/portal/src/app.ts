@@ -433,6 +433,7 @@ export class PortalApp {
     saveEmailRequestReturn({path, pairingId: this.pairing.requestId, recoveryId: this.recovery.requestId, locale: this.locale});
   }
   navigate(path: string, push = true) {
+    this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (!push && this.turnstileSiteKey && path === '/signup' && new URLSearchParams(location.hash.slice(1)).has('token')) {
       // An email link can arrive as a fragment change in the tab where the widget already ran.
       this.#carryEmailRequest(path);
@@ -495,9 +496,11 @@ export class PortalApp {
   follow(event: MouseEvent, path: string, skipCurrent = false) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (skipCurrent) this.root.querySelector<HTMLElement>('.account-nav:popover-open')?.hidePopover();
     if (!skipCurrent || path !== this.path) this.navigate(path);
-    else this.focusHeading();
+    else {
+      this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
+      this.focusHeading();
+    }
   }
   openAccountSecurity(event: MouseEvent) {
     this.follow(event, '/account');
