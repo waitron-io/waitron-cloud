@@ -15,9 +15,10 @@ const orderPaths=([
  [`api/menu/${id}/[A-Za-z0-9-]{2,35}`,60,false],
  ['api/order',0,true],
  [`api/table(?:/${id})?`,0,true],
+ [`api/orders/${id}`,0,true],
  [`api/payments/${id}`,0,false],
 ] as const).map(([pattern,shareSeconds,sendsPass])=>({pattern:new RegExp(`^/_order/${pattern}$`),shareSeconds,sendsPass,api:pattern.startsWith('api/')}));
-const sendPath=new RegExp(`^/_order/api/(?:visits|check|orders|dishes/${id}|call|cancel|split|payments(?:/${id}/stop)?)$`);
+const sendPath=new RegExp(`^/_order/api/(?:visits|check|orders(?:/${id}/withdraw)?|dishes/${id}|call|cancel|split|payments(?:/${id}/stop)?)$`);
 
 export function matchOrderPath(target:string):OrderPath|undefined{
  const path=target.split('?',1)[0]!;
