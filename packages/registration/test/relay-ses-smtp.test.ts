@@ -4,6 +4,7 @@ import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {SMTPServerOptions} from 'smtp-server';
 import {config} from './fixtures/mail-attempt.ts';
+import {invoice,dailyReportTotals} from './fixtures/paid-relay.ts';
 import {createSesRelaySender} from '../src/relay-ses-smtp.ts';
 import type {RelayContent} from '../src/relay-smtp.ts';
 import {tlsSmtp,smtpConfig} from './fixtures/ses-smtp.ts';
@@ -156,4 +157,38 @@ test('the TLS relay carries a venue name and reply address with the configured s
  assert.equal(smtp.captured[0]!.from,smtpConfig.from);
  assert.ok(smtp.captured[0]!.raw.includes(`From: Cafe Sol <${smtpConfig.from}>`));
  assert.match(smtp.captured[0]!.raw,/^Reply-To: office@example\.test\r?$/m);
+});
+
+test('SES keeps invoice and receipt PDFs and the daily report link',async t=>{
+ const smtp=await tlsSmtp();t.after(()=>smtp.close());
+ const send=createSesRelaySender(config(),{...smtpConfig,port:smtp.port},{ca:smtp.cert});
+ const managementOrigin='https://manage.example.test';
+ const common=()=>({messageId:randomUUID(),grantId:randomUUID(),grantRevision:1,recipient:'guest@example.test',
+  displayName:'Cafe Norte',timeZone:'Europe/Madrid',locale:'en-GB',token:'',expiresAt:new Date(Date.now()+60000).toISOString()});
+ async function receive(message:RelayContent){
+  const index=smtp.captured.length;
+  assert.equal((await send(message,admission,new AbortController().signal)).outcome,'accepted');
+  assert.equal(smtp.captured.length,index+1);
+  return smtp.captured[index]!.raw;
+ }
+ const pdf=Buffer.from(Array.from({length:2048},(_,i)=>i%256));
+ pdf.write('%PDF-1.7\n');
+ const orderUrl='https://cafe.example.test/_order/o/abcdefghijklmnop';
+ for(const invoiceType of ['F1','R1','F2'] as const){
+  const {body,detached}=invoice(common(),pdf);
+  const facts={...body.facts,invoiceType,...(invoiceType==='F2'?{orderUrl}:{})};
+  const raw=await receive({...body,facts,detached,managementOrigin});
+  const attachments=raw.split(/\r?\n--[^\r\n]+\r?\n/).filter(part=>/^Content-Disposition: attachment/im.test(part));
+  assert.equal(attachments.length,1,invoiceType);
+  const [headers,data]=attachments[0]!.split(/\r?\n\r?\n/);
+  assert.match(headers!,/^Content-Type: application\/pdf;/im);
+  assert.match(headers!,/filename="?A-1\.pdf"?(?:\r?$)/im);
+  assert.deepEqual(Buffer.from(data!,'base64'),pdf);
+  if(invoiceType==='F2')assert.ok(raw.replace(/=\r?\n/g,'').includes(orderUrl));
+ }
+ const report=(await receive({...dailyReportTotals(common()),managementOrigin})).replace(/=\r?\n/g,'');
+ assert.doesNotMatch(report,/Content-Disposition: attachment/i);
+ assert.ok(report.includes('Payments received  =E2=82=AC10.00'));
+ assert.ok(report.includes('Total including VAT  =E2=82=AC12.10'));
+ assert.ok(report.includes('https://manage.example.test/sales/daily-report/2026-11-29'));
 });

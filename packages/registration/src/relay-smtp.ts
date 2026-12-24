@@ -10,7 +10,7 @@ export const recipientRefused='recipient_refused' satisfies RelayFailedReason;
 export type RelayDelivery='accepted'|'temporary'|'refused'|typeof recipientRefused|'uncertain';
 export type {RelayContent} from './relay-payload.ts';
 export type RelaySender={name?:string;replyTo:string;from?:string};
-interface RelayTemplate {
+export interface RelayTemplate {
  subject:string;
  text:string;
  html?:string;
