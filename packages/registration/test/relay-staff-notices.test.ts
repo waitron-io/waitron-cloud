@@ -455,7 +455,7 @@ test('only the new templates and alert codes require paid relay', () => {
       {code: 'storage.space_low'}, {code: 'storage.disk_full'},
       {code: 'backup.archives_deleted', count: 1, date: '2026-01-02', lastDate: '2026-01-02'},
       {code: 'backup.run_stopped', neededBytes: 2, availableBytes: 1},
-      {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, clock,
+      {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, clock, overdue, resumed,
     ].map(facts => ({class: 'box_alert', facts})),
   ];
   for (const notice of free) assert.equal(isPaid(notice), false, JSON.stringify(notice));

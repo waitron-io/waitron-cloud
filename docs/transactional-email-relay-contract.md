@@ -369,10 +369,10 @@ with the venue-local expiry day and calendar days left. Send an expired
 certificate as `expired` with the same date.
 
 The backup places are `folder`, `off_box`, `cloud`, `spare`, `other` and `stream`
-(the continuous copy). In `others`, `stream` has `upToDate: true` and no day.
-A place can appear once in the whole message. `lastGood`,
-`failingSince` and `day` are days in the venue's time zone. Both codes are free.
-Upgrade the email workers and then the HTTP API before a box sends them.
+(the continuous copy). A place can appear once in the whole message. `lastGood`
+is the day of the last good backup. Send `failingSince`, the day of the first
+failure, when no good backup is known. `day` is the day of the backup that worked
+again. All three are days in the venue's time zone. Both codes are free.
 
 A free venue without a mail server gets no email when the box clock is unusable.
 A box with that clock cannot sign within Cloud's existing 60-second window.
@@ -380,14 +380,16 @@ In this pilot, the box sends a full-disk warning only through its saved mail
 server. Cloud accepts the code so it shares the same wire shape as low space.
 
 On test Cloud, apply migrations 081 and 082, upgrade the email workers, then
-upgrade the HTTP API before the box starts sending these classes. The box sender
-and setup wording ship in Waitron. The box uses its existing certificate reminder
-job to supply the facts. Before rolling workers back, stop sending
-classes the old workers cannot read and let their queued messages finish or
-cancel them. An older worker can fail such a message as `payload_unavailable`
-after admission has charged for it. An older API returns `400 invalid_message`
-for classes it cannot read before charging allowance. Check both new classes
-against the synthetic test inbox before widening use.
+upgrade the HTTP API before the box starts sending these classes. Use the same
+order, with no migration, before a box sends a new alert code such as
+`backup.overdue` or `backup.resumed`. The box sender and setup wording ship in
+Waitron. The box uses its existing certificate reminder job to supply the facts.
+Before rolling workers back, stop sending classes or codes the old workers cannot
+read and let their queued messages finish or cancel them. An older worker can fail
+such a message as `payload_unavailable` after admission has charged for it. An
+older API returns `400 invalid_message` for classes or codes it cannot read before
+charging allowance. Check each new class or code against the synthetic test inbox
+before widening use.
 
 ### Paid venue notices in Test Cloud
 

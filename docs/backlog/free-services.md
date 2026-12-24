@@ -30,7 +30,10 @@ venue does not subscribe to remote access or backups.
 - **Transactional email.** The [test relay](../transactional-email-relay-contract.md)
   covers staff invitations, password resets and email-change codes, plus old-address
   warnings, security changes, role changes, box alerts and certificate reminders.
-  The latter two need the Waitron sender and a joint inbox check. See the
+  The latter two need the Waitron sender and a joint inbox check. Cloud also accepts
+  and words `backup.overdue` and `backup.resumed`, checked by package tests only.
+  Upgrade the email workers and then the HTTP API before Waitron's sender (A2365)
+  lands, then check both emails in the test inbox. See the
   [free email scope](venue-email.md#what-the-owner-decided-2026-11-21) for which
   notices still need your own mail server. The owner chose “Tick box, as proposed” for
   setup email (21 November 2026); its line names only what is sent, so adding guest mail
