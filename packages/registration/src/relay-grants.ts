@@ -35,7 +35,7 @@ export interface OriginEvidence extends OriginChallenge {domainControl:true;http
 export interface RelayConfig {testOrigin?:TestRelayOrigin;setupExpiresAt?:string;mode:'local-proof';consentVersion:string;policy:RelayPolicy;verifyOrigin:(request:OriginChallenge)=>Promise<OriginEvidence>}
 export interface RelayApproval {installationId:string;expectedRevision:number;consent:true;consentVersion:string;managementOrigin:string;expiresAt:string}
 export interface RelayGrant {id:string;installationId:string;accountId:string;organisationId:string;venueId:string;environment:string;managementOrigin:string;revision:number;expiresAt:string;enabled:boolean}
-export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>&{paid?:true};
+export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>&{paid?:true;collectionMail?:true};
 type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
 interface PaidRelayFailures {
  entries:{messageId:string;class:RelayClass;failedAt:string;reason:RelayFailureReason}[];
@@ -69,7 +69,7 @@ export async function readRelayConfiguration(client:PoolClient,installationId:st
    AND g.expires_at>clock_timestamp()`,[installationId])).rows[0];
  if(!row)return {version:1,grant:null};
  const paid=paidLevel&&row.enabled&&row.consent===true&&row.origin_verified&&await hasPaidAllowance(client);
- const grant:RelayGrantHint={id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled:row.enabled,...(paid?{paid:true}:{})};
+ const grant:RelayGrantHint={id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled:row.enabled,...(paid?{paid:true,collectionMail:true}:{})};
  if(typeof row.consent!=='boolean')return {version:1,grant};
  const saved=paid?await readLocalVenueMailSender(client,installationId):undefined;
  return {version:1,grant,consent:row.consent,sender:paid?localRelaySender(saved&&savedRelaySender(saved)):null};

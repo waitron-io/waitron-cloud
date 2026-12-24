@@ -1,5 +1,5 @@
 import {mailDay} from './mail-dates.ts';
-import type {RelayDailyReport, RelayInvoice} from './relay-payload.ts';
+import type {RelayCollectionReady, RelayDailyReport, RelayInvoice} from './relay-payload.ts';
 
 const reportCopy = {
  en: {
@@ -38,7 +38,7 @@ const invoiceCopy = {
   privacy: (venue: string) => `Data protection. ${venue} uses your name, tax number and address to issue this invoice and meet its tax duties`,
   taxRecord: ', including sending the Tax Agency a record of it with your name and tax number',
   addressSearch: 'If address suggestions were on, Waitron Cloud may have sent the street address staff typed, and any suggestion they chose, to Google Maps.',
-  contact: 'Your rights and more information',
+  contact: 'Your rights and more information', order: 'View order',
  },
  es: {
   full: 'Factura', simplified: 'Factura simplificada', corrective: 'Factura rectificativa', duplicate: 'Duplicado',
@@ -46,7 +46,7 @@ const invoiceCopy = {
   privacy: (venue: string) => `Protección de datos. ${venue} trata su nombre, NIF y dirección para emitir esta factura y cumplir sus obligaciones fiscales`,
   taxRecord: ', incluida la remisión a la Agencia Tributaria de un registro de la factura con su nombre y su NIF',
   addressSearch: 'Si las sugerencias de dirección estaban activadas, Waitron Cloud pudo enviar a Google Maps la dirección que escribió el personal y la sugerencia que eligió, si eligió alguna.',
-  contact: 'Derechos y más información',
+  contact: 'Derechos y más información', order: 'Ver pedido',
  },
 };
 
@@ -62,5 +62,17 @@ export function relayInvoice(body: RelayInvoice) {
   if (contacts.length) lines.push('', copy.privacy(body.displayName) + (privacy.taxRecord ? copy.taxRecord : '') + '.',
    copy.addressSearch, copy.contact + ': ' + contacts.join(', '));
  }
- return {subject: `${title} ${invoiceNumber}`, text: lines.join('\n')};
+ return {subject: `${title} ${invoiceNumber}`, text: lines.join('\n'), linkLabel: copy.order};
+}
+
+const readySubject: Record<string, (number: number) => string> = {
+ en: number => `Your order ${number} is ready`,
+ es: number => `Tu pedido ${number} está listo`,
+ ca: number => `La teva comanda ${number} està a punt`,
+ gl: number => `O teu pedido ${number} está listo`,
+};
+
+export function relayCollectionReady(body: RelayCollectionReady) {
+ const subject = readySubject[body.locale]!(body.facts.orderNumber);
+ return {subject, text: subject + '\n' + body.displayName};
 }

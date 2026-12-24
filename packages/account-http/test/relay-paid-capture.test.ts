@@ -291,7 +291,8 @@ test('a pruned paid relay message stays sent and charged only once', async t => 
  assert.equal((await submit()).status, 202);
  assert.equal(await worker.runOnce(), true);
  await f.db.pool.query("UPDATE relay_messages SET expires_at=clock_timestamp()-interval '32 days' WHERE message_id=$1", [body.messageId]);
- const policy = parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: new Date().toISOString()}});
+ const {now} = (await f.db.pool.query<{now: Date}>('SELECT clock_timestamp() AS now')).rows[0]!;
+ const policy = parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: now.toISOString()}});
  const report = await new HistoryCleanup(f.db.pool).run(policy, {apply: true});
  assert.equal(report.categories.paidRelayDeliveries?.deleted, 1);
  for (const action of ['status', 'cancel'] as const) {
@@ -480,4 +481,151 @@ test('two addressless paid complaints pause only that venue and leave signed res
  assert.equal(smtp.captured.length, 4);
  const stillPaused = await f.request('status', venue.proof('email-status', {version: 1, messageId: queuedAgain}));
  assert.equal(stillPaused.body.reason, 'paid_mail_paused');
+});
+
+const orderKey = 'order-key_1234.ABCD';
+const publicName = 'cafe.example.test';
+const orderUrl = `https://${publicName}/_order/o/${orderKey}`;
+
+async function collection(t: test.TestContext, bounds = {}) {
+ const f = await relayFixture();
+ t.after(() => f.close());
+ const venue = await f.venue();
+ await f.enablePaid(venue);
+ await f.restart({...f.relay, testInbox: true, bounds: {...f.relay.bounds, ...bounds}});
+ const cell = randomUUID();
+ await f.db.pool.query(`INSERT INTO remote_cells(id,country,provider,environment,suffix,subnet,public_key,endpoint)
+  VALUES($1,'ES','aws','test','cell.example.test',7,'fixture-key','gateway.example.test:51820')`, [cell]);
+ async function place(target: typeof venue, name: string, address: string) {
+  await f.db.pool.query(`INSERT INTO remote_placements(venue_id,installation_id,cell_id,address,peer_public_key,port)
+   VALUES($1,$2,$3,$4::inet,$4::text,443)`, [target.venueId, target.installationId, cell, address]);
+  await f.db.pool.query(`INSERT INTO remote_hostnames(hostname,venue_id,kind,assigned_hostname)
+   VALUES($1,$2,'public',$1),('staff-'||$1,$2,'staff','staff-'||$1)`, [name, target.venueId]);
+ }
+ const {token, ...common} = {...venue.body, displayName: 'Café Norte'};
+ function receipt(locale: string, link?: {orderUrl: unknown}) {
+  const {body, detached} = invoice({...common, token, locale, messageId: randomUUID()});
+  const facts = {invoiceNumber: 'A/1', invoiceType: 'F2', total: '12.34', duplicate: false, ...link};
+  return {messageId: body.messageId, envelope: {...venue.proof('email-submit', {...body, facts}), ...detached}};
+ }
+ function ready(locale: string, facts: object = {orderNumber: 42}) {
+  const messageId = randomUUID();
+  return {messageId, envelope: venue.proof('email-submit',
+   {...common, version: 2, class: 'collection_ready', locale, messageId, facts})};
+ }
+ const submit = async ({envelope}: {envelope: object}) => {
+  const {status, body} = await f.request('submit', envelope);
+  return status === 202 ? 202 : [status, body.error ?? body.state];
+ };
+ const charged = async () => (await f.db.pool.query(
+  "SELECT count(*)::int AS n FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].n;
+ async function deliver() {
+  const worker = new RelayWorker(f.db.pool, {
+   mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
+   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
+   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
+  }, paidPlan.planMode, paidPlan.allowances);
+  while (await worker.runOnce()) {}
+  const inbox = process.env.MAILPIT_TEST_URL + '/api/v1/';
+  const get = async (route: string) => (await fetch(inbox + route, {signal: AbortSignal.timeout(15000)})).json();
+  const {messages} = await get('messages?limit=1000') as {messages: Summary[]};
+  // SMTP ends each line with CRLF, and ends a message without attachments with one more line break.
+  return async ({messageId}: {messageId: string}) => {
+   const found = messages.filter(mail => mail.MessageID === messageId + '@relay.example.test');
+   assert.equal(found.length, 1, messageId);
+   const mail = await get('message/' + found[0]!.ID) as Detail & {Subject: string};
+   return {subject: mail.Subject, text: mail.Text.replaceAll('\r\n', '\n'), html: mail.HTML, files: mail.Attachments.map(file => file.FileName)};
+  };
+ }
+ return {f, venue, place, receipt, ready, submit, charged, deliver};
+}
+
+test('a receipt links to its collection order in both versions of the email, once', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ const english = c.receipt('en', {orderUrl}), spanish = c.receipt('es', {orderUrl}), plain = c.receipt('en');
+ for (const message of [english, spanish, plain]) assert.equal(await c.submit(message), 202);
+ assert.deepEqual(await c.submit(english), [200, 'queued']);
+ const mail = await c.deliver();
+ assert.deepEqual(await c.submit(english), [200, 'accepted']);
+ assert.equal(await c.charged(), 3);
+
+ const sentence = 'Attached is simplified invoice A/1 for €12.34. Café Norte';
+ const files = ['A-1.pdf'];
+ assert.deepEqual(await mail(plain), {subject: 'Simplified invoice A/1', text: sentence, html: '', files});
+ assert.deepEqual(await mail(english), {subject: 'Simplified invoice A/1', text: `${sentence}\n\nView order: ${orderUrl}`,
+  html: `<p style="white-space:pre-wrap">${sentence}</p><p><a href="${orderUrl}">View order</a></p>`, files});
+ const frase = 'Adjuntamos la factura simplificada A/1, de 12,34\u00a0€. Café Norte';
+ assert.deepEqual(await mail(spanish), {subject: 'Factura simplificada A/1', text: `${frase}\n\nVer pedido: ${orderUrl}`,
+  html: `<p style="white-space:pre-wrap">${frase}</p><p><a href="${orderUrl}">Ver pedido</a></p>`, files});
+});
+
+test('a receipt with a link outside the venue’s own order address arrives without it', async t => {
+ const c = await collection(t);
+ const unplaced = c.receipt('en', {orderUrl});
+ assert.equal(await c.submit(unplaced), 202);
+ await c.place(c.venue, 'old.example.test', '10.77.7.2');
+ await c.f.db.pool.query("UPDATE remote_hostnames SET hostname=$1 WHERE venue_id=$2 AND kind='public'", [publicName, c.venue.venueId]);
+ await c.place(await c.f.venue(), 'other.example.test', '10.77.7.3');
+ const bad = [
+  ['another venue', orderUrl.replace('cafe', 'other')],
+  ['staff name', orderUrl.replace('cafe', 'staff-old')],
+  ['old name', orderUrl.replace('cafe', 'old')],
+  ['http', orderUrl.replace('https', 'http')],
+  ['port', orderUrl.replace('.test/', '.test:443/')],
+  ['sign-in', orderUrl.replace('cafe', 'ana:secret@cafe')],
+  ['query', orderUrl + '?next=1'],
+  ['not text', {url: orderUrl}],
+ ] as const;
+ const receipts = [['no address', unplaced] as const,
+  ...bad.map(([label, value]) => [label, c.receipt('en', {orderUrl: value})] as const)];
+ for (const [label, message] of receipts.slice(1)) assert.equal(await c.submit(message), 202, label);
+ assert.deepEqual(await c.submit(receipts[1]![1]), [200, 'queued']);
+ const mail = await c.deliver();
+ for (const [label, message] of receipts) {
+  assert.deepEqual(await mail(message), {subject: 'Simplified invoice A/1',
+   text: 'Attached is simplified invoice A/1 for €12.34. Café Norte', html: '', files: ['A-1.pdf']}, label);
+ }
+});
+
+test('Ready names the order in the customer’s language and refuses anything else', async t => {
+ const c = await collection(t);
+ await c.place(c.venue, publicName, '10.77.7.2');
+ const sent = ([
+  ['en', 'Your order 42 is ready'], ['es', 'Tu pedido 42 está listo'],
+  ['ca', 'La teva comanda 42 està a punt'], ['gl', 'O teu pedido 42 está listo'],
+ ] as const).map(([locale, subject]) => ({subject, message: c.ready(locale)}));
+ for (const {subject, message} of sent) assert.equal(await c.submit(message), 202, subject);
+ const refused = {
+  language: c.ready('eu'), zero: c.ready('en', {orderNumber: 0}), link: c.ready('en', {orderNumber: 42, orderUrl}),
+  'Catalan receipt': c.receipt('ca'),
+ };
+ for (const [label, message] of Object.entries(refused)) {
+  assert.deepEqual(await c.submit(message), [400, 'invalid_message'], label);
+ }
+ assert.equal(await c.charged(), 4);
+ const mail = await c.deliver();
+ for (const {subject, message} of sent) {
+  assert.deepEqual(await mail(message), {subject, text: subject + '\nCafé Norte\n', html: '', files: []});
+ }
+});
+
+test('Ready stops at half of the box’s hourly limit and receipts use the rest', async t => {
+ const c = await collection(t, {grantLimit: 4, epoch: new Date(Date.now() - 60000).toISOString()});
+ assert.equal(await c.submit(c.receipt('en')), 202);
+ assert.equal(await c.submit(c.ready('en')), 202);
+ assert.deepEqual(await c.submit(c.ready('en')), [429, 'rate_limited']);
+ for (let i = 0; i < 2; i++) assert.equal(await c.submit(c.receipt('en')), 202);
+ assert.deepEqual(await c.submit(c.receipt('en')), [429, 'rate_limited']);
+ assert.equal(await c.charged(), 4);
+});
+
+for (const limit of [1, 3]) test(`Ready rounds half of an hourly limit of ${limit} down`, async t => {
+ const c = await collection(t, {grantLimit: limit, epoch: new Date(Date.now() - 60000).toISOString()});
+ const half = Math.floor(limit / 2);
+ for (let i = 0; i < half; i++) assert.equal(await c.submit(c.ready('en')), 202);
+ assert.deepEqual(await c.submit(c.ready('en')), [429, 'rate_limited']);
+ for (let i = half; i < limit; i++) assert.equal(await c.submit(c.receipt('en')), 202);
+ assert.deepEqual(await c.submit(c.receipt('en')), [429, 'rate_limited']);
+ assert.equal(await c.charged(), limit);
 });

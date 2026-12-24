@@ -352,7 +352,9 @@ test('paid notices render their declared facts in both languages', () => {
 test('only the new templates and alert codes require paid relay', () => {
   const isPaid = (notice: {class: string; facts: unknown}) =>
     paidRelayMessage(relayBody(JSON.stringify({...common, locale: 'en-GB', ...notice}), true) as RelayBody);
-  for (const notice of [attendance, hours, ...paidAlerts.map(([facts]) => ({class: 'box_alert', facts}))]) {
+  const paid = [attendance, hours, {class: 'collection_ready', locale: 'en', facts: {orderNumber: 42}},
+    ...paidAlerts.map(([facts]) => ({class: 'box_alert', facts}))];
+  for (const notice of paid) {
     assert.equal(isPaid(notice), true, JSON.stringify(notice));
   }
   const free = [
@@ -455,4 +457,21 @@ test('invoice numbers refuse text direction controls in the subject', () => {
  const {body, detached} = invoice({...common, locale: 'en-GB', token: ''});
  const altered = {...body, facts: {...body.facts, invoiceNumber: 'A\u202e/1'}};
  assert.throws(() => relayTemplate({...altered, detached, managementOrigin: 'https://manage.example.test'}), RelayMessageError);
+});
+
+test('a stored order link is formatted only in the exact order address shape', () => {
+ const {body, detached} = invoice({...common, displayName: 'Cafe & Bar', locale: 'en-GB', token: ''});
+ const render = (link?: {orderUrl: unknown}) => relayTemplate({...body, facts: {...body.facts, ...link}, detached,
+  managementOrigin: 'https://manage.example.test'});
+ const plain = render(), address = 'https://cafe.example.test/_order/o/';
+ assert.deepEqual(Object.keys(plain), ['subject', 'text', 'attachments']);
+ for (const size of [16, 512]) {
+  const orderUrl = address + 'k'.repeat(size), linked = render({orderUrl});
+  assert.equal(linked.text, `${plain.text}\n\nView order: ${orderUrl}`);
+  assert.match(linked.html!, /for €12\.34\. Cafe &amp; Bar\n/);
+ }
+ for (const orderUrl of [address + 'k'.repeat(15), address + 'k'.repeat(513), address + 'k'.repeat(16) + '"',
+  address + 'k'.repeat(16) + '\n', 'http' + address.slice(5) + 'k'.repeat(16), 42, null]) {
+  assert.deepEqual(render({orderUrl}), plain, String(orderUrl));
+ }
 });

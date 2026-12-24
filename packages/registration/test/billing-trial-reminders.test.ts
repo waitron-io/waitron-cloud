@@ -42,7 +42,10 @@ test('the scan queues each due test trial once and cleanup retains that record t
 
   await pool.query("UPDATE email_outbox SET status='sent',payload=NULL,key_id=NULL,finished_at=created_at");
   const cleanup = new HistoryCleanup(pool);
-  const run = () => cleanup.run({cutoffs:{emailDeliveries:new Date().toISOString()},chunkSize:10},{apply:true});
+  const run = async () => {
+    const {now} = (await pool.query<{now:Date}>('SELECT clock_timestamp() AS now')).rows[0]!;
+    return cleanup.run({cutoffs:{emailDeliveries:now.toISOString()},chunkSize:10},{apply:true});
+  };
   assert.equal((await run()).categories.emailDeliveries?.deleted, 0);
   assert.equal(await reminders.queueBillingTrialReminders(pool,outbox), 0);
   await pool.query("UPDATE email_outbox SET expires_at=clock_timestamp()-interval '1 second'");

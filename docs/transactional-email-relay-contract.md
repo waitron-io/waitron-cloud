@@ -110,7 +110,8 @@ traffic reduce that abuse; they do not eliminate it. Suspend the grant when dete
 Send the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
 Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with
-`id`, `revision`, `expiresAt`, `enabled` and optional `paid: true`.
+`id`, `revision`, `expiresAt`, `enabled`, optional `paid: true` and, only beside it,
+`collectionMail: true` ([collection emails](#collection-order-emails)).
 The service array keeps its existing
 version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
 renewal keep their existing shapes.
@@ -541,6 +542,46 @@ The link carries no token and has no separate expiry. The box serves the
 current report for that date and checks sign-in and `report.view` each time
 someone opens it.
 
+### Collection order emails
+
+Read `emailRelay.grant.collectionMail` before each send. When it is `true`, this
+Cloud accepts the two additions below. An older Cloud never sends it: leave out
+`orderUrl` and do not send `collection_ready` there, because it refuses both with
+`400 invalid_message` and charges nothing.
+
+| Class | Addition |
+| --- | --- |
+| `invoice` | Optional `facts.orderUrl`, the address of the customer’s order. |
+| `collection_ready` | Version 2 and paid. `facts` holds only `orderNumber`, a whole number of 1 or more. `locale` is `en`, `es`, `ca` or `gl`; the other classes keep their own languages. A field with a link is refused like any other extra field. |
+
+`orderUrl` must be `https://`, the venue’s current public name in Cloud,
+`/_order/o/` and a key of 16 to 512 letters, digits, `.`, `_` or `-`:
+
+```text
+https://cafe.example.test/_order/o/order-key_1234.ABCD
+```
+
+Within the signed-body limit, no value of `orderUrl` makes an invoice invalid.
+Cloud drops any other value before queueing, including one with the staff name, a
+replaced name, a port or a query, and sends the invoice without a link. The reply
+does not say that the link was dropped. A link Cloud keeps adds its length to the
+encrypted queue, so a nearly full queue can answer `429 rate_limited` to an invoice
+that would just fit without one. An exact retry still matches the first submit. The
+worker checks the address’s shape again before sending.
+
+With a link, the plain text ends in “View order” or “Ver pedido” and the address,
+and a formatted version shows those words as the link. Without one, the invoice
+has no formatted version. The `collection_ready` email is plain text: its subject,
+then `displayName`.
+
+Once an installation’s grant has used half of its hourly limit, rounded down, on any
+mail, Cloud refuses new `collection_ready` messages with `429 rate_limited`, so
+invoices can use the rest. Both classes share the hourly limit per recipient, the
+queue’s size limit, the monthly allowance and the paid-mail pause, so
+`collection_ready` can still use up an invoice’s place there.
+
+### Upgrade and check paid mail
+
 Before upgrading or rolling back on Test Cloud, use the Compose helper in the
 next section, with the Amazon override on Amazon Test Cloud. Stop the account
 service while the email worker drains the relay queue.
@@ -559,8 +600,8 @@ totals. If an old upload is still eligible to send after the switch, the worker
 ends it as `payload_unavailable`. Keep a rollback build that accepts signed totals and matches the applied
 migration ledger.
 
-Use the disposable PostgreSQL and Mailpit check to exercise both messages
-through HTTP and the worker. It checks the downloaded PDF hash, the captured
+Use the disposable PostgreSQL and Mailpit check to exercise the daily report, the
+invoice and the collection order emails through HTTP and the worker. It checks the downloaded PDF hash, the captured
 daily summary and dated link, and the cleared queue.
 
 ```sh
@@ -887,8 +928,9 @@ storage. Supply explicit `bounds` with `version`, `epoch`, `windowSeconds`,
 `recipientKeys: {activeKeyId, keys}`. The local fixtures supply synthetic keys and
 budgets; no production defaults exist.
 
-Recipient counts combine the three message classes across accounts. Grant counts
-use the stable grant ID across revisions. PostgreSQL serializes reservations within
+Recipient counts combine all message classes across accounts. Grant counts
+use the stable grant ID across revisions. `collection_ready` is refused once the
+grant count reaches half of `grantLimit`, rounded down. PostgreSQL serializes reservations within
 fixed windows and pins one recipient key per live window, so changing the active
 key does not replenish a budget. Keep every live pinned key available with its
 original material. Missing keys or a mismatched policy return `503 relay_unavailable`.
@@ -973,9 +1015,10 @@ inside the worker, also supply `ses: {config, recipientKeys}` and
 venue-email admission configuration, passes its committed attempt and saves the
 optional provider receipt after settling the queue outcome. Invalid SMTP settings
 refuse construction as `relay_unavailable`. These internal settings are not selected
-by the test email entrypoint yet. Templates are
-plain text in English or Spanish; links use the verified management origin and
+by the test email entrypoint yet. Version 1 templates are
+plain text in English or Spanish; their links use the verified management origin and
 Waitron's existing token/purpose query parameters and recipient email fragment.
+The version 2 sections above describe the other emails.
 
 Claims last 60 seconds and at most four can be live across worker instances in one
 Cloud schema. The capacity and suppression locks are scoped to that schema, so a

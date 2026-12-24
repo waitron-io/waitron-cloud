@@ -68,21 +68,22 @@ interface ClosedBills {count: number; total: string}
 interface ReportTotals {received: string; deferredPayments: string; billsClosed: ClosedBills; tips: string; gross: string}
 const invoiceTypes = ['F1', 'F2', 'R1', 'R4', 'R5'] as const;
 export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
-  facts: {invoiceNumber: string; invoiceType: typeof invoiceTypes[number]; total: string; duplicate: boolean;
+  facts: {invoiceNumber: string; invoiceType: typeof invoiceTypes[number]; total: string; duplicate: boolean; orderUrl?: unknown;
     privacy?: {privacyNoticeUrl: string | null; privacyEmail: string | null; taxRecord: boolean}};
   attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
 };
 export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report';
   facts: {businessDay: string; salesUrl: string; totals: ReportTotals};
 };
+export type RelayCollectionReady = RelayRequest & {version: 2; class: 'collection_ready'; facts: {orderNumber: number}};
 export type RelayDetached = {attachment: string};
-export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport) & {typedRetry?:true};
+export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport | RelayCollectionReady) & {typedRetry?:true};
 export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached};
 export type RelayClass = RelayBody['class'];
 
 export function paidRelayMessage(body: RelayBody): boolean {
   return body.version === 2 && (body.class === 'invoice' || body.class === 'daily_report'
-    || body.class === 'attendance_question' || body.class === 'monthly_hours_reminder'
+    || body.class === 'collection_ready' || body.class === 'attendance_question' || body.class === 'monthly_hours_reminder'
     || body.class === 'box_alert' && [
       'start.unplanned_stop', 'start.shutdown_paused', 'start.shutdown_upload_stalled', 'start.selling_unconfirmed', 'venue.bank_account_changed',
     ].includes(body.facts.code));
@@ -98,6 +99,11 @@ export function relayHoursLink(body: RelayBody, managementOrigin: string): strin
 export function relayDailyReportLink(body: RelayDailyReport, managementOrigin: string | URL): string | undefined {
   const link = new URL('/sales/daily-report/' + body.facts.businessDay, managementOrigin).href;
   if (link === body.facts.salesUrl) return link;
+}
+
+/** The venue name in a link of the exact shape the gateway serves for an order. */
+export function relayOrderHost(value: unknown): string | undefined {
+  if (typeof value === 'string') return /^https:\/\/([a-z0-9.-]+)\/_order\/o\/[A-Za-z0-9._-]{16,512}$/.exec(value)?.[1];
 }
 
 function object(value: unknown): value is Record<string, unknown> {
@@ -200,6 +206,8 @@ function validBoxAlert(facts: unknown): boolean {
 }
 function validNotice(kind: unknown, facts: unknown): boolean {
   switch (kind) {
+    case 'collection_ready':
+      return exact(facts, ['orderNumber']) && whole(facts.orderNumber, 1);
     case 'attendance_question':
       return exact(facts, ['businessDay', 'missing']) && calendarDate(facts.businessDay)
         && (facts.missing === 'in' || facts.missing === 'out' || facts.missing === 'both');
@@ -266,6 +274,8 @@ function closedBills(value: unknown): boolean {
 function invoiceFacts(value: unknown): boolean {
   if (!object(value)) return false;
   const fields = ['invoiceNumber', 'invoiceType', 'total', 'duplicate'];
+  // No link makes a receipt invalid; admission and the worker drop one they do not accept.
+  if (Object.hasOwn(value, 'orderUrl')) fields.push('orderUrl');
   const privacy = value.privacy;
   return exact(value, privacy === undefined ? fields : [...fields, 'privacy'])
     && typeof value.invoiceNumber === 'string' && value.invoiceNumber.trim().length > 0
@@ -320,7 +330,8 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     || !Number.isSafeInteger(value.grantRevision) || Number(value.grantRevision) < 1
     || typeof value.recipient !== 'string' || normaliseEmail(value.recipient) !== value.recipient
     || Buffer.byteLength(value.recipient) > 254 || !validRelayDisplayName(value.displayName)
-    || typeof value.locale !== 'string' || !['en', 'en-GB', 'en-US', 'es', 'es-ES'].includes(value.locale)
+    || typeof value.locale !== 'string' || !(value.class === 'collection_ready' ? ['en', 'es', 'ca', 'gl']
+      : ['en', 'en-GB', 'en-US', 'es', 'es-ES']).includes(value.locale)
     || typeof value.timeZone !== 'string' || value.timeZone.length > 100 || !date(value.expiresAt)) {
     messageError('invalid_message');
   }

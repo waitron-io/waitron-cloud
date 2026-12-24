@@ -2,8 +2,8 @@ import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
 import {mailDayTime} from './mail-dates.ts';
-import {relayBody,relayDailyReportLink,relayDetachedContent,relayHoursLink,type RelayContent} from './relay-payload.ts';
-import {relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
+import {relayBody,relayDailyReportLink,relayDetachedContent,relayHoursLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
+import {relayCollectionReady,relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
 export const recipientRefused='recipient_refused' satisfies RelayFailedReason;
@@ -25,7 +25,13 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  const origin=new URL(managementOrigin);
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
  const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
- if(body.class==='invoice'&&parts?.attachment)return {...relayInvoice(body),attachments:[parts.attachment]};
+ if(body.class==='invoice'&&parts?.attachment){
+  const {subject,text,linkLabel}=relayInvoice(body),attachments=[parts.attachment],link=body.facts.orderUrl;
+  if(typeof link!=='string'||!relayOrderHost(link))return {subject,text,attachments};
+  return {subject,text:text+'\n\n'+linkLabel+': '+link,attachments,
+   html:'<p style="white-space:pre-wrap">'+escape(text)+'</p><p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
+ }
+ if(body.class==='collection_ready')return relayCollectionReady(body);
  if(body.class==='daily_report'){
   const {subject,text,linkLabel}=relayDailyReport(body);
   const html='<p style="white-space:pre-wrap">'+escape(text)+'</p>';
