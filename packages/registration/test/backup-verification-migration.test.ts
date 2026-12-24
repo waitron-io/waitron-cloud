@@ -149,6 +149,7 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
       entry.row.setup_pairing_account_id=null;
       entry.row.emergency_handover=null;
     }
+    for(const entry of allBefore.backup_locations as {row:Record<string,unknown>}[])entry.row.stopped_told_at=null;
     for(const entry of allBefore.cloud_accounts as {row:Record<string,unknown>}[])Object.assign(entry.row,{recovery_organisation_id:null,recovery_enrollment_required:false});
     for(const entry of allBefore.legal_businesses as {row:Record<string,unknown>}[])Object.assign(entry.row,{billing_address:null,tax_number:null});
     const allAfter=await allOldRows();
