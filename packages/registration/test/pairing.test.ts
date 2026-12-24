@@ -439,30 +439,35 @@ async function waitForLock(){
   }
   assert.fail('request did not reach the database lock');
 }
+// The deadline must outlast the queries before the lock, or the request is refused without waiting on it.
+async function waitForLockUntilPast(expiresAt:Date){
+  await waitForLock();
+  await db.secondPool.query("SELECT pg_sleep(GREATEST(0,EXTRACT(EPOCH FROM ($1::timestamptz-clock_timestamp())))+0.05)",[expiresAt]);
+}
 test('pairing expiry during venue insertion rolls back the registration and both approvals',async()=>{
   const a=machine();await store.start(a);await approve(a);
   const blocker=await db.secondPool.connect();await blocker.query('BEGIN');
   await blocker.query("LOCK TABLE venues IN SHARE MODE");
-  await db.pool.query("UPDATE pairing_requests SET expires_at=clock_timestamp()+interval '300 milliseconds'");
+  const expiresAt=(await db.pool.query("UPDATE pairing_requests SET expires_at=clock_timestamp()+interval '5 seconds' RETURNING expires_at")).rows[0].expires_at;
   const pending=unavailable(store.complete(completion(a)));
-  try{await waitForLock();await new Promise(r=>setTimeout(r,350));}finally{await blocker.query('COMMIT');blocker.release();}
+  try{await waitForLockUntilPast(expiresAt);}finally{await blocker.query('COMMIT');blocker.release();}
   await pending;assert.equal((await db.pool.query('SELECT count(*) FROM installations')).rows[0].count,'0');
   assert.equal((await db.pool.query('SELECT count(*) FROM connection_requests')).rows[0].count,'0');
   assert.equal((await db.pool.query('SELECT result FROM pairing_requests')).rows[0].result,null);
 });
 test('pairing expiry while Cloud approval waits on membership leaves its approval absent',async()=>{
   const a=machine();await store.start(a);const blocker=await db.secondPool.connect();await blocker.query('BEGIN');await blocker.query('SELECT 1 FROM organisation_memberships FOR UPDATE');
-  await db.pool.query("UPDATE pairing_requests SET expires_at=clock_timestamp()+interval '300 milliseconds'");
+  const expiresAt=(await db.pool.query("UPDATE pairing_requests SET expires_at=clock_timestamp()+interval '5 seconds' RETURNING expires_at")).rows[0].expires_at;
   const pending=unavailable(approve(a));
-  try{await waitForLock();await new Promise(r=>setTimeout(r,350));}finally{await blocker.query('COMMIT');blocker.release();}
+  try{await waitForLockUntilPast(expiresAt);}finally{await blocker.query('COMMIT');blocker.release();}
   await pending;assert.equal((await db.pool.query('SELECT cloud_account_id FROM pairing_requests')).rows[0].cloud_account_id,null);
   assert.equal((await db.pool.query("SELECT count(*) FROM security_audit_events WHERE event_type='pairing.cloud_approved'")).rows[0].count,'0');
 });
 test('the passive business read rechecks session expiry after a table maintenance lock',async()=>{
   const blocker=await db.secondPool.connect();await blocker.query('BEGIN');await blocker.query('LOCK TABLE legal_businesses IN ACCESS EXCLUSIVE MODE');
-  await db.pool.query("UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()+interval '300 milliseconds'");
+  const expiresAt=(await db.pool.query("UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()+interval '5 seconds' RETURNING absolute_expires_at")).rows[0].absolute_expires_at;
   const pending=assert.rejects(store.businesses(session.token),/session_expired/);
-  try{await waitForLock();await new Promise(r=>setTimeout(r,350));}finally{await blocker.query('COMMIT');blocker.release();}
+  try{await waitForLockUntilPast(expiresAt);}finally{await blocker.query('COMMIT');blocker.release();}
   await pending;
 });
 test('a missing business name refuses approval instead of producing a blank local confirmation',async()=>{
