@@ -77,7 +77,7 @@ export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
      ${venue.overview?.preparation?html`<wt-lozenge tone="neutral">${c.snapshotPractice}</wt-lozenge>`:nothing}
      ${refresh}
    </div>
-   <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'hollow':state==='accessStopped'?'danger':'warning'}></dashboard-status-dot><span><strong>${c[state]}</strong>${state==='accessOffline'&&venue.lastContactAt?html` · <span class="contact">${c.lastContact.toLocaleLowerCase(app.locale)} <time datetime=${venue.lastContactAt}>${formatRecentMinute(venue.lastContactAt,app.locale)}</time></span>`:nothing}</span></div>
+   <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'hollow':state==='accessStopped'?'danger':'warning'}></dashboard-status-dot><span><strong>${c[state]}</strong>${state==='accessOffline'&&venue.lastContactAt?html` · <span class="contact">${c.lastContact.toLocaleLowerCase(app.locale)} <time datetime=${venue.lastContactAt}>${formatRecentMinute(venue.lastContactAt,app.locale).toLocaleLowerCase(app.locale)}</time></span>`:nothing}</span></div>
  </div>`;
 }
 
@@ -135,8 +135,8 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
 `;
   }
  };
- return html`<section aria-label=${!remoteOnly&&venueId&&!section&&venues[0]?app.venueTitle(venues[0]):c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
-  ${controller.error?html`<wt-form-actions class="in-place" .error=${c[controller.error]}></wt-form-actions>`:nothing}${permissionActions(app,controller.error)}
+ return html`<section aria-label=${!remoteOnly&&venueId&&venues[0]?(section?sectionNames(app)[section]:app.venueTitle(venues[0])):c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
+  ${controller.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:controller.error?html`<wt-form-actions class="in-place" .error=${c[controller.error]}></wt-form-actions>`:nothing}${permissionActions(app,controller.error)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
   ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
   ${translationReadError?html`<p class="translation-read-error" role="alert">${c[translationReadError]}</p>${permissionActions(app,translationReadError)}`:nothing}

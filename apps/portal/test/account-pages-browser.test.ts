@@ -241,7 +241,7 @@ test('venue links sort by signed name and show the selected box status before de
   await links.last().click();
   const offline=page.locator('main [role="status"]').filter({hasText:'Box not connected'});
   await offline.waitFor();
-  assert.match(await offline.locator('time').innerText(),/^(Today|Yesterday) [0-9]{2}:[0-9]{2}$/);
+  assert.match(await offline.locator('time').innerText(),/^(today|yesterday) [0-9]{2}:[0-9]{2}$/);
   await page.locator('main wt-banner[tone=warning]').getByText('No verified backup in 48 hours',{exact:true}).waitFor();
   const gap=await page.locator('main wt-banner[tone=warning]').evaluate(banner=>
     banner.getBoundingClientRect().top-banner.previousElementSibling!.getBoundingClientRect().bottom);
@@ -893,6 +893,7 @@ test('retry a restaurant link after the first read fails',async t=>{
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
   assert.match(await page.title(),/Venue details.*Alba/);
+  assert.equal(await page.getByRole('region',{name:'Venue details',exact:true}).count(),1);
 });
 
 test('the sole restaurant takes focus from the loading heading',async t=>{
@@ -933,6 +934,7 @@ test('a blocked menu changes the status of an otherwise working service',async t
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
   const remote=page.locator('main wt-card').nth(1);
+  assert.ok((await remote.getByRole('link').boundingBox())!.height>=44);
   assert.match(await remote.innerText(),/Guest menu · Blocked by Waitron/);
   assert.match(await remote.innerText(),/Needs attention/);
 });
@@ -1001,4 +1003,14 @@ test('an old unverified first file warns until access stops',async t=>{
     if(id===first)assert.equal(await page.locator('main wt-banner').count(),0);
     else await page.getByText('No verified backup in 48 hours',{exact:true}).waitFor();
   }
+});
+
+test('a fresh upload does not clear an open missing verification warning',async t=>{
+  const now=new Date().toISOString(),base=installation('2','Olive');
+  const venue={...base,overview:{...base.overview,latestSnapshotAt:now},
+    monitoring:{enabled:true,fresh:true,checkedAt:now,incidents:[{kind:'snapshot_stale',openedAt:now,changedAt:now}],remoteChecks:null}};
+  const {page}=await account(t,true,false,[venue]);
+  await page.goto(origin+'/account/venues');
+  await page.getByRole('heading',{name:'Olive'}).waitFor();
+  await page.locator('main wt-banner[tone=warning]').getByText('No verified backup in 48 hours',{exact:true}).waitFor();
 });

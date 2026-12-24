@@ -19,9 +19,10 @@ export function recentCheck(check:RemoteCheck|null,cutoff:number){
 export function backupAlerts(app:PortalApp,i:AccountInstallation){
  const m=i.monitoring,c=app.copy;
  if(i.revokedAt)return nothing;
- const last=i.overview?.verifiedSnapshotAt??i.overview?.latestSnapshotAt;
+ const verified=i.overview?.verifiedSnapshotAt;
+ const last=verified??i.overview?.latestSnapshotAt;
  const incidents=m?.enabled?m.incidents.map(i=>i.kind):[];
- const overdue=last?Date.parse(last)<Date.now()-172800000:incidents.includes('snapshot_stale');
+ const overdue=(last&&Date.parse(last)<Date.now()-172800000)||(!verified&&incidents.includes('snapshot_stale'));
  return html`${overdue?html`<wt-banner tone="warning" .message=${c.noRecentBackup}></wt-banner>`:nothing}
   ${incidents.includes('verification_failed')?html`<wt-banner tone="warning" .message=${c.snapshotFailed}></wt-banner>`:nothing}`;
 }

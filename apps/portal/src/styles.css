@@ -236,14 +236,15 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-section > .venue-link { padding-block: .5rem; }
+section:has(> .venue-link) { margin-block: calc(-1 * var(--wt-space-4)); }
+section > .venue-link { box-sizing: border-box; }
 .venue-link + .venue-link { border-block-start: 1px solid var(--wt-color-border); }
 .venue-link strong { margin-inline-end: auto; font-weight: 600; }
 .venue-link span { text-align: end; }
 .venue-link wt-icon { flex: none; color: var(--wt-color-text-muted); }
 .venue-link:hover strong { text-decoration: underline; }
 .restaurant-header { margin-block-end: 1.75rem; }
-.restaurant-header .contact { display: inline-block; font-size: .8125rem; }
+.restaurant-header .contact { display: inline-block; font-size: .875rem; }
 .restaurant-title { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
 .restaurant-title h1 { margin: 0; font-size: 1.375rem; overflow-wrap: anywhere; max-width: calc(100% - 3.25rem); }
 .restaurant-title wt-button { margin-inline-start: auto; }
@@ -261,15 +262,16 @@ section > .venue-link { padding-block: .5rem; }
 .restaurant-title:has(+ form, + wt-card) { margin-block-end: 1.5rem; }
 .restaurant-title wt-button { --wt-font-size-lg: 1.5rem; }
 .restaurant-header .tap-link, main > .tap-link:has(+ .restaurant-title) {
-  font-size: .875rem; font-weight: 600; text-decoration: none;
+  gap: .5rem; font-size: .875rem; font-weight: 600; text-decoration: none;
 }
 .tap-link wt-icon { color: inherit; }
-.venue-link wt-icon { --wt-font-size-md: 1.5rem; }
+.venue-link wt-icon { --wt-font-size-md: 1.25rem; }
+.tap-link:has(+ .restaurant-title) wt-icon { --wt-font-size-md: 1.25rem; }
 .venue-details > p:first-child { margin-block-start: 0; }
 .installation :is(h2,h3), .restaurant-cards > wt-card > .venue-link strong { font-size: 1rem; }
 .restaurant-cards wt-disclosure::part(section) { padding: 0; }
 .restaurant-cards wt-disclosure::part(header) {
-  min-height: calc(4rem - 2px); border-radius: var(--wt-radius-md);
+  grid-template-rows: minmax(calc(4rem - 2px), auto) auto; border-radius: var(--wt-radius-md);
 }
 .restaurant-cards wt-disclosure[open]::part(header) {
   border-radius: var(--wt-radius-md) var(--wt-radius-md) 0 0;
@@ -284,5 +286,7 @@ section > .venue-link { padding-block: .5rem; }
 @media (max-width: 420px) {
   .restaurant-header:lang(es) .contact { display: block; }
 }
-.installation .venue-link:has(+ *) { min-height: 2rem; }
+.restaurant-cards > wt-card > .venue-link:has(+ *) { min-height: var(--wt-tap-min); margin-block: -.375rem; }
+.restaurant-cards .venue-link ~ p:last-child,
+.restaurant-cards .venue-link ~ div > div:last-child > p { margin-block-end: 0; }
 section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }

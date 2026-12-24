@@ -50,7 +50,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.getByRole('button',{name:c.viewSnapshots,exact:true}).click();await page.getByLabel(c.chooseSnapshot,{exact:true}).waitFor();
   const contact=page.locator('main [role=status] time');
   assert.equal(await contact.getAttribute('datetime'),stamp);
-  assert.equal(await contact.innerText(),locale==='en'?'Yesterday 10:05':'Ayer 10:05');
+  assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
   await assertTimes(2,'wt-card time');assert.deepEqual(await page.locator('wt-card time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime')).filter(Boolean).slice(0,2)),[stamp,expiry]);assert((await page.locator('option:checked').allTextContents()).some(text=>text.startsWith(locale==='en'?'10 Nov 2026 10:05':'10 nov 2026 10:05')));
   if(process.env.DATES_RECEIPT_DIR){await mkdir(process.env.DATES_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.DATES_RECEIPT_DIR}/${locale}-${theme}-${width}-account.png`,fullPage:true});}
   await page.evaluate(({request,expiry})=>{

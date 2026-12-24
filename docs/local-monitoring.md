@@ -41,8 +41,9 @@ monitoring as unknown and keeps the last incident evidence visible.
 
 On the restaurant page, you can still see an overdue backup warning when monitoring
 is off. If Cloud access is active, the page checks the date of the last verified backup.
-If none has been verified, it uses the newest backup date. A date over 48 hours old
-triggers the warning. When the box is offline, remote access reads **Unknown**.
+A date over 48 hours old triggers the warning. If no backup has passed verification,
+the warning appears when the newest file is over 48 hours old or the monitoring
+alert is still open. When the box is offline, remote access reads **Unknown**.
 The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
 
