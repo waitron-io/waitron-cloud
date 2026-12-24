@@ -3672,7 +3672,7 @@ or once paid, as the spec says.
 
 ### Sending an order
 
-**`POST /_order/api/check`** and **`POST /_order/api/orders`** take the same body. `check` writes
+**`POST /_order/api/check`** and **`POST /_order/api/orders`** take the same body, except that only `orders` takes `table.warnings`. `check` writes
 nothing and needs no `submissionId`; at a table, the page calls it when the guest opens the order and after each change made there. `orders` does
 the same check again and then acts. A `check` with `table` needs the table visit.
 
@@ -3748,12 +3748,13 @@ the menu version, with `key: null`; `choice` for a variant, an option, an extra 
 when the box cannot tell which line. `check` says so in its `200`, and `orders` in `409 order.changed`, for collection and tables.
 
 `warnings` names each dish in this order that declares an allergen somebody at the table gave: in this order's `party`,
-on another phone or to a waiter. It never says who, and `check` refuses nothing because of it. It is the only sign a phone gets of what others answered (spec section 6).
+on another phone or to a waiter. A set menu has one entry, under its own `key`, for all its picks. It never says who, and `check` refuses nothing because of it. It is the only sign a phone gets of what others answered (spec section 6).
 
 **The box checks again, on sending, which allergy warnings the guest saw** (watcher, 24 December 2026). At a table, `orders` can carry `table.warnings`, the warnings the
-phone showed, in the same form as the `Quote`'s. In the same step that writes the order, the box compares them with its own. If a dish
-has an allergen that was not among those sent for its `key`, it answers `409 order.changed` with the `Quote` and places nothing, even when
-`differences` is empty. A warning that no longer applies refuses nothing. `check` never takes the field.
+phone showed, in the same form as the `Quote`'s, with one entry for each `key`. In the same step that writes the order, the box compares them with its own. If no
+other refusal comes first and a dish or set menu has a warning for an allergen that was not among those sent for its `key`, it answers `409 order.changed` with
+the `Quote` and places nothing, even when `differences` is empty. A warning that no longer applies refuses nothing. A `check` with the field is
+`400 request.invalid` with the field `warnings`.
 
 - **Collection**: `orders` holds the time and the order, unpaid (`waiting_for_payment`), until `payBy`: ten minutes
   from this first try, through any other tries, unless the guest [gives it up](#paying) first. If a payment has no final answer by then, they are held until it has one.
@@ -3825,14 +3826,14 @@ has an allergen that was not among those sent for its `key`, it answers `409 ord
 | --- | --- | --- |
 | 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, `newBill` at a seated table for now, or a collection order at `"0.00"` or above the limit: see [the rules](#sending-an-order) |
 | 401 | `pass.invalid` | `table` without a valid table visit |
-| 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences`. At a table, also when a dish has [an allergy warning the phone did not send](#sending-an-order): see `warnings` |
+| 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences`. At a table, also when a dish or set menu has [an allergy warning the phone did not send](#sending-an-order): see `warnings` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off, or, at a table, an area that pays before sending (for now) or a dish that the box can send to no kitchen station |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.waiting` | From `orders`, never from `check`: another order from this table [waits for staff](#an-order-that-waits-for-staff) |
 | 409 | `table.declined` | From `orders`, never from `check`: staff declined an order from this table and have not reopened ordering there |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
 | 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
-| 409 | `bill.closed` `{billId}`, or `{billId, reason}` | That bill is paid, merged away or cancelled, or staff have presented it for payment. For a presented bill, and only from `orders`, `reason` is `"bill.presented"` (watcher, 24 December 2026); otherwise there is no `reason`. On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
+| 409 | `bill.closed` `{billId}`, or `{billId, reason}` | That bill is paid, merged away or cancelled. From `orders`, never from `check`, also when staff have presented it for payment: only then is there a `reason`, `"bill.presented"` (watcher, 24 December 2026). On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
 | 409 | `bill.payment_in_progress` | A card payment waits on that bill |
 | 409 | `bill.refund_in_progress` | A refund waits on that bill |
 | 409 | `bill.limit_reached` | The order would take the table's bill over the venue's limit for a simplified receipt. A collection order over it is the 400 above |
@@ -3881,7 +3882,7 @@ type OrderDecision =
 | `sent` | Staff accepted, and the order was placed. The page then reads the table |
 | `withdrawn` | The guest took it back |
 | `declined` | **Staff pressed Decline.** Phone ordering stops at that table |
-| `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
+| `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. **Proposed**: or a dish had a new [allergy warning](#sending-an-order). `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
 
 - **The first answer counts.** Taking back an order that has an answer changes nothing and returns that answer, so a guest can press **Take back** and read `sent`.
 - **Sending the order again does not tell its state.** The same id gets the first answer, `waiting`, even after staff have accepted or declined it. Only
@@ -4254,7 +4255,7 @@ unless its row says who settled it, and the load test settles the rest.
 | Cloud | Open connections at the gateway, guests and staff | 1,100 | A guest counts twice, once at the front and once where Cloud opens the encryption, so 400 guests use 800. The other 300 keep room for staff where the gateway carries them; the production menu gateway does not |
 | Box | Ordering counted apart from the menu's 8 at once and 120 a second | Same numbers again | As above |
 | Box | One pass | 30 reads and 20 `POST`s a minute | One phone cannot use up the room's allowance |
-| Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286 |
+| Both | Request body | 65,536 bytes; 413 above | 50 dishes measured 31,986 bytes, and 50 four-course set menus 44,286, both without `table.warnings`, which adds up to about 8,600 (calculated) |
 | Cloud | Notification body | 4,096 bytes read, then no more; all dropped, and the call is still passed on | |
 | Both | Reply | 2 MiB, as the menu | |
 
