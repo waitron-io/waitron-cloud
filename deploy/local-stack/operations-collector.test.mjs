@@ -202,9 +202,10 @@ test('configured rules reach the HTTP scrape through service startup',async()=>{
   assert.match(body,/account_failure_rule_ready\{group="account",rule="fast"\} 0\n/);
   assert.match(body,/account_slowness_rule_ready\{group="account",rule="fast"\} 0\n/);
   assert.match(body,/machine_trend_rule_breached\{machine="local-a",signal="disk"\} 1\n/);
-  counter.record('account',200,.2);
   const deadline=Date.now()+4000;let text='';
   while(Date.now()<deadline){
+   // The fast rule can miss a single request when the first two samples are under 1000 ms apart.
+   counter.record('account',200,.2);
    text=await (await fetch(`http://127.0.0.1:${server.address().port}/metrics`)).text();
    if(/account_slowness_rule_breached\{group="account",rule="fast"\} 1\n/.test(text))break;
    await new Promise(resolve=>setTimeout(resolve,10));

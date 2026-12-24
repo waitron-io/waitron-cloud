@@ -22,6 +22,10 @@ two controlled schedules reproduce and fix them
 (`node --test scripts/cloud-cost/replay-stream.test.mjs`). The hosted callback order and the
 official Litestream shutdown are unqualified.
 
+Still open: if the writer opens a connection between the last idle check and its stop signal,
+then resets it, the measurement is refused. This is the "requests starting after the final drain"
+point under [D581](#admin-listener-shutdown-and-paced-replay-d581).
+
 ### Cost fixture timing under ordinary CI load (D530)
 
 [PR #1224's receipts job](https://github.com/waitron-io/waitron-cloud/actions/runs/43706133990/job/132787577662)

@@ -30,7 +30,7 @@ test('replayStreamReportsFunctionalWitnessesFromCompletedUploadAndSQLiteRestore'
 // Signalling a writer with a settled keep-alive socket can reset the audited listener.
 test('replay retires settled storage sockets before signalling the writer', { timeout: 10000 }, async t => {
   const f = await fixture(t, 'reset-on-stop'), run = await open(t, f);
-  await upload(f);
+  await bothUploadsSettled(f);
   const result = await run.finish({ expectedSales: 1 });
   assert.deepEqual(result.restored, { sales: 1, integrity: true });
   assert.equal(result.stream.status, 'measured');
@@ -41,17 +41,14 @@ test('replay retires settled storage sockets before signalling the writer', { ti
 
 test('replay cancellation retires settled sockets before collecting its writer', { timeout: 10000 }, async t => {
   const f = await fixture(t, 'reset-on-stop'), run = await open(t, f);
-  await upload(f); await run.close();
+  await bothUploadsSettled(f); await run.close();
   assert.deepEqual(await run.closeResources(), { measurementValid: true });
   clean(f);
 });
 
 for (const operation of ['finish', 'close', 'cancel-finish']) test(`a frozen keep-alive writer cannot extend the ${operation} collection budget`, { timeout: 12000 }, async t => {
   const f = await fixture(t, 'reset-on-stop'), run = await open(t, f);
-  // Freeze only after the writer has consumed both replies and schedules no more uploads.
-  for (let i = 0; i < 100 && !existsSync(f.database + '.uploads-complete'); i++) await wait(20);
-  assert.equal(existsSync(f.database + '.uploads-complete'), true);
-  assert.equal(f.uploaded(), 2);
+  await bothUploadsSettled(f);
   const entries = JSON.parse(readFileSync(f.journal.path, 'utf8')).localResources;
   const writer = entries.find(row => row.kind === 'stream-process' && row.state === 'started' && row.operation === 'replicate');
   assert.ok(writer);
@@ -241,6 +238,12 @@ async function open(t, f) {
 }
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
 async function upload(f, prior = 0, phase = 'initial') { for (let i = 0; i < 100 && f.uploaded() <= prior; i++) await wait(20); assert.ok(f.uploaded() > prior, 'Expected a new '+phase+' upload'); }
+// The 'reset-on-stop' writer has consumed both replies and schedules no more uploads.
+async function bothUploadsSettled(f) {
+  for (let i = 0; i < 100 && !existsSync(f.database + '.uploads-complete'); i++) await wait(20);
+  assert.equal(existsSync(f.database + '.uploads-complete'), true);
+  assert.equal(f.uploaded(), 2);
+}
 function clean(f) {
   assert.equal(existsSync(join(f.root, 'native-stream')), false);
   assert.equal(existsSync(f.database), true); assert.equal(readFileSync(join(f.root, 'unrelated'), 'utf8'), 'keep');
