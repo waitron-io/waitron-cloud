@@ -179,7 +179,7 @@ function backupEntries(value: unknown, seen: Set<string>, valid: (entry: Record<
 function datedBackup(entry: Record<string, unknown>, field: string, extra: string[] = []): boolean {
   return exact(entry, ['place', field, ...extra]) && calendarDate(entry[field]);
 }
-/** An older box, or one whose address opens only on its own network, sends no link. */
+/** An older box sends no link. */
 function backupFacts(facts: Record<string, unknown>, fields: string[]): boolean {
   const linked = Object.hasOwn(facts, 'backupsUrl');
   return exact(facts, linked ? [...fields, 'backupsUrl'] : fields) && (!linked || plainUrl(facts.backupsUrl, 259));

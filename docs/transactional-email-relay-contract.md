@@ -377,7 +377,8 @@ again. All three are days in the venue's time zone. Both codes are free.
 Both codes can also add `backupsUrl`: the grant's verified management origin
 followed by exactly `/backup`. Any other address returns `400 invalid_message`.
 The email then ends with “Open Backups” or “Abre Copias de seguridad” and the
-link. Leave the field out when the address opens only on the venue's own network.
+link. A box sends it whatever its address: a `.local` address opens only on the
+venue's own network. The field is optional because an older box does not send it.
 
 A free venue without a mail server gets no email when the box clock is unusable.
 A box with that clock cannot sign within Cloud's existing 60-second window.

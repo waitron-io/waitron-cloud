@@ -428,6 +428,16 @@ for (const [facts, locale, subject, line, label] of [
   });
 }
 
+test('backup emails link to Backups at a verified .local address', () => {
+  const managementOrigin = 'https://waitron.local';
+  for (const facts of [overdue, resumed]) {
+    const submitted = {...common, locale: 'en-GB', class: 'box_alert', facts: {...facts, backupsUrl: 'https://waitron.local/backup'}};
+    const {text, html} = relayTemplate({...relayBody(JSON.stringify(submitted), true), managementOrigin});
+    assert.ok(text.endsWith('\n\nOpen Backups: https://waitron.local/backup\n'), text);
+    assert.ok(html?.endsWith('<p><a href="https://waitron.local/backup">Open Backups</a></p>'), html);
+  }
+});
+
 test('backup emails refuse a link that is not the Backups page at the verified address', () => {
   const render = (facts: object) => relayTemplate({
     ...relayBody(JSON.stringify({...common, locale: 'en-GB', class: 'box_alert', facts}), true),
