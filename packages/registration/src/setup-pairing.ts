@@ -1,6 +1,6 @@
 import {createDemoOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
-import {resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
+import {IDLE_TIMEOUT_MS, resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
 import type {Pool, PoolClient} from 'pg';
 import {isPairingUuid, PairingError, type PairingV4Claims} from './pairing-proof.ts';
 import {BillingStore} from './billing-store.ts';
@@ -327,7 +327,11 @@ export class SetupPairingStore {
       if (onlyIfEnded && !expired && !row.cancelled_at) return {remainingMs};
       await client.query(`UPDATE setup_pairing_attempts SET cancelled_at=COALESCE(cancelled_at,clock_timestamp()),
         code_hash=NULL,code_expires_at=NULL WHERE id=$1`, [requestId]);
-      return returnToBox(row, requestId, {error: expired ? 'expired' : 'access_denied'});
+      // A request tied to a session that has ended could no longer connect, so nobody cancelled it.
+      const sessionEnded = !!row.cloud_session_id && !(await client.query(`SELECT 1 FROM cloud_sessions WHERE id=$1 AND ended_at IS NULL
+        AND absolute_expires_at>clock_timestamp() AND last_seen_at>clock_timestamp()-$2*interval '1 millisecond'`,
+      [row.cloud_session_id, IDLE_TIMEOUT_MS])).rowCount;
+      return returnToBox(row, requestId, {error: expired || sessionEnded ? 'expired' : 'access_denied'});
     });
   }
 

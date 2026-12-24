@@ -41,6 +41,7 @@ export async function authenticatorResponse(c:Context,options: Options):Promise<
   if(c.req.method!==method)throw new AccountHttpError(405,'method_not_allowed');
   if(method==='POST'&&c.req.header('origin')!==options.origin)throw new AccountHttpError(403,'forbidden');
   const sessionToken=readSessionCookie(c,options.secure)??'',csrfToken=c.req.header('x-csrf-token')??'';
+  let bindsSetup=false;
   try {
     if(action==='')return c.json(await options.store.status(sessionToken));
     const body=await readBoundedJsonObject(c.req.raw);
@@ -56,7 +57,8 @@ export async function authenticatorResponse(c:Context,options: Options):Promise<
       const setupSignIn = email ? undefined : setupPairingSignIn(options.pool, options.setupPairing, body.setupPairing);
       const credentials=await (recovery?options.login.completeRecoveryCheck(challengeToken,parsed as string,setupSignIn):email?options.login.completeEmailCheck(challengeToken,parsed as string,body.rememberBrowser===true,setupPairingFirstMethod(options.pool,options.setupPairing,body.setupPairing)):options.login.complete(challengeToken,parsed as FactorProof,setupSignIn));writeSessionCookies(c,options.secure,credentials);if('browserToken' in credentials)writeBrowserCookie(c,options.secure,credentials.browserToken as string);return c.json({accountId:credentials.accountId});
     }
-    exact(body,action==='/cancel'?['pendingToken']:action==='/activate'?['pendingToken','code']:[]);
+    exact(body,action==='/cancel'?['pendingToken']:action==='/activate'?['pendingToken','code']:[],['/begin','/activate'].includes(action)&&options.setupPairing?['setupPairing']:[]);
+    bindsSetup=body.setupPairing!==undefined;
     const pendingToken=['/activate','/cancel'].includes(action)?token(body.pendingToken):undefined;
     const confirmation=action==='/activate'?code(body.code):undefined;
     const p=options.policy;
@@ -67,15 +69,16 @@ export async function authenticatorResponse(c:Context,options: Options):Promise<
     if(p)await options.consume([{scope:'factor-manage-account',subject:session.accountId,...p.manageAccount}]);
     if(action==='/cancel'){await options.store.cancel(sessionToken,csrfToken,pendingToken!);return c.body(null,204);}
     const authority={token:sessionToken,csrfToken};
-    if(action==='/begin')return c.json(await options.store.begin(authority));
-    const changed=action==='/activate'?await options.store.activate(authority,pendingToken!,confirmation!):
+    if(action==='/begin')return c.json(await options.store.begin(authority,setupPairingFirstMethod(options.pool,options.setupPairing,body.setupPairing)));
+    const changed=action==='/activate'?await options.store.activate(authority,pendingToken!,confirmation!,setupPairingSignIn(options.pool,options.setupPairing,body.setupPairing)):
       action==='/remove'?await options.store.remove(authority):await options.store.regenerate(authority);
-    writeSessionCookies(c,options.secure);return c.json(changed);
+    // The session tied to a box lives on; every other change has just ended this one.
+    if(!bindsSetup)writeSessionCookies(c,options.secure);return c.json(changed);
   }catch(error){
     if(error instanceof FactorError||error instanceof SignInCheckError)throw new AccountHttpError(error.code==='temporarily_unavailable'?503:401,error.code,error.code==='temporarily_unavailable'?1:undefined);
     if(error instanceof FactorManagementError)throw new AccountHttpError(error.code==='temporarily_unavailable'?503:error.code==='permission_denied'?403:400,
       error.code==='permission_denied'?'credentials_invalid':error.code,error.code==='temporarily_unavailable'?1:undefined);
-    if(!completion&&action!==''&&error instanceof IdentityError&&error.code!=='enrollment_required')throw new AccountHttpError(403,'credentials_invalid');
+    if(!completion&&action!==''&&error instanceof IdentityError&&error.code!=='enrollment_required'&&!(bindsSetup&&error.code==='session_expired'))throw new AccountHttpError(403,'credentials_invalid');
     throw error;
   }
 }

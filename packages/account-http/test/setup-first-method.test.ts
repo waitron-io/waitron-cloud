@@ -1,3 +1,4 @@
+import {actionTestTotp} from '../../registration/test/fixtures/action-proof.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
 import {createHash, generateKeyPairSync, randomBytes, randomUUID, sign} from 'node:crypto';
@@ -100,11 +101,20 @@ async function savePasskey(headers: Headers, setupPairing?: unknown, asked: unkn
   const {ceremonyId} = await options.json();
   return post('/passkeys/registration/verify', {ceremonyId, response: newPasskey(), ...naming(setupPairing)}, headers);
 }
+const beginApp = (headers: Headers, setupPairing?: unknown) => post('/authenticator/begin', naming(setupPairing), headers);
+async function saveApp(headers: Headers, setupPairing?: unknown, asked: unknown = setupPairing) {
+  const begun = await beginApp(headers, asked);
+  if (begun.status !== 200) return begun;
+  const {pendingToken, secret} = await begun.json();
+  return post('/authenticator/activate', {pendingToken, code: actionTestTotp(secret), ...naming(setupPairing)}, headers);
+}
 async function answers(reply: Response, status: number, error: string) {
   assert.deepEqual([reply.status, await reply.json()], [status, {error}]);
 }
 const count = async (table: string, where = 'true') => (await db.pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`)).rows[0].n;
 const passkeys = () => count('cloud_passkeys');
+const apps = () => count('cloud_authenticator_factors', 'secret_envelope IS NOT NULL');
+const recoveryCodes = () => count('cloud_factor_recovery_codes', 'consumed_at IS NULL');
 const tied = async (box: Box) => (await db.pool.query('SELECT cloud_session_id FROM setup_pairing_attempts WHERE id=$1', [box.requestId])).rows[0].cloud_session_id !== null;
 const unused = (minutes: number) => db.pool.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp()-$1*interval '1 minute'", [minutes]);
 const endHour = () => db.pool.query("UPDATE setup_pairing_attempts SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour'");
@@ -210,4 +220,86 @@ test('after 29 unused minutes a passkey is allowed; after 31 the session has end
   await unused(31);
   await answers(await post('/passkeys/registration/verify', {ceremonyId, response: newPasskey(), setupPairing: box.pairing}, owner), 401, 'session_expired');
   assert.deepEqual([await passkeys(), await tied(box)], [0, false]);
+});
+
+test('the first app connects the box, keeps this session and ends the others', async () => {
+  const box = await openBox(), owner = await signIn(box), other = await signIn();
+  const saved = await saveApp(owner, box.pairing);
+  assert.equal(saved.status, 200, await saved.clone().text());
+  assert.equal((await saved.json()).recoveryCodes.length, 10);
+  assert.deepEqual(saved.headers.getSetCookie(), []);
+  assert.equal(await count('cloud_sessions', 'ended_at IS NULL'), 1);
+  await answers(await beginApp(other), 403, 'credentials_invalid');
+  assert.equal(await box.connects(owner), 'account_bound');
+  assert.equal(await emails(), 2);
+});
+
+test('an app switched on without the request still ends every session', async () => {
+  const box = await openBox(), owner = await signIn(box);
+  await proveByEmail(owner);
+  const saved = await saveApp(owner);
+  assert.equal(saved.status, 200);
+  assert.ok(saved.headers.getSetCookie().every(cookie => /Max-Age=0/i.test(cookie)) && saved.headers.getSetCookie().length);
+  assert.equal(await count('cloud_sessions', 'ended_at IS NULL'), 0);
+  assert.equal(await box.connects(owner), 401);
+});
+
+test('an app is not switched on for an older session, a wrong secret, an ended request or one already taken', async () => {
+  const early = await signIn();
+  await proveByEmail(early);
+  const box = await openBox(), owner = await signIn(box), second = await signIn(box);
+  await answers(await beginApp(early, box.pairing), 400, 'pairing_unavailable');
+  await answers(await saveApp(early, box.pairing, null), 400, 'pairing_unavailable');
+  await answers(await saveApp(owner, {...box.pairing, state: randomBytes(32).toString('base64url')}, box.pairing), 400, 'pairing_unavailable');
+  assert.deepEqual([await apps(), await recoveryCodes(), await tied(box), await count('cloud_sessions', 'ended_at IS NULL')], [0, 0, false, 3]);
+
+  const begun = await (await beginApp(second, box.pairing)).json();
+  await db.pool.query(`UPDATE setup_pairing_attempts SET cloud_account_id=(SELECT id FROM cloud_accounts),
+    cloud_session_id=(SELECT id FROM cloud_sessions ORDER BY created_at LIMIT 1 OFFSET 1),cloud_security_revision=0,credential_hash=repeat('a',64)`);
+  const activate = () => post('/authenticator/activate',
+    {pendingToken: begun.pendingToken, code: actionTestTotp(begun.secret), setupPairing: box.pairing}, second);
+  await answers(await activate(), 400, 'pairing_unavailable');
+  await answers(await beginApp(second, box.pairing), 400, 'pairing_unavailable');
+  await endHour();
+  await answers(await activate(), 400, 'pairing_expired');
+  await answers(await beginApp(second, box.pairing), 400, 'pairing_expired');
+  assert.deepEqual([await apps(), await recoveryCodes()], [0, 0]);
+});
+
+test('fifty minutes after the code, the first app is allowed only for the live request', async () => {
+  const box = await openBox(), owner = await signIn(box);
+  await later(50);
+  await answers(await beginApp(owner), 403, 'proof_required');
+  assert.equal((await saveApp(owner, box.pairing)).status, 200);
+  assert.equal(await box.connects(owner), 'account_bound');
+  await answers(await beginApp(owner, (await openBox()).pairing), 403, 'proof_required');
+});
+
+test('after 29 unused minutes an app is allowed; after 31 the session has ended and nothing is saved', async () => {
+  const box = await openBox(), owner = await signIn(box);
+  await unused(29);
+  const {pendingToken, secret} = await (await beginApp(owner, box.pairing)).json();
+  await unused(31);
+  await answers(await post('/authenticator/activate', {pendingToken, code: actionTestTotp(secret), setupPairing: box.pairing}, owner), 401, 'session_expired');
+  await answers(await beginApp(owner, box.pairing), 401, 'session_expired');
+  assert.deepEqual([await apps(), await recoveryCodes(), await tied(box)], [0, 0, false]);
+});
+
+const cancelled = async (box: Box) => new URL((await (await box.cancel()).json()).returnUrl).searchParams.get('error');
+for (const how of ['unused for 31 minutes', 'signed out'] as const)
+  test(`a session ${how} on the recovery codes sends the box "expired", and the app and its codes stay`, async () => {
+    const box = await openBox(), owner = await signIn(box);
+    assert.equal((await saveApp(owner, box.pairing)).status, 200);
+    if (how === 'signed out') assert.equal((await post('/logout', {}, owner)).status, 204);
+    else await unused(31);
+    assert.equal(await box.connects(owner), 401);
+    assert.equal(await cancelled(box), 'expired');
+    assert.deepEqual([await apps(), await recoveryCodes()], [1, 10]);
+  });
+
+test('a request cancelled while its session lives, or before anybody signed in, still says it was cancelled', async () => {
+  const box = await openBox(), owner = await signIn(box);
+  assert.equal(await cancelled(await openBox()), 'access_denied');
+  assert.equal((await savePasskey(owner, box.pairing)).status, 201);
+  assert.equal(await cancelled(box), 'access_denied');
 });
