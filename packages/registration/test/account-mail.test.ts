@@ -200,8 +200,8 @@ test('backup download notice names the venue in the owner’s language without a
   const origin=new URL('https://cloud.example.test');
   const message={email:'owner@example.test',venueName:'Café Olivo',downloadedAt:'2026-12-24T11:00:00Z',venueId:'33333333-4444-4555-8666-777777777777'};
   assert.deepEqual(accountMail(origin,'backup_downloaded',message),
-    {subject:'A backup of Café Olivo was downloaded',text:'owner@example.test · 24 Dec 2026 at 12:00 (Central European Time)'});
+    {subject:'A backup of Café Olivo was downloaded',text:'Downloaded by owner@example.test on 24 Dec 2026 at 12:00 (Central European Time)'});
   assert.deepEqual(accountMail(origin,'backup_downloaded',{...message,locale:'es'}),
-    {subject:'Se ha descargado una copia de seguridad de Café Olivo',text:'owner@example.test · 24 dic 2026 a las 12:00 (hora de Europa central)'});
+    {subject:'Se ha descargado una copia de seguridad de Café Olivo',text:'Descargada por owner@example.test el 24 dic 2026 a las 12:00 (hora de Europa central)'});
   assert.throws(()=>accountMail(origin,'backup_downloaded',{email:message.email}),/Invalid account email/);
 });
