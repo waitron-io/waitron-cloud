@@ -10,7 +10,8 @@ If your country service requires sign-in protection, you see **Set up sign-in
 protection** after signing in. Add a passkey or activate an authenticator app before
 opening your account. Starting or cancelling setup leaves access restricted. App
 activation still signs you out and shows new recovery codes once; save them and
-sign in again. A verified passkey opens your account immediately.
+sign in again. A verified passkey opens your account immediately. If you came from a
+Waitron box, your first passkey or app connects the box and you stay signed in.
 
 You can paste codes with spaces, such as `123 456`. The portal removes whitespace
 from authenticator and recovery codes, keeping recovery-code hyphens. Blank codes
@@ -25,7 +26,8 @@ its current code. The portal renders the QR locally. Save the ten recovery codes
 when they appear: each works once, and Cloud stores only their hashes. Setup secrets
 and recovery codes stay in the current tab; leaving or reloading clears them. Adding or replacing a method keeps your unused codes. If none remain when you activate an app, save the ten new codes shown. **New recovery codes** replaces an existing set. Removing your app keeps codes while a passkey remains. Removing your last method retires them.
 
-App activation, replacement, removal and code regeneration end every Cloud session.
+App activation, replacement, removal and code regeneration end every Cloud session,
+except that a first app that connects a box keeps the session that added it.
 Sign in again afterwards. Before changing security, verify once under **Verify it’s you**. Use an
 enrolled passkey, an app code or a saved recovery code. With no enrolled method,
 use the emailed code. The proof covers security changes for ten minutes in that
@@ -133,7 +135,7 @@ Recovery codes may also use four groups of eight characters separated by hyphens
 | POST `/action-proof/passkey/verify` | Same session and CSRF, `ceremonyId` and authenticator `response` | 204; opens the window without another session |
 | GET `/authenticator` | Live session | `active`, `version`, `recoveryCodesRemaining`, `available` |
 | POST `/authenticator/begin` | Fresh proof window, live session and CSRF | Pending token, setup secret, URI and expiry |
-| POST `/authenticator/activate` | Pending token, new six-digit `code`, original live session and CSRF; unchanged security authority | Changed active status; ten codes only when none remain unused; clears cookies |
+| POST `/authenticator/activate` | Pending token, new six-digit `code`, original live session and CSRF; unchanged security authority | Changed active status; ten codes only when none remain unused; clears cookies unless it [connects a box](waitron-integration-contract.md#connecting-a-box-with-a-first-passkey-or-app) |
 | POST `/authenticator/regenerate` | Fresh proof window, live session and CSRF | Changed app status and ten new account codes; clears cookies |
 | POST `/authenticator/remove` | Fresh proof window, live session and CSRF | Changed inactive status; clears cookies |
 | POST `/authenticator/cancel` | Pending token, exact live session and CSRF | 204 |

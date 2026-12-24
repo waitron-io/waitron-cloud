@@ -199,6 +199,27 @@ has ended. For a live one it changes nothing and answers `remainingMs`, the mill
 the device's clock may be wrong. A redeemed request gets `400 pairing_unavailable`. Without
 `onlyIfEnded`, the call cancels a live request.
 
+#### Connecting a box with a first passkey or app
+
+An account's first passkey or app connects the box as it is saved, without another sign-in. The
+portal page adds `setupPairing`, holding the request's `requestId`, `state` and `codeChallenge`, to
+these account calls:
+
+- `POST /login/email`: the code also counts as proof for a first method, and for nothing else,
+  while the request lives. `POST /action-proof/email` still offers a code to an account that signed
+  in without one, for example from a remembered browser.
+- `POST /passkeys/registration/options` and `POST /authenticator/begin`: Cloud accepts that proof
+  here.
+- `POST /passkeys/registration/verify` and `POST /authenticator/activate`: Cloud saves the method
+  and ties this session to the request in one transaction. Activating an app then keeps this session
+  and its cookies, and ends the others.
+
+Then ask `/api/account/pairing/authorize` for the return code. If Cloud cannot tie the request, it
+saves no method. It answers `400 pairing_expired` for an ended request and `400 pairing_unavailable`
+for one that another session holds or that started after this session. For either app call, an ended
+session gets `401 session_expired`. If the tied session ends before the return, cancelling the request
+sends the box `error=expired`.
+
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
 

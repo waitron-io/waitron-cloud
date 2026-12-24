@@ -259,6 +259,12 @@ an error. A different installation cannot consume the request or its approval re
 A setup request, where the box asks for a Cloud sign-in through `SetupPairingStore`, lasts
 one hour from its first `start`. Redeeming it moves its end to the end of the Cloud session.
 
+Saving an account's first passkey or app can tie the session to that request in the same
+transaction. The account is locked first, then the request. The account's security revision goes
+up before the tie, because redeeming checks the request against the new value. While the request
+lives, the emailed code from a sign-in that named it is enough proof for that first method only.
+A session older than the request cannot use it.
+
 `approveLocal` and `approveCloud` persist the approvals. For a new registration,
 `complete` locks the request, checks both approvals and current permission, and records it in the
 same transaction as its venue, installation and service rows. Permission rows remain
