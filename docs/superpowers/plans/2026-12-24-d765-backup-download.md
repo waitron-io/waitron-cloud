@@ -93,6 +93,7 @@ files:
 - packages/account-http/src/{backups,app}.ts
 - apps/portal/src/{backup-*,locale}.ts
 - packages/{registration,backups,account-http}/test/**
+- packages/translation/test/result-storage-upgrade.test.ts
 - apps/portal/test/**
 - packages/account-http/README.md
 - docs/*
