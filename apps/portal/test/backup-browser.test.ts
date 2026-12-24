@@ -19,9 +19,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const browse=locale==='en'?'View snapshots':'Ver instantáneas',refresh=locale==='en'?'Latest snapshots':'Últimas instantáneas',older=locale==='en'?'Older snapshots':'Instantáneas anteriores',choose=locale==='en'?'Choose a snapshot':'Elige una instantánea';
   await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No snapshots have been stored for this venue.':'No se han guardado instantáneas de este local.',{exact:true}).waitFor();
   await f.db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','catalogue-browser','local')",[v.venueId,v.installationId]);await f.db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'unusable-fixture')",[v.venueId]);
-  let verifiedId='';
+  let verifiedId='',failedId='';
   for(let n=0;n<52;n++){
-   const id=randomUUID();if(n===1)verifiedId=id;await f.db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[id,v.venueId,v.installationId]);
+   const id=randomUUID();if(n===1)verifiedId=id;if(n===0)failedId=id;await f.db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[id,v.venueId,v.installationId]);
    await f.db.pool.query("INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,verification) VALUES($1,$2,$3,1,'snapshot',$4,$5,100,clock_timestamp()-($6::text||' days')::interval,'daily',$7,jsonb_build_object('core',1),$8)",[id,v.venueId,v.installationId,'snapshots/'+id,'a'.repeat(64),n,randomUUID(),n===1?'verified':'pending']);
   }
   await admitPointFixture(f.db.pool,verifiedId);
@@ -244,17 +244,29 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await captureWindow('ended');
   serviceEnded=false;
   expired=false;
+  await admitPointFixture(f.db.pool,failedId,'invalid','archive_invalid');
   await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[v.venueId]);
   await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
   await page.getByRole('button',{name:refresh,exact:true}).click();
-  await choices.locator('option').filter({hasText:locale==='en'?'Practice':'Práctica'}).first().waitFor({state:'attached'});
+  await choices.locator('option[value=""]').waitFor({state:'attached'});
   assert.equal(await choices.inputValue(),'');
   assert.equal(await saveArchive.count(),0);
+  const preparation=locale==='en'?'Preparation':'Preparación';
+  const history=page.getByRole('region',{name:c.snapshotHistory,exact:true});
+  for(const copy of [c.snapshotPurpose,c.recoveryUnavailable,c.snapshotRetentionHelp])
+   assert.equal(await history.getByText(copy,{exact:true}).count(),0,copy);
+  await captureWindow('unselected');
+  assert.ok((await choices.locator(`option[value="${failedId}"]`).innerText()).includes(` · ${preparation} · ${c.snapshotFailed} · `));
+  await choices.selectOption(failedId);
+  await history.getByText(c.snapshotIntegrityFailed,{exact:true}).waitFor();
+  await captureWindow('failed');
+  assert.ok((await choices.locator(`option[value="${verifiedId}"]`).innerText()).includes(` · ${preparation} · ${verifiedId.slice(0,8)}`));
   await choices.selectOption(verifiedId);
   const details=page.getByRole('region',{name:c.snapshotHistory,exact:true}).locator('dl dt');
   assert.deepEqual(await details.allTextContents(),[c.snapshotCaptured,locale==='en'?'Kept until':'Se conserva hasta',c.snapshotIdentifier]);
   assert.equal(await saveDatabase.count(),0);
   await saveArchive.waitFor();
+  assert.equal(await history.getByText(c.snapshotIntegrityFailed,{exact:true}).count(),0);
   await captureWindow('practice');
   const [practiceFile]=await Promise.all([page.waitForEvent('download'),saveArchive.click()]);
   assert.equal(practiceFile.suggestedFilename(),filename);

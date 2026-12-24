@@ -74,7 +74,7 @@ files:
 
 Use the next free migration after PR 5. In the go-live transaction set `deleting=true` and nullable `keep_until` to switch time plus 30 days. Skip deleting or deleted rows. Guard both deletion and ordinary expiry in `cleanupOne`. Exclude kept copies from `cleanupCapture`. List and download each enforce expiry even if storage retains versions. Only an unexpired practice copy of this now-real venue bypasses the deleting check. Keep all other checks.
 
-Return `practiceUntil`. In date order replace the result with “Practice” / “Práctica”. Show only Captured, “Kept until” / “Se conserva hasta” and Identifier. Never auto-select one (`backup-controller.ts:89`).
+Return `practiceUntil`. In date order show “Preparation” / “Preparación”. Keep a failed check beside that label and its warning below the details. Hide live recovery and retention advice when only preparation copies are listed or one is selected (watcher, 24 Dec 03:47, lane E questions.md). Show only Captured, “Kept until” / “Se conserva hasta” and Identifier. Never auto-select one (`backup-controller.ts:89`).
 
 **Test first**
 

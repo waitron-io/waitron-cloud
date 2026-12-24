@@ -753,7 +753,9 @@ queues the owner email before sending the attachment. See the
 [route checks](test/backups.test.ts).
 
 After go-live, a practice copy has a `practiceUntil` timestamp. Use that deadline
-in place of its ordinary expiry. You can list it as the venue owner and download
+in place of its ordinary expiry. The list preserves a failed check as `failed`.
+Other preparation copies show `pending` and cannot qualify for Cloud restore.
+You can list it as the venue owner and download
 it after confirming your sign-in. Both stop at the deadline, 30 days after go-live.
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified

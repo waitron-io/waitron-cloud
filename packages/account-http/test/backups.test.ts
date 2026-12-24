@@ -562,6 +562,8 @@ test('only an unexpired practice archive can be exported after retirement',async
  },db.pool,{stageRoot,enabled:true});
  await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[venueId]);
  await db.pool.query("UPDATE backup_points SET deleting=true WHERE id=$1",[f.point.id]);
+ const {admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
+ await admitPointFixture(db.pool,point.id,'invalid','archive_invalid');
  const live=new BackupCatalogue(db.pool,f.vault,()=>{throw Error('unexpected storage access')},'existing',undefined,true);
  await transaction(db.pool,client=>switchPreparationVenue(client,{
   accountId:f.owner.accountId,venueId,sourceInstallationId:installationId,
@@ -576,6 +578,7 @@ test('only an unexpired practice archive can be exported after retirement',async
  const page=await list();
  assert.equal(page.defaultPointId,null);
  assert.deepEqual(page.points.map((p:{id:string,practiceUntil:string})=>[p.id,p.practiceUntil]),[[point.id,until]]);
+ assert.equal(page.points[0].verification,'failed');
  const result=await send('export',point.id);
  assert.equal(result.status,200);
  assert.equal(Buffer.from(await result.arrayBuffer()).subarray(0,5).toString(),'WBK1\x02');

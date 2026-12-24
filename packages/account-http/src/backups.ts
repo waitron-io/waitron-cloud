@@ -126,7 +126,9 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
   const environment=await ownerVenue(client,venueId,session.accountId);
   // Tombstoned points retain their ordering key, so a cleanup between pages cannot skip history.
   if(after&&!(await client.query('SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2',[after,venueId])).rowCount)throw new AccountHttpError(400,'invalid_input');
-  const result=await client.query(`SELECT p.id,p.captured_at,p.keep_until,COALESCE(qualification.current_verification,'pending') AS verification,p.retention,
+  const result=await client.query(`SELECT p.id,p.captured_at,p.keep_until,
+   CASE WHEN p.keep_until IS NOT NULL AND p.verification='failed' THEN 'failed'
+    ELSE COALESCE(qualification.current_verification,'pending') END AS verification,p.retention,
    ${retentionExpirySql} AS expires_at,
    CASE WHEN EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed' AND r.expires_at>clock_timestamp()) THEN 'recovery'
     WHEN p.id=(SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY EXISTS(SELECT 1 FROM backup_verifications v WHERE v.point_id=q.id AND v.outcome='verified') DESC,q.captured_at DESC,q.id DESC LIMIT 1) THEN 'fallback' ELSE NULL END AS protection
