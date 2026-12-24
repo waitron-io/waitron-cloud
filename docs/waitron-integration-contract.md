@@ -3429,8 +3429,9 @@ page and table orders, A2278 the payment, and A2277 paying at a table.
     a `400` that names a `field`. Only the box sends those, after looking the id up; Cloud's own `400` has empty `params`. Any other answer to a repeat,
     such as Cloud's `403`, `404` or `429`, says nothing about the first try, so the phone keeps the id.
   - **The phone sends an order again by itself only within five minutes of the first press**, for collection and tables, also after a
-    reload (watcher, 24 December 2026). After that the page shows the order and its button, and a press sends the same id and
-    body, with the same pass at a table. A payment asked again follows [its own rules](#paying).
+    reload (watcher, 24 December 2026). After that the page shows the order as it was first sent, with its button (at a table
+    **Send to the kitchen**, or **Pay** where `payFirst` is true), and a press sends the same id and body, with the same pass at a table. **Proposed**: other presses with an id,
+    such as a payment or a cancellation, have no such limit. A collection order's payment asked again gets the answer under [Paying](#paying).
   - **Any answer that is not this contract's JSON, such as a 408, 502 or 503 page, counts as no answer**, so the two
     points above apply.
   - After a box is replaced, a repeat goes to the new one, which knows the id only if its copy of the data has it.
@@ -3534,8 +3535,9 @@ interface TableView {
                                     // `movedAlone`, the party that has the bill now. Always sent. Never 0; staff
                                     // can change or clear it. null: not known, or the visit has no party yet, as at
                                     // a table that is free or counts as free. Two uses: while `askGuests` is true,
-                                    // see "A table staff seated"; and, except with `movedAlone`, a starting
-                                    // figure for `people` in "Paying", for the guest to change
+                                    // the page sends a number here in `party` without asking, and asks when it is
+                                    // null; and, except with `movedAlone`, a starting figure for `people` in
+                                    // "Paying", for the guest to change
   call: "not_offered" | "none" | "calling" | "coming";
   billRequested: boolean;
   bills: { billId: string; number: number; name: string | null; paid: boolean }[];
@@ -3710,8 +3712,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 - **A table staff seated**: until the party has an answer about allergies, `askGuests` is true and an order without `party` is refused with
   `409 table.guests_needed`. The page then reads the table, asks what is missing and sends the order again. **It never asks for a number staff
   gave** (watcher, 24 December 2026): when the view's `guests` is a number, the page asks only about allergies and sends that
-  number in `party`; when it is `null`, it asks both. **Proposed**: `check` never answers `table.guests_needed`, `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees
-  prices first.
+  number in `party`; when it is `null`, it asks both. **Proposed**: `check` never answers `table.guests_needed`,
+  `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
 - **How many guests**: `party.guests` counts only while the party has no number. A number staff gave stays.
 - **An allergy a guest has typed is never lost and never removes another** (watcher, 23 December 2026). Any order may carry `party`, also when `askGuests` is
   false; one that only adds an allergy sends `{ "guests": null, "allergies": […] }`. The box adds the allergies to the party's and never replaces or
@@ -4007,8 +4009,8 @@ corrected receipt waiting. A party that has had no bill paid, nor its last one m
   here too, and sees the new guests' bills.
 
 **When staff move a bill.** A phone that has opened a bill stays with that bill; before that, it follows the party. If staff move just that
-bill to another table, the phone follows it there and is shown that bill and its table's name only, never the other bills there; "Which
-bill is yours?" lists the others only for a phone that scanned that table. A phone that had not opened it stays with the party, unless it was the party's last bill (above). If the
+bill to another table, the phone follows it there and is shown that bill, its table's name and the number of guests there, never the
+other bills there; "Which bill is yours?" lists the others only for a phone that scanned that table. A phone that had not opened it stays with the party, unless it was the party's last bill (above). If the
 party moves whole, nothing changes for the phone. If it joins another, the phone also sees that party's bills, while they are with that party. If its bill is merged into
 another, the phone follows it there. The box works all this out from the bill a request names and from what it stores, and notes nothing with the visit.
 
@@ -4130,7 +4132,7 @@ or two bursts either side of a reset can still fill collection slots.
 
 A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the collection limit. For waits of 60 seconds or less
 the page must repeat the same request automatically, an order only [within five minutes](#rules-for-every-ordering-request) of its
-first press. For longer waits it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
+first press. If the wait is longer, or an order's would pass those five minutes, it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
 A box that is off says nothing, so its places stay full. Once a box has left a request unanswered, or an ordering reply unfinished, a
 page that finds no free place gets the 503 instead of the 429, until that box answers. A replacement box starts afresh. `/_order/api/`, photos and the allowances for one address keep their 429.
