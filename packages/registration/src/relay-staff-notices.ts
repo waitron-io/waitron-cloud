@@ -25,8 +25,7 @@ export const backupPlaces = {
   off_box: {en: 'Off-box storage', es: 'Almacenamiento fuera del servidor'},
   cloud: {en: 'Waitron Cloud', es: 'Waitron Cloud'},
   spare: {en: 'Copy on the spare box', es: 'Copia en el servidor de reserva'},
-  stream: {en: 'continuous copy', es: 'copia continua'},
-  other: {en: 'Another backup destination', es: 'Otro destino de copias'},
+  stream: {en: 'Continuous copy', es: 'Copia continua'},
 } as const;
 
 export function relayStaffNotice(body: RelayStaffNotice) {
@@ -164,30 +163,31 @@ function clockNotice(locale: string, spanish: boolean, facts: ClockFacts): [stri
 
 function backupNotice(spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
   const name = (place: keyof typeof backupPlaces) => backupPlaces[place][spanish ? 'es' : 'en'];
+  const lastGood = (date: string) => `${spanish ? 'última copia correcta el' : 'last good backup'} ${day(date)}`;
   if (facts.code === 'backup.resumed') {
-    const working = facts.working.map(entry => `${name(entry.place)}, ${day(entry.day)}`).join('; ');
+    const working = facts.working.map(entry => `${name(entry.place)}, ${lastGood(entry.day)}`).join('; ');
     const failing = facts.failing.map(entry => name(entry.place)).join(', ');
     return spanish ? [
-      'Las copias de seguridad vuelven a funcionar',
+      'Una copia de seguridad vuelve a funcionar',
       `${facts.working.length === 1 ? 'Vuelve' : 'Vuelven'} a funcionar: ${working}.`
         + (failing && ` ${facts.failing.length === 1 ? 'Sigue' : 'Siguen'} fallando: ${failing}.`),
     ] : [
-      'Backups are working again',
+      'A backup is working again',
       `Working again: ${working}.` + (failing && ` Still failing: ${failing}.`),
     ];
   }
-  const lastGood = spanish ? 'última copia correcta,' : 'last good backup';
-  const since = spanish ? 'ninguna copia correcta desde al menos el' : 'no good backup since at least';
-  const refused = spanish ? ' No permitió el acceso de este servidor.' : ' It refused the box access.';
-  const lines = facts.failing.map(entry => `${name(entry.place).replace(/^./, letter => letter.toUpperCase())}: `
-    + ('lastGood' in entry ? `${lastGood} ${day(entry.lastGood)}.` : `${since} ${day(entry.failingSince)}.`)
+  const since = spanish ? 'falla al menos desde el' : 'failing since at least';
+  const refused = spanish ? ' Se rechazó el acceso.' : ' Access was refused.';
+  const lines = facts.failing.map(entry => `${name(entry.place)}: `
+    + ('lastGood' in entry ? `${lastGood(entry.lastGood)}.` : `${since} ${day(entry.failingSince)}.`)
     + (entry.refused ? refused : ''));
   const others = facts.others.map(entry => `${name(entry.place)}, `
-    + ('lastGood' in entry ? `${lastGood} ${day(entry.lastGood)}` : spanish ? 'al día' : 'up to date')).join('; ');
+    + ('lastGood' in entry ? lastGood(entry.lastGood) : spanish ? 'al día' : 'up to date')).join('; ');
   if (others) lines.push(`${spanish ? 'Otras copias' : 'Other backups'}: ${others}.`);
+  const heading = !spanish ? 'Not working:' : facts.failing.length === 1 ? 'No funciona:' : 'No funcionan:';
   return [
     spanish ? 'Una copia de seguridad ha dejado de funcionar' : 'A backup has stopped working',
-    [spanish ? 'Las copias de seguridad fallan:' : 'Backups are failing:', ...lines].join('\n\n'),
+    [heading, ...lines].join('\n\n'),
   ];
 }
 

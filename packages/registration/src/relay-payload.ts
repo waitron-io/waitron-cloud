@@ -45,7 +45,7 @@ type BackupPlace = keyof typeof backupPlaces;
 type BackupFacts =
   | {code: 'backup.overdue';
       failing: (({place: BackupPlace; lastGood: string} | {place: BackupPlace; failingSince: string}) & {refused?: true})[];
-      others: ({place: Exclude<BackupPlace, 'stream'>; lastGood: string} | {place: 'stream'; upToDate: true})[]}
+      others: ({place: Exclude<BackupPlace, 'spare' | 'stream'>; lastGood: string} | {place: 'spare' | 'stream'; upToDate: true})[]}
   | {code: 'backup.resumed'; working: {place: BackupPlace; day: string}[]; failing: {place: BackupPlace}[]};
 type BoxAlertFacts =
   | BackupFacts
@@ -207,7 +207,7 @@ function validBoxAlert(facts: unknown): boolean {
           return (!refused || entry.refused === true)
             && datedBackup(entry, Object.hasOwn(entry, 'lastGood') ? 'lastGood' : 'failingSince', refused ? ['refused'] : []);
         }) && facts.failing.length > 0
-        && backupEntries(facts.others, seen, entry => entry.place === 'stream'
+        && backupEntries(facts.others, seen, entry => entry.place === 'spare' || entry.place === 'stream'
           ? exact(entry, ['place', 'upToDate']) && entry.upToDate === true : datedBackup(entry, 'lastGood'));
     }
     case 'backup.resumed': {
