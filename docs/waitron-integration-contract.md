@@ -3441,7 +3441,8 @@ it also settled what table orders (A2276) need: allergies, the number of guests,
 waiting card payment or refund, what each dish is charged at, and which bills a phone may open; the owner settled when
 an unfinished table [counts as free](#the-visitors-pass), which replaces what the spec says of a table that is paid but not finished. Cloud's pages, reads,
 sends (each ordering `POST` from a guest's phone) and the page with the venue's phone number are built. SumUp's notification is not.
-**No box may offer ordering until its venue's gateway runs a version with the sends**: an older one refuses every `POST`. This section carries
+**No box may offer ordering until its venue's gateway runs a version with the sends**: an older one refuses every `POST`. **Nor may a box hold
+[an order for staff to approve](#an-order-that-waits-for-staff) until its gateway passes on both paths for it**: an older one answers them 404. This section carries
 out the owner-approved
 [online ordering design](https://github.com/clintongormley/waitron/blob/56328f651d/docs/superpowers/specs/2026-12-22-online-ordering-design.md)
 ("the spec"): collection and table codes, no delivery. **Proposed** marks a choice the spec leaves
@@ -3489,6 +3490,7 @@ page and table orders, A2278 the payment, and A2277 paying at a table.
     Without it, the new box can take the same order a second time.
   - A refusal by the box changed nothing and is not kept. The next press then gets a new id. That includes
     `409 bill.payment_in_progress` and `409 bill.refund_in_progress`: each settles the press, and pressing again sends a new id.
+- The two requests about [a waiting order](#an-order-that-waits-for-staff) carry the order's own id in the path and can be sent again at any time. They check the visit first.
 - **`visits`, `check`, `stop` and `call` have no id.** After a `503` or no answer, the page can send `visits`, `check` and `stop`
   again. After an unknown `call` it reads the table and shows what that says, and never calls again by itself: `none` can also mean that
   the waiter has already come. The guest can press again.
@@ -3500,7 +3502,8 @@ table visit returns as `place`. The box answers `Cache-Control: public, max-age=
 between phones, so the box is asked about once every five seconds for each area however many phones are
 looking. While it is visible, the page asks for `live`, the order or the table every 10 seconds, and once more straight after
 each press and when the guest comes back from paying (watcher, 22 December 2026). After a payment starts, after a `stop` and on the
-return from SumUp, it asks for the order or the table each second, for at most 10 seconds, and then every 10 again.
+return from SumUp, it asks for the order or the table each second, for at most 10 seconds, and then every 10 again. **Proposed**: while a table's
+order [waits for staff](#an-order-that-waits-for-staff), it asks for that order's state in place of the table.
 
 ```ts
 interface Live {
@@ -3580,6 +3583,7 @@ interface TableView {
     bookedFor: string | null;
   };
   payFirst: boolean;                // this area pays before the kitchen gets anything
+  phonePayment: boolean;            // whether guests can start a payment by phone at the table; see "Paying"
   askGuests: boolean;               // while the table is free or counts as free, and while the party has no answer
                                     // about allergies yet, also when staff seated it: the next
                                     // order must carry `party`, with `guests`
@@ -3710,8 +3714,8 @@ Exactly one of `collection` and `table` is present. `OptionSelection`, `ExtraSel
 `AllergenCode` are Waitron's own types (`packages/shared`). No free text for the kitchen: the design
 has none.
 
-`check` answers `200` with `Quote`. `orders` answers `200` with `OrderSent`, or `409 order.changed` with a
-`Quote` as `params` and nothing sent. Both can also refuse, with codes from the table at the end of this section; `orders` alone gives some of them.
+`check` answers `200` with `Quote`. `orders` answers `200` with `OrderSent`, or at a table with `OrderWaiting` when
+[staff must approve the order first](#an-order-that-waits-for-staff), or `409 order.changed` with a `Quote` as `params` and nothing sent. Both can also refuse, with codes from the table at the end of this section; `orders` alone gives some of them.
 
 ```ts
 interface Quote {
@@ -3727,6 +3731,7 @@ interface Quote {
 type OrderSent =
   | { orderKey: string; order: OrderView }   // collection
   | { table: TableView; lineIds: string[] }; // table, with the bill; the new dishes
+interface OrderWaiting { state: "waiting"; submissionId: string }   // table only: nothing sent yet
 ```
 
 **A well-formed id that is not on the menu** is a difference, not a `400`: `not_on_menu` for a dish or set menu, with its `key`, and for
@@ -3745,9 +3750,11 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   says: an online payment cannot take 0.00. If a dish or the time is refused too, the answer is those `differences` instead.
   A collection order whose other dishes come to more than the venue's limit for a simplified receipt is the same `400`, even if a dish or the
   time is refused too. Both are for collection only.
+- **Emails**: Cloud can send the customer the order's link with the receipt, and an "order ready" email. What the box sends for them is in the
+  [email contract](transactional-email-relay-contract.md#collection-order-emails).
 - A repeat returns the same `orderKey`. The box must be able to make the key again, for example from the
   order's id and a key of its own, because it keeps no readable copy.
-- **Table**: on a table that is free, or [counts as free](#the-visitors-pass), the first order seats the party, in the same step as the dishes. `newBill` makes the bill with
+- **Table**: on a table that is free, or [counts as free](#the-visitors-pass), the first order seats the party, in the same step as the dishes, once [staff accept it](#an-order-that-waits-for-staff). `newBill` makes the bill with
   its first order; there it is the party's first bill. The box decides which courses go now and
   which wait.
 - **Part 6b of A2276 comes in two steps**, whatever else this section and [the visitor's pass](#the-visitors-pass) say. `check` and `orders` answer
@@ -3790,7 +3797,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   page keeps the order, shows "A card payment is in progress on this bill." and leaves the send button to press again. **Proposed**: once paying by phone is
   built (A2277), a payment started on a phone no longer causes this refusal, and changes follow `bill.covered` instead (spec section 6).
 - **A refund waiting on the bill**: the same, with `409 bill.refund_in_progress` and "A refund is in progress on this bill."
-- **An area that pays before sending** (`payFirst`): the button is **Pay**, and the page sends `orders`, then a
+- **An area that pays before sending** (`payFirst`) takes no orders for now: its payment must first wait until staff have approved the order, and
+  that is not built. `check` and `orders` answer `409 ordering.not_open`. Once it is, the button is **Pay**, and the page sends `orders`, then a
   payment of kind `dishes` for the `lineIds` it returned. The dishes are `unpaid` and `being_paid` until then, and
   **the kitchen gets them only once they are paid**. If that payment stops they are dropped, and the phone keeps
   the order to send again. **Proposed**: they are also dropped if no payment has started ten minutes after sending; until paid
@@ -3804,6 +3812,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 | 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off, or, at a table, a dish that the box can send to no kitchen station |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
+| 409 | `table.waiting` | From `orders`, never from `check`: another order from this table [waits for staff](#an-order-that-waits-for-staff) |
+| 409 | `table.declined` | From `orders`, never from `check`: staff refused an order from this table and have not reopened ordering there |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
 | 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
 | 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have presented it for payment. On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
@@ -3820,6 +3830,44 @@ Example, a table's second round, with `askGuests` false:
  "dishes":[{"key":"a1","kind":"dish","menuItemId":"91d2…","variantId":null,"quantity":1,"options":[],"extras":[]}],
  "table":{"bill":{"billId":"7f3a…"},"party":null}}
 ```
+
+### An order that waits for staff
+
+A2360 (owner, 24 December 2026) is planned in Waitron, not released. The names here are lane K's. **Proposed**: the two paths, their
+replies and the codes.
+
+**Which orders wait.** At a table, the first order of a party that nobody has seated, and any order that takes the table's orders of the last ten minutes over
+the restaurant's limits, 40 dishes or 400.00 unless it changes them. `orders` answers those `200 {"state":"waiting","submissionId":"…"}`. Until staff accept, nobody is seated,
+no bill changes, the kitchen gets nothing and nothing is charged. Wherever this contract says that an order finishes an old party, seats a new one,
+starts a bill or adds an allergy, a waiting order does so when staff accept it.
+
+**One order waits at a table at a time.** Meanwhile a new order from any of its phones is `409 table.waiting`, and that phone keeps its dishes.
+
+**`GET /_order/api/orders/<submissionId>`** says what became of the order. **`POST /_order/api/orders/<submissionId>/withdraw`**, body `{}`, is
+**Take back**. Both need the table visit that sent the order, and both reply:
+
+```ts
+type OrderDecision =
+  | { state: "waiting" | "sent" | "withdrawn" | "declined"; submissionId: string }
+  | { state: "refused"; submissionId: string; reason: string };
+```
+
+| `state` | What happened |
+| --- | --- |
+| `waiting` | Staff have not answered. There is no time limit, and nothing is accepted by itself |
+| `sent` | Staff accepted, and the order was placed. The page then reads the table |
+| `withdrawn` | The guest took it back |
+| `declined` | **Staff pressed Refuse.** Phone ordering stops at that table |
+| `refused` | **Staff pressed Accept, but the box checked the order again and could not place it**: a price had changed, for example, or the table's party. `reason` is the code of that refusal, without its `params`. This alone does not stop phone ordering |
+
+- **The first answer counts.** Taking back an order that has an answer changes nothing and returns that answer, so a guest can press **Take back** and read `sent`.
+- **Sending the order again does not tell its state.** The same id gets the first answer, `waiting`, even after staff have accepted or refused it. Only
+  the two requests above tell.
+- **After Refuse, every phone at that table gets `409 table.declined`** for a new order, however long it waits, until staff seat the table again or
+  press **Allow again**.
+- After `withdrawn`, `declined` or `refused` the phone still has the dishes and any allergy typed with them. Sending them again is a new order, with a new id.
+- **A visit that is not the sender's, or an id the box does not know**, is `401 pass.invalid`.
+- **Proposed**: once the visit has ended, both answer `410 visit.ended`, whatever became of the order. This is the exception to looking the id up first.
 
 ### Changing and cancelling
 
@@ -3874,7 +3922,7 @@ interface PayBody {
       | { kind: "amount" };
     toBill: string;                                // what comes off the bill
     tip: string;                                   // on top; "0.00" for none
-    receipt: { kind: "none" } | { kind: "printed" }
+    receipt: { kind: "none" }                      // only for part of what is owed
            | { kind: "email"; email: string; language: string };
   };
 }
@@ -3887,6 +3935,15 @@ interface PaymentView {
   stopsAt: string | null;           // when the box will ask SumUp to cancel it
 }
 ```
+
+**Paying by phone at a table is the restaurant's choice** (owner, 24 December 2026; A2359, not released). `phonePayment` is true only while the
+restaurant has it switched on, its online card payments are set up and the box can send email. When it is false the page shows **Ask for the
+bill** in place of **Pay**, and the bill, its total and **Call waiter** stay. After the switch-off a new payment is `409 payment.not_offered`. A
+payment already started can finish, and its repeat, state and `stop` still work. Collection orders do not change.
+
+**A receipt for a payment at a table goes by email, never printed from the phone** (owner, 24 December 2026; A2277, not released). `everything`, chosen `dishes`
+and any payment that leaves nothing owed need `email`. A share or another amount that leaves something owed may say `none`. The box prints a receipt only
+where nobody gave an address: when staff's or a guest's cancellation closes the bill after such a payment.
 
 **What is owed.** `owed` is `total` less the money received (`paid`) and the money in payments with no final answer
 (`waiting`), so two phones can never pay the same euros. Dishes being paid on a bill of their own, their share of `discount` and
@@ -3938,7 +3995,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `payment.in_progress` `{paymentId}` | The last payment, for this order or from this phone, has no final answer, or the money for this order has come and the box has not yet closed the order as paid |
 | `order.not_payable` `{state}` | The collection order is already paid, expired or cancelled |
 | `copied_bill.unanswered` | A new payment for an [unanswered copy](#paying) |
-| `invoice_delivery.email_unavailable` | Collection: the box cannot email the receipt now |
+| `invoice_delivery.email_unavailable` | The box cannot email the receipt now |
 | `bill.payments_received` | Collection: the order already holds other money |
 | `working_order.not_open` | Collection: the order is no longer open, and no other code here says why |
 | `payment.dishes_taken` `{lineIds}` | Those dishes are paid, being paid, or `unpaid` from another phone |
@@ -3946,7 +4003,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `split.none` | `share`, but the bill has no split |
 | `split.too_many` `{left}` | `share` for more people than are left |
 | `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed |
-| `payment.not_offered` | The venue has no online payment account |
+| `payment.not_offered` | The venue has no online payment account, or the restaurant does not take payment by phone at the table |
 | `bill.tip_not_allowed` | A `tip` above zero, and the venue has tips switched off (watcher, 24 December 2026) |
 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have printed it for payment |
 
@@ -4052,7 +4109,7 @@ venue's box with an empty body. Nobody has seen its format, so Cloud accepts it 
 | --- | --- | --- |
 | Opened by | `POST /_order/api/visits` with the code from the table's link | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
 | Can see | That table, the list of the visit's bills, and any of those bills. Of a bill staff moved alone: that bill, its table's name and the number of guests there, never the other bills there | That order |
-| Can do | Order, change, call, split and pay there | Pay, stop paying, cancel |
+| Can do | Order, see and take back its own [waiting order](#an-order-that-waits-for-staff), change, call, split and pay there | Pay, stop paying, cancel |
 | Belongs to | The party at the table when the visit was opened, the same for either code of joined tables. If the table was free or counted as free (below), **the first party there after that**. It may open the bills that belong to the visit (below), and the bill any of those was merged into (**Proposed**) | That order |
 | Ends | When its party is finished, by staff or by the first order from a phone that scanned later (below) (**Proposed**: for a bill staff moved alone, or the one it was merged into there, the party that has that bill now), or after 12 hours (**Proposed**). It never opens a later party | 24 hours after the time to collect (**Proposed**) |
 | Then | `410 visit.ended`; scanning again opens a new visit | `410 order.closed` |
@@ -4273,7 +4330,9 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `GET /_order/api/payments/<paymentId>` | Anyone with the id | – | `{version, state, declined}` | Passes on |
 | `POST /_order/api/visits` | Anyone with a code | `{tableCode}` | `{pass, endsAt, table}` | Passes on |
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
-| `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent` | Passes on |
+| `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` at a table | Passes on |
+| `GET /_order/api/orders/<submissionId>` | The visit that sent it | – | `OrderDecision` | Passes on |
+| `POST /_order/api/orders/<submissionId>/withdraw` | The visit that sent it | `{}` | `OrderDecision` | Passes on |
 | `POST /_order/api/dishes/<lineId>` | Visit | `DishChange` | `{table}` | Passes on |
 | `POST /_order/api/call` | Visit | `{what, billId}` | `{table}` | Passes on |
 | `POST /_order/api/cancel` | Key | `{submissionId}` | `OrderView` | Passes on |
@@ -4303,7 +4362,7 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 **What Cloud checks, in order:** how many requests the address has open; the hostname and its signed route (today's check); the path; the address's allowance; the
 method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit (413 without one) and no
 chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; permission to share for the venue; and finally, for a collection order or a collection price check, its own limit for the address. It passes on `Accept` and
-`Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order and the table); and on a `POST` also
+`Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order, the table and a waiting order); and on a `POST` also
 `Content-Type`, `Content-Length` and `Origin`. It does not pass on `Content-Encoding`, so a compressed body reaches the box
 unreadable and gets its `400`. It never passes on a cookie or the guest's address. It does not judge a pass: only the box can.
 
