@@ -590,7 +590,8 @@ time and a display name supplied at start. Send an empty string for the name on 
 and completion.
 
 After successful pairing, `GET /api/account/installations`
-includes the signed name as `overview.venueName` for that venue. A retry or a
+includes the signed name as `overview.venueName` for that venue. Only preparation venues
+include `overview.preparation`, set to `true`. A retry or a
 pairing without a name keeps the name already saved, and so does [replacing a box that is
 still registered, or connecting one that takes over a removed box's printed address](../../docs/waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2). Older pairings may omit it.
 The signature is accepted within 60 seconds; retry later with a fresh signature over

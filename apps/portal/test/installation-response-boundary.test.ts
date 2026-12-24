@@ -68,6 +68,7 @@ const invalidRows = [
   {name: 'duplicate services', patch: () => ({services: Array(3).fill(installation().services[0])})},
   {name: 'unknown service state', patch: () => ({services: installation().services.map(s => ({...s, state: 'stopped'}))})},
   {name: 'unknown service health', patch: () => ({services: installation().services.map(s => ({...s, health: 'good'}))})},
+  {name: 'invalid preparation flag', patch: () => ({overview: {...installation().overview, preparation: 'false'}})},
   {name: 'blank business name', patch: () => ({overview: {...installation().overview, businessName: ''}})},
   {name: 'invalid country code', patch: () => ({overview: {...installation().overview, countryCode: 'es'}})},
   {name: 'invalid snapshot time', patch: () => ({overview: {...installation().overview, verifiedSnapshotAt: 'yesterday'}})},
