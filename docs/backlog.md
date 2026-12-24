@@ -237,6 +237,11 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
+Check live Amazon delivery with PDFs up to 1 MiB and open them in mail apps.
+With a local mail server, `pnpm --dir packages/registration exec node --test test/relay-ses-smtp.test.ts`
+received matching PDFs for an invoice, a correction and a receipt through the SES sender.
+The daily report arrived with totals and a dated link, without a file.
+
 The relay reports permanent recipient refusal in message status. Verify the
 protected report download and repeat the paired delivery checks. With Waitron A2010,
 check that staff can use the emailed invitation digits to choose a first PIN on a
