@@ -3909,7 +3909,8 @@ interface DishChange {
     | { kind: "edit"; saved: SavedDish;
         options: OptionSelection[]; extras: ExtraSelection[];
         quantity: number;           // the same or fewer; more is a new order (Proposed)
-        courseId: string | null;    // "Bring it with"; null leaves it where it is
+        courseId: string | null;    // "Bring it with"; null leaves it where it is. For now an id is
+                                    // 400 request.invalid with the field courseId
         expectedPrice: string;      // the row's `price` after the change (Proposed)
         warnings?: Quote["warnings"] };   // the allergy warnings the guest saw; left out means none
 }
@@ -3920,14 +3921,15 @@ The box checks the dish again in the same step: `409 dish.started {state}` (bein
 kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`, `409 course.sent`,
 `409 bill.payment_in_progress` or `409 bill.refund_in_progress` ([one waits on the bill](#sending-an-order)),
 `409 bill.covered` (the bill would come to less than the money received and waiting), `409 order.changed` with a
-`Quote` whose `key`s are the `lineId`, or `409 bill.closed {billId}` on a bill staff have presented for payment. After any refusal
-nothing has changed. A guest never sends a held course.
+`Quote` whose `key`s are the `lineId`, or `409 bill.closed`, in the same cases and with the same `params` as [from `orders`](#sending-an-order).
+A guest never sends a held course.
 
 - **The dish is no longer what the guest saw** (watcher, 24 December 2026; A2276, not released): if the row's quantity, options or extras differ from `saved`,
   a cancel and an edit are both `409 order.changed` with `stale: true`. Its one difference is a `choice`, `lines` is empty, and `total` is `"0.00"`, which is
   no price. The page says "This dish has changed." and the guest opens the dish again. `dish.gone`, `dish.paid` and `dish.started` come before it.
 - **An edit that brings in an allergen somebody at the table gave** (watcher, the same day) is `409 order.changed` with `warnings`, unless the edit's own
-  `warnings` had it, compared as [on sending](#sending-an-order).
+  `warnings` had it, compared as [on sending](#sending-an-order). The `Quote` names only the allergens the edit adds. The box has not compared the price yet:
+  `total` and the line's `price` repeat `expectedPrice`. A refusal for the price comes after this one, and its `warnings` is empty.
 
 **`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill", "billId": "…" | null }`. Reply `{ table: TableView }`.
 `billId` is the bill the phone has open, and staff are called to the table that bill is at now, also after they moved it. It is `null` until the phone has
