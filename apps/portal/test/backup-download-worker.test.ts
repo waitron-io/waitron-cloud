@@ -32,11 +32,14 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
     if (scenario.endsWith('wrong tag')) archive[33]! ^= 1;
     const manifest = backupManifest(scenario==='wrong digest' ? Buffer.from('different archive') : archive);
     const offsets:number[] = [], requests:string[] = [];
+    let limit:string|undefined;
     let releases = 0;
     const server = createServer(async (req, res) => {
       if (req.url?.startsWith('/api/account/backups/')) requests.push(req.url.split('/').at(-1)!);
       switch (req.url) {
         case '/api/account/backups/export': {
+          let body='';for await(const chunk of req)body+=chunk;
+          limit=JSON.parse(body).maxBytes;
           if(refusedRecord){res.writeHead(400,{'Content-Type':'application/json'}).end('{"error":"restore_key_unavailable"}');return;}
           const fixed=Buffer.from(await readFile(new URL('./fixtures/waitron-version-2.backup.b64',import.meta.url),'utf8'),'base64');
           const bytes=scenario==='restore quota'?Buffer.concat([fixed,Buffer.alloc(2**21)]):fixed;
@@ -161,7 +164,7 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
         return;
       }
       assert.ok(result);
-      if (restore) assert.deepEqual(requests,['export']);
+      if (restore) {assert.deepEqual(requests,['export']);assert.equal(limit,memoryOnly?'16777216':undefined)}
       if (scenario==='oversized restore without disk') {
         assert.equal(result.code,'download_too_large');
         assert.equal(result.ok,false);

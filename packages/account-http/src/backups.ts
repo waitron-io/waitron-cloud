@@ -43,7 +43,8 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
  const fields=action==='list'?['venueId']:['venueId','pointId'];
  if(action==='download-range/read')fields.push('attemptId','offset');
  if(action==='download-range/release')fields.push('attemptId');
- const body=await readAccountBody(c.req.raw,fields,action==='list'?['cursor']:[]),venueId=body.venueId!;
+ const body=await readAccountBody(c.req.raw,fields,action==='list'?['cursor']:exporting?['maxBytes']:[]),venueId=body.venueId!;
+ if(body.maxBytes!==undefined&&(!/^[1-9]\d*$/.test(body.maxBytes)||!Number.isSafeInteger(Number(body.maxBytes))))throw new AccountHttpError(400,'invalid_input');
  if(!uuid(venueId))throw new AccountHttpError(400,'invalid_input');
  const after=action==='list'?cursor(body.cursor,venueId):null;
  const attemptId=body.attemptId;
@@ -90,7 +91,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
     const sourceId=await outbox.enqueueBackupDownload(client,venue.organisation_id,identity.accountId,venueId,venue.display_name);
     await recordSecurityAuditEvent(client,{organisationId:venue.organisation_id,venueId,type:'backup.downloaded',
      actorKind:'account',actorId:identity.accountId,subjectKind:'venue',subjectId:venueId,sourceId});
-   }):await exitDownloads.exitArchive(venueId,pointId,fence,c.req.raw.signal);
+   },body.maxBytes===undefined?undefined:Number(body.maxBytes)):await exitDownloads.exitArchive(venueId,pointId,fence,c.req.raw.signal);
    try{
     const filename='capturedAt' in source
      ?`waitron-${source.capturedAt.slice(0,19).replace(/[-:]/g,'')}Z-${source.sourceNodeId}-${pointId}.backup.enc`

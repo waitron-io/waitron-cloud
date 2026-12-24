@@ -577,6 +577,25 @@ test('encrypted exports share the range slot and recheck permission before relea
   }),/revoked/);
   assert.equal(releases,0);
   assert.deepEqual(await readdir(stageRoot),[]);
+  const before=stages;
+  const setSize=(size:number)=>db.pool.query('UPDATE backup_points SET size=$2 WHERE id=$1',[point.id,size]);
+  await setSize(512*1024**2+1);
+  await assert.rejects(download(),/download_too_large/);
+  assert.equal(stages,before);
+  await setSize(512*1024**2);
+  await assert.rejects(download(),/backup.unavailable/);
+  assert.equal(stages,before+1);
+  await setSize(source.length);
+  await assert.rejects(downloads.exportSnapshot(a.venueId,point.id,async client=>{
+    if((await readdir(stageRoot,{recursive:true})).some(name=>name.endsWith('/export')))
+      await client.query('UPDATE backup_points SET size=size+1 WHERE id=$1',[point.id]);
+  },signal,async()=>{releases++}),/backup.unavailable/);
+  assert.equal(releases,0);
+  const connection=new AbortController();
+  await assert.rejects(downloads.exportSnapshot(a.venueId,point.id,allow,connection.signal,async()=>{
+    db.pool.once('release',()=>connection.abort());
+  }),{name:'AbortError'});
+  assert.deepEqual(await readdir(stageRoot),[]);
   const result=await download();
   try {
     assert.equal(releases,1);

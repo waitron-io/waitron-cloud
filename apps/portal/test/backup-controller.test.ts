@@ -92,7 +92,9 @@ test('owners can export every listed result without raw database access',()=>{
   assert.equal(c.canDownload('download-database'),false);
   c.page.exitDownloadAvailable=true;
   assert.equal(c.canDownload('download-database'),verification==='verified');
+  assert.equal(c.canDownload('download-manifest'),verification==='verified');
   delete c.page.exportAvailable;
+  assert.equal(c.canDownload('download-manifest'),false);
   assert.equal(c.canDownload('download'),false);
  }
 });

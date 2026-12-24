@@ -446,7 +446,7 @@ export class BackupCatalogue {
     });
   }
 
-  async exportSnapshot(venueId:string, pointId:string, fence:MutationFence, signal:AbortSignal, released:MutationFence) {
+  async exportSnapshot(venueId:string, pointId:string, fence:MutationFence, signal:AbortSignal, released:MutationFence, maxBytes?:number) {
     if (!this.#exitRanges) backupFail('unavailable');
     const {source,slot}=await this.#stageExit(venueId,pointId,fence,signal,undefined,true);
     if (!slot) backupFail('unavailable');
@@ -456,6 +456,7 @@ export class BackupCatalogue {
       const keys=await transaction(this.#pool,client=>pointKeys(client,this.#vault,venueId,point.keyVersion));
       await exportBackup(source,keys.recoveryKey,file,signal);
       const {size}=await stat(file);
+      if(maxBytes!==undefined&&size>maxBytes)backupFail('download_too_large');
       await transaction(this.#pool,async client=>{
         const current=await this.#exitPoint(client,venueId,pointId,fence,new PublicationDeadline(Date.now()+10_000),MAX_OBJECT_BYTES,true);
         this.#matchExitStage(source,point,slot.storage!,current);
@@ -463,6 +464,7 @@ export class BackupCatalogue {
         await released(client);
         signal.throwIfAborted();
       });
+      signal.throwIfAborted();
       this.#expireExitStage(slot);
       return {size,capturedAt:point.capturedAt,sourceNodeId:point.sourceNodeId,
         open:()=>this.#trackExitStream(slot,createReadStream(file)),dispose:()=>this.#closeExitStage(slot)};

@@ -155,7 +155,7 @@ async function extractDatabase(plaintext: ReturnType<typeof stagedPlaintext>, wr
 
 async function saveExport(request:DatabaseDownloadRequest):Promise<ApiResult<BackupExport>> {
   const {venueId,pointId,csrfToken,capturedAt,attempt,memoryOnly}=request;
-  const reply=await accountRequest<Response>('/backups/export',{venueId,pointId},undefined,csrfToken);
+  const reply=await accountRequest<Response>('/backups/export',{venueId,pointId,...(memoryOnly?{maxBytes:String(archiveLimit)}:{})},undefined,csrfToken);
   if(!reply.ok)return reply;
   const {headers,body}=reply.value;
   const length=Number(headers.get('content-length'));

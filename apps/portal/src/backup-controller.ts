@@ -29,7 +29,8 @@ export class BackupController {
  canDownload(action:BackupDownload){
   const point=this.page?.points.find(p=>p.id===this.selected);
   return !!point&&(action==='download'?this.page?.exportAvailable===true:
-   this.page?.exitDownloadAvailable===true&&point.verification==='verified');
+   this.page?.exitDownloadAvailable===true&&point.verification==='verified'&&
+   (action!=='download-manifest'||this.page.exportAvailable===true));
  }
  selectContinuous(){if(this.page?.continuousRecovery){this.cancelDownload();this.selectedSource='continuous';this.#changed();}}
  // The catalogue default covers older pages without binding the recovery to a copy.

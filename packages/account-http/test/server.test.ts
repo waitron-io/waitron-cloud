@@ -4,7 +4,7 @@ import { request, type ClientRequest } from 'node:http';
 import { connect, createServer, type Socket } from 'node:net';
 import { spawn } from 'node:child_process';
 import { once } from 'node:events';
-import {mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
+import {mkdir,readdir,mkdtemp,readFile,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import { generateKeyPairSync,randomBytes,randomUUID,sign } from 'node:crypto';
@@ -465,11 +465,21 @@ test('CLI exposes only encrypted export with configured staging and requires a s
  const body=JSON.stringify({venueId:randomUUID(),pointId:randomUUID()});
  const key=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
  for(const configured of [false,true]){
-  const server=cli(configured?{...backupSettings(),CLOUD_INSTALLATION_ISSUER_KEY:key,CLOUD_BACKUP_STAGE_ROOT:root}:{});
+  const settings={...backupSettings(),CLOUD_INSTALLATION_ISSUER_KEY:key,CLOUD_BACKUP_STAGE_ROOT:root};
+  const stage=join(root,'exit-download');
+  if(configured)await mkdir(stage);
+  const server=cli(configured?settings:{});
   try{
    const port=await server.ready();
    assert.equal((await send(port,'/backups/export',body).result).status,configured?401:404);
    assert.equal((await send(port,'/backups/download-key',body).result).status,404);
+   if(configured){
+    assert.deepEqual(await readdir(root),[]);
+    await mkdir(stage);
+    const second=cli(settings);
+    try {assert.equal((await second.exited).code,73);assert.deepEqual(await readdir(root),['exit-download'])}
+    finally {if(second.child.exitCode===null)await second.stop()}
+   }
   }finally{await server.stop()}
  }
 });

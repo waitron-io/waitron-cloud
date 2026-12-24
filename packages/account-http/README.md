@@ -723,7 +723,7 @@ Switching organisation or account clears the open catalogue.
 
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
 `"cursor":"<nextCursor>"` from the preceding response. Send the session cookie, exact
-Origin and CSRF token. This read does not renew your session. The list and both download endpoints share
+Origin and CSRF token. This read does not renew your session. The list and non-range downloads share
 30 requests per account per minute across API workers. A cursor belongs to one venue, including
 when its boundary snapshot is subsequently deleted.
 
@@ -735,11 +735,22 @@ in UTC and an `expired` boolean. The deadline is fixed at 90 days after service 
 Ordinary cleanup stops starting snapshot deletions at recorded service end in
 both test plan modes. An available verified snapshot can outlast its `expiresAt`.
 The dates remain visible after expiry. While a venue is being purged or has been purged,
-the response omits both the dates and the download flag. Each point includes only `id`, `capturedAt`,
+the response omits the dates and download flags. Each point includes only `id`, `capturedAt`,
 `verification`, `retention`, `expiresAt` and `protection`. Protection is `fallback`,
 `recovery` or null; `recovery` takes precedence when both protections apply. It describes retention, separately from current verification.
 The catalogue omits archive locations and keys.
 Only undeleted snapshots appear; an unprovisioned venue has an empty list.
+
+With storage and a private staging directory configured, the list includes
+`exportAvailable:true` while downloads are open. As the venue owner, confirm your
+sign-in and POST `venueId` and `pointId` to `/api/account/backups/export` with
+the same browser credentials as the list. A browser without disk storage sends
+`maxBytes` as a decimal string. If the finished file exceeds it, Cloud returns
+413 before recording a download or queuing email. You can save an encrypted practice or
+real backup even if verification failed or is pending. A copy without a usable
+restore key returns `restore_key_unavailable`. Cloud records the download and
+queues the owner email before sending the attachment. See the
+[route checks](test/backups.test.ts).
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified
 encrypted snapshot up to 16 MiB. POST to `/api/account/backups/download-key` to save its

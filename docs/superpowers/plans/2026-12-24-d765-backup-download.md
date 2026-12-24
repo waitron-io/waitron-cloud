@@ -26,6 +26,8 @@ Reuse the catalogue’s single staging slot and checksum. In `backup-export.ts` 
 
 Recheck access, then commit history and the owner email together once per finished file before sending bytes. A refusal sends neither. A disconnect after release keeps the record. A fresh export counts again. Stream to the portal’s existing file storage, release files and slot on success, error or cancellation. Test bounded memory through 512 MiB, failed export, disconnect, concurrent refusal and reuse. Update the integration script’s filename and transfer checks. Each migration takes the next free number.
 
+Watcher, 24 Dec 02:14. Share the LAN worker's exclusive directory lock and startup cleanup with the account CLI. Check a browser's memory limit before recording or releasing a file. Test a leftover stage, a second process and a browser without disk storage.
+
 PR 1 landed. Proof needs PR 3. Screen and controller offer **Download backup** beside every practice and real result, even refused or unchecked. After fresh password and code, a missing key saves nothing and shows “This copy has no usable restore key.” / “Esta copia no tiene una clave de restauración válida.”
 
 Use the stored source box ID for `waitron-<time>-<box id>-<copy id>.backup.enc`. Never request the master key in the portal.
@@ -41,8 +43,8 @@ Use the stored source box ID for `waitron-<time>-<box id>-<copy id>.backup.enc`.
 
 ~~~
 Land-check:
-product: 280-340
-tests: 250-380
+product: 280-380
+tests: 250-430
 files:
 - packages/registration/migrations/*_backup_downloads.sql
 - packages/registration/src/{migrate,security-audit,account-input,account-mail,email-outbox,local-mailer,smtp-mailer}.ts
@@ -52,10 +54,13 @@ files:
 - scripts/test-cloud-exit-download.test.mjs
 - deploy/one-host/haproxy.cfg
 - deploy/test-cloud/proxy.cfg
+- deploy/test-cloud/runtime.mjs
+- packages/account-http/src/exit-stage.ts
 - apps/portal/src/api.ts
 - deploy/test-cloud/capture-mailer.mjs
 - deploy/test-cloud/capture-mailer.test.mjs
 - packages/account-http/src/{backups,app,server-cli}.ts
+- packages/account-http/README.md
 - apps/portal/src/{app,backup-*,staff-history-screen,locale}.ts
 - packages/{registration,backups,account-http}/test/**
 - apps/portal/test/**

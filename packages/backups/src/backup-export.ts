@@ -18,6 +18,7 @@ function copyKey(bytes:Buffer) {
   }
   if(version !== 1 || typeof masterKeyId !== 'string' || !/^[0-9a-f]{16}$/.test(masterKeyId) ||
     typeof masterKeyDay !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(masterKeyDay) ||
+    !Number.isFinite(Date.parse(masterKeyDay)) || new Date(masterKeyDay).toISOString().slice(0,10) !== masterKeyDay ||
     !Number.isInteger(keyNumber) || keyNumber < 1 || keyNumber > 0xffffffff) invalid();
   const number = Buffer.alloc(4);
   number.writeUInt32BE(keyNumber);
@@ -82,8 +83,9 @@ export async function exportBackup(source:ReplayableObject,password:string,file:
           for await(const chunk of chunks) if(magic.length<4) magic += chunk.toString('hex',0,2-magic.length/2);
         },{signal});
         return await pipeline(body(),decrypt(),magic === '1f8b' ? createGunzip() : new PassThrough(),readKey,{signal});
-      } catch {
+      } catch(error) {
         signal.throwIfAborted();
+        if(error instanceof Error && 'errno' in error && 'syscall' in error)throw error;
         invalid();
       }
     })();

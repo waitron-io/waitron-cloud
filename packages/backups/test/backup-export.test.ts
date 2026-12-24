@@ -40,9 +40,16 @@ test('bad authentication or an ambiguous or absent key leaves no download',async
   const {source} = copy([record],false);
   await assert.rejects(exportBackup(bufferObject(source),'wrong',join(root,'output'),new AbortController().signal),
     /backup.restore_key_unavailable/);
+  const disk=bufferObject(source);
+  const io=Object.assign(new Error('read failed'),{code:'EIO',errno:-5,syscall:'read'});
+  await assert.rejects(exportBackup({...disk,open:range=>{
+    if(range?.offset)throw io;
+    return disk.open(range);
+  }},password,join(root,'output'),new AbortController().signal),{code:'EIO'});
   const damaged = Buffer.from(source);
   damaged[33] = damaged[33]! ^ 1;
-  for(const bytes of [damaged,source.subarray(0,-1),copy([]).source,copy([record,record]).source,copy(['{}'],false).source]){
+  for(const bytes of [damaged,source.subarray(0,-1),copy([]).source,copy([record,record]).source,copy(['{}'],false).source,
+    copy([record.replace('2026-12-24','2026-02-30')]).source]){
     await assert.rejects(exportBackup(bufferObject(bytes),password,join(root,'output'),new AbortController().signal),
       /backup.restore_key_unavailable/);
     assert.deepEqual(await readdir(root),[]);

@@ -12,6 +12,7 @@ requirements separately.
 - Cloud and local-authority pairing approvals
 - installation credential renewals
 - owner and installation revocations
+- [owner backup downloads](../packages/account-http/test/backups.test.ts) (`backup.downloaded`), recorded before the file transfer starts
 - customer recovery approvals
 - customer replacement approvals
 - temporary support grant approvals and early revocations
