@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import {paidRelayMessage, relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
+import {securityChanges} from '../src/relay-staff-notices.ts';
 import {relayTemplate} from '../src/relay-smtp.ts';
 import {dailyReportTotals, invoice} from './fixtures/paid-relay.ts';
 
@@ -495,4 +496,8 @@ test('a stored order link is formatted only in the exact order address shape', (
   address + 'k'.repeat(16) + '\n', 'http' + address.slice(5) + 'k'.repeat(16), 42, null]) {
   assert.deepEqual(render({orderUrl}), plain, String(orderUrl));
  }
+});
+
+test('Spanish security notices translate passkeys', () => {
+  for (const change of Object.values(securityChanges)) assert.doesNotMatch(change.es, /\bpasskeys?\b/i);
 });

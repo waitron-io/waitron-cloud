@@ -24,7 +24,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    return route.fulfill({status:503,json:{error:'temporarily_unavailable'}});
   });
   await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-  const section=page.locator('.passkeys'),remove=section.getByRole('button',{name:`${c.passkeyRemove} · Passkey 1`,exact:true}),add=section.getByRole('button',{name:c.passkeyAdd,exact:true});
+  const section=page.locator('.passkeys'),remove=section.getByRole('button',{name:`${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`,exact:true}),add=section.getByRole('button',{name:c.passkeyAdd,exact:true});
   await remove.click();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');assert.deepEqual(writes,[]);
   assert.equal(await page.locator('input[name=passkeyPassword]').count(),0);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   fresh=true;await remove.click();await section.getByRole('alert').getByText(c.actionProofUnavailable,{exact:true}).waitFor();assert.deepEqual(writes,[{path:'/passkeys/remove',body:{id}}]);

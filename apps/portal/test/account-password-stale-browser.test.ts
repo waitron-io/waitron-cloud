@@ -50,7 +50,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
             await page.locator('input[name=factorConfirmation]').waitFor();
           }
           const field = page.locator(`wt-input[name=${fieldName}]`), input = field.locator('input');
-          const submit = section.getByRole('button', {name: flow === 'passkey' ? `${c.passkeyRemove} · Passkey 1` : flow === 'password' ? c.factorEnable : flow === 'proof' ? c.factorRemove : c.factorActivate, exact: true});
+          const submit = section.getByRole('button', {name: flow === 'passkey' ? `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}` : flow === 'password' ? c.factorEnable : flow === 'proof' ? c.factorRemove : c.factorActivate, exact: true});
           const message = flow === 'passkey' || flow === 'password' ? c.requiredPassword : c.factorCodeRequired;
           const value = flow === 'passkey' || flow === 'password' ? password : '123 456';
           const alert = section.getByRole('alert');

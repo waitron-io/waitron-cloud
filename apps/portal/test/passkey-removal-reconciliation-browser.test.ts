@@ -48,12 +48,12 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.goto('https://portal.test/account'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const section = page.locator('.passkeys'), rows = section.locator('.passkey-list li');
       const field = section.locator('wt-input[name=passkeyPassword] input');
-      await rows.nth(1).getByRole('button', {name: `${c.passkeyRemove} · Passkey 2`, exact: true}).waitFor();
+      await rows.nth(1).getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 2' : 'Passkey 2'}`, exact: true}).waitFor();
       assert.equal(await rows.count(), 2);
       assert.equal(await rows.nth(0).getByText(dates[locale][0]!, {exact: false}).count(), 1);
       assert.equal(await rows.nth(1).getByText(dates[locale][1]!, {exact: false}).count(), 1);
 
-      await rows.nth(1).getByRole('button', {name: `${c.passkeyRemove} · Passkey 2`, exact: true}).click();
+      await rows.nth(1).getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 2' : 'Passkey 2'}`, exact: true}).click();
       await t.waitFor(() => {assert.equal(reads, 2);}, {timeout: 4000});
       assert.deepEqual(writes, [{path: '/passkeys/remove', body: {id: removed.id}}], 'the second row must remove its own key');
       assert.equal(await rows.count(), 2, 'a lost reply cannot establish which key remains');
@@ -71,7 +71,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await section.getByRole('alert').count(), 0);
       assert.equal(await section.getByRole('button', {name: c.retry, exact: true}).count(), 0);
       assert.equal(await field.count(),0);
-      assert.equal(await rows.getByRole('button', {name: `${c.passkeyRemove} · Passkey 1`, exact: true}).isEnabled(), true);
+      assert.equal(await rows.getByRole('button', {name: `${c.passkeyRemove} · ${locale === 'es' ? 'Llave de acceso 1' : 'Passkey 1'}`, exact: true}).isEnabled(), true);
       assert.equal(reads, 2);
       assert.deepEqual(writes, [{path: '/passkeys/remove', body: {id: removed.id}}], 'reconciliation reads without repeating the removal');
       assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
