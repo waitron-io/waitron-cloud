@@ -3557,6 +3557,7 @@ interface BillView {
   owed: string;                     // total - paid - waiting; see "Paying"
   split: SplitView | null;          // see "Paying"
   tips: { percents: number[] } | null;   // null: the venue takes no tips
+  printed: boolean;                 // Proposed: staff have printed the bill for payment; see "Paying"
   payments: PaymentView[];          // this phone's own
 }
 interface DishView {
@@ -3896,7 +3897,12 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `payment.receipt_needed` | `none` for chosen dishes, or for a payment that leaves nothing owed |
 | `payment.not_offered` | The venue has no online payment account |
 | `bill.tip_not_allowed` | A `tip` above zero, and the venue has tips switched off (watcher, 24 December 2026) |
-| `bill.closed` `{billId}` | That bill is paid, merged away or cancelled |
+| `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have printed it for payment |
+
+**A bill staff have printed for payment takes no new payment from a phone**, for now (watcher, 24 December 2026): paying one by phone comes
+later (A2352). The page offers no **Pay** and says "The bill has been printed." **Proposed**: it knows this from `printed`, and reads the
+bill again after a `409 bill.closed`. A bill staff have opened again after its receipt was issued is refused in the same way, and its
+`printed` is `true` too.
 
 **The box saves first, then answers.** It saves the payment, or the wish to stop it, before it asks SumUp, and never answers before
 that save. It then waits at most half a second for SumUp, answers, and carries on with the same SumUp call. If it cannot save
