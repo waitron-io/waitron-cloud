@@ -20,3 +20,15 @@ export function formatDate(value: string | Date, locale: Locale, timeZone?: stri
 export function formatDateTime(value: string | Date, locale: Locale, timeZone?: string): string {
  return `${formatDate(value, locale, timeZone)} ${formatters(locale, timeZone).time.format(new Date(value))}`;
 }
+
+export function formatCaptureTimes(times: string[], locale: Locale): string[] {
+ const minutes = times.map(time => formatDateTime(time, locale));
+ const seen = new Set<string>(), repeated = new Set<string>();
+ for (const minute of minutes) {
+  if (seen.has(minute)) repeated.add(minute);
+  seen.add(minute);
+ }
+ return minutes.map((minute, index) => repeated.has(minute)
+  ? minute + ':' + String(new Date(times[index]!).getSeconds()).padStart(2, '0')
+  : minute);
+}

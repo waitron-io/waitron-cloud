@@ -1,7 +1,7 @@
 import '@waitron-io/ui-core/components/wt-banner';
 import {permissionActions} from './permission-actions.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
-import {formatDateTime} from './dates.ts';
+import {formatCaptureTimes,formatDateTime} from './dates.ts';
 import {html,nothing} from 'lit';
 import type {PortalApp} from './app.ts';
 import type {BackupExport,BackupPointView} from './backup-types.ts';
@@ -28,6 +28,7 @@ export function backupScreen(app:PortalApp,venueId:string){
   ?p.verification==='failed'?`${c.snapshotFailed} · ${c.snapshotPractice}`:c.snapshotPractice
   :states[p.verification];
  const date=(s:string)=>formatDateTime(s,app.locale);
+ const captures=formatCaptureTimes(b.page?.points.map(p=>p.capturedAt)??[],app.locale);
  const exit=b.page?.exitRecovery;
  const exported=b.exportManifest,actions=b.canDownload('download')||b.canDownload('download-database');
  const refusal=actions&&b.downloadError;
@@ -41,8 +42,8 @@ export function backupScreen(app:PortalApp,venueId:string){
   ${b.pending||b.downloading?html`<p role="status">${c.wait}</p>`:nothing}
   ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}
   ${b.page&&!b.page.points.length?html`<p>${c.noBackups}</p>`:nothing}
-  ${b.page?.points.length?html`<div class="business-choice"><label for="snapshot-choice">${c.chooseSnapshot}</label><select id="snapshot-choice" ?disabled=${disabled} @change=${(e:Event)=>b.select((e.target as HTMLSelectElement).value)}>${!selected?html`<option value="" disabled selected></option>`:nothing}${b.page.points.map(p=>html`<option value=${p.id} .selected=${p.id===b.selected}>${date(p.capturedAt)} · ${result(p)} · ${p.id.slice(0,8)}</option>`)}</select></div>`:nothing}
-  ${selected?html`<dl><dt>${c.snapshotCaptured}</dt><dd><time datetime=${selected.capturedAt}>${date(selected.capturedAt)}</time></dd>
+  ${b.page?.points.length?html`<div class="business-choice"><label for="snapshot-choice">${c.chooseSnapshot}</label><select id="snapshot-choice" ?disabled=${disabled} @change=${(e:Event)=>b.select((e.target as HTMLSelectElement).value)}>${!selected?html`<option value="" disabled selected></option>`:nothing}${b.page.points.map((p,index)=>html`<option value=${p.id} .selected=${p.id===b.selected}>${captures[index]} · ${result(p)} · ${p.id.slice(0,8)}</option>`)}</select></div>`:nothing}
+  ${selected?html`<dl><dt>${c.snapshotCaptured}</dt><dd><time datetime=${selected.capturedAt}>${captures[b.page!.points.indexOf(selected)]}</time></dd>
     ${selected.practiceUntil?html`<dt>${c.snapshotKeptUntil}</dt><dd><time datetime=${selected.practiceUntil}>${date(selected.practiceUntil)}</time></dd>`
     :html`<dt>${c.snapshotCheck}</dt><dd>${states[selected.verification]}</dd>
     <dt>${c.snapshotRetention}</dt><dd>${selected.retention==='daily'?c.snapshotDaily:c.snapshotMonthly}</dd><dt>${c.snapshotExpiry}</dt><dd><time datetime=${selected.expiresAt}>${date(selected.expiresAt)}</time></dd>`}

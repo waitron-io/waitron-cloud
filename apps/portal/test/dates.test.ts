@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import {readdir, readFile} from 'node:fs/promises';
 import {test} from 'node:test';
-import {formatDate, formatDateTime} from '../src/dates.ts';
+import {formatDate, formatDateTime, formatCaptureTimes} from '../src/dates.ts';
 
 for (const [locale, expected] of [
  ['en', '10 Nov 2026 09:05'],
@@ -52,4 +52,10 @@ test('no other portal file formats a date by hand', async () => {
   if (/DateTimeFormat|toLocale(?:Date|Time)?String/.test(await readFile(new URL(`../src/${name}`, import.meta.url), 'utf8'))) byHand.push(name);
  }
  assert.deepEqual(byHand, []);
+});
+
+test('only backup times sharing a displayed minute include seconds', () => {
+ const times = [5, 37, 61].map(seconds => new Date(2026, 10, 10, 9, 5, seconds).toISOString());
+ assert.deepEqual(formatCaptureTimes(times, 'en'), ['10 Nov 2026 09:05:05', '10 Nov 2026 09:05:37', '10 Nov 2026 09:06']);
+ assert.deepEqual(formatCaptureTimes(times.slice(1), 'es'), ['10 nov 2026 09:05', '10 nov 2026 09:06']);
 });
