@@ -69,6 +69,7 @@ test('the account navigation opens distinct pages and restores the selection on 
   const historyLength = await page.evaluate(() => history.length);
   await nav.getByRole('link', {name: 'Venues', exact: true}).click();
   assert.equal(await page.evaluate(() => history.length), historyLength);
+  assert.ok(await heading.evaluate(el => document.activeElement === el));
 
   await nav.getByRole('link', {name: 'Remote access', exact: true}).click();
   await page.waitForURL(origin + '/account/remote-access');
@@ -141,6 +142,8 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
   await detail.waitFor();
   await venue.getByText('Cloud Company SL',{exact:true}).waitFor();
   await translation.waitFor();
+  await page.getByRole('link', {name: 'Account', exact: true}).click();
+  assert.equal(await page.locator('header .business').textContent(), '');
 });
 
 test('direct Billing hides the link and returns to Account when Billing is unavailable', async t => {
@@ -497,9 +500,8 @@ test('the service alert action stays below its language selector while scrolling
   await language.waitFor();
   const save = page.getByRole('button', {name: 'Save alert preferences'});
   await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
-  const accountButton = page.getByRole('button', {name: 'Your account', exact: true});
   assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
-  assert.ok((await save.boundingBox())!.y >= await accountButton.evaluate(e => e.getBoundingClientRect().bottom));
+  assert.equal(await page.getByRole('button', {name: 'Sign out', exact: true}).isVisible(), false);
 });
 
 test('account reload keeps the desktop column while checking without exposing account controls', async t => {

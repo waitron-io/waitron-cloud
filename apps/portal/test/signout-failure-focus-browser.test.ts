@@ -69,6 +69,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await signOut.waitFor({state:'hidden'});
    assert.equal(await page.getByText(message,{exact:true}).count(),1);
    await summary.getByText(message,{exact:true}).waitFor();
+   assert.ok(await summary.evaluate(el => el.getBoundingClientRect().top >= 0 && el.getBoundingClientRect().bottom <= innerHeight));
    await openAccountMenu(page);
    await signOut.click();await page.getByText(c.signedOut,{exact:true}).waitFor();assert.equal(attempts,2);
    assert.equal(await summary.getByText(message,{exact:true}).count(),0);
