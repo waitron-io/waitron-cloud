@@ -116,6 +116,21 @@ test('each schedule is bounded and later sweeps pick up the remaining snapshots'
  for(let n=0;n<103;n++)await snapshot();assert.equal(await worker.schedule(),102);assert.equal(await worker.schedule(),3);assert.equal(await worker.schedule(),0);
  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[venue.venueId]);assert.equal(await worker.runOnce(),false);
 });
+test('worker keeps preparation backups until the deadline and then removes them',async()=>{
+ const point=await snapshot(70);
+ await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[venue.venueId]);
+ const live=new BackupCatalogue(db.pool,vault,storage,'existing',undefined,true);
+ worker=new BackupWorker(db.pool,live,async()=>assert.fail('unexpected verification'),'worker-fixture',{customerSnapshotsOnly:true});
+ await db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '1 day' WHERE id=$1",[point.id]);
+ await only('retention');
+ assert.equal(await worker.runOnce(),true);
+ assert(objects.has(point.objectKey));
+ await db.pool.query("UPDATE backup_points SET keep_until=clock_timestamp()-interval '1 day' WHERE id=$1",[point.id]);
+ await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention'");
+ assert.equal(await worker.runOnce(),true);
+ assert(!objects.has(point.objectKey));
+});
+
 test('retention resumes after delete failure and preserves the verified fallback',async()=>{
  const old=await snapshot(70),fallback=await snapshot(60);await verifyPointFixture(db.pool,catalogue,fallback.id);await only('retention');
  failDelete=true;assert.equal(await worker.runOnce(),true);assert.equal((await db.pool.query('SELECT deleting FROM backup_points WHERE id=$1',[old.id])).rows[0].deleting,true);

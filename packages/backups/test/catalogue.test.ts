@@ -267,6 +267,22 @@ test("verification disposes a stage completed as shutdown arrives without record
  assert.equal((await db.pool.query('SELECT count(*) FROM backup_verifications WHERE point_id=$1',[item.point.id])).rows[0].count,'0');
  assert.equal((await db.pool.query('SELECT verification FROM backup_points WHERE id=$1',[item.point.id])).rows[0].verification,'pending');
 });
+test("practice retention outlasts ordinary expiry and ends at the switch deadline", async () => {
+  const { point, reservation, bytes } = await capture(a, 70);
+  const day = 86400000, now = Date.now(), deadline = new Date(now + 30 * day);
+  await db.pool.query("UPDATE backup_points SET deleting=true,keep_until=$2 WHERE id=$1", [point.id, deadline]);
+  await db.pool.query("UPDATE backup_captures SET expired_at=clock_timestamp(),cleaned_at=NULL WHERE id=$1", [point.id]);
+  const key = reservation.location.bucket + "/" + point.objectKey;
+  const incoming = reservation.location.bucket + "/" + reservation.incomingKey;
+  objects.set(incoming, bytes);
+  assert.equal(await store.cleanupOne(a.venueId, new Date(now + 29 * day)), null);
+  assert.equal(await store.cleanupCapture(a.venueId), point.id);
+  assert.equal(objects.has(incoming), false);
+  assert.deepEqual(objects.get(key), bytes);
+  assert.equal(await store.cleanupOne(a.venueId, deadline), point.id);
+  assert.equal(objects.has(key), false);
+  assert.equal(await store.cleanupCapture(a.venueId), null);
+});
 test("cleanup is resumable, serialised and keeps the last verified snapshot and monthly retention", async () => {
   const older = await capture(a, 70),
     protectedPoint = await capture(a, 60),

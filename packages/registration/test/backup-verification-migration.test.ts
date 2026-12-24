@@ -127,10 +127,11 @@ test('upgrade_legacy_success_is_protected_but_not_current', async () => {
     assert.notEqual((await p.query("SELECT to_regclass('backup_point_qualification') AS relation")).rows[0].relation, null, '043 supplies a fail-closed current view');
     assert.deepEqual((await p.query(`SELECT to_jsonb(p)-'current_evidence_id'-'last_attempt_id' AS point,
       (SELECT jsonb_agg(to_jsonb(v)) FROM backup_verifications v) AS history,
-      (SELECT jsonb_agg(to_jsonb(k)) FROM backup_key_versions k) AS keys FROM backup_points p`)).rows, before);
+      (SELECT jsonb_agg(to_jsonb(k)) FROM backup_key_versions k) AS keys FROM backup_points p`)).rows, before.map(row => ({...row, point: {...row.point, keep_until: null}})));
     assert.deepEqual((await p.query('SELECT current_evidence_id,last_attempt_id FROM backup_points')).rows, [{current_evidence_id: null, last_attempt_id: null}]);
     assert.equal((await p.query('SELECT current_verification FROM backup_point_qualification')).rows[0].current_verification, 'pending');
     assert.equal((await p.query("SELECT EXISTS(SELECT 1 FROM backup_verifications WHERE point_id=$1 AND outcome='verified') AS protected", [f.point])).rows[0].protected, true);
+    for (const entry of allBefore.backup_points as {row: Record<string, unknown>}[]) entry.row.keep_until = null;
     for (const entry of allBefore.backup_recoveries as {row: Record<string, unknown>}[]) Object.assign(entry.row, {cloud_session_id: null, cloud_security_revision: null, selection_open: null});
     for(const entry of allBefore.venues as {row:Record<string,unknown>}[]){
       delete entry.row.local_venue_id;

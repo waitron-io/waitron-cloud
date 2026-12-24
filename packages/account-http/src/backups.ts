@@ -1,7 +1,7 @@
 import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {IdentityError,organisationScopeSql} from '@waitron-cloud/identity';
-import type {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
+import {keptPracticeSql,type BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import {retentionExpirySql} from '@waitron-cloud/backups/retention';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
@@ -126,11 +126,13 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
   const environment=await ownerVenue(client,venueId,session.accountId);
   // Tombstoned points retain their ordering key, so a cleanup between pages cannot skip history.
   if(after&&!(await client.query('SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2',[after,venueId])).rowCount)throw new AccountHttpError(400,'invalid_input');
-  const result=await client.query(`SELECT p.id,p.captured_at,COALESCE(qualification.current_verification,'pending') AS verification,p.retention,
+  const result=await client.query(`SELECT p.id,p.captured_at,p.keep_until,
+   CASE WHEN p.keep_until IS NOT NULL AND p.verification='failed' THEN 'failed'
+    ELSE COALESCE(qualification.current_verification,'pending') END AS verification,p.retention,
    ${retentionExpirySql} AS expires_at,
    CASE WHEN EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed' AND r.expires_at>clock_timestamp()) THEN 'recovery'
     WHEN p.id=(SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY EXISTS(SELECT 1 FROM backup_verifications v WHERE v.point_id=q.id AND v.outcome='verified') DESC,q.captured_at DESC,q.id DESC LIMIT 1) THEN 'fallback' ELSE NULL END AS protection
-   FROM backup_points p LEFT JOIN backup_point_qualification qualification ON qualification.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL
+   FROM backup_points p LEFT JOIN backup_point_qualification qualification ON qualification.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND (NOT p.deleting OR (${keptPracticeSql})) AND p.deleted_at IS NULL
    AND ($2::uuid IS NULL OR (p.captured_at,p.id)<(SELECT captured_at,id FROM backup_points WHERE id=$2 AND venue_id=$1))
    ORDER BY p.captured_at DESC,p.id DESC LIMIT 51`,[venueId,after]);
   const defaultPoint=(await client.query("SELECT p.id FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND q.current_verification='verified' ORDER BY p.captured_at DESC,p.id DESC LIMIT 1",[venueId])).rows[0];
@@ -139,7 +141,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
    JOIN installations i ON i.id=s.installation_id AND i.configuration_revision=s.configuration_revision
    WHERE s.venue_id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND s.generation IS NOT NULL
    AND s.observed_at>clock_timestamp()-interval '5 minutes'`,[venueId])).rows[0];
-  const points=result.rows.slice(0,50).map(p=>({id:p.id as string,capturedAt:p.captured_at.toISOString() as string,verification:p.verification as string,retention:p.retention as string,expiresAt:p.expires_at.toISOString() as string,protection:p.protection as string|null}));
+  const points=result.rows.slice(0,50).map(p=>({id:p.id as string,...(p.keep_until?{practiceUntil:p.keep_until.toISOString()}:{}),capturedAt:p.captured_at.toISOString() as string,verification:p.verification as string,retention:p.retention as string,expiresAt:p.expires_at.toISOString() as string,protection:p.protection as string|null}));
   const exit=exports||exitDownloads&&environment==='test'?await LifecycleStore.readExitRecovery(client,venueId):undefined;
   await resolveSession(client,token,{csrfToken,touch:false});
   return {venueId,points,...(exports&&exit?.allowed?{exportAvailable:true}:{}),...(exitDownloads&&environment==='test'&&exit?.allowed?{exitDownloadAvailable:true}:{}),...(exit?.window?{exitRecovery:exit.window}:{}),

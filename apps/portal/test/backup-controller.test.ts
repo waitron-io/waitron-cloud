@@ -98,3 +98,22 @@ test('owners can export every listed result without raw database access',()=>{
   assert.equal(c.canDownload('download'),false);
  }
 });
+
+test('practice copies require an explicit choice and only offer the encrypted backup',async()=>{
+ const practice={...point,practiceUntil:point.expiresAt,protection:null};
+ let value:Record<string,unknown>={...page,continuousRecovery:null,defaultPointId:null,points:[practice],exportAvailable:true,exitDownloadAvailable:true};
+ assert.equal(validBackupPage(value),true);
+ assert.equal(validBackupPage({...value,points:[{...practice,practiceUntil:'bad'}]}),false);
+ const c=new BackupController(()=>{},async<T>()=>({ok:true,value:value as T}));
+ c.account('owner');
+ await c.open(venue);
+ assert.equal(c.selected,undefined);
+ assert.equal(c.canDownload('download'),false);
+ c.select(venue);
+ assert.equal(c.canDownload('download'),true);
+ assert.equal(c.canDownload('download-database'),false);
+ assert.equal(c.canDownload('download-manifest'),false);
+ value={...value,points:[practice,{...point,id:other}]};
+ await c.open(venue);
+ assert.equal(c.selected,other);
+});

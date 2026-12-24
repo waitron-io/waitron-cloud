@@ -157,6 +157,15 @@ test('taking a preparation venue live retires its recovery and verification auth
  const candidate = target();
  const customerCatalogue = new BackupCatalogue(db.pool, f.vault,
   () => { throw Error('provisioning does not access the archive'); }, 'existing', undefined, true);
+ const state = async () => (await db.pool.query(
+  'SELECT * FROM backup_points WHERE id=$1', [f.point.id])).rows[0];
+ const before = await state();
+ await assert.rejects(transaction(db.pool, client => switchPreparationVenue(client, {
+  accountId: f.owner.accountId, venueId, sourceInstallationId, publicKey: candidate.publicKey,
+ }, async () => { throw Error('reclaim failed'); })), /reclaim failed/);
+ assert.deepEqual(await state(), before);
+ const databaseTime = async () => (await db.pool.query('SELECT clock_timestamp() AS now')).rows[0].now.getTime();
+ const start = await databaseTime();
  const registration = await transaction(db.pool, client => switchPreparationVenue(client, {
   accountId: f.owner.accountId, venueId, sourceInstallationId, publicKey: candidate.publicKey,
  }, (transactionClient, id, location) => customerCatalogue.provision(id, location, transactionClient)));
@@ -165,6 +174,11 @@ test('taking a preparation venue live retires its recovery and verification auth
  assert.notEqual(registration.installationId, sourceInstallationId);
  assert.deepEqual((await db.pool.query('SELECT environment,venue_kind FROM venues WHERE id=$1', [venueId])).rows,
   [{environment: 'production', venue_kind: null}]);
+ const kept = await state();
+ assert.equal(kept.deleting, true);
+ const duration = 30 * 86400000;
+ assert.ok(kept.keep_until >= start + duration && kept.keep_until <= (await databaseTime()) + duration,
+  'practice copy expires thirty days after the switch');
  assert.deepEqual(await points(), []);
  assert.equal(await transaction(db.pool, client => prepareVerification(client, {
   id: job.id, venueId, pointId: f.point.id, claimId, number: job.attempts,

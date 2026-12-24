@@ -1,3 +1,5 @@
+import {switchPreparationVenue} from '../../registration/src/pairing.ts';
+import {transaction} from '@waitron-cloud/registration';
 import {copy} from '../../backups/test/fixtures/backup-copy.ts';
 import {setRecoveryScope} from '../../registration/test/fixtures/recovery-scope.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
@@ -543,4 +545,68 @@ test('owner export releases only encrypted files and commits history and mail to
    await counts();
   }
  }
+});
+
+test('only an unexpired practice archive can be exported after retirement',async t=>{
+ const f=await recoveryFixture(db),{venueId,installationId}=f.installed;
+ const stageRoot=await mkdtemp(join(tmpdir(),'practice-export-'));
+ t.after(()=>rm(stageRoot,{recursive:true,force:true}));
+ const capture=await f.catalogue.reserveCapture(installationId,randomUUID());
+ const {source}=copy(undefined,true,capture.keys.recoveryKey);
+ f.objects.set(capture.incomingKey,source);
+ const point=await f.catalogue.publish(installationId,capture.id,{...receipt(source),
+  capturedAt:'2026-01-02T03:04:05.321Z',retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+ const send=exitDownload(f,'existing',async(key,options)=>{
+  const data=f.objects.get(key)!;
+  return stageReadable(Readable.from([data]),data.length,options);
+ },db.pool,{stageRoot,enabled:true});
+ await db.pool.query("UPDATE venues SET venue_kind='preparation' WHERE id=$1",[venueId]);
+ await db.pool.query("UPDATE backup_points SET deleting=true WHERE id=$1",[f.point.id]);
+ const {admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
+ await admitPointFixture(db.pool,point.id,'invalid','archive_invalid');
+ const live=new BackupCatalogue(db.pool,f.vault,()=>{throw Error('unexpected storage access')},'existing',undefined,true);
+ await transaction(db.pool,client=>switchPreparationVenue(client,{
+  accountId:f.owner.accountId,venueId,sourceInstallationId:installationId,
+  publicKey:generateKeyPairSync('ed25519').publicKey.export({type:'spki',format:'der'}).toString('base64url'),
+ },(tx,id,location)=>live.provision(id,location,tx)));
+ assert.equal((await send('export',f.point.id)).status,410);
+ const deadline=async(days:number)=>(await db.pool.query(
+  "UPDATE backup_points SET keep_until=clock_timestamp()+$2*interval '1 day' WHERE id=$1 RETURNING keep_until",
+  [point.id,days])).rows[0].keep_until.toISOString();
+ await db.pool.query("UPDATE venues SET environment='test',venue_kind='preparation' WHERE id=$1",[venueId]);
+ await deadline(1);
+ assert.deepEqual((await (await send('list')).json()).points,[]);
+ assert.equal((await send('export',point.id)).status,410);
+ await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[venueId]);
+ const until=await deadline(1);
+ const list=async()=>await (await send('list')).json();
+ const page=await list();
+ assert.equal(page.defaultPointId,null);
+ assert.deepEqual(page.points.map((p:{id:string,practiceUntil:string})=>[p.id,p.practiceUntil]),[[point.id,until]]);
+ assert.equal(page.points[0].verification,'failed');
+ const other=await recoveryFixture(db);
+ const foreign=exitDownload({...f,session:other.session},'existing',async()=>assert.fail('unexpected storage access'),db.pool,{stageRoot,enabled:true});
+ for(const action of ['list','export'])assert.equal((await foreign(action,point.id)).status,403);
+ const result=await send('export',point.id);
+ assert.equal(result.status,200);
+ assert.equal(Buffer.from(await result.arrayBuffer()).subarray(0,5).toString(),'WBK1\x02');
+ const damaged=Buffer.from(source);
+ damaged[0]=damaged[0]!^1;
+ f.objects.set(point.objectKey,damaged);
+ assert.equal((await send('export',point.id)).status,410);
+ f.objects.set(point.objectKey,source);
+ await db.pool.query("UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1",[f.owner.accountId]);
+ for(const action of ['list','export'])assert.equal((await send(action,point.id)).status,403);
+ await db.pool.query("UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1",[f.owner.accountId]);
+ await db.pool.query("UPDATE cloud_sessions SET action_proved_at=NULL WHERE account_id=$1",[f.owner.accountId]);
+ assert.deepEqual(await list(),page);
+ assert.deepEqual(await (await send('export',point.id)).json(),{error:'proof_required'});
+ await db.pool.query("UPDATE cloud_sessions SET action_proved_at=clock_timestamp() WHERE account_id=$1",[f.owner.accountId]);
+ await deadline(-1);
+ assert.deepEqual((await list()).points,[]);
+ assert.equal((await send('export',point.id)).status,410);
+ assert.equal((await db.pool.query("SELECT count(*) FROM security_audit_events WHERE venue_id=$1 AND event_type='backup.downloaded'",[venueId])).rows[0].count,'1');
+ await deadline(1);
+ assert.equal((await send.endSession()).status,204);
+ for(const action of ['list','export'])assert.equal((await send(action,point.id)).status,401);
 });
