@@ -40,7 +40,7 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
   background: var(--wt-color-surface-raised); color: inherit;
 }
 #account-menu .language { margin-bottom: 16px; font-size: 1rem; }
-#account-menu select { min-height: 44px; }
+.account-bar select { min-height: 44px; }
 .phone-menu { display: none; }
 .account-bar ~ :is(main, footer) { grid-column: 2; min-width: 0; margin: 24px 32px; }
 .account-nav {

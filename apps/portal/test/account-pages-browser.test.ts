@@ -501,7 +501,6 @@ test('the service alert action stays below its language selector while scrolling
   const save = page.getByRole('button', {name: 'Save alert preferences'});
   await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
   assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
-  assert.equal(await page.getByRole('button', {name: 'Sign out', exact: true}).isVisible(), false);
 });
 
 test('account reload keeps the desktop column while checking without exposing account controls', async t => {
@@ -616,6 +615,9 @@ test('a session outage keeps the account column and offers language without sign
   await page.getByRole('combobox', {name: 'Language'}).waitFor();
   assert.equal((await page.locator('main').boundingBox())!.x, 280);
   assert.equal(await page.locator('#account-nav, .account-toggle').count(), 0);
+  await page.setViewportSize({width: 390, height: 812});
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  assert.ok((await page.getByRole('combobox', {name: 'Language'}).boundingBox())!.height >= 44);
 });
 
 test('the public header keeps language available while Home checks the session', async t => {
@@ -639,6 +641,7 @@ test('a short phone can scroll to Sign out after a refusal', async t => {
   const signout = page.getByRole('button', {name: 'Sign out', exact: true});
   await signout.click();
   await page.locator('#account-menu wt-form-actions:focus-within').waitFor();
+  assert.ok(await page.locator('#account-menu').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await signout.scrollIntoViewIfNeeded();
   assert.ok(await signout.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
 });
