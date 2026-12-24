@@ -20,6 +20,14 @@ export const builtInRoles = {
   admin: {en: 'Admin', es: 'Administrador'},
 } as const;
 
+export const backupPlaces = {
+  folder: {en: 'Backup folder', es: 'Carpeta de copias'},
+  off_box: {en: 'Off-box storage', es: 'Almacenamiento fuera del servidor'},
+  cloud: {en: 'Waitron Cloud', es: 'Waitron Cloud'},
+  spare: {en: 'Copy on the spare box', es: 'Copia en el servidor de reserva'},
+  stream: {en: 'Continuous copy', es: 'Copia continua'},
+} as const;
+
 export function relayStaffNotice(body: RelayStaffNotice) {
   const language = body.locale.startsWith('es') ? 'es' : 'en';
   if (body.class === 'box_alert' || body.class === 'certificate_reminder') return relayBoxNotice(body);
@@ -89,7 +97,9 @@ export function relayStaffNotice(body: RelayStaffNotice) {
 }
 
 type BoxNotice = Extract<RelayStaffNotice, {class: 'box_alert' | 'certificate_reminder'}>;
-type ClockFacts = Extract<Extract<BoxNotice, {class: 'box_alert'}>['facts'], {code: 'clock.corrected'}>;
+type BoxAlertFacts = Extract<BoxNotice, {class: 'box_alert'}>['facts'];
+type ClockFacts = Extract<BoxAlertFacts, {code: 'clock.corrected'}>;
+type BackupFacts = Extract<BoxAlertFacts, {code: 'backup.overdue' | 'backup.resumed'}>;
 
 function observedTime(locale: string, timestamp: string, offset: number): string {
   const minutes = Math.abs(offset);
@@ -152,6 +162,36 @@ function clockNotice(locale: string, spanish: boolean, facts: ClockFacts): [stri
     : ["The box's clock was set", `${source} The clock ${step}, from ${before} to ${after}.`];
 }
 
+function backupNotice(spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
+  const name = (place: keyof typeof backupPlaces) => backupPlaces[place][spanish ? 'es' : 'en'];
+  const lastGood = (date: string) => `${spanish ? 'última copia correcta el' : 'last good backup'} ${day(date)}`;
+  if (facts.code === 'backup.resumed') {
+    const working = facts.working.map(entry => `${name(entry.place)}, ${lastGood(entry.day)}`).join('; ');
+    const failing = facts.failing.map(entry => name(entry.place)).join(', ');
+    return spanish ? [
+      'Una copia de seguridad vuelve a funcionar',
+      `${facts.working.length === 1 ? 'Vuelve' : 'Vuelven'} a funcionar: ${working}.`
+        + (failing && ` ${facts.failing.length === 1 ? 'Sigue' : 'Siguen'} fallando: ${failing}.`),
+    ] : [
+      'A backup is working again',
+      `Working again: ${working}.` + (failing && ` Still failing: ${failing}.`),
+    ];
+  }
+  const since = spanish ? 'falla al menos desde el' : 'failing since at least';
+  const refused = spanish ? ' Se rechazó el acceso.' : ' Access was refused.';
+  const lines = facts.failing.map(entry => `${name(entry.place)}: `
+    + ('lastGood' in entry ? `${lastGood(entry.lastGood)}.` : `${since} ${day(entry.failingSince)}.`)
+    + (entry.refused ? refused : ''));
+  const others = facts.others.map(entry => `${name(entry.place)}, `
+    + ('lastGood' in entry ? lastGood(entry.lastGood) : spanish ? 'al día' : 'up to date')).join('; ');
+  if (others) lines.push(`${spanish ? 'Otras copias' : 'Other backups'}: ${others}.`);
+  const heading = !spanish ? 'Not working:' : facts.failing.length === 1 ? 'No funciona:' : 'No funcionan:';
+  return [
+    spanish ? 'Una copia de seguridad ha dejado de funcionar' : 'A backup has stopped working',
+    [heading, ...lines].join('\n\n'),
+  ];
+}
+
 function relayBoxNotice(body: BoxNotice) {
   const spanish = body.locale.startsWith('es');
   const day = (date: string) => mailDay(date, body.locale, 'UTC');
@@ -197,6 +237,9 @@ function relayBoxNotice(body: BoxNotice) {
         ? render('No se hizo la copia por falta de espacio', `La copia necesita ${needed} libres y el disco tiene ${available}.`)
         : render('Backup skipped due to low disk space', `The backup needs ${needed} free and the disk has ${available}.`);
     }
+    case 'backup.overdue':
+    case 'backup.resumed':
+      return render(...backupNotice(spanish, body.facts, day));
     case 'upgrade.rolled_back': {
       const {fromVersion, toVersion} = body.facts;
       return spanish

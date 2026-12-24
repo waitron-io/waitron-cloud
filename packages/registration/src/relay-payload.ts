@@ -1,7 +1,7 @@
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
-import {builtInRoles, securityChanges} from './relay-staff-notices.ts';
+import {backupPlaces, builtInRoles, securityChanges} from './relay-staff-notices.ts';
 export class RelayMessageError extends Error {
  readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict'|'paid_mail_paused';
  readonly retryAfter:number|undefined;
@@ -41,7 +41,14 @@ type ClockFacts = {
   person?: string;
   device?: string;
 };
+type BackupPlace = keyof typeof backupPlaces;
+type BackupFacts = {backupsUrl: string} & (
+  | {code: 'backup.overdue';
+      failing: (({place: BackupPlace; lastGood: string} | {place: BackupPlace; failingSince: string}) & {refused?: true})[];
+      others: ({place: Exclude<BackupPlace, 'spare' | 'stream'>; lastGood: string} | {place: 'spare' | 'stream'; upToDate: true})[]}
+  | {code: 'backup.resumed'; working: {place: BackupPlace; day: string}[]; failing: {place: BackupPlace}[]});
 type BoxAlertFacts =
+  | BackupFacts
   | {code: 'storage.space_low' | 'storage.disk_full'}
   | {code: 'backup.archives_deleted'; count: number; date: string; lastDate: string}
   | {code: 'backup.run_stopped'; neededBytes: number; availableBytes: number}
@@ -89,10 +96,15 @@ export function paidRelayMessage(body: RelayBody): boolean {
     ].includes(body.facts.code));
 }
 
-export function relayHoursLink(body: RelayBody, managementOrigin: string): string | undefined {
-  if (body.class !== 'monthly_hours_reminder') return;
-  const link = new URL('/hours', managementOrigin).href;
-  if (link !== body.facts.hoursUrl) messageError('invalid_message');
+/** The Dashboard link a staff notice carries, refused unless it is the page at the verified origin. */
+export function relayNoticeLink(body: RelayBody, managementOrigin: string): string | undefined {
+  let path: string, sent: string;
+  if (body.class === 'monthly_hours_reminder') [path, sent] = ['/hours', body.facts.hoursUrl];
+  else if (body.class === 'box_alert' && 'backupsUrl' in body.facts)
+    [path, sent] = ['/backup', body.facts.backupsUrl];
+  else return;
+  const link = new URL(path, managementOrigin).href;
+  if (link !== sent) messageError('invalid_message');
   return link;
 }
 
@@ -155,6 +167,18 @@ function maskedAccount(value: unknown): boolean {
   return /^[A-Z]{2}\d{2}•{7,26}[A-Z0-9]{4}$/u.test(compact)
     && compact.match(/.{1,4}/gu)!.join(' ') === parts[1];
 }
+/** Each place can appear once in the whole message, so both lists share `seen`. */
+function backupEntries(value: unknown, seen: Set<string>, valid: (entry: Record<string, unknown>) => boolean): value is unknown[] {
+  return Array.isArray(value) && value.every(entry => {
+    if (!object(entry) || typeof entry.place !== 'string' || !Object.hasOwn(backupPlaces, entry.place)
+      || seen.has(entry.place)) return false;
+    seen.add(entry.place);
+    return valid(entry);
+  });
+}
+function datedBackup(entry: Record<string, unknown>, field: string, extra: string[] = []): boolean {
+  return exact(entry, ['place', field, ...extra]) && calendarDate(entry[field]);
+}
 function validBoxAlert(facts: unknown): boolean {
   if (!object(facts)) return false;
   switch (facts.code) {
@@ -180,6 +204,23 @@ function validBoxAlert(facts: unknown): boolean {
     case 'backup.run_stopped':
       return exact(facts, ['code', 'neededBytes', 'availableBytes'])
         && whole(facts.neededBytes, 0) && whole(facts.availableBytes, 0);
+    case 'backup.overdue': {
+      const seen = new Set<string>();
+      return exact(facts, ['code', 'backupsUrl', 'failing', 'others']) && plainUrl(facts.backupsUrl, 260)
+        && backupEntries(facts.failing, seen, entry => {
+          const refused = Object.hasOwn(entry, 'refused');
+          return (!refused || entry.refused === true)
+            && datedBackup(entry, Object.hasOwn(entry, 'lastGood') ? 'lastGood' : 'failingSince', refused ? ['refused'] : []);
+        }) && facts.failing.length > 0
+        && backupEntries(facts.others, seen, entry => entry.place === 'spare' || entry.place === 'stream'
+          ? exact(entry, ['place', 'upToDate']) && entry.upToDate === true : datedBackup(entry, 'lastGood'));
+    }
+    case 'backup.resumed': {
+      const seen = new Set<string>();
+      return exact(facts, ['code', 'backupsUrl', 'working', 'failing']) && plainUrl(facts.backupsUrl, 260)
+        && backupEntries(facts.working, seen, entry => datedBackup(entry, 'day')) && facts.working.length > 0
+        && backupEntries(facts.failing, seen, entry => exact(entry, ['place']));
+    }
     case 'upgrade.rolled_back':
       return exact(facts, ['code', 'fromVersion', 'toVersion'])
         && releaseVersion(facts.fromVersion) && releaseVersion(facts.toVersion);
@@ -289,7 +330,7 @@ function invoiceFacts(value: unknown): boolean {
 }
 function reportFacts(value: unknown): boolean {
   return exact(value, ['businessDay', 'salesUrl', 'totals']) && calendarDate(value.businessDay)
-    && plainUrl(value.salesUrl, 259) && exact(value.totals, ['received', 'deferredPayments', 'billsClosed', 'tips', 'gross'])
+    && plainUrl(value.salesUrl, 283) && exact(value.totals, ['received', 'deferredPayments', 'billsClosed', 'tips', 'gross'])
     && decimal(value.totals.received) && decimal(value.totals.deferredPayments) && decimal(value.totals.tips)
     && decimal(value.totals.gross) && closedBills(value.totals.billsClosed);
 }

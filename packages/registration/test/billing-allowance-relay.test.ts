@@ -145,6 +145,9 @@ test('paid relay requires consent and a Connected trial, bypasses the free accou
  const hours={...hourDetails,messageId:randomUUID(),class:'monthly_hours_reminder',
   facts:{periodStart:'2026-11-01',scheduledCloseAt:'2026-12-01T00:00:00Z',count:1,hoursUrl:'https://unverified.example.test/hours'}};
  await assert.rejects(v.submit(hours),{code:'invalid_message'});
+ const backup={...hourDetails,messageId:randomUUID(),class:'box_alert',facts:{code:'backup.resumed',
+  working:[{place:'cloud',day:'2026-12-25'}],failing:[],backupsUrl:'https://unverified.example.test/backup'}};
+ await assert.rejects(v.submit(backup),{code:'invalid_message'});
  assert.equal(await f.total(),1n);
  await f.pool.query('DELETE FROM relay_messages WHERE message_id=$1',[paid.messageId]);
  await v.submit();

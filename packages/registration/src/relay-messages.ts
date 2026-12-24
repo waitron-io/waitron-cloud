@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
-import {RelayKeys,relayBody,relayHoursLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {RelayKeys,relayBody,relayNoticeLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
@@ -107,7 +107,7 @@ export class RelayMessages {
     await recheck();
     if(expiry<=now)messageError('invalid_message');
     const grant=(await client.query('SELECT management_origin FROM relay_grants WHERE id=$1',[grantId])).rows[0];
-    relayHoursLink(submitted,grant.management_origin);
+    relayNoticeLink(submitted,grant.management_origin);
     if(submitted.class==='daily_report'&&!relayDailyReportLink(submitted,grant.management_origin))
      messageError('invalid_message');
     if(submitted.class==='invoice'&&!(await client.query("SELECT 1 FROM remote_hostnames WHERE venue_id=$1 AND kind='public' AND hostname=$2",
