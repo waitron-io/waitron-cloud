@@ -118,6 +118,9 @@ test('each schedule is bounded and later sweeps pick up the remaining snapshots'
 });
 test('worker keeps preparation backups until the deadline and then removes them',async()=>{
  const point=await snapshot(70);
+ await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[venue.venueId]);
+ const live=new BackupCatalogue(db.pool,vault,storage,'existing',undefined,true);
+ worker=new BackupWorker(db.pool,live,async()=>assert.fail('unexpected verification'),'worker-fixture',{customerSnapshotsOnly:true});
  await db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '1 day' WHERE id=$1",[point.id]);
  await only('retention');
  assert.equal(await worker.runOnce(),true);
