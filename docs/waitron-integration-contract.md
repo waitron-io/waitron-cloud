@@ -3409,8 +3409,8 @@ page and table orders, A2278 the payment, and A2277 paying at a table.
   press is settled.
   - **The box looks the id up before every other check** (an ended pass, closed ordering, a paid bill), in the same step
     that writes. Same id, pass and body: the first answer again, and nothing happens twice, even if the pass
-    has ended since. Same id with another pass or body: `409 submission.id_reused`. A repeat that arrives while the
-    first try is still running waits for it.
+    has ended since. For a collection order's payment, the repeat gets [the payment as it stands now](#paying). Same id with another pass or body:
+    `409 submission.id_reused`. A repeat that arrives while the first try is still running waits for it.
   - **After a `503` or no answer, the phone does not know what happened.** It keeps the order as it was and sends the same
     id again until the box itself settles it: a `200`, `409` or `410`, a `401 pass.invalid`, or a `400` that names a `field`.
     Only the box sends those, after looking the id up; Cloud's own `400` has empty `params`. Any other answer to a repeat,
@@ -3573,7 +3573,7 @@ or once paid, as the spec says.
   14.00 + 2.00 + 0.00 + 5.00 − 3.00 = `"18.00"`.
 - **Sold by weight or another measure**: `quantity` is the amount, with up to three decimals, and `unit` the short form of its unit.
   The page shows both, in the guest's number format: 0.35 with `"kg"` is **0,35 kg** in Spanish. Without `unit` it shows the
-  number alone. `price` is for the whole row, never for one `unit`. A phone cannot order such a dish: the answer is `choice`. **Proposed**: it can
+  number alone. `price` is for the whole row, never for one `unit`. A phone cannot order such a dish: the answer is `choice`. It can
   pay for such a row only whole.
 - **Cancelled**: a cancelled dish that is still charged stays in `quantity`, `cancelledQuantity` and `price`. One that is not charged is in none
   of them, and a row with nothing left is not sent. In a row of three with two cancelled and one of those still charged,
@@ -3679,7 +3679,7 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   which wait.
 - **Until part 6b of A2276, a phone can neither seat a party nor start a bill**, whatever else this section and
   [the visitor's pass](#the-visitors-pass) say: it can order only on a bill that is already there. An order with `newBill` is `400 request.invalid` with the
-  field `table.bill` at a seated table, never `table.seated`, and `409 table.not_open` at one that is free or counts as free. **Proposed**: `check`
+  field `table.bill` at a seated table, never `table.seated`, and `409 table.not_open` at one that is free or counts as free. `check`
   answers the same.
 - **Field names**: `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`. A wrong
   part inside gives its own name, such as `listId`, and an unknown one, such as `x`, gives `optionSelections.x`,
@@ -3753,7 +3753,7 @@ The box checks the dish again in the same step: `409 dish.started {state}` (bein
 kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`, `409 course.sent`,
 `409 bill.payment_in_progress` or `409 bill.refund_in_progress` ([one waits on the bill](#sending-an-order)),
 `409 bill.covered` (the bill would come to less than the money received and waiting), `409 order.changed` with a
-`Quote`, or, **Proposed**, `409 bill.closed {billId}` on a bill staff have presented for payment. A guest never sends a held course.
+`Quote`, or `409 bill.closed {billId}` on a bill staff have presented for payment. A guest never sends a held course.
 
 **`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill", "billId": "…" | null }`. Reply `{ table: TableView }`.
 `billId` is the bill the phone has open, and staff are called to the table that bill is at now, also after they moved it. It is `null` until the phone has
@@ -3766,7 +3766,7 @@ Asking again while the call still stands changes nothing, so it has no `submissi
 **`POST /_order/api/cancel`**, an order's key, body `{ submissionId }`. It cancels a paid collection order
 and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` fills in once SumUp has
 confirmed. `409 order.cannot_cancel {state}` once preparation is due to start, or if it was never paid.
-An unpaid order needs no cancelling: it expires at `payBy`.
+An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying).
 
 ### Paying
 
@@ -3809,6 +3809,13 @@ final answer, and `stopsAt` is ten minutes after the start. **Every payment has 
 SumUp**, such as its `paymentId`, never the order's: SumUp refuses a second checkout with the same one (409
 `DUPLICATED_CHECKOUT`).
 
+**An unanswered copy** (this and the next paragraph: watcher, 24 December 2026) is a collection order that was not yet paid in the data a new box started
+from, after a restore or an emergency switch, until staff say whether it was paid on the old box. The old box may have taken the
+money, so a new payment is `409 copied_bill.unanswered`. The order does not expire, and its `payBy` and `stopsAt` are `null`.
+
+**Repeating a payment for a collection order**, with the same `submissionId`, key and body, never starts a second one: the answer is the payment as it
+stands now. Once the key has ended, or while the order is an unanswered copy, that is only what the box has saved. It does not ask SumUp, and `payUrl` is `null`.
+
 The card is charged `toBill` + `tip`, and only `toBill` comes off the bill. The box works out its own `toBill` and
 refuses a different one with `409 payment.amount_changed {toBill, owed}`:
 
@@ -3834,8 +3841,9 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 
 | Code | When |
 | --- | --- |
-| `payment.in_progress` `{paymentId}` | The last payment, for this order or from this phone, has no final answer |
+| `payment.in_progress` `{paymentId}` | The last payment, for this order or from this phone, has no final answer, or the money for this order has come and the box has not yet closed the order as paid |
 | `order.not_payable` `{state}` | The collection order is already paid, expired or cancelled |
+| `copied_bill.unanswered` | A new payment for an [unanswered copy](#paying) |
 | `payment.dishes_taken` `{lineIds}` | Those dishes are paid, being paid, or `unpaid` from another phone |
 | `set_menu.moves_with_set_menu` `{dishName}` | Only some of a set menu's dishes were chosen; the till's own refusal |
 | `split.none` | `share`, but the bill has no split |
