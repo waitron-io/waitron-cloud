@@ -4,7 +4,7 @@ import {captureRuntime} from '@waitron-cloud/backups/capture-config';
 import { Pool } from 'pg';
 import { EmailOutbox, LifecycleStore, createLeaseIssuer, createLeaseTrust, migrationNames, parsePlanMode, allowanceOptionsFromEnv, pruneAddressLookupCalls } from '@waitron-cloud/registration';
 import { billingAccountOptionsFromEnv, accountHttpConfig, companySettingNames, passwordScreeningFromEnv, factorConfigFromEnv } from './config.ts';
-import {warnAboutBackups} from './backup-alarm.ts';
+import {warnAboutBackups, warnAboutStoppedBackups} from './backup-alarm.ts';
 import { AccountRateLimiter } from './rate-limit.ts';
 import { loadPortalAssets } from './portal.ts';
 import { startAccountServer } from './server.ts';
@@ -106,6 +106,7 @@ try {
         await Promise.all([
           limiter.prune().catch(()=>console.error('Account server rate cleanup failed')),
           warnAboutBackups(pool!,limiter,outbox,process.env.CLOUD_OPERATOR_ACCOUNT_ID).catch(()=>console.error('Backup warning failed')),
+          warnAboutStoppedBackups(pool!,limiter,outbox,process.env.CLOUD_OPERATOR_ACCOUNT_ID).catch(()=>console.error('Stopped backup warning failed')),
           pruneAddressLookupCalls(pool!).catch(()=>console.error('Address lookup cleanup failed')),
           lifecycle.purgeExpiredDemos((venueId,error)=>{
             const details = error && typeof error === 'object' ? error as {code?: unknown; constraint?: unknown} : {};

@@ -22,7 +22,8 @@ Save password-change notifications with the password and session changes too.
   minutes. The email that tells an owner why Waitron blocked their menu must not be lost: it is
   tried until it expires after seven days, with waits that double up to four hours, and an
   operator is alerted if it fails ([menu blocks](menu-blocks.md)). Reports, contact messages and
-  receipts for reports follow the same schedule. A permanent rejection ends any other email at once, but a
+  receipts for reports follow the same schedule, and so do emails to the operator, except that one the worker is set
+  up to refuse fails at once. A permanent rejection ends any other email at once, but a
   report or contact message keeps trying, because its recipient is Waitron's own mailbox. This covers a refusal while sending. A message returned later is not sent again, and where returns are processed, a permanent one blocks later mail to that address. A lost receipt alerts nobody. Link messages expire with their tokens; notifications expire after seven
   days. Check request consumption, account eligibility and credential generation
   immediately before delivery. Expired or invalidated links are discarded.
@@ -107,7 +108,7 @@ also finishes without a retry. Generic SMTP records `delivery_rejected`. An SES
 worker outside the capture pilot records `delivery_configuration` before creating
 a provider attempt. `payload_unavailable` records a missing key or failed payload
 validation. The worker uses `attempts_exhausted` when reclaiming an abandoned eighth
-attempt (the hundredth for an email about a menu block, a report or a contact message). After a normal eighth failure, `last_error` retains the observed failure
+attempt (the hundredth for an email about a menu block, a report or a contact message, or to the operator). After a normal eighth failure, `last_error` retains the observed failure
 instead. Use `status = 'failed'` to find exhausted retries and permanent rejections. Terminal rows retain metadata
 but erase the recipient and token ciphertext. Accepted production sends also retain
 `transport` and a stable `message_id` for investigation. A repeated ID does not

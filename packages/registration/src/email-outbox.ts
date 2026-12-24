@@ -49,7 +49,7 @@ const usualRetries:RetrySchedule={attempts:8,longestWaitSeconds:900};
 /** Mail that must not be lost is tried until it expires. The attempt limit, also set in the
  * database, only bounds duplicates if workers keep dying after a send. */
 const persistent:RetrySchedule={attempts:100,longestWaitSeconds:4*60*60};
-const persistentRetries:Partial<Record<EmailKind,RetrySchedule>>={menu_blocked:persistent,contact_message:persistent,report_receipt:persistent};
+const persistentRetries:Partial<Record<EmailKind,RetrySchedule>>={menu_blocked:persistent,contact_message:persistent,report_receipt:persistent,operator_notice:persistent};
 const retriesFor=(kind:EmailKind)=>persistentRetries[kind]??usualRetries;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 const aad = (id: string, kind: EmailKind, keyId: string) => Buffer.from(JSON.stringify([id, kind, keyId]));
@@ -614,7 +614,8 @@ export class EmailWorker {
       // Choose one outcome under the claim lock so state and payload removal agree at expiry.
       const {attempts,longestWaitSeconds}=retriesFor(row.kind);
       // Wrong settings, or a refusal by our own contact mailbox, can be corrected within the days a persistent email has.
-      const again=retryable||failure==='delivery_configuration'&&row.kind in persistentRetries||failure==='delivery_rejected'&&row.kind==='contact_message';
+      // Some workers refuse operator emails on purpose, so those fail at once.
+      const again=retryable||failure==='delivery_configuration'&&row.kind in persistentRetries&&row.kind!=='operator_notice'||failure==='delivery_rejected'&&row.kind==='contact_message';
       const status = current.expires_at <= now ? 'expired' : !again || current.attempts >= attempts ? 'failed' : 'pending';
       const seconds = Math.min(longestWaitSeconds, 30 * 2 ** (current.attempts - 1));
       await client.query(`UPDATE email_outbox SET failures = failures + 1, last_error = $4, status = $3,

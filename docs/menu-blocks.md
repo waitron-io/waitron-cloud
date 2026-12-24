@@ -77,7 +77,7 @@ keys. Set the first and last settings below in its `.env` file.
 | --- | --- |
 | `CLOUD_CONTACT_EMAIL` | The address the owner writes to, in the email and in the portal. It also receives reports and contact messages. Required to block |
 | `CLOUD_EMAIL_KEYS`, `CLOUD_EMAIL_ACTIVE_KEY_ID` | The keys that encrypt queued email. Required to block |
-| `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email, a report or a contact message cannot be delivered. It also gets the [backup problems email](authenticated-captures.md#get-told-about-backup-problems). It needs a verified email address |
+| `CLOUD_OPERATOR_ACCOUNT_ID` | Optional. The account that is told if the owner's email, a report or a contact message cannot be delivered. It also gets the [backup problems emails](authenticated-captures.md#get-told-about-backup-problems). It needs a verified email address |
 
 If a required setting is missing, the command names it and blocks nothing.
 
