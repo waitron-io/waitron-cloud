@@ -1,3 +1,4 @@
+import {mockActionProof} from './action-proof-fixture.ts';
 import assert from 'node:assert/strict';
 import {after, before, test, type TestContext} from 'node:test';
 import {chromium, type Browser} from 'playwright';
@@ -91,6 +92,11 @@ test('secondary account controls start collapsed and remain available', async t 
   await page.goto(origin + '/account');
   const security = page.getByRole('region', {name: 'Account security', exact: true});
   await security.waitFor();
+  const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
+  assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
+    .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  assert.equal(await preferences.evaluate(element => Boolean(element.compareDocumentPosition(
+    document.querySelector('#owner-transfer-section')!) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   const credentials = security.getByLabel('New password', {exact: true});
   const sessions = security.getByText('A session ends after 30 minutes without activity or after 12 hours, whichever comes first.', {exact: true});
   assert.equal(await credentials.isVisible(), false);
@@ -114,7 +120,7 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
         service,state:'unconfigured',health:'unknown',failure:null,observedAt:null
       }))};
   };
-  const {page}=await account(t,true,false,[installation('2','Zest Café'),installation('3'),installation('4','Alba Bakery')]);
+  const {page,calls}=await account(t,true,false,[installation('2','Zest Café'),installation('3'),installation('4','Alba Bakery')]);
   await page.goto(origin+'/account/venues');
   const titles=page.locator('article.installation').getByRole('heading',{level:3});
   await titles.first().waitFor();
@@ -123,8 +129,9 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
   const detail=venue.getByText('No verified daily or monthly backup yet',{exact:true});
   const translation=venue.getByText('Menu translation',{exact:true});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});
-  assert.equal(await alerts.evaluate(element=>Boolean(document.querySelector('article.installation:last-of-type')!
-    .compareDocumentPosition(element)&Node.DOCUMENT_POSITION_FOLLOWING)),true);
+  assert.equal(await alerts.count(),0);
+  await page.waitForLoadState('networkidle');
+  assert.ok(!calls.includes('/alerts'), calls.join(', '));
   assert.equal(await detail.isVisible(),false);
   assert.equal(await translation.isVisible(),false);
   await venue.locator('summary').filter({hasText:'Details'}).click();
@@ -435,4 +442,57 @@ test('activity history shows short venue references without depending on billing
   assert.match(organisation!, /Organisation Café Group/);
   for (const id of [venueId, organisationId, installationId]) assert.ok(![venue, organisation].join(' ').includes(id));
   assert.ok(!calls.includes('/billing/read') && !calls.includes('/installations'));
+});
+
+for (const saving of [false, true]) test(`cancelling a handover preserves ${saving ? 'a pending alert save' : 'unsaved alert choices'}`, async t => {
+  const {page} = await account(t);
+  let reads = 0;
+  const id = '11111111-1111-4111-8111-111111111111';
+  const offer = {id, organisationId: id, organisationName: 'Sol', senderEmail: 'from@example.test',
+    recipientEmail: 'to@example.test', expiresAt: '2099-01-01T00:00:00Z', state: 'pending', incoming: false};
+  await page.route('**/api/account/action-proof', route => mockActionProof(route));
+  await page.route('**/api/account/owner-transfers', route => route.fulfill({json: {organisations: [], offers: [offer]}}));
+  await page.route('**/api/account/owner-transfers/cancel', route => {
+    offer.state = 'cancelled';
+    return route.fulfill({json: offer});
+  });
+  let release!: () => void;
+  const reply = new Promise<void>(resolve => { release = resolve; });
+  t.after(() => release());
+  await page.route('**/api/account/alerts', async route => {
+    const write = route.request().method() === 'POST';
+    if (write) await reply;
+    else reads++;
+    await route.fulfill({json: {enabled: write, locale: 'en'}});
+  });
+  await page.goto(origin + '/account');
+  const choice = page.locator('#service-alerts-enabled');
+  await choice.check();
+  if (saving) {
+    const sent = page.waitForRequest('**/api/account/alerts');
+    await page.getByRole('button', {name: 'Save alert preferences'}).click();
+    await sent;
+  }
+  const rechecked = page.waitForResponse('**/api/account/session');
+  await page.getByRole('button', {name: 'Cancel handover'}).click();
+  await (await rechecked).finished();
+  await choice.waitFor();
+  release();
+  if (saving) await page.getByText('Alert preferences saved.', {exact: true}).waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(reads, 1);
+  assert.equal(await choice.isChecked(), true);
+});
+
+test('the service alert action stays below its language selector while scrolling', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 390, height: 900});
+  await page.goto(origin + '/account');
+  const language = page.locator('#alert-language');
+  await language.waitFor();
+  const save = page.getByRole('button', {name: 'Save alert preferences'});
+  await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
+  const signOut = page.getByRole('button', {name: 'Sign out', exact: true});
+  assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
+  assert.ok((await save.boundingBox())!.y >= await signOut.evaluate(e => e.getBoundingClientRect().bottom));
 });

@@ -101,7 +101,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.waitForFunction(() => (window as any).translationActivityApp.translationConsent.loaded);
       assert.equal(await section.getByRole('button', {name: c.translationConsentAgree, exact: true}).isEnabled(), true);
       assert.equal(reads, 2, 'returning to Venues keeps already loaded translation consent');
-      assert.deepEqual(writes, ['/usage/read', '/session/activity'], 'consent retry never saves choices');
+      assert.deepEqual(writes, ['/session/activity'], 'consent retry never saves choices');
     } finally { releaseActivity(); releaseRetry(); await browser.close(); }
   });
 }

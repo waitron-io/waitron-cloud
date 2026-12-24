@@ -18,7 +18,6 @@ import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
 import {PasskeyController} from './passkey-controller.ts';
 import {AccountSecurityController} from './account-security-controller.ts';
-import {UsageController} from './usage-controller.ts';
 import {BillingController} from './billing-controller.ts';
 import {DiagnosticController} from './diagnostic-controller.ts';
 import { render } from 'lit';
@@ -81,7 +80,6 @@ export class PortalApp {
   authenticator: AuthenticatorController;
   actionProof:AccountActionProofController;
   factorCodes: string[] = [];
-  usage: UsageController;
   billing: BillingController;
   diagnostics: DiagnosticController;
   cloudActions:CloudActionsController;
@@ -152,7 +150,6 @@ export class PortalApp {
     this.transfers=new OwnerTransferController(()=>this.draw());
     this.alerts = new AlertController(() => this.draw());
     this.translationConsent = new TranslationConsentController(() => this.draw());
-    this.usage = new UsageController(() => this.draw());
     this.billing = new BillingController(() => this.draw());
     this.diagnostics = new DiagnosticController(() => this.draw());
     this.cloudActions=new CloudActionsController(()=>this.draw());
@@ -174,8 +171,6 @@ export class PortalApp {
     this.installations = new InstallationController(() => {
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
-      this.usage.organisation(this.installations.selectedOrganisation);
-      if (this.accountPage === 'venues' && this.session?.state.kind === 'authenticated' && this.usage.organisationId && !this.usage.loaded) void this.usage.load();
       if(this.remote.installationId&&!this.installations.visible.some(i=>i.installationId===this.remote.installationId
         &&i.canRevoke&&!i.portalRemovedAt&&(!i.revokedAt||this.remote.view?.revoked)))this.remote.close();
       if(this.backups.venueId&&!this.installations.visible.some(i=>i.venueId===this.backups.venueId&&i.canRevoke)){this.backups.close();this.recovery.choose(undefined);}
@@ -208,7 +203,7 @@ export class PortalApp {
       this.businesses.account(undefined);
       this.draw();
     });
-    window.addEventListener('pagehide', () => { this.staffEmail.open(); this.#staffEmailSignin=false; this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.usage.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
+    window.addEventListener('pagehide', () => { this.staffEmail.open(); this.#staffEmailSignin=false; this.sentReports.account(undefined); this.countryFeatureRequests.account(undefined); this.#passkeyAddRequest = undefined; this.ownerRecovery.open(); this.transfers.account(undefined);this.businesses.account(undefined); this.cloudActions.account(undefined); this.operatorVenues.account(undefined); this.actionProof.account(undefined); this.billing.account(undefined); this.remote.account(undefined); this.session.dispose(); this.authenticator.account(undefined); this.authenticator.fence(); this.factorCodes = []; this.fields.password = ''; this.root.querySelectorAll('canvas').forEach(canvas => {canvas.width=0;}); this.pairing.discardLinkedCode(); this.draw(); this.pairing.account(undefined); this.installations.account(undefined); this.backups.account(undefined); this.recovery.account(undefined); this.alerts.account(undefined); this.translationConsent.account(undefined); this.diagnostics.account(undefined); this.passkeys.account(undefined); this.passkeys.fence(); this.security.account(undefined); clearTimeout(this.#timer); }, {once: true});
     window.addEventListener('pageshow', event => {
       if (event.persisted) {
         this.session = this.#session();
@@ -277,7 +272,6 @@ export class PortalApp {
     if(this.path==='/operator/actions'&&ordinary&&!this.cloudActions.loadAttempted)void this.cloudActions.load();
     if(this.path===operatorVenuesPath&&ordinary&&!this.cloudActions.loadAttempted)void this.loadOperatorVenues();
     this.diagnostics.account(ordinary ? state.accountId : undefined);
-    this.usage.account(ordinary ? state.accountId : undefined);
     const billingAccount=ordinary && state.billingTrialAvailable === true ? state.accountId : undefined;
     this.billing.account(billingAccount);
     if ((page === 'billing' || page === 'remoteAccess') && billingAccount && !this.billing.loadAttempted) void this.billing.load();
@@ -291,7 +285,7 @@ export class PortalApp {
     if (state.kind === 'authenticated' && (page === 'account' || enrolling) && !this.passkeys.loaded) void this.passkeys.load();
     this.recovery.account(ordinary ? state.accountId : undefined);
     this.alerts.account(ordinary ? state.accountId : undefined);
-    if (page === 'venues' && ordinary && !this.alerts.loaded && !this.alerts.loadAttempted) void this.alerts.load();
+    if (page === 'account' && ordinary && !this.alerts.loaded && !this.alerts.loadAttempted) void this.alerts.load();
     this.translationConsent.account(ordinary ? state.accountId : undefined);
     if (page === 'venues' && ordinary && !this.translationConsent.loaded && !this.translationConsent.loadAttempted) void this.translationConsent.load();
     this.remote.account(ordinary ? state.accountId : undefined);
@@ -300,7 +294,6 @@ export class PortalApp {
     this.countryFeatureRequests.account(ordinary && page === 'venues' ? state.accountId : undefined);
     this.installations.account(ordinary ? state.accountId : undefined);
     if ((page === 'venues' || page === 'remoteAccess' || this.path === '/recover') && ordinary && !this.installations.loaded) void this.installations.load();
-    if (page === 'venues' && ordinary && this.#venueUsageNeedsLoad) void this.usage.load();
     if (state.kind === 'unavailable') this.pairing.suspend();
     else this.pairing.account(state.kind === 'authenticated' ? state.accountId : undefined, !restricted);
     if (this.path === '/connect' && ordinary && !this.pairing.loaded) void this.pairing.load();
@@ -330,9 +323,6 @@ export class PortalApp {
   get accountPage() {
     const path = this.path === '/' ? '/account' : this.path;
     return Object.hasOwn(accountPages, path) ? accountPages[path as keyof typeof accountPages] : undefined;
-  }
-  get #venueUsageNeedsLoad() {
-    return !!this.usage.organisationId && !this.usage.loaded && !this.usage.error;
   }
   get sessionPage() {
     return !!this.accountPage || ['/connect', '/recover', '/operator/actions',operatorVenuesPath].includes(this.path);
@@ -394,8 +384,8 @@ export class PortalApp {
     if (this.path === '/recover') return Math.max(this.recovery.waiting, this.backups.waiting, this.installations.waiting, this.session.waiting);
     if (this.path === '/connect') return Math.max(this.pairing.waiting, this.session.waiting);
     switch (this.accountPage) {
-      case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.businesses.waiting);
-      case 'venues': return Math.max(this.session.waiting, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.alerts.waiting, this.translationConsent.waiting, this.usage.waiting, this.diagnostics.waiting);
+      case 'account': return Math.max(this.session.waiting, this.authenticator.waiting, this.passkeys.waiting, this.security.waiting, this.transfers.waiting, this.alerts.waiting, this.businesses.waiting);
+      case 'venues': return Math.max(this.session.waiting, this.installations.waiting, this.backups.waiting, this.sentReports.waiting, this.countryFeatureRequests.waiting, this.translationConsent.waiting, this.diagnostics.waiting);
       case 'remoteAccess': return Math.max(this.session.waiting, this.installations.waiting, this.remote.waiting, this.actionProof.waiting);
       case 'billing': return Math.max(this.session.waiting, this.billing.waiting, this.actionProof.waiting);
       case 'staffHistory': return Math.max(this.session.waiting, this.businesses.waiting, this.staffHistory.waiting);
@@ -472,7 +462,7 @@ export class PortalApp {
     const session = this.session;
     const route = this.#route;
     // Keep the actions disabled through the session check that can start the page's guarded reads.
-    const waitForSession = accountPage === 'venues' ? !this.installations.loaded || this.#venueUsageNeedsLoad
+    const waitForSession = accountPage === 'venues' ? !this.installations.loaded
       : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
     this.#routeEntrySession = waitForSession ? session : undefined;
     this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];
@@ -963,7 +953,7 @@ export class PortalApp {
     const input=this.root.querySelector('wt-input[name=ownerTransferEmail]')?.shadowRoot?.querySelector('input')?.value;if(input!==undefined)this.transfers.email=input;
     if(!await this.#requireActionProof())return;
     if(await this.transfers.act(action,this.locale,id)){
-      for(const controller of [this.installations,this.backups,this.sentReports,this.countryFeatureRequests,this.recovery,this.remote,this.alerts,this.translationConsent,this.usage,this.billing,this.diagnostics,this.businesses])controller.account(undefined);
+      for(const controller of [this.installations,this.backups,this.sentReports,this.countryFeatureRequests,this.recovery,this.remote,this.translationConsent,this.billing,this.diagnostics,this.businesses])controller.account(undefined);
       await this.session.check({fresh:true});
     }
   }
@@ -978,7 +968,7 @@ export class PortalApp {
   }
   get logoutWaiting() { return this.session.waiting; }
   // Share admission with the buttons so startup reads cannot leave an enabled, ignored sign-out.
-  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.usage.pending || this.billing.pending || this.authenticator.pending; }
+  get logoutDisabled() { return this.routeEntrySessionPending || this.transfers.pending || ((this.accountPage === 'account' || this.accountPage === 'staffHistory') && this.businesses.pending) || this.pending || !!this.logoutWaiting || this.pairing.pending || this.installations.pending || this.remote.pending || this.recovery.pending || this.security.pending || this.billing.pending || this.authenticator.pending; }
   async logout() {
     if (this.logoutDisabled) return;
     this.sentReports.close();

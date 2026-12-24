@@ -3,7 +3,7 @@ import type {Page,Request} from 'playwright';
 // Record only static endpoint names and timing, never reset tokens, cookies or bodies.
 export function portalTrace(page:Page) {
  const started=performance.now(),events:object[]=[],requests=new WeakMap<Request,number>();
- const paths=new Set(['/api/account/session','/api/account/session/activity','/api/account/login','/api/account/password-reset/request','/api/account/password-reset/complete','/api/account/translation-consent','/api/account/signup/complete','/api/account/usage/read','/api/account/installations','/api/account/backups/list','/api/account/recovery/inspect','/api/account/recovery/approve','/api/account/recovery/replace','/api/account/recovery/close','/api/account/remote-access/status','/api/account/remote-access/dns','/api/account/remote-access/apply',
+ const paths=new Set(['/api/account/session','/api/account/session/activity','/api/account/login','/api/account/password-reset/request','/api/account/password-reset/complete','/api/account/translation-consent','/api/account/signup/complete','/api/account/alerts','/api/account/usage/read','/api/account/installations','/api/account/backups/list','/api/account/recovery/inspect','/api/account/recovery/approve','/api/account/recovery/replace','/api/account/recovery/close','/api/account/remote-access/status','/api/account/remote-access/dns','/api/account/remote-access/apply',
   '/api/account/owner-recovery/complete','/api/account/owner-recovery/email-complete','/api/account/action-proof','/api/account/sessions','/api/account/security/email/verify','/api/account/passkeys','/api/account/passkeys/registration/options','/api/account/passkeys/registration/verify']);
  const record=(event:object)=>{events.push({ms:Math.round(performance.now()-started),...event});if(events.length>100)events.shift();};
  const details=(request:Request)=>{const path=new URL(request.url()).pathname;return paths.has(path)?{method:request.method(),path}:undefined;};
@@ -64,7 +64,7 @@ export async function failPortalWait(page:Page,trace:ReturnType<typeof portalTra
     usage:usage?{pending:flag(usage.pending),loaded:flag(usage.loaded),
      error:failure===undefined?'absent':['limited','unavailable','pairSession','permissionBusiness','forbidden'].includes(failure)?failure:'other',
      waiting:Number.isFinite(usage.waiting)&&usage.waiting>=0?Math.ceil(usage.waiting):'unavailable',
-     organisationSelected:typeof usage.organisationId==='string',hasSummary:usage.summary!==undefined}: {unavailable:true}};
+     organisationSelected:typeof usage.organisationId==='string',hasSummary:usage.summary!==undefined}: undefined};
   })).catch(()=>({unavailable:true})),
   new Promise<{unavailable:true}>(resolve=>{timer=setTimeout(()=>resolve({unavailable:true}),250);}),
  ]).finally(()=>clearTimeout(timer));

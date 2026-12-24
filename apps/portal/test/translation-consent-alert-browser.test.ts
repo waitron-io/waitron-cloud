@@ -28,7 +28,6 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:new Date(Date.now()+3600000).toISOString()}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations}});
-   if(path.endsWith('/usage/read'))return route.fulfill({json:{version:1,organisationId:first,storage:{currentBytes:'0',addedBytes:'0',removedBytes:'0'},transfer:{uploadedBytes:'0',restoredBytes:'0'},operations:{installationCompleted:'0',monitoringProbes:'0'},messages:{sent:'0',failed:'0',expired:'0',cancelled:'0'},latestEventAt:null,measuredThrough:null}});
    if(path.endsWith('/translation-consent')){
     if(route.request().method()==='POST')return route.fulfill({status:writeStatus,json:{error:writeStatus===503?'unavailable':'invalid_input'}});
     if(readStatus!==200)return route.fulfill({status:503,json:{error:'unavailable'}});

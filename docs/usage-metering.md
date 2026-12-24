@@ -17,7 +17,7 @@ The current ledger records:
 
 The snapshot storage total is bytes added minus bytes removed. The transfer totals count snapshot publication and completed snapshot restores. A monitoring result contributes one event for each accepted public or staff observation. Replayed or older observations do not add another event.
 
-Continuous-backup stream bytes are not available from the current durable sources, so they are excluded. Account-level identity mail is excluded because it has no organisation or venue attribution. Restored snapshot bytes begin with receipts written after migration `025_usage_metering.sql`; older recovery rows do not contain a trustworthy restored time and are not backfilled. The portal says so explicitly instead of presenting incomplete history as complete coverage.
+Continuous-backup stream bytes are not available from the current durable sources, so they are excluded. Account-level identity mail is excluded because it has no organisation or venue attribution. Restored snapshot bytes begin with receipts written after migration `025_usage_metering.sql`; older recovery rows do not contain a trustworthy restored time and are not backfilled.
 
 Translation measures are `translation.items_completed`, `translation.input_tokens`,
 `translation.output_tokens` and `translation.cost_micro_usd`. The worker records them in
@@ -48,7 +48,7 @@ DATABASE_URL=postgresql://cloud:replace-password@localhost:5432/cloud \
   pnpm usage:reconcile --status
 ```
 
-Each source reports its last attempted pass and its last proven caught-up time. The customer summary uses the oldest caught-up time only after all four durable sources have completed a pass. Until then, `measuredThrough` is `null` and the portal labels the totals as incomplete. Despite its schema name, this value is scan freshness, not an event-time completeness boundary. A transaction can start before a scan, commit afterwards and contain activity whose occurrence time is older than the scan. That event appears during a later pass.
+Each source reports its last attempted pass and its last proven caught-up time. The server summary uses the oldest caught-up time only after all four durable sources have completed a pass. Until then, `measuredThrough` is `null`. Despite its schema name, this value is scan freshness, not an event-time completeness boundary. A transaction can start before a scan, commit afterwards and contain activity whose occurrence time is older than the scan. That event appears during a later pass.
 
 `--once` performs one pass and exits. To keep reconciling, run the worker:
 
@@ -99,7 +99,7 @@ History cleanup preserves a backup tombstone, restored recovery, installation op
 
 ## Read owner totals
 
-The account portal calls `POST /api/account/usage/read` with the selected organisation ID. The route requires the portal Origin, the session cookie, the session CSRF token and current owner membership. It returns decimal strings so a large byte total does not lose precision in JavaScript.
+The portal does not request or show usage totals. The server still accepts `POST /api/account/usage/read` with an organisation ID. The route requires the portal Origin, the session cookie, the session CSRF token and current owner membership. It returns decimal strings so a large byte total does not lose precision in JavaScript.
 
 These totals are measurements only. They do not define billable units, free allowances, prices, invoices, excess-use behavior or a metering-outage policy. Decide those rules from operating-cost and abuse evidence before connecting any measurement to service enforcement.
 
