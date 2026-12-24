@@ -3736,6 +3736,7 @@ interface Quote {
     now: string | null;             // the new price, for "price"
   }[];
   warnings: { key: string; allergens: AllergenCode[] }[];   // table only
+  stale?: true;                     // only from a change to a dish: see "Changing and cancelling"
 }
 type OrderSent =
   | { orderKey: string; order: OrderView }   // collection
@@ -3904,19 +3905,29 @@ type OrderDecision =
 interface DishChange {
   submissionId: string; billId: string;
   change:
-    | { kind: "cancel" }
-    | { kind: "edit"; options: OptionSelection[]; extras: ExtraSelection[];
+    | { kind: "cancel"; saved: SavedDish }
+    | { kind: "edit"; saved: SavedDish;
+        options: OptionSelection[]; extras: ExtraSelection[];
         quantity: number;           // the same or fewer; more is a new order (Proposed)
         courseId: string | null;    // "Bring it with"; null leaves it where it is
-        expectedPrice: string };    // the row's `price` after the change (Proposed)
+        expectedPrice: string;      // the row's `price` after the change (Proposed)
+        warnings?: Quote["warnings"] };   // the allergy warnings the guest saw; left out means none
 }
+type SavedDish = Pick<DishView, "quantity" | "options" | "extras">;   // as the guest saw them, before the change
 ```
 
 The box checks the dish again in the same step: `409 dish.started {state}` (being prepared, or `sent` in a
 kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`, `409 course.sent`,
 `409 bill.payment_in_progress` or `409 bill.refund_in_progress` ([one waits on the bill](#sending-an-order)),
 `409 bill.covered` (the bill would come to less than the money received and waiting), `409 order.changed` with a
-`Quote`, or `409 bill.closed {billId}` on a bill staff have presented for payment. A guest never sends a held course.
+`Quote` whose `key`s are the `lineId`, or `409 bill.closed {billId}` on a bill staff have presented for payment. After any refusal
+nothing has changed. A guest never sends a held course.
+
+- **The dish is no longer what the guest saw** (watcher, 24 December 2026; A2276, not released): if the row's quantity, options or extras differ from `saved`,
+  a cancel and an edit are both `409 order.changed` with `stale: true`. Its one difference is a `choice`, `lines` is empty, and `total` is `"0.00"`, which is
+  no price. The page says "This dish has changed." and the guest opens the dish again. `dish.gone`, `dish.paid` and `dish.started` come before it.
+- **An edit that brings in an allergen somebody at the table gave** (watcher, the same day) is `409 order.changed` with `warnings`, unless the edit's own
+  `warnings` had it, compared as [on sending](#sending-an-order).
 
 **`POST /_order/api/call`**, table visit, body `{ "what": "waiter" | "bill", "billId": "…" | null }`. Reply `{ table: TableView }`.
 `billId` is the bill the phone has open, and staff are called to the table that bill is at now, also after they moved it. It is `null` until the phone has
