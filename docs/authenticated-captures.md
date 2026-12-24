@@ -74,29 +74,43 @@ with `--test-name-pattern='snapshot place'` for local checks of these paths.
 ## Get told about backup problems
 
 The account server checks once a minute and sends the operator one email a day at most while a venue
-has a backup location, a connected box and any of these problems:
+has a backup location, a box that has not been removed and any of these problems:
 
 - the newest copy with a check result was refused;
-- a copy that reached Cloud more than 24 hours ago is unchecked, and no newer copy has passed;
+- a copy whose upload began more than 24 hours ago is unchecked, and no newer copy has passed;
+- a copy that passed has waited more than 24 hours for its next check, weekly or after the checker
+  changed, and no newer copy has passed;
+- the checker's settings are saved as not release ready and the venue has a copy over 24 hours old;
 - the newest copy is over 256 MB. The limit is 512 MB.
 
 The email lists every such venue by ID, practice venues included. A problem that starts after that
-day's email waits for the next one. When the checker changes, copies that passed the old one do not
-count as unchecked. Only `packages/account-http/src/server-cli.ts` runs this, not the test Cloud's
-own account worker.
+day's email waits for the next one. If copies are refused, or still unchecked a day later, soon after
+a Waitron release, the checker is probably older than the box. Rebuild it from that release and save its
+new policy. The [build script](backup-verifier-containment.md) uses the Waitron version pinned in
+`deploy/backup-verifier/`, so change that first. Only
+`packages/account-http/src/server-cli.ts` runs this, not the test Cloud's own account worker.
+
+**This email does not tell you when a box stops sending copies, or when a venue has never sent one.**
+For real venues, nothing emails you about these. Run [`pnpm operations:status`](operations-status.md)
+and read the `missing` and `stale` counts under `storage`. They do not name the venue.
 
 Before you switch on Cloud backups for a venue:
 
-1. Set `CLOUD_OPERATOR_ACCOUNT_ID` to an account with a verified email address, and restart the account
-   server. If it is empty or that account cannot get email, the only sign is `Cloud backup problems` in
-   the account server's log, once a day.
+1. Set `CLOUD_OPERATOR_ACCOUNT_ID` to an account with a verified email address, and recreate the
+   account server (`compose up -d account` on one host). If it is empty or that account cannot get
+   email, the only sign is `Cloud backup problems` in the account server's log, once a day.
 2. Run the email service (the `email` profile in the
    [one-host stack](../deploy/one-host/README.md)). During the pilot, Amazon accepts one address only,
-   so the operator's account must use [that address](production-email-implementation.md#what-the-owner-allowed).
-3. Give the checker its [private disk space](backup-verifier-containment.md#use-a-private-disk-for-the-venue-level-trial)
-   by setting `CLOUD_VERIFIER_SCRATCH_VOLUME` on the backup worker.
-   Its default 256 MB of memory for working files holds both the copy and the restored database, so it
-   cannot check larger backups.
+   so the operator's account must use [that address](production-email-implementation.md#what-the-live-step-needs).
+   If that account loses its second sign-in step, email cannot restore access, so save its recovery codes
+   first.
+3. Give the checker private disk space: create the disk as in
+   [this section](backup-verifier-containment.md#use-a-private-disk-for-the-venue-level-trial) and set
+   `CLOUD_VERIFIER_SCRATCH_VOLUME` on the backup worker. The default 256 MB of memory for working files
+   cannot check compressed backups, which Waitron has made since #4204. The rest of that section is for
+   the test Cloud: its worker checks test venues only.
+4. Build the checker, and save its policy, from the release the venue's box runs. There is no command for
+   that yet.
 
 Run the tests with:
 

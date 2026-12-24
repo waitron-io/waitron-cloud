@@ -11,10 +11,10 @@ const addressCapLabels={
 };
 const backupProblems={
   en:{refused:'The newest backup with a check result was refused.',
-    unchecked:'A backup more than 24 hours old has not been checked, and no newer one has passed.',
+    unchecked:'A backup more than 24 hours old needs checking, and no newer one has a current pass.',
     large:'The newest backup is over 256 MB. The limit is 512 MB.'},
   es:{refused:'Se rechazó la copia más reciente con resultado de comprobación.',
-    unchecked:'Una copia de más de 24 horas sigue sin comprobar y ninguna más reciente ha pasado la comprobación.',
+    unchecked:'Una copia de más de 24 horas está pendiente de comprobar y ninguna más reciente tiene una comprobación vigente.',
     large:'La copia más reciente supera los 256 MB. El límite es de 512 MB.'},
 };
 const copy = {

@@ -152,13 +152,13 @@ test('the backup problems email lists each venue with what failed in both langua
 - The newest backup with a check result was refused.
 
 Venue ID: ${second}
-- A backup more than 24 hours old has not been checked, and no newer one has passed.
+- A backup more than 24 hours old needs checking, and no newer one has a current pass.
 - The newest backup is over 256 MB. The limit is 512 MB.`});
  assert.deepEqual(mail('es'), {subject: 'Waitron Cloud: problemas con las copias de seguridad', text: `ID del local: ${first}
 - Se rechazó la copia más reciente con resultado de comprobación.
 
 ID del local: ${second}
-- Una copia de más de 24 horas sigue sin comprobar y ninguna más reciente ha pasado la comprobación.
+- Una copia de más de 24 horas está pendiente de comprobar y ninguna más reciente tiene una comprobación vigente.
 - La copia más reciente supera los 256 MB. El límite es de 512 MB.`});
 });
 

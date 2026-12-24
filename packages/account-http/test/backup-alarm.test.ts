@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import {generateKeyPairSync, randomUUID} from 'node:crypto';
 import {after, before, beforeEach, mock, test} from 'node:test';
-import {createLeaseIssuer} from '@waitron-cloud/registration';
-import {admitPointFixture} from '../../backups/test/fixtures/verification.ts';
+import {createLeaseIssuer, transaction} from '@waitron-cloud/registration';
+import {setVerificationPolicy} from '../../backups/src/verification-admission.ts';
+import {admitPointFixture, fixtureImage, fixtureTarget} from '../../backups/test/fixtures/verification.ts';
 import {validBackupAlarmNotice} from '../../registration/src/account-input.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {connectedVenue} from '../../translation/test/fixtures.ts';
@@ -44,6 +45,8 @@ async function copy(venue: Venue, {hours = 1, capturedHours = hours, size = 100,
 }
 const pass = (account: string | undefined = operator, pool = db.pool) =>
   warnAboutBackups(pool, new AccountRateLimiter(pool, db.rateKey), db.outbox, account);
+const changeChecker = (image: string, releaseReady: boolean) =>
+  transaction(db.pool, client => setVerificationPolicy(client, fixtureTarget, image, releaseReady));
 async function emails() {
   const {rows} = await db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice' ORDER BY created_at");
   return rows.map(row => {
@@ -84,17 +87,47 @@ test('healthy venues, copies being deleted and venues without backups send nothi
   const deleting = await venueWithPlace();
   const old = await copy(deleting, {hours: 48}), refused = await copy(deleting, {size: warnAt + 1, result: 'failed'});
   await db.pool.query('UPDATE backup_points SET deleting=true WHERE id=ANY($1)', [[old, refused]]);
-  // The weekly recheck of a good copy is running.
   const checking = await venueWithPlace(), good = await copy(checking, {hours: 170, result: 'verified'});
-  await db.pool.query(`UPDATE backup_jobs SET status='running',claim_id=gen_random_uuid(),lease_until=clock_timestamp()+interval '5 minutes'
-    WHERE target_id=$1`, [good]);
   // This box was offline, so its copy reached Cloud long after it was made.
   await copy(checking, {hours: 1, capturedHours: 100});
   // Changing the checker sends every copy back to be checked again.
-  await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
+  await changeChecker('local.waitron-verifier@sha256:' + '4'.repeat(64), true);
+  // The recheck of a good copy is running.
+  await db.pool.query(`UPDATE backup_jobs SET status='running',claim_id=gen_random_uuid(),available_at=clock_timestamp()-interval '5 minutes',
+    lease_until=clock_timestamp()+interval '5 minutes' WHERE target_id=$1`, [good]);
   await pass();
   assert.deepEqual(await emails(), []);
   assert.equal((await db.pool.query('SELECT 1 FROM account_rate_limits')).rowCount, 0);
+});
+
+test('a passed copy nobody rechecks after a checker change is unchecked until a newer copy passes', async () => {
+  const venue = await venueWithPlace(), old = await copy(venue, {hours: 49, result: 'verified'});
+  const recheckDue = (hours: number) =>
+    db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()-$2*interval '1 hour' WHERE target_id=$1", [old, hours]);
+  await changeChecker('local.waitron-verifier@sha256:' + '4'.repeat(64), true);
+  await pass();
+  await recheckDue(23);
+  await pass();
+  assert.deepEqual(await emails(), []);
+  await recheckDue(25);
+  await pass();
+  const expected = [{venueId: venue.venueId, reasons: ['unchecked']}];
+  assert.deepEqual(await emails(), [expected]);
+  await db.pool.query('DELETE FROM account_rate_limits');
+  await copy(venue, {hours: 1, result: 'verified'});
+  // Admitting the newer copy saved the policy again, which made the old copy's recheck due now.
+  await recheckDue(25);
+  await pass();
+  assert.deepEqual(await emails(), [expected]);
+});
+
+test('a checker that is not release ready leaves passed copies over a day old unchecked', async () => {
+  const venue = await venueWithPlace(), recent = await venueWithPlace();
+  await copy(venue, {hours: 25, result: 'verified'});
+  await copy(recent, {hours: 23, result: 'verified'});
+  await changeChecker(fixtureImage, false);
+  await pass();
+  assert.deepEqual(await emails(), [[{venueId: venue.venueId, reasons: ['unchecked']}]]);
 });
 
 test('a removed box ends its venue\'s warning and a replacement brings it back', async () => {
