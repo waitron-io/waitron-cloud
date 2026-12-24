@@ -83,8 +83,8 @@ for(const source of ['snapshot','continuous'] as const)test(`venue ${source} rec
  }finally{await f.close();}
 });
 
-for(const source of ['snapshot','continuous'] as const)for(const level of ['connected','hosted'] as const)test(`venue ${source} recovery at ${level} releases only its approved data`,async()=>{
- const f=await fixture(source,false,level);try{
+for(const source of ['snapshot','continuous'] as const)for(const level of ['connected','hosted'] as const)test(`venue ${source} recovery at ${level} releases only its approved data`,async context=>{
+ const f=await fixture(source,false,level),info=context.mock.method(console,'info',()=>{});try{
   const before=await f.state(),response=await f.read();assert.equal(response.status,200,await response.clone().text());const body=await response.json();
   if(source==='snapshot'){
    assert.equal(body.version,2);assert.equal(body.point.id,f.point.id);assert.deepEqual(body.location,f.location);assert.equal(body.recoveryKey,f.capture.keys.recoveryKey);assert.equal(body.credentials.secretAccessKey,'synthetic-secret');assert.deepEqual(body.verification.target,f.target.target);
@@ -94,6 +94,7 @@ for(const source of ['snapshot','continuous'] as const)for(const level of ['conn
    assert.equal(kit.version,2);assert.equal(kit.streamId,f.venueId);assert.equal(kit.bucket.secretAccessKey,'synthetic-reader-secret');assert.equal(body.source.kind,'continuous');assert.equal(body.source.sourceNodeId,f.sourceNodeId);
   }
   assert.deepEqual(f.calls,{grant:source==='snapshot'?1:0,reader:source==='continuous'?1:0});assert.deepEqual(await f.state(),f.stateAfterRead(before));
+  assert.deepEqual(info.mock.calls.map(call=>call.arguments),source==='snapshot'?[['Cloud recovery copy released',f.target.id,f.point.id]]:[]);
   assert.equal((await f.db.pool.query('SELECT service_plan FROM organisations WHERE id=$1',[f.scope.organisationId])).rows[0].service_plan,'free');
  }finally{await f.close();}
 });
