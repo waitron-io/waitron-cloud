@@ -34,6 +34,9 @@ test('admin enrols and signs in with a real passkey, reads readiness, and signs 
   await page.goto(origin); assert.equal(await page.getByRole('heading',{name:'Admin sign-in',exact:true}).count(),1);
   const deploy = page.getByRole('button',{name:'Start deployment',exact:true});
   assert.equal(await deploy.count(),0);
+  await page.getByRole('combobox',{name:'Language'}).selectOption('es');
+  assert.doesNotMatch(await page.locator('main').innerText(), /\bpasskeys?\b/i);
+  await page.getByRole('combobox',{name:'Idioma'}).selectOption('en');
   await visuals("signin");
   await page.getByLabel('Enrolment secret',{exact:true}).fill(secret!);
   await page.getByLabel('Enrolment secret',{exact:true}).press('Enter');
