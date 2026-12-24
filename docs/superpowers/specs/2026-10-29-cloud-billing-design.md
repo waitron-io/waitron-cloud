@@ -387,6 +387,10 @@ sounds better").
    a copy that does not sell, file with AEAT or take payments. Its only page is an
    administrator sign-in. Restoring needs no key from the person: Cloud holds it. If nobody
    signs in within 30 minutes, the copy shuts down (driver's call for the limit).
+
+   > 24 December 2026: Restoring a kept backup needs the restaurant's master key. No key means no
+   > restore. See [the contract](../../waitron-integration-contract.md#the-mark-in-each-backup).
+
 7. **The administrator signs in to that copy**, with their own Waitron password and
    authenticator code, which came across in the backup. Cloud never checks staff
    passwords itself. If they hold `node.promote` and the owner's setting is on, they make

@@ -85,9 +85,10 @@ snapshot. This supersedes the topology's section 7.1 assumption that the managed
 service stores only the stream and no additional database copy. Customer-managed
 extra copies remain optional.
 
-Cloud-managed recovery now covers the stream and managed snapshots without a
-separately saved owner key. It must preserve the distinction between backup decryption,
-application vault access and permission to activate a server. The topology's original
+Cloud-managed recovery now covers the stream and managed snapshots. Restoring a kept
+backup needs the restaurant's master key. No key means no restore. Cloud-managed
+recovery must preserve the distinction between backup decryption, application vault
+access and permission to activate a server. The topology's original
 section 7.5 split is superseded by the landed consumers: both restore paths recover the
 source local node identity and run Waitron's restore hooks, while Cloud registers a
 replacement as a distinct installation with fresh credentials. Its point-in-time

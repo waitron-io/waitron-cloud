@@ -257,16 +257,13 @@ safe activation of the replacement with Waitron's recovery logic.
 ### Recovery keys and existing Waitron designs
 
 Confirmed default: Cloud-managed backups, including retained snapshots, support
-recovery through your authorised Cloud account without requiring a separately saved
-encryption key. Cloud must protect and supply the recovery secrets needed by an
+recovery through your authorised Cloud account. Cloud keeps the key that opens the
+database copy. Restoring a kept backup needs the restaurant's master key. No key means
+no restore. Cloud must protect and supply the recovery secrets needed by an
 authorised replacement even when the original server is lost. The recovery service
-therefore has the technical ability to unlock these backups. Staff access still
+therefore has the technical ability to open the database in these backups. Staff access still
 requires the agreed approval and audit controls; service access does not grant staff
 routine access to customer data.
-
-24 December 2026: restoring a retained snapshot also needs the venue's master key, from its recovery pack
-([contract](waitron-integration-contract.md#the-mark-in-each-backup)). Cloud's key opens the database copy,
-but not the sealed `secrets.env` or `backup.env`.
 
 This builds on existing Waitron decisions. The continuous stream uses provider
 encryption under a per-venue key, and the cloud-node design assigns vault-key delivery
