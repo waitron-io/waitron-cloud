@@ -238,3 +238,8 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
 .venue-link span { text-align: end; }
 .venue-link wt-icon { flex: none; color: var(--wt-color-text-muted); }
 .venue-link:hover strong { text-decoration: underline; }
+.restaurant-header { margin-block-end: 1.75rem; }
+.restaurant-title { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.restaurant-title h1 { margin: 0; font-size: 1.375rem; overflow-wrap: anywhere; max-width: calc(100% - 3.25rem); }
+.restaurant-title wt-button { margin-inline-start: auto; }
+.restaurant-header [role="status"] { display: flex; align-items: center; gap: .5rem; font-size: .875rem; font-weight: 600; margin-block-start: .25rem; }

@@ -145,6 +145,23 @@ test('restaurant and remote links open only the requested venue in the second bu
   }
 });
 
+test('a preparation restaurant links back to the business picker even when alone in its business', async t => {
+  const prep = installation('3', 'Zest Café');
+  prep.organisationId = prep.venueId;
+  Object.assign(prep.overview, {preparation: true, organisationName: 'Zest Group'});
+  const {page} = await account(t, true, false, [installation('2', 'Alba'), prep]);
+  await page.goto(origin + '/account/venues/' + prep.venueId);
+  const main = page.locator('main');
+  await main.getByRole('heading', {name: 'Zest Café', exact: true}).waitFor();
+  assert.ok(await main.getByText('Preparation', {exact: true}).isVisible());
+  await main.getByRole('link', {name: 'Venues', exact: true}).click();
+  await page.waitForURL(origin + '/account/venues');
+  await page.locator('#venue-organisation').selectOption(first);
+  await main.getByRole('link', {name: /Alba/}).click();
+  await main.getByRole('heading', {name: 'Alba', exact: true}).waitFor();
+  assert.equal(await main.getByText('Preparation', {exact: true}).count(), 0);
+});
+
 test('a removed restaurant link returns to the list without opening a different restaurant', async t => {
   const stamp = '2026-12-01T10:00:00Z';
   const removed = {...installation('3', 'Gone'), revokedAt: stamp, portalRemovedAt: stamp};
@@ -161,6 +178,7 @@ test('one venue replaces the list address so Back returns to Account', async t =
   await page.goto(origin + '/account');
   await page.getByRole('link', {name: 'Venues', exact: true}).click();
   await page.waitForURL(origin + '/account/venues/' + venue.venueId);
+  assert.equal(await page.locator('main').getByRole('link', {name: 'Venues', exact: true}).count(), 0);
   await page.goBack();
   await page.waitForURL(origin + '/account');
 });
@@ -187,7 +205,10 @@ test('venue links sort by signed name and show the selected box status before de
   await links.first().click();
   await page.waitForURL(origin+'/account/venues/'+live.venueId);
   const venue=page.locator('article.installation');
-  await venue.getByText('Box connected',{exact:true}).waitFor();
+  await page.getByText('Box connected',{exact:true}).waitFor();
+  const cards = page.locator('main wt-card');
+  assert.equal(await cards.getByText('Box connected',{exact:true}).count(),0);
+  assert.equal(await cards.locator('h1, [icon="menu-retry"]').count(),0);
   assert.equal(await venue.count(),1);
   assert.deepEqual(await page.locator("main h1").allTextContents(), ["Alba Bakery"]);
   assert.equal(await page.getByRole("heading",{name:"Alba Bakery",exact:true}).count(),1);

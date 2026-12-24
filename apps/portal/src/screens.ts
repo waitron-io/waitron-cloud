@@ -8,7 +8,7 @@ import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {billingScreen} from './billing-screen.ts';
 import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen} from './authenticator-screen.ts';
 import {recoveryScreen} from './recovery-screen.ts';
-import {installationScreen} from './installation-screen.ts';
+import {installationScreen, restaurantHeader} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
 import {connectScreen} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
@@ -71,6 +71,8 @@ export function screen(app: PortalApp) {
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
   const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
+  const restaurant = signedIn && accountPage === 'venues' && app.venueRoute
+    ? app.installations.visible.find(i => i.venueId === app.venueRoute?.[2]) : undefined;
   const logoutError = signedIn && accountPage && refusal === 'logoutFailed';
   const menuOpen = app.root.querySelector('#account-menu:popover-open');
   const banner = accountPage && (signedIn || (app.path !== '/' && (state.kind === 'checking' || state.kind === 'unavailable'))) ? {
@@ -141,7 +143,8 @@ export function screen(app: PortalApp) {
     ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
-    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
+      <wt-card>${restaurant ? nothing : html`<h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>`}
       ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
         ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
           : html`<p>${c.receiveBusinessSignup}</p>

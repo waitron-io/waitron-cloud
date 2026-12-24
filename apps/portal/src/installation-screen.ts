@@ -11,17 +11,35 @@ import {html,nothing} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
 import type {AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
+function boxState(i:AccountInstallation){
+ const now=Date.now();
+ return i.revokedAt?'accessStopped'
+  :!i.lastContactAt?'accessPending'
+  :Date.parse(i.lastContactAt)<now-300000?'accessOffline'
+  :!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=now?'accessStale':'accessActive';
+}
+
+export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
+ const c=app.copy,controller=app.installations,state=boxState(venue);
+ const multiple=controller.organisations.length>1||controller.visible.length>1;
+ return html`<div class="restaurant-header">
+   ${multiple?html`<a class="tap-link" href="/account/venues" @click=${(e:MouseEvent)=>app.follow(e,'/account/venues')}>${c.venues}</a>`:nothing}
+   <div class="restaurant-title">
+     <h1 tabindex="-1">${app.venueTitle(venue)}</h1>
+     ${venue.overview?.preparation?html`<strong>${c.snapshotPractice}</strong>`:nothing}
+     <wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
+       .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>void controller.load()}></wt-button>
+   </div>
+   <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'muted':'warning'}></dashboard-status-dot>${c[state]}</div>
+ </div>`;
+}
+
 export function installationScreen(app:PortalApp, remoteOnly = false){
  const c=app.copy,controller=app.installations,disabled=controller.pending||!!controller.waiting;
  const venueId=app.venueRoute?.[2];
  const venues=controller.visible.filter(i=>!venueId||i.venueId===venueId).sort((a,b)=>app.venueTitle(a).localeCompare(app.venueTitle(b),app.locale)||a.venueId.localeCompare(b.venueId));
  const list=!remoteOnly&&!venueId;
  const refresh=()=>void controller.load();
- const now=Date.now();
- const boxState=(i:AccountInstallation)=>i.revokedAt?'accessStopped'
-  :!i.lastContactAt?'accessPending'
-  :Date.parse(i.lastContactAt)<now-300000?'accessOffline'
-  :!i.leaseExpiresAt||Date.parse(i.leaseExpiresAt)<=now?'accessStale':'accessActive';
  const venueLink=(i:AccountInstallation)=>{
   const href='/account/venues/'+i.venueId, state=boxState(i);
   const problem=state!=='accessActive'&&state!=='accessPending';
@@ -41,8 +59,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
  const health={unknown:c.healthUnknown,healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
  return html`<section aria-label=${c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
-  ${!remoteOnly&&venueId?html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-    .disabled=${disabled} .loading=${controller.pending} @click=${refresh}></wt-button>`:nothing}
   ${controller.error?html`<p role="alert">${c[controller.error]}</p>`:nothing}${permissionActions(app,controller.error)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
   ${venueId?nothing:controller.organisations.length>1?html`<div class="business-choice"><label for="venue-organisation">${c.chooseOrganisation}</label><select id="venue-organisation" ?disabled=${controller.pending} @change=${(e:Event)=>controller.selectOrganisation((e.target as HTMLSelectElement).value)}>${controller.organisations.map(o=>html`<option value=${o.id} .selected=${o.id===controller.selectedOrganisation}>${o.name}</option>`)}</select></div>`:remoteOnly&&controller.organisations.length?html`<p>${controller.organisations[0]!.name}</p>`:nothing}
@@ -54,7 +70,6 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
       ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
     ` : html`
-    <p role="status">${c[boxState(i)]}</p>
     ${i.revokedAt?html`<p>${c.remoteRevoked}</p>`:nothing}
     <details class="venue-details"><summary>${c.venueDetails}</summary>
     <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
