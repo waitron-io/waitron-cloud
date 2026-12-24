@@ -159,7 +159,8 @@ sales after host loss; a power cut with a sale in flight; and the joint handover
 
 **Online orders (D761).** In the local [gateway tests](../packages/remote-access/test/public-gate.test.ts),
 the gateway refused the 21st collection attempt without an ID from one address and still passed table orders and valid retries.
-Guests who share an address on Wi-Fi or a mobile network share the limit across venues on that gateway. Several addresses can still fill slots. No production trial yet.
+It also refused the 61st collection price check in a minute from one address and still passed table checks and orders (D770).
+Guests who share an address on Wi-Fi or a mobile network share the limit across venues on that gateway. Several addresses can still fill slots or use up the box's price checks. No production trial yet.
 
 **Box tunnel (A951).** The two-venue path works in test. Joint reboot, renewal, revocation, offline
 sales, signed tunnel provisioning, connected-machine isolation and deployment of the lasting gateway
