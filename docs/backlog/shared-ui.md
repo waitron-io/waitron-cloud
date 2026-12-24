@@ -1,6 +1,6 @@
 # Shared UI and signing packages (D579)
 
-Cloud pins UI Core 0.2.161, published from Waitron `433a8381085d91838886a7e9b5a2f11cc1d22571`, in the portal
+Cloud pins UI Core 0.2.163, published from Waitron `c8473b8c53491e9385236f96be84e075f6be319e`, in the portal
 and the UI smoke fixture, which must install the same release. The registration package pins the signing
 release. Venue controls and brand delivery remain in Waitron.
 
