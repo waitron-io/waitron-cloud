@@ -643,9 +643,12 @@ test('Spanish report requires the verified origin and business day', () => {
 test('invoice renders the Spanish copy, duplicate and privacy notice with the signed PDF', () => {
  const {body, detached} = invoice({...common, locale: 'es-ES', token: ''});
  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
- assert.equal(rendered.subject, 'Factura A/1');
- assert.match(rendered.text, /Adjuntamos la factura A\/1, de 12,34/);
- assert.match(rendered.text, /Duplicado/i);
+ assert.equal(rendered.subject, 'Factura A/1 · DUPLICADO');
+ assert.match(rendered.text, /^Cafe Norte\nFactura A\/1 · DUPLICADO\nTotal\n12,34 €/);
+ assert.match(rendered.html!, /Factura A\/1 <span[^>]*>DUPLICADO<\/span>/);
+ assert.match(rendered.html!, /<strong[^>]*>12,34 €<\/strong>/);
+ assert.match(rendered.html!, /href="mailto:privacy@example.test"/);
+ assert.match(rendered.html!, /href="https:\/\/privacy.example.test"/);
  assert.match(rendered.text, /Agencia Tributaria/);
  assert.match(rendered.text, /privacy@example\.test/);
  assert.deepEqual(rendered.attachments, [{filename: 'A-1.pdf', contentType: 'application/pdf',
@@ -670,11 +673,15 @@ test('a stored order link is formatted only in the exact order address shape', (
  const render = (link?: {orderUrl: unknown}) => relayTemplate({...body, facts: {...body.facts, ...link}, detached,
   managementOrigin: 'https://manage.example.test'});
  const plain = render(), address = 'https://cafe.example.test/_order/o/';
- assert.deepEqual(Object.keys(plain), ['subject', 'text', 'attachments']);
+ assert.deepEqual(Object.keys(plain), ['subject', 'text', 'html', 'attachments']);
+ assert.doesNotMatch(plain.html!, /View order/);
+ assert.doesNotMatch(plain.text, /View order/);
+ assert.match(plain.html!, /Cafe &amp; Bar<\/h2>/);
  for (const size of [16, 512]) {
   const orderUrl = address + 'k'.repeat(size), linked = render({orderUrl});
-  assert.equal(linked.text, `${plain.text}\n\nView order: ${orderUrl}`);
-  assert.match(linked.html!, /for €12\.34\. Cafe &amp; Bar\n/);
+  assert.equal(linked.text, plain.text.replace('\n\nData protection', '\n\nView order:\n' + orderUrl + '\n\nData protection'));
+  assert.ok(linked.html!.includes('href="' + orderUrl + '"'));
+  assert.match(linked.html!, /Cafe &amp; Bar<\/h2>.*€12\.34.*View order.*Data protection/s);
  }
  for (const orderUrl of [address + 'k'.repeat(15), address + 'k'.repeat(513), address + 'k'.repeat(16) + '"',
   address + 'k'.repeat(16) + '\n', 'http' + address.slice(5) + 'k'.repeat(16), 42, null]) {
@@ -684,4 +691,24 @@ test('a stored order link is formatted only in the exact order address shape', (
 
 test('Spanish security notices translate passkeys', () => {
   for (const change of Object.values(securityChanges)) assert.doesNotMatch(change.es, /\bpasskeys?\b/i);
+});
+
+test('the original simplified invoice omits the copy badge and personal details', () => {
+ const {body, detached} = invoice({...common, locale: 'en-GB', token: ''});
+ const original = relayTemplate({...body, facts: {...body.facts, duplicate: false, invoiceType: 'F2'},
+  detached, managementOrigin: 'https://manage.example.test'});
+ assert.equal(original.subject, 'Simplified invoice A/1');
+ assert.match(original.html!, /Simplified invoice A\/1<\/h3>/);
+ assert.doesNotMatch(original.html! + original.text, /duplicate|privacy|Data protection/i);
+});
+
+test('Ready highlights the pickup number in the guest language', () => {
+ for (const [locale, label] of [['en','Your number'], ['es','Tu número'], ['ca','El teu número'], ['gl','O teu número']] as const) {
+  const ready = relayTemplate({...common, version: 2, class: 'collection_ready', locale,
+   facts: {orderNumber: 42}, managementOrigin: 'https://manage.example.test'});
+  assert.match(ready.subject, /42/);
+  assert.equal(ready.text, ready.subject + '\nCafe Norte');
+  assert.ok(ready.html?.includes(label + '<br><strong'));
+  assert.match(ready.html!, />42<\/strong>/);
+ }
 });

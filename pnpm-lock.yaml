@@ -166,6 +166,9 @@ importers:
       '@waitron-io/contract':
         specifier: 0.2.165
         version: 0.2.165
+      '@waitron-io/ui-core':
+        specifier: 0.2.177
+        version: 0.2.177(lit@3.3.3)
       nodemailer:
         specifier: ^10.0.10
         version: 10.0.10
