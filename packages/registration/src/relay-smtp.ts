@@ -2,7 +2,7 @@ import type {RelayFailedReason} from '@waitron-io/contract';
 import {connect,type Socket} from 'node:net';
 import nodemailer from 'nodemailer';
 import {mailDayTime} from './mail-dates.ts';
-import {relayBody,relayDailyReportLink,relayDetachedContent,relayHoursLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
+import {relayBody,relayDailyReportLink,relayDetachedContent,relayNoticeLink,relayOrderHost,type RelayContent} from './relay-payload.ts';
 import {relayCollectionReady,relayDailyReport,relayInvoice} from './relay-paid-templates.ts';
 import {relayStaffNotice} from './relay-staff-notices.ts';
 import {localRelaySender} from './venue-mail-sender.ts';
@@ -43,9 +43,10 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  if(body.version===2&&body.class!=='invoice'){
   const {subject,text}=relayStaffNotice(body);
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
-  const link=relayHoursLink(body,managementOrigin);
+  const link=relayNoticeLink(body,managementOrigin);
   if(!link)return {subject,text,html};
-  const label=body.locale.startsWith('es')?'Revisar horas':'Review hours';
+  const spanish=body.locale.startsWith('es');
+  const label=body.class==='box_alert'?(spanish?'Abre Copias de seguridad':'Open Backups'):spanish?'Revisar horas':'Review hours';
   return {subject,text:text+'\n'+label+': '+link+'\n',html:html+'<p><a href="'+escape(link)+'">'+label+'</a></p>'};
  }
  if(body.version!==1)throw new Error('relay_unavailable');

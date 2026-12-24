@@ -355,8 +355,8 @@ can use the remaining allowance and delay a password reset until the next hour.
 | `box_alert`, `storage.space_low` or `storage.disk_full` | `code` alone. |
 | `box_alert`, `backup.archives_deleted` | `code`, positive safe integer `count`, `date` (oldest backup), `lastDate` (newest backup). |
 | `box_alert`, `backup.run_stopped` | `code`, nonnegative safe integers `neededBytes` and `availableBytes`. |
-| `box_alert`, `backup.overdue` | `code`, `failing` (at least one entry) and `others` (can be empty). Each `failing` entry has `place` and exactly one of `lastGood` or `failingSince`, and can add `refused: true` when the storage refused the box access. Each `others` entry has `lastGood` and a `place` other than `spare` or `stream`, or is `{place: "spare", upToDate: true}` or `{place: "stream", upToDate: true}`. |
-| `box_alert`, `backup.resumed` | `code`, `working` (at least one entry, each with `place` and `day`) and `failing` (can be empty, each with `place` alone). |
+| `box_alert`, `backup.overdue` | `code`, optional `backupsUrl`, `failing` (at least one entry) and `others` (can be empty). Each `failing` entry has `place` and exactly one of `lastGood` or `failingSince`, and can add `refused: true` when the storage refused the box access. Each `others` entry has `lastGood` and a `place` other than `spare` or `stream`, or is `{place: "spare", upToDate: true}` or `{place: "stream", upToDate: true}`. |
+| `box_alert`, `backup.resumed` | `code`, optional `backupsUrl`, `working` (at least one entry, each with `place` and `day`) and `failing` (can be empty, each with `place` alone). |
 | `box_alert`, `upgrade.rolled_back` | `code`, `fromVersion` (restored version), `toVersion` (attempted version). Waitron release versions use `major.minor.patch` and may have an `-alpha.n`, `-beta.n` or `-rc.n` suffix, up to 50 characters. |
 | `box_alert`, `clock.corrected` | `code`, UTC ISO `before` and `after` with milliseconds, `beforeOffsetMinutes` and `afterOffsetMinutes` (whole minutes from -840 to 840), signed safe integer `stepMs`, `source` (`admin`, `staff` or `setup`), boolean `unverified`. Verified corrections may have a `person` label. Verified staff corrections may also have a `device` label. Both use the account notice label bounds. |
 | `certificate_reminder` | `date`, `stage` (`due` or `expired`), and nonnegative safe integer `daysLeft` for `due` only. Zero means expiry is later today. |
@@ -373,6 +373,11 @@ box) and `stream` (the continuous copy). A place can appear once in the whole me
 is the day of the last good backup. Send `failingSince`, the day of the first
 failure, when no good backup is known. `day` is the day of the backup that worked
 again. All three are days in the venue's time zone. Both codes are free.
+
+Both codes can also add `backupsUrl`: the grant's verified management origin
+followed by exactly `/backup`. Any other address returns `400 invalid_message`.
+The email then ends with “Open Backups” or “Abre Copias de seguridad” and the
+link. Leave the field out when the address opens only on the venue's own network.
 
 A free venue without a mail server gets no email when the box clock is unusable.
 A box with that clock cannot sign within Cloud's existing 60-second window.

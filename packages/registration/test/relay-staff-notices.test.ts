@@ -403,6 +403,46 @@ test('backup emails refuse unknown or repeated places, extra fields, bad days an
   }
 });
 
+const backupsUrl = 'https://manage.example.test/backup';
+
+for (const [facts, locale, subject, line, label] of [
+  [overdue, 'en-GB', 'A backup has stopped working',
+    'Not working:\n\nOff-box storage: last good backup 21 Dec 2026.', 'Open Backups'],
+  [overdue, 'es-ES', 'Una copia de seguridad ha dejado de funcionar',
+    'No funciona:\n\nAlmacenamiento fuera del servidor: última copia correcta el 21 dic 2026.', 'Abre Copias de seguridad'],
+  [resumed, 'en-GB', 'A backup is working again',
+    'Working again: Off-box storage, last good backup 25 Dec 2026.', 'Open Backups'],
+  [resumed, 'es-ES', 'Una copia de seguridad vuelve a funcionar',
+    'Vuelve a funcionar: Almacenamiento fuera del servidor, última copia correcta el 25 dic 2026.', 'Abre Copias de seguridad'],
+] as const) {
+  test(`the ${facts.code} email in ${locale} ends with the link to Backups`, () => {
+    const submitted = {...common, locale, class: 'box_alert', facts: {...facts, backupsUrl}};
+    const body = relayBody(JSON.stringify(submitted), true);
+    assert.deepEqual(body, submitted);
+    assert.equal(paidRelayMessage(body), false);
+    assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), {
+      subject,
+      text: `Cafe Norte\n\n${line}\n\n${label}: ${backupsUrl}\n`,
+      html: ['Cafe Norte', ...line.split('\n\n'), `<a href="${backupsUrl}">${label}</a>`].map(part => `<p>${part}</p>`).join(''),
+    });
+  });
+}
+
+test('backup emails refuse a link that is not the Backups page at the verified address', () => {
+  const render = (facts: object) => relayTemplate({
+    ...relayBody(JSON.stringify({...common, locale: 'en-GB', class: 'box_alert', facts}), true),
+    managementOrigin: 'https://manage.example.test',
+  });
+  for (const facts of [overdue, resumed]) {
+    for (const link of ['https://unverified.example.test/backup', 'https://manage.example.test/', backupsUrl + '/',
+      backupsUrl + '?extra=1', backupsUrl + '#extra', 'http://manage.example.test/backup', 'https://user@manage.example.test/backup',
+      'javascript:alert(1)', '/backup', '', null, `https://${'a'.repeat(260)}/backup`]) {
+      assert.throws(() => render({...facts, backupsUrl: link}), {code: 'invalid_message'}, String(link));
+    }
+  }
+  assert.throws(() => render({code: 'storage.space_low', backupsUrl}), {code: 'invalid_message'});
+});
+
 const hoursOrigin = 'https://manage.example.test';
 const attendance = {class: 'attendance_question', facts: {businessDay: '2026-01-02', missing: 'both'}};
 const hours = {class: 'monthly_hours_reminder', facts: {

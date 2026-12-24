@@ -42,11 +42,11 @@ type ClockFacts = {
   device?: string;
 };
 type BackupPlace = keyof typeof backupPlaces;
-type BackupFacts =
+type BackupFacts = {backupsUrl?: string} & (
   | {code: 'backup.overdue';
       failing: (({place: BackupPlace; lastGood: string} | {place: BackupPlace; failingSince: string}) & {refused?: true})[];
       others: ({place: Exclude<BackupPlace, 'spare' | 'stream'>; lastGood: string} | {place: 'spare' | 'stream'; upToDate: true})[]}
-  | {code: 'backup.resumed'; working: {place: BackupPlace; day: string}[]; failing: {place: BackupPlace}[]};
+  | {code: 'backup.resumed'; working: {place: BackupPlace; day: string}[]; failing: {place: BackupPlace}[]});
 type BoxAlertFacts =
   | BackupFacts
   | {code: 'storage.space_low' | 'storage.disk_full'}
@@ -96,10 +96,15 @@ export function paidRelayMessage(body: RelayBody): boolean {
     ].includes(body.facts.code));
 }
 
-export function relayHoursLink(body: RelayBody, managementOrigin: string): string | undefined {
-  if (body.class !== 'monthly_hours_reminder') return;
-  const link = new URL('/hours', managementOrigin).href;
-  if (link !== body.facts.hoursUrl) messageError('invalid_message');
+/** The Dashboard link a staff notice carries, refused unless it is the page at the verified origin. */
+export function relayNoticeLink(body: RelayBody, managementOrigin: string): string | undefined {
+  let path: string, sent: string;
+  if (body.class === 'monthly_hours_reminder') [path, sent] = ['/hours', body.facts.hoursUrl];
+  else if (body.class === 'box_alert' && 'backupsUrl' in body.facts && body.facts.backupsUrl !== undefined)
+    [path, sent] = ['/backup', body.facts.backupsUrl];
+  else return;
+  const link = new URL(path, managementOrigin).href;
+  if (link !== sent) messageError('invalid_message');
   return link;
 }
 
@@ -174,6 +179,11 @@ function backupEntries(value: unknown, seen: Set<string>, valid: (entry: Record<
 function datedBackup(entry: Record<string, unknown>, field: string, extra: string[] = []): boolean {
   return exact(entry, ['place', field, ...extra]) && calendarDate(entry[field]);
 }
+/** An older box, or one whose address opens only on its own network, sends no link. */
+function backupFacts(facts: Record<string, unknown>, fields: string[]): boolean {
+  const linked = Object.hasOwn(facts, 'backupsUrl');
+  return exact(facts, linked ? [...fields, 'backupsUrl'] : fields) && (!linked || plainUrl(facts.backupsUrl, 259));
+}
 function validBoxAlert(facts: unknown): boolean {
   if (!object(facts)) return false;
   switch (facts.code) {
@@ -201,7 +211,7 @@ function validBoxAlert(facts: unknown): boolean {
         && whole(facts.neededBytes, 0) && whole(facts.availableBytes, 0);
     case 'backup.overdue': {
       const seen = new Set<string>();
-      return exact(facts, ['code', 'failing', 'others'])
+      return backupFacts(facts, ['code', 'failing', 'others'])
         && backupEntries(facts.failing, seen, entry => {
           const refused = Object.hasOwn(entry, 'refused');
           return (!refused || entry.refused === true)
@@ -212,7 +222,7 @@ function validBoxAlert(facts: unknown): boolean {
     }
     case 'backup.resumed': {
       const seen = new Set<string>();
-      return exact(facts, ['code', 'working', 'failing'])
+      return backupFacts(facts, ['code', 'working', 'failing'])
         && backupEntries(facts.working, seen, entry => datedBackup(entry, 'day')) && facts.working.length > 0
         && backupEntries(facts.failing, seen, entry => exact(entry, ['place']));
     }
