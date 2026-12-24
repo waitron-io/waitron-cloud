@@ -3921,6 +3921,9 @@ Asking again while the call still stands changes nothing, so it has no `submissi
 **`POST /_order/api/cancel`**, an order's key, body `{ submissionId }`. It cancels a paid collection order
 and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` fills in once SumUp has
 confirmed. `409 order.cannot_cancel {state}` once preparation is due to start, or if it was never paid.
+`409 order.refund_unavailable {phone}` if SumUp is not connected, so the box cannot send the refund: nothing changed. `phone` is the one
+on the restaurant's receipt, a string or `null`. The page says "The order could not be cancelled." and shows the number if there is one
+(watcher, 24 December 2026; lane J's part of A2280, not released).
 An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying). Pressing **Menu** after
 a payment has started [gives it up sooner](#paying), once SumUp has cancelled that payment.
 
