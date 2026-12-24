@@ -3923,7 +3923,7 @@ and refunds it in full. Reply `OrderView` with `state: "cancelled"`; `refunded` 
 confirmed. `409 order.cannot_cancel {state}` once preparation is due to start, or if it was never paid.
 `409 order.refund_unavailable {phone}` if SumUp is not connected, so the box cannot send the refund. `phone` is the one
 on the receipt of the order's department, a string or `null`. The page says "The order could not be cancelled." and shows the number if there is one
-(watcher, 24 December 2026; A2280, not released).
+(watcher, 24 December 2026; A2280, Waitron [#7095](https://github.com/clintongormley/waitron/pull/7095), not released).
 An unpaid order needs no cancelling: it expires at `payBy`, unless it is an [unanswered copy](#paying). Pressing **Menu** after
 a payment has started [gives it up sooner](#paying), once SumUp has cancelled that payment.
 

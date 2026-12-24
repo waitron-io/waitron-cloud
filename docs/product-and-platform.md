@@ -258,11 +258,11 @@ safe activation of the replacement with Waitron's recovery logic.
 
 Confirmed default: Cloud-managed backups, including retained snapshots, support
 recovery through your authorised Cloud account. Cloud keeps the key that opens the
-database copy. Restoring a retained snapshot also needs the venue's master key, from its
+database copy. Restoring also needs the venue's master key, from its
 recovery pack ([contract](waitron-integration-contract.md#the-mark-in-each-backup)). No key
 means no restore. Cloud must protect the key it keeps and supply it to an authorised
 replacement even when the original server is lost. The recovery service therefore has the
-technical ability to open the database in a retained snapshot. Staff access still
+technical ability to open the database in these backups. Staff access still
 requires the agreed approval and audit controls; service access does not grant staff
 routine access to customer data.
 
@@ -284,7 +284,7 @@ TLS private keys distinct in the integration contract. Authorising managed recov
 does not settle which individual secrets are captured or change the proposed
 venue-only custody of staff TLS private keys. Define per-secret capture, delivery
 and replacement rules, and test recovery without the original server or a saved
-backup key (a retained snapshot also needs the venue's master key). The backup format and module restore hooks remain Waitron's responsibility.
+backup key (the venue's master key is still needed). The backup format and module restore hooks remain Waitron's responsibility.
 
 ## Venue identity and server replacement
 

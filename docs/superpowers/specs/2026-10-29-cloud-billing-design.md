@@ -388,9 +388,10 @@ sounds better").
    administrator sign-in. Restoring needs no key from the person: Cloud holds it. If nobody
    signs in within 30 minutes, the copy shuts down (driver's call for the limit).
 
-   > 24 December 2026: "needs no key from the person" is no longer true. The emergency start
-   > needs the venue's master key typed in, also from the live stream (owner, 21 November 2026).
-   > No key means no restore.
+   > 24 December 2026: "needs no key from the person" is no longer true. The venue's master key,
+   > typed in, replaces the emergency code in this section, and nothing starts without it (owner,
+   > 21 November 2026,
+   > [Waitron A1323](https://github.com/clintongormley/waitron/blob/main/docs/backlog/box.md#a1323-one-master-key-for-the-venue)).
 
 7. **The administrator signs in to that copy**, with their own Waitron password and
    authenticator code, which came across in the backup. Cloud never checks staff
