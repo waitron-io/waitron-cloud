@@ -221,7 +221,7 @@ ${link.href}`};
   }
   if(kind==='email_changed'){
     const subject=locale==='en'?'Your Waitron Cloud email changed':'Tu correo de Waitron Cloud ha cambiado';
-    return {subject,text:[subject,locale==='en'?'Existing sessions have ended. If you did not make this change, contact support.':'Se han cerrado las sesiones existentes. Si no has realizado este cambio, contacta con soporte.',new URL('/forgot-password',origin).href].join('\n')};
+    return {subject,text:[subject,locale==='en'?'Existing sessions have ended. If you did not make this change, contact support.':'Se han cerrado las sesiones existentes. Si no has realizado este cambio, contacta con soporte.','',locale==='en'?'Reset password:':'Restablecer contraseña:',new URL('/forgot-password',origin).href].join('\n')};
   }
   if(kind==='email_change'){
     if(!('token' in message)||!/^[A-Za-z0-9_-]{43}$/.test(message.token)||!Number.isFinite(Date.parse(message.expiresAt)))throw new Error('Invalid account email');
@@ -273,7 +273,7 @@ ${link.href}`};
       : message.state==='open'?`${issues[message.issue]}\n${status}`
       : (locale==='es'?'La condición que provocó esta alerta ya no está presente. ':'The condition that caused this alert is no longer present. ')+status;
     const when=(value:string,label:string)=>`${label}: ${mailDateTime(value,locale)}.`;
-    return {subject,text:[subject,'',`${locale==='es'?'Local':'Venue'}: ${message.venueId}`,labels[message.issue],detail,...(message.checkedAt?['',when(message.checkedAt,locale==='es'?'Última comprobación externa':'Last external check')]:[]),'',new URL('/account',origin).href].join('\n')};
+    return {subject,text:[subject,'',`${locale==='es'?'ID del local':'Venue ID'}: ${message.venueId}`,labels[message.issue],detail,...(message.checkedAt?['',when(message.checkedAt,locale==='es'?'Última comprobación externa':'Last external check')]:[]),'',new URL('/account',origin).href].join('\n')};
   }
   if (kind === 'password_changed') {
     const link = new URL('/forgot-password', origin);

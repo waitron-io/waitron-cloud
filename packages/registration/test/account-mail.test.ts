@@ -40,6 +40,7 @@ for(const locale of ['en','es'] as const)test(`email change verification and not
   assert.ok(check.text.includes(`/account#change=${token}&lang=${locale}`));assert.ok(check.text.includes(linkExpiry[locale]));
   const notice=accountMail(new URL('https://cloud.example'),'email_changed',{email:'old@example.test',locale});
   assert.equal(notice.subject,locale==='en'?'Your Waitron Cloud email changed':'Tu correo de Waitron Cloud ha cambiado');
+  assert.match(notice.text,locale==='en'?/Reset password:\nhttps:/ : /Restablecer contraseña:\nhttps:/);
   assert.doesNotMatch(notice.text,/token=/);assert.ok(notice.text.includes('/forgot-password'));
 });
 for (const locale of ['en', 'es'] as const) for (const kind of ['verification', 'password_reset', 'password_changed'] as const) {

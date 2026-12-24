@@ -57,12 +57,16 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
   :(spanish?'Confirma tu correo en Waitron':'Confirm your Waitron email');
  const expiryDate=body.class==='email_change'?body.codeExpiresAt:body.expiresAt;
  const expiry=mailDayTime(expiryDate,body.locale,body.timeZone);
- const expiryLine=`${spanish?'Caduca':'Expires'}: ${expiry}\n`;
+ const zone=new Intl.DateTimeFormat(spanish?'es-ES':'en-GB',{timeZone:body.timeZone,timeZoneName:'short'})
+  .formatToParts(new Date(expiryDate)).find(part=>part.type==='timeZoneName')!.value;
+ const expiryLine=`${spanish?'Caduca':'Expires'}: ${expiry} (${zone})\n`;
  const codeLabel=spanish?'Código':'Code';
+ const invitationNote=body.class==='invitation'
+  ?(spanish?'\nSi no esperabas esta invitación, puedes ignorarla.\n':'\nIf you weren’t expecting this invitation, you can ignore it.\n'):'';
  const heading=`${body.displayName}\n\n${subject}\n`;
  if(body.class!=='email_change'&&'code' in body){
-  const label=body.class==='invitation'?(spanish?'Contraseña temporal':'Temporary password')
-   :pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code'):codeLabel;
+  const label=pinRecovery?(spanish?'Código de recuperación del PIN':'PIN recovery code')
+   :(spanish?'Contraseña temporal':'Temporary password');
   const text=`${heading}${label}: ${body.code}\n${expiryLine}`;
   if(body.class==='password_reset'){
    const directions=pinRecovery
@@ -77,12 +81,12 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
     `Panel: ${origin.origin}\nInicia sesión con tu correo electrónico y escribe la contraseña temporal en el campo «Contraseña». Después elegirás tu propia contraseña.`
    :'Enter these six digits on your till.\n\n'+
     `Dashboard: ${origin.origin}\nSign in with your email and enter the temporary password in the “Password” field. You’ll choose your own password next.`;
-  return {subject,text:`${text}\n${directions}\n`};
+  return {subject,text:`${text}\n${directions}\n${invitationNote}`};
  }
  const link=new URL(body.class==='email_change'?'/':'/manage/account',origin);
  if(body.class!=='email_change'){link.search=new URLSearchParams({token:body.token,purpose:body.class}).toString();link.hash=new URLSearchParams({email:body.recipient}).toString();}
  const codeLine=body.class==='email_change'?`${codeLabel}: ${body.code}\n`:'';
- return {subject,text:`${heading}${link.href}\n${codeLine}${expiryLine}`};
+ return {subject,text:`${heading}${link.href}\n${codeLine}${expiryLine}${invitationNote}`};
 }
 
 /** The disposable loopback capture uses the sender supplied by the relay worker. */

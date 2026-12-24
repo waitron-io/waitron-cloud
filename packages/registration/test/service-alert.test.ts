@@ -10,7 +10,7 @@ test('service alert payloads require literal enums and bounded identities',()=>{
 for(const locale of ['en','es'] as const)test('service mail renders fixed '+locale+' incident and recovery copy',()=>{
  for(const state of ['open','recovered'] as const){
   const mail=accountMail(new URL('https://cloud.example.test'),'service_alert',{...message,issue:'disconnected',state,locale});
-  assert(mail.text.includes(message.venueId));assert(mail.text.includes('https://cloud.example.test/account'));assert(!mail.text.includes('token='));assert(!mail.text.includes(message.incidentId));
+  assert(mail.text.includes((locale==='es'?'ID del local: ':'Venue ID: ')+message.venueId));assert(mail.text.includes('https://cloud.example.test/account'));assert(!mail.text.includes('token='));assert(!mail.text.includes(message.incidentId));
   assert.match(mail.subject,locale==='es'?/local|comprobación/:/venue/);
   if(state==='recovered')assert(mail.text.includes(locale==='es'?'Contacto con Cloud':'Contact with Cloud'));
   assert(mail.text.includes(locale==='es'?'En Cloud, abre Locales para consultar el estado actual de los servicios.':'In Cloud, open Venues to check current service status.'));
