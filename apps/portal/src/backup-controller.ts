@@ -26,7 +26,11 @@ export class BackupController {
  get downloading(){return !!this.#download;}
  get exportManifest(){return this.#exportManifest;}
  get error(){return this.downloadError??this.#listError;}
- get downloadable(){return this.page?.exitDownloadAvailable===true&&this.page.points.some(point=>point.id===this.selected&&point.verification==='verified');}
+ canDownload(action:BackupDownload){
+  const point=this.page?.points.find(p=>p.id===this.selected);
+  return !!point&&(action==='download'?this.page?.exportAvailable===true:
+   this.page?.exitDownloadAvailable===true&&point.verification==='verified');
+ }
  selectContinuous(){if(this.page?.continuousRecovery){this.cancelDownload();this.selectedSource='continuous';this.#changed();}}
  // The catalogue default covers older pages without binding the recovery to a copy.
  get hasCheckedSnapshot(){return !!this.page?.defaultPointId;}
@@ -38,7 +42,7 @@ export class BackupController {
  resumeDownloadProof(){this.#finishProof?.(true);}
  async download(action:BackupDownload,refreshProof?:()=>Promise<boolean>){
   const venueId=this.venueId,pointId=this.selected;
-  if(!this.#account||!venueId||!pointId||!this.downloadable||this.pending||this.#download||this.waiting)return;
+  if(!this.#account||!venueId||!pointId||!this.canDownload(action)||this.pending||this.#download||this.waiting)return;
   if(action==='download-manifest'){
    if(this.#exportManifest)saveBackupBlob(new Blob([JSON.stringify(this.#exportManifest)+'\n'],{type:'application/json'}),
     `waitron-backup-${pointId}.manifest.json`);
@@ -61,7 +65,7 @@ export class BackupController {
    }
   };
   try{
-   const result=await downloadDatabase(venueId,pointId,transfer.signal,{kind:action==='download'?'archive':undefined,renewProof});
+   const result=await downloadDatabase(venueId,pointId,transfer.signal,{capturedAt:action==='download'?this.page!.points.find(p=>p.id===pointId)!.capturedAt:undefined,renewProof});
    if(transfer.signal.aborted)return;
    if(result.ok){
     if(result.value)this.#exportManifest=result.value.manifest;

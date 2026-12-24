@@ -45,7 +45,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   let expired=false;
   const flag=async(route:import('playwright').Route)=>{
    const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),
-    ...(serviceEnded?{exitRecovery:{effectiveEndAt,deadlineAt,expired}}:{}),...(expired?{}:{exitDownloadAvailable:true})}});
+    ...(serviceEnded?{exitRecovery:{effectiveEndAt,deadlineAt,expired}}:{}),...(expired?{}:{exportAvailable:true,exitDownloadAvailable:true})}});
   };
   const checkDates=async()=>{
    for(const [label,instant,shown] of [[endedLabel,effectiveEndAt,locale==='en'?'1 Jan 2026 12:00':'1 ene 2026 12:00'],[deadlineLabel,deadlineAt,locale==='en'?'1 Apr 2026 12:00':'1 abr 2026 12:00']] as const){
@@ -69,9 +69,18 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    assert.deepEqual(route.request().postDataJSON(),{kind:'recovery',code:'1'.repeat(32)});
    proof=true;return route.fulfill({status:204});
   });
-  const payload={gzip:true,keyRecords:[numberedKeyRecord]};
+  const payload={keyRecords:[numberedKeyRecord]};
   const archive=backupBytes(payload),key=recoveryKey+'\n';
   const manifest=backupManifest(archive);
+  const bytes=Buffer.from(await readFile(new URL('./fixtures/waitron-version-2.backup.b64',import.meta.url),'utf8'),'base64');
+  const filename=`waitron-20260101T120000Z-box-${verifiedId}.backup.enc`;
+  await page.route('**/api/account/backups/export',route=>{
+   assert.equal(route.request().method(),'POST');assert.ok(route.request().headers()['x-csrf-token']);
+   const body=route.request().postDataJSON();assert.equal(body.venueId,v.venueId);
+   if(body.pointId!==verifiedId)return route.fulfill({status:400,json:{error:'restore_key_unavailable'}});
+   return route.fulfill({body:bytes,contentType:'application/octet-stream',headers:{
+    'content-length':String(bytes.length),'content-disposition':`attachment; filename="${filename}"`}});
+  });
   for(const [action,body,contentType] of [['download',archive,'application/octet-stream'],['download-key',key,'text/plain; charset=utf-8'],['download-manifest',manifest,'application/json']] as const){
    await page.route('**/api/account/backups/'+action,route=>{
     assert.equal(route.request().method(),'POST');assert.ok(route.request().headers()['x-csrf-token']);
@@ -89,6 +98,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await checkDates();assert.equal(await ended.count(),0);
   await choices.selectOption({index:0});
   assert.equal(await saveManifest.count(),0);
+  assert.equal(await saveDatabase.count(),0);
+  assert.equal(await saveArchive.count(),1);
   await warning.waitFor();
   await choices.selectOption(verifiedId);
   await page.getByText(locale==='en'?'Later changes may be missing.':'Puede que falten cambios posteriores.',{exact:true}).waitFor();
@@ -111,19 +122,28 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   };
   await page.waitForTimeout(1200);
   assert.equal(await page.evaluate(stageIsPresent,true),true);
+  const capturedAt=(await f.db.pool.query('SELECT captured_at FROM backup_points WHERE id=$1',[verifiedId])).rows[0].captured_at.toISOString();
   const [copy]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveArchive.click()]);
-  assert.equal(copy.suggestedFilename(),`waitron-backup-${verifiedId}.backup.enc`);
+  assert.equal(copy.suggestedFilename(),filename);
   const saved=await readFile((await copy.path())!);
   assert.deepEqual(openBackupExport(saved),backupPayload(payload));
   await page.getByText('2026-11-23 · 227W',{exact:true}).waitFor();
   const [checksum]=await Promise.all([page.waitForEvent('download',{timeout:5000}),saveManifest.click()]);
   assert.equal(checksum.suggestedFilename(),`waitron-backup-${verifiedId}.manifest.json`);
   assert.deepEqual(JSON.parse(await readFile((await checksum.path())!,'utf8')),{
-   ...JSON.parse(manifest),archiveVersion:2,archiveSha256:createHash('sha256').update(saved).digest('hex'),
+   ...JSON.parse(manifest),capturedAt,archiveVersion:2,archiveSha256:createHash('sha256').update(saved).digest('hex'),
    masterKeyId:'0011223344556677',masterKeyDay:'2026-11-23',
   });
   await captureWindow('saved');
   await choices.selectOption({index:0});
+  let unexpected=0;
+  const count=()=>{unexpected++;};
+  page.on('download',count);
+  await saveArchive.click();
+  await page.getByText(c.snapshotRestoreKeyUnavailable,{exact:true}).waitFor();
+  await captureWindow('missing');
+  page.off('download',count);
+  assert.equal(unexpected,0);
   await choices.selectOption(verifiedId);
   assert.equal(await saveManifest.isDisabled(),true);
   if(locale==='en'){
@@ -206,8 +226,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
     page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true}).click()]);
    assert.deepEqual(await readFile((await resumed.path())!),largeDatabase);
    const [encrypted]=await Promise.all([page.waitForEvent('download',{timeout:15000}),saveArchive.click()]);
-   assert.deepEqual(openBackupExport(await readFile((await encrypted.path())!)),backupPayload(largePayload));
-   assert.deepEqual(offsets,[0,piece,piece,0,piece]);assert.equal(releases,3);
+   assert.deepEqual(await readFile((await encrypted.path())!),bytes);
+   assert.deepEqual(offsets,[0,piece,piece]);assert.equal(releases,2);
   }
   expired=true;
   await page.getByRole('button',{name:refresh,exact:true}).click();

@@ -82,3 +82,17 @@ for(const [status,cause] of [[408,'Interrupted'],[413,'Size'],[415,'Format']] as
  assert.equal(c.error,`snapshotsRequest${cause}`);assert.equal(c.pending,false);assert.equal(c.page,page);
  assert.deepEqual(calls,[{path:'/backups/list',body:{venueId:venue,...(next?{cursor:'next'}:{})}}]);
 });
+
+test('owners can export every listed result without raw database access',()=>{
+ const c=new BackupController(()=>{});
+ c.selected=venue;
+ for(const verification of ['pending','failed','verified'] as const){
+  c.page={venueId:venue,points:[{...point,retention:'daily',protection:null,verification}],nextCursor:null,defaultPointId:null,continuousRecovery:null,exportAvailable:true};
+  assert.equal(c.canDownload('download'),true);
+  assert.equal(c.canDownload('download-database'),false);
+  c.page.exitDownloadAvailable=true;
+  assert.equal(c.canDownload('download-database'),verification==='verified');
+  delete c.page.exportAvailable;
+  assert.equal(c.canDownload('download'),false);
+ }
+});

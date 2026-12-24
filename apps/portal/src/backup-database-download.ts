@@ -86,9 +86,9 @@ export function saveBackupBlob(file: Blob, name: string) {
 }
 
 export async function downloadDatabase(venueId: string, pointId: string, signal: AbortSignal,
-    {kind,renewProof}: {kind?:'archive';renewProof?:()=>Promise<boolean>} = {}): Promise<ApiResult<BackupExport | undefined>> {
-  const attempt = crypto.randomUUID(), filename = `waitron-backup-${pointId}.${kind==='archive'?'backup.enc':'venue.db'}`;
-  const request = () => ({venueId, pointId, attempt, csrfToken: browserCsrfToken(),kind});
+    {capturedAt,renewProof}: {capturedAt?:string;renewProof?:()=>Promise<boolean>} = {}): Promise<ApiResult<BackupExport | undefined>> {
+  const attempt = crypto.randomUUID(), kind = capturedAt ? 'archive' as const : undefined;
+  const request = () => ({venueId, pointId, attempt, csrfToken: browserCsrfToken(),kind,capturedAt});
   async function saveWithoutDisk() {
     if (kind !== 'archive') return refused('database_storage_unavailable');
     signal.throwIfAborted();
@@ -96,7 +96,7 @@ export async function downloadDatabase(venueId: string, pointId: string, signal:
     if (!result.ok) return result;
     if (!result.value?.file) return refused('database_storage_unavailable');
     signal.throwIfAborted();
-    saveBackupBlob(result.value.file, filename);
+    saveBackupBlob(result.value.file, result.value.filename);
     return result;
   }
   try {
@@ -119,7 +119,7 @@ export async function downloadDatabase(venueId: string, pointId: string, signal:
         if (!result.ok) return result;
         signal.throwIfAborted();
         if (result.value?.file) {
-          saveBackupBlob(result.value.file, filename);
+          saveBackupBlob(result.value.file, result.value.filename);
           return result;
         }
         const staging = await root.getDirectoryHandle(backupDownloadDirectory);
@@ -130,7 +130,7 @@ export async function downloadDatabase(venueId: string, pointId: string, signal:
         const url = URL.createObjectURL(file);
         const link = document.createElement('a');
         link.href = url;
-        link.download = filename;
+        link.download = result.value?.filename ?? `waitron-backup-${pointId}.venue.db`;
         link.click();
         const timer = setTimeout(() => {
           revokeSavedFile?.();

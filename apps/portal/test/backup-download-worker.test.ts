@@ -14,32 +14,35 @@ let browser: Browser;
 before(async () => { browser = await chromium.launch(); });
 after(async () => { await browser?.close(); });
 
-for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag', 'oversized database', 'oversized download', 'quota', 'interrupted staging', 'ranged', 'bad range', 'range proof', 'encrypted ranges', 'bad encrypted digest', 'repeated range proof', 'failed release', 'Waitron version 2', 'missing key record', 'malformed key record', 'duplicate key record', 'duplicate key fields', 'restore without disk', 'ranged restore without disk', 'restore wrong tag', 'restore quota']) {
+for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag', 'oversized database', 'oversized download', 'quota', 'interrupted staging', 'ranged', 'bad range', 'range proof', 'repeated range proof', 'failed release', 'Waitron version 2', 'missing key record', 'restore without disk', 'oversized restore without disk', 'restore quota']) {
   test(`database worker handles ${scenario}`, async () => {
     const fixedFrame = scenario === 'Waitron version 2';
     const memoryOnly = scenario.endsWith('without disk');
-    const refusedRecord = scenario.endsWith('key record') || scenario === 'duplicate key fields';
-    const restore = fixedFrame || memoryOnly || refusedRecord || ['encrypted ranges','bad encrypted digest','restore wrong tag','restore quota'].includes(scenario);
-    const ranged = ['ranged','bad range','range proof','encrypted ranges','bad encrypted digest','repeated range proof','failed release','ranged restore without disk','restore quota'].includes(scenario);
-    const quota = scenario === 'quota' ? 1024 ** 2 : scenario === 'restore quota' ? 10 * 1024 ** 2 : undefined;
-    const untrusted = scenario === 'restore wrong tag';
+    const refusedRecord = scenario === 'missing key record';
+    const restore = fixedFrame || memoryOnly || refusedRecord || scenario==='restore quota';
+    const ranged = ['ranged','bad range','range proof','repeated range proof','failed release'].includes(scenario);
+    const quota = scenario.endsWith('quota') ? 1024 ** 2 : undefined;
+    const untrusted = scenario === 'wrong tag';
     const sizeMiB = ({'quota': 2, 'oversized download': 17} as Record<string,number>)[scenario] ?? 0;
     const database = ranged ? Buffer.concat([venueDatabase, Buffer.alloc(4 * 1024 ** 2)]) : venueDatabase;
-    const [keyLine, ...identityLines] = numberedKeyRecord.split('\n');
-    const keyRecords = scenario === 'missing key record' || !restore ? [] : scenario === 'duplicate key record' ?
-      [keyLine!, identityLines.join('\n')] : scenario === 'duplicate key fields' ? [numberedKeyRecord + keyLine] : scenario === 'malformed key record' ?
-      [numberedKeyRecord.replace('2026-11-23', '2026-02-30')] : [numberedKeyRecord];
-    const payloadOptions = {gzip: memoryOnly || untrusted || ['gzip','quota'].includes(scenario), keyRecords,
+    const payloadOptions = {gzip: untrusted || ['gzip','quota'].includes(scenario),
       ...(scenario === 'oversized database' ? {databaseLength: 512 * 1024 ** 2 + 1} : {}),
       ...(sizeMiB ? {database: Buffer.concat([venueDatabase, Buffer.alloc(sizeMiB * 1024 ** 2)])} : {database})};
     const archive = backupBytes(payloadOptions);
     if (scenario.endsWith('wrong tag')) archive[33]! ^= 1;
-    const manifest = backupManifest(['wrong digest','bad encrypted digest'].includes(scenario) ? Buffer.from('different archive') : archive);
+    const manifest = backupManifest(scenario==='wrong digest' ? Buffer.from('different archive') : archive);
     const offsets:number[] = [], requests:string[] = [];
     let releases = 0;
     const server = createServer(async (req, res) => {
       if (req.url?.startsWith('/api/account/backups/')) requests.push(req.url.split('/').at(-1)!);
       switch (req.url) {
+        case '/api/account/backups/export': {
+          if(refusedRecord){res.writeHead(400,{'Content-Type':'application/json'}).end('{"error":"restore_key_unavailable"}');return;}
+          const fixed=Buffer.from(await readFile(new URL('./fixtures/waitron-version-2.backup.b64',import.meta.url),'utf8'),'base64');
+          const bytes=scenario==='restore quota'?Buffer.concat([fixed,Buffer.alloc(2**21)]):fixed;
+          res.writeHead(200,{'Content-Type':'application/octet-stream','Content-Length':scenario.startsWith('oversized')?2**25:bytes.length,
+            'Content-Disposition':'attachment; filename="waitron-20260101T120000Z-test-box-test-point.backup.enc"'}).end(bytes);return;
+        }
         case '/empty': res.writeHead(200, {'Content-Type':'text/html'}).end('<title>Storage inspection</title>'); return;
         case '/worker-observe-decompression.js':
           res.writeHead(200, {'Content-Type':'text/javascript'}).end(`
@@ -51,14 +54,6 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
         case '/worker-no-disk.js':
           res.writeHead(200, {'Content-Type':'text/javascript'}).end(`
             navigator.storage.getDirectory = async () => { throw new DOMException('Disk unavailable', 'SecurityError'); };
-            importScripts('/backup-download-worker.js');
-          `); return;
-        case '/worker-fixed-random.js':
-          res.writeHead(200, {'Content-Type':'text/javascript'}).end(`
-            crypto.getRandomValues = bytes => {
-              if (bytes.length === 28) { bytes.fill(24, 0, 16); return bytes.fill(42, 16); }
-              return bytes.fill(bytes.length === 16 ? 24 : 42);
-            };
             importScripts('/backup-download-worker.js');
           `); return;
         case '/worker-probe.js':
@@ -110,8 +105,8 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
         const session = await page.context().newCDPSession(page);
         await session.send('Storage.overrideQuotaForOrigin', {origin, quotaSize: quota});
       }
-      const result = await page.evaluate(async ({interrupted,ranged,restore,fixedFrame,memoryOnly,untrusted}) => {
-        const worker = new Worker(interrupted ? '/worker-probe.js' : fixedFrame ? '/worker-fixed-random.js' :
+      const result = await page.evaluate(async ({interrupted,ranged,restore,memoryOnly,untrusted}) => {
+        const worker = new Worker(interrupted ? '/worker-probe.js' :
           memoryOnly ? '/worker-no-disk.js' : untrusted ? '/worker-observe-decompression.js' : '/backup-download-worker.js');
         let released = false;
         let decompressed = false;
@@ -125,7 +120,7 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
             clearTimeout(timeout); resolve(data);
           };
           worker.onerror = () => reject(new Error('Database worker failed to load'));
-          worker.postMessage({venueId:'test-venue', pointId:'test-point', csrfToken:'fixture', attempt:'test-attempt',...(restore?{kind:'archive'}:{}),memoryOnly});
+          worker.postMessage({venueId:'test-venue', pointId:'test-point', csrfToken:'fixture', attempt:'test-attempt',...(restore?{kind:'archive',capturedAt:'2026-01-01T12:00:00.000Z'}:{}),memoryOnly});
         });
         if (interrupted) {
           if (!reply.written) throw new Error('Archive finished before interruption');
@@ -145,7 +140,7 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
           reader.readAsDataURL(file);
         }) : undefined;
         return {ok:reply.ok, code:reply.code, files, sha256, released, decompressed, manifest:reply.value?.manifest, bytes};
-      },{interrupted:scenario === 'interrupted staging',ranged,restore,fixedFrame,memoryOnly,untrusted});
+      },{interrupted:scenario === 'interrupted staging',ranged,restore,memoryOnly,untrusted});
       if (scenario === 'interrupted staging') {
         await page.close();
         const inspector = await context.newPage();
@@ -166,14 +161,14 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
         return;
       }
       assert.ok(result);
-      if (memoryOnly && ranged) {
+      if (restore) assert.deepEqual(requests,['export']);
+      if (scenario==='oversized restore without disk') {
         assert.equal(result.code,'download_too_large');
         assert.equal(result.ok,false);
-        assert.deepEqual(requests,['download-manifest','download-key','download']);
       } else if (memoryOnly) {
         assert.equal(result.ok, true, 'a small restore backup can be saved without disk staging');
         assert.deepEqual(result.files, []);
-        assert.deepEqual(openBackupExport(Buffer.from(result.bytes!, 'base64')), backupPayload(payloadOptions));
+        assert.deepEqual(openBackupExport(Buffer.from(result.bytes!, 'base64')), backupPayload({keyRecords:[numberedKeyRecord]}));
         assert.equal(result.sha256, result.manifest?.archiveSha256);
       } else if (refusedRecord) {
         assert.equal(result.code, 'restore_key_unavailable');
@@ -196,20 +191,13 @@ for (const scenario of ['raw', 'gzip', 'truncated', 'wrong digest', 'wrong tag',
       } else if (scenario === 'restore quota') {
         assert.equal(result.ok,false);
         assert.equal(result.code,'database_storage_unavailable');
-        assert.deepEqual(offsets,[0,4194304]);
-        assert.equal(releases,1);
         assert.deepEqual(result.files,[]);
       } else if (ranged) {
-        assert.equal(result.ok,!['bad range','bad encrypted digest','repeated range proof'].includes(scenario));
+        assert.equal(result.ok,!['bad range','repeated range proof'].includes(scenario));
         assert.deepEqual(offsets,scenario==='bad range'?[0]:scenario==='range proof'?[0,4194304,4194304]:scenario==='repeated range proof'?[0,0]:[0,4194304]);
         assert.equal(releases,1);
         assert.equal(result.released,scenario!=='failed release');
-        if (result.ok && restore) {
-          const bytes = Buffer.from(result.bytes!, 'base64');
-          assert.equal(bytes[4], 2, 'downloaded archive frame version');
-          assert.deepEqual(openBackupExport(bytes), backupPayload(payloadOptions));
-          assert.equal(result.sha256, result.manifest?.archiveSha256);
-        } else if (result.ok) assert.equal(result.sha256,createHash('sha256').update(database).digest('hex'));
+        if (result.ok) assert.equal(result.sha256,createHash('sha256').update(database).digest('hex'));
         else assert.deepEqual(result.files,[]);
       } else {
         assert.equal(result.ok,false);

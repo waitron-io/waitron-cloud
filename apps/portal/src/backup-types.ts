@@ -26,9 +26,9 @@ export function validBackupRangeStage(value:unknown):value is BackupRangeStage{
   typeof size==='number'&&Number.isSafeInteger(size)&&size>0&&size<=backupArchiveLimit;
 }
 export const backupDownloadDirectory = 'waitron-backup-download';
-export interface DatabaseDownloadRequest {venueId: string; pointId: string; attempt: string; csrfToken: string;kind?:'archive';memoryOnly?:boolean;}
+export interface DatabaseDownloadRequest {venueId: string; pointId: string; attempt: string; csrfToken: string;kind?:'archive';capturedAt?:string;memoryOnly?:boolean;}
 export interface BackupExport {
- file?:Blob;
+ filename:string;file?:Blob;
  manifest: {archiveManifestVersion:1;archiveVersion:2;capturedAt:string;archiveSha256:string;
    masterKeyId:string;masterKeyDay:string;laterChanges:'unknown'};
 }

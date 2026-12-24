@@ -1,5 +1,4 @@
 import {scryptAsync} from '@noble/hashes/scrypt.js';
-import {hkdf} from '@noble/hashes/hkdf.js';
 import {sha256} from '@noble/hashes/sha2.js';
 import {bytesToHex} from '@noble/hashes/utils.js';
 import forge from 'node-forge/lib/forge.js';
@@ -27,12 +26,8 @@ const expansionLimit = 4 * 1024 ** 3;
 const databaseLimit = 512 * 1024 ** 2;
 const databaseTooLarge = new Error('Database exceeds size limit');
 const downloadInterrupted = new Error('Download interrupted');
-const restoreKeyUnavailable = new Error('No usable numbered backup key');
 const frameBytes = 49;
-const restorePrefixBytes = 55;
-const tagBytes = 16;
 const text = new TextDecoder('utf-8', {fatal: true});
-const encoder = new TextEncoder();
 const binary = forge.util.binary.raw;
 type Failure = Extract<ApiResult<never>,{ok:false}>;
 const refused = (code = 'database_open_failed'): Failure => ({ok: false, status: 503, code, retryAfterMs: 0});
@@ -158,84 +153,29 @@ async function extractDatabase(plaintext: ReturnType<typeof stagedPlaintext>, wr
   if (!found) throw new Error('Missing venue entry');
 }
 
-async function readRestoreKey(plaintext: ReturnType<typeof stagedPlaintext>) {
-  const fields = ['WAITRON_BACKUP_RECOVERY_KEY', 'WAITRON_BACKUP_KEY_NUMBER',
-    'WAITRON_BACKUP_MASTER_KEY_ID', 'WAITRON_BACKUP_MASTER_KEY_DAY'];
-  const values = new Map<string, string>();
-  let found = false;
-  await visitArchive(plaintext, async (name, length, input) => {
-    if (name !== 'secrets/backup.env') return false;
-    if (found || length > 16 * 1024) throw restoreKeyUnavailable;
-    found = true;
-    const bytes = await input.exact(length);
-    try {
-      for (const line of text.decode(bytes).split('\n')) {
-        const equals = line.indexOf('=');
-        const field = line.slice(0, equals);
-        if (equals < 0 || !fields.includes(field)) continue;
-        if (values.has(field)) throw restoreKeyUnavailable;
-        values.set(field, line.slice(equals + 1));
-      }
-    } catch { throw restoreKeyUnavailable; }
-    finally { bytes.fill(0); }
-    return true;
-  });
-  const [encoded, number, masterKeyId, masterKeyDay] = fields.map(field => values.get(field) ?? '');
-  const keyNumber = Number(number);
-  const day = Date.parse(masterKeyDay!);
-  if (!/^[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/.test(encoded!) || !/^[1-9]\d{0,9}$/.test(number!) ||
-      keyNumber > 0xffffffff || !/^[a-f0-9]{16}$/.test(masterKeyId!) || !/^\d{4}-\d{2}-\d{2}$/.test(masterKeyDay!) ||
-      !Number.isFinite(day) || new Date(day).toISOString().slice(0, 10) !== masterKeyDay) throw restoreKeyUnavailable;
-  return {backupKey: Uint8Array.from(atob(encoded!.replaceAll('-', '+').replaceAll('_', '/')), char => char.charCodeAt(0)),
-    keyNumber, masterKeyId: masterKeyId!, masterKeyDay: masterKeyDay!};
-}
-
-async function sha256OfFile(file: SyncFile, length: number) {
-  const input = readBytes(stagedStream(file), length);
-  const digest = sha256.create();
+async function saveExport(request:DatabaseDownloadRequest):Promise<ApiResult<BackupExport>> {
+  const {venueId,pointId,csrfToken,capturedAt,attempt,memoryOnly}=request;
+  const reply=await accountRequest<Response>('/backups/export',{venueId,pointId},undefined,csrfToken);
+  if(!reply.ok)return reply;
+  const {headers,body}=reply.value;
+  const length=Number(headers.get('content-length'));
+  const filename=/^attachment; filename="(waitron-[0-9]{8}T[0-9]{6}Z-[a-zA-Z0-9_-]+\.backup\.enc)"$/.exec(headers.get('content-disposition')??'')?.[1];
+  if(!body||!filename?.endsWith('-'+pointId+'.backup.enc')||!capturedAt||!Number.isSafeInteger(length)||length<=71)return refused();
+  if(length>(memoryOnly?archiveLimit:databaseLimit+22))return refused('download_too_large');
+  const input=readBytes(body,length,downloadInterrupted);
+  const memory=memoryOnly?memoryFile(length):undefined;
+  const output=memory??await openFile(await downloadDirectory(attempt,true),'backup.enc');
   try {
-    if (!await input.take(length, bytes => digest.update(bytes)) || await input.take(1, () => {})) throw downloadInterrupted;
-    return bytesToHex(digest.digest());
-  } finally { await input.close(); }
-}
-
-async function sealRestore(plaintext: ReadableStream<Uint8Array>, record: Awaited<ReturnType<typeof readRestoreKey>>,
-    output: SyncFile, length: number) {
-  // Waitron authenticates the entire version 2 prefix, including the numbered key identity.
-  const header = new Uint8Array(restorePrefixBytes);
-  header.set([87, 66, 75, 49, 2]);
-  header.set(Uint8Array.from(record.masterKeyId.match(/../g)!, byte => Number.parseInt(byte, 16)), 5);
-  new DataView(header.buffer).setUint32(13, record.keyNumber);
-  header.set(encoder.encode(record.masterKeyDay), 17);
-  crypto.getRandomValues(header.subarray(27));
-  const key = hkdf(sha256, record.backupKey, header.subarray(27, 43), encoder.encode('waitron.archive.v2'), 32);
-  let cipher;
-  try { cipher = forge.cipher.createCipher('AES-GCM', binary.encode(key)); }
-  finally { key.fill(0); }
-  cipher.start({iv: binary.encode(header.subarray(43)), additionalData: binary.encode(header), tagLength: 128});
-  writer(output)(header);
-  const write = writer(output, header.length + tagBytes);
-  const input = readBytes(plaintext, length);
-  const flush = () => write(Uint8Array.from(binary.decode(cipher.output.getBytes())));
-  try {
-    if (!await input.take(length, chunk => {
-      try { cipher.update(forge.util.createBuffer(binary.encode(chunk))); flush(); }
-      finally { chunk.fill(0); }
-    }) || await input.take(1, () => {}) || !cipher.finish()) throw downloadInterrupted;
-    flush();
-    writer(output, header.length)(Uint8Array.from(binary.decode(cipher.mode.tag.getBytes())));
-    return await sha256OfFile(output, header.length + tagBytes + length);
-  } finally { await input.close(); }
-}
-
-async function exportRestore(staging: SyncFile, open: Awaited<ReturnType<typeof authenticate>>, output: SyncFile,
-    length: number, capturedAt: string): Promise<BackupExport['manifest']> {
-  const record = await readRestoreKey(stagedPlaintext(staging, open()));
-  try {
-    const archiveSha256 = await sealRestore(stagedPlaintext(staging, open()).raw, record, output, length - frameBytes);
-    return {archiveManifestVersion: 1, archiveVersion: 2, capturedAt, archiveSha256,
-      masterKeyId: record.masterKeyId, masterKeyDay: record.masterKeyDay, laterChanges: 'unknown'};
-  } finally { record.backupKey.fill(0); }
+    const header=await input.exact(27);
+    if(text.decode(header.subarray(0,5))!=='WBK1\x02')throw downloadInterrupted;
+    const digest=sha256.create(),write=writer(output);
+    const append=(chunk:Uint8Array)=>{digest.update(chunk);write(chunk);};
+    append(header);
+    if(!await input.take(length-header.length,append)||await input.take(1,()=>{}))throw downloadInterrupted;
+    return {ok:true,value:{filename,file:memory?new Blob([memory.bytes],{type:'application/octet-stream'}):undefined,
+      manifest:{archiveManifestVersion:1,archiveVersion:2,capturedAt,archiveSha256:bytesToHex(digest.digest()),
+        masterKeyId:bytesToHex(header.subarray(5,13)),masterKeyDay:text.decode(header.subarray(17)),laterChanges:'unknown'}}};
+  } finally {output.close();await input.close();}
 }
 
 type RangeBatch = Omit<DatabaseDownloadRequest,'kind'> & {kind:'batch';stage:BackupRangeStage;offset:number;end:number};
@@ -314,12 +254,14 @@ async function openDatabase(request:DatabaseDownloadRequest):Promise<ApiResult<B
    if(reply.ok)self.postMessage({kind:'released'});
   }
   try {
+    if(kind==='archive'){
+      if(!request.memoryOnly)root=await navigator.storage.getDirectory();
+      return await saveExport(request);
+    }
     const manifest=await accountRequest<Blob>('/backups/download-manifest',body,undefined,csrfToken);
     if(!manifest.ok)return manifest;
-    const {archiveManifestVersion,archiveSha256,capturedAt}=JSON.parse(await manifest.value.text());
+    const {archiveManifestVersion,archiveSha256}=JSON.parse(await manifest.value.text());
     if(archiveManifestVersion!==1||typeof archiveSha256!=='string'||!/^[a-f0-9]{64}$/.test(archiveSha256))return refused();
-    if (kind === 'archive' && (typeof capturedAt !== 'string' || !Number.isFinite(Date.parse(capturedAt)) ||
-        new Date(capturedAt).toISOString() !== capturedAt)) return refused();
     const key=await accountRequest<Blob>('/backups/download-key',body,undefined,csrfToken);
     if(!key.ok)return key;
     const passphrase=await key.value.text();
@@ -336,13 +278,6 @@ async function openDatabase(request:DatabaseDownloadRequest):Promise<ApiResult<B
     if(!Number.isSafeInteger(length)||length<=frameBytes||!stage&&(!response?.body||length>archiveLimit)){
       return refused(length>archiveLimit?'download_too_large':undefined);
     }
-    if (kind === 'archive' && response?.body) {
-      const staging = memoryFile(length);
-      const open = await authenticate(response.body,length,passphrase.slice(0,-1),archiveSha256,writer(staging));
-      const output = memoryFile(length - frameBytes + restorePrefixBytes + tagBytes);
-      const manifest = await exportRestore(staging, open, output, length, capturedAt);
-      return {ok:true,value:{manifest,file:new Blob([output.bytes], {type:'application/octet-stream'})}};
-    }
     root = await navigator.storage.getDirectory();
     const directory=await downloadDirectory(attempt,true);
     if(stage){
@@ -351,22 +286,15 @@ async function openDatabase(request:DatabaseDownloadRequest):Promise<ApiResult<B
       await release();
     }
     const staging = await openFile(directory, 'archive.wbk');
-    let value: BackupExport | undefined;
     try {
       const open = await authenticate(response?.body??stagedStream(staging),length,passphrase.slice(0,-1),archiveSha256,
         response?writer(staging):()=>{});
-      if(kind==='archive'){
-        const output = await openFile(directory, 'backup.enc');
-        try { value = {manifest:await exportRestore(staging, open, output, length, capturedAt)}; }
-        finally { output.close(); }
-      } else {
-        const output = await openFile(directory, 'venue.db');
-        try { await extractDatabase(stagedPlaintext(staging, open()), writer(output)); }
-        finally { output.close(); }
-      }
+      const output = await openFile(directory, 'venue.db');
+      try { await extractDatabase(stagedPlaintext(staging, open()), writer(output)); }
+      finally { output.close(); }
     } finally { staging.close(); }
     await directory.removeEntry('archive.wbk');
-    return {ok: true, value};
+    return {ok: true, value:undefined};
   } catch (error) {
     if (root) await removeDatabaseDownload(root);
     throw error;
@@ -381,7 +309,7 @@ self.addEventListener('message', (event: MessageEvent<DatabaseDownloadRequest|Ra
     return;
   }
   void openDatabase(event.data).then(result => self.postMessage(result), error => {
-    self.postMessage(refused(error === databaseTooLarge ? 'download_too_large' : error === restoreKeyUnavailable ? 'restore_key_unavailable'
+    self.postMessage(refused(error === databaseTooLarge ? 'download_too_large'
       : error === downloadInterrupted ? 'network_error' : databaseStorageRefusal(error)));
   });
 }, {once: true});
