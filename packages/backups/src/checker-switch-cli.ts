@@ -8,8 +8,8 @@ const run=(command:string,args:string[])=>execFileSync(command,args,{encoding:'u
 const [version='',...extra]=process.argv.slice(2),{WAITRON_CHECKOUT,DATABASE_URL}=process.env;
 
 function commit():string|undefined{
- const ref=/^v\d+\.\d+\.\d+(-rc\.\d+)?$/.test(version)?'refs/tags/'+version:/^[a-f0-9]{40}$/.test(version)?version:undefined;
- if(ref)try{return run('git',['-C',WAITRON_CHECKOUT!,'rev-parse','--verify','--quiet',ref+'^{commit}']);}catch{}
+ const ref=/^v(0|[1-9]\d*)(\.(0|[1-9]\d*)){2}(-(alpha|beta|rc)\.(0|[1-9]\d*))?$/.test(version)?'refs/tags/'+version:/^[a-f0-9]{40}$/.test(version)?version:undefined;
+ if(ref)try{return run('git',['--no-replace-objects','-C',WAITRON_CHECKOUT!,'rev-parse','--verify','--quiet',ref+'^{commit}']);}catch{}
  return undefined;
 }
 function build(revision:string):BuiltChecker{
@@ -33,9 +33,9 @@ if(extra.length||!WAITRON_CHECKOUT||!DATABASE_URL||!process.env.NODE_AUTH_TOKEN)
 }else if(!revision){
  console.error(`Unknown Waitron version: ${version}\nNothing changed.`);process.exitCode=1;
 }else{
- const pool=new Pool({connectionString:DATABASE_URL,max:1,connectionTimeoutMillis:5000,statement_timeout:30000});
- // An idle connection can drop during a long build; the next query opens another or reports its own failure.
+ // An idle connection can drop during a long build, so every query opens its own.
+ const pool=new Pool({connectionString:DATABASE_URL,max:1,maxUses:1,connectionTimeoutMillis:5000,statement_timeout:30000});
  pool.on('error',()=>{});
- if(!await switchChecker(pool,()=>build(revision),ask,console.log))process.exitCode=1;
+ if(!await switchChecker(pool,()=>build(revision),ask,(line,failed)=>(failed?console.error:console.log)(line)))process.exitCode=1;
  await pool.end();
 }

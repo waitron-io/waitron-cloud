@@ -728,7 +728,8 @@ image upgrade. The standard feedback command keeps its own production policy.
 ## Rehearse backup on the Amazon test Cloud
 
 Use the exact [Amazon test verifier build](backup-verifier-containment.md#build-the-verifier-for-the-amazon-test-box),
-with `--commit "$revision"` in place of `--amazon-test`. That gives the image ID that the checker switch below saves.
+with `--commit "$revision"` in place of `--amazon-test`. Build it on the machine you will run the checker switch from: the switch saves the ID it builds,
+and a build on another machine can have a different one.
 Transfer the image privately and confirm its full `sha256:` image ID on the
 test host. Transfer `deploy/test-cloud/compose.amazon-backups.yaml` with the
 other deployment files. Set `CLOUD_TEST_AMAZON_VERIFIER_IMAGE` to that ID for the
@@ -1280,7 +1281,9 @@ runtime investigations; they cannot certify the current version 2 contract.
 Ordinary recovery keeps its separate fiscal authority requirement.
 Keep snapshots unavailable and deployment enforcement off until the remaining Cloud
 implementation, complete integration proof and release gates pass.
-The checker switch makes snapshots available.
+The [checker switch](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
+makes snapshots available, so do not run it on a Cloud with real venues before then. The Amazon
+test Cloud, with one synthetic venue, is the exception.
 
 ### Save a verified backup while the test box stays online
 

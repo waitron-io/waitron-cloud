@@ -6,7 +6,7 @@ and data alone.
 The dormant proof runner and [evidence assembler](../test-cloud.md#assemble-the-local-evidence-before-release-qualification)
 are built; their Linux receipts keep their original source and do not qualify the current
 release image. Publication remains `unqualified`, the complete-integration and shipping
-flags stay false, snapshots stay unavailable, plan enforcement and deployed translation stay
+flags stay false, snapshots stay unavailable except in the Amazon rehearsal below, plan enforcement and deployed translation stay
 off and address providers stay disabled. No image publication, account, provider resource
 or spending is authorised here. The [test Cloud guide](../test-cloud.md) keeps historical
 failure diagnostics.

@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
-import {execFile} from 'node:child_process';
+import {execFile,execFileSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {readFile} from 'node:fs/promises';
+import {mkdtemp,readFile,rm} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 import {after,before,beforeEach,test} from 'node:test';
 import {fileURLToPath} from 'node:url';
 import {Pool} from 'pg';
@@ -10,7 +12,7 @@ import {migrate} from '../../registration/src/migrate.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {checkerDifferences,switchChecker,type BuiltChecker} from '../src/checker-switch.ts';
 import {setVerificationPolicy} from '../src/verification-admission.ts';
-import {validateBackupVerificationTarget,type BackupVerificationTarget} from '../src/verification-protocol.ts';
+import {backupVerificationTargetDigests,validateBackupVerificationTarget,type BackupVerificationTarget} from '../src/verification-protocol.ts';
 
 const fixture=async(name:string)=>validateBackupVerificationTarget(JSON.parse(await readFile(new URL('fixtures/'+name,import.meta.url),'utf8')));
 const older=await fixture('verification-target-a850.json'),newer=await fixture('verification-target-ec91.json');
@@ -24,7 +26,7 @@ beforeEach(async()=>{await resetSchema(pool);await use(older,oldImage);});
 const use=(target:BackupVerificationTarget,image:string,ready=true)=>transaction(pool,c=>setVerificationPolicy(c,target,'local.waitron-verifier@'+image,ready));
 const policy=async()=>(await pool.query('SELECT * FROM backup_verification_policy')).rows[0];
 const built=(target:BackupVerificationTarget=newer,image=newImage):BuiltChecker=>({description:JSON.stringify(target),image,revision:target.runtime.revision});
-async function run(build:()=>BuiltChecker,answer:string|(()=>Promise<string>)='yes'){
+async function run(build:Parameters<typeof switchChecker>[1],answer:string|(()=>Promise<string>)='yes'){
  const lines:string[]=[];let asked=0;
  const ok=await switchChecker(pool,build,async()=>{asked++;return typeof answer==='string'?answer:answer();},line=>lines.push(line));
  return {ok,asked,text:lines.join('\n')};
@@ -84,6 +86,31 @@ test('the same description and image change nothing and say so without asking',a
  assert.match(result.text,/^This checker is already in use\. Nothing changed\.$/m);assert.deepEqual(await policy(),before);
 });
 
+test('a checker somebody else saved during the build is the one compared and shown',async()=>{
+ const other='sha256:'+'3'.repeat(64),result=await run(async()=>{await use(newer,other);return built(older,oldImage);},'no');
+ assert.doesNotMatch(result.text,/already in use/);assert.equal(result.asked,1);
+ assert.ok(result.text.startsWith(`Checker in use: ${newer.runtime.release}, local.waitron-verifier@${other}\n`),result.text);
+});
+
+test('an unreadable checker table fails before the build',async()=>{
+ const closed=new Pool({connectionString:process.env.TEST_DATABASE_URL});await closed.end();let builds=0;
+ assert.equal(await switchChecker(closed,()=>{builds++;return built();},async()=>'yes',()=>{}),false);
+ assert.equal(builds,0);
+});
+
+test('the description limit is the boxes’ limit on compact text, however the image wrote it',async()=>{
+ const sized=(count:number)=>{
+  const modules=Array.from({length:count},(_,n)=>({...newer.modules[0]!,name:'m'+n,migrationTable:'__m'+n,requires:{},packageVersion:'1'.repeat(200)}));
+  return {...newer,modules,...backupVerificationTargetDigests({runtime:newer.runtime,modules})};
+ };
+ for(const [target,ok] of [[sized(60),true],[sized(64),false]] as const){
+  const compact=JSON.stringify(target).length,description=JSON.stringify(target,null,2);
+  assert.equal(compact<=30000,ok);assert.ok(description.length>30000&&description.length<65536);
+  const result=await run(()=>({...built(target),description}));
+  assert.equal(result.ok,ok,result.text);assert.equal(result.asked,ok?1:0);
+ }
+});
+
 test('the same checker saved as not release ready is offered again and saved release ready',async()=>{
  await use(older,oldImage,false);
  const result=await run(()=>built(older,oldImage));
@@ -107,13 +134,36 @@ test('the differences name every kind of change once',()=>{
  assert.deepEqual(checkerDifferences(older,older),[]);
 });
 
+const root=fileURLToPath(new URL('../../../',import.meta.url));
+const command=(version:string,env:NodeJS.ProcessEnv={})=>new Promise<{code:unknown;stdout:string;stderr:string}>(done=>execFile(process.execPath,[root+'packages/backups/src/checker-switch-cli.ts',version],{
+ env:{...process.env,WAITRON_CHECKOUT:root,NODE_AUTH_TOKEN:'synthetic',DATABASE_URL:process.env.TEST_DATABASE_URL,PGOPTIONS:'-c search_path='+schema,...env},
+},(error,stdout,stderr)=>done({code:error?.code,stdout,stderr})));
+const unreachable={DATABASE_URL:'postgres://made-up-user:made-up-password@127.0.0.1:1/made-up-database'};
+const refused={code:1,stdout:'',stderr:'A command or the database failed (ECONNREFUSED)\nNothing changed.\n'};
+
 test('the command refuses an unknown version before building anything',async()=>{
- const root=fileURLToPath(new URL('../../../',import.meta.url)),before=await policy();
+ const before=await policy();
  for(const version of ['v999.0.0','HEAD']){
-  const result=await new Promise<{code:unknown;stderr:string}>(done=>execFile(process.execPath,[root+'packages/backups/src/checker-switch-cli.ts',version],{
-   env:{...process.env,WAITRON_CHECKOUT:root,NODE_AUTH_TOKEN:'synthetic',DATABASE_URL:process.env.TEST_DATABASE_URL,PGOPTIONS:'-c search_path='+schema},
-  },(error,_out,stderr)=>done({code:error?.code,stderr})));
+  const result=await command(version);
   assert.equal(result.code,1);assert.equal(result.stderr,`Unknown Waitron version: ${version}\nNothing changed.\n`);
  }
  assert.deepEqual(await policy(),before);
+});
+
+test('an unreachable database fails before the build, on standard error and without its address',async()=>{
+ const head=execFileSync('git',['-C',root,'rev-parse','HEAD'],{encoding:'utf8'}).trim();
+ assert.deepEqual(await command(head,unreachable),refused);
+});
+
+test('the command accepts every release tag Waitron publishes and reads the tag itself, not a local replacement',async()=>{
+ const checkout=await mkdtemp(join(tmpdir(),'checker-tags-'));
+ try{
+  const git=(...args:string[])=>execFileSync('git',['-C',checkout,'-c','user.name=Fixture','-c','user.email=fixture@example.test',...args],{encoding:'utf8'}).trim();
+  git('init','-q');git('commit','-q','--allow-empty','-m','fixture');
+  for(const tag of ['v1.2.3','v1.2.3-alpha.1','v1.2.3-beta.1','v1.2.3-rc.1'])git('tag','-a','-m',tag,tag);
+  git('tag','-a','-m','no commit','other','HEAD^{tree}');git('replace','v1.2.3','other');
+  for(const tag of ['v1.2.3','v1.2.3-alpha.1','v1.2.3-beta.1','v1.2.3-rc.1'])assert.deepEqual(await command(tag,{WAITRON_CHECKOUT:checkout,...unreachable}),refused,tag);
+  git('tag','v01.2.3');
+  assert.match((await command('v01.2.3',{WAITRON_CHECKOUT:checkout,...unreachable})).stderr,/^Unknown Waitron version/);
+ }finally{await rm(checkout,{recursive:true,force:true});}
 });

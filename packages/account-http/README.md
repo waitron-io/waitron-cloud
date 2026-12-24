@@ -862,8 +862,9 @@ and `restored` carry operation proof. A version-2 box can also use signed `point
 and `select` with the same limits as `info`. Owner approval may name only the venue
 with `source: "snapshot"` and `venueId`. See the [copy selection contract](../../docs/waitron-integration-contract.md#choosing-a-checked-snapshot-on-the-box)
 for reply bounds, selection and refusal codes. New requests allow ten calls per fifteen minutes
-per IP and proven key. Other machine calls share thirty per minute per IP and proven
-key; owner calls allow thirty per minute per account. The global IP allowance also applies.
+per IP and proven key. Other machine calls share 120 per minute per IP and proven
+key; owner calls allow 120 per minute per account. The global allowance of 120 per minute
+per IP, shared with other API routes, also applies.
 Execution rechecks authority after any provider wait. Expiry uses the database clock.
 If the approving sign-in has ended or expired, machine `read` and `restored`
 return `403 {"error":"proof_required"}`. Authorise the same pending recovery

@@ -1,8 +1,9 @@
 import {isDeepStrictEqual} from 'node:util';
 import type {Pool} from 'pg';
 import {transaction} from '@waitron-cloud/registration';
+import {snapshotRecoveryTarget} from './recovery-v2.ts';
 import {setVerificationPolicy} from './verification-admission.ts';
-import {parseBackupVerificationJson,validateBackupVerificationTarget,type BackupVerificationTarget} from './verification-protocol.ts';
+import {parseBackupVerificationJson,type BackupVerificationTarget} from './verification-protocol.ts';
 
 const otherFields={packageVersion:'package version',requires:'required modules',migrationTable:'migration table',semanticsVersion:'check version',policyDigest:'data checks'} as const;
 export interface BuiltChecker {description:string;image:string;revision:string}
@@ -25,18 +26,21 @@ export function checkerDifferences(current:BackupVerificationTarget|null,next:Ba
 
 function read({description,revision}:BuiltChecker):BackupVerificationTarget{
  try{
-  const target=validateBackupVerificationTarget(parseBackupVerificationJson(description,30000));
+  // The image's text is indented; the boxes' limit is on compact text.
+  const target=snapshotRecoveryTarget(parseBackupVerificationJson(description,65536));
   if(target.runtime.revision===revision)return target;
  }catch{}
  throw Error('The built checker’s description is not valid');
 }
 
 /** Builds a checker and, after a typed yes, saves it release ready. False means it failed. */
-export async function switchChecker(pool:Pool,build:()=>BuiltChecker,ask:(question:string)=>Promise<string>,print:(line:string)=>void):Promise<boolean>{
+export async function switchChecker(pool:Pool,build:()=>BuiltChecker|Promise<BuiltChecker>,ask:(question:string)=>Promise<string>,print:(line:string,failed?:boolean)=>void):Promise<boolean>{
  let written=false;
  try{
+  // A wrong database fails here, not after a build of several minutes.
+  await pool.query('SELECT 1 FROM backup_verification_policy');
+  const built=await build(),target=read(built),image='local.waitron-verifier@'+built.image;
   const {rows:[current]}=await pool.query('SELECT revision,target,verifier_image,release_ready FROM backup_verification_policy WHERE id=1');
-  const built=build(),target=read(built),image='local.waitron-verifier@'+built.image;
   print(current?.target?`Checker in use: ${current.target.runtime.release}, ${current.verifier_image}`:'No checker is in use.');
   print(`Built checker: ${target.runtime.release}, ${image}`);
   if(current?.target&&current.verifier_image===image&&isDeepStrictEqual(current.target,target)){
@@ -58,9 +62,10 @@ export async function switchChecker(pool:Pool,build:()=>BuiltChecker,ask:(questi
   return true;
  }catch(error){
   const {message,code}=error as Error&{code?:string};
-  print(message||code||'Unknown failure');
+  // A database error's own message can name its host, user or database.
+  print(code?`A command or the database failed (${code})`:message||'Unknown failure',true);
   // A connection lost during the commit leaves the result unknown.
-  print(written?'The database did not confirm the switch.':'Nothing changed.');
+  print(written?'The database did not confirm the switch.':'Nothing changed.',true);
   return false;
  }
 }

@@ -87,6 +87,7 @@ The email lists every such venue by ID, practice venues included. A problem that
 day's email waits for the next one. If copies are refused, or still unchecked a day later, soon after
 a Waitron release, the checker is probably older than the box.
 [Switch to the checker from that release](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
+No email comes when a release changes only a module's checks: the copies pass, but updated boxes are offered none.
 Only `packages/account-http/src/server-cli.ts` runs this, not the test Cloud's own account worker.
 
 **This email does not tell you when a box stops sending copies, or when a venue has never sent one.**

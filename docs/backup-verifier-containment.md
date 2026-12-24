@@ -67,11 +67,14 @@ the `--amazon-test` image because it writes its own description instead of check
 
 The checker is the verifier image, built from one Waitron release. After a release that changes
 Waitron's database or backup format, copies from updated boxes are refused until you switch to
-a checker built from that release. One command builds it, prints how it differs from the one in
+a checker built from that release. Also switch after a release that changes a module's data checks,
+package version, dependencies or check version without a new migration: copies can still pass then,
+so no [warning email](authenticated-captures.md#get-told-about-backup-problems) is sent, but updated
+boxes are offered none. One command builds the checker, prints how it differs from the one in
 use, and saves it after you type `yes`.
 
-Run it from this repository on a machine with Docker, using the same processor type as the
-Cloud host. `WAITRON_CHECKOUT` is a Waitron checkout that contains the release,
+Run it from a clean checkout of this repository on a machine with Docker, using the same
+processor type as the Cloud host. `WAITRON_CHECKOUT` is a Waitron checkout that contains the release,
 `NODE_AUTH_TOKEN` can read its private packages, and `DATABASE_URL` is the Cloud database.
 
 ```sh
@@ -82,8 +85,9 @@ node packages/backups/src/checker-switch-cli.ts v1.2.3
 Give the version as its tag or as a full 40-character commit. The command lists each module that
 was added or removed, has a higher or lower database number, has the same number with changed
 contents, or has other changed details. `yes` saves the checker as the one in use and as
-**release ready**, which lets Cloud offer the copies it passes. Any other answer changes nothing.
-An unknown version, a failed build or an invalid description also changes nothing. Running it
+**release ready**, which lets Cloud offer the copies it passes. Do not run it on a Cloud with real
+venues until the [release gates](test-cloud.md#release-driver-handoff) allow snapshots there.
+Any other answer changes nothing. An unknown version, a failed build or an invalid description also changes nothing. Running it
 again with the same description and image says that the checker is already in use. If Docker no
 longer has the earlier build in its cache, a new build can have a different image ID, and the
 command then asks again.
@@ -92,6 +96,15 @@ command then asks again.
 offered until it has passed. A restaurant that needs a copy from Cloud meanwhile finds none. A
 venue whose copies have not passed again can also count as having no checked copy from the last
 48 hours, and its owner can get that email. Have the new worker ready before you type `yes`.
+
+A recovery already under way is affected too. If its download has not started, the person can
+choose the copy again once it has passed. After that, the box cannot report the restore or finish
+replacing the old box, even when the copy passes again. Before you switch, wait until this lists nothing:
+
+```sql
+SELECT id, venue_id, status, expires_at FROM backup_recoveries
+WHERE source_kind='snapshot' AND status<>'closed' AND expires_at>now();
+```
 
 ### Change the worker with the checker
 
@@ -109,21 +122,35 @@ by hand in this order:
      > deploy/backup-verifier/amazon-test-target.json
    ```
 
-3. Build the Cloud image from that change. Move it and the checker image to the host, and confirm
-   that the host shows the same checker image ID. A different ID does not match what the command saves.
-4. Stop the `backup-worker` container, and resolve any
-   [unfinished check](#use-a-private-disk-for-the-venue-level-trial) with the old image.
-5. Run the command again and type `yes`. Check that it prints the image ID you moved.
-6. Run the host's normal `up` with the new Cloud image and with
-   `CLOUD_TEST_AMAZON_VERIFIER_IMAGE` set to the checker image ID. This recreates
-   `backup-worker`; start it with an empty verifier state volume and keep the old one.
-7. Confirm that the worker passes a copy.
+3. Build the Cloud image from that change. Load it and the checker image as in step 1 of the
+   [image upgrade](test-cloud.md#upgrade-the-shared-test-cloud-image); the deployment driver
+   refuses a changed Cloud image. Confirm that the host shows the same checker image ID. A
+   different ID does not match what the command saves.
+4. Resolve any [unfinished check](#use-a-private-disk-for-the-venue-level-trial) with the old
+   image. Then do step 2 of the image upgrade, which stops the services and keeps PostgreSQL running.
+5. Set the old checker's state aside. The worker refuses to start with state saved under another
+   checker image. `<Cloud image ID>` is the old or the new one.
 
-To go back, stop the worker, run the command with the earlier release, and start the earlier
+   ```sh
+   docker run --rm --network none --user 0 --entrypoint mv \
+     -v waitron-cloud-test_test-backup-verifier-state:/state <Cloud image ID> \
+     /state/verifier-controller /state/verifier-controller-<old Waitron commit>
+   ```
+
+6. Run the command again and type `yes`. Check that it prints the image ID you loaded.
+7. Do steps 3 and 4 of the image upgrade. Include `deploy/test-cloud/compose.amazon-backups.yaml`
+   among the Compose files, and set `CLOUD_VERIFIER_IMAGE` to the new checker image ID.
+8. Confirm that the worker passes a copy.
+
+To go back, stop the services and set the new state aside in the same way. Rename the old state
+back to `verifier-controller`, run the command with the earlier release and start the earlier
 Cloud and checker images. Every copy is checked again then too.
 
 A worker started outside Compose with `pnpm backup:worker` takes the checker's commit from
-`CLOUD_VERIFIER_WAITRON_REVISION` instead of the file in step 2. A venue-level test worker started with
+`CLOUD_VERIFIER_WAITRON_REVISION` instead of the file in step 2. Without that setting it accepts only
+the commit in `deploy/test-cloud/backup-verifier-runtime.mjs`, or the one in `streamed-target.json` when
+`CLOUD_VERIFIER_SCRATCH_VOLUME` is set. The local stack's `backups` profile does not pass the setting,
+so it cannot follow a switch. A venue-level test worker started with
 `node deploy/test-cloud/backup-worker.mjs` takes it from `streamed-target.json`. A Cloud with no
 backup worker checks nothing, so a switch there leaves every copy unchecked.
 
@@ -134,8 +161,10 @@ use `runtimeEnvironment('migrate', …)`'s `DATABASE_URL` with that local port i
 
 On 24 December 2026 the command was run on a Mac against a throwaway database, from the pinned
 Amazon release to Waitron `280095271b`. It built the image, listed the changes, kept the policy
-after `no`, saved it after `yes` and then reported it as already in use. The steps on the Amazon
-host, the SSH route and a check of a real copy with that image were not run.
+after `no`, saved it after `yes` and then reported it as already in use. Renaming the state was
+tried on a Mac: the worker's state check then accepted the new image, and the old one again after
+the rename back. The steps on the Amazon host, the SSH route and a check of a real copy with that
+image were not run.
 
 ## Use a private disk for the venue-level trial
 

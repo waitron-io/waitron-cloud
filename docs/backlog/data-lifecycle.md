@@ -25,7 +25,9 @@ activation.
   unchecked and large copies. Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
   email service, the checker's private disk space and a
   [checker built from the boxes' release](../backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
-  The committed checker is still Waitron `8eed667ab0`; its first rebuild waits for Waitron #7016.
+  The committed checkers are still old: `target.json` is Waitron `8eed667ab0`, repeated in
+  `backup-verifier-runtime.mjs` and `verification-target.ts`; `amazon-test-target.json` and
+  `streamed-target.json` are `71daa2410a`. Their first rebuild waits for Waitron #7016.
   Nothing emails the operator when a real venue's box
   stops sending copies or never sends one. At the first size warning, start the year-sized work below.
 - **Year-sized backups.** Keep the test Cloud's 512 MiB limit until a genuine year-sized backup
