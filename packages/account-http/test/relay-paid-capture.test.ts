@@ -291,7 +291,8 @@ test('a pruned paid relay message stays sent and charged only once', async t => 
  assert.equal((await submit()).status, 202);
  assert.equal(await worker.runOnce(), true);
  await f.db.pool.query("UPDATE relay_messages SET expires_at=clock_timestamp()-interval '32 days' WHERE message_id=$1", [body.messageId]);
- const policy = parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: new Date().toISOString()}});
+ const {now} = (await f.db.pool.query<{now: Date}>('SELECT clock_timestamp() AS now')).rows[0]!;
+ const policy = parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: now.toISOString()}});
  const report = await new HistoryCleanup(f.db.pool).run(policy, {apply: true});
  assert.equal(report.categories.paidRelayDeliveries?.deleted, 1);
  for (const action of ['status', 'cancel'] as const) {
