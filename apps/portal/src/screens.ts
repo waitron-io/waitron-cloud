@@ -10,6 +10,7 @@ import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesSc
 import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
+import {connectScreen} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
 import {alertScreen} from './alert-screen.ts';
 import {accountSecurityScreen} from './account-security-screen.ts';
@@ -92,8 +93,9 @@ export function screen(app: PortalApp) {
       </ul></nav>` : nothing;
   let content;
   const hasSetupMethod = app.setupPairing && (app.passkeys.passkeys.length > 0 || app.authenticator.status?.active);
-  const enrollmentHelp = app.setupPairing ? (hasSetupMethod ? c.pairSetupSignInAgain : c.pairSetupEnroll) : c.enrollmentRequiredHelp;
-  if (app.enrollmentPage) content = html`<p>${enrollmentHelp}</p>
+  const enrollmentHelp = app.setupPairing ? c.pairSetupSignInAgain : c.enrollmentRequiredHelp;
+  if (app.connecting) content = connectScreen(app, redLine);
+  else if (app.enrollmentPage) content = html`<p>${enrollmentHelp}</p>
     <section aria-labelledby="enrollment-security-heading"><h2 id="enrollment-security-heading">${c.accountSecurity}</h2>
       ${accountActionProofScreen(app)}${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}</section>
     <wt-form-actions .error=${redLine()}>${hasSetupMethod ? link('/login', c.login) : nothing}<wt-button .disabled=${app.logoutDisabled}
@@ -146,10 +148,10 @@ export function screen(app: PortalApp) {
             <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
       <form novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
-        ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
+        ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.connecting && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
         ${content}
         ${refusalText && !refusalShown ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
-        ${app.setupPairing ? html`<wt-form-actions class="in-place" .error=${returnRow === 'back' ? c.pairUnavailable : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
+        ${app.setupPairing && !app.connecting ? html`<wt-form-actions class="in-place" .error=${returnRow === 'back' ? c.pairUnavailable : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}

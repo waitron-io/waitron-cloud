@@ -26,6 +26,14 @@ export function authenticatorLoginScreen(app:PortalApp,refusal:string){const c=a
 export function authenticatorCodesScreen(app:PortalApp){const c=app.copy;
   return html`<p>${c.factorCodesHelp}</p><ul class="factor-codes">${app.factorCodes.map(code=>html`<li><code>${code}</code></li>`)}</ul>
     <wt-button id="submit" variant="primary" @click=${()=>{app.navigate('/login');}}>${c.factorCodesSaved}</wt-button>`;}
+export function factorQrCode(app:PortalApp){const f=app.authenticator;
+  return html`<canvas role="img" aria-label=${app.copy.factorQR} ${ref((element)=>{
+    if(!(element instanceof HTMLCanvasElement)||!f.enrolment)return;const uri=f.enrolment.uri;
+    void QRCode.toCanvas(element,uri,{width:240,margin:4}).then(()=>{if(!element.isConnected||f.enrolment?.uri!==uri)element.width=0;}).catch(()=>{element.width=0;});
+  })}></canvas>`;}
+export function confirmationField(app:PortalApp,label:string){const c=app.copy,f=app.authenticator;
+  return html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&(f.error==='factorCodeRequired'||f.error==='factorConfirmationInvalid')?c[f.error]:''} .label=${label} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending} .required=${app.connecting}
+    @wt-change=${(e:CustomEvent<{value:string}>)=>{f.confirmation=e.detail.value;clearRequired(app,'confirmation',f.confirmation);}}></wt-input>`;}
 export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app.authenticator;
   const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel')=>html`<wt-button id=${action==='begin'&&!f.status?.active?'factor-enable':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}
     @click=${()=>{void app.manageFactor(action);}}>${label}</wt-button>`;
@@ -35,13 +43,9 @@ export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app
     ${f.status?html`<p>${f.status.active?c.factorOn:c.factorOff}</p>${f.status.active?html`<p>${c.factorRemaining} ${f.status.recoveryCodesRemaining}</p>`:nothing}`:nothing}
     ${!f.loaded?html`<wt-button .disabled=${f.pending||!!f.waiting} @click=${()=>{void f.load();}}>${c.retry}</wt-button>`:nothing}
     ${f.status?.available?html`<p class="help">${c.factorSessions}</p><p class="help">${c.factorRecoveryHelp}</p>
-      ${f.enrolment?html`<p>${c.factorScan}</p><canvas role="img" aria-label=${c.factorQR} ${ref((element)=>{
-        if(!(element instanceof HTMLCanvasElement)||!f.enrolment)return;const uri=f.enrolment.uri;
-        void QRCode.toCanvas(element,uri,{width:240,margin:4}).then(()=>{if(!element.isConnected||f.enrolment?.uri!==uri)element.width=0;}).catch(()=>{element.width=0;});
-      })}></canvas><code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}
+      ${f.enrolment?html`<p>${c.factorScan}</p>${factorQrCode(app)}<code class="factor-secret">${f.enrolment.secret}</code><p class="help">${c.factorConfirmHelp}</p>`:nothing}
 
-      ${f.enrolment?html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&(f.error==='factorCodeRequired'||f.error==='factorConfirmationInvalid')?c[f.error]:''} .label=${c.factorConfirmation} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending}
-        @wt-change=${(e:CustomEvent<{value:string}>)=>{f.confirmation=e.detail.value;clearRequired(app,'confirmation',f.confirmation);}}></wt-input><div class="factor-actions">${button(c.factorActivate,'activate')}${button(c.factorCancel,'cancel')}</div>`
+      ${f.enrolment?html`${confirmationField(app,c.factorConfirmation)}<div class="factor-actions">${button(c.factorActivate,'activate')}${button(c.factorCancel,'cancel')}</div>`
         :html`<div class="factor-actions">${button(f.status.active?c.factorReplace:c.factorEnable,'begin')}${f.status.active?html`${button(c.factorRegenerate,'regenerate')}${button(c.factorRemove,'remove')}`:nothing}</div>`}`
       :f.loaded?html`<p role="status">${c.factorUnavailable}</p>${f.enrolment?button(c.factorCancel,'cancel'):nothing}`:nothing}
     </section>`;
