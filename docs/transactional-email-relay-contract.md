@@ -355,7 +355,7 @@ can use the remaining allowance and delay a password reset until the next hour.
 | `box_alert`, `storage.space_low` or `storage.disk_full` | `code` alone. |
 | `box_alert`, `backup.archives_deleted` | `code`, positive safe integer `count`, `date` (oldest backup), `lastDate` (newest backup). |
 | `box_alert`, `backup.run_stopped` | `code`, nonnegative safe integers `neededBytes` and `availableBytes`. |
-| `box_alert`, `backup.overdue` | `code`, `failing` (at least one entry) and `others` (can be empty). Each `failing` entry has `place` and exactly one of `lastGood` or `failingSince`, and can add `refused: true` when the storage refused the box access. Each `others` entry has `place` and `lastGood`, or is `{place: "stream", upToDate: true}`. |
+| `box_alert`, `backup.overdue` | `code`, `failing` (at least one entry) and `others` (can be empty). Each `failing` entry has `place` and exactly one of `lastGood` or `failingSince`, and can add `refused: true` when the storage refused the box access. Each `others` entry has a `place` other than `stream` and `lastGood`, or is `{place: "stream", upToDate: true}`. |
 | `box_alert`, `backup.resumed` | `code`, `working` (at least one entry, each with `place` and `day`) and `failing` (can be empty, each with `place` alone). |
 | `box_alert`, `upgrade.rolled_back` | `code`, `fromVersion` (restored version), `toVersion` (attempted version). Waitron release versions use `major.minor.patch` and may have an `-alpha.n`, `-beta.n` or `-rc.n` suffix, up to 50 characters. |
 | `box_alert`, `clock.corrected` | `code`, UTC ISO `before` and `after` with milliseconds, `beforeOffsetMinutes` and `afterOffsetMinutes` (whole minutes from -840 to 840), signed safe integer `stepMs`, `source` (`admin`, `staff` or `setup`), boolean `unverified`. Verified corrections may have a `person` label. Verified staff corrections may also have a `device` label. Both use the account notice label bounds. |
@@ -369,8 +369,8 @@ with the venue-local expiry day and calendar days left. Send an expired
 certificate as `expired` with the same date.
 
 The backup places are `folder`, `off_box`, `cloud`, `spare`, `other` and `stream`
-(the continuous copy). `stream` is valid only in the `others` list of
-`backup.overdue`. A place can appear once in the whole message. `lastGood`,
+(the continuous copy). In `others`, `stream` has `upToDate: true` and no day.
+A place can appear once in the whole message. `lastGood`,
 `failingSince` and `day` are days in the venue's time zone. Both codes are free.
 Upgrade the email workers and then the HTTP API before a box sends them.
 

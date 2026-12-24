@@ -162,31 +162,31 @@ function clockNotice(locale: string, spanish: boolean, facts: ClockFacts): [stri
     : ["The box's clock was set", `${source} The clock ${step}, from ${before} to ${after}.`];
 }
 
-function backupNotice(venue: string, spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
+function backupNotice(spanish: boolean, facts: BackupFacts, day: (date: string) => string): [string, string] {
   const name = (place: keyof typeof backupPlaces) => backupPlaces[place][spanish ? 'es' : 'en'];
   if (facts.code === 'backup.resumed') {
     const working = facts.working.map(entry => `${name(entry.place)}, ${day(entry.day)}`).join('; ');
     const failing = facts.failing.map(entry => name(entry.place)).join(', ');
     return spanish ? [
-      `${venue}: las copias de seguridad vuelven a funcionar`,
+      'Las copias de seguridad vuelven a funcionar',
       `${facts.working.length === 1 ? 'Vuelve' : 'Vuelven'} a funcionar: ${working}.`
         + (failing && ` ${facts.failing.length === 1 ? 'Sigue' : 'Siguen'} fallando: ${failing}.`),
     ] : [
-      `${venue}: backups are working again`,
+      'Backups are working again',
       `Working again: ${working}.` + (failing && ` Still failing: ${failing}.`),
     ];
   }
   const lastGood = spanish ? 'última copia correcta,' : 'last good backup';
   const since = spanish ? 'ninguna copia correcta desde al menos el' : 'no good backup since at least';
   const refused = spanish ? ' No permitió el acceso de este servidor.' : ' It refused the box access.';
-  const lines = facts.failing.map(entry => `${name(entry.place)}: `
+  const lines = facts.failing.map(entry => `${name(entry.place).replace(/^./, letter => letter.toUpperCase())}: `
     + ('lastGood' in entry ? `${lastGood} ${day(entry.lastGood)}.` : `${since} ${day(entry.failingSince)}.`)
     + (entry.refused ? refused : ''));
   const others = facts.others.map(entry => `${name(entry.place)}, `
     + ('lastGood' in entry ? `${lastGood} ${day(entry.lastGood)}` : spanish ? 'al día' : 'up to date')).join('; ');
   if (others) lines.push(`${spanish ? 'Otras copias' : 'Other backups'}: ${others}.`);
   return [
-    `${venue}: ${spanish ? 'una copia de seguridad ha dejado de funcionar' : 'a backup has stopped working'}`,
+    spanish ? 'Una copia de seguridad ha dejado de funcionar' : 'A backup has stopped working',
     [spanish ? 'Las copias de seguridad fallan:' : 'Backups are failing:', ...lines].join('\n\n'),
   ];
 }
@@ -238,7 +238,7 @@ function relayBoxNotice(body: BoxNotice) {
     }
     case 'backup.overdue':
     case 'backup.resumed':
-      return render(...backupNotice(body.displayName, spanish, body.facts, day));
+      return render(...backupNotice(spanish, body.facts, day));
     case 'upgrade.rolled_back': {
       const {fromVersion, toVersion} = body.facts;
       return spanish

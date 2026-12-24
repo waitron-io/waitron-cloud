@@ -329,6 +329,18 @@ for (const [name, facts, english, spanish] of [
     ['Backups are failing:', 'Copy on the spare box: no good backup since at least 22 Dec 2026. It refused the box access.'],
     ['Las copias de seguridad fallan:',
       'Copia en el servidor de reserva: ninguna copia correcta desde al menos el 22 dic 2026. No permitió el acceso de este servidor.']],
+  ['a failing continuous copy', {...overdue, failing: [{place: 'stream', lastGood: '2026-12-21'}]},
+    ['Backups are failing:', 'Continuous copy: last good backup 21 Dec 2026.'],
+    ['Las copias de seguridad fallan:', 'Copia continua: última copia correcta, 21 dic 2026.']],
+  ['a refused continuous copy never made', {...overdue, failing: [{place: 'stream', failingSince: '2026-12-22', refused: true}]},
+    ['Backups are failing:', 'Continuous copy: no good backup since at least 22 Dec 2026. It refused the box access.'],
+    ['Las copias de seguridad fallan:',
+      'Copia continua: ninguna copia correcta desde al menos el 22 dic 2026. No permitió el acceso de este servidor.']],
+  ['a continuous copy working again', {...resumed, working: [{place: 'stream', day: '2026-12-25'}]},
+    ['Working again: continuous copy, 25 Dec 2026.'], ['Vuelve a funcionar: copia continua, 25 dic 2026.']],
+  ['a continuous copy still failing', {...resumed, failing: [{place: 'stream'}]},
+    ['Working again: Off-box storage, 25 Dec 2026. Still failing: continuous copy.'],
+    ['Vuelve a funcionar: Almacenamiento fuera del servidor, 25 dic 2026. Sigue fallando: copia continua.']],
   ['one place working again', resumed,
     ['Working again: Off-box storage, 25 Dec 2026.'],
     ['Vuelve a funcionar: Almacenamiento fuera del servidor, 25 dic 2026.']],
@@ -343,15 +355,15 @@ for (const [name, facts, english, spanish] of [
   test(`Cloud words the free backup email for ${name}`, () => {
     const stopped = facts.code === 'backup.overdue';
     for (const [locale, subject, lines] of [
-      ['en-GB', stopped ? 'a backup has stopped working' : 'backups are working again', english],
-      ['es-ES', stopped ? 'una copia de seguridad ha dejado de funcionar' : 'las copias de seguridad vuelven a funcionar', spanish],
+      ['en-GB', stopped ? 'A backup has stopped working' : 'Backups are working again', english],
+      ['es-ES', stopped ? 'Una copia de seguridad ha dejado de funcionar' : 'Las copias de seguridad vuelven a funcionar', spanish],
     ] as const) {
       const submitted = {...common, locale, class: 'box_alert', facts};
       const body = relayBody(JSON.stringify(submitted), true);
       assert.deepEqual(body, submitted);
       assert.equal(paidRelayMessage(body), false);
       assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), {
-        subject: `Cafe Norte: ${subject}`,
+        subject,
         text: ['Cafe Norte', ...lines].join('\n\n') + '\n',
         html: ['Cafe Norte', ...lines].map(line => `<p>${line}</p>`).join(''),
       });
@@ -365,7 +377,7 @@ test('backup emails refuse unknown or repeated places, extra fields, bad days an
   const stream = {place: 'stream', upToDate: true};
   const invalid = [
     ...[[], {}, [null], ['off_box'], [{...failing, place: 'toString'}], [{...failing, place: ['off_box']}],
-      [{...failing, place: 'stream'}], [stream], [failing, failing], [{place: 'off_box'}],
+      [stream], [failing, failing], [{place: 'off_box'}],
       [{...failing, failingSince: '2026-12-22'}], [{...failing, lastGood: '2026-02-30'}],
       [{place: 'off_box', failingSince: '22 Dec 2026'}], [{...failing, refused: false}], [{...failing, text: 'extra'}],
     ].map(value => ({...overdue, failing: value})),
@@ -373,10 +385,11 @@ test('backup emails refuse unknown or repeated places, extra fields, bad days an
       [{place: 'stream', lastGood: '2026-12-23'}], [{place: 'cloud', upToDate: true}], [{place: 'cloud', lastGood: '2026-02-30'}],
       [{place: 'cloud', failingSince: '2026-12-22'}], [{place: 'cloud', lastGood: '2026-12-23', refused: true}],
     ].map(others => ({...overdue, others})),
+    {...overdue, failing: [{place: 'stream', lastGood: '2026-12-21'}], others: [stream]},
     {...overdue, text: 'extra'},
-    ...[[], [working, working], [{place: 'off_box'}], [{...working, day: '2026-02-30'}], [{...working, place: 'stream'}],
+    ...[[], [working, working], [{place: 'off_box'}], [{...working, day: '2026-02-30'}],
       [{...working, text: 'extra'}]].map(value => ({...resumed, working: value})),
-    ...[undefined, [{place: 'off_box'}], [{place: 'unknown'}], [{place: 'stream'}], [{place: 'folder', day: '2026-12-25'}],
+    ...[undefined, [{place: 'off_box'}], [{place: 'unknown'}], [stream], [{place: 'folder', day: '2026-12-25'}],
       [{place: 'folder'}, {place: 'folder'}]].map(value => ({...resumed, failing: value})),
     {...resumed, text: 'extra'},
   ];

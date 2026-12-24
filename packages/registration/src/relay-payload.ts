@@ -41,11 +41,11 @@ type ClockFacts = {
   person?: string;
   device?: string;
 };
-type BackupPlace = Exclude<keyof typeof backupPlaces, 'stream'>;
+type BackupPlace = keyof typeof backupPlaces;
 type BackupFacts =
   | {code: 'backup.overdue';
       failing: (({place: BackupPlace; lastGood: string} | {place: BackupPlace; failingSince: string}) & {refused?: true})[];
-      others: ({place: BackupPlace; lastGood: string} | {place: 'stream'; upToDate: true})[]}
+      others: ({place: Exclude<BackupPlace, 'stream'>; lastGood: string} | {place: 'stream'; upToDate: true})[]}
   | {code: 'backup.resumed'; working: {place: BackupPlace; day: string}[]; failing: {place: BackupPlace}[]};
 type BoxAlertFacts =
   | BackupFacts
@@ -172,7 +172,7 @@ function backupEntries(value: unknown, seen: Set<string>, valid: (entry: Record<
   });
 }
 function datedBackup(entry: Record<string, unknown>, field: string, extra: string[] = []): boolean {
-  return entry.place !== 'stream' && exact(entry, ['place', field, ...extra]) && calendarDate(entry[field]);
+  return exact(entry, ['place', field, ...extra]) && calendarDate(entry[field]);
 }
 function validBoxAlert(facts: unknown): boolean {
   if (!object(facts)) return false;
@@ -214,7 +214,7 @@ function validBoxAlert(facts: unknown): boolean {
       const seen = new Set<string>();
       return exact(facts, ['code', 'working', 'failing'])
         && backupEntries(facts.working, seen, entry => datedBackup(entry, 'day')) && facts.working.length > 0
-        && backupEntries(facts.failing, seen, entry => entry.place !== 'stream' && exact(entry, ['place']));
+        && backupEntries(facts.failing, seen, entry => exact(entry, ['place']));
     }
     case 'upgrade.rolled_back':
       return exact(facts, ['code', 'fromVersion', 'toVersion'])
