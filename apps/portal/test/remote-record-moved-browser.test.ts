@@ -38,8 +38,8 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
      return route.fulfill({json:{accountId:'owner',expiresAt:'2099-01-01T00:00:00Z'}});
     case '/api/account/installations':
      return route.fulfill({json:{installations:[{installationId,venueId:installationId,organisationId:installationId,legalBusinessId:installationId,
-      environment:'test',revision:1,revokedAt:null,lastContactAt:null,leaseExpiresAt:null,canRevoke:true,monitoring,
-      services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}))}]}});
+      environment:'test',revision:1,revokedAt:null,lastContactAt:now,leaseExpiresAt:'2099-01-01T00:00:00Z',canRevoke:true,monitoring,
+      services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:service==='remote_access'?'provisioning':'unconfigured',health:'unknown',failure:null,observedAt:null}))}]}});
     case '/api/account/remote-access/status':
      return route.fulfill({json:remoteView()});
     case '/api/account/remote-access/recheck':
@@ -53,6 +53,7 @@ for(const locale of ['en','es'] as const)test(`the ${locale} record notice ident
   await page.addStyleTag({content:styles});
   await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.getByRole('group',{name:c.monitorStaff,exact:true}).getByText(c.monitorRecordMoved,{exact:true}).waitFor();
+  await page.locator('main .venue-link').getByText(c.healthDegraded,{exact:true}).waitFor();
   await openNavigation(page, c);
   await page.getByRole('navigation',{name:c.accountNav}).getByRole('link',{name:c.remoteAccess,exact:true}).click();
   await page.getByRole('button',{name:c.remoteSetup,exact:true}).click();

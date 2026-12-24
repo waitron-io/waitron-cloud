@@ -66,6 +66,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const venue = page.locator('article.installation'), monitoring = venue.getByRole('group', {name: c.monitoring, exact: true});
+      await page.locator('wt-disclosure').getByRole('button').click();
+      await page.locator('a[href$="/details"]').click();
       await monitoring.waitFor();
       for (const scenario of ['failed', 'stale'] as const) await t.test(scenario, async () => {
         condition = scenario;

@@ -162,6 +162,7 @@ test('restaurant and remote links open only the requested venue in the second bu
 test('a live restaurant uses the box report until it expires without a refresh', async t => {
   const venue = installation('2', 'Alba');
   venue.environment = 'production';
+  Object.assign(venue,{lastContactAt:'2026-12-24T11:59:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z'});
   Object.assign(venue.services.find(s => s.service === 'remote_access')!,
     {state: 'ready', health: 'healthy', observedAt: '2026-12-24T11:55:02Z'});
   const {page} = await account(t, true, false, [venue]);
@@ -172,7 +173,7 @@ test('a live restaurant uses the box report until it expires without a refresh',
   const row = page.locator('main a[href^="/account/remote-access/"]');
   assert.equal(await row.getByText('Working', {exact: true}).count(), 1);
   await page.clock.runFor(2000);
-  assert.equal(await row.getByText('Health unknown').count(), 1);
+  assert.equal(await row.getByText('Unknown',{exact:true}).count(), 1);
 });
 
 test('a preparation restaurant links back to the business picker even when alone in its business', async t => {
@@ -227,10 +228,11 @@ test('venue links sort by signed name and show the selected box status before de
   await page.goto(origin+'/account/venues');
   const links=page.locator('main a[href^="/account/venues/"]');
   await page.getByText('Alba Bakery',{exact:true}).waitFor();
+  assert.equal(await page.locator('main wt-card h1,main wt-card wt-button').count(),0);
   assert.equal(await page.locator("header .business").textContent(), "Cloud Company");
   assert.doesNotMatch(await page.locator('main').innerText(), /Cloud Company|Add a venue/);
   assert.deepEqual(await links.evaluateAll(rows=>rows.map(row=>row.textContent?.replace(/\s+/g,' ').trim())),[
-    'Alba Bakery Box connected','Bay Cloud access stopped','Dune Server status is out of date',
+    'Alba Bakery Box connected','Bay Cloud access stopped','Dune Status out of date',
     'Venue · 33333333 Waiting for the box','Zest Café Box not connected'
   ]);
   assert.equal(await links.first().locator('dashboard-status-dot').count(),0);
@@ -840,6 +842,7 @@ test('More opens one restaurant section at a time without starting an action', a
   assert.equal(await page.locator('main wt-disclosure').count(),1);
   for(const section of ['details','translation','reports','requests','diagnostics','remove']){
     await page.getByRole('button',{name:'More'}).click();
+    assert.equal(await page.getByRole('link',{name:'Download diagnostic report',exact:true}).count(),1);
     await page.locator('a[href="'+base+'/'+section+'"]').click();
     await page.waitForURL(origin+base+'/'+section);
     await page.reload();
@@ -874,7 +877,7 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   await page.goto(origin+'/account/venues');
   await page.getByRole('heading',{name:'Olive'}).waitFor();
   const cards=page.locator('main wt-card');
-  assert.match(await cards.first().innerText(),/latest backup failed/);
+  await cards.first().locator('wt-banner').getByText('Verification failed',{exact:true}).waitFor();
   assert.doesNotMatch(await cards.nth(1).innerText(),/backup|Monitoring/);
   for(const index of [1,2])assert.equal((await cards.nth(index).boundingBox())?.height,64);
 });
@@ -888,8 +891,8 @@ test('retry a restaurant link after the first read fails',async t=>{
   await page.getByRole('alert').waitFor();
   assert.equal(page.url(),url);
   await page.getByRole('button',{name:'Refresh status'}).click();
-  await page.getByRole('heading',{name:'Details',exact:true}).waitFor();
-  assert.match(await page.title(),/Details.*Alba/);
+  await page.getByRole('heading',{name:'Venue details',exact:true}).waitFor();
+  assert.match(await page.title(),/Venue details.*Alba/);
 });
 
 test('the sole restaurant takes focus from the loading heading',async t=>{
@@ -923,7 +926,7 @@ test('a removal warning and confirmation stay off other restaurants',async t=>{
 });
 
 test('a blocked menu changes the status of an otherwise working service',async t=>{
-  const venue={...installation('7','Olive'),environment:'production',menuBlockedByWaitron:true};
+  const venue={...installation('7','Olive'),environment:'production',lastContactAt:new Date().toISOString(),leaseExpiresAt:'2099-01-01T00:00:00Z',menuBlockedByWaitron:true};
   Object.assign(venue.services.find(s=>s.service==='remote_access')!,
     {state:'ready',health:'healthy',observedAt:new Date().toISOString()});
   const {page}=await account(t,true,false,[venue]);
@@ -971,4 +974,31 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
   assert.equal(page.url(),origin+'/account/venues');
   await page.getByRole('button',{name:'Refresh status'}).click();
   await page.waitForURL(origin+'/account/venues/'+venue.venueId);
+});
+
+test('trading restaurants show overdue backups without monitoring and hide healthy reports while offline',async t=>{
+  const now=new Date().toISOString(),old=new Date(Date.now()-49*3600000).toISOString();
+  const base=installation('2','Olive');
+  const venue={...base,environment:'production',lastContactAt:old,leaseExpiresAt:'2099-01-01T00:00:00Z',
+    services:base.services.map(s=>({...s,state:'ready',health:'healthy',observedAt:now})),
+    monitoring:{enabled:false,fresh:false,checkedAt:null,incidents:[],remoteChecks:null}};
+  const {page}=await account(t,true,false,[{...venue,overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:old}}]);
+  await page.goto(origin+'/account/venues');
+  const remote=page.locator('article .venue-link').first();
+  await remote.waitFor();
+  assert.equal(await page.getByRole('region',{name:'Olive',exact:true}).count(),1);
+  assert.match(await remote.innerText(),/Unknown/);
+  await page.getByText('No verified backup in 48 hours',{exact:true}).waitFor();
+});
+
+test('an old unverified first file warns until access stops',async t=>{
+  const base=installation('2','Olive'),old=new Date(Date.now()-49*3600000).toISOString();
+  const venue={...base,environment:'production',overview:{...base.overview,latestSnapshotAt:old}};
+  const {page}=await account(t,true,false,[venue,{...venue,venueId:first,installationId:first,revokedAt:old}]);
+  for(const id of [venue.venueId,first]){
+    await page.goto(origin+'/account/venues/'+id);
+    await page.locator('article .venue-link').first().waitFor();
+    if(id===first)assert.equal(await page.locator('main wt-banner').count(),0);
+    else await page.getByText('No verified backup in 48 hours',{exact:true}).waitFor();
+  }
 });

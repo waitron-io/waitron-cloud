@@ -103,7 +103,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.getByText(c.removeUncertain,{exact:true}).waitFor();
    await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
    await page.getByRole('link',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
-   assert.equal(await page.getByText(c.addVenue,{exact:true}).count(),1);
+   await page.getByText(c.removedVenuesElsewhere,{exact:true}).waitFor();
+   assert.equal(await page.locator('main .venue-link,main .help').count(),0);
    await openNavigation(page, c);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();
    await page.getByText(c.billingEmpty,{exact:true}).waitFor();

@@ -68,7 +68,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const venues = page.locator('article.installation');
       const visit=async(n:number)=>{
-        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id),installations()[n]!.venueId);
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[n]!.venueId);
         await venues.waitFor();
       };
       await page.locator('main a.venue-link').nth(1).waitFor();
@@ -76,12 +76,13 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         for (let n = 0; n < 2; n++) {
           await visit(n);
           assert.equal(await venues.count(),1);
+          assert.equal(await page.getByRole('link',{name: c.venueTitle+' · '+(n+1)+'0000000',exact:true}).count(),1);
           for (const name of [c.monitoring,c.monitorPublic,c.monitorStaff]){
             assert.equal(await page.getByRole('region',{name,exact:true}).count(),0);
             assert.equal(await page.getByRole('group',{name,exact:true}).count(),1);
           }
           const venue = venues, monitoring = venue.getByRole('group', {name: c.monitoring, exact: true});
-          assert.equal(await page.getByRole('heading', {name: `${c.venueTitle} · ${n + 1}0000000`, exact: true}).count(), 1);
+          assert.equal(await page.getByRole('heading', {name: c.venueDetails, exact: true}).count(), 1);
           for (const name of [c.monitorPublic, c.monitorStaff]) assert.equal(await monitoring.getByRole('group', {name, exact: true}).count(), 1);
         }
       });

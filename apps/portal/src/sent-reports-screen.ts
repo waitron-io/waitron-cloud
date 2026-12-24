@@ -13,12 +13,11 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
 
  if (reports.venueId !== venueId) return html`<wt-button id=${triggerId} .disabled=${busy} @click=${() => {
   void reports.open(venueId);
-  focus(titleId);
+  app.focusHeading();
  }}>${c.sentReports}</wt-button>`;
 
  const detail = reports.detail;
- return html`<section class="sent-reports" aria-labelledby=${titleId}>
-  <h2 id=${titleId} tabindex="-1">${c.sentReports}</h2>
+ return html`<section class="sent-reports" aria-label=${c.sentReports}>
   ${reports.error ? html`<p role="alert">${c[reports.error]}</p>${permissionActions(app, reports.error)}` : nothing}
   ${reports.pending ? html`<p role="status">${c.wait}</p>` : nothing}
   ${reports.page && !reports.page.reports.length ? html`<p>${c.noSentReports}</p>` : nothing}
@@ -36,7 +35,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
    <wt-button .disabled=${busy} @click=${() => { void reports.load(); }}>${c.refreshSentReports}</wt-button>
    ${reports.page?.nextCursor ? html`<wt-button .disabled=${busy} @click=${async () => {
     await reports.load(true);
-    if (!reports.page?.nextCursor) focus(titleId);
+    if (!reports.page?.nextCursor) app.focusHeading();
    }}>${c.olderSentReports}</wt-button>` : nothing}
    <wt-button @click=${async () => {
     reports.close();

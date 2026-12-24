@@ -33,11 +33,17 @@ The local monitor checks configured services for preparation venues and engineer
 
 The first three checks use received control contact and the retained snapshot catalogue.
 The route checks use only the external probe evidence. None of them establishes
-continuous-server recoverability or permission to trade. When the venue monitor stops
-for five minutes, the portal shows its existing contact and snapshot view as unknown and
-keeps the last incident evidence visible. The portal also shows the latest public and
-staff checks separately. Missing or stale
-remote evidence appears as unknown. It never exposes hostnames, certificate fingerprints,
+continuous-server recoverability or permission to trade.
+
+Open **More** and choose **Venue details** for individual checks and dates.
+When monitoring is enabled and its report is missing or over five minutes old, this view shows
+monitoring as unknown and keeps the last incident evidence visible.
+
+On the restaurant page, you can still see an overdue backup warning when monitoring
+is off. If Cloud access is active, the page checks the date of the last verified backup.
+If none has been verified, it uses the newest backup date. A date over 48 hours old
+triggers the warning. When the box is offline, remote access reads **Unknown**.
+The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
 
 Stopping Cloud access or removing a service suppresses its incidents and queued notices.

@@ -56,7 +56,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const ended=page.getByText(locale==='en'?'Downloads have ended.':'El plazo de descarga ha terminado.',{exact:true});
   const saveKey=page.getByRole('button',{name:locale==='en'?'Download recovery key':'Descargar clave de recuperación',exact:true});
   const saveManifest=page.getByRole('button',{name:locale==='en'?'Download backup manifest':'Descargar manifiesto de la copia',exact:true});
-  const warning=page.getByText(locale==='en'?'You are now responsible for keeping your fiscal records. Download and check your copies.':'Ahora debes conservar tus registros fiscales. Descarga y comprueba tus copias.',{exact:true});
+  const warning=page.getByText(locale==='en'?'You are now responsible for keeping your fiscal records. Download and check your backups.':'Ahora debes conservar tus registros fiscales. Descarga y comprueba tus copias.',{exact:true});
   assert.equal(await saveManifest.count(),0);
   let serviceEnded=false;
   let expired=false;

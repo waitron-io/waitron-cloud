@@ -552,8 +552,9 @@ export class PortalApp {
     this.#resolveVenue();
     this.draw(); this.focusHeading();
     // A newly mounted card projects its heading into the page on its first update.
-    if(document.activeElement===document.body)queueMicrotask(()=>{
-      if(route===this.#route&&document.activeElement===document.body)this.focusHeading();
+    const beforeProjection=document.activeElement;
+    if(!beforeProjection?.matches("main h1"))queueMicrotask(()=>{
+      if(route===this.#route&&document.activeElement===beforeProjection)this.focusHeading();
     });
     if (this.routeEntrySessionPending) {
       void session.check().finally(() => {

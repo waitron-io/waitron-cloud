@@ -64,7 +64,9 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await open.focus();
    await page.keyboard.press('Enter');
    const region = page.getByRole('region', {name: label, exact: true});
-   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H2');
+   const heading = page.getByRole('heading', {name: label, exact: true});
+   assert.equal(await heading.count(), 1);
+   assert.equal(await heading.evaluate(node => node.tagName === 'H1' && node === document.activeElement), true);
    if (!statusSaved) {
     await region.getByRole('button', {name: /1\.2\.3.*Open/}).waitFor();
     await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",

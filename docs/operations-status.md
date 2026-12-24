@@ -348,8 +348,9 @@ listener directly.
 
 ## Download a customer diagnostic
 
-An organisation owner can open **More**, then **Diagnostics** and **Download diagnostic report** in the account
-portal. The portal downloads a versioned JSON document for that installation. It includes
+If you own the organisation, open the restaurant in the account portal. Under **More**,
+choose **Download diagnostic report**, then press the button with the same name.
+The portal downloads a versioned JSON document for that installation. It includes
 the installation and venue IDs, environment, configuration revision, access dates,
 redacted service health, monitoring incidents, public and staff check status, and latest
 and verified snapshot times.

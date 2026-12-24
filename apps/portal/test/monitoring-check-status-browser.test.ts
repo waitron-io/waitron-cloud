@@ -96,7 +96,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         assert.equal(await monitoring.locator('time').count(),0);
         if('working' in scenario)assert.equal(await monitoring.count(),0);
         else if(status==='failed'&&fresh&&monitorCheckedAt===checkedAt&&!missing&&!stale)
-          await monitoring.getByText(c.monitorPublicFailed,{exact:true}).waitFor();
+          await monitoring.getByRole('group',{name:c.monitorPublic}).getByText(c.healthFailed,{exact:true}).waitFor();
         const row = page.locator('main .venue-link');
         assert.equal(await row.getByText(c.remoteAccess, {exact: true}).count(), 1);
         assert.equal(await row.getByText(c.healthHealthy, {exact: true}).count(),
