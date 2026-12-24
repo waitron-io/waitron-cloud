@@ -1,13 +1,21 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import { validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
+import { validBackupAlarmNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
     cloud_month:'Cloud monthly cap',cloud_day:'Cloud daily cap',free_month:'Shared monthly cap for free accounts',free_day:'Shared daily cap for free accounts'},
   es:{paid_venue_month:'Límite mensual de un local de pago',free_account_month:'Límite mensual de una cuenta gratuita',
     cloud_month:'Límite mensual de Cloud',cloud_day:'Límite diario de Cloud',free_month:'Límite mensual compartido de cuentas gratuitas',free_day:'Límite diario compartido de cuentas gratuitas'},
+};
+const backupProblems={
+  en:{refused:'The newest backup with a check result was refused.',
+    unchecked:'A backup more than 24 hours old needs checking, and no newer one has a current pass.',
+    large:'The newest backup is over 256 MB. The limit is 512 MB.'},
+  es:{refused:'Se rechazó la copia más reciente con resultado de comprobación.',
+    unchecked:'Una copia de más de 24 horas está pendiente de comprobar y ninguna más reciente tiene una comprobación vigente.',
+    large:'La copia más reciente supera los 256 MB. El límite es de 512 MB.'},
 };
 const copy = {
   en: {
@@ -160,6 +168,11 @@ ${link.href}`};
     return {subject,text:[subject,'',detail,new URL('/account',origin).href].join('\n')};
   }
   if(kind==='operator_notice'){
+    if(validBackupAlarmNotice(message))return {
+      subject:locale==='es'?'Waitron Cloud: problemas con las copias de seguridad':'Waitron Cloud: backup problems',
+      text:message.venues.map(({venueId,reasons})=>[`${locale==='es'?'ID del local':'Venue ID'}: ${venueId}`,
+        ...reasons.map(reason=>`- ${backupProblems[locale][reason]}`)].join('\n')).join('\n\n'),
+    };
     if(validBackupTransferNotice(message))return locale==='es'
       ?{subject:'Waitron Cloud: fallo al transferir las copias',text:`El nuevo servidor no recibió la ubicación de las copias de seguridad. Las copias están detenidas. Usa provision-snapshot-cli.ts para recuperar la ubicación.\nID del local: ${message.venueId}`}
       :{subject:'Waitron Cloud: backup transfer failed',text:`The replacement box did not receive the backup location. Backups have stopped. Run provision-snapshot-cli.ts to repair the assignment.\nVenue ID: ${message.venueId}`};

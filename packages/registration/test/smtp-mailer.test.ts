@@ -110,10 +110,13 @@ const malformedWarning = {email: 'operator@example.test', event: 'signup_volume'
   accountId: randomUUID(), day: '2026-11-24', threshold: 0};
 const sharedCapWithVenue={email:'operator@example.test',event:'address_cap',
   accountId:randomUUID(),bucket:'cloud_day',period:'2026-11-25',venueId:randomUUID()};
+const backupWarningWithoutReason = {email: 'operator@example.test', event: 'backup_alarm',
+  accountId: randomUUID(), venues: [{venueId: randomUUID(), reasons: ['other']}]};
 for (const [name, notice] of [
   ['a malformed sign-up volume warning', malformedWarning],
   ['a pending-action notice', {email: 'operator@example.test'}],
   ['an address cap warning with a venue on a shared cap', sharedCapWithVenue],
+  ['a backup warning without a known reason', backupWarningWithoutReason],
 ] as const) {
   test(`SMTP refuses ${name} before connecting`, async () => {
     const smtp = await server();
