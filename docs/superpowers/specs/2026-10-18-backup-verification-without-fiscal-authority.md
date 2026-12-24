@@ -110,6 +110,8 @@ Pin the verifier image, target Waitron release/revision, module package versions
 digests and verification-policy versions; never infer package versions from schema
 counts. A result qualifies that target only. Another target needs a new check;
 existing rows without this contract must not be silently relabelled.
+(24 December 2026, D760: a box with the same or newer migrations can now also use the result;
+see [the rule](../../waitron-integration-contract.md#choosing-a-checked-snapshot-on-the-box).)
 The verifier wrapper image identifies the checking environment; the target descriptor
 identifies the Waitron runtime being qualified. A native target supplies its release
 fingerprint, not a fictitious Docker image. Waitron owns descriptor construction in

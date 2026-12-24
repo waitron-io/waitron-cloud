@@ -156,8 +156,8 @@ test('machine limits follow the proven key across IPs and bound new requests per
  const f=await fixture(),t=target();await f.requests.machine('start',t.proof('start'));
  const app=createAccountApp({pool:db.pool,outbox:db.outbox,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]},leaseIssuer:createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url')),captures:{vault:f.vault,objects:()=>({async read(){throw Error();},async put(){throw Error();},async remove(){throw Error();}}),async grant(){throw Error();}}});
  const post=(action:string,proof:unknown,ip:string)=>app.request(origin+'/api/recovery/'+action,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify(proof)},{incoming:{socket:{remoteAddress:ip}}});
- for(let n=0;n<30;n++)assert.equal((await post('status',t.proof('status'),'198.51.100.'+(n+1))).status,200);
- assert.equal((await post('status',t.proof('status'),'198.51.100.100')).status,429);
+ for(let n=0;n<120;n++)assert.equal((await post('status',t.proof('status'),'198.51.100.'+(n+1))).status,200);
+ assert.equal((await post('status',t.proof('status'),'198.51.100.200')).status,429);
  for(let n=0;n<10;n++){const next=target();assert.equal((await post('start',next.proof('start'),'203.0.113.89')).status,200);}
  const next=target();assert.equal((await post('start',next.proof('start'),'203.0.113.89')).status,429);
 });

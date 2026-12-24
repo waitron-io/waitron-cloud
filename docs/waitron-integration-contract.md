@@ -1207,9 +1207,22 @@ version-2 envelope and rate limits as `info`. Sign the tuple
 with the key from the request. Use an empty value for `points` and a copy ID for
 `select`. `points` returns `version`, `venueId`, `operationExpiresAt` and
 `points`. Each entry has the same fields as `info.point`. Cloud returns only
-available snapshots from the approved venue with a current check for the exact
-target. The first entry is the newest. The list has at most 50 entries and the
+available snapshots from the approved venue whose current check the box can take.
+The first entry is the newest. The list has at most 50 entries and the
 JSON reply fits in 65,536 UTF-8 bytes.
+
+The box can take a check when its target has every module in the checker's target,
+each with the same or a higher `schema`. Where `schema` is the same,
+`migrationDigest` and `policyDigest` must match. `packageVersion`, `requires`,
+`migrationTable` and `semanticsVersion` must always match. The two `runtime`
+values are not compared. Waitron applies the same rule to the reply in
+`apps/server/src/cloud-recovery-v2.ts`; change both together. An older box, a box
+without one of the modules and a box with changed migrations are offered nothing:
+the list is empty, `select` returns `400 invalid_input` and a named approval
+returns `400 unverified`.
+
+The box always signs with the digest of its own target. In `info`, `select` and
+`read`, `verification.target` and `verification.policyDigest` are the checker's.
 
 `select` returns the full `info` reply, including the point and its check.
 Save them together and show the returned copy for confirmation before starting

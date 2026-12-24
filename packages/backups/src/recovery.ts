@@ -22,7 +22,8 @@ import {
   uuid,
 } from "./catalogue.ts";
 import {lockVerificationPolicy} from './verification-admission.ts';
-import {recoveryNegotiation,recoveryPayloadV2,snapshotRecoveryTarget,type RecoveryAction,type RecoveryMachineEnvelope,type RecoverySelectionAction,type SnapshotRecoveryVerification} from './recovery-v2.ts';
+import type {BackupVerificationTarget} from './verification-protocol.ts';
+import {recoveryNegotiation,recoveryPayloadV2,snapshotRecoveryTarget,takesCopyCheckedBy,type RecoveryAction,type RecoveryMachineEnvelope,type RecoverySelectionAction,type SnapshotRecoveryVerification} from './recovery-v2.ts';
 interface RecoveryBaseInput {
   id: string;
   mode: "planned" | "failure";
@@ -181,13 +182,21 @@ function view(row: Record<string, unknown>):RecoveryView {
     expiresAt: (row.expires_at as Date).toISOString(),
   };
 }
+/** A copy counts as checked only under the current policy, so one checker answers for the whole list. */
+async function offeredPoints(client:PoolClient,venueId:string,box:BackupVerificationTarget,pointId?:string){
+ const checker=(await lockVerificationPolicy(client))?.target;
+ return checker&&takesCopyCheckedBy(box,checker)?checkedRecoveryPoints(client,venueId,checker.digest,pointId):[];
+}
+/** The recovery keeps the box's own target, which its proofs sign; the reply carries the checker's. */
 export async function snapshotBinding(client:PoolClient,row:Record<string,unknown>,refusal='unverified'):Promise<V2Response>{
  if(row.source_kind==='continuous')return {};
  if(!row.verification_attempt_id||!row.verification_target)backupFail(refusal);
- const target=snapshotRecoveryTarget(row.verification_target),attempt=(await client.query(`SELECT a.request,a.request_digest,q.verification_id,q.current_verification,q.qualified_target_digest
+ const attempt=(await client.query(`SELECT a.request,a.request_digest,q.verification_id,q.current_verification,q.qualified_target_digest
   FROM backup_point_qualification q JOIN backup_verification_attempts a ON a.id=q.verification_id
   WHERE q.point_id=$1`,[row.point_id])).rows[0];
- if(!attempt||attempt.current_verification!=='verified'||attempt.verification_id!==row.verification_attempt_id||attempt.qualified_target_digest!==target.digest||attempt.request.target.digest!==target.digest)backupFail(refusal);
+ if(!attempt||attempt.current_verification!=='verified'||attempt.verification_id!==row.verification_attempt_id)backupFail(refusal);
+ const target=snapshotRecoveryTarget(attempt.request.target);
+ if(attempt.qualified_target_digest!==target.digest||!takesCopyCheckedBy(snapshotRecoveryTarget(row.verification_target),target))backupFail(refusal);
  return {version:2,verification:{protocol:'backup-data-restore/v1',target,policyDigest:target.policyDigest,requestDigest:attempt.request_digest,archiveSha256:attempt.request.archive.sha256,archiveBytes:attempt.request.archive.bytes,pointId:row.point_id as string}};
 }
 /** Owner grants authorise data recovery; target reports never activate trading or change routing. */
@@ -290,7 +299,7 @@ export class BackupRecovery {
         if(!request.operation_id&&!await requestCurrent(client,input.id))backupFail('unavailable');
         if(p){
           const target=snapshotRecoveryTarget(request.verification_target);
-          const [checked]=await checkedRecoveryPoints(client,venueId,target.digest,p.id);
+          const [checked]=await offeredPoints(client,venueId,target,p.id);
           if(!checked)backupFail('unverified');
           verificationId=checked.attemptId;
           verificationTarget=target;
@@ -361,9 +370,9 @@ export class BackupRecovery {
     return {row,target,value,check};
   }
 
-  async #pointList(client:PoolClient,venueId:string,operationExpiresAt:string,digest:string) {
+  async #pointList(client:PoolClient,venueId:string,operationExpiresAt:string,box:BackupVerificationTarget) {
     const reply={version:2 as const,venueId,operationExpiresAt,points:[] as BackupPoint[]};
-    const choices=await checkedRecoveryPoints(client,venueId,digest);
+    const choices=await offeredPoints(client,venueId,box);
     let bytes=Buffer.byteLength(JSON.stringify(reply));
     for(const {point} of choices){
       bytes+=Buffer.byteLength(JSON.stringify(point))+(reply.points.length?1:0);
@@ -377,7 +386,7 @@ export class BackupRecovery {
     if(!uuid(id))backupFail('invalid_proof');
     return this.#transaction(async client=>{
       const {row,target,check}=await this.#approvedChoice(client,id,'points',proof);
-      const {reply}=await this.#pointList(client,row.venue_id,row.expires_at.toISOString(),target.digest);
+      const {reply}=await this.#pointList(client,row.venue_id,row.expires_at.toISOString(),target);
       await check();
       return reply;
     });
@@ -391,8 +400,8 @@ export class BackupRecovery {
       if(row.selection_open!==true&&!sameChoice)backupFail('conflict');
       const operationExpiresAt=row.expires_at.toISOString() as string;
       const checked=sameChoice
-        ?(await checkedRecoveryPoints(client,row.venue_id,target.digest,value))[0]
-        :(await this.#pointList(client,row.venue_id,operationExpiresAt,target.digest)).choices.find(choice=>choice.point.id===value);
+        ?(await offeredPoints(client,row.venue_id,target,value))[0]
+        :(await this.#pointList(client,row.venue_id,operationExpiresAt,target)).choices.find(choice=>choice.point.id===value);
       if(!checked)backupFail('invalid_input');
       // A fresh choice can adopt a new check until read fixes which evidence authorised the grant.
       if(!sameChoice||(row.selection_open===true&&row.verification_attempt_id!==checked.attemptId)){
@@ -518,7 +527,7 @@ export class BackupRecovery {
           || (this.#customerSnapshotsOnly && error.message === 'backup.permission_denied'))) return unavailable;
         throw error;
       }
-      const points = await checkedRecoveryPoints(client, venueId, snapshotRecoveryTarget(target).digest);
+      const points = await offeredPoints(client, venueId, snapshotRecoveryTarget(target));
       return {venueId, status:points.length ? 'checked' as const : 'none' as const};
     });
   }
