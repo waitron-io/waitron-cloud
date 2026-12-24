@@ -6,6 +6,7 @@ import {transaction} from './transaction.ts';
 import {issueSignInCheck,signInCodeHash} from './sign-in-check.ts';
 import type {EmailOutbox} from './email-outbox.ts';
 import type {AccountLocale} from './account-input.ts';
+import type {SetupPairingFirstMethod} from './setup-pairing.ts';
 import {consumeFactorProof,factorNow,type FactorProof} from './password-login.ts';
 import {consumeAccountRecoveryCode} from './account-recovery-codes.ts';
 
@@ -30,6 +31,13 @@ export async function requireAccountActionProof(client:PoolClient,token:string,c
   if(!row?.action_credential_fingerprint||fresh&&!row.fresh)throw new AccountActionProofError();
   if(!row.password_hash||row.action_credential_fingerprint!==digest(row.password_hash))throw new IdentityError('credentials_invalid');
   return session;
+}
+// While a box's request lives, the emailed code that opened the session outlasts the ten minutes, for a first method only.
+export async function requireFirstMethodProof(client:PoolClient,token:string,csrfToken:string,firstMethod?:SetupPairingFirstMethod){
+  const session=await accountActionSession(client,token,csrfToken);
+  const covered=!!await firstMethod?.(client,{token,accountId:session.accountId})
+    &&!!(await client.query("SELECT 1 FROM cloud_sessions WHERE token_hash=$1 AND action_proof_method='email'",[digest(token)])).rowCount;
+  return requireAccountActionProof(client,token,csrfToken,!covered);
 }
 export async function markAccountActionProof(client:PoolClient,token:string,csrfToken:string,method:'email'|'app'|'passkey'|'recovery'){
   await accountActionSession(client,token,csrfToken);

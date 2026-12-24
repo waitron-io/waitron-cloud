@@ -19,10 +19,10 @@ import type {
   VerifyRegistrationResponseOpts,
 } from '@simplewebauthn/server';
 import { createSession, resolveSession, type SessionCredentials } from '@waitron-cloud/identity';
-import type {SetupPairingSignIn} from './setup-pairing.ts';
+import type {SetupPairingFirstMethod,SetupPairingSignIn} from './setup-pairing.ts';
 import { transaction } from './transaction.ts';
 import type {EmailOutbox} from './email-outbox.ts';
-import {accountActionSession,markAccountActionProof,requireAccountActionProof,invalidateAccountActionProof} from './account-action-proof.ts';
+import {accountActionSession,markAccountActionProof,requireAccountActionProof,requireFirstMethodProof,invalidateAccountActionProof} from './account-action-proof.ts';
 import {retireRecoveryCodesWithoutMethod} from './account-recovery-codes.ts';
 import {passkeyProviderName} from './passkey-providers.ts';
 
@@ -75,9 +75,9 @@ export class PasskeyStore {
     this.#adapter = adapter;
   }
 
-  async registrationOptions(token: string, csrfToken: string): Promise<PasskeyRegistrationOptions> {
+  async registrationOptions(token: string, csrfToken: string, firstMethod?: SetupPairingFirstMethod): Promise<PasskeyRegistrationOptions> {
     return transaction(this.#pool, async client => {
-      const session = await requireAccountActionProof(client,token,csrfToken);
+      const session = await requireFirstMethodProof(client,token,csrfToken,firstMethod);
       await client.query(`INSERT INTO cloud_passkey_users (account_id, user_handle) VALUES ($1, $2)
         ON CONFLICT (account_id) DO NOTHING`, [session.accountId, randomBytes(32)]);
       const identity = (await client.query(`SELECT u.user_handle, c.email FROM cloud_passkey_users u
@@ -108,7 +108,7 @@ export class PasskeyStore {
   }
 
   async verifyRegistration(token: string, csrfToken: string, ceremonyId: string,
-    response: RegistrationResponseJSON): Promise<PasskeySummary> {
+    response: RegistrationResponseJSON, setupSignIn?: SetupPairingSignIn): Promise<PasskeySummary> {
     const ceremony = await transaction(this.#pool,
       async client => this.#consumeRegistration(client, token, csrfToken, ceremonyId));
     let verification: VerifiedRegistrationResponse;
@@ -131,7 +131,9 @@ export class PasskeyStore {
           VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9) RETURNING created_at`,
         [id, ceremony.accountId, credential.id, Buffer.from(credential.publicKey), credential.counter,
           credential.transports ?? [], credentialDeviceType, credentialBackedUp, aaguid]);
+        // The box is tied to the security number, so it has to go up first.
         await invalidateAccountActionProof(client,session.accountId,token,this.#outbox,initialEnrolment);
+        await setupSignIn?.(client,{token,accountId:session.accountId});
         return {id, createdAt: inserted.rows[0].created_at.toISOString(), lastUsedAt: null};
       });
     } catch (error) {

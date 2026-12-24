@@ -26,7 +26,9 @@ interface StartRow {
 }
 
 export interface SetupPairingContext { requestId: string; state: string; codeChallenge: string }
-export type SetupPairingSignIn = (client: PoolClient, session: SessionCredentials) => Promise<void>;
+type SetupSession = Pick<SessionCredentials, 'token' | 'accountId'>;
+export type SetupPairingSignIn = (client: PoolClient, session: SetupSession) => Promise<void>;
+export type SetupPairingFirstMethod = (client: PoolClient, session: SetupSession) => Promise<boolean>;
 
 interface Attempt {
   version: number;
@@ -98,6 +100,19 @@ function checkContext(row: Attempt, context: SetupPairingContext) {
 
 async function requireNotEnded(client: PoolClient, row: Attempt) {
   if (!row.redeemed_at && (row.cancelled_at || row.expires_at <= await now(client))) throw new SetupRequestEndedError();
+}
+
+/** Locks the request for a sign-in made after it started, while nobody has taken it. */
+async function openRequest(client: PoolClient, context: SetupPairingContext, setup: SetupPairingAccess, who: SetupSession) {
+  const row = await attempt(client, context.requestId, setup);
+  checkContext(row, context);
+  await requireNotEnded(client, row);
+  const session = (await client.query<SignIn>(`SELECT s.id,s.created_at,s.absolute_expires_at,
+    s.action_security_revision,c.password_hash FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
+    WHERE s.token_hash=$1 AND s.account_id=$2 AND s.ended_at IS NULL`,
+  [codeHash(who.token), who.accountId])).rows[0];
+  if (!session || row.cloud_session_id || session.created_at < row.started_at) throw unavailable();
+  return {row, session};
 }
 
 function statusView(requestId: string, row: Pick<Attempt, 'redeemed_at' | 'expires_at'>, accountEmail: string | null, provisional?: Registration | null) {
@@ -205,20 +220,23 @@ export class SetupPairingStore {
 
   signIn(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingSignIn {
     return async (client, credentials) => {
-      const row = await attempt(client, context.requestId, setup);
-      checkContext(row, context);
-      await requireNotEnded(client, row);
-      const session = (await client.query<SignIn>(`SELECT s.id,s.created_at,s.absolute_expires_at,
-        s.action_security_revision,c.password_hash FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
-        WHERE s.token_hash=$1 AND s.account_id=$2 AND s.ended_at IS NULL`,
-      [codeHash(credentials.token), credentials.accountId])).rows[0];
-      if (!session || row.cloud_session_id || session.created_at < row.started_at) throw unavailable();
+      const {row, session} = await openRequest(client, context, setup, credentials);
       if (row.intent !== null) await requireVerifiedAccount(client, credentials.accountId);
 
       // Pairing authority belongs to this request and gives the session no extra account permissions.
       await client.query(`UPDATE setup_pairing_attempts SET cloud_account_id=$2,cloud_session_id=$3,
         cloud_security_revision=$4,credential_hash=$5 WHERE id=$1`,
       [context.requestId, credentials.accountId, session.id, session.action_security_revision, credentialHash(session)]);
+    };
+  }
+
+  /** Whether this sign-in's emailed code also covers the account's first passkey or app. Lock the account first. */
+  firstMethod(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingFirstMethod {
+    return async (client, who) => {
+      if ((await client.query(`SELECT 1 FROM cloud_passkeys WHERE account_id=$1 UNION ALL
+        SELECT 1 FROM cloud_authenticator_factors WHERE account_id=$1 AND secret_envelope IS NOT NULL`, [who.accountId])).rowCount) return false;
+      await openRequest(client, context, setup, who);
+      return true;
     };
   }
 
