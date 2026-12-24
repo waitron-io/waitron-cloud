@@ -3638,7 +3638,7 @@ Exactly one of `collection` and `table` is present. `OptionSelection`, `ExtraSel
 has none.
 
 `check` answers `200` with `Quote`. `orders` answers `200` with `OrderSent`, or `409 order.changed` with a
-`Quote` as `params` and nothing sent. Both can also refuse, with the codes in the table at the end of this section.
+`Quote` as `params` and nothing sent. Both can also refuse, with codes from the table at the end of this section; `orders` alone gives some of them.
 
 ```ts
 interface Quote {
@@ -3681,8 +3681,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   [the visitor's pass](#the-visitors-pass) say: it can order only on a bill that is already there. An order with `newBill` is `400 request.invalid` with the
   field `table.bill` at a seated table, never `table.seated`, and `409 table.not_open` at one that is free or counts as free. `check`
   answers the same.
-- **A dish the box can send to no kitchen station**: `check` and `orders` for a table answer `409 ordering.not_open`, so that nobody fills a basket for
-  nothing (watcher, 24 December 2026). **Proposed**: with `state: "off"` and `opensAt: null`.
+- **A dish the box can send to no kitchen station**: `check` and `orders` for a table answer `409 ordering.not_open`
+  (watcher, 24 December 2026). **Proposed**: with `state: "off"` and `opensAt: null`.
 - **A table's bill at its limit**: if the order would take the bill over the venue's limit for a simplified receipt, `check` and `orders` answer
   `409 bill.limit_reached`, without an amount (watcher, 24 December 2026). A bill staff have set to a full invoice has no limit. The page
   says "This order can't be added: the bill has reached its limit."
@@ -3818,10 +3818,13 @@ SumUp**, such as its `paymentId`, never the order's: SumUp refuses a second chec
 **An unanswered copy** (this and the next paragraph: watcher, 24 December 2026) is a collection order that was not yet paid in the data a new box started
 from, after a restore or an emergency switch, until staff say whether it was paid on the old box. The old box may have taken the
 money, so a new payment is `409 copied_bill.unanswered`. The order does not expire, and its `payBy` and `stopsAt` are `null`.
-Staff cannot answer for a guest's order yet, so today it stays unpaid.
+If a payment already in that data turns out to be paid, the order closes as paid without staff. Until A2334, staff cannot answer for a
+guest's order. **Proposed**: after this refusal the page says "This order can't be paid online now." and stops offering **Pay**.
+An order placed while the box was still confirming its time also has a `null` `payBy` and `stopsAt`, until it has.
 
 **Repeating a payment for a collection order**, with the same `submissionId`, key and body, never starts a second one: the answer is the payment as it
-stands now. Once the key has ended, or while the order is an unanswered copy, that is only what the box has saved. It does not ask SumUp, and `payUrl` is `null`.
+stands now. Once the key has ended, or while the order is an unanswered copy, that is only what the box has saved. It does not ask SumUp, and `payUrl` is `null`,
+so the page shows the saved state and does not wait for a `payUrl`.
 
 The card is charged `toBill` + `tip`, and only `toBill` comes off the bill. The box works out its own `toBill` and
 refuses a different one with `409 payment.amount_changed {toBill, owed}`:
@@ -3852,7 +3855,7 @@ If other phones are paying all that is left, that refusal comes with `owed: "0.0
 | `order.not_payable` `{state}` | The collection order is already paid, expired or cancelled |
 | `copied_bill.unanswered` | A new payment for an [unanswered copy](#paying) |
 | `invoice_delivery.email_unavailable` | Collection: the box cannot email the receipt now |
-| `bill.payments_received` | Collection: the order holds other money, such as cash taken at the till |
+| `bill.payments_received` | Collection: the order already holds other money |
 | `working_order.not_open` | Collection: the order is no longer open, and no other code here says why |
 | `payment.dishes_taken` `{lineIds}` | Those dishes are paid, being paid, or `unpaid` from another phone |
 | `set_menu.moves_with_set_menu` `{dishName}` | Only some of a set menu's dishes were chosen; the till's own refusal |
