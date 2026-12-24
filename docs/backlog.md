@@ -242,6 +242,7 @@ recovery emails work in **Forgot PIN?** on the till and in Dashboard password re
 Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs notice
 delivery, processor terms and the
 [paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).
+The production mail limits are undecided; “order ready” emails share the monthly allowance and the bounce pause with receipts, so they can stop receipts too.
 Add invoice emails in Catalan, Valencian, Galician and Basque, then switch the box to the matching template.
 [Venue email backlog](backlog/venue-email.md).
 

@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
 import {RelayError,RelayGrantStore,type RelayConfig} from './relay-grants.ts';
-import {RelayKeys,relayBody,relayHoursLink,relayDailyReportLink,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
+import {RelayKeys,relayBody,relayHoursLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
 import {validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
@@ -87,7 +87,7 @@ export class RelayMessages {
     const codeDeadline=codeExpiresAt?Date.parse(codeExpiresAt):undefined;
     const expiry=Math.min(deadline,codeDeadline??Infinity,now+86400000);
     if(expiry<=now||deadline>claims.issuedAt+86400000||(codeDeadline!==undefined&&codeDeadline>claims.issuedAt+86400000))messageError('invalid_message');
-    const counterEnd=await this.#bounds.reserve(client,{grantId,recipient:submitted.recipient});
+    const counterEnd=await this.#bounds.reserve(client,{grantId,recipient:submitted.recipient,halfLimit:submitted.class==='collection_ready'});
     const typedRetry=submitted.typedRetry?this.#typedRetry:undefined;
     if(typedRetry){
      await client.query(legacySuppressionLock);
@@ -110,6 +110,8 @@ export class RelayMessages {
     relayHoursLink(submitted,grant.management_origin);
     if(submitted.class==='daily_report'&&!relayDailyReportLink(submitted,grant.management_origin))
      messageError('invalid_message');
+    if(submitted.class==='invoice'&&!(await client.query("SELECT 1 FROM remote_hostnames WHERE venue_id=$1 AND kind='public' AND hostname=$2",
+     [installation.venue_id,relayOrderHost(submitted.facts.orderUrl)])).rowCount)delete submitted.facts.orderUrl;
     const metadata={installation_id:claims.installationId,message_id:body.messageId,grant_id:grantId,grant_revision:revision,class:submitted.class,key_id:this.#payload.active};
     const encrypted=this.#payload.seal(metadata,{...submitted,managementOrigin:grant.management_origin,
      ...(detached&&{detached})});

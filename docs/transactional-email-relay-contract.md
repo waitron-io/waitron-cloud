@@ -110,7 +110,8 @@ traffic reduce that abuse; they do not eliminate it. Suspend the grant when dete
 Send the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
 Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with
-`id`, `revision`, `expiresAt`, `enabled` and optional `paid: true`.
+`id`, `revision`, `expiresAt`, `enabled`, optional `paid: true` and, only beside it,
+`collectionMail: true` ([collection emails](#collection-order-emails)).
 The service array keeps its existing
 version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
 renewal keep their existing shapes.
@@ -540,6 +541,40 @@ The daily email shows payments received, deferred payments, tips, bills closed
 The link carries no token and has no separate expiry. The box serves the
 current report for that date and checks sign-in and `report.view` each time
 someone opens it.
+
+### Collection order emails
+
+Read `emailRelay.grant.collectionMail` before each send. When it is `true`, this
+Cloud accepts the two additions below. An older Cloud never sends it: leave out
+`orderUrl` and do not send `collection_ready` there, because it refuses both with
+`400 invalid_message` and charges nothing.
+
+| Class | Addition |
+| --- | --- |
+| `invoice` | Optional `facts.orderUrl`, the address of the customer’s order. |
+| `collection_ready` | Version 2 and paid. `facts` holds only `orderNumber`, a whole number of 1 or more. `locale` is `en`, `es`, `ca` or `gl`; the other classes keep their own languages. A field with a link is refused like any other extra field. |
+
+`orderUrl` must be `https://`, the venue’s current public name in Cloud,
+`/_order/o/` and a key of 16 to 512 letters, digits, `.`, `_` or `-`:
+
+```text
+https://cafe.example.test/_order/o/order-key_1234.ABCD
+```
+
+Within the signed-body limit, Cloud never refuses an invoice because of
+`orderUrl`. It drops any other value before queueing, including one with the
+staff name, a replaced name, a port or a query, and sends the invoice without a
+link. The reply does not say so. An exact retry still matches the first submit. The
+worker checks the address’s shape again before sending.
+
+With a link, the plain text ends in “View order” or “Ver pedido” and the address,
+and a formatted version shows those words as the link. Without one, the invoice
+has no formatted version. The `collection_ready` email is plain text: its subject,
+then `displayName`.
+
+Once an installation’s grant has used half of its hourly limit, on any mail, Cloud
+refuses new `collection_ready` messages with `429 rate_limited`, so invoices can use
+the rest. Both classes share the monthly allowance and the paid-mail pause.
 
 Before upgrading or rolling back on Test Cloud, use the Compose helper in the
 next section, with the Amazon override on Amazon Test Cloud. Stop the account
