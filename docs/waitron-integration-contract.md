@@ -3700,6 +3700,8 @@ interface OrderBody {
                                     // otherwise null when the order only adds allergies
       allergies: AllergenCode[];    // [] is "none"
     } | null;
+    warnings?: { key: string; allergens: AllergenCode[] }[];   // /orders only, never /check: the
+                                    // allergy warnings the guest saw; left out means none
   };
 }
 interface DishLine {
@@ -3746,7 +3748,12 @@ the menu version, with `key: null`; `choice` for a variant, an option, an extra 
 when the box cannot tell which line. `check` says so in its `200`, and `orders` in `409 order.changed`, for collection and tables.
 
 `warnings` names each dish in this order that declares an allergen somebody at the table gave: in this order's `party`,
-on another phone or to a waiter. It never says who, and it refuses nothing. It is the only sign a phone gets of what others answered (spec section 6).
+on another phone or to a waiter. It never says who, and `check` refuses nothing because of it. It is the only sign a phone gets of what others answered (spec section 6).
+
+**The box checks again, on sending, which allergy warnings the guest saw** (watcher, 24 December 2026). At a table, `orders` can carry `table.warnings`, the warnings the
+phone showed, in the same form as the `Quote`'s. In the same step that writes the order, the box compares them with its own. If a dish
+has an allergen that was not among those sent for its `key`, it answers `409 order.changed` with the `Quote` and places nothing, even when
+`differences` is empty. A warning that no longer applies refuses nothing. `check` never takes the field.
 
 - **Collection**: `orders` holds the time and the order, unpaid (`waiting_for_payment`), until `payBy`: ten minutes
   from this first try, through any other tries, unless the guest [gives it up](#paying) first. If a payment has no final answer by then, they are held until it has one.
@@ -3818,14 +3825,14 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 | --- | --- | --- |
 | 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, `newBill` at a seated table for now, or a collection order at `"0.00"` or above the limit: see [the rules](#sending-an-order) |
 | 401 | `pass.invalid` | `table` without a valid table visit |
-| 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
+| 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences`. At a table, also when a dish has [an allergy warning the phone did not send](#sending-an-order): see `warnings` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off, or, at a table, an area that pays before sending (for now) or a dish that the box can send to no kitchen station |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.waiting` | From `orders`, never from `check`: another order from this table [waits for staff](#an-order-that-waits-for-staff) |
 | 409 | `table.declined` | From `orders`, never from `check`: staff declined an order from this table and have not reopened ordering there |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
 | 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
-| 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have presented it for payment. On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
+| 409 | `bill.closed` `{billId}`, or `{billId, reason}` | That bill is paid, merged away or cancelled, or staff have presented it for payment. For a presented bill, and only from `orders`, `reason` is `"bill.presented"` (watcher, 24 December 2026); otherwise there is no `reason`. On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
 | 409 | `bill.payment_in_progress` | A card payment waits on that bill |
 | 409 | `bill.refund_in_progress` | A refund waits on that bill |
 | 409 | `bill.limit_reached` | The order would take the table's bill over the venue's limit for a simplified receipt. A collection order over it is the 400 above |
