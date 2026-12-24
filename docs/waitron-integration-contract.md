@@ -3638,7 +3638,7 @@ Exactly one of `collection` and `table` is present. `OptionSelection`, `ExtraSel
 has none.
 
 `check` answers `200` with `Quote`. `orders` answers `200` with `OrderSent`, or `409 order.changed` with a
-`Quote` as `params` and nothing sent.
+`Quote` as `params` and nothing sent. Both can also refuse, with the codes in the table at the end of this section.
 
 ```ts
 interface Quote {
@@ -3681,6 +3681,11 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   [the visitor's pass](#the-visitors-pass) say: it can order only on a bill that is already there. An order with `newBill` is `400 request.invalid` with the
   field `table.bill` at a seated table, never `table.seated`, and `409 table.not_open` at one that is free or counts as free. `check`
   answers the same.
+- **A dish the box can send to no kitchen station**: `check` and `orders` for a table answer `409 ordering.not_open`, so that nobody fills a basket for
+  nothing (watcher, 24 December 2026). **Proposed**: with `state: "off"` and `opensAt: null`.
+- **A table's bill at its limit**: if the order would take the bill over the venue's limit for a simplified receipt, `check` and `orders` answer
+  `409 bill.limit_reached`, without an amount (watcher, 24 December 2026). A bill staff have set to a full invoice has no limit. The page
+  says "This order can't be added: the bill has reached its limit."
 - **Field names**: `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`. A wrong
   part inside gives its own name, such as `listId`, and an unknown one, such as `x`, gives `optionSelections.x`,
   `extraSelections.x` or, inside a pick, `picks.x`.
@@ -3715,11 +3720,12 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 | 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, `newBill` at a seated table for now, or a collection order at `"0.00"` or above the limit: see [the rules](#sending-an-order) |
 | 401 | `pass.invalid` | `table` without a valid table visit |
 | 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
-| 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off |
+| 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off, or, at a table, a dish that the box can send to no kitchen station |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
 | 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
 | 409 | `bill.closed` `{billId}` | That bill is paid, merged away or cancelled, or staff have presented it for payment. On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
+| 409 | `bill.limit_reached` | The order would take the table's bill over the venue's limit for a simplified receipt. A collection order over it is the 400 above |
 | 409 | `bill.payment_in_progress` | A card payment waits on that bill |
 | 409 | `bill.refund_in_progress` | A refund waits on that bill |
 | 409 | `submission.id_reused` | The same id with another body or pass |
