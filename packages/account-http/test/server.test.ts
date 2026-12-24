@@ -154,6 +154,9 @@ function cli(overrides: NodeJS.ProcessEnv = {}, databaseUrl = process.env.TEST_D
     assert.equal(child.exitCode, null, stderr); return JSON.parse(stdout.trim()).port as number;
   }, async stop() {child.kill('SIGTERM'); return exited;}};
 }
+const fastTimer = `const interval=globalThis.setInterval;
+  globalThis.setInterval=(callback,ms,...args)=>interval(callback,ms===60000?20:ms,...args);`;
+const fastCleanup = {NODE_OPTIONS:`--import=data:text/javascript;base64,${Buffer.from(fastTimer).toString('base64')}`};
 test('the account CLI deletes newly expired demo installations without a separate worker', async () => {
   const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
   const {venueId,installationId,accountId} = await connectedVenue(db,issuer,'http://localhost');
@@ -161,9 +164,7 @@ test('the account CLI deletes newly expired demo installations without a separat
     display_name='Synthetic demo',setup_address='["Synthetic address"]' WHERE id=$1`,[venueId,accountId]);
   await db.pool.query('CREATE TABLE demo_cleanup_blocker (installation_id uuid REFERENCES installations(id))');
   await db.pool.query('INSERT INTO demo_cleanup_blocker VALUES($1)',[installationId]);
-  const fastTimer = `const interval=globalThis.setInterval;
-    globalThis.setInterval=(callback,ms,...args)=>interval(callback,ms===60000?20:ms,...args);`;
-  const running = cli({NODE_OPTIONS:`--import=data:text/javascript;base64,${Buffer.from(fastTimer).toString('base64')}`,CLOUD_DEMO_PAIRING:'false'});
+  const running = cli({...fastCleanup,CLOUD_DEMO_PAIRING:'false'});
   try {
     const port = await running.ready();
     await db.pool.query('UPDATE venues SET demo_expires_at=clock_timestamp() WHERE id=$1',[venueId]);
@@ -179,6 +180,32 @@ test('the account CLI deletes newly expired demo installations without a separat
   } finally {
     const outcome = await running.stop();
     await db.pool.query('DROP TABLE demo_cleanup_blocker');
+    assert.equal(outcome.code,0,outcome.stderr);
+  }
+});
+test('the account CLI sends the backup warning, and its failure and the other clean-up do not stop each other', async () => {
+  const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
+  const {venueId,installationId,accountId} = await connectedVenue(db,issuer,'http://localhost'),copy = randomUUID();
+  await db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','alarm','local')",[venueId,installationId]);
+  await db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'synthetic')",[venueId]);
+  await db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[copy,venueId,installationId]);
+  await db.pool.query(`INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,verification)
+    VALUES($1,$2,$3,1,'snapshot','alarm',repeat('a',64),1,clock_timestamp(),'daily',$1,'{}','failed')`,[copy,venueId,installationId]);
+  await db.pool.query("ALTER TABLE email_outbox ADD CONSTRAINT refuse_alarm CHECK(kind<>'operator_notice')");
+  const running = cli({...fastCleanup,CLOUD_OPERATOR_ACCOUNT_ID:accountId});
+  try {
+    await running.ready();
+    await until(async () => running.diagnostics().includes('Backup warning failed\n'));
+    await db.pool.query("INSERT INTO account_rate_limits(key,attempts,expires_at) VALUES(repeat('f',64),1,'-infinity')");
+    await until(async () => !(await db.pool.query("SELECT 1 FROM account_rate_limits WHERE key=repeat('f',64)")).rowCount);
+    await db.pool.query('ALTER TABLE address_lookup_calls RENAME TO address_lookup_calls_away');
+    await until(async () => running.diagnostics().includes('Address lookup cleanup failed\n'));
+    await db.pool.query('ALTER TABLE email_outbox DROP CONSTRAINT refuse_alarm');
+    await until(async () => !!(await db.pool.query("SELECT 1 FROM email_outbox WHERE kind='operator_notice'")).rowCount);
+  } finally {
+    const outcome = await running.stop();
+    await db.pool.query('ALTER TABLE email_outbox DROP CONSTRAINT IF EXISTS refuse_alarm; ALTER TABLE IF EXISTS address_lookup_calls_away RENAME TO address_lookup_calls');
+    await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[installationId]);
     assert.equal(outcome.code,0,outcome.stderr);
   }
 });

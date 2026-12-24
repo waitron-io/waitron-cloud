@@ -71,6 +71,39 @@ already has a location.
 Run the account HTTP tests in `test/pairing.test.ts` and `test/server.test.ts`
 with `--test-name-pattern='snapshot place'` for local checks of these paths.
 
+## Get told about backup problems
+
+The account server checks once a minute and sends the operator one email a day at most while a venue
+has a backup location, a connected box and any of these problems:
+
+- the newest copy with a check result was refused;
+- a copy that reached Cloud more than 24 hours ago is unchecked, and no newer copy has passed;
+- the newest copy is over 256 MB. The limit is 512 MB.
+
+The email lists every such venue by ID, practice venues included. A problem that starts after that
+day's email waits for the next one. When the checker changes, copies that passed the old one do not
+count as unchecked. Only `packages/account-http/src/server-cli.ts` runs this, not the test Cloud's
+own account worker.
+
+Before you switch on Cloud backups for a venue:
+
+1. Set `CLOUD_OPERATOR_ACCOUNT_ID` to an account with a verified email address, and restart the account
+   server. If it is empty or that account cannot get email, the only sign is `Cloud backup problems` in
+   the account server's log, once a day.
+2. Run the email service (the `email` profile in the
+   [one-host stack](../deploy/one-host/README.md)). During the pilot, Amazon accepts one address only,
+   so the operator's account must use [that address](production-email-implementation.md#what-the-owner-allowed).
+3. Give the checker its [private disk space](backup-verifier-containment.md#use-a-private-disk-for-the-venue-level-trial)
+   by setting `CLOUD_VERIFIER_SCRATCH_VOLUME` on the backup worker.
+   Its default 256 MB of memory for working files holds both the copy and the restored database, so it
+   cannot check larger backups.
+
+Run the tests with:
+
+```sh
+node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node --test test/backup-alarm.test.ts
+```
+
 ## Reserve, upload, publish
 
 Use Waitron's `createCloudConnection(options).reserveCapture(captureId)` to obtain

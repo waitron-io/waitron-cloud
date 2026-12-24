@@ -20,6 +20,10 @@ activation.
 
 ## Open
 
+- **Backup problems email (D760).** Built and tested locally: the account server
+  [tells the operator](../authenticated-captures.md#get-told-about-backup-problems) about refused,
+  unchecked and large copies. Switching on Cloud backups still needs `CLOUD_OPERATOR_ACCOUNT_ID`, the
+  email service and the checker's private disk space. Raise the 512 MiB limit at the first size warning.
 - **Year-sized backups.** Keep the test Cloud's 512 MiB limit until a genuine year-sized backup
   passes capture, retained verification, preview and staging. Use Lane M's trimmed 3.31 GB
   synthetic database, about 1 GB compressed, and ask Lane I for private transfer into one isolated

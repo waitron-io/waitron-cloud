@@ -141,6 +141,27 @@ for (const [locale, day, month, accounts] of [
  assert.equal(render({event: 'signup_volume', day: '2026-12-22', threshold: 10}), accounts);
 });
 
+test('the backup problems email lists each venue with what failed in both languages', () => {
+ const [first, second] = ['11111111-2222-4333-8444-555555555555', '22222222-3333-4444-8555-666666666666'];
+ const mail = (locale: 'en' | 'es') => {
+  const notice = {email: 'operator@example.test', locale, event: 'backup_alarm', accountId: '33333333-4444-4555-8666-777777777777',
+   venues: [{venueId: first, reasons: ['refused']}, {venueId: second, reasons: ['unchecked', 'large']}]};
+  return accountMail(new URL('https://cloud.example.test'), 'operator_notice', notice);
+ };
+ assert.deepEqual(mail('en'), {subject: 'Waitron Cloud: backup problems', text: `Venue ID: ${first}
+- The newest backup with a check result was refused.
+
+Venue ID: ${second}
+- A backup more than 24 hours old has not been checked, and no newer one has passed.
+- The newest backup is over 256 MB. The limit is 512 MB.`});
+ assert.deepEqual(mail('es'), {subject: 'Waitron Cloud: problemas con las copias de seguridad', text: `ID del local: ${first}
+- Se rechazó la copia más reciente con resultado de comprobación.
+
+ID del local: ${second}
+- Una copia de más de 24 horas sigue sin comprobar y ninguna más reciente ha pasado la comprobación.
+- La copia más reciente supera los 256 MB. El límite es de 512 MB.`});
+});
+
 test('handover invitations link to the public explanation in both languages',()=>{
  for(const locale of ['en','es'] as const){
   const message={email:'recipient@example.test',locale,offerId:'11111111-2222-4333-8444-555555555555',event:'invitation' as const};
