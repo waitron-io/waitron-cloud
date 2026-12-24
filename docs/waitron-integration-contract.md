@@ -3610,7 +3610,7 @@ or once paid, as the spec says.
 ### Sending an order
 
 **`POST /_order/api/check`** and **`POST /_order/api/orders`** take the same body. `check` writes
-nothing and needs no `submissionId`; the page calls it when the guest opens the order. `orders` does
+nothing and needs no `submissionId`; at a table, the page calls it after each change to the order. `orders` does
 the same check again and then acts. A `check` with `table` needs the table visit.
 
 ```ts
@@ -3685,7 +3685,7 @@ when the box cannot tell which line. `check` says so in its `200`, and `orders` 
 on another phone or to a waiter. It never says who, and it refuses nothing. It is the only sign a phone gets of what others answered (spec section 6).
 
 - **Collection**: `orders` holds the time and the order, unpaid (`waiting_for_payment`), until `payBy`: ten minutes
-  from this first try, through any other tries. If a payment has no final answer by then, they are held until it has one.
+  from this first try, through any other tries, unless the guest [gives it up](#paying) first. If a payment has no final answer by then, they are held until it has one.
   Nothing reaches the kitchen and no receipt exists until the money is confirmed. The page then opens
   `/_order/o/<orderKey>` as the order's address and [starts the payment](#paying). **Proposed**: one press
   of **Pay** makes both requests, so that starting a payment is one path for collection and tables.
@@ -4101,9 +4101,9 @@ unless its row says who settled it, and the load test settles the rest.
 | Where | What | Number | Why |
 | --- | --- | --- | --- |
 | Cloud | Ordering reads and pages, from one address | 1,200 a minute | 60 phones asking 6 `live` and 6 private reads a minute make 720. The rest is for opening pages, for the read after each press and for asking each second around a payment, about nine more reads each time. If all 60 did that once in the same minute it would make about 1,260 before any page is opened. Past the limit, every read and page from that address gets a 429 until its minute is up, so a guest can wait that long to see that a payment went through |
-| Cloud | Ordering `POST`s, from one address | 240 a minute (watcher, 23 December 2026) | Four for each phone in the same minute |
+| Cloud | Ordering `POST`s, from one address | 240 a minute (watcher, 23 December 2026) | Four for each of 60 phones in the same minute. Guests choosing at a table could need about seven each (an estimate), so 240 carries about thirty of them in one minute |
 | Cloud | Collection attempts from one address per gateway | 20 in ten minutes by default (watcher, 23 December 2026) | Limits the unpaid orders one address can place |
-| Cloud | Collection price checks from one address | 60 a minute (watcher, 24 December 2026) | The box takes 300 collection checks a minute from everyone together, and one address could use nearly all of them. A guest collecting normally needs one check. Checks at a table are not counted here: the page sends one after each change, and thirty guests choosing at once could need about 210 `POST`s a minute (an estimate) |
+| Cloud | Collection price checks from one address | 60 a minute (watcher, 24 December 2026) | The box takes 300 collection checks a minute from everyone together. Without this limit, one address could send 240, or use all 300 with two bursts in one box minute. A guest collecting needs one at most: **Pay** sends the order, which makes the same check. Checks at a table are not counted here: the page sends one after each change, and thirty guests choosing at once could need about 210 `POST`s a minute (an estimate) |
 | Cloud | Menu pages, photos and files, from one address | 1,200 a minute (D746) | The ordering page loads the same photos. At 24 requests a guest, about fifty can open it in one minute, so 60 phones opening it in the same minute would go over |
 | Cloud | SumUp's notifications, for one venue | 60 a minute, not counted by address | All venues' calls come from the same few addresses |
 | Cloud | Requests at the box at once, for one venue | 4 menu (today's), 2 ordering reads, 2 ordering `POST`s | The tunnel carries 8. Readers cannot take a buyer's place |
@@ -4144,11 +4144,14 @@ For `POST /_order/api/orders`, the gateway counts orders at dispatch to the box.
 pairs of venue and valid `submissionId` in that window. Repeating one costs nothing against this limit, even when full.
 Missing or invalid IDs count every time, as do retries beyond the 20 remembered pairs if the setting is higher.
 All attempts still count towards the 240 sends per minute.
+For `POST /_order/api/check`, the gateway counts, also at dispatch, every JSON object with a top-level `collection`, even `null` or beside a
+`table`. Repeats count, and so do malformed ones that the box refuses with a 400 without counting them. Every check
+counts towards the 240 too. No setting changes this limit.
 The gateway logs `gateway.collection_limit_reached` on the first refusal for that address in that period. It tracks
 up to 4,096 addresses in memory. Until space frees up, new addresses face only the other limits. Several addresses
 or two bursts either side of a reset can still fill collection slots.
 
-A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the collection limit. For waits of 60 seconds or less
+A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the limit on collection attempts. For waits of 60 seconds or less
 the page must repeat the same request automatically, an order only [within five minutes](#rules-for-every-ordering-request) of its
 first press. If the wait is longer, or an order's would pass those five minutes, it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
@@ -4235,7 +4238,7 @@ Every `/_order/api/` path can also answer, besides the codes named above:
 
 **What Cloud checks, in order:** how many requests the address has open; the hostname and its signed route (today's check); the path; the address's allowance; the
 method; for a `POST` other than SumUp's notification, `Origin`, `Content-Type`, a `Content-Length` within the limit (413 without one) and no
-chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; permission to share for the venue; and finally the collection limit for order submissions. It passes on `Accept` and
+chunked body; no upgrade; the whole body, so that a slow phone holds no place; a place at the box; permission to share for the venue; and finally, for a collection order or a collection price check, its own limit for the address. It passes on `Accept` and
 `Accept-Language`; `Authorization` on a `POST` and on the reads that need a pass (the order and the table); and on a `POST` also
 `Content-Type`, `Content-Length` and `Origin`. It does not pass on `Content-Encoding`, so a compressed body reaches the box
 unreadable and gets its `400`. It never passes on a cookie or the guest's address. It does not judge a pass: only the box can.
