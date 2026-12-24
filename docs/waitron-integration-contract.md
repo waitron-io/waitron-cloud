@@ -3418,18 +3418,22 @@ page and table orders, A2278 the payment, and A2277 paying at a table.
 - Text comes back in the language of `Accept-Language`, which the page sets to the guest's choice.
 - A refusal is `{"error":{"code":"…","params":{…}}}` with the status given here. The page words it. A
   code it does not know reads "Request unsuccessful, please try again."
-- **`submissionId`** is a UUID the phone makes for one press of a button and keeps, through a reload too, until the
-  press is settled.
+- **`submissionId`** is a UUID the phone makes at the first press of a button and keeps, through a reload and later presses too,
+  until that press is settled.
   - **The box looks the id up before every other check** (an ended pass, closed ordering, a paid bill), in the same step
     that writes. Same id, pass and body: the first answer again, and nothing happens twice, even if the pass
     has ended since. For a collection order's payment, the repeat gets [the payment as it stands now](#paying). Same id with another pass or body:
     `409 submission.id_reused`. A repeat that arrives while the first try is still running waits for it.
   - **After a `503` or no answer, the phone does not know what happened.** It keeps the order as it was and sends the same
-    id again until the box itself settles it: a `200`, `409` or `410`, a `401 pass.invalid`, or a `400` that names a `field`.
-    Only the box sends those, after looking the id up; Cloud's own `400` has empty `params`. Any other answer to a repeat,
+    id, with the same pass or key and body, until the box itself settles it: a `200`, `409` or `410`, a `401 pass.invalid`, or
+    a `400` that names a `field`. Only the box sends those, after looking the id up; Cloud's own `400` has empty `params`. Any other answer to a repeat,
     such as Cloud's `403`, `404` or `429`, says nothing about the first try, so the phone keeps the id.
-  - **Any answer that is not this contract's JSON, such as a 408, 502 or 503 page, counts as no answer**: the phone sends the
-    same id again.
+  - **The phone sends an order again by itself only within five minutes of the first press**, for collection and tables, also after a
+    reload (watcher, 24 December 2026). After that the page shows the order as it was first sent, with its button (at a table
+    **Send to the kitchen**, or **Pay** where `payFirst` is true), and a press sends the same id and body, with the same pass at a table. **Proposed**: other presses with an id,
+    such as a payment or a cancellation, have no such limit. A collection order's payment asked again gets the answer under [Paying](#paying).
+  - **Any answer that is not this contract's JSON, such as a 408, 502 or 503 page, counts as no answer**, so the two
+    points above apply.
   - After a box is replaced, a repeat goes to the new one, which knows the id only if its copy of the data has it.
     Without it, the new box can take the same order a second time.
   - A refusal by the box changed nothing and is not kept. The next press then gets a new id. That includes
@@ -3527,10 +3531,13 @@ interface TableView {
   askGuests: boolean;               // while the table is free or counts as free, and while the party has no answer
                                     // about allergies yet, also when staff seated it: the next
                                     // order must carry `party`, with `guests`
-  guests: number | null;            // how many are seated: the whole party, at all its joined tables. Only a
-                                    // starting figure for `people` in "Paying", for the guest to change. Never 0;
-                                    // staff can change or clear it. null: not known, or the visit has no
-                                    // party yet, or `movedAlone`
+  guests: number | null;            // how many are seated: the whole party, at all its joined tables. With
+                                    // `movedAlone`, the party that has the bill now. Always sent. Never 0; staff
+                                    // can change or clear it. null: not known, or the visit has no party yet, as at
+                                    // a table that is free or counts as free. Two uses: while `askGuests` is true,
+                                    // the page sends a number here in `party` without asking, and asks when it is
+                                    // null; and, except with `movedAlone`, a starting figure for `people` in
+                                    // "Paying", for the guest to change
   call: "not_offered" | "none" | "calling" | "coming";
   billRequested: boolean;
   bills: { billId: string; number: number; name: string | null; paid: boolean }[];
@@ -3625,7 +3632,7 @@ interface OrderBody {
                                     // a new order when the party has no unpaid bill,
                                     // also after a stopped payment
     party: {                        // needed while askGuests; allowed on any order
-      guests: number | null;        // a number while askGuests is true, also if staff gave one;
+      guests: number | null;        // a number while askGuests is true: the view's, or else the guest's answer;
                                     // otherwise null when the order only adds allergies
       allergies: AllergenCode[];    // [] is "none"
     } | null;
@@ -3703,15 +3710,18 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   part inside gives its own name, such as `listId`, and an unknown one, such as `x`, gives `optionSelections.x`,
   `extraSelections.x` or, inside a pick, `picks.x`.
 - **A table staff seated**: until the party has an answer about allergies, `askGuests` is true and an order without `party` is refused with
-  `409 table.guests_needed`. The page then asks both questions and sends the order again. **Proposed**: `check` never answers
-  `table.guests_needed`, `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
-- **How many guests**: `guests` counts only while the party has no number. A number staff gave stays.
+  `409 table.guests_needed`. The page then reads the table, asks what is missing and sends the order again. **It never asks for a number staff
+  gave** (watcher, 24 December 2026): when the view's `guests` is a number, the page asks only about allergies and sends that
+  number in `party`; when it is `null`, it asks both. **Proposed**: `check` never answers `table.guests_needed`,
+  `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
+- **How many guests**: `party.guests` counts only while the party has no number. A number staff gave stays.
 - **An allergy a guest has typed is never lost and never removes another** (watcher, 23 December 2026). Any order may carry `party`, also when `askGuests` is
   false; one that only adds an allergy sends `{ "guests": null, "allergies": […] }`. The box adds the allergies to the party's and never replaces or
   removes any; "none" adds nothing to a party that already has some. When something is added, the waiter's allergy job comes up again. An
   order that is refused adds nothing, so the page keeps the answer until its visit ends, through a reload too, and sends it with the next
   order, without asking twice.
-- **Proposed: for a bill staff moved alone**, "the party" in `askGuests`, `party` and `warnings` is the one that has the bill now.
+- **For a bill staff moved alone**, the view's `guests` is the number of the party that has the bill now (watcher, 24 December 2026).
+  **Proposed**: "the party" in `askGuests`, `party` and `warnings` is that one too.
 - **A first order that comes too late**, because another phone or staff seated the party first: the box refuses it with `409 table.seated` and the
   `TableView` as `params`, so that the guest chooses a bill or starts one. It never makes a second bill by itself. The box compares its own
   times only, never the phone's: a `newBill` order is late if its visit was opened before the party came to the visit's table, and the guest's own
@@ -3963,7 +3973,7 @@ venue's box with an empty body. Nobody has seen its format, so Cloud accepts it 
 | | Table visit | Order's key |
 | --- | --- | --- |
 | Opened by | `POST /_order/api/visits` with the code from the table's link | Sending a collection order; the emailed link `/_order/o/<orderKey>` |
-| Can see | That table, the list of the visit's bills, and any of those bills. Of a bill staff moved alone: that bill and its table's name, never the other bills there | That order |
+| Can see | That table, the list of the visit's bills, and any of those bills. Of a bill staff moved alone: that bill, its table's name and the number of guests there, never the other bills there | That order |
 | Can do | Order, change, call, split and pay there | Pay, stop paying, cancel |
 | Belongs to | The party at the table when the visit was opened, the same for either code of joined tables. If the table was free or counted as free (below), **the first party there after that**. It may open the bills that belong to the visit (below), and the bill any of those was merged into (**Proposed**) | That order |
 | Ends | When its party is finished, by staff or by the first order from a phone that scanned later (below) (**Proposed**: for a bill staff moved alone, or the one it was merged into there, the party that has that bill now), or after 12 hours (**Proposed**). It never opens a later party | 24 hours after the time to collect (**Proposed**) |
@@ -3999,8 +4009,8 @@ corrected receipt waiting. A party that has had no bill paid, nor its last one m
   here too, and sees the new guests' bills.
 
 **When staff move a bill.** A phone that has opened a bill stays with that bill; before that, it follows the party. If staff move just that
-bill to another table, the phone follows it there and is shown that bill and its table's name only, never the other bills there; "Which
-bill is yours?" lists the others only for a phone that scanned that table. A phone that had not opened it stays with the party, unless it was the party's last bill (above). If the
+bill to another table, the phone follows it there and is shown that bill, its table's name and the number of guests there, never the
+other bills there; "Which bill is yours?" lists the others only for a phone that scanned that table. A phone that had not opened it stays with the party, unless it was the party's last bill (above). If the
 party moves whole, nothing changes for the phone. If it joins another, the phone also sees that party's bills, while they are with that party. If its bill is merged into
 another, the phone follows it there. The box works all this out from the bill a request names and from what it stores, and notes nothing with the visit.
 
@@ -4121,7 +4131,8 @@ up to 4,096 addresses in memory. Until space frees up, new addresses face only t
 or two bursts either side of a reset can still fill collection slots.
 
 A `429 limit.reached` carries `Retry-After` in seconds, up to 600 for the collection limit. For waits of 60 seconds or less
-the page must repeat the same request automatically. For longer waits it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
+the page must repeat the same request automatically, an order only [within five minutes](#rules-for-every-ordering-request) of its
+first press. If the wait is longer, or an order's would pass those five minutes, it must show the refusal and keep the basket without retrying. A `POST` waits up to 5
 seconds for its place, a read up to 1. The box answers within 4 seconds; Cloud gives up after 5 without a byte.
 A box that is off says nothing, so its places stay full. Once a box has left a request unanswered, or an ordering reply unfinished, a
 page that finds no free place gets the 503 instead of the 429, until that box answers. A replacement box starts afresh. `/_order/api/`, photos and the allowances for one address keep their 429.
