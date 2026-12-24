@@ -4,7 +4,7 @@ import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
 import {transaction} from './transaction.ts';
 
-export type SecurityAuditEventType='pairing.cloud_approved'|'pairing.local_approved'|'installation.credentials_renewed'|'installation.revoked'|'recovery.approved'|'replacement.approved'|'support.granted'|'support.revoked'|'support.accessed'
+export type SecurityAuditEventType='backup.downloaded'|'pairing.cloud_approved'|'pairing.local_approved'|'installation.credentials_renewed'|'installation.revoked'|'recovery.approved'|'replacement.approved'|'support.granted'|'support.revoked'|'support.accessed'
  |'venue.viewed'|'venue.address_lookup_stopped'|'venue.address_lookup_allowed'|'venue.paid_mail_resumed'|'feature_request.hidden'|'feature_request_comment.hidden'
  |'installation.staff_reports_read'|'installation.staff_reports_listed'|'account.email_displayed'
  |'installation.bug_status_changed'|'installation.bug_status_change_refused'
@@ -24,6 +24,7 @@ export class SecurityAuditError extends Error {
 }
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const shapes:Record<SecurityAuditEventType,{actors:SecurityAuditActorKind[];subject:SecurityAuditSubjectKind;venue:'required'|'forbidden'|'optional'}>={
+ 'backup.downloaded':{actors:['account'],subject:'venue',venue:'required'},
  'pairing.cloud_approved':{actors:['account'],subject:'pairing_request',venue:'forbidden'},
  'pairing.local_approved':{actors:['local_authority'],subject:'pairing_request',venue:'required'},
  'installation.credentials_renewed':{actors:['installation'],subject:'installation',venue:'required'},

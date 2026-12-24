@@ -9,6 +9,9 @@ const continuous={recoverableAt:'2026-01-02T12:00:00.000Z',checkedAt:'2026-01-02
 const page={venueId:venue,points:[point],nextCursor:'next',defaultPointId:venue,continuousRecovery:continuous};
 test('catalogue validates bounded public metadata and refuses malformed success responses',()=>{
  assert.equal(validBackupPage(page),true);
+ assert.equal(validBackupPage({...page,exportAvailable:true}),true);
+ assert.equal(validBackupPage({...page,exportAvailable:true,exitDownloadAvailable:true}),true);
+ assert.equal(validBackupPage({...page,exportAvailable:'true'}),false);
  for(const patch of [{points:Array(51).fill(point)},{points:[{...point,verification:'uploaded'}]},{points:[{...point,expiresAt:'bad'}]},{venueId:'bad'},
   {continuousRecovery:{...continuous,checkedAt:'bad'}},{continuousRecovery:{...continuous,sourceNodeId:'bad'}},{continuousRecovery:{...continuous,bucket:'secret'}}])assert.equal(validBackupPage({...page,...patch}),false);
  assert.equal(validBackupPage({...page,continuousRecovery:null}),true);

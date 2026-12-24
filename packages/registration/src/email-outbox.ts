@@ -98,6 +98,12 @@ export class EmailOutbox {
     return rows;
   }
 
+  async enqueueBackupDownload(client:PoolClient,organisationId:string,accountId:string,venueId:string,venueName:string|null){
+    const owner=(await this.#venueOwners(client,organisationId)).find(o=>o.accountId===accountId);
+    if(!owner)throw Error('backup.unavailable');
+    return this.enqueue(client,'backup_downloaded',{email:owner.email,locale:owner.locale,venueId,venueName});
+  }
+
   async enqueueVenueSigningLoss(client:PoolClient,venueId:string,organisationId:string,domain:string){
     for(const owner of await this.#venueOwners(client,organisationId))
       await this.enqueue(client,'venue_signing_lost',{...owner,venueId,organisationId,domain});

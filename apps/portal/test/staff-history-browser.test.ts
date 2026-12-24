@@ -34,6 +34,7 @@ const examples = [
  ['feature_request.hide_refused', 'platform_account', 'feature_request', 'Refused to hide a feature request'],
  ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Refused to hide a feature request comment'],
  ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
+ ['backup.downloaded', 'account', 'venue', 'Backup downloaded'],
 ] as const satisfies readonly [
  SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string,
  SecurityAuditInput['bugStatusChange']?,
@@ -111,7 +112,7 @@ test('an owner reads staff history without a connected box', async () => {
   await page.goto(f.origin + '/account');
   await open('es');
   for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
-   'Informes enviados listados', 'Correo de la cuenta mostrado',
+   'Copia de seguridad descargada', 'Informes enviados listados', 'Correo de la cuenta mostrado',
    'Cambio de estado del informe enviado rechazado',
    'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
    'Solicitud de ocultar un comentario rechazada']) {

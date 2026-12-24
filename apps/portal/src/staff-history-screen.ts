@@ -15,6 +15,7 @@ const activity = {
  'installation.credentials_renewed': 'historyCredentialsRenewed',
  'installation.revoked': 'historyInstallationRevoked',
  'recovery.approved': 'historyRecoveryApproved',
+ 'backup.downloaded': 'historyBackupDownloaded',
  'replacement.approved': 'historyReplacementApproved',
  'support.granted': 'historySupportGranted',
  'support.revoked': 'historySupportRevoked',

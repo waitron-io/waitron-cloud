@@ -456,9 +456,25 @@ test('connection resets during parser rejection do not crash the CLI or leak dia
     const outcome = await running.stop(); assert.equal(outcome.code, 0); assert.equal(outcome.stderr, '');
   } finally {if (running.child.exitCode === null) await running.stop();}
 });
+function backupSettings(){
+ return {CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),CLOUD_BACKUP_ENDPOINT:'https://store.test',CLOUD_BACKUP_REGION:'local',CLOUD_BACKUP_ACCESS_KEY:'operator-secret',CLOUD_BACKUP_SECRET_KEY:'private-secret',CLOUD_BACKUP_AUTHORITY:JSON.stringify({issuer:'https://issuer.test',audience:'backup',keyId:'test',privateKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString(),roles:{capture:'capture',stream:'stream',restore:'restore'}})};
+}
+test('CLI exposes only encrypted export with configured staging and requires a session',async t=>{
+ const root=await mkdtemp(join(tmpdir(),'cloud-export-'));
+ t.after(()=>rm(root,{recursive:true,force:true}));
+ const body=JSON.stringify({venueId:randomUUID(),pointId:randomUUID()});
+ const key=generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url');
+ for(const configured of [false,true]){
+  const server=cli(configured?{...backupSettings(),CLOUD_INSTALLATION_ISSUER_KEY:key,CLOUD_BACKUP_STAGE_ROOT:root}:{});
+  try{
+   const port=await server.ready();
+   assert.equal((await send(port,'/backups/export',body).result).status,configured?401:404);
+   assert.equal((await send(port,'/backups/download-key',body).result).status,404);
+  }finally{await server.stop()}
+ }
+});
 test('CLI identifies the missing installation issuer without logging backup secrets',async()=>{
- const {generateKeyPairSync,randomBytes}=await import('node:crypto');
- const outcome=await cli({CLOUD_INSTALLATION_ISSUER_KEY:'',CLOUD_BACKUP_MASTER_KEY:randomBytes(32).toString('hex'),CLOUD_BACKUP_ENDPOINT:'https://store.test',CLOUD_BACKUP_REGION:'local',CLOUD_BACKUP_ACCESS_KEY:'operator-secret',CLOUD_BACKUP_SECRET_KEY:'private-secret',CLOUD_BACKUP_AUTHORITY:JSON.stringify({issuer:'https://issuer.test',audience:'backup',keyId:'test',privateKey:generateKeyPairSync('rsa',{modulusLength:2048}).privateKey.export({type:'pkcs8',format:'pem'}).toString(),roles:{capture:'capture',stream:'stream',restore:'restore'}})}).exited;
+ const outcome=await cli({CLOUD_INSTALLATION_ISSUER_KEY:'',...backupSettings()}).exited;
  assert.equal(outcome.code,1);assert.equal(outcome.stdout,'');assert.equal(outcome.stderr,'Account server requires CLOUD_INSTALLATION_ISSUER_KEY when backup capture is configured\n');
 });
 
