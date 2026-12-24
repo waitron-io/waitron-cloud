@@ -541,6 +541,9 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   const menu = page.getByRole('button', {name: 'Menu', exact: true});
   assert.ok(await menu.locator('wt-icon[name=hamburger] svg').isVisible());
   assert.ok(await page.locator('.account-toggle wt-icon[name=account-person] svg').isVisible());
+  assert.equal((await menu.boundingBox())!.width, 44);
+  assert.equal((await page.locator('.account-toggle wt-icon').boundingBox())!.width, 32);
+  assert.equal((await page.locator('header .business').boundingBox())!.x, 56);
   const nav = page.getByRole('navigation', {name: 'Cloud account'});
   assert.equal(await nav.isVisible(), false);
   assert.equal((await page.locator('header').boundingBox())!.height, 96);

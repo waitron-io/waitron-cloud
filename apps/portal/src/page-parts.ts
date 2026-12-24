@@ -11,7 +11,7 @@ export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: 
   const language = html`<label class="language">${c.language}<select aria-label=${c.language} .value=${page.locale}
       @change=${(event: Event) => page.setLocale((event.target as HTMLSelectElement).value as Locale)}><option value="en">English</option><option value="es">Español</option></select></label>`;
   return html`<header class=${account ? 'account-bar' : nothing}><a class="brand" href="/" @click=${follow}>${cloudLogo}</a>
-    ${account?.signedIn ? html`<button class="phone-menu" popovertarget="account-nav"><wt-icon name="hamburger"></wt-icon>${c.menu}</button>
+    ${account?.signedIn ? html`<button class="phone-menu" popovertarget="account-nav" aria-label=${c.menu}><wt-icon name="hamburger"></wt-icon></button>
       <span class="business">${account.business}</span>` : nothing}
     ${!account ? language : !account.signedIn ? nothing : html`
       <button class="account-toggle" popovertarget="account-menu" aria-label=${c.account}><wt-icon name="account-person" size="lg"></wt-icon></button>
