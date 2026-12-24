@@ -511,6 +511,15 @@ test('owner export releases only encrypted files and commits history and mail to
   }
   await counts();
   if(mode==='test-venue-levels'){
+   const interrupted=await send('export',point.id);
+   assert.equal(interrupted.status,200);
+   released++;
+   const reader=interrupted.body!.getReader();
+   const first=await reader.read();
+   assert.ok(first.value && first.value.length>0 && first.value.length<bytes.length);
+   await reader.cancel();
+   await t.waitFor(async()=>assert.deepEqual(await readdir(stageRoot),[]),{timeout:2000});
+   await counts();
    await db.pool.query("ALTER TABLE email_outbox ADD CONSTRAINT refuse_download CHECK(kind <> 'backup_downloaded') NOT VALID");
    try {assert.equal((await send('export',point.id)).status,503);await counts()}
    finally {await db.pool.query('ALTER TABLE email_outbox DROP CONSTRAINT refuse_download')}
