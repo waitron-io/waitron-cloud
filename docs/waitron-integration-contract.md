@@ -3670,7 +3670,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   of **Pay** makes both requests, so that starting a payment is one path for collection and tables.
 - **A collection order that comes to `"0.00"`** is `400 request.invalid` with the field `dishes`, from `check` and `orders`, whatever `expectedTotal`
   says: an online payment cannot take 0.00. If a dish or the time is refused too, the answer is those `differences` instead.
-  A collection order above the venue's limit for a simplified receipt is the same `400`. Both are for collection only.
+  A collection order whose other dishes come to more than the venue's limit for a simplified receipt is the same `400`, even if a dish or the
+  time is refused too. Both are for collection only.
 - A repeat returns the same `orderKey`. The box must be able to make the key again, for example from the
   order's id and a key of its own, because it keeps no readable copy.
 - **Table**: on a table that is free, or [counts as free](#the-visitors-pass), the first order seats the party, in the same step as the dishes. `newBill` makes the bill with
@@ -3681,7 +3682,8 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
   field `table.bill` at a seated table, never `table.seated`, and `409 table.not_open` at one that is free or counts as free. **Proposed**: `check`
   answers the same.
 - **Field names**: `options` that are not a list of objects give the field `optionSelections`, and such `extras` `extraSelections`. A wrong
-  part inside gives its own name, such as `listId`, and an unknown one, such as `x`, gives `optionSelections.x`.
+  part inside gives its own name, such as `listId`, and an unknown one, such as `x`, gives `optionSelections.x`,
+  `extraSelections.x` or, inside a pick, `picks.x`.
 - **A table staff seated**: until the party has an answer about allergies, `askGuests` is true and an order without `party` is refused with
   `409 table.guests_needed`. The page then asks both questions and sends the order again. **Proposed**: `check` never answers
   `table.guests_needed`, `table.seated`, `bill.payment_in_progress` or `bill.refund_in_progress`, so the guest sees prices first.
@@ -3712,7 +3714,7 @@ on another phone or to a waiter. It never says who, and it refuses nothing. It i
 | --- | --- | --- |
 | 400 | `request.invalid` `{field}` | Not this shape, a malformed id included, a bill that is not one of the visit's, `newBill` at a seated table for now, or a collection order at `"0.00"` or above the limit: see [the rules](#sending-an-order) |
 | 401 | `pass.invalid` | `table` without a valid table visit |
-| 409 | `order.changed` | Only from `orders`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
+| 409 | `order.changed` | From `orders`, never from `check`: a price, choice, dish or time differs, or [an id is not on the menu](#sending-an-order): see `differences` |
 | 409 | `ordering.not_open` `{state, opensAt}` | Paused, closed or off |
 | 409 | `table.not_open` `{state, bookedFor}` | The table cannot take an order now |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
