@@ -1,5 +1,12 @@
 # D772 · Remove usage figures and put service emails in Account
 
+## Reuse search
+
+I searched apps/portal/src for `alertScreen`, `AlertController`, `usage` and `alerts`.
+Move the existing alertScreen from installation-screen.ts to screens.ts and move its
+AlertController loading and waits with it. Keep one controller. In app.ts, check business
+changes (174–183), page reads (294–303), retry waits (397–398) and entry checks (475).
+
 ## Current design
 
 The owner chose “Yes, without usage figures (Recommended)” on 24 December 2026 at 15:55.
@@ -25,7 +32,9 @@ This first change keeps the current account frame and existing preference contro
 2. Remove the portal usage panel, its client, translations and waits, including sign-out
    (app.ts:174–183,303,398,475,981). Leave the server read route, permissions, metering and
    billing intact. No owner screen calls the route after this change. Update docs/usage-metering.md.
-3. Move the preference read (app.ts:294), pending and retry handling with the form to Account.
+3. Place service emails after Account security and before ownership transfer (screens.ts:97).
+   Move the preference read (app.ts:294) and pending state with the form. Include
+   alerts.waiting in the Account retry wait (app.ts:397) and remove it from Venues.
    Preserve its scope across all owned venues. Keep incidents on Venues. Retire only checks
    specific to removed behaviour. List changed checks and their replacements in the PR.
 4. Run all changed surviving tests. Check both pages in English and Spanish, light and dark,
@@ -43,8 +52,46 @@ files:
 - apps/portal/src/usage-*.ts
 - apps/portal/src/locale.ts
 - apps/portal/src/styles.css
-- apps/portal/test/usage-*.test.ts
-- apps/portal/test/*-browser.test.ts
+- apps/portal/test/account-pages-browser.test.ts
+- apps/portal/test/account-permission-guidance-browser.test.ts
+- apps/portal/test/account-retry-clock-browser.test.ts
+- apps/portal/test/account-security-browser.test.ts
+- apps/portal/test/alert-preferences-activity-browser.test.ts
+- apps/portal/test/alert-retry-clock-browser.test.ts
+- apps/portal/test/alert-save-unchanged-browser.test.ts
+- apps/portal/test/backup-retry-clock-browser.test.ts
+- apps/portal/test/current-session-signout-browser.test.ts
+- apps/portal/test/dates-browser.test.ts
+- apps/portal/test/fiscal-registry-removed-browser.test.ts
+- apps/portal/test/home-heading-browser.test.ts
+- apps/portal/test/installation-pending-browser.test.ts
+- apps/portal/test/monitoring-action-guidance-browser.test.ts
+- apps/portal/test/monitoring-browser.test.ts
+- apps/portal/test/monitoring-check-status-browser.test.ts
+- apps/portal/test/monitoring-regions-browser.test.ts
+- apps/portal/test/panel-retry-clock-browser.test.ts
+- apps/portal/test/pending-session-signout-browser.test.ts
+- apps/portal/test/required-enrollment-browser.test.ts
+- apps/portal/test/signout-failure-focus-browser.test.ts
+- apps/portal/test/signout-passkey-startup-browser.test.ts
+- apps/portal/test/stale-signout-focus-browser.test.ts
+- apps/portal/test/translation-consent-activity-browser.test.ts
+- apps/portal/test/translation-consent-alert-browser.test.ts
+- apps/portal/test/translation-refresh-pending-browser.test.ts
+- apps/portal/test/usage-account-fencing.test.ts
+- apps/portal/test/usage-counts.test.ts
+- apps/portal/test/usage-transport-boundary.test.ts
+- apps/portal/test/usage-format.test.ts
+- apps/portal/test/usage-response-boundary.test.ts
+- apps/portal/test/usage-retry-clock.test.ts
+- apps/portal/test/usage-controller.test.ts
+- apps/portal/test/usage-browser.test.ts
+- apps/portal/test/usage-counts-browser.test.ts
+- apps/portal/test/usage-headings-browser.test.ts
+- apps/portal/test/usage-read-message-browser.test.ts
+- apps/portal/test/usage-retry-clock-browser.test.ts
+- apps/portal/test/usage-shared-countdown-browser.test.ts
+- docs/superpowers/plans/2026-12-24-d772-restaurant-page.md
 - apps/portal/test/api-transport.test.ts
 - apps/portal/test/account-permission-guidance.test.ts
 - apps/portal/test/accessibility.test.ts
@@ -57,6 +104,6 @@ files:
 
 ## Remaining design, outside this build
 
-Plan each part separately after the watcher settles shared controls and More.
-Start with account navigation, then restaurant selection, box and remote status,
-More, and backups. Keep the six existing sections intact pending that decision.
+Plan each part separately with its page addresses. Keep Preparation beside the restaurant
+name. Separate selection from status work. Each More link opens its existing section
+unchanged with Back to the restaurant. Adopt shared controls when first needed.
