@@ -18,7 +18,7 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
 
  const detail = reports.detail;
  return html`<section class="sent-reports" aria-labelledby=${titleId}>
-  <h4 id=${titleId} tabindex="-1">${c.sentReports}</h4>
+  <h2 id=${titleId} tabindex="-1">${c.sentReports}</h2>
   ${reports.error ? html`<p role="alert">${c[reports.error]}</p>${permissionActions(app, reports.error)}` : nothing}
   ${reports.pending ? html`<p role="status">${c.wait}</p>` : nothing}
   ${reports.page && !reports.page.reports.length ? html`<p>${c.noSentReports}</p>` : nothing}
@@ -47,14 +47,14 @@ export function sentReportsScreen(app: PortalApp, venueId: string) {
    }}>${c.close}</wt-button>
   </div>
   ${detail?.kind === 'feature-request' ? featureDetail(detail.reportBody, detailId, c) :
-   detail ? html`<h5 id=${detailId} tabindex="-1">${c.sentReportBody}</h5><pre>${detail.reportBody}</pre>
+   detail ? html`<h3 id=${detailId} tabindex="-1">${c.sentReportBody}</h3><pre>${detail.reportBody}</pre>
     ${detail.kind === undefined && detail.descriptionBody !== null
-     ? html`<h5>${c.sentReportDescription}</h5><pre>${detail.descriptionBody}</pre>` : nothing}` : nothing}
+     ? html`<h3>${c.sentReportDescription}</h3><pre>${detail.descriptionBody}</pre>` : nothing}` : nothing}
  </section>`;
 }
 
 function featureDetail(body: string, id: string, copy: PortalApp['copy']) {
  const feature = sentFeatureText(body);
- return feature ? html`<h5 id=${id} tabindex="-1">${copy.sentFeatureTitle}</h5><pre dir="auto">${feature.title}</pre>
-  <h5>${copy.sentReportDescription}</h5><pre dir="auto">${feature.description}</pre>` : nothing;
+ return feature ? html`<h3 id=${id} tabindex="-1">${copy.sentFeatureTitle}</h3><pre dir="auto">${feature.title}</pre>
+  <h3>${copy.sentReportDescription}</h3><pre dir="auto">${feature.description}</pre>` : nothing;
 }

@@ -11,7 +11,7 @@ const bundle = await build({stdin: {contents: `
  import {applyTokens} from '@waitron-io/ui-core/tokens';
  import {PortalApp} from './src/app.ts';
  applyTokens(document.body);
- new PortalApp(document.querySelector('#portal'));
+ window.app=new PortalApp(document.querySelector('#portal'));
 `, resolveDir: new URL('..', import.meta.url).pathname}, bundle: true, write: false, format: 'iife', target: 'es2023'});
 const styles = await readFile(new URL('../src/styles.css', import.meta.url), 'utf8');
 const checkedAt = '2026-10-24T12:00:00Z', openedAt = '2026-10-24T11:00:00Z', expiresAt = '2026-10-29T12:00:00Z';
@@ -67,24 +67,28 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const venues = page.locator('article.installation');
-      await venues.nth(1).getByRole('heading', {name: c.monitoring, exact: true}).waitFor();
+      const visit=async(n:number)=>{
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id),installations()[n]!.venueId);
+        await venues.waitFor();
+      };
+      await page.locator('main a.venue-link').nth(1).waitFor();
       await t.test('monitoring and route groups stay inside each named venue', async () => {
-        const counts = [];
-        for (const name of [c.monitoring, c.monitorPublic, c.monitorStaff]) {
-          counts.push({name, regions: await page.getByRole('region', {name, exact: true}).count(),
-            groups: await page.getByRole('group', {name, exact: true}).count()});
-        }
-        assert.deepEqual(counts, [c.monitoring, c.monitorPublic, c.monitorStaff].map(name => ({name, regions: 0, groups: 2})));
         for (let n = 0; n < 2; n++) {
-          const venue = venues.nth(n), monitoring = venue.getByRole('group', {name: c.monitoring, exact: true});
-          assert.equal(await venue.getByRole('heading', {name: `${c.venueTitle} · ${n + 1}0000000`, exact: true}).count(), 1);
+          await visit(n);
+          assert.equal(await venues.count(),1);
+          for (const name of [c.monitoring,c.monitorPublic,c.monitorStaff]){
+            assert.equal(await page.getByRole('region',{name,exact:true}).count(),0);
+            assert.equal(await page.getByRole('group',{name,exact:true}).count(),1);
+          }
+          const venue = venues, monitoring = venue.getByRole('group', {name: c.monitoring, exact: true});
+          assert.equal(await page.getByRole('heading', {name: `${c.venueTitle} · ${n + 1}0000000`, exact: true}).count(), 1);
           for (const name of [c.monitorPublic, c.monitorStaff]) assert.equal(await monitoring.getByRole('group', {name, exact: true}).count(), 1);
         }
       });
       await t.test('headings, evidence dates and fresh or unknown warnings remain visible', async () => {
-        assert.equal(await venues.count(), 2);
+
         for (let n = 0; n < 2; n++) {
-          const venue = venues.nth(n);
+          await visit(n);const venue = venues;
           for (const name of [c.monitoring, c.monitorPublic, c.monitorStaff]) assert.equal(await venue.getByRole('heading', {name, exact: true}).count(), 1);
           for (const text of [c.monitorDisconnected, n === 0 ? c.monitorPublicFailed : c.monitorPublicUnknown,
             n === 0 ? c.monitorStaffHealthy : c.monitorStaffUnknown]) assert.equal(await venue.getByText(text, {exact: true}).isVisible(), true);
@@ -104,9 +108,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         }
         enabled = false;
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
-        await venues.nth(1).getByText(c.monitorOff, {exact: true}).waitFor();
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[1]!.venueId);await venues.getByText(c.monitorOff, {exact: true}).waitFor();
         assert.equal(await page.getByRole('heading', {name: c.monitoring, exact: true}).count(), 0);
-        assert.equal(await page.getByText(c.monitorOff, {exact: true}).count(), 2);
+        assert.equal(await page.getByText(c.monitorOff, {exact: true}).count(), 1);
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),installations()[0]!.venueId);await venues.getByText(c.monitorOff,{exact:true}).waitFor();
         assert.deepEqual(writes, []);
       });
     } finally { await browser.close(); }

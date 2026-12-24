@@ -246,3 +246,11 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
 .restaurant-title h1 { margin: 0; font-size: 1.375rem; overflow-wrap: anywhere; max-width: calc(100% - 3.25rem); }
 .restaurant-title wt-button { margin-inline-start: auto; }
 .restaurant-header [role="status"] { display: flex; align-items: center; gap: .5rem; font-size: .875rem; font-weight: 600; margin-block-start: .25rem; }
+.restaurant-cards > wt-card > .venue-link:only-child {
+  min-height: calc(4rem - 2px);
+  margin-block: calc(-1 * var(--wt-space-4));
+}
+.restaurant-cards > wt-card > wt-disclosure {
+  margin-inline: calc(-1 * var(--wt-space-4));
+  margin-block: calc(-1 * var(--wt-space-4) - 3px);
+}

@@ -1,3 +1,4 @@
+import {openVenueSection} from './open-venue-section.ts';
 import assert from 'node:assert/strict';
 import {createHash, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -35,7 +36,7 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
    const label = locale === 'en' ? 'Feature requests' : 'Sugerencias';
    await page.setViewportSize({width, height: 900});
    await page.emulateMedia({colorScheme});
-   await page.goto(f.origin + '/account/venues#lang=' + locale);
+   await page.goto(f.origin + '/account/venues#lang=' + locale);await openVenueSection(page,'requests');
    await page.getByRole('button', {name: label, exact: true}).press('Enter');
    await page.getByRole('heading', {name: suggestion.title, exact: true}).waitFor();
    const item = page.getByRole('listitem').filter({has: page.getByRole('heading', {name: suggestion.title, exact: true})});
@@ -49,7 +50,7 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
    }
    await page.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
   }
-  await page.goto(f.origin + '/account/venues#lang=en');
+  await page.goto(f.origin + '/account/venues#lang=en');await openVenueSection(page,'requests');
   await page.getByRole('button', {name: 'Feature requests', exact: true}).click();
   await page.getByRole('button', {name: /^Vote/}).click();
   await page.getByText('1 vote', {exact: true}).waitFor();
@@ -84,7 +85,7 @@ test('an owner votes on a signed suggestion and an operator hides it from the co
   const peerPage = await peerContext.newPage();
   peerPage.setDefaultTimeout(7000);
   const readComments = async () => {
-   await peerPage.goto(f.origin + '/account/venues#lang=en');
+   await peerPage.goto(f.origin + '/account/venues#lang=en');await openVenueSection(peerPage,'requests');
    await peerPage.getByRole('button', {name: 'Feature requests', exact: true}).click();
    await peerPage.getByRole('button', {name: /^Comments/}).click();
   };

@@ -14,7 +14,7 @@ import {AlertController} from './alert-controller.ts';
 import {BackupController} from './backup-controller.ts';
 import {clearAbandonedDatabaseDownload} from './backup-database-download.ts';
 import type {BackupDownload} from './backup-types.ts';
-import type {AccountInstallation} from './installation-types.ts';
+import {venueSections,type AccountInstallation} from './installation-types.ts';
 import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
 import {PasskeyController} from './passkey-controller.ts';
@@ -342,7 +342,7 @@ export class PortalApp {
     void this.signInWithPasskey(true);
   }
   get venueRoute() {
-    return /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/.exec(this.path);
+    return /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(details|translation|reports|requests|diagnostics|remove))?$/.exec(this.path);
   }
   get accountPage() {
     const route = this.venueRoute;
@@ -426,6 +426,10 @@ export class PortalApp {
     const available = controller.installations.filter(i => !i.portalRemovedAt);
     const target = available.find(i => i.venueId === route?.[2]);
     if (target) {
+      if (route?.[3] && (route[1] !== 'venues' || !venueSections(target).includes(route[3]))) {
+        this.path = '/account/' + route[1] + '/' + target.venueId;
+        history.replaceState(null, '', this.path);
+      }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
       return;
     }
@@ -536,6 +540,10 @@ export class PortalApp {
     this.installations.showRecovery(path==='/recover');
     this.#resolveVenue();
     this.draw(); this.focusHeading();
+    // A newly mounted card projects its heading into the page on its first update.
+    if(document.activeElement===document.body)queueMicrotask(()=>{
+      if(route===this.#route&&document.activeElement===document.body)this.focusHeading();
+    });
     if (this.routeEntrySessionPending) {
       void session.check().finally(() => {
         if (route !== this.#route || session !== this.session) return;

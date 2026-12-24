@@ -16,26 +16,34 @@ export function alertScreen(app:PortalApp){
 export function recentCheck(check:RemoteCheck|null,cutoff:number){
  return check&&Date.parse(check.checkedAt)>cutoff?check.status:'unknown';
 }
+export function backupAlerts(app:PortalApp,i:AccountInstallation){
+ const m=i.monitoring,c=app.copy;
+ if(!m?.enabled)return nothing;
+ return m.incidents.map(({kind})=>kind==='snapshot_stale'?html`<p>${c.monitorSnapshotStale}</p>`:
+  kind==='verification_failed'?html`<p>${c.monitorVerificationFailed}</p>`:nothing);
+}
 export function monitoringScreen(app:PortalApp,installation:AccountInstallation){
- const m=installation.monitoring,c=app.copy;
- if(!m?.enabled)return html`<p>${c.monitorOff}</p>`;
+ const m=installation.monitoring,c=app.copy,details=app.venueRoute?.[3]==='details';
+ if(!m?.enabled)return details?html`<p>${c.monitorOff}</p>`:nothing;
  const cutoff=Date.now()-300000;
  const fresh=m.fresh&&m.checkedAt&&Date.parse(m.checkedAt)>cutoff;
  const clear=!m.incidents.length&&(!m.remoteChecks||Object.values(m.remoteChecks).every(check=>recentCheck(check,cutoff)==='healthy'));
  const copy={disconnected:c.monitorDisconnected,snapshot_stale:c.monitorSnapshotStale,verification_failed:c.monitorVerificationFailed};
  const current=new Set(m.incidents.map(i=>i.kind));
+ if(!details&&!m.remoteChecks&&!current.has('disconnected')&&(installation.canRevoke||!m.incidents.length))return nothing;
+ if(!details&&fresh&&clear)return nothing;
  const remote=(['public','staff'] as const).map(kind=>{
   const check=m.remoteChecks?.[kind],stale=current.has(`${kind}_probe_stale`),result=recentCheck(check??null,cutoff);
   const state=!fresh||result==='unknown'||stale?(kind==='public'?c.monitorPublicUnknown:c.monitorStaffUnknown):result==='failed'?(kind==='public'?c.monitorPublicFailed:c.monitorStaffFailed):(kind==='public'?c.monitorPublicHealthy:c.monitorStaffHealthy);
-  return html`<section role="group" aria-label=${kind==='public'?c.monitorPublic:c.monitorStaff}><h5>${kind==='public'?c.monitorPublic:c.monitorStaff}</h5><p>${state}</p>
+  return html`<section role="group" aria-label=${kind==='public'?c.monitorPublic:c.monitorStaff}><h3>${kind==='public'?c.monitorPublic:c.monitorStaff}</h3><p>${state}</p>
    ${current.has(`${kind}_record_moved`)?html`<p>${c.monitorRecordMoved}</p>`:nothing}
-   ${check?html`<p>${c.monitorRouteChecked}: <time datetime=${check.checkedAt}>${formatDateTime(check.checkedAt,app.locale)}</time></p>`:nothing}
+   ${details&&check?html`<p>${c.monitorRouteChecked}: <time datetime=${check.checkedAt}>${formatDateTime(check.checkedAt,app.locale)}</time></p>`:nothing}
    </section>`;
  });
- return html`<section role="group" aria-label=${c.monitoring}><h4>${c.monitoring}</h4>
+ return html`<section role="group" aria-label=${c.monitoring}><h2>${c.monitoring}</h2>
   ${!fresh?html`<p role="status">${c.monitorUnknown}</p>`:clear?html`<p>${c.monitorNoAlerts}</p>`:nothing}
-  ${m.checkedAt?html`<p>${c.monitorChecked}: <time datetime=${m.checkedAt}>${formatDateTime(m.checkedAt,app.locale)}</time></p>`:nothing}
-  ${m.incidents.filter(i=>Object.hasOwn(copy,i.kind)).map(i=>html`<p>${copy[i.kind as keyof typeof copy]}</p><p>${c.monitorSince}: <time datetime=${i.openedAt}>${formatDateTime(i.openedAt,app.locale)}</time></p>`)}
+  ${details&&m.checkedAt?html`<p>${c.monitorChecked}: <time datetime=${m.checkedAt}>${formatDateTime(m.checkedAt,app.locale)}</time></p>`:nothing}
+  ${m.incidents.filter(i=>Object.hasOwn(copy,i.kind)&&(details||i.kind==='disconnected'||!installation.canRevoke)).map(i=>html`<p>${copy[i.kind as keyof typeof copy]}</p><p>${c.monitorSince}: <time datetime=${i.openedAt}>${formatDateTime(i.openedAt,app.locale)}</time></p>`)}
   ${m.remoteChecks?remote:nothing}
  </section>`;
 }

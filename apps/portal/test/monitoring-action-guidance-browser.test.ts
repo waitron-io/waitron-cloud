@@ -23,7 +23,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
   test(`${locale} ${theme} ${width}${setupDelay ? ' with delayed clock setup' : ''}: monitoring guidance leads to read-only owner checks`, async t => {
     const browser = await chromium.launch({headless: true});
     try {
-      const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 1000}});
+      const page = await browser.newPage({locale, reducedMotion:'reduce', colorScheme: theme, viewport: {width, height: 1000}});
       page.setDefaultTimeout(4000);
       // The clock runs after installation; freeze before registering application timers.
       await page.clock.install({time: new Date('2026-10-23T12:01:01Z')});
@@ -118,6 +118,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await openNavigation(page, c);
         await nav.getByRole('link', {name: c.venues, exact: true}).click();
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).last().click();
+        await page.locator('wt-disclosure').getByRole('button').click();
+        await page.locator('a[href$="/details"]').click();
         await monitoring.getByText(c.monitorNoAlerts, {exact: true}).waitFor();
         for (const kind of ['Public', 'Staff'] as const) {
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});

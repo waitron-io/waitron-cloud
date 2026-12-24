@@ -41,3 +41,9 @@ function validMonitoring(value:unknown):boolean{
  return typeof v.enabled==='boolean'&&typeof v.fresh==='boolean'&&(v.checkedAt===null||date(v.checkedAt))&&Array.isArray(v.incidents)&&v.incidents.length<=9&&new Set(v.incidents.map(i=>i?.kind)).size===v.incidents.length&&v.incidents.every(i=>i&&kinds.includes(i.kind)&&date(i.openedAt)&&date(i.changedAt))
   &&(checks===undefined||checks===null||!!checks&&typeof checks==='object'&&!Array.isArray(checks)&&Object.keys(checks).length===2&&['public','staff'].every(k=>k in checks&&((checks as Record<string,unknown>)[k]===null||check((checks as Record<string,unknown>)[k]))));
 }
+
+export function venueSections(i:AccountInstallation){
+ return ['details',...(i.canRevoke?['translation','reports',
+  ...(i.environment==='test'&&i.countryFeatureRequestsAvailable?['requests']:[]),
+  'diagnostics','remove']:[])];
+}

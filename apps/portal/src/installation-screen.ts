@@ -1,15 +1,16 @@
+import '@waitron-io/ui-core/components/wt-disclosure';
 import '@waitron-io/ui-core/components/dashboard-status-dot';
 import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
 import {remoteScreen} from './remote-screen.ts';
-import {monitoringScreen,recentCheck} from './alert-screen.ts';
+import {backupAlerts,monitoringScreen,recentCheck} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
 import {html,nothing,type TemplateResult} from 'lit';
 import {repeat} from 'lit/directives/repeat.js';
-import type {AccountInstallation} from './installation-types.ts';
+import {venueSections,type AccountInstallation} from './installation-types.ts';
 import type {PortalApp} from './app.ts';
 function boxState(i:AccountInstallation){
  const now=Date.now();
@@ -43,16 +44,26 @@ function remoteStatus(app:PortalApp,i:AccountInstallation){
  return checks.every(result=>result==='healthy')?c.healthHealthy:c.healthUnknown;
 }
 
+function sectionNames(app:PortalApp):Record<string,string>{
+ const c=app.copy;
+ return {details:c.venueDetails,translation:c.translationConsent,reports:c.sentReports,
+  requests:c.countryFeatureRequests,diagnostics:c.diagnostics,remove:c.removeVenue};
+}
+
 export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  const c=app.copy,controller=app.installations,state=boxState(venue);
+ const refresh=html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
+       .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>void controller.load()}></wt-button>`;
+ const base='/account/venues/'+venue.venueId;
+ if(app.venueRoute?.[3])return html`<a class="tap-link" href=${base} @click=${(e:MouseEvent)=>app.follow(e,base)}>${app.venueTitle(venue)}</a>
+   <div class="restaurant-title"><h1 tabindex="-1">${sectionNames(app)[app.venueRoute[3]]}</h1>${refresh}</div>`;
  const multiple=controller.organisations.length>1||controller.visible.length>1;
  return html`<div class="restaurant-header">
    ${multiple?html`<a class="tap-link" href="/account/venues" @click=${(e:MouseEvent)=>app.follow(e,'/account/venues')}>${c.venues}</a>`:nothing}
    <div class="restaurant-title">
      <h1 tabindex="-1">${app.venueTitle(venue)}</h1>
      ${venue.overview?.preparation?html`<strong>${c.snapshotPractice}</strong>`:nothing}
-     <wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-       .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>void controller.load()}></wt-button>
+     ${refresh}
    </div>
    <div role="status"><dashboard-status-dot tone=${state==='accessActive'?'success':state==='accessPending'?'muted':'warning'}></dashboard-status-dot><span>${c[state]}${state==='accessOffline'&&venue.lastContactAt?html` · ${c.lastContact} <time datetime=${venue.lastContactAt}>${formatDateTime(venue.lastContactAt,app.locale)}</time>`:nothing}</span></div>
  </div>`;
@@ -80,6 +91,29 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
  const labels={remote_access:c.remoteAccess,continuous_backup:c.continuousBackup,retained_snapshots:c.retainedSnapshots};
  const states={unconfigured:c.serviceUnconfigured,provisioning:c.serviceProvisioning,ready:c.serviceReady,failed:c.serviceFailed};
  const health={unknown:c.healthUnknown,healthy:c.healthHealthy,degraded:c.healthDegraded,failed:c.healthFailed};
+ const section=app.venueRoute?.[3];
+ const content=(i:AccountInstallation)=>{
+  switch(section){
+   case 'details':return html`<div class="venue-details">
+    <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
+    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd><dt>${c.accessExpires}</dt><dd>${date(i.leaseExpiresAt)}</dd>
+      ${i.services.map(s=>html`<dt>${labels[s.service]}</dt><dd>${states[s.state]} · ${health[!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000?s.health:'unknown']}</dd>`)}</dl>
+    ${i.overview?html`<dl><dt>${c.latestSnapshot}</dt><dd>${i.overview.latestSnapshotAt?date(i.overview.latestSnapshotAt):c.noSnapshot}</dd><dt>${c.verifiedSnapshot}</dt><dd>${i.overview.verifiedSnapshotAt?date(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</dd></dl>
+      ${i.overview.verifiedSnapshotAt&&Date.parse(i.overview.verifiedSnapshotAt)<Date.now()-172800000?html`<p>${c.snapshotOld}</p>`:nothing}`:nothing}
+    ${monitoringScreen(app,i)}</div>`;
+   case 'translation':return translationConsentScreen(app,i.venueId);
+   case 'reports':return sentReportsScreen(app,i.venueId);
+   case 'requests':return countryFeatureRequestsScreen(app,i.venueId);
+   case 'diagnostics':return html`<p class="help">${c.diagnosticHelp}</p><wt-button .disabled=${controller.pending||app.diagnostics.pending||!!app.diagnostics.waiting}
+      .loading=${app.diagnostics.pending&&app.diagnostics.selected===i.installationId} @click=${()=>{void app.diagnostics.download(i.installationId);}}>${c.diagnosticDownload}</wt-button>
+    ${app.diagnostics.error&&app.diagnostics.errorInstallationId===i.installationId?html`<p role="alert">${c[app.diagnostics.error]}</p>${permissionActions(app,app.diagnostics.error)}`:nothing}
+`;
+   case 'remove':return html`    ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${c.removeBackupDates}</p>`:nothing}</div>
+      <wt-form-actions><wt-button .disabled=${controller.pending} @click=${()=>controller.choose()}>${c.cancelRemove}</wt-button><wt-button .disabled=${disabled} @click=${()=>{void controller.remove();}}>${c.confirmRemove}</wt-button></wt-form-actions></div>`
+      :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
+`;
+  }
+ };
  return html`<section aria-label=${c.installations}>${remoteOnly?html`<h2>${c.installations}</h2>`:nothing}
   ${controller.error?html`<p role="alert">${c[controller.error]}</p>`:nothing}${permissionActions(app,controller.error)}
   ${!controller.loaded?html`<p role="status">${c.wait}</p>`:!controller.organisations.length&&!controller.error?html`<p>${controller.installations.length?c.removedVenuesElsewhere:c.noInstallations}</p>`:nothing}
@@ -91,32 +125,18 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       ${i.revokedAt ? html`<p role="status">${c.accessStopped}</p><p>${c.remoteRevoked}</p>` : nothing}
       ${i.canRevoke ? remoteScreen(app, i) : nothing}
       ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
-    ` : html`
+    ` : section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:html`
     ${i.revokedAt?html`<p>${c.remoteRevoked}</p>`:nothing}
     <div class="restaurant-cards">
-    ${i.canRevoke?html`<wt-card>${backupScreen(app,i.venueId)}</wt-card>`:nothing}
+    ${i.canRevoke?html`<wt-card>${backupScreen(app,i.venueId)}${backupAlerts(app,i)}</wt-card>`:nothing}
     <wt-card>
     ${venueRow(app,i.canRevoke?'/account/remote-access/'+i.venueId:undefined,c.remoteAccess,html`${remoteStatus(app,i)}`)}
     ${i.menuBlockedByWaitron?html`<p>${c.guestMenuTitle} · ${c.menuBlockState}</p>`:nothing}
     ${monitoringScreen(app,i)}
     </wt-card>
     <wt-card>
-    <details class="venue-details"><summary>${c.venueDetails}</summary>
-    <p>${i.environment==='test'?c.pairTest:c.pairProduction}${i.overview?.countryCode?html` · ${i.overview.countryCode}`:nothing}</p>
-    <dl>${i.overview?html`<dt>${c.legalName}</dt><dd>${i.overview.businessName}</dd>`:nothing}<dt>${c.pairVenue}</dt><dd class="venue-id">${i.venueId}</dd><dt>${c.lastContact}</dt><dd>${date(i.lastContactAt)}</dd><dt>${c.accessExpires}</dt><dd>${date(i.leaseExpiresAt)}</dd>
-      ${i.services.map(s=>html`<dt>${labels[s.service]}</dt><dd>${states[s.state]} · ${health[!i.revokedAt&&s.observedAt&&Date.parse(s.observedAt)>Date.now()-300000?s.health:'unknown']}</dd>`)}</dl>
-    ${i.overview?html`<dl><dt>${c.latestSnapshot}</dt><dd>${i.overview.latestSnapshotAt?date(i.overview.latestSnapshotAt):c.noSnapshot}</dd><dt>${c.verifiedSnapshot}</dt><dd>${i.overview.verifiedSnapshotAt?date(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</dd></dl>
-      ${i.overview.verifiedSnapshotAt&&Date.parse(i.overview.verifiedSnapshotAt)<Date.now()-172800000?html`<p>${c.snapshotOld}</p>`:nothing}`:nothing}
-    ${i.canRevoke?translationConsentScreen(app,i.venueId):nothing}
-    </details>
-    ${i.canRevoke?sentReportsScreen(app,i.venueId):nothing}
-    ${i.countryFeatureRequestsAvailable?countryFeatureRequestsScreen(app,i.venueId):nothing}
-    ${i.canRevoke?html`<p class="help">${c.diagnosticHelp}</p><wt-button .disabled=${controller.pending||app.diagnostics.pending||!!app.diagnostics.waiting}
-      .loading=${app.diagnostics.pending&&app.diagnostics.selected===i.installationId} @click=${()=>{void app.diagnostics.download(i.installationId);}}>${c.diagnosticDownload}</wt-button>`:nothing}
-    ${app.diagnostics.error&&app.diagnostics.errorInstallationId===i.installationId?html`<p role="alert">${c[app.diagnostics.error]}</p>${permissionActions(app,app.diagnostics.error)}`:nothing}
-    ${controller.confirming===i.installationId?html`<div role="group" aria-label=${c.removeVenue} aria-describedby=${'remove-help-'+i.installationId}><div id=${'remove-help-'+i.installationId}><p>${c.removeHelp}</p>${i.environment==='test'&&billingAvailable?html`<p>${c.removeBackupDates}</p>`:nothing}</div>
-      <wt-form-actions><wt-button .disabled=${controller.pending} @click=${()=>controller.choose()}>${c.cancelRemove}</wt-button><wt-button .disabled=${disabled} @click=${()=>{void controller.remove();}}>${c.confirmRemove}</wt-button></wt-form-actions></div>`
-      :i.canRevoke?html`<wt-button .disabled=${disabled} @click=${()=>controller.choose(i.installationId)}>${c.removeVenue}</wt-button>`:nothing}
+    <wt-disclosure heading=${c.more}>${venueSections(i).map(key=>
+      venueRow(app,'/account/venues/'+i.venueId+'/'+key,sectionNames(app)[key]!,html``))}</wt-disclosure>
     </wt-card>
     </div>`}
   </article>`)}

@@ -21,7 +21,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
   test(`${locale} ${theme} ${width}${setupDelay ? ' with delayed clock setup' : ''}: pass or fail follows the latest check status`, async t => {
     const browser = await chromium.launch({headless: true});
     try {
-      const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 900}});
+      const page = await browser.newPage({locale, reducedMotion:'reduce', colorScheme: theme, viewport: {width, height: 900}});
       page.setDefaultTimeout(4000);
       // The clock runs after installation; freeze before registering application timers.
       await page.clock.install({time: new Date('2026-10-23T12:01:01Z')});
@@ -93,6 +93,17 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         const response = page.waitForResponse('**/api/account/installations');
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
         await response;
+        assert.equal(await monitoring.locator('time').count(),0);
+        if('working' in scenario)assert.equal(await monitoring.count(),0);
+        else if(status==='failed'&&fresh&&monitorCheckedAt===checkedAt&&!missing&&!stale)
+          await monitoring.getByText(c.monitorPublicFailed,{exact:true}).waitFor();
+        const row = page.locator('main .venue-link');
+        assert.equal(await row.getByText(c.remoteAccess, {exact: true}).count(), 1);
+        assert.equal(await row.getByText(c.healthHealthy, {exact: true}).count(),
+          'working' in scenario ? 1 : 0);
+        assert.equal(await page.locator('main a[href^="/account/remote-access/"]').count(), 0);
+        await page.locator('wt-disclosure').getByRole('button').click();
+        await page.locator('a[href$="/details"]').click();
         for (const kind of ['Public', 'Staff'] as const) {
           const want = kind === 'Staff' && 'staffWant' in scenario ? scenario.staffWant : scenario.want;
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});
@@ -104,11 +115,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         }
         assert.equal(await monitoring.getByText(c.monitorNoAlerts, {exact: true}).count(),
           'working' in scenario ? 1 : 0);
-        const row = page.locator('main .venue-link');
-        assert.equal(await row.getByText(c.remoteAccess, {exact: true}).count(), 1);
-        assert.equal(await row.getByText(c.healthHealthy, {exact: true}).count(),
-          'working' in scenario ? 1 : 0);
-        assert.equal(await page.locator('main a[href^="/account/remote-access/"]').count(), 0);
+        await page.locator('main a.tap-link').click();
         assert.deepEqual(writes, []);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (process.env.MONITORING_CHECK_RECEIPT_DIR && scenario.name === 'failed before an incident opens') {

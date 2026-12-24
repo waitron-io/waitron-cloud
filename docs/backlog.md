@@ -147,7 +147,10 @@ Accounts, sign-in and recovery, pairing, remote access, backups with verified re
 monitoring, email, guest menus, translation, handover and the test-only billing pages are
 built and exercised by local or test-Cloud checks. The portal has Account, Venues, Remote
 access and, for eligible accounts, Billing. In the local build, use the sidebar or the phone
-Menu to switch pages. Open Your account to change language or sign out
+Menu to switch pages. In Venues, choose a restaurant to check its box and remote access.
+Open More for details and the actions available to your account. The backup picker
+still needs the [download changes](superpowers/plans/2026-12-24-d772-restaurant.md#pr-4--download-the-chosen-backup).
+Open Your account to change language or sign out
 ([browser checks](../apps/portal/test/account-pages-browser.test.ts)).
 **Only the Spain account portal is deployed:** it has
 been publicly reachable at `es.waitron.io` since 7 December 2026, with signup closed and no

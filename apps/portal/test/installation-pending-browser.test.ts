@@ -59,7 +59,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.evaluate(async ({installations, second, request, path}) => {
         const app = (window as any).app;
         app.installations.installations = installations; app.installations.selectOrganisation(second); if (app.installations.waiting) throw Error('unexpected installation wait in fixture');
-        app.remote.close(); app.backups.close(); app.path = path;
+        app.remote.close(); app.backups.close(); app.path = path==='/account/venues'?path+'/'+second:path;
         app.recovery.open(undefined); app.recovery.open(request); app.recovery.code = '12345678';
         app.recovery.view = {requestId: request, state: 'awaiting_owner', expiresAt: new Date(Date.now() + 600000).toISOString(), operationId: null, operation: null};
         if (path === '/account/venues') await app.translationConsent.load();
@@ -152,12 +152,17 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await article.getByRole('button', {name: c.remoteReview, exact: true}).click();
         await article.getByRole('button', {name: c.remoteConfirm, exact: true}).waitFor();
       }
-      if (!remote) {
-        const details=article.locator('.venue-details');
-        if (await details.getAttribute('open')===null) await details.locator('summary').click();
-        assert.equal(await article.getByRole('button', {name: c.translationConsentAgree, exact: true}).isEnabled(), true);
+      const visit=(section:string)=>page.evaluate(({second,section})=>{
+        const app=(window as any).app;
+        app.path='/account/venues/'+second+section;app.draw();
+      },{second,section});
+      await page.getByRole('heading',{name:'Second test venue',exact:true}).waitFor();
+      const actions=[['/translation',c.translationConsentAgree],['/diagnostics',c.diagnosticDownload],['/remove',c.removeVenue]] as const;
+      if(!remote){
+        await visit('/translation');
+        assert.equal(await article.getByRole('button',{name:c.translationConsentAgree,exact:true}).isEnabled(),true);
+        await visit('');
       }
-      await article.getByRole('heading',{name:'Second test venue',exact:true}).waitFor();
       const start = calls.length;
       refreshed = result === 'removed' ? installations.slice(0, 1) : installations;
       try {
@@ -166,21 +171,23 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await disabled(page, expanded ? [c.remoteReview, c.remoteUseAssigned, c.remoteConfirm] : [c.remoteSetup]);
           if (expanded) assert.equal(await page.locator('#remote-kind').isDisabled(), true);
         } else {
-          await disabled(page, [c.removeVenue, c.diagnosticDownload, c.translationConsentAgree,
-            ...(expanded ? [c.latestSnapshots, c.olderSnapshots] : [c.viewSnapshots])]);
+          for(const [section,label] of actions){await visit(section);await disabled(page,[label]);}
+          await visit('');await disabled(page,expanded ? [c.latestSnapshots, c.olderSnapshots] : [c.viewSnapshots]);
           if (expanded) assert.equal(await page.getByLabel(c.chooseSnapshot, {exact: true}).isDisabled(), true);
         }
         assert.deepEqual(calls.slice(start), []);
         if (expanded && result === 'removed') await screenshot(remote ? 'remote-pending' : 'venues-pending');
       } finally {await settle();}
       if (result === 'removed') {
-        assert.equal(await article.getByRole('heading', {name: /Second test venue/}).count(), 0);
+        assert.equal(await page.getByRole('heading', {name: /Second test venue/}).count(), 0);
         assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.backups.venueId ?? null, app.remote.installationId ?? null];}), [null, null]);
       } else if (remote) {
         assert.equal(await article.getByRole('button', {name: expanded ? c.remoteConfirm : c.remoteSetup, exact: true}).isEnabled(), true);
       } else {
-        assert.equal(await article.getByRole('button', {name: c.translationConsentAgree, exact: true}).isEnabled(), true);
-        assert.equal(await article.getByRole('button', {name: c.diagnosticDownload, exact: true}).isEnabled(), true);
+        for(const [section,label] of actions){
+          await visit(section);assert.equal(await article.getByRole('button',{name:label,exact:true}).isEnabled(),true);
+        }
+        await visit('');
         if (!expanded) assert.equal(await article.getByRole('button', {name: c.viewSnapshots, exact: true}).isEnabled(), true);
       }
     });

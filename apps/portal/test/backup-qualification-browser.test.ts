@@ -1,3 +1,4 @@
+import {openVenueSection} from './open-venue-section.ts';
 import assert from 'node:assert/strict';
 import {generateKeyPairSync,randomBytes,randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -30,7 +31,7 @@ for(const locale of ['en','es'] as const)test(`${locale} current snapshot eviden
   await page.goto(f.origin+'/recover#request='+t.id);await page.getByLabel(c.email).fill(email);await page.locator('input[name=password]').fill(password);await page.getByRole('button',{name:c.login,exact:true}).click();await completeBrowserEmail(f,page,email,locale);
   await page.getByLabel(c.pairCode).fill(t.code);await page.getByRole('button',{name:c.pairInspect,exact:true}).click();await page.getByLabel(c.recoveryVenue,{exact:true}).selectOption(v.venueId);
   const history=await context.newPage();history.setDefaultTimeout(4000);
-  await history.goto(f.origin+'/account/venues');await history.locator('.venue-details summary').click();
+  await history.goto(f.origin+'/account/venues');
   await history.getByRole('button',{name:c.viewSnapshots,exact:true}).click();
   const refresh=async()=>{
    const refreshed=page.waitForResponse(response=>response.url().endsWith('/api/account/backups/list'));
@@ -55,6 +56,6 @@ for(const locale of ['en','es'] as const)test(`${locale} current snapshot eviden
   await admitPointFixture(f.db.pool,point.id,'invalid','archive_invalid');assert.equal((await refresh()).points[0].verification,'failed');await history.getByText(c.snapshotFailed,{exact:true}).waitFor();
   await history.getByText(locale==='en'?'The data integrity check failed. Keep your older copies.':'Ha fallado la comprobación de integridad de los datos. Conserva las copias anteriores.',{exact:true}).waitFor();await page.getByText(c.recoveryNoCheckedSnapshots,{exact:true}).waitFor();assert.equal(await page.getByRole('button',{name:c.recoveryApprove,exact:true}).count(),0);
   for(const scheme of ['light','dark'] as const)for(const width of [390,1280]){await page.emulateMedia({colorScheme:scheme});await page.setViewportSize({width,height:900});await page.screenshot({path:new URL(`../dist/qualification-invalid-${locale}-${scheme}-${width}.png`,import.meta.url).pathname,fullPage:true});assert(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth));}
-  await page.goto(f.origin+'/account/venues');await page.locator('.venue-details summary').click();await page.getByText(c.noVerifiedSnapshot,{exact:true}).waitFor();
+  await page.goto(f.origin+'/account/venues');await openVenueSection(page,'details');await page.getByText(c.noVerifiedSnapshot,{exact:true}).waitFor();
  }finally{await f.close();}
 });

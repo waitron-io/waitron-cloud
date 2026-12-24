@@ -31,7 +31,7 @@ export function backupScreen(app:PortalApp,venueId:string){
  const exported=b.exportManifest,actions=b.canDownload('download')||b.canDownload('download-database');
  const refusal=actions&&b.downloadError;
  const loading=b.exporting&&!b.downloadProof;
- return html`<section aria-label=${c.snapshotHistory}><h4>${c.snapshotHistory}</h4>
+ return html`<section aria-label=${c.snapshotHistory}><h2>${c.snapshotHistory}</h2>
   ${preparationOnly?nothing:html`<p>${c.snapshotPurpose}</p><p>${c.recoveryUnavailable}</p>`}
   ${exit?html`<dl><dt>${c.snapshotServiceEnded}</dt><dd><time datetime=${exit.effectiveEndAt}>${formatDateTime(exit.effectiveEndAt,app.locale,'UTC')}</time></dd>
    <dt>${c.snapshotDownloadDeadline}</dt><dd><time datetime=${exit.deadlineAt}>${formatDateTime(exit.deadlineAt,app.locale,'UTC')}</time></dd></dl>

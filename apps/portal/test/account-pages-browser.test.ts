@@ -1,3 +1,4 @@
+import {openVenueSection} from './open-venue-section.ts';
 import {addVirtualAuthenticator} from './fixtures.ts';
 import {openAccountMenu} from './open-account-menu.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
@@ -141,7 +142,7 @@ test('restaurant and remote links open only the requested venue in the second bu
   assert.equal(await cards.count(), 3);
   assert.ok(await cards.nth(0).getByRole('button', {name:'View backups'}).isVisible());
   assert.ok(await cards.nth(1).getByRole('link', {name:/Remote access/}).isVisible());
-  assert.ok(await cards.nth(2).getByText('Details', {exact:true}).isVisible());
+  assert.ok(await cards.nth(2).getByRole('button', {name:'More'}).isVisible());
   await link.click();
   await page.waitForURL(origin + '/account/remote-access/' + target.venueId);
   await page.goBack();
@@ -259,9 +260,10 @@ test('venue links sort by signed name and show the selected box status before de
   assert.ok(!calls.includes('/alerts'), calls.join(', '));
   assert.equal(await detail.isVisible(),false);
   assert.equal(await translation.isVisible(),false);
-  await venue.locator('summary').filter({hasText:'Details'}).click();
+  await openVenueSection(page,'details');
   await detail.waitFor();
   await venue.getByText('Cloud Company SL',{exact:true}).waitFor();
+  await page.goBack();await openVenueSection(page,'translation');
   await translation.waitFor();
   await page.getByRole('link', {name: 'Account', exact: true}).click();
   assert.equal(await page.locator('header .business').textContent(), '');
@@ -817,4 +819,51 @@ test('pressing the dimmed page dismisses the drawer without pressing Add a passk
   await page.mouse.click(x, y);
   await page.locator('#account-nav').waitFor({state: 'hidden'});
   assert.equal(await add.getAttribute('data-pressed'), null);
+});
+
+test('More opens one restaurant section at a time without starting an action', async t => {
+  const venue = {...installation('3','Zest'), countryFeatureRequestsAvailable:true};
+  const {page,calls} = await account(t,true,false,[venue]);
+  const base = '/account/venues/'+venue.venueId;
+  await page.goto(origin+base);
+  await page.getByRole('heading',{name:'Zest'}).waitFor();
+  assert.equal(await page.locator('main wt-disclosure').count(),1);
+  for(const section of ['details','translation','reports','requests','diagnostics','remove']){
+    await page.getByRole('button',{name:'More'}).click();
+    await page.locator('a[href="'+base+'/'+section+'"]').click();
+    await page.waitForURL(origin+base+'/'+section);
+    await page.reload();
+    await page.locator('main a[href="'+base+'"]').waitFor();
+    assert.equal(await page.locator('main wt-disclosure').count(),0);
+    assert.equal(await page.getByRole('button',{name:'Download diagnostic report'}).count(),Number(section==='diagnostics'));
+    assert.equal(await page.getByRole('button',{name:'Remove venue'}).count(),Number(section==='remove'));
+    await page.locator('main a[href="'+base+'"]').click();
+    await page.waitForURL(origin+base);
+  }
+  assert.ok(!calls.some(path=>/diagnostic|remove/.test(path)),calls.join(','));
+});
+
+test('direct links obey the same permissions as More', async t => {
+  const venue = {...installation('4','Zest'),canRevoke:false};
+  const {page} = await account(t,true,false,[venue]);
+  const base = '/account/venues/'+venue.venueId;
+  for(const section of ['translation','reports','requests','diagnostics','remove']){
+    await page.goto(origin+base+'/'+section);
+    await page.getByRole('heading',{name:'Zest'}).waitFor();
+    assert.equal(page.url(),origin+base);
+    assert.deepEqual(await page.locator('wt-disclosure a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),[base+'/details']);
+  }
+});
+
+test('the restaurant keeps backup alerts by backups and quiet services compact',async t=>{
+  const now=new Date().toISOString();
+  const venue={...installation('6','Olive'),monitoring:{enabled:true,fresh:true,checkedAt:now,
+    incidents:[{kind:'verification_failed',openedAt:now,changedAt:now}],remoteChecks:null}};
+  const {page}=await account(t,true,false,[venue]);
+  await page.goto(origin+'/account/venues');
+  await page.getByRole('heading',{name:'Olive'}).waitFor();
+  const cards=page.locator('main wt-card');
+  assert.match(await cards.first().innerText(),/latest backup failed/);
+  assert.doesNotMatch(await cards.nth(1).innerText(),/backup|Monitoring/);
+  for(const index of [1,2])assert.equal((await cards.nth(index).boundingBox())?.height,64);
 });

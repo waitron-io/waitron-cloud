@@ -1,3 +1,4 @@
+import {openVenueSection} from './open-venue-section.ts';
 import {mockActionProof} from './action-proof-fixture.ts';
 import {openAccountMenu, openNavigation} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
@@ -25,10 +26,10 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
       await page.route('**/api/account/billing/read', route => route.fulfill({json: {venues: []}}));
       const c = translations[locale];
       const headings: Record<string, string> = {
-        '/account': c.account, '/account/venues': c.venues, '/account/remote-access': c.remoteAccess, '/account/billing': c.billing,
+        '/account': c.account, '/account/venues': c.venueTitle+' · '+id.slice(0,8), '/account/remote-access': c.remoteAccess, '/account/billing': c.billing,
       };
       for(const route of ['/login','/signup','/signup#token='+'a'.repeat(43),'/receive-business','/forgot-password','/reset-password#token='+'b'.repeat(43),'/reset-password','/report','/contact',...Object.keys(headings)]) {
-        await page.goto(f.origin+route);await page.locator('wt-card').waitFor();
+        await page.goto(f.origin+route);await page.locator('wt-card').first().waitFor();
         if (route === '/receive-business') await page.getByRole('link', {name: c.accountLink, exact: true}).waitFor();
         if (route in headings) {
           await page.getByRole('heading', {level: 1, name: headings[route], exact: true}).waitFor();
@@ -48,6 +49,7 @@ for(const locale of ['en','es'] as const) for(const colorScheme of ['light','dar
           await page.getByRole('checkbox', {name: c.alertsReceive, exact: true}).waitFor();
         }
         if (route === '/account/venues') {
+          await openVenueSection(page,'diagnostics');
           await page.getByRole('button', {name: c.diagnosticDownload, exact: true}).waitFor();
         }
         if (route === '/account/remote-access') await page.getByRole('button', {name: c.remoteSetup, exact: true}).waitFor();
