@@ -719,6 +719,8 @@ Open **View backups** on a venue card to inspect your retained backup history. Y
 must own the organisation. Choose a backup to see its capture time, verification
 result, retention class and ordinary expiry date. The list shows up to 50 backups;
 use **Older backups** for the next page or **Latest backups** to start again.
+When you open the list, the screen selects the latest verified backup if it
+appears on the page. You choose a preparation backup yourself after go-live.
 Switching organisation or account clears the open catalogue.
 
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
