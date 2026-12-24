@@ -95,6 +95,8 @@ test('secondary account controls start collapsed and remain available', async t 
   const preferences = page.getByRole('region', {name: 'Service alerts', exact: true});
   assert.equal(await preferences.evaluate(element => Boolean(document.querySelector('[aria-labelledby="account-security-heading"]')!
     .compareDocumentPosition(element) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
+  assert.equal(await preferences.evaluate(element => Boolean(element.compareDocumentPosition(
+    document.querySelector('#owner-transfer-section')!) & Node.DOCUMENT_POSITION_FOLLOWING)), true);
   const credentials = security.getByLabel('New password', {exact: true});
   const sessions = security.getByText('A session ends after 30 minutes without activity or after 12 hours, whichever comes first.', {exact: true});
   assert.equal(await credentials.isVisible(), false);
@@ -118,7 +120,7 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
         service,state:'unconfigured',health:'unknown',failure:null,observedAt:null
       }))};
   };
-  const {page}=await account(t,true,false,[installation('2','Zest Café'),installation('3'),installation('4','Alba Bakery')]);
+  const {page,calls}=await account(t,true,false,[installation('2','Zest Café'),installation('3'),installation('4','Alba Bakery')]);
   await page.goto(origin+'/account/venues');
   const titles=page.locator('article.installation').getByRole('heading',{level:3});
   await titles.first().waitFor();
@@ -128,6 +130,8 @@ test('venue cards sort by signed name and disclose secondary status', async t =>
   const translation=venue.getByText('Menu translation',{exact:true});
   const alerts=page.getByRole('region',{name:'Service alerts',exact:true});
   assert.equal(await alerts.count(),0);
+  await page.waitForLoadState('networkidle');
+  assert.ok(!calls.includes('/alerts'), calls.join(', '));
   assert.equal(await detail.isVisible(),false);
   assert.equal(await translation.isVisible(),false);
   await venue.locator('summary').filter({hasText:'Details'}).click();

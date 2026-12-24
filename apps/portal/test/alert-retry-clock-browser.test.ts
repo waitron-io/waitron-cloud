@@ -23,12 +23,16 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    (window as any).alertClock = clock; Date.now = () => clock.wall;
    performance.now = () => clock.elapsed;
   });
+  const transferWait=width===1280 ? 0 : locale==='en' ? 1 : 3;
+  const longest=Math.max(2,transferWait);
   let reads=0;const unexpected:string[]=[],pageErrors:string[]=[];
   page.on('pageerror',error=>pageErrors.push(error.message));
   await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
   await page.route('**/api/account/**',route=>{
     const proof=mockActionProof(route);if(proof)return proof;
-      if(new URL(route.request().url()).pathname==='/api/account/owner-transfers')return route.fulfill({json:{organisations:[],offers:[]}});
+   if(new URL(route.request().url()).pathname==='/api/account/owner-transfers')return transferWait
+    ?route.fulfill({status:429,headers:{'Retry-After':String(transferWait)},json:{error:'rate_limited'}})
+    :route.fulfill({json:{organisations:[],offers:[]}});
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:'2027-01-01T00:00:00.000Z'}});
    if(path.endsWith('/businesses'))return route.fulfill({json:{organisations:[],businesses:[],canStartOrganisation:false}});
@@ -42,19 +46,22 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.alerts.error==='limited');
+  if(transferWait)await page.waitForFunction(seconds=>(window as any).app.transfers.waiting===seconds,transferWait);
   const section=page.getByRole('region',{name:translations[locale].serviceAlerts,exact:true});
   const refresh=section.getByRole('button',{name:translations[locale].alertsLoad,exact:true});
-  assert.equal(await page.evaluate(()=>(window as any).app.waiting),2);
+  assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest);
   await page.evaluate(() => { (window as any).alertClock.wall -= 3_600_000; });
   await page.evaluate(()=>(window as any).app.draw());
-  assert.equal(await page.evaluate(()=>(window as any).app.waiting),2);
+  assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest);
   assert.equal(await refresh.isDisabled(),true);assert.equal(reads,1);
   await page.evaluate(() => { (window as any).alertClock.elapsed = 1_999; (window as any).app.draw(); });
-  assert.equal(await page.evaluate(()=>(window as any).app.waiting),1);assert.equal(await refresh.isDisabled(),true);
+  assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest-1);assert.equal(await refresh.isDisabled(),true);
   await page.evaluate(() => { (window as any).alertClock.elapsed = 2_000; (window as any).app.draw(); });
-  assert.equal(await page.evaluate(()=>(window as any).app.waiting),0);assert.equal(await refresh.isEnabled(),true);assert.equal(reads,1);
+  assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest-2);assert.equal(await refresh.isEnabled(),true);assert.equal(reads,1);
   if(process.env.ALERT_CLOCK_RECEIPT_DIR){await mkdir(process.env.ALERT_CLOCK_RECEIPT_DIR,{recursive:true});await section.scrollIntoViewIfNeeded();await section.screenshot({path:`${process.env.ALERT_CLOCK_RECEIPT_DIR}/${locale}-${theme}-${width}.png`});}
   await refresh.click();await page.waitForFunction(()=>(window as any).app.alerts.loaded);
+  assert.equal(await page.evaluate(()=>(window as any).app.waiting),longest-2);
+  await page.evaluate(() => { (window as any).alertClock.elapsed = 3_000; (window as any).app.draw(); });
   assert.equal(reads,2);assert.equal(await section.getByRole('checkbox',{name:translations[locale].alertsReceive,exact:true}).isChecked(),false);
   await page.evaluate(() => { (window as any).alertClock.wall -= 3_600_000; (window as any).app.draw(); });
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),0);

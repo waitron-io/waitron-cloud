@@ -182,7 +182,7 @@ test('sign out remains available while a passkey prompt is open', async t => {
       const pending = new Map<Request, string>(), trace: {path: string; phase: string; ms: number}[] = [];
       const started = performance.now();
       const paths = new Set(['/api/account/session', '/api/account/session/activity', '/api/account/authenticator',
-        '/api/account/sessions', '/api/account/installations', '/api/account/usage/read', '/api/account/passkeys',
+        '/api/account/sessions', '/api/account/installations', '/api/account/alerts', '/api/account/passkeys',
         '/api/account/passkeys/registration/options']);
       const record = (request: Request, phase: string) => {
         const path = new URL(request.url()).pathname;
