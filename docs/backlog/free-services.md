@@ -31,7 +31,8 @@ venue does not subscribe to remote access or backups.
   covers staff invitations, password resets and email-change codes, plus old-address
   warnings, security changes, role changes, box alerts and certificate reminders.
   The latter two need the Waitron sender and a joint inbox check. Cloud also accepts
-  and words `backup.overdue` and `backup.resumed`, checked by package tests only.
+  and words `backup.overdue` and `backup.resumed`, checked by package tests and a
+  local test inbox only.
   Upgrade the email workers and then the HTTP API before Waitron's sender (A2365)
   lands, then check both emails in the test inbox. See the
   [free email scope](venue-email.md#what-the-owner-decided-2026-11-21) for which

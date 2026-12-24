@@ -42,7 +42,7 @@ type ClockFacts = {
   device?: string;
 };
 type BackupPlace = keyof typeof backupPlaces;
-type BackupFacts = {backupsUrl?: string} & (
+type BackupFacts = {backupsUrl: string} & (
   | {code: 'backup.overdue';
       failing: (({place: BackupPlace; lastGood: string} | {place: BackupPlace; failingSince: string}) & {refused?: true})[];
       others: ({place: Exclude<BackupPlace, 'spare' | 'stream'>; lastGood: string} | {place: 'spare' | 'stream'; upToDate: true})[]}
@@ -100,7 +100,7 @@ export function paidRelayMessage(body: RelayBody): boolean {
 export function relayNoticeLink(body: RelayBody, managementOrigin: string): string | undefined {
   let path: string, sent: string;
   if (body.class === 'monthly_hours_reminder') [path, sent] = ['/hours', body.facts.hoursUrl];
-  else if (body.class === 'box_alert' && 'backupsUrl' in body.facts && body.facts.backupsUrl !== undefined)
+  else if (body.class === 'box_alert' && 'backupsUrl' in body.facts)
     [path, sent] = ['/backup', body.facts.backupsUrl];
   else return;
   const link = new URL(path, managementOrigin).href;
@@ -179,11 +179,6 @@ function backupEntries(value: unknown, seen: Set<string>, valid: (entry: Record<
 function datedBackup(entry: Record<string, unknown>, field: string, extra: string[] = []): boolean {
   return exact(entry, ['place', field, ...extra]) && calendarDate(entry[field]);
 }
-/** An older box sends no link. */
-function backupFacts(facts: Record<string, unknown>, fields: string[]): boolean {
-  const linked = Object.hasOwn(facts, 'backupsUrl');
-  return exact(facts, linked ? [...fields, 'backupsUrl'] : fields) && (!linked || plainUrl(facts.backupsUrl, 259));
-}
 function validBoxAlert(facts: unknown): boolean {
   if (!object(facts)) return false;
   switch (facts.code) {
@@ -211,7 +206,7 @@ function validBoxAlert(facts: unknown): boolean {
         && whole(facts.neededBytes, 0) && whole(facts.availableBytes, 0);
     case 'backup.overdue': {
       const seen = new Set<string>();
-      return backupFacts(facts, ['code', 'failing', 'others'])
+      return exact(facts, ['code', 'backupsUrl', 'failing', 'others']) && plainUrl(facts.backupsUrl, 260)
         && backupEntries(facts.failing, seen, entry => {
           const refused = Object.hasOwn(entry, 'refused');
           return (!refused || entry.refused === true)
@@ -222,7 +217,7 @@ function validBoxAlert(facts: unknown): boolean {
     }
     case 'backup.resumed': {
       const seen = new Set<string>();
-      return backupFacts(facts, ['code', 'working', 'failing'])
+      return exact(facts, ['code', 'backupsUrl', 'working', 'failing']) && plainUrl(facts.backupsUrl, 260)
         && backupEntries(facts.working, seen, entry => datedBackup(entry, 'day')) && facts.working.length > 0
         && backupEntries(facts.failing, seen, entry => exact(entry, ['place']));
     }
@@ -335,7 +330,7 @@ function invoiceFacts(value: unknown): boolean {
 }
 function reportFacts(value: unknown): boolean {
   return exact(value, ['businessDay', 'salesUrl', 'totals']) && calendarDate(value.businessDay)
-    && plainUrl(value.salesUrl, 259) && exact(value.totals, ['received', 'deferredPayments', 'billsClosed', 'tips', 'gross'])
+    && plainUrl(value.salesUrl, 283) && exact(value.totals, ['received', 'deferredPayments', 'billsClosed', 'tips', 'gross'])
     && decimal(value.totals.received) && decimal(value.totals.deferredPayments) && decimal(value.totals.tips)
     && decimal(value.totals.gross) && closedBills(value.totals.billsClosed);
 }

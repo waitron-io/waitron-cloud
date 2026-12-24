@@ -308,8 +308,9 @@ test('new notice classes refuse invalid facts and fields', () => {
   }
 });
 
-const overdue = {code: 'backup.overdue', failing: [{place: 'off_box', lastGood: '2026-12-21'}], others: []};
-const resumed = {code: 'backup.resumed', working: [{place: 'off_box', day: '2026-12-25'}], failing: []};
+const backupsUrl = 'https://manage.example.test/backup';
+const overdue = {code: 'backup.overdue', backupsUrl, failing: [{place: 'off_box', lastGood: '2026-12-21'}], others: []};
+const resumed = {code: 'backup.resumed', backupsUrl, working: [{place: 'off_box', day: '2026-12-25'}], failing: []};
 
 for (const [name, facts, english, spanish] of [
   ['one failing place and no other', overdue,
@@ -358,9 +359,9 @@ for (const [name, facts, english, spanish] of [
 ] as const) {
   test(`Cloud words the free backup email for ${name}`, () => {
     const stopped = facts.code === 'backup.overdue';
-    for (const [locale, subject, lines] of [
-      ['en-GB', stopped ? 'A backup has stopped working' : 'A backup is working again', english],
-      ['es-ES', stopped ? 'Una copia de seguridad ha dejado de funcionar' : 'Una copia de seguridad vuelve a funcionar', spanish],
+    for (const [locale, subject, lines, label] of [
+      ['en-GB', stopped ? 'A backup has stopped working' : 'A backup is working again', english, 'Open Backups'],
+      ['es-ES', stopped ? 'Una copia de seguridad ha dejado de funcionar' : 'Una copia de seguridad vuelve a funcionar', spanish, 'Abre Copias de seguridad'],
     ] as const) {
       const submitted = {...common, locale, class: 'box_alert', facts};
       const body = relayBody(JSON.stringify(submitted), true);
@@ -368,14 +369,14 @@ for (const [name, facts, english, spanish] of [
       assert.equal(paidRelayMessage(body), false);
       assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), {
         subject,
-        text: ['Cafe Norte', ...lines].join('\n\n') + '\n',
-        html: ['Cafe Norte', ...lines].map(line => `<p>${line}</p>`).join(''),
+        text: ['Cafe Norte', ...lines, `${label}: ${backupsUrl}`].join('\n\n') + '\n',
+        html: ['Cafe Norte', ...lines, `<a href="${backupsUrl}">${label}</a>`].map(line => `<p>${line}</p>`).join(''),
       });
     }
   });
 }
 
-test('backup emails refuse unknown or repeated places, extra fields, bad days and missing entries', () => {
+test('backup emails refuse unknown or repeated places, extra fields, bad days, missing entries and a missing link', () => {
   const [failing] = overdue.failing;
   const [working] = resumed.working;
   const stream = {place: 'stream', upToDate: true};
@@ -396,37 +397,14 @@ test('backup emails refuse unknown or repeated places, extra fields, bad days an
     ...[undefined, [{place: 'off_box'}], [{place: 'unknown'}], [stream], [{place: 'folder', day: '2026-12-25'}],
       [{place: 'folder'}, {place: 'folder'}]].map(value => ({...resumed, failing: value})),
     {...resumed, text: 'extra'},
+    {...overdue, backupsUrl: undefined},
+    {...resumed, backupsUrl: undefined},
   ];
   for (const facts of invalid) {
     assert.throws(() => relayBody(JSON.stringify({...common, locale: 'en-GB', class: 'box_alert', facts}), true),
       {code: 'invalid_message'}, JSON.stringify(facts));
   }
 });
-
-const backupsUrl = 'https://manage.example.test/backup';
-
-for (const [facts, locale, subject, line, label] of [
-  [overdue, 'en-GB', 'A backup has stopped working',
-    'Not working:\n\nOff-box storage: last good backup 21 Dec 2026.', 'Open Backups'],
-  [overdue, 'es-ES', 'Una copia de seguridad ha dejado de funcionar',
-    'No funciona:\n\nAlmacenamiento fuera del servidor: última copia correcta el 21 dic 2026.', 'Abre Copias de seguridad'],
-  [resumed, 'en-GB', 'A backup is working again',
-    'Working again: Off-box storage, last good backup 25 Dec 2026.', 'Open Backups'],
-  [resumed, 'es-ES', 'Una copia de seguridad vuelve a funcionar',
-    'Vuelve a funcionar: Almacenamiento fuera del servidor, última copia correcta el 25 dic 2026.', 'Abre Copias de seguridad'],
-] as const) {
-  test(`the ${facts.code} email in ${locale} ends with the link to Backups`, () => {
-    const submitted = {...common, locale, class: 'box_alert', facts: {...facts, backupsUrl}};
-    const body = relayBody(JSON.stringify(submitted), true);
-    assert.deepEqual(body, submitted);
-    assert.equal(paidRelayMessage(body), false);
-    assert.deepEqual(relayTemplate({...body, managementOrigin: 'https://manage.example.test'}), {
-      subject,
-      text: `Cafe Norte\n\n${line}\n\n${label}: ${backupsUrl}\n`,
-      html: ['Cafe Norte', ...line.split('\n\n'), `<a href="${backupsUrl}">${label}</a>`].map(part => `<p>${part}</p>`).join(''),
-    });
-  });
-}
 
 test('backup emails link to Backups at a verified .local address', () => {
   const managementOrigin = 'https://waitron.local';
@@ -436,6 +414,28 @@ test('backup emails link to Backups at a verified .local address', () => {
     assert.ok(text.endsWith('\n\nOpen Backups: https://waitron.local/backup\n'), text);
     assert.ok(html?.endsWith('<p><a href="https://waitron.local/backup">Open Backups</a></p>'), html);
   }
+});
+
+const longestOrigin = `https://${`${'a'.repeat(63)}.`.repeat(3)}${'b'.repeat(48)}.test`;
+
+test('backup emails link to Backups at the longest verified address', () => {
+  const managementOrigin = longestOrigin;
+  assert.equal(managementOrigin.length, 253);
+  assert.equal(new URL(managementOrigin).origin, managementOrigin);
+  const link = managementOrigin + '/backup';
+  for (const facts of [overdue, resumed]) {
+    const submitted = {...common, locale: 'en-GB', class: 'box_alert', facts: {...facts, backupsUrl: link}};
+    const {text, html} = relayTemplate({...relayBody(JSON.stringify(submitted), true), managementOrigin});
+    assert.ok(text.endsWith(`\n\nOpen Backups: ${link}\n`), text);
+    assert.ok(html?.endsWith(`<p><a href="${link}">Open Backups</a></p>`), html);
+  }
+});
+
+test('the daily report links to its page at the longest verified address', () => {
+  const report = dailyReportTotals({...common, locale: 'en-GB', token: ''});
+  const salesUrl = longestOrigin + '/sales/daily-report/2026-11-29';
+  const body = relayBody(JSON.stringify({...report, facts: {...report.facts, salesUrl}}), true);
+  assert.ok(relayTemplate({...body, managementOrigin: longestOrigin}).text.includes(salesUrl));
 });
 
 test('backup emails refuse a link that is not the Backups page at the verified address', () => {
