@@ -446,6 +446,7 @@ test('activity history shows short venue references without depending on billing
 
 for (const saving of [false, true]) test(`cancelling a handover preserves ${saving ? 'a pending alert save' : 'unsaved alert choices'}`, async t => {
   const {page} = await account(t);
+  let reads = 0;
   const id = '11111111-1111-4111-8111-111111111111';
   const offer = {id, organisationId: id, organisationName: 'Sol', senderEmail: 'from@example.test',
     recipientEmail: 'to@example.test', expiresAt: '2099-01-01T00:00:00Z', state: 'pending', incoming: false};
@@ -461,6 +462,7 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   await page.route('**/api/account/alerts', async route => {
     const write = route.request().method() === 'POST';
     if (write) await reply;
+    else reads++;
     await route.fulfill({json: {enabled: write, locale: 'en'}});
   });
   await page.goto(origin + '/account');
@@ -477,6 +479,8 @@ for (const saving of [false, true]) test(`cancelling a handover preserves ${savi
   await choice.waitFor();
   release();
   if (saving) await page.getByText('Alert preferences saved.', {exact: true}).waitFor();
+  await page.waitForLoadState('networkidle');
+  assert.equal(reads, 1);
   assert.equal(await choice.isChecked(), true);
 });
 
@@ -487,5 +491,8 @@ test('the service alert action stays below its language selector while scrolling
   const language = page.locator('#alert-language');
   await language.waitFor();
   const save = page.getByRole('button', {name: 'Save alert preferences'});
+  await language.evaluate(e => window.scrollBy(0, e.getBoundingClientRect().top - innerHeight + 10));
+  const signOut = page.getByRole('button', {name: 'Sign out', exact: true});
   assert.ok((await save.boundingBox())!.y >= await language.evaluate(e => e.getBoundingClientRect().bottom));
+  assert.ok((await save.boundingBox())!.y >= await signOut.evaluate(e => e.getBoundingClientRect().bottom));
 });

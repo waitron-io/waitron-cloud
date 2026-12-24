@@ -3,7 +3,7 @@
 ## Reuse search
 
 I searched apps/portal/src for `alertScreen`, `AlertController`, `usage` and `alerts`.
-Move the existing alertScreen from installation-screen.ts to screens.ts and move its
+Move the call to alertScreen from installation-screen.ts to screens.ts and move its
 AlertController loading and waits with it. Keep one controller. In app.ts, check business
 changes (174–183), page reads (294–303), retry waits (397–398) and entry checks (475).
 
@@ -99,6 +99,10 @@ files:
 - docs/usage-metering.md
 - docs/refusal-self-service-audit.md
 - docs/backlog/portal-panel-waits.md
+- apps/portal/src/alert-screen.ts
+- apps/portal/test/portal-trace.ts
+- docs/backlog/service-candidates.md
+- docs/backlog/portal-lost-reply-ordering.md
 - docs/backlog.md
 ```
 

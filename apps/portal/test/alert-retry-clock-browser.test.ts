@@ -23,6 +23,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    (window as any).alertClock = clock; Date.now = () => clock.wall;
    performance.now = () => clock.elapsed;
   });
+  // Cover both orders of expiry on phones and the alert wait alone on desktop.
   const transferWait=width===1280 ? 0 : locale==='en' ? 1 : 3;
   const longest=Math.max(2,transferWait);
   let reads=0;const unexpected:string[]=[],pageErrors:string[]=[];
