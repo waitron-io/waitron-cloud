@@ -58,7 +58,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    const datedLoss=page.locator('strong').filter({hasText:c.recoveryLoss});
    if(source==='snapshot'){
     assert.equal(await datedLoss.count(),0);
-    assert.match((await page.getByText(c.recoverySnapshotLoss,{exact:true}).textContent())!,locale==='en'?/checked snapshot.*changes.*lost/i:/instantánea verificada.*se perderán.*cambios/i);
+    assert.match((await page.getByText(c.recoverySnapshotLoss,{exact:true}).textContent())!,locale==='en'?/checked backup.*changes.*lost/i:/copia de seguridad verificada.*se perderán.*cambios/i);
    }else assert.match((await datedLoss.textContent())!.slice(c.recoveryLoss.length).trim(),expected);
    assert.equal(await page.getByRole('button',{name:c.recoveryApprove,exact:true}).isEnabled(),false);
    await assertTimes(3);
