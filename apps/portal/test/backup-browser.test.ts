@@ -23,9 +23,10 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
   await page.setViewportSize({width:390,height:900});
   await page.locator('.venue-details summary').click();
-  await page.getByText(locale==='en'?'There is no verified daily backup from the last 48 hours. Check the server’s backups.':'No hay una copia diaria verificada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
+  await page.getByText(locale==='en'?'There is no verified daily or monthly backup from the last 48 hours. Check the server’s backups.':'No hay una copia diaria o mensual verificada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
   const picture=(state:string)=>page.screenshot({path:new URL(`../dist/backup-exit-${locale}-light-390-${state}.png`,import.meta.url).pathname,fullPage:true});
   await picture('alert');
+  await page.unroute("**/api/account/installations");
   await page.locator('.venue-details summary').click();
   const browse=locale==='en'?'View backups':'Ver copias de seguridad',refresh=locale==='en'?'Latest backups':'Últimas copias',older=locale==='en'?'Older backups':'Copias anteriores',choose=locale==='en'?'Choose a backup':'Elige una copia de seguridad';
   await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No daily or monthly backups have been stored for this venue.':'No se han guardado copias diarias ni mensuales de este local.',{exact:true}).waitFor();
@@ -290,7 +291,6 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   expired=false;
   await admitPointFixture(f.db.pool,failedId,'invalid','archive_invalid');
   await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[v.venueId]);
-  await page.unroute('**/api/account/installations');
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
   await page.locator('.venue-details summary').click();
   await page.locator('.venue-details').getByText(c.pairProduction,{exact:false}).waitFor();
