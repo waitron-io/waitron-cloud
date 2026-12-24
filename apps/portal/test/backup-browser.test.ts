@@ -141,10 +141,15 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await saveDatabase.click();
   await proofPrompt.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');
   await code.fill('1'.repeat(32));
+  await page.route("**/api/account/backups/download",async route=>{
+   await page.evaluate(()=>window.scrollTo(0,0));await route.fallback();
+  },{times:1});
   const [database]=await Promise.all([page.waitForEvent('download',{timeout:5000}),confirm.click()]);
   assert.equal(exportsStarted,0);
   assert.equal(database.suggestedFilename(),`waitron-backup-${verifiedId}.venue.db`);
   assert.deepEqual(await readFile((await database.path())!),venueDatabase);
+  await page.waitForFunction(()=>document.activeElement?.getAttribute("data-download")==="download-database");
+  assert.equal(await page.evaluate(()=>window.scrollY),0);
   const stageIsPresent = async (expected:boolean) => {
    const root=await navigator.storage.getDirectory();
    try { await root.getDirectoryHandle('waitron-backup-download'); return expected; }

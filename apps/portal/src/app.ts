@@ -616,7 +616,7 @@ export class PortalApp {
       const transfer=b.download(action,()=>this.#requireActionProof());
       if(action!=='download')await transfer;
       if(resuming&&route===this.#route&&page===b.page&&point===b.selected&&document.activeElement===document.body)
-        this.root.querySelector<HTMLElement>(`[data-download="${action}"]`)?.focus();
+        this.root.querySelector<HTMLElement>(`[data-download="${action}"]`)?.focus({preventScroll:true});
       return transfer;
     }
     this.draw();
