@@ -74,7 +74,7 @@ Each component includes a stable `code` and bounded counts or timestamps:
 | --- | --- |
 | `controlApi` | The live and ready account API probes and the slower probe duration |
 | `monitoring` | Configured venues, due checks, stale evidence and open incidents |
-| `email` | Current queue counts and messages beyond the delivery bound. A [menu block email, report, contact message or receipt](menu-blocks.md) that cannot be delivered can stay here for seven days |
+| `email` | Current queue counts and messages beyond the delivery bound. An operator email, or a [menu block email, report, contact message or receipt](menu-blocks.md), that cannot be delivered can stay here for seven days |
 | `backups` | Due work and failed jobs that have been parked |
 | `remoteConfiguration` | Enabled targets and due, running or failed reconciliation jobs |
 | `gateways` | Expected public and staff probes, including missing, stale and failed evidence |

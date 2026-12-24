@@ -91,15 +91,22 @@ No email comes if copies still pass, which can happen when a release changes a m
 version or dependencies without a new migration. Updated boxes are then offered none.
 Only `packages/account-http/src/server-cli.ts` runs this, not the test Cloud's own account worker.
 
-**This email does not tell you when a box stops sending copies, or when a venue has never sent one.**
-For real venues, nothing emails you about these. Run [`pnpm operations:status`](operations-status.md)
-and read the `missing` and `stale` counts under `storage`. They do not name the venue.
+A separate email tells you once when a connected box has sent no copy for over three days, and once
+when a copy arrives again, whatever its check says. For a venue that never sent one, or whose box was
+replaced, the days count from when its present box got its backup location. A box just back from a closure
+gets about a day to send first. Removing Waitron Cloud backups on a connected box also causes the email:
+Cloud cannot tell the difference.
+
+**Nothing emails you when a box loses contact with Cloud**, because a closed restaurant looks the same.
+Run [`pnpm operations:status`](operations-status.md) and read the `missing` and `stale` counts under
+`storage`. They do not name the venue.
 
 Before you switch on Cloud backups for a venue:
 
 1. Set `CLOUD_OPERATOR_ACCOUNT_ID` to an account with a verified email address, and recreate the
    account server (`compose up -d account` on one host). If it is empty or that account cannot get
-   email, the only sign is `Cloud backup problems` in the account server's log, once a day.
+   email, the only sign is `Cloud backup problems` in the account server's log, at most once a day for each
+   of the two emails.
 2. Run the email service (the `email` profile in the
    [one-host stack](../deploy/one-host/README.md)). During the pilot, Amazon accepts one address only,
    so the operator's account must use [that address](production-email-implementation.md#what-the-live-step-needs).

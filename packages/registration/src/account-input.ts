@@ -205,13 +205,13 @@ export function validBackupTransferNotice(message:AccountNotification):message i
     &&[fields.accountId,fields.venueId].every(id=>typeof id==='string'&&noticeId.test(id));
 }
 
-export type BackupProblem='refused'|'unchecked'|'large';
+export type BackupProblem='refused'|'unchecked'|'large'|'stopped'|'arrived';
 export interface BackupAlarmNotice extends AccountNotification {event:'backup_alarm';accountId:string;venues:{venueId:string;reasons:BackupProblem[]}[]}
 export function validBackupAlarmNotice(message:AccountNotification):message is BackupAlarmNotice {
   const {event,accountId,venues}=message as Partial<BackupAlarmNotice>;
   return event==='backup_alarm'&&typeof accountId==='string'&&noticeId.test(accountId)
     &&Array.isArray(venues)&&venues.length>0&&venues.every(venue=>typeof venue?.venueId==='string'&&noticeId.test(venue.venueId)
-      &&Array.isArray(venue.reasons)&&venue.reasons.length>0&&venue.reasons.every(reason=>['refused','unchecked','large'].includes(reason)));
+      &&Array.isArray(venue.reasons)&&venue.reasons.length>0&&venue.reasons.every(reason=>['refused','unchecked','large','stopped','arrived'].includes(reason)));
 }
 export type OperatorWarning=BackupAlarmNotice|BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
 export function validOperatorWarning(message:AccountNotification):message is OperatorWarning {

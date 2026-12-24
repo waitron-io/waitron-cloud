@@ -386,6 +386,23 @@ test('permanent SMTP rejection stops retrying and erases the payload; temporary 
   await due(); await worker.runOnce(); assert.equal((await row()).status, 'sent');
 });
 
+test('an operator email survives an eighth failure and is delivered', async () => {
+  const {accountId, email} = await savedTrial(pool);
+  await transaction(pool, client => outbox.enqueue(client, 'operator_notice', {email, locale: 'en', event: 'backup_alarm', accountId,
+    venues: [{venueId: randomUUID(), reasons: ['stopped']}]}));
+  let down = true;
+  const operatorWorker = new EmailWorker(pool, outbox, {...mailer, async sendOperatorNotice(message: {email: string}) {
+    if (down) throw new EmailDeliveryError('delivery_deferred');
+    delivered.push(message);
+  }});
+  for (let failure = 0; failure < 9; failure++) {await due(); await operatorWorker.runOnce();}
+  assert.deepEqual([(await row()).status, (await row()).attempts], ['pending', 9]);
+  down = false;
+  await due(); await operatorWorker.runOnce();
+  assert.equal((await row()).status, 'sent');
+  assert.equal(delivered[0]?.email, email);
+});
+
 test('worker timeout aborts the adapter and passes a stable queue delivery ID', async () => {
   await enqueue(); const id = (await row()).id;
   let seen: EmailDeliveryContext | undefined; let aborted = false;

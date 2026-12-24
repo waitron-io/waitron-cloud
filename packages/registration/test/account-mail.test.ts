@@ -162,6 +162,27 @@ ID del local: ${second}
 - La copia más reciente supera los 256 MB. El límite es de 512 MB.`});
 });
 
+test('the backup email says when copies stop and arrive, and its subject changes only when all is good news', () => {
+ const [first, second] = ['11111111-2222-4333-8444-555555555555', '22222222-3333-4444-8555-666666666666'];
+ const mail = (locale: 'en' | 'es', ...reasons: string[]) => {
+  const notice = {email: 'operator@example.test', locale, event: 'backup_alarm', accountId: '33333333-4444-4555-8666-777777777777',
+   venues: [first, second].slice(0, reasons.length).map((venueId, index) => ({venueId, reasons: [reasons[index]]}))};
+  return accountMail(new URL('https://cloud.example.test'), 'operator_notice', notice);
+ };
+ assert.deepEqual(mail('en', 'stopped', 'arrived'), {subject: 'Waitron Cloud: backup problems', text: `Venue ID: ${first}
+- No backup has arrived for over three days. The box is still connected.
+
+Venue ID: ${second}
+- A new backup has arrived.`});
+ assert.deepEqual(mail('es', 'stopped', 'arrived'), {subject: 'Waitron Cloud: problemas con las copias de seguridad', text: `ID del local: ${first}
+- No llega ninguna copia desde hace más de tres días. El servidor sigue conectado.
+
+ID del local: ${second}
+- Ha llegado una copia nueva.`});
+ assert.deepEqual(mail('en', 'arrived'), {subject: 'Waitron Cloud: a new backup has arrived', text: `Venue ID: ${first}\n- A new backup has arrived.`});
+ assert.deepEqual(mail('es', 'arrived'), {subject: 'Waitron Cloud: ha llegado una copia nueva', text: `ID del local: ${first}\n- Ha llegado una copia nueva.`});
+});
+
 test('handover invitations link to the public explanation in both languages',()=>{
  for(const locale of ['en','es'] as const){
   const message={email:'recipient@example.test',locale,offerId:'11111111-2222-4333-8444-555555555555',event:'invitation' as const};

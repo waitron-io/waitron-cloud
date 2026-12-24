@@ -7,11 +7,11 @@ import {admitPointFixture, fixtureImage, fixtureTarget} from '../../backups/test
 import {validBackupAlarmNotice} from '../../registration/src/account-input.ts';
 import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import {connectedVenue} from '../../translation/test/fixtures.ts';
-import {warnAboutBackups} from '../src/backup-alarm.ts';
+import {warnAboutBackups, warnAboutStoppedBackups} from '../src/backup-alarm.ts';
 import {AccountRateLimiter} from '../src/rate-limit.ts';
 import {database} from './fixtures.ts';
 
-type Venue = {venueId: string; installationId: string; accountId: string};
+type Venue = {venueId: string; installationId: string; accountId: string; organisationId: string};
 type Copy = {hours?: number; capturedHours?: number; size?: number; result?: 'verified' | 'failed' | 'unavailable'};
 const warnAt = 256 * 1024 * 1024;
 const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type: 'pkcs8', format: 'der'}).toString('base64url'));
@@ -166,4 +166,175 @@ test('without an operator account the log says it once a day and naming one send
   assert.deepEqual(await emails(), []);
   await pass();
   assert.equal((await emails()).length, 1);
+});
+
+const stoppedPass = (account: string | undefined = operator, pool = db.pool) =>
+  warnAboutStoppedBackups(pool, new AccountRateLimiter(pool, db.rateKey), db.outbox, account);
+/** Each number is how many hours ago the box renewed its Cloud key. Connecting has just renewed it once. */
+async function renewed(venue: Venue, ...hours: number[]) {
+  for (const ago of hours) await db.pool.query(`INSERT INTO security_audit_events(occurred_at,organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id)
+    VALUES(clock_timestamp()-$4*interval '1 hour',$1,$2,'installation.credentials_renewed','installation',$3,'installation',$3,gen_random_uuid())`,
+  [venue.organisationId, venue.venueId, venue.installationId, ago]);
+}
+async function keyMade(venue: Venue, hours: number) {
+  await db.pool.query("UPDATE backup_key_versions SET created_at=clock_timestamp()-$2*interval '1 hour' WHERE venue_id=$1", [venue.venueId, hours]);
+}
+/** The box stays connected, and its saved key renewals cannot be changed; everything else gets older. */
+async function hoursPass(hours: number) {
+  for (const change of ['backup_captures SET created_at=created_at', 'backup_key_versions SET created_at=created_at',
+    'backup_locations SET stopped_told_at=stopped_told_at', 'account_rate_limits SET expires_at=expires_at'])
+    await db.pool.query(`UPDATE ${change}-$1*interval '1 hour'`, [hours]);
+}
+async function connectedPlace(keyHours = 1000) {
+  const venue = await venueWithPlace();
+  await keyMade(venue, keyHours);
+  return venue;
+}
+const line = (venue: Venue, reason: 'stopped' | 'arrived') => [{venueId: venue.venueId, reasons: [reason]}];
+const told = async (venue: Venue) =>
+  (await db.pool.query('SELECT stopped_told_at AS at FROM backup_locations WHERE venue_id=$1', [venue.venueId])).rows[0].at !== null;
+
+test('no copy for three days sends one email, none for 40 more days, and one when a copy arrives', async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 73});
+  await renewed(venue, 24.5);
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped')]);
+  for (let day = 0; day < 40; day++) {
+    await hoursPass(24);
+    await stoppedPass();
+  }
+  assert.equal((await emails()).length, 1);
+  await copy(venue);
+  await stoppedPass();
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped'), line(venue, 'arrived')]);
+  await hoursPass(73);
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped'), line(venue, 'arrived'), line(venue, 'stopped')]);
+});
+
+test('a venue that never sent a copy counts from when it got its place', async () => {
+  const recent = await connectedPlace(71), venue = await connectedPlace(73);
+  await renewed(recent, 24.5);
+  await renewed(venue, 24.5);
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped')]);
+  assert.equal(await told(recent), false);
+});
+
+for (const toldBefore of [false, true]) test(`a new box starts the three days again, ${toldBefore ? 'and is told again' : 'before anybody was told'}`, async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 200});
+  // Going live marks every practice copy for deletion, so a late one is not an arrival.
+  const practice = await copy(venue, {hours: 50});
+  await db.pool.query('UPDATE backup_points SET deleting=true WHERE id=$1', [practice]);
+  const sent = [];
+  if (toldBefore) {
+    await renewed(venue, 100);
+    await stoppedPass();
+    sent.push(line(venue, 'stopped'));
+    await hoursPass(1);
+  }
+  const {installationId} = await connectedVenue(db, issuer, 'http://localhost');
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp(),superseded_by=$2 WHERE id=$1', [venue.installationId, installationId]);
+  await db.pool.query('UPDATE installations SET venue_id=$2 WHERE id=$1', [installationId, venue.venueId]);
+  await db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,2,'synthetic')", [venue.venueId]);
+  await db.pool.query('UPDATE backup_locations SET installation_id=$2,active_key_version=2 WHERE venue_id=$1', [venue.venueId, installationId]);
+  await renewed({...venue, installationId}, 24.5);
+  await hoursPass(71);
+  await stoppedPass();
+  assert.deepEqual(await emails(), sent);
+  await hoursPass(2);
+  await stoppedPass();
+  await stoppedPass();
+  assert.deepEqual(await emails(), [...sent, line(venue, 'stopped')]);
+  await copy({...venue, installationId});
+  await stoppedPass();
+  assert.deepEqual(await emails(), [...sent, line(venue, 'stopped'), line(venue, 'arrived')]);
+});
+
+for (const [name, hours, renewals, change] of [
+  ['with a copy 71 hours old', 71, [24.5, 30]],
+  ['whose box is off', 100, [30], "last_contact_at=clock_timestamp()-interval '16 minutes'"],
+  ['whose box is just back after a week', 170, [169, 1]],
+  ['whose box is just back after closing the day after its last copy', 170, [147, 1]],
+  ['whose box was removed', 100, [30], 'revoked_at=clock_timestamp()'],
+] satisfies [string, number, number[], string?][]) test(`a venue ${name} sends nothing`, async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours});
+  await renewed(venue, ...renewals);
+  if (change) await db.pool.query(`UPDATE installations SET ${change} WHERE id=$1`, [venue.installationId]);
+  await stoppedPass();
+  assert.deepEqual(await emails(), []);
+  assert.equal(await told(venue), false);
+});
+
+for (const [name, renewals] of [
+  ['back for a day without sending', [169, 24.5, 12]],
+  ['switched off every night', [98, 90, 75, 66, 51, 42, 27, 18, 3]],
+] satisfies [string, number[]][]) test(`a box ${name} is told`, async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: name.startsWith('back') ? 170 : 100});
+  await renewed(venue, ...renewals);
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped')]);
+});
+
+for (const [reason, newest] of [
+  ['refused', {hours: 5, result: 'failed'}],
+  ['unchecked', {hours: 25}],
+] satisfies [string, Copy][]) test(`new ${reason} copies send the daily email only`, async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 100, result: 'verified'});
+  await copy(venue, newest);
+  await renewed(venue, 30);
+  await stoppedPass();
+  await pass();
+  assert.deepEqual(await emails(), [[{venueId: venue.venueId, reasons: [reason]}]]);
+});
+
+test('two servers send one email, and a failed save sends it on the next pass', async () => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 100});
+  await renewed(venue, 30);
+  for (const [table, check] of [['email_outbox', "kind<>'operator_notice'"], ['backup_locations', 'stopped_told_at IS NULL']]) {
+    await db.pool.query(`ALTER TABLE ${table} ADD CONSTRAINT refuse_save CHECK(${check})`);
+    await assert.rejects(stoppedPass(), /refuse_save/);
+    await db.pool.query(`ALTER TABLE ${table} DROP CONSTRAINT refuse_save`);
+    assert.deepEqual(await emails(), []);
+    assert.equal(await told(venue), false);
+  }
+  const blocker = await db.pool.connect();
+  let settled = 0, waiting = 0, passes: Promise<void>[] = [];
+  try {
+    // Holds one server between reading the venue and saving, until the other has finished or waits too.
+    await blocker.query('BEGIN; LOCK TABLE email_outbox IN SHARE MODE');
+    passes = [stoppedPass(), stoppedPass(operator, db.secondPool)].map(pass => pass.finally(() => {settled++;}));
+    for (const deadline = Date.now() + 10_000; settled + waiting < 2 && Date.now() < deadline;) {
+      waiting = (await blocker.query(`SELECT count(*)::integer AS n FROM pg_locks WHERE relation='email_outbox'::regclass AND NOT granted`)).rows[0].n;
+    }
+  } finally {
+    await blocker.query('ROLLBACK');
+    blocker.release();
+    await Promise.all(passes);
+  }
+  assert.equal(waiting, 1);
+  assert.deepEqual(await emails(), [line(venue, 'stopped')]);
+});
+
+test('without an operator a stopped box is logged once a day, and naming one sends the email', async t => {
+  const venue = await connectedPlace();
+  await copy(venue, {hours: 100});
+  await renewed(venue, 30);
+  const log = t.mock.method(console, 'warn', () => {}), entry = ['Cloud backup problems', `${venue.venueId} stopped`];
+  await stoppedPass('');
+  await stoppedPass('');
+  assert.deepEqual(log.mock.calls.map(call => call.arguments), [entry]);
+  await hoursPass(24);
+  await stoppedPass('');
+  assert.deepEqual(log.mock.calls.map(call => call.arguments), [entry, entry]);
+  assert.equal(await told(venue), false);
+  await stoppedPass();
+  assert.deepEqual(await emails(), [line(venue, 'stopped')]);
 });

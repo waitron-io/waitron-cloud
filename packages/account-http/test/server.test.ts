@@ -209,6 +209,34 @@ test('the account CLI sends the backup warning, and its failure and the other cl
     assert.equal(outcome.code,0,outcome.stderr);
   }
 });
+test('the account CLI sends the stopped backup warning, and its failure does not stop the daily one', async () => {
+  const issuer = createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
+  const {venueId,installationId,accountId,organisationId} = await connectedVenue(db,issuer,'http://localhost'),copy = randomUUID();
+  await db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','stopped','local')",[venueId,installationId]);
+  await db.pool.query(`INSERT INTO backup_key_versions(venue_id,version,sealed,created_at) VALUES($1,1,'synthetic',clock_timestamp()-interval '10 days')`,[venueId]);
+  await db.pool.query(`INSERT INTO backup_captures(id,venue_id,installation_id,key_version,created_at) VALUES($1,$2,$3,1,clock_timestamp()-interval '4 days')`,[copy,venueId,installationId]);
+  await db.pool.query(`INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,verification)
+    VALUES($1,$2,$3,1,'snapshot','stopped',repeat('a',64),1,clock_timestamp()-interval '4 days','daily',$1,'{}','failed')`,[copy,venueId,installationId]);
+  await db.pool.query(`INSERT INTO security_audit_events(occurred_at,organisation_id,venue_id,event_type,actor_kind,actor_id,subject_kind,subject_id,source_id)
+    VALUES(clock_timestamp()-interval '25 hours',$1,$2,'installation.credentials_renewed','installation',$3,'installation',$3,$4)`,[organisationId,venueId,installationId,randomUUID()]);
+  await db.pool.query("DELETE FROM account_rate_limits; DELETE FROM email_outbox WHERE kind='operator_notice'");
+  await db.pool.query('ALTER TABLE backup_locations ADD CONSTRAINT refuse_stopped CHECK(stopped_told_at IS NULL)');
+  const queued = async () => (await db.pool.query("SELECT 1 FROM email_outbox WHERE kind='operator_notice'")).rowCount;
+  const running = cli({...fastCleanup,CLOUD_OPERATOR_ACCOUNT_ID:accountId});
+  try {
+    await running.ready();
+    await until(async () => running.diagnostics().includes('Stopped backup warning failed\n'));
+    await until(async () => await queued() === 1);
+    await db.pool.query('ALTER TABLE backup_locations DROP CONSTRAINT refuse_stopped');
+    await until(async () => await queued() === 2);
+    assert.ok((await db.pool.query('SELECT stopped_told_at FROM backup_locations WHERE venue_id=$1',[venueId])).rows[0].stopped_told_at);
+  } finally {
+    const outcome = await running.stop();
+    await db.pool.query('ALTER TABLE backup_locations DROP CONSTRAINT IF EXISTS refuse_stopped');
+    await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[installationId]);
+    assert.equal(outcome.code,0,outcome.stderr);
+  }
+});
 test('the account CLI replaces a terminated idle database connection without restarting', async () => {
   const tag = 'account-' + randomUUID();
   const running = cli({PGAPPNAME: tag});

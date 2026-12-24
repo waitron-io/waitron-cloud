@@ -28,6 +28,9 @@ const problems = `SELECT * FROM (
   WHERE EXISTS(SELECT 1 FROM installations i WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL)
 ) venue WHERE reasons<>'{}' ORDER BY "venueId"`;
 
+const logVenues = (venues: {venueId: string; reasons: string[]}[]) =>
+  console.warn('Cloud backup problems', venues.map(({venueId, reasons}) => `${venueId} ${reasons.join('+')}`).join(', '));
+
 /** Tells the operator at most once a day about every venue whose Cloud backups need attention. */
 export async function warnAboutBackups(pool: Pool, limiter: AccountRateLimiter, outbox: EmailOutbox, operator: string | undefined) {
   const warned = await transaction(pool, async client => {
@@ -42,5 +45,44 @@ export async function warnAboutBackups(pool: Pool, limiter: AccountRateLimiter, 
     });
     return venues;
   });
-  if (warned) console.warn('Cloud backup problems', warned.map(({venueId, reasons}) => `${venueId} ${reasons.join('+')}`).join(', '));
+  if (warned) logVenues(warned);
+}
+
+// Any copy that arrived counts, whatever its check said; the daily email covers refused ones. The days restart
+// with the active key, made when the present box got its place. A box just back from a closure is in contact at
+// once, so it must also have renewed its Cloud key at least a day ago and two days after that last copy.
+const stoppedOrArrived = `SELECT l.venue_id AS "venueId",since.at<clock_timestamp()-interval '3 days' AS stopped FROM backup_locations l
+  CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE ${kept('p')}) arrived
+  CROSS JOIN LATERAL (SELECT GREATEST(arrived.at,k.created_at) AS at,k.created_at AS placed FROM backup_key_versions k
+    WHERE k.venue_id=l.venue_id AND k.version=l.active_key_version OFFSET 0) since
+  WHERE CASE WHEN since.at>=clock_timestamp()-interval '3 days'
+    THEN l.stopped_told_at IS NOT NULL AND arrived.at>clock_timestamp()-interval '3 days'
+    ELSE (l.stopped_told_at IS NULL OR l.stopped_told_at<since.placed) AND EXISTS(SELECT 1 FROM installations i
+      WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL AND i.last_contact_at>clock_timestamp()-interval '15 minutes'
+        AND EXISTS(SELECT 1 FROM security_audit_events e JOIN venues v ON v.id=e.venue_id AND v.organisation_id=e.organisation_id
+          WHERE v.id=l.venue_id AND e.event_type='installation.credentials_renewed' AND e.subject_id=i.id
+            AND e.occurred_at>since.at+interval '2 days' AND e.occurred_at<clock_timestamp()-interval '1 day')) END
+  ORDER BY 1 FOR NO KEY UPDATE OF l SKIP LOCKED`;
+
+/** Tells the operator once when a connected box has sent no copy for three days, and once when one arrives. */
+export async function warnAboutStoppedBackups(pool: Pool, limiter: AccountRateLimiter, outbox: EmailOutbox, operator: string | undefined) {
+  const warned = await transaction(pool, async client => {
+    // Compiling this query takes far longer than running it.
+    await client.query('SET LOCAL jit=off');
+    const {rows} = await client.query<{venueId: string; stopped: boolean}>(stoppedOrArrived);
+    if (!rows.length) return;
+    const venues = rows.map(({venueId, stopped}) => ({venueId, reasons: [stopped ? 'stopped' as const : 'arrived' as const]}));
+    const recipient = operator ? await operatorNoticeRecipient(client, operator) : undefined;
+    // With nobody to tell, nothing is saved, so the email goes once an operator can be reached.
+    if (!operator || !recipient) return (await limiter.consume([{scope: 'backup-stopped', subject: 'log', limit: 1, windowSeconds: 86400}], client)).allowed
+      ? venues : undefined;
+    await outbox.enqueue(client, 'operator_notice', {
+      email: recipient.email, locale: recipient.locale ?? 'en', event: 'backup_alarm', accountId: operator, venues,
+    });
+    await client.query(`UPDATE backup_locations l SET stopped_told_at=CASE WHEN told.stopped THEN clock_timestamp() END
+      FROM unnest($1::uuid[],$2::boolean[]) told(venue_id,stopped) WHERE l.venue_id=told.venue_id`,
+    [rows.map(row => row.venueId), rows.map(row => row.stopped)]);
+    return venues;
+  });
+  if (warned) logVenues(warned);
 }

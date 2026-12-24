@@ -25,7 +25,7 @@ test('guest menu language migration appends after 065 without replacing earlier 
   assert.equal(migrationNames.at(114),'115_translation_scale.sql');
   assert.equal(migrationNames.at(115),'116_staff_history_coverage.sql');
   assert.equal(migrationNames.at(116),'117_refused_venue_views.sql');
-  assert.deepEqual(migrationNames.slice(-5),['120_private_bug_status.sql','121_menu_blocks.sql','122_contact_messages.sql','123_pairing_replacement.sql','124_pairing_other_business.sql']);
+  assert.deepEqual(migrationNames.slice(-5),['121_menu_blocks.sql','122_contact_messages.sql','123_pairing_replacement.sql','124_pairing_other_business.sql','125_backup_stopped_notice.sql']);
 });
 
 test('retained fiscal registry migration keeps its ledger position and original digest', async () => {
