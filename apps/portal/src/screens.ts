@@ -82,7 +82,10 @@ export function screen(app: PortalApp) {
       ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
   } : undefined;
   const accountNav = accountPage && signedIn
-    ? html`<nav id="account-nav" popover=${app.phoneLayout.matches ? 'auto' : nothing} class="account-nav" aria-label=${c.accountNav}><ul role="list">
+    ? html`<nav id="account-nav" @beforetoggle=${(event: ToggleEvent) => {
+        const nav = event.currentTarget as HTMLElement;
+        if (event.newState === 'open') nav.style.setProperty('--drawer-top', nav.previousElementSibling!.getBoundingClientRect().bottom + 'px');
+      }} popover=${app.phoneLayout.matches ? 'auto' : nothing} class="account-nav" aria-label=${c.accountNav}><ul role="list">
       ${Object.entries(accountPages).filter(([, page]) => page !== 'staffEmailTitle' && (page !== 'billing' || state.billingTrialAvailable === true))
         .map(([path, page]) => html`<li><a href=${path} aria-current=${page === accountPage ? 'page' : nothing}
           @click=${(event: MouseEvent) => app.follow(event, path, true)}>${c[page === 'account' ? 'accountLink' : page]}</a></li>`)}

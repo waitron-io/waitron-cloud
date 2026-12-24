@@ -58,6 +58,7 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
 .account-nav a[aria-current="page"]::before {
   content: ""; position: absolute; left: 0; height: 32px; width: 3px; border-radius: 2px; background: currentColor;
 }
+@media (any-pointer: coarse) { .account-bar select { font-size: 16px; } }
 @media (width <= 48rem) {
   #portal:has(> .account-bar) { grid-template-columns: minmax(0, 1fr); grid-template-rows: 96px 1fr auto; }
   .account-bar { grid-template-columns: 34px minmax(0, 1fr) 44px; grid-template-rows: 52px 44px; padding: 0 16px; gap: 0 6px; }
@@ -65,13 +66,15 @@ nav { display: grid; gap: .8rem; margin-top: 1.25rem; }
   .account-bar .account-toggle { transform: translateY(2px); grid-area: 1 / 3; }
   .phone-menu { display: grid; place-items: center; margin-left: -10px; padding: 0; grid-area: 2 / 1; min-width: 44px; height: 44px; background: none; border: 0; font: inherit; color: inherit; }
   .phone-menu wt-icon { transform: translateY(-2px); width: 24px; height: 24px; }
-  .account-bar .business { grid-area: 2 / 2 / 3 / -1; }
+  .account-bar .business { transform: translateY(-3px); grid-area: 2 / 2 / 3 / -1; }
   .account-bar ~ :is(main, footer) { grid-column: 1; margin: 24px 16px; }
   .account-bar > .language { grid-area: 2 / 1 / 3 / -1; display: flex; align-items: center; justify-self: end; }
   #account-menu { right: 16px; }
   .account-bar select { font-size: 16px; }
-  .account-nav { position: absolute; inset: 96px auto auto 0; height: calc(100dvh - 96px); border: 0; background: var(--wt-color-bg); box-shadow: var(--wt-shadow-1); }
-  .account-nav::backdrop { position: absolute; inset: 96px 0 0; background: var(--wt-color-scrim); }
+  html:has(.account-nav:popover-open) { overflow: hidden; }
+  .account-nav:popover-open ~ :is(main, footer) { pointer-events: none; interactivity: inert; }
+  .account-nav { position: fixed; inset: var(--drawer-top, 96px) auto 0 0; height: auto; overflow: auto; overscroll-behavior: contain; border: 0; background: var(--wt-color-bg); box-shadow: var(--wt-shadow-1); }
+  .account-nav::backdrop { inset: var(--drawer-top, 96px) 0 0; background: var(--wt-color-scrim); }
   .account-nav:not(:popover-open) { display: none; }
 }
 a, .text-button { color: var(--wt-color-primary); text-underline-offset: .15em; }

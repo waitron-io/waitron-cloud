@@ -552,6 +552,8 @@ test('phone Menu opens from the keyboard, dismisses and follows a page without e
   await menu.press('Enter');
   assert.equal((await nav.boundingBox())!.y, (await page.locator('header').boundingBox())!.y + 96);
   await nav.waitFor();
+  assert.equal(await nav.evaluate(el => el.getBoundingClientRect().bottom), 844);
+  assert.equal(await page.evaluate(() => getComputedStyle(document.documentElement).overflowY), 'hidden');
   assert.equal(await nav.locator('[aria-current=page]').textContent(), 'Account');
   assert.equal(await nav.getByRole('link', {name: 'Billing'}).count(), 0);
   await page.keyboard.press('Escape');
@@ -675,4 +677,20 @@ test('the tablet boundary uses the full height drawer below the banner', async t
   const nav = page.locator('#account-nav');
   assert.equal((await nav.boundingBox())!.height, 804);
   assert.notEqual(await nav.evaluate(el => getComputedStyle(el, '::backdrop').backgroundColor), 'rgba(0, 0, 0, 0)');
+});
+
+test('pressing the dimmed page dismisses the drawer without pressing Add a passkey', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 390, height: 1100});
+  await page.goto(origin + '/account');
+  const add = page.getByRole('button', {name: 'Add a passkey', exact: true});
+  await add.waitFor();
+  const box = (await add.boundingBox())!;
+  const x = box.x + box.width - 12, y = box.y + box.height / 2;
+  assert.ok(x > 248 && y > 96 && y < 1100,JSON.stringify(box));
+  await add.evaluate(el => el.addEventListener('click', () => el.setAttribute('data-pressed', 'yes')));
+  await page.locator('.phone-menu').click();
+  await page.mouse.click(x, y);
+  await page.locator('#account-nav').waitFor({state: 'hidden'});
+  assert.equal(await add.getAttribute('data-pressed'), null);
 });
