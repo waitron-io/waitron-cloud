@@ -580,8 +580,10 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
   assert.equal(await language.isVisible(), false);
   assert.equal(await page.getByRole('button', {name: 'Sign out', exact: true}).isVisible(), false);
   if (width === 390) await page.getByRole('button', {name: 'Menu', exact: true}).click();
+  await page.evaluate(() => scrollTo(0, 16));
   await accountButton.press('Enter');
   await language.waitFor();
+  assert.equal((await page.locator('#account-menu').boundingBox())!.y, (await page.locator('header').boundingBox())!.y + 56);
   if (width === 390) assert.equal(await page.getByRole('navigation', {name: 'Cloud account'}).isVisible(), false);
   await page.keyboard.press('Escape');
   await language.waitFor({state: 'hidden'});
