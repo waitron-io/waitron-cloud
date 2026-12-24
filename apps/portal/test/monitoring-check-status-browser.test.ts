@@ -77,7 +77,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         {name: 'healthy without an incident', status: 'healthy', incident: false, want: 'Healthy', working: true},
         {name: 'failed public with recovered staff', status: 'failed', incident: true, staffStatus: 'healthy', want: 'Failed', staffWant: 'Healthy'},
         {name: 'healthy public with failed staff', status: 'healthy', incident: false, staffStatus: 'failed', want: 'Healthy', staffWant: 'Failed'},
-        {name: 'staff pass expired before the next monitor report', status: 'healthy', incident: false, expiredStaff: true, want: 'Healthy'},
+        {name: 'staff pass expired before the next monitor report', status: 'healthy', incident: false, expiredStaff: true, want: 'Healthy', staffWant: 'Unknown'},
         {name: 'probe stale', status: 'failed', incident: false, stale: true, want: 'Unknown'},
         {name: 'missing check', status: 'failed', incident: true, missing: true, want: 'Unknown'},
         {name: 'monitor not fresh', status: 'healthy', incident: false, fresh: false, want: 'Unknown'},
@@ -102,6 +102,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           }
           assert.deepEqual(await group.locator('time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime'))), missing ? [] : [kind === 'Staff' ? staffCheckedAt : checkedAt]);
         }
+        assert.equal(await monitoring.getByText(c.monitorNoAlerts, {exact: true}).count(),
+          'working' in scenario ? 1 : 0);
         const row = page.locator('main .venue-link');
         assert.equal(await row.getByText(c.remoteAccess, {exact: true}).count(), 1);
         assert.equal(await row.getByText(c.healthHealthy, {exact: true}).count(),

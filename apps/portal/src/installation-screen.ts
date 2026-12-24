@@ -3,7 +3,7 @@ import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
 import {remoteScreen} from './remote-screen.ts';
-import {monitoringScreen} from './alert-screen.ts';
+import {monitoringScreen,recentCheck} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
@@ -38,9 +38,9 @@ function remoteStatus(app:PortalApp,i:AccountInstallation){
  if(i.environment==='production')return c.healthHealthy;
  if(m?.incidents.some(({kind})=>kind!=='snapshot_stale'&&kind!=='verification_failed'))return c.healthDegraded;
  if(!m?.enabled||!m.fresh||!fresh(m.checkedAt)||!m.remoteChecks)return c.healthUnknown;
- const checks=[m.remoteChecks.public,m.remoteChecks.staff];
- if(checks.some(check=>check?.status==='failed'&&fresh(check.checkedAt)))return c.healthFailed;
- return checks.every(check=>check?.status==='healthy'&&fresh(check.checkedAt))?c.healthHealthy:c.healthUnknown;
+ const checks=Object.values(m.remoteChecks).map(check=>recentCheck(check,cutoff));
+ if(checks.includes('failed'))return c.healthFailed;
+ return checks.every(result=>result==='healthy')?c.healthHealthy:c.healthUnknown;
 }
 
 export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
