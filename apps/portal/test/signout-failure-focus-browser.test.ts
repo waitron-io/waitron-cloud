@@ -26,7 +26,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   try{
    const page=await browser.newPage({locale,colorScheme:theme,viewport:{width,height:900}});page.setDefaultTimeout(4000);
    const c=translations[locale],status=handler==='408'?408:handler==='413'?413:handler==='415'?415:503;
-   const message=status===408?c.logoutRequestInterrupted:status===413?c.logoutRequestSize:status===415?c.logoutRequestFormat:c.logoutFailed;let signedIn=true,attempts=0;
+   const message=c.logoutFailed;let signedIn=true,attempts=0;
    await page.route('https://portal.test/account',route=>route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
    await page.route('**/api/account/**',async route=>{
     const endpoint=new URL(route.request().url()).pathname.replace('/api/account','');
@@ -43,7 +43,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    });
    await page.goto('https://portal.test/account');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
    const signOut=page.getByRole('button',{name:c.signout,exact:true});
-   await page.getByRole('button',{name:c.account,exact:true}).waitFor();
+   await page.getByRole('button',{name:c.accountMenu,exact:true}).waitFor();
    await page.waitForFunction(()=>document.documentElement.scrollHeight-innerHeight>500);
    await page.evaluate(()=>window.scrollTo(0,document.documentElement.scrollHeight));
    assert.equal(await page.evaluate(()=>scrollY>500),true,'start well down the account page');
@@ -59,7 +59,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    }
    const response=page.waitForResponse('**/api/account/logout');await signOut.click();await waitForHandler();
    assert.equal(await signOut.isDisabled(),true,'sign-out remains disabled while pending');assert.equal(attempts,1);
-   release();assert.equal((await response).status(),status);
+   const spinning=await page.locator('#account-menu wt-button wt-spinner').isVisible();
+   if(process.env.SIGNOUT_FOCUS_RECEIPT_DIR&&handler==='normal'){await mkdir(process.env.SIGNOUT_FOCUS_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.SIGNOUT_FOCUS_RECEIPT_DIR}/pending-${locale}-${theme}-${width}.png`});}
+   release();assert.equal((await response).status(),status);assert.ok(spinning);
    const summary=page.locator('.form-message');await summary.getByText(message,{exact:true}).waitFor();
    const box=await summary.boundingBox();assert.ok(box);assert.equal(box.y>=0&&box.y+box.height<=900,true,'the red line is visible without manual scrolling');
    assert.equal(await page.evaluate(()=>document.activeElement?.shadowRoot?.activeElement?.matches('.form-message')),true);

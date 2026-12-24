@@ -575,7 +575,7 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
   await page.setViewportSize({width, height: 844});
   await page.goto(origin + '/account');
   await page.getByRole('region', {name: 'Account security'}).waitFor();
-  const accountButton = page.getByRole('button', {name: 'Your account', exact: true});
+  const accountButton = page.getByRole('button', {name: 'Account menu', exact: true});
   const language = page.getByRole('combobox', {name: 'Language', exact: true});
   assert.equal(await language.isVisible(), false);
   assert.equal(await page.getByRole('button', {name: 'Sign out', exact: true}).isVisible(), false);
@@ -597,7 +597,7 @@ for (const width of [390, 1280]) test('account controls share one dismissible me
   assert.equal(await page.locator('html').getAttribute('lang'), 'es');
 });
 
-for (const name of ['Menu', 'Your account']) test('Back closes ' + name + ' before focusing the phone heading', async t => {
+for (const name of ['Menu', 'Account menu']) test('Back closes ' + name + ' before focusing the phone heading', async t => {
   const {page} = await account(t);
   await page.setViewportSize({width: 390, height: 812});
   await page.goto(origin + '/account');
@@ -646,4 +646,33 @@ test('a short phone can scroll to Sign out after a refusal', async t => {
   assert.ok(await page.locator('#account-menu').evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
   await signout.scrollIntoViewIfNeeded();
   assert.ok(await signout.evaluate(el => el.getBoundingClientRect().bottom <= innerHeight));
+});
+
+test('the signed-in logo keeps the account frame until Home finishes checking', async t => {
+  const {page} = await account(t);
+  await page.goto(origin + '/account/venues');
+  await page.locator('.account-toggle').waitFor();
+  let release!: () => void;
+  const wait = new Promise<void>(resolve => { release = resolve; });
+  await page.route(/\/api\/account\/session(\/activity)?$/, async r => { await wait; await r.fallback(); });
+  try {
+    await page.locator('header .brand').click();
+    await page.waitForURL(origin + '/');
+    assert.ok(await page.locator('.account-toggle').isVisible());
+    assert.equal((await page.locator('main').boundingBox())!.x, 280);
+  } finally { release(); }
+  await page.waitForURL(origin + '/account');
+});
+
+test('the tablet boundary uses the full height drawer below the banner', async t => {
+  const {page} = await account(t);
+  await page.setViewportSize({width: 768, height: 900});
+  await page.goto(origin + '/account');
+  await page.locator('.account-toggle').waitFor();
+  const menu = page.getByRole('button', {name: 'Menu', exact: true});
+  assert.ok(await menu.isVisible());
+  await menu.click();
+  const nav = page.locator('#account-nav');
+  assert.equal((await nav.boundingBox())!.height, 804);
+  assert.notEqual(await nav.evaluate(el => getComputedStyle(el, '::backdrop').backgroundColor), 'rgba(0, 0, 0, 0)');
 });

@@ -14,7 +14,7 @@ export function pageHeader(page: {copy: Copy; locale: Locale; setLocale(locale: 
     ${account?.signedIn ? html`<button class="phone-menu" popovertarget="account-nav" aria-label=${c.menu}><wt-icon name="hamburger"></wt-icon></button>
       <span class="business">${account.business}</span>` : nothing}
     ${account?.checking ? nothing : !account?.signedIn ? language : html`
-      <button class="account-toggle" popovertarget="account-menu" aria-label=${c.account}><wt-icon name="account-person" size="lg"></wt-icon></button>
+      <button class="account-toggle" popovertarget="account-menu" aria-label=${c.accountMenu}><wt-icon name="account-person" size="lg"></wt-icon></button>
       <div id="account-menu" popover="auto" @toggle=${account.refresh}>${language}${account.actions}</div>`}
   </header>`;
 

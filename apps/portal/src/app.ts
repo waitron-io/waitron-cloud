@@ -95,7 +95,7 @@ export class PortalApp {
   #signOutCheck: PortalSession | undefined;
   #routeEntrySession: PortalSession | undefined;
   #timer: ReturnType<typeof setTimeout> | undefined;
-  readonly phoneLayout = matchMedia('(width < 48rem)');
+  readonly phoneLayout = matchMedia('(width <= 48rem)');
   constructor(root: HTMLElement) {
     this.phoneLayout.addEventListener('change', () => { if (this.accountPage) this.draw(); });
     this.root = root;
@@ -998,7 +998,7 @@ export class PortalApp {
       if (this.path !== '/login') this.navigate('/login');
       this.notice = 'signedOut';
     }
-    else this.error = this.session.logoutCause ? `logoutRequest${this.session.logoutCause}` : 'logoutFailed';
+    else this.error = (!this.accountPage || this.enrollmentPage) && this.session.logoutCause ? `logoutRequest${this.session.logoutCause}` : 'logoutFailed';
     this.pending = false; this.draw();
     if (!success) this.#focusRefusal();
   }

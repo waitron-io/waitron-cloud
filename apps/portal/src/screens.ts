@@ -70,13 +70,13 @@ export function screen(app: PortalApp) {
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
   const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
-  const logoutError = signedIn && accountPage && (refusal === 'logoutFailed' || refusal?.startsWith('logoutRequest'));
+  const logoutError = signedIn && accountPage && refusal === 'logoutFailed';
   const menuOpen = app.root.querySelector('#account-menu:popover-open');
-  const banner = accountPage && app.path !== '/' && (signedIn || state.kind === 'checking' || state.kind === 'unavailable') ? {
+  const banner = accountPage && (signedIn || (app.path !== '/' && (state.kind === 'checking' || state.kind === 'unavailable'))) ? {
     signedIn, checking: state.kind === 'checking',
     refresh: () => { if (logoutError) app.draw(); },
     actions: html`<wt-form-actions .error=${logoutError && menuOpen ? redLine() : ''}>
-      <wt-button .disabled=${app.logoutDisabled || app.diagnostics.pending}
+      <wt-button .loading=${app.pending} .disabled=${app.logoutDisabled || app.diagnostics.pending}
         @click=${() => {void app.logout();}}>${c.signout}</wt-button></wt-form-actions>`,
     business: accountPage === 'venues' || accountPage === 'remoteAccess'
       ? app.installations.visible.find(i => i.overview)?.overview?.organisationName : undefined,
