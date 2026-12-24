@@ -36,6 +36,7 @@ PACKAGE_SHA512 = {name: {base64.b64decode(value) for value in values} for name, 
         'PipDRYiLUpV3f3nTZqQspt4UG2YRIHPQUYnjm8uKXda/dLl+7edhWPP/dLbXvfYMk4hANtBgR0eIyoMpPUQvcQ==',
         'XjvxywM4/QVcXAS1Vz9kKfa8OuyWa11LZBRjBNnpemJgabw7xTzHHKeunF8JL6kk50v9F4j2tcW2yUzIADa8zQ==',
         'jkjDdLhfoDGEajgplxHy4VBKX+JjLaCpIh4No9jUHPj2RHfGK+MXVUbHMrkqWFRIrnO7mWS3gLTtdUzj5P9l9w==',
+        'yzLo9da3vZH9w9goAtRJBuztrPfXbP1B57gZN4UrjWP7DXiOkkqu9kBPOACjACOdLC13aUt3KFkB7Fi26Ix0xg==',
     ],
     'contract-0.2.9.tgz': ['L69COV7C5WiqiuyVGfICKwnK0irYLClis8AKCtDnIJtTiOByROrnu8rnbc2YFCFwQ98MdGr5BPeyW9Wk2VRY3g=='],
     'contract-0.2.14.tgz': ['bSvM7Sha3SPtWvqRrUzsLa7qijIIR3e984z6frGLZFHIG6yyH0l5JsPR6cJpyFcD3rqC2ogtMjm86D2kq4KyZQ=='],
@@ -54,6 +55,7 @@ PACKAGE_SHA512 = {name: {base64.b64decode(value) for value in values} for name, 
     'contract-0.2.127.tgz': ['i+Rgi2H5XlDWpkeT7z1EEXZDDLlZuVAs0LxcWCiiCQaXADPnFjp8rMLjCliSxHwSLVmJW3D0yvfC8kiPSenSNQ=='],
     'contract-0.2.130.tgz': ['sjsN1Qg3aoUNrZXv6JvPwG0WftC1jhQCXB2UciktcahlpSEGx8dxUZugMWTEIQ5Ay/RsQMn6x4jphTGQLExEyA=='],
     'contract-0.2.158.tgz': ['c3sn8c2k8uB5nzIQhb5MJnOJXqnBcTekpeXA8AsFmCxc9KMo9PkHhyFTpilGlDNw0tBuiyTa0Ojs0s1JGCtM6g=='],
+    'contract-0.2.163.tgz': ['byY1QoQKtfxRx7GwlNC/dmQhjWWUeW6rDJC2X04T2P4/H2uatt3AKFBbOos1bCEnFxr3NYVeCsJdVnVGo/VtIg=='],
 }.items()}
 CONTROL = host.ROOT/'control'
 OPERATIONS = host.ROOT/'operations'

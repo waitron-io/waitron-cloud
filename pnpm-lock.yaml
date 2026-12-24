@@ -24,8 +24,8 @@ importers:
         specifier: 14.0.0
         version: 14.0.0
       '@waitron-io/ui-core':
-        specifier: 0.2.161
-        version: 0.2.161(lit@3.3.3)
+        specifier: 0.2.163
+        version: 0.2.163(lit@3.3.3)
       lit:
         specifier: 3.3.3
         version: 3.3.3
@@ -164,8 +164,8 @@ importers:
         specifier: workspace:*
         version: link:../identity
       '@waitron-io/contract':
-        specifier: 0.2.158
-        version: 0.2.158
+        specifier: 0.2.163
+        version: 0.2.163
       nodemailer:
         specifier: ^10.0.10
         version: 10.0.10
@@ -230,8 +230,8 @@ importers:
   packages/ui-smoke:
     dependencies:
       '@waitron-io/ui-core':
-        specifier: 0.2.161
-        version: 0.2.161(lit@3.3.3)
+        specifier: 0.2.163
+        version: 0.2.163(lit@3.3.3)
       lit:
         specifier: 3.3.3
         version: 3.3.3
@@ -860,11 +860,11 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@waitron-io/contract@0.2.158':
-    resolution: {integrity: sha512-c3sn8c2k8uB5nzIQhb5MJnOJXqnBcTekpeXA8AsFmCxc9KMo9PkHhyFTpilGlDNw0tBuiyTa0Ojs0s1JGCtM6g==, tarball: https://npm.pkg.github.com/download/@waitron-io/contract/0.2.158/b7f2d61d71d24330f8524b749402af66f425a2b7}
+  '@waitron-io/contract@0.2.163':
+    resolution: {integrity: sha512-byY1QoQKtfxRx7GwlNC/dmQhjWWUeW6rDJC2X04T2P4/H2uatt3AKFBbOos1bCEnFxr3NYVeCsJdVnVGo/VtIg==, tarball: https://npm.pkg.github.com/download/@waitron-io/contract/0.2.163/ce754951bbe1f46aa62e994ed7b0099851463454}
 
-  '@waitron-io/ui-core@0.2.161':
-    resolution: {integrity: sha512-jkjDdLhfoDGEajgplxHy4VBKX+JjLaCpIh4No9jUHPj2RHfGK+MXVUbHMrkqWFRIrnO7mWS3gLTtdUzj5P9l9w==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.161/833b356222e7603e9947c7aa579c1b9940ab3cce}
+  '@waitron-io/ui-core@0.2.163':
+    resolution: {integrity: sha512-yzLo9da3vZH9w9goAtRJBuztrPfXbP1B57gZN4UrjWP7DXiOkkqu9kBPOACjACOdLC13aUt3KFkB7Fi26Ix0xg==, tarball: https://npm.pkg.github.com/download/@waitron-io/ui-core/0.2.163/96ca54f521dd5c1a172f80a50dc28a3765eae142}
     peerDependencies:
       lit: ^3.2.0
 
@@ -2040,9 +2040,9 @@ snapshots:
   '@typescript/typescript-win32-x64@7.0.2':
     optional: true
 
-  '@waitron-io/contract@0.2.158': {}
+  '@waitron-io/contract@0.2.163': {}
 
-  '@waitron-io/ui-core@0.2.161(lit@3.3.3)':
+  '@waitron-io/ui-core@0.2.163(lit@3.3.3)':
     dependencies:
       lit: 3.3.3
 
