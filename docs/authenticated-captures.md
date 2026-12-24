@@ -87,7 +87,8 @@ The email lists every such venue by ID, practice venues included. A problem that
 day's email waits for the next one. If copies are refused, or still unchecked a day later, soon after
 a Waitron release, the checker is probably older than the box.
 [Switch to the checker from that release](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release).
-No email comes when a release changes only a module's checks: the copies pass, but updated boxes are offered none.
+No email comes if copies still pass, which can happen when a release changes a module's checks, package
+version or dependencies without a new migration. Updated boxes are then offered none.
 Only `packages/account-http/src/server-cli.ts` runs this, not the test Cloud's own account worker.
 
 **This email does not tell you when a box stops sending copies, or when a venue has never sent one.**
@@ -110,7 +111,8 @@ Before you switch on Cloud backups for a venue:
    cannot check compressed backups, which Waitron has made since #4204. The rest of that section is for
    the test Cloud: its worker checks test venues only.
 4. [Switch to the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release)
-   from the release the venue's box runs.
+   from the release the venue's box runs. This makes snapshots available, so wait until the
+   [release gates](test-cloud.md#release-driver-handoff) have passed.
 
 Run the tests with:
 

@@ -40,8 +40,7 @@ The Stockholm and Kind service rehearsals and the single-host Amazon backup work
 release and backup format, which the build checks against the compiled verifier.
 
 For the single-host test Cloud upgrade after Stockholm, use the matching Cloud image, verifier
-image and database policy. Stop the worker and resolve any pending restore journal or child
-container before switching to an empty state volume. Keep the old state for rollback.
+image and database policy. Follow [these steps](#change-the-worker-with-the-checker).
 
 On your isolated Linux Docker host, set `WAITRON_CHECKOUT` to a checkout that
 contains the pinned commit and set `NODE_AUTH_TOKEN` as for a local verifier
@@ -106,6 +105,9 @@ SELECT id, venue_id, status, expires_at FROM backup_recoveries
 WHERE source_kind='snapshot' AND status<>'closed' AND expires_at>now();
 ```
 
+A finished recovery stays listed until its hour is up. Also check that any box just replaced shows
+that it is connected, because it cannot collect its new registration after a switch.
+
 ### Change the worker with the checker
 
 The command changes the database only. The backup worker keeps the image it was started with, and
@@ -126,8 +128,9 @@ by hand in this order:
    [image upgrade](test-cloud.md#upgrade-the-shared-test-cloud-image); the deployment driver
    refuses a changed Cloud image. Confirm that the host shows the same checker image ID. A
    different ID does not match what the command saves.
-4. Resolve any [unfinished check](#use-a-private-disk-for-the-venue-level-trial) with the old
-   image. Then do step 2 of the image upgrade, which stops the services and keeps PostgreSQL running.
+4. Stop the `backup-worker` container, then resolve any
+   [unfinished check](#use-a-private-disk-for-the-venue-level-trial) with the old image. Then do
+   step 2 of the image upgrade, which stops the other services and keeps PostgreSQL running.
 5. Set the old checker's state aside. The worker refuses to start with state saved under another
    checker image. `<Cloud image ID>` is the old or the new one.
 
@@ -142,15 +145,20 @@ by hand in this order:
    among the Compose files, and set `CLOUD_VERIFIER_IMAGE` to the new checker image ID.
 8. Confirm that the worker passes a copy.
 
-To go back, stop the services and set the new state aside in the same way. Rename the old state
-back to `verifier-controller`, run the command with the earlier release and start the earlier
-Cloud and checker images. Every copy is checked again then too.
+To go back, stop the services, resolve any unfinished check and set the new state aside in the
+same way. Run the command with the earlier release and compare the image ID it prints with the
+earlier checker's. If they match, rename the old state back to `verifier-controller`. If not, load
+the image it built and leave both states aside. Then start that checker with the earlier Cloud
+image. If the new Cloud image added a database migration, the earlier one refuses to start: build a
+Cloud image from the current source with the earlier `amazon-test-target.json` instead. Every copy
+is checked again then too.
 
 A worker started outside Compose with `pnpm backup:worker` takes the checker's commit from
 `CLOUD_VERIFIER_WAITRON_REVISION` instead of the file in step 2. Without that setting it accepts only
 the commit in `deploy/test-cloud/backup-verifier-runtime.mjs`, or the one in `streamed-target.json` when
 `CLOUD_VERIFIER_SCRATCH_VOLUME` is set. The local stack's `backups` profile does not pass the setting,
-so it cannot follow a switch. A venue-level test worker started with
+so it cannot follow a switch. Before starting such a worker with another checker image, stop it,
+resolve any unfinished check and rename `verifier-controller` in its `LOCAL_STACK_CONFIG_DIR`. A venue-level test worker started with
 `node deploy/test-cloud/backup-worker.mjs` takes it from `streamed-target.json`. A Cloud with no
 backup worker checks nothing, so a switch there leaves every copy unchecked.
 
