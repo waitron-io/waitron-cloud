@@ -28,7 +28,7 @@ export function validateFactorConfig(config: FactorConfig): FactorConfig {
   }
   const fields = ['loginLifetimeMs', 'pendingLifetimeMs', 'challengeAttempts', 'enrolmentAttempts', ...factorLimits];
   if (object(suppliedPolicy) && Object.keys(suppliedPolicy).length === fields.length && fields.every(field => Object.hasOwn(suppliedPolicy, field))
-    && positive(suppliedPolicy.loginLifetimeMs, 300000) && positive(suppliedPolicy.pendingLifetimeMs, 300000)
+    && positive(suppliedPolicy.loginLifetimeMs, 300000) && positive(suppliedPolicy.pendingLifetimeMs, 900000)
     && positive(suppliedPolicy.challengeAttempts, 2147483647) && positive(suppliedPolicy.enrolmentAttempts, 2147483647)
     && factorLimits.every(field => object(suppliedPolicy[field]) && Object.keys(suppliedPolicy[field]).length === 2
       && Object.hasOwn(suppliedPolicy[field], 'limit') && Object.hasOwn(suppliedPolicy[field], 'windowSeconds')

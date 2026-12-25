@@ -58,12 +58,14 @@ For the booked rehearsal, apply `identity.yaml` first and place these inputs in 
 On 2 December 2026, the owner chose “Documented values (Recommended)” for Spain’s
 production launch. Set `factor-policy` to the JSON below for Spain’s production
 launch and synthetic rehearsals. It gives you five minutes to finish a sign-in
-challenge or enrol an authenticator, with up to ten tries for each. The listed
-account limits allow 30 requests in 15 minutes, and the listed network address
+challenge and 15 to enrol an authenticator, with up to ten tries for each. The 15 minutes replaced five
+on 25 December 2026, when the owner chose “Fifteen minutes (Recommended)”. Follow the
+[order for changing it](../../authenticator-app.md#configure-a-local-account-worker) on a running service.
+The listed account limits allow 30 requests in 15 minutes, and the listed network address
 limits allow 30 requests in one minute. Staff sharing an address share its limit.
 
 ```json
-{"loginLifetimeMs":300000,"pendingLifetimeMs":300000,"challengeAttempts":10,"enrolmentAttempts":10,"loginAccount":{"limit":30,"windowSeconds":900},"completeIp":{"limit":30,"windowSeconds":60},"completeAccount":{"limit":30,"windowSeconds":900},"completeChallenge":{"limit":10,"windowSeconds":300},"manageIp":{"limit":30,"windowSeconds":60},"manageAccount":{"limit":30,"windowSeconds":900}}
+{"loginLifetimeMs":300000,"pendingLifetimeMs":900000,"challengeAttempts":10,"enrolmentAttempts":10,"loginAccount":{"limit":30,"windowSeconds":900},"completeIp":{"limit":30,"windowSeconds":60},"completeAccount":{"limit":30,"windowSeconds":900},"completeChallenge":{"limit":10,"windowSeconds":300},"manageIp":{"limit":30,"windowSeconds":60},"manageAccount":{"limit":30,"windowSeconds":900}}
 ```
 
 ### Finish the rehearsal inputs

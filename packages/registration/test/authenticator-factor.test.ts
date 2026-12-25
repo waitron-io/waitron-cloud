@@ -213,6 +213,13 @@ test('missing keys and policy leave status accessible but refuse management and 
   }
   assert.equal((await factor()).version,1);assert.equal((await transaction(pool,c=>resolveSession(c,a.token))).accountId,accountId);
 });
+test('an app key can last 15 minutes and no longer', async () => {
+  const a=await authority(),longest={...policy,pendingLifetimeMs:900_000};
+  const shown=await store(keys,longest).begin({...a});
+  const row=(await pool.query('SELECT * FROM cloud_factor_enrolments')).rows[0];
+  assert.equal(row.expires_at-row.created_at,900_000);assert.equal(shown.expiresAt,row.expires_at.toISOString());
+  await refused(store(keys,{...policy,pendingLifetimeMs:900_001}).begin({...a}),'temporarily_unavailable');
+});
 test('email reset keeps active secret, recovery codes and replay history but consumes pending factor state and ends sessions', async () => {
   await active();const a=await authority();await seedCode('6'.repeat(32));await seedCode('7'.repeat(32));
   await store().begin({...a});await loginChallenge();

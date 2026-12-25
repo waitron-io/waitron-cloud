@@ -184,7 +184,7 @@ test('the one-host sample settings keep sign-up closed and carry the Spain sign-
   assert.equal(proxy.environment.CLOUD_INVITED_SIGNUP, '');
   const perAccount = {limit: 30, windowSeconds: 900}, perAddress = {limit: 30, windowSeconds: 60};
   assert.deepEqual({...factorConfigFromEnv(account.environment).policy}, {
-    loginLifetimeMs: 300000, pendingLifetimeMs: 300000, challengeAttempts: 10, enrolmentAttempts: 10,
+    loginLifetimeMs: 300000, pendingLifetimeMs: 900000, challengeAttempts: 10, enrolmentAttempts: 10,
     loginAccount: perAccount, completeIp: perAddress, completeAccount: perAccount,
     completeChallenge: {limit: 10, windowSeconds: 300}, manageIp: perAddress, manageAccount: perAccount,
   });

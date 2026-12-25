@@ -292,6 +292,39 @@ test('after 29 unused minutes an app is allowed; after 31 the session has ended 
   assert.deepEqual([await apps(), await recoveryCodes(), await tied(box)], [0, 0, false]);
 });
 
+/** Moves everything that carries a time back, as if the owner had left the key on the screen this long. */
+async function keyShownFor(seconds: number) {
+  await later(seconds / 60);
+  await db.pool.query(`UPDATE cloud_sessions SET last_seen_at=last_seen_at-$1*interval '1 second'`, [seconds]);
+  await db.pool.query(`UPDATE cloud_factor_enrolments SET created_at=created_at-$1*interval '1 second',expires_at=expires_at-$1*interval '1 second'`, [seconds]);
+}
+for (const connecting of [true, false])
+  test(`${connecting ? 'while a box connects' : 'on the account page'}, an app key works after 14 minutes and not after 15 minutes and a second`, async () => {
+    app = createApp(true, {factor: {keys: {activeKeyId: 'fixture', keys: {fixture: '13'.repeat(32)}},
+      policy: {...emailLoginPolicy, pendingLifetimeMs: 900_000}}});
+    const box = await openBox(), owner = await signIn(box), pairing = connecting ? box.pairing : undefined;
+    if (!connecting) await proveByEmail(owner);
+    const activate = ({pendingToken, secret}: {pendingToken: string; secret: string}) =>
+      post('/authenticator/activate', {pendingToken, code: actionTestTotp(secret), ...naming(pairing)}, owner);
+    const old = await (await beginApp(owner, pairing)).json();
+    await keyShownFor(901);
+    await answers(await activate(old), 400, 'setup_unavailable');
+    assert.equal(await apps(), 0);
+    if (!connecting) {
+      // The ten minutes of the owner's own proof are over, so the account page asks for it again first.
+      await answers(await beginApp(owner), 403, 'proof_required');
+      await proveByEmail(owner);
+    }
+    const renewed = await beginApp(owner, pairing);
+    assert.equal(renewed.status, 200);
+    const fresh = await renewed.json();
+    assert.notEqual(fresh.secret, old.secret);
+    await db.pool.query('UPDATE cloud_sessions SET last_seen_at=clock_timestamp()');
+    await keyShownFor(840);
+    assert.equal((await activate(fresh)).status, 200);
+    assert.equal(await apps(), 1);
+  });
+
 const cancelled = async (box: Box) => new URL((await (await box.cancel()).json()).returnUrl).searchParams.get('error');
 for (const how of ['unused for 31 minutes', 'signed out'] as const)
   test(`a session ${how} on the recovery codes sends the box "expired", and the app and its codes stay`, async () => {

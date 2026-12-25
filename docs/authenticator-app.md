@@ -21,8 +21,9 @@ with the message under it. When you sign in, that is the only place it shows; on
 account page the alert above the settings shows it too.
 Your other entries stay in the form so you can correct the missing value and try again.
 
+Any authenticator app works; the page links to Google Authenticator in both app stores.
 Scan the QR code or enter the setup secret in your authenticator, then confirm with
-its current code. The portal renders the QR locally. Save the ten recovery codes
+its current code within 15 minutes. The portal renders the QR locally. Save the ten recovery codes
 when they appear: each works once, and Cloud stores only their hashes. Setup secrets
 and recovery codes stay in the current tab; leaving or reloading clears them. Adding or replacing a method keeps your unused codes. If none remain when you activate an app, save the ten new codes shown. **New recovery codes** replaces an existing set. Removing your app keeps codes while a passkey remains. Removing your last method retires them.
 
@@ -94,15 +95,19 @@ keys. Keep the same key ring and policy on every account worker.
 ```dotenv
 CLOUD_FACTOR_ACTIVE_KEY_ID=factor-v1
 CLOUD_FACTOR_KEYS={"factor-v1":"<separately generated 64 hexadecimal characters>"}
-CLOUD_FACTOR_POLICY={"loginLifetimeMs":300000,"pendingLifetimeMs":300000,"challengeAttempts":10,"enrolmentAttempts":10,"loginAccount":{"limit":30,"windowSeconds":900},"completeIp":{"limit":30,"windowSeconds":60},"completeAccount":{"limit":30,"windowSeconds":900},"completeChallenge":{"limit":10,"windowSeconds":300},"manageIp":{"limit":30,"windowSeconds":60},"manageAccount":{"limit":30,"windowSeconds":900}}
+CLOUD_FACTOR_POLICY={"loginLifetimeMs":300000,"pendingLifetimeMs":900000,"challengeAttempts":10,"enrolmentAttempts":10,"loginAccount":{"limit":30,"windowSeconds":900},"completeIp":{"limit":30,"windowSeconds":60},"completeAccount":{"limit":30,"windowSeconds":900},"completeChallenge":{"limit":10,"windowSeconds":300},"manageIp":{"limit":30,"windowSeconds":60},"manageAccount":{"limit":30,"windowSeconds":900}}
 ```
 
 Generate a fresh key with `openssl rand -hex 32` and store it in private external
 configuration. Use the example policy for local tests. For production, use the
 limits approved for your country, such as the [Spain sign-in policy](superpowers/plans/2026-11-30-d667-spain-layout-build.md#spain-sign-in-policy).
-Login and enrolment lifetimes
-cannot exceed five minutes. Attempt counts must be positive integers; request limits
-must be 1–1,000,000 and their windows 1–86,400 seconds. Every named field is required.
+The time to finish a sign-in cannot exceed five minutes, and the time to set up an app cannot
+exceed 15. Attempt counts must be positive integers; request limits must be 1–1,000,000 and
+their windows 1–86,400 seconds. Every named field is required.
+
+Update every account worker before you raise `pendingLifetimeMs` above 300000: an older one
+starts, but answers 503 to a password sign-in from a new browser. To go back to an older version,
+lower the setting first.
 
 Fresh packaged local stacks persist independent factor keys in their private runtime
 configuration. Set `CLOUD_FACTOR_POLICY` before starting the account service to enable

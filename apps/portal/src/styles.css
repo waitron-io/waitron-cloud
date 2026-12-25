@@ -227,6 +227,8 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
 .tick .star { margin-inline-start: var(--wt-space-1); }
 .tick .star, .tick p.error { color: var(--wt-color-danger); }
 .tap-link { display: flex; align-items: center; width: fit-content; min-height: var(--wt-tap-min); overflow-wrap: anywhere; }
+.app-stores { white-space: nowrap; }
+.app-stores .tap-link { display: inline-flex; }
 .contact-email .tap-link { margin-block: -1em; }
 .company span { display: block; overflow-wrap: anywhere; }
 .venue-link {

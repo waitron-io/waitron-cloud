@@ -15,6 +15,8 @@ before `CLOUD_PREPARATION_GO_LIVE` is turned on,
 a Waitron release that reads [`wentLive`](../waitron-integration-contract.md#take-a-preparation-venue-live-in-local-checks), also before that setting is turned on,
 the guest-only tunnel and menu switch qualified on the Spain deployment,
 a public guest check on the production setup, and the open backup steps below.
+Also open on the live machine: update the account service, then set `pendingLifetimeMs` to 900000
+([why in that order](../authenticator-app.md#configure-a-local-account-worker)).
 The whole stack fitted a local virtual machine of the pilot machine's size (2 GB) on 22 and 23 December 2026,
 with about 1,000 MB to spare. With one address flooding the menu, the portal just missed its speed target.
 Still open: confirm the speed from the pilot machine's own processor figures.
