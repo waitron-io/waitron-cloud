@@ -61,7 +61,10 @@ export function sectionNames(app:PortalApp):Record<string,string>{
 export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-       .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>void controller.load()}></wt-button>`;
+       .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>{
+         if(app.backups.venueId&&!app.venueRoute?.[3]&&!app.backups.downloading&&!app.backups.downloadProof)void app.backups.load();
+         void controller.load();
+       }}></wt-button>`;
 }
 export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  const c=app.copy,controller=app.installations,state=boxState(venue);

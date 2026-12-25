@@ -170,7 +170,7 @@ export class PortalApp {
     this.recovery = new RecoveryController(() => this.draw());
     this.recovery.open(this.link.recoveryId ?? returned?.recoveryId);
     void clearAbandonedDatabaseDownload();
-    this.backups = new BackupController(() => this.draw());
+    this.backups = new BackupController(() => this.draw(),undefined,'restaurant');
     this.recoveryBackups = new BackupController(() => {
       const {page,selectedSource,hasCheckedSnapshot}=this.recoveryBackups;
       const accepted=this.recovery.view?.acceptedSource;
@@ -431,6 +431,11 @@ export class PortalApp {
     const available=controller.installations.filter(i=>!i.portalRemovedAt);
     return available.length===1&&!controller.error ? available[0] : undefined;
   }
+  #openRestaurantBackups(venue: AccountInstallation) {
+    if (venue.canRevoke && this.path === '/account/venues/' + venue.venueId && this.backups.venueId !== venue.venueId) {
+      void this.backups.open(venue.venueId);
+    }
+  }
   #resolveVenue() {
     const route = this.venueRoute;
     const controller = this.installations;
@@ -442,6 +447,7 @@ export class PortalApp {
         history.replaceState(null, '', this.path);
       }
       if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
+      this.#openRestaurantBackups(target);
       return;
     }
     if(route&&(controller.error==='unavailable'||controller.error==='limited'))return;
@@ -451,6 +457,7 @@ export class PortalApp {
     if (next !== this.path) {
       this.path = next;
       history.replaceState(null, '', next);
+      if (sole) this.#openRestaurantBackups(sole);
     }
   }
   draw() {

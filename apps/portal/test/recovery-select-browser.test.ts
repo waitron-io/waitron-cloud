@@ -95,7 +95,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('radio', {name:c.recoverySnapshotFallback,exact:true}).waitFor();
       await openVenues();
       await page.getByRole('link',{name:/Live Café/}).click();
-      await page.getByRole('button',{name:c.viewSnapshots,exact:true}).click();
+      assert.equal(await page.getByRole("button",{name:c.viewSnapshots,exact:true}).count(),0);
       await page.locator('time[datetime="2026-04-01T12:00:00.000Z"]').waitFor();
       assert.equal(await page.evaluate(()=>(window as any).app.backups.page.venueId),production);
       await page.goBack();
