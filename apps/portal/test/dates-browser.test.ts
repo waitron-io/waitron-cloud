@@ -50,6 +50,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.locator('main a.tap-link').click();
   const newest=page.getByRole('button',{name:locale==='en'?'Download Monthly backup 10 Nov 2026 10:05:09':'Descargar Copia mensual 10 nov 2026 10:05:09',exact:true});
   await newest.waitFor();
+  if(width===1280)assert.ok((await page.locator('.newest').boundingBox())!.height<=65);
   const contact=page.locator('main [role=status] time');
   assert.equal(await contact.getAttribute('datetime'),stamp);
   assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
@@ -68,6 +69,11 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const left=await cancel.boundingBox(),right=await passkey.boundingBox();
   assert.ok(left&&right&&left.x+left.width+8<=right.x&&left.y===right.y,JSON.stringify({left,right}));
   await page.getByText(/10:05:09/, {exact:false}).filter({hasText:/Sales|ventas/}).first().waitFor();
+  await cancel.click();
+  await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['email'],freshUntil:null}}));
+  await newest.click();
+  await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+  assert.deepEqual(await page.locator('.backup-list [role=alert]').allInnerTexts(),[c.pairEnrollment]);
   await cancel.click();
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';

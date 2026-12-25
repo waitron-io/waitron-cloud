@@ -16,14 +16,15 @@ export function alertScreen(app:PortalApp){
 export function recentCheck(check:RemoteCheck|null,cutoff:number){
  return check&&Date.parse(check.checkedAt)>cutoff?check.status:'unknown';
 }
-export function backupAlerts(app:PortalApp,i:AccountInstallation){
+export function backupAlerts(app:PortalApp,i:AccountInstallation,failedBadge:boolean){
  const m=i.monitoring,c=app.copy;
  if(i.revokedAt)return nothing;
  const verified=i.overview?.verifiedSnapshotAt;
  const last=verified??i.overview?.latestSnapshotAt;
  const incidents=m?.enabled?m.incidents.map(i=>i.kind):[];
  const overdue=(last&&Date.parse(last)<Date.now()-172800000)||(!verified&&incidents.includes('snapshot_stale'));
- return overdue?html`<wt-banner tone="warning" .message=${c.noRecentBackup}></wt-banner>`:nothing;
+ return html`${overdue?html`<wt-banner tone="warning" .message=${c.noRecentBackup}></wt-banner>`:nothing}
+  ${!failedBadge&&incidents.includes('verification_failed')?html`<wt-banner tone="warning" .message=${c.snapshotFailed}></wt-banner>`:nothing}`;
 }
 
 export function remoteFaults(i:AccountInstallation){

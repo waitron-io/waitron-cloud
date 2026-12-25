@@ -901,6 +901,13 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   await cards.first().locator('wt-banner').getByText('Verification failed',{exact:true}).waitFor();
   assert.doesNotMatch(await cards.nth(1).innerText(),/backup|Monitoring/);
   for(const index of [1,2])assert.equal((await cards.nth(index).boundingBox())?.height,64);
+  const file={id:first,capturedAt:now,verification:'failed',retention:'daily',expiresAt:'2099-01-01T00:00:00.000Z',protection:'fallback'};
+  await page.route('**/api/account/backups/list',route=>route.fulfill({json:{
+    venueId:venue.venueId,points:[file],nextCursor:null,defaultPointId:null,continuousRecovery:null
+  }}));
+  await page.getByRole('button',{name:'Refresh status'}).click();
+  await cards.first().locator('wt-lozenge').filter({hasText:'Failed'}).waitFor();
+  assert.equal(await cards.first().locator('wt-banner').count(),0);
 });
 
 test('retry a restaurant link after the first read fails',async t=>{

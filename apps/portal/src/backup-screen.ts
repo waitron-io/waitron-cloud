@@ -32,7 +32,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
  const continuous=i.services.find(s=>s.service==='continuous_backup')?.state;
  const stream=page?.continuousRecovery;
  const recent=(value:string)=>html`<time datetime=${value}>${formatRecentMinute(value,app.locale)}</time>`;
- const refusal=b.error&&(!page||!b.downloadError)?html`<wt-form-actions class="in-place" .error=${c[b.error]}></wt-form-actions>`:nothing;
+ const refusal=b.error==='permissionBusiness'?html`<p role="alert">${c.permissionBusiness}</p>`:b.error&&(!page||!b.downloadError)?html`<wt-form-actions class="in-place" .error=${c[b.error]}></wt-form-actions>`:nothing;
  const focusDownload=(id?:string)=>queueMicrotask(()=>app.root.querySelector<HTMLElement>(`[data-point="${id}"] [data-download="download"]`)?.focus());
  const cancel=()=>{b.cancelDownload();app.draw();focusDownload(b.selected);};
  const row=(p:BackupPointView)=>{
@@ -58,7 +58,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    ${failure&&!proof?html`<wt-form-actions class="in-place" .error=${c[failure]}></wt-form-actions>`:nothing}
    ${selected&&b.exportManifest?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(b.exportManifest)}</span></p>`:nothing}
    ${proof?html`${p.practiceUntil||i.overview?.preparation?nothing:html`<p>${c.cutoff.replace('{time}',capture.replaceAll(' ','\u00a0'))}</p>`}
-    ${b.error==='pairEnrollment'?html`<wt-form-actions class="in-place"><a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button></wt-form-actions>`:accountActionProofScreen(app,3,cancel,b.pendingDownload)}`:nothing}
+    ${b.error==='pairEnrollment'?html`<wt-form-actions class="in-place" .error=${c.pairEnrollment}><a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button></wt-form-actions>`:accountActionProofScreen(app,3,cancel,b.pendingDownload)}`:nothing}
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };
@@ -71,7 +71,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
   ${!page&&!b.pending?html`${refusal}
     <wt-button .disabled=${disabled} @click=${()=>void b.load()}>${c.retry}</wt-button>`:nothing}${permissionActions(app,b.error)}
   ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
-  ${backupAlerts(app,i)}
+  ${backupAlerts(app,i,latest?.verification==='failed')}
   ${latest?row(latest):page?html`<p>${c.noFile}</p>`:nothing}
   ${latest&&latest.verification!=='verified'?html`<p>${i.overview?.verifiedSnapshotAt?html`${c.lastVerifiedFile} · ${recent(i.overview.verifiedSnapshotAt)}`:c.noVerifiedFile}</p>`:nothing}
   ${older.length||page?.nextCursor?html`<wt-disclosure heading=${c.olderSnapshots} .open=${older.some(p=>p.id===b.selected)?true:noChange}>
