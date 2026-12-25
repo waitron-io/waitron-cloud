@@ -414,7 +414,7 @@ the incoming copy after publication; a failed removal is retried by publication.
 versions this only hides the incoming copy; the worker destroys it about a day after the upload began. Recovery
 start and cleanup close expired operations, including those whose owner is disabled.
 Verification releases the venue lock during the restore and rechecks the point before
-recording the result. A master-key error leaves archive verification status unchanged. Subscription
+recording the result. After a master-key error, a copy that had passed goes back to pending. Subscription
 cancellation and explicit deletion policy are not implemented. Cloud's retained-snapshot
 publication, conditional-conflict comparison, verification and local recovery proof stream
 through bounded private stages. The end-to-end archive ceiling remains 512 MiB because
@@ -538,8 +538,10 @@ oldest due time. Inspect `backup_jobs.last_error` for fixed diagnostic codes.
 Only configured test venues are eligible. Verification runs immediately for new
 snapshots and weekly after success; retention and upload cleanup run every minute.
 Failures retry after 30 seconds, doubling up to 15 minutes. Verification stops after eight
-attempts; retention and upload cleanup never stop. A pass starts no further copy after a minute. A search or
-deletion in storage is given up after about 20 seconds; meanwhile that venue's new backups wait.
+attempts; retention and upload cleanup never stop. A pass starts no further copy after a minute. A search in
+storage is given up after 20 to 40 seconds, and a deletion after 20. Meanwhile the venue is locked: a new backup,
+a restore or a go-live waits up to 10 seconds, then is refused and must be tried again. Connect for a replacement
+box waits 2 seconds, then finishes without moving the backup place.
 A random claim and 120-second lease fence database mutations so a late verifier cannot
 replace a newer result. Crashes leave work reclaimable after lease expiry. Deletes
 can repeat after interrupted work; retained snapshot protection still applies.
