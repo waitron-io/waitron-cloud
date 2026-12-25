@@ -5,13 +5,15 @@ import {after,afterEach,before,test} from 'node:test';
 import {setTimeout} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
+import {transaction} from '@waitron-cloud/registration';
 import {database} from '../../account-http/test/fixtures.ts';
 import {BackupCatalogue} from '../src/catalogue.ts';
-import {allowCleanup,BackupWorker} from '../src/worker.ts';
+import {setVerificationPolicy} from '../src/verification-admission.ts';
+import {allowCleanup,BackupWorker,retryFailedBackupJobs} from '../src/worker.ts';
 import {cleanupObjects} from '../src/worker-config.ts';
 import {machineTarget,recoveryFixture} from './fixtures/recovery-v2.ts';
 import {twoPlaces} from './fixtures/two-places.ts';
-import {verificationOutput,verifyPointFixture} from './fixtures/verification.ts';
+import {fixtureImage,fixtureTarget,verificationOutput,verifyPointFixture} from './fixtures/verification.ts';
 const day=86400000,ago=(days:number)=>new Date(Date.now()-days*day).toISOString();
 let db:Awaited<ReturnType<typeof database>>,storage:Awaited<ReturnType<typeof twoPlaces>>;
 before(async()=>{storage=await twoPlaces();db=await database();});
@@ -105,6 +107,27 @@ test('a check over a day late does not count until the copy passes again',async(
  await sql("UPDATE backup_jobs SET available_at=now()-interval '25 hours' WHERE kind='verify' AND venue_id=$1",[v.id]);
  assert.equal(await v.clean(),'0 backup.no_checked_copy');assert.equal(await v.state(old),'1+1 listed');
  await v.recheck(kept);assert.equal(await v.clean(),1);
+});
+test('a new date for the next check does not make an old pass count again',async()=>{
+ const checker=(image:string)=>transaction(db.pool,client=>setVerificationPolicy(client,fixtureTarget,image,true));
+ const events:Record<string,(v:Awaited<ReturnType<typeof venue>>,newer:string)=>Promise<unknown>>={
+  'a new checker':()=>checker('local.waitron-verifier@sha256:'+'9'.repeat(64)),
+  'a retry':async v=>{await sql("UPDATE backup_jobs SET status='failed',attempts=8 WHERE kind='verify' AND venue_id=$1",[v.id]);assert(await retryFailedBackupJobs(db.pool)>=2);},
+  'a return to the page':async(v,newer)=>{
+   await sql('UPDATE backup_points SET deleting=true WHERE id=$1',[newer]);await sql("UPDATE backup_jobs SET status='completed' WHERE kind='verify' AND target_id=$1",[newer]);
+   assert.equal(await v.clean(),'0 backup.no_checked_copy');assert.equal(await v.state(newer),'1+1 listed');
+  },
+ };
+ try{for(const [name,event] of Object.entries(events))for(const days of [9,7.5]){
+  const v=await venue(),older=await v.copy(41),newer=await v.copy(40);
+  await sql("UPDATE backup_verifications SET checked_at=checked_at-$2*interval '1 day' WHERE point_id=ANY($1::uuid[])",[[older,newer],days]);
+  await sql("UPDATE backup_jobs SET available_at=available_at-$2*interval '1 day' WHERE kind='verify' AND venue_id=$1",[v.id,days]);
+  if(days===7.5){if(name!=='a return to the page')await event(v,newer);assert.equal(await v.clean(),1,`${name}: a pass ${days} days old counts`);continue;}
+  await event(v,newer);
+  assert((await sql("SELECT available_at>now()-interval '1 minute' AS fresh FROM backup_jobs WHERE kind='verify' AND target_id=$1",[newer])).rows[0].fresh,name);
+  assert.equal(await v.clean(),'0 backup.no_checked_copy',name);assert.equal(await v.state(older,newer),'1+1 listed, 1+1 listed',name);
+  await checker(fixtureImage);await v.recheck(newer);assert.equal(await v.clean(),1,name);
+ }}finally{await checker(fixtureImage);}
 });
 test('the copy rule naming another storage, or missing, stops everything',async()=>{
  const v=await venue(),old=await v.copy(40);await v.copy(1);
@@ -204,6 +227,14 @@ test('a clock over five minutes from Amazon’s is refused before anything is ma
  const v=await venue(),old=await v.copy(40);await v.copy(1);storage.date=new Date(Date.now()-6*60000);
  assert.equal((await v.pass()).last_error,'clock_wrong');assert.equal(await v.state(old),'1+1 listed');
  storage.date=undefined;storage.refuse=()=>({status:403,code:'RequestTimeTooSkewed'});assert.equal((await v.pass()).last_error,'clock_wrong');
+});
+test('a clock over five minutes from the database’s is refused before anything is marked',async t=>{
+ const v=await venue();await v.copy(1);
+ for(const [minutes,error,state] of [[6,'clock_wrong','1+1 listed'],[-6,'clock_wrong','1+1 listed'],[4,null,'0+0 gone'],[-4,null,'0+0 gone']] as const){
+  const old=await v.copy(40);t.mock.timers.enable({apis:['Date'],now:Date.now()+minutes*60000});storage.date=new Date();
+  try{assert.equal((await v.pass()).last_error,error,`${minutes} minutes`);}finally{t.mock.timers.reset();}
+  assert.equal(await v.state(old),state,`${minutes} minutes`);
+ }
 });
 test('a clean-up job an older worker gave up on starts again',async()=>{
  const v=await venue(),old=await v.copy(40);await v.copy(1);await v.pass();const again=await v.copy(40);

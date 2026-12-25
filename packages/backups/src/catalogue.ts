@@ -849,6 +849,9 @@ export class BackupCatalogue {
       const l = await admitted(client);
       if (!l) return null;
       await expireRecoveries(client, venueId);
+      // Dates come from this machine, lateness and practice dates from the database: five minutes apart, nothing is destroyed.
+      const {rows: [clock]} = await client.query<{agrees: boolean}>('SELECT abs(extract(epoch FROM clock_timestamp()-$1::timestamptz))<300 AS agrees', [new Date()]);
+      if (!clock?.agrees) return 'clock_wrong' as const;
       // A mark or a past date alone passes nothing.
       const {rows: due} = await client.query<{id: string; key: string; practice: boolean; day: string}>(
         `SELECT p.id,p.object_key AS key,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
@@ -902,7 +905,7 @@ export class BackupCatalogue {
       await client.query('UPDATE backup_locations SET cleanup_due=$2,cleanup_allowed=$3 WHERE venue_id=$1', [l.venue_id, due, allowed]);
     return within;
   }
-  /** Spends the operator's allowance with the record, so a day that falls due later needs its own answer. */
+  /** Spends the operator's allowance with the record, so more days than are left need a new answer. */
   async #recordDeleted(client: PoolClient, venueId: string, ids: string[], due: DueCopy[]) {
     await client.query('UPDATE backup_points SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE id=ANY($1::uuid[]) AND deleting', [ids]);
     await client.query('UPDATE backup_locations SET cleanup_allowed=CASE WHEN $2::integer>$3 THEN LEAST(cleanup_allowed,$2) END WHERE venue_id=$1 AND cleanup_allowed IS NOT NULL',

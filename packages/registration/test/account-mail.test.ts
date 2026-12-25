@@ -207,8 +207,14 @@ test('the backup email gives each reason the clean-up waits, with the command an
   snapshots/${file}`);
  for (const reason of ['no_checked_copy', 'clock_wrong', 'second_place_unknown', 'copy_on_its_way', 'copy_state_unknown', 'copy_still_stored', 'storage_refused', 'operation_failed', 'cleanup_not_run'])
   for (const locale of ['en', 'es'] as const) assert.match(mail(locale, {reasons: [reason]}).text, /\n- .{40,}\.$/, reason);
- assert.match(mail('en', {reasons: ['storage_refused']}).text, /\n- Expired backups are not being deleted: the storage refused the worker access\.$/);
- assert.match(mail('es', {reasons: ['storage_refused']}).text, /\n- No se borran copias caducadas: el almacenamiento denegó el acceso al proceso\.$/);
+ for (const [reason, en, es] of [
+  ['storage_refused', 'Expired backups or uploads are not being deleted: the storage refused the worker access.', 'No se borran copias o cargas caducadas: el almacenamiento denegó el acceso al proceso.'],
+  ['cleanup_not_run', 'The deletion of expired backups and uploads has not run for over 24 hours.', 'El borrado de copias y cargas caducadas no se ejecuta desde hace más de 24 horas.'],
+  ['clock_wrong', 'Expired backups are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.', 'Se conservan copias caducadas: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.'],
+ ] as const) {
+  assert(mail('en', {reasons: [reason]}).text.endsWith(`\n- ${en}`), reason);
+  assert(mail('es', {reasons: [reason]}).text.endsWith(`\n- ${es}`), reason);
+ }
  for (const wrong of [{reasons: ['too_many_due']}, {reasons: ['refused'], dueDays: 11}, {reasons: ['unrecorded']}, {reasons: ['unrecorded'], files: ['../other']}, {reasons: ['unrecorded'], files: Array(6).fill(file)}])
   assert.equal(validBackupAlarmNotice({email: 'operator@example.test', event: 'backup_alarm', accountId: file, venues: [{venueId, ...wrong}]} as never), false, JSON.stringify(wrong));
 });
