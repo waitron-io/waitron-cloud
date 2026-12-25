@@ -251,6 +251,10 @@ export class SetupPairingStore {
     };
   }
 
+  requireOpen(context: SetupPairingContext, setup: SetupPairingAccess): Promise<void> {
+    return transaction(this.#pool, async client => { await liveRequest(client, context, setup); });
+  }
+
   /** Whether this sign-in's emailed code also covers the account's first passkey or app. Lock the account first. */
   firstMethod(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingFirstMethod {
     return async (client, who) => {

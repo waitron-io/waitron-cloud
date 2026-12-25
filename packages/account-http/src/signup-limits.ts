@@ -10,11 +10,21 @@ const publicMailDomains = new Set([
   'yahoo.com', 'yahoo.es', 'icloud.com', 'me.com',
 ]);
 
-export async function admitSignup(client: PoolClient, limiter: AccountRateLimiter, limits: SignupLimits, ip: string, email: string) {
+export async function admitSignupRequest(limiter: AccountRateLimiter, limits: SignupLimits, ip: string) {
+  const decision = await limiter.consume([{scope: 'signup-request-hour-ip', subject: ip, limit: limits.requestsPerHour, windowSeconds: 3600}]);
+  if (!decision.allowed) throw new AccountHttpError(429, 'signup_rate_limited', decision.retryAfterSeconds);
+}
+
+/** Counts that start again at midnight UTC. */
+export async function dailyRules(client: PoolClient) {
   const {day} = (await client.query("SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day")).rows[0] as {day: string};
+  return {day, daily: (scope: string, subject: string, limit: number): RateRule =>
+    ({scope, subject: JSON.stringify([day, subject]), limit, windowSeconds: 86400})};
+}
+
+export async function admitSignup(client: PoolClient, limiter: AccountRateLimiter, limits: SignupLimits, ip: string, email: string) {
+  const {day, daily} = await dailyRules(client);
   const domain = email.split('@')[1]!;
-  const daily = (scope: string, subject: string, limit: number): RateRule =>
-    ({scope, subject: JSON.stringify([day, subject]), limit, windowSeconds: 86400});
   // Every completion locks the connection before the domain and the shared count.
   if (!(await limiter.consume([daily('signup-account-ip', ip, limits.accountsPerConnectionPerDay)], client)).allowed) {
     throw new AccountHttpError(429, 'signup_rate_limited');

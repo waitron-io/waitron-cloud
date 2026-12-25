@@ -31,7 +31,7 @@ export interface ContactMailer {
   sendContactMessage?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
   sendReportReceipt?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
 }
-export type EmailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+export type EmailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed' | 'email_code';
 type Status = 'pending' | 'processing' | 'sent' | 'expired' | 'cancelled' | 'failed';
 type Failure = EmailDeliveryFailure | 'payload_unavailable' | 'attempts_exhausted';
 interface MessageRow {
@@ -147,7 +147,7 @@ export class EmailOutbox {
   }
 
   async enqueue(client: PoolClient, kind: Exclude<EmailKind, 'billing_trial_reminder'>, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | BackupTransferNotice | BackupAlarmNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | BackupDownloadNotice | EmailChangedNotice | ReportReceipt): Promise<string> {
-    if (!['backup_downloaded', 'verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause','menu_blocked','contact_message','report_receipt'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
+    if (!['backup_downloaded', 'verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause','menu_blocked','contact_message','report_receipt','email_code'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
     if(kind==='service_alert')return (await this.enqueueServiceAlerts(client,[message as ServiceAlert]))[0]!;
     let tokenHash: string | null = null;
     let expiresAt: Date;
@@ -205,7 +205,7 @@ export class EmailOutbox {
       if (!('token' in message) || !/^[A-Za-z0-9_-]{43}$/.test(message.token) || !Number.isFinite(Date.parse(message.expiresAt))) throw new Error('Invalid queued email');
       expiresAt = new Date(message.expiresAt);
       content = {email: message.email, token: message.token, expiresAt: expiresAt.toISOString()};
-      if (kind === 'sign_in_check') {
+      if (kind === 'sign_in_check' || kind === 'email_code') {
         if (!('code' in message) || !/^[0-9]{6}$/.test(message.code)) throw new Error('Invalid queued email');
         content = {...content,code:message.code};
       }
@@ -261,7 +261,7 @@ export class EmailOutbox {
       if(row.kind==='operator_notice'&&'event' in message&&!validOperatorWarning(message))throw new Error();
       if (row.kind !== 'backup_downloaded' && row.kind !== 'contact_message' && row.kind !== 'report_receipt' && row.kind !== 'menu_blocked' && row.kind !== 'paid_mail_pause' && row.kind !== 'venue_signing_lost' && row.kind !== 'owner_transfer' && row.kind !== 'operator_notice' && row.kind !== 'password_changed' && row.kind !== 'email_changed' && row.kind !== 'service_alert' && (typeof message.token !== 'string' || digest(message.token) !== row.token_hash
         || Date.parse(message.expiresAt) !== row.expires_at.getTime())) throw new Error();
-      if (row.kind === 'sign_in_check' && (typeof message.code !== 'string' || !/^[0-9]{6}$/.test(message.code))) throw new Error();
+      if ((row.kind === 'sign_in_check' || row.kind === 'email_code') && (typeof message.code !== 'string' || !/^[0-9]{6}$/.test(message.code))) throw new Error();
       return message;
     } catch { throw new Error('Queued email payload unavailable'); }
   }

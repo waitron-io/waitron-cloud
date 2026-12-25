@@ -49,7 +49,7 @@ export function createTurnstileGuard(options: {
 }) {
   const {limiter, hostname, secret, fetcher} = options;
   let checking = 0;
-  return async (ip: string, action: 'signup' | 'password_reset' | 'report' | 'contact', token?: string) => {
+  return async (ip: string, action: 'signup' | 'password_reset' | 'email_code' | 'report' | 'contact', token?: string) => {
     const refused = new AccountHttpError(400, 'browser_check_failed');
     if (!token || token.length > 2048 || /\s/.test(token)) throw refused;
     // Reserve a slot before spending an attempt so a busy refusal leaves the allowance available.
