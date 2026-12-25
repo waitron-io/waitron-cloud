@@ -49,7 +49,8 @@ manage an authenticator app, the account service needs its app configuration.
 
 If a successful reply is lost, the portal checks your session and asks you to sign
 in or reload account status. While you connect a Waitron box, it first asks Cloud
-whether that sign-in was tied to the box, and goes on to the box if it was. It does not automatically resend a consumed code or
+whether that sign-in was tied to the box, and goes on to the box if it was. If not, the
+app-code and recovery-code pages stay open for another try. The portal does not automatically resend a consumed code or
 retrieve previously issued recovery codes. Regenerate codes with fresh authority
 if you need another set.
 

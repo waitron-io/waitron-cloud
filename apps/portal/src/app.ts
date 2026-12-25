@@ -890,20 +890,19 @@ export class PortalApp {
     if (!cancel) this.#tieUnsure = !reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500);
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, cancel)) return;
     this.pending = false;
-    // The method is saved, but its session has ended: the box is told, and a new sign-in there uses the method.
+    // The session has ended: the box is told, and the person starts again there.
     if (!reply.ok && reply.status === 401 && !cancel && this.connect.tied) { await this.returnToSetup(true); return; }
     if (!resume) { this.error = 'pairUnavailable'; this.returnRow = cancel ? 'back' : passkey ? 'passkey' : undefined; }
     this.draw();
     if (!resume) this.#focusRefusal();
   }
   async #factorLoginResult(result:'authenticated'|'tied'|'factor'|'reconcile'|false,route:number,previouslyAnonymous:boolean,challenge?:AuthenticatorController['challenge']) {
-    if (this.setupPairing && result === 'tied') this.connect.tie(true);
-    if (this.setupPairing && (result === 'tied' || result === 'reconcile' && challenge && 'factorRequired' in challenge)) { await this.returnToSetup(); return; }
+    if (this.setupPairing && result === 'tied') { this.connect.tie(true); await this.returnToSetup(); return; }
     if (result === 'reconcile' && this.setupPairing && challenge) {
       // The lost reply may have tied the sign-in, and only Cloud knows.
       await this.returnToSetup(false, true);
       if (route !== this.#route || this.pending) return;
-      if ('recoveryRequired' in challenge) result = false;
+      if (!('emailRequired' in challenge)) result = false;
     }
     if (this.setupPairing && (result === 'authenticated' || result === 'reconcile')) {
       // An email or password-only session can enrol a stronger method. It connects the box only by saving the account's first method.

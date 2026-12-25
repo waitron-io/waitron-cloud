@@ -270,6 +270,19 @@ test('a confirmed sign-in whose return fails can be tried again without a new si
   assert.ok((await returned(page)).get('code'));
   assert.equal(calls.filter(path => path === '/login').length, 1);
 });
+test('a confirmed sign-in on its way to the box asks to wait, not to try again', async t => {
+  const {page, signIn, c} = await lostPasskey(t, {codes: false});
+  let send!: () => void;
+  const held = new Promise<void>(resolve => { send = resolve; });
+  await page.route('**/api/account/pairing/authorize', async route => { await held; await route.continue(); });
+  await signIn(page);
+  const button = page.locator('.connect wt-button[variant=primary]');
+  await button.waitFor();
+  const label = (await button.textContent())!.trim();
+  send();
+  assert.equal(label, c.wait);
+  assert.ok((await returned(page)).get('code'));
+});
 test('a retry whose session has ended goes back to the box as expired', async t => {
   const {f, page, c} = await atRetry(t);
   await f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');

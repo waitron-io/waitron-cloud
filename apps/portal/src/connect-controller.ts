@@ -7,7 +7,7 @@ import type {Copy} from './locale.ts';
 import {focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
 
-/** Gives an account its first passkey or app while a box waits, and goes back to the box with it. */
+/** Gives an account its first passkey or app while a box waits, and goes back to the box with it, or retries that return after a confirmed sign-in. */
 export class ConnectController {
   /** This session may connect the box, so only the return is left. */
   tied = false;
@@ -38,7 +38,7 @@ export class ConnectController {
   }
   /** This sign-in is giving the account a method, also after a reload. */
   get enrolling() { return this.#app.path === '/login' && history.state?.setupEnrollment === true; }
-  /** The pages that give the account its first passkey or app, and connect the box with it. */
+  /** The pages that give the account its first passkey or app, and connect the box with it, or retry the return after a confirmed sign-in. */
   get active() {
     const app = this.#app;
     return app.path === '/login' && !!app.setupPairing && (this.tied

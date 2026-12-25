@@ -434,21 +434,25 @@ test('a wrong app code is said under its field, and the same key still connects'
 });
 
 /** The app-code page of a second box, for an account whose app was made while the first one connected. */
-async function atAppCode(t: Parameters<typeof setup>[0]) {
+async function atAppCode(t: Parameters<typeof setup>[0], clockAhead = 0) {
   const kit = await atFirstMethod(t), {context, page, email} = kit;
   await press(page, c.connectUseApp);
   const secret = await fillAppCode(page);
   await press(page, c.continue);
+  await heading(page, c.factorCodesTitle);
+  const codes = await page.locator('.factor-codes code').allTextContents();
   await press(page, c.factorCodesSaved);
   await returned(page);
   await context.clearCookies();
+  if (clockAhead) await page.clock.install({time: Date.now() + clockAhead});
   await page.goto((await kit.start()).authorizationUrl);
   await page.getByLabel(c.email).fill(email);
   await page.locator('input[name=password]').fill('A synthetic setup owner password');
   await press(page, c.login);
   await heading(page, c.factorTitle);
   const send = async (code: string) => { await page.locator('input[name=factorProof]').fill(code); await press(page, c.factorVerify); };
-  return {...kit, send, right: () => actionTestTotp(secret, 1)};
+  const right = () => actionTestTotp(secret, 1), wrong = () => right().replace(/^./, first => String((Number(first) + 1) % 10));
+  return {...kit, send, codes, right, wrong};
 }
 test('a wrong app code at sign-in is said under its field, and the right one then connects the box', async t => {
   const {page, send, right} = await atAppCode(t);
@@ -470,6 +474,59 @@ test('the app-code page says that someone else took the request, also when cance
   await Promise.all([page.waitForResponse('**/pairing/cancel'), press(page, c.pairSetupBack)]);
   await page.getByText(c.connectTaken, {exact: true}).waitFor();
   assert.equal(await page.getByText(c.pairUnavailable, {exact: true}).count(), 0);
+});
+
+test('an app code refused five minutes after its page opened says that the sign-in has expired, whatever the device clock reads', async t => {
+  const {page, send, wrong} = await atAppCode(t, 10 * minute);
+  await send(wrong());
+  await field(page, 'factorProof').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await page.clock.setSystemTime(Date.now() + 15 * minute);
+  await send(wrong());
+  await page.locator('.form-message').filter({hasText: c.connectSignInExpired}).waitFor();
+  assert.deepEqual([await redLines(page), await page.getByText(c.connectCodeWrong, {exact: true}).count()], [[c.connectSignInExpired], 0]);
+  await press(page, c.factorRestart);
+  await heading(page, c.pairSetupSignIn);
+});
+for (const [name, reply] of [['no connection', 0], ['a service that is down', 503]] as const)
+  test(`the app-code page stays and says only what happened: ${name}, and the next press connects`, async t => {
+    const {page, send, right} = await atAppCode(t);
+    await page.route('**/api/account/**', route => reply ? route.fulfill({status: reply, json: {error: 'temporarily_unavailable'}}) : route.abort('internetdisconnected'));
+    await send(right());
+    await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+    await page.locator('#submit:not([loading])').waitFor();
+    assert.deepEqual(await redLines(page), [c.requestFailed]);
+    await heading(page, c.factorTitle);
+    await page.unroute('**/api/account/**');
+    await send(right());
+    assert.ok((await returned(page)).get('code'));
+  });
+for (const next of ['answered', 'lost'] as const)
+  test(`an app code whose reply is lost goes on to the box, with the next call ${next}`, async t => {
+    const {f, page, calls, send, right} = await atAppCode(t);
+    if (next === 'lost') await page.route('**/api/account/pairing/authorize', route => route.abort('internetdisconnected'), {times: 1});
+    f.loseAccountReply('/login/factor', 'body');
+    calls.length = 0;
+    await send(right());
+    if (next === 'lost') {
+      await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
+      await press(page, c.factorVerify);
+    }
+    assert.ok((await returned(page)).get('code'));
+    assert.deepEqual(calls.filter(path => /login|pairing/.test(path)),
+      ['/login/factor', '/pairing/authorize', ...next === 'lost' ? ['/pairing/authorize'] : []]);
+  });
+test('on the app-code page a refused recovery code stays in the field, and a refused app code does not', async t => {
+  const {page, send, codes, wrong} = await atAppCode(t), input = page.locator('input[name=factorProof]');
+  const refused = () => field(page, 'factorProof').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await send(wrong());
+  await refused();
+  assert.equal(await input.inputValue(), '');
+  await page.locator('main select').selectOption('recovery');
+  await send('AB'.repeat(16));
+  await refused();
+  assert.equal(await input.inputValue(), 'AB'.repeat(16));
+  await send(codes[0]!);
+  assert.ok((await returned(page)).get('code'));
 });
 
 /** The same page in a browser that Cloud remembers, so this sign-in gave no emailed code. */
