@@ -450,6 +450,22 @@ test('only a live request can check, and a malformed check spends no try', async
   assert.deepEqual((await db.pool.query('SELECT attempts,proved_at FROM cloud_email_codes')).rows, [{attempts: 0, proved_at: null}]);
 });
 
+test('a request that ends while the check waits refuses it, spends no try, and leaves the code for the next box', async () => {
+  const {token, code} = await emailed(), blocker = await db.secondPool.connect();
+  let reply: ReturnType<typeof check> | undefined;
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT 1 FROM cloud_email_codes FOR UPDATE');
+    reply = check({token, code});
+    await waitingOnLocks(1);
+    await blocker.query("UPDATE setup_pairing_attempts SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour'");
+  } finally { await blocker.query('COMMIT'); blocker.release(); }
+  await refused(await reply, 400, 'pairing_expired');
+  assert.deepEqual((await db.pool.query('SELECT attempts,proved_at FROM cloud_email_codes')).rows, [{attempts: 0, proved_at: null}]);
+  box = await openBox();
+  await says(await check({token, code}), 200, {account: false});
+});
+
 // The password that follows the code.
 const finish = (body: Record<string, unknown>, options?: Parameters<typeof post>[2]) => post('/email-code/password', {setupPairing: box, password, ...body}, options);
 const made = async () => [await count('cloud_accounts'), await count('cloud_credentials'), await count('cloud_sessions')];
@@ -581,6 +597,19 @@ test('a wrong password for an existing account keeps the token, and the right on
   await refused(await finish({token}), 400, 'email_code_ended');
   assert.deepEqual(await made(), [1, 1, 1]);
   assert.equal((await db.pool.query("SELECT 1 FROM email_outbox WHERE kind='sign_in_check'")).rowCount, 0);
+});
+
+test('an account disabled after its code was accepted is refused, and the token stays unused', async () => {
+  await account();
+  const {token} = await proved();
+  await db.pool.query('UPDATE cloud_accounts SET disabled_at=clock_timestamp()');
+  const reply = await finish({token});
+  assert.deepEqual(reply.headers.getSetCookie(), []);
+  await refused(reply, 401, 'credentials_invalid');
+  assert.deepEqual((await db.pool.query('SELECT consumed_at FROM cloud_email_codes')).rows, [{consumed_at: null}]);
+  assert.deepEqual(await made(), [1, 1, 0]);
+  await db.pool.query('UPDATE cloud_accounts SET disabled_at=NULL');
+  assert.equal((await finish({token})).status, 200, 'only the disabling refused it');
 });
 
 test('two password sends at once sign in to an existing account once', async () => {

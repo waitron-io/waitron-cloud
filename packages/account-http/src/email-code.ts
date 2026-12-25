@@ -68,8 +68,7 @@ async function checkCode(c: Context, {pool, outbox, config}: Options, body: Reco
   requireFields(body, ['token', 'code']);
   const {token, code} = body;
   if (!isToken(token) || code !== undefined && (typeof code !== 'string' || !/^[0-9]{6}$/.test(code))) throw new AccountHttpError(400, 'invalid_input');
-  await pairing.requireOpen();
-  return sameWait(async () => c.json(await new EmailCodeStore(pool, outbox, config.rateKey).check(token, code)));
+  return sameWait(async () => c.json(await new EmailCodeStore(pool, outbox, config.rateKey).check(token, pairing, code)));
 }
 
 async function finishWithPassword(c: Context, options: Options, body: Record<string, unknown>, pairing: Pairing): Promise<Response> {
@@ -80,7 +79,7 @@ async function finishWithPassword(c: Context, options: Options, body: Record<str
   await pairing.requireOpen();
   return sameWait(async () => {
     await limits.connection(ip);
-    const codes = new EmailCodeStore(pool, outbox, config.rateKey), {email, account} = await codes.proved(token);
+    const codes = new EmailCodeStore(pool, outbox, config.rateKey), {email, account} = await codes.proved(token, pairing);
     if (!account) {
       const made = await admitNewAccount(options, admit => signup.completeWithCode(token, password, pairing, admit)).catch((error: unknown) => {
         throw error instanceof SignupError && error.code === 'verification_unavailable' ? new EmailCodeError('email_code_ended') : error;

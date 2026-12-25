@@ -96,7 +96,11 @@ export class PasswordLoginStore {
     setup: SetupPairingRequest, verified?: LoginAdmission): Promise<SetupCredentials | RecoveryStep | FactorStep> {
     return this.#start<SetupCredentials | RecoveryStep>(input, verified, (client, authority) => connectWithEmailProof(client,
       {account_id: authority.accountId, email_hash: factorDigest(input.email), password_fingerprint: authority.passwordFingerprint,
-        attempt_limit: requirePolicy(this.#policy).challengeAttempts}, false, setup), spend);
+        attempt_limit: requirePolicy(this.#policy).challengeAttempts}, false, setup), async client => {
+      // The code before the request, as a check locks them.
+      await spend(client);
+      await setup.live(client);
+    });
   }
   async #start<T>(input: {email: string; password: string}, verified: LoginAdmission | undefined,
     withoutApp: (client: PoolClient, authority: PasswordAuthority) => Promise<T>, spend?: (client: PoolClient) => Promise<void>): Promise<T | FactorStep> {

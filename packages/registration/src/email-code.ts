@@ -3,6 +3,7 @@ import type {Pool, PoolClient} from 'pg';
 import type {AccountLocale, AccountSignInCheck} from './account-input.ts';
 import type {EmailDeliveryContext, EmailDeliveryReceipt} from './email-delivery.ts';
 import type {EmailOutbox} from './email-outbox.ts';
+import type {SetupPairingRequest} from './setup-pairing.ts';
 import {signInCodeHash} from './sign-in-check.ts';
 import {transaction} from './transaction.ts';
 
@@ -84,15 +85,16 @@ export class EmailCodeStore {
   }
 
   /** Says whether the address has an account, once its code is in. Without a code, answers only a token that is already proved. */
-  async check(token: string, code?: string): Promise<EmailCodeAnswer> {
-    const {email: _, ...answer} = await this.proved(token, code);
+  async check(token: string, setup: Pick<SetupPairingRequest, 'live'>, code?: string): Promise<EmailCodeAnswer> {
+    const {email: _, ...answer} = await this.proved(token, setup, code);
     return answer;
   }
 
-  async proved(token: string, code?: string): Promise<EmailCodeAnswer & {email: string}> {
+  async proved(token: string, setup: Pick<SetupPairingRequest, 'live'>, code?: string): Promise<EmailCodeAnswer & {email: string}> {
     const answer = await transaction<EmailCodeAnswer & {email: string} | EmailCodeError>(this.#pool, async client => {
       const hash = digest(token);
       await client.query('SELECT 1 FROM cloud_email_codes WHERE token_hash=$1 FOR UPDATE', [hash]);
+      await setup.live(client);
       // Read after the lock: the code can end, or run out of tries, while this waits.
       const held = (await client.query(`SELECT email,code_hash,${emailCodeLive} AS live,${emailCodeProved} AS proved
         FROM cloud_email_codes WHERE token_hash=$1`, [hash])).rows[0];

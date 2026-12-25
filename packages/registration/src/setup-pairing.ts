@@ -34,7 +34,7 @@ export interface SetupPairingRequest {
   /** Ties the session to the request. */
   signIn: SetupPairingSignIn;
   firstMethod: SetupPairingFirstMethod;
-  /** Refuses a request that is wrong, has ended or is taken. Lock the account first. */
+  /** Refuses a request that is wrong, has ended or is taken. Lock any account or emailed code first. */
   live(client: PoolClient): Promise<void>;
 }
 

@@ -402,12 +402,12 @@ PostgreSQL counters apply across all API instances and survive restarts:
 | Emailed codes, per address | 10 emails per UTC day |
 | Wrong tries, per emailed code | 10, from any connection |
 
-Both successful and failed requests count against request limits. Two limits are exceptions: the receipt limit counts only reports that were queued, and the daily emailed code limits do not count refused requests, or asking again with a code's token within 60 seconds of its last email. Daily account limits count committed sign-ups. Login checks the
+Both successful and failed requests count against request limits. Three limits are exceptions: the tries for an emailed code count only wrong codes, the receipt limit counts only reports that were queued, and the daily emailed code limits do not count refused requests, or asking again with a code's token within 60 seconds of its last email. Daily account limits count committed sign-ups. Login checks the
 IP limit first; requests it refuses do not consume the email allowance. This prevents
 an already-blocked IP from spending another person's address allowance. Requests
 admitted by IP limits can still exhaust that address allowance, so distributed
 attacks also need the deployment's ingress controls. Login, email-request and emailed code responses wait at
-least 300 ms after body reading. Busy database rows can still make replies slower. Load and timing checks under contention remain required.
+least 300 ms after body reading. An emailed code call refused for its body, its browser check or an ended box request can answer sooner; none of these depends on the address. Busy database rows can still make replies slower. Load and timing checks under contention remain required.
 
 A connection is an IPv4 address or IPv6 /64. The private-domain cap exempts `gmail.com`, `googlemail.com`, `outlook.com`, `outlook.es`, `hotmail.com`,
 `hotmail.es`, `live.com`, `live.es`, `msn.com`, `yahoo.com`, `yahoo.es`, `icloud.com` and

@@ -206,7 +206,7 @@ An account's first passkey or app connects the box as it is saved, without anoth
 portal page adds `setupPairing`, holding the request's `requestId`, `state` and `codeChallenge`, to
 these account calls:
 
-- `POST /login/email`: the code also counts as proof for a first method, and for nothing else,
+- `POST /login/email`, or `POST /email-code/password` when [the code came first](#the-password-after-the-emailed-code): the code also counts as proof for a first method, and for nothing else,
   while the request lives. `POST /action-proof/email` still offers a code to an account that signed
   in without one, for example from a remembered browser.
 - `POST /passkeys/registration/options` and `POST /authenticator/begin`: Cloud accepts that proof
@@ -276,6 +276,7 @@ A code lasts 30 minutes and allows ten tries. Asking again with its token:
 
 | Refusal | When |
 | --- | --- |
+| `400 invalid_input` | The body is malformed |
 | `400 pairing_expired` | The box's request has ended |
 | `400 pairing_unavailable` | The request is unknown, or somebody signed in with it |
 | `400` or `503 browser_check_failed` | The browser check failed, or was busy |
@@ -290,12 +291,14 @@ code gets `200` with `{"account": false}`, or `{"account": true, "passkey": true
 answer says whether the address has an account. Until then every address gets the same status, body and
 headers after the same 300 ms floor, one that `CLOUD_SIGNUP_EMAIL` leaves out included.
 
-The code works once. After it, the same call without `code` gives the answer again, for a page that was
-reloaded, until the password succeeds or the code's 30 minutes end.
+Once the code is accepted, the same call looks up the answer again and ignores `code`, which a reloaded page
+can leave out. This lasts until the password succeeds or the code's 30 minutes end. The accepted token is not
+tied to one box request: it also works with a newer one.
 
 | Refusal | When |
 | --- | --- |
-| `400 email_code_invalid` | The code is wrong, or was never entered. The token still works |
+| `400 invalid_input` | The body is malformed |
+| `400 email_code_invalid` | The code is wrong, or it is missing and was never accepted. The token still works |
 | `400 email_code_ended` | Ten wrong tries, whoever sent them and however often the code was emailed; 30 minutes; already used; or an unknown token. Ask for a new code |
 | `400 pairing_expired` or `pairing_unavailable` | As when asking |
 
@@ -317,12 +320,14 @@ No second email is sent. The emailed code also covers a first passkey or app, as
 | --- | --- |
 | `400 email_code_invalid` | The code was not entered. Nothing is made and nobody is signed in |
 | `400 email_code_ended` | As above, or an address that `CLOUD_SIGNUP_EMAIL` leaves out and that has no account, or another call made an account for the address at the same moment |
+| `400 pairing_expired` or `pairing_unavailable` | As when asking. Nothing is made and nobody is signed in |
 | `400 invalid_input` | The body is malformed, or a new account's password is too short |
 | `400 password_compromised` | A new account's password is on the list of leaked passwords |
-| `401 credentials_invalid` | The password of an existing account is wrong |
+| `401 credentials_invalid` | The password of an existing account is wrong, or the account is disabled |
 | `429 rate_limited` | Ten password calls in a minute from this connection; for an existing account, also 30 in 15 minutes for the address and the account's own sign-in limit. All are counted with `POST /login` |
 | `429 signup_rate_limited` | Five new accounts today from this connection, counted with sign-up links |
 | `429 signup_domain_limited` | Five new accounts today for this email domain, counted with sign-up links. Public email domains have no such limit |
+| `503 temporarily_unavailable` | The leaked-password check or the database is unavailable; or, for an existing account, `CLOUD_FACTOR_POLICY` is missing or invalid, or Cloud cannot read its app's secret |
 
 After a refusal other than `email_code_ended`, a token whose code was entered still works, within its 30 minutes.
 
@@ -336,6 +341,8 @@ code while sign-up is closed. It does so for every address, so it does not say w
 - **Without one**, a person cannot make an account or connect the box to Cloud.
 
 A code emailed before sign-up closed cannot be checked until it opens again.
+
+#### What redeem and status return
 
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
