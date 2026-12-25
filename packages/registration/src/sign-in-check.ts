@@ -106,23 +106,31 @@ export type RecoveryStep = {kind: 'recovery'; challengeToken: string; expiresAt:
 export type SetupCredentials = RememberedCredentials & {setupTied: boolean};
 /** The emailed code while a box connects. It stands in for a lost passkey, together with a recovery code if any is unused. */
 export function connectWithSignInCheck(pool: Pool, token: string, code: string, remember: boolean, setup: SetupPairingRequest): Promise<SetupCredentials | RecoveryStep> {
-  return answerCheck<SetupCredentials | RecoveryStep>(pool,token,answersEmail(token,code),async (client,check)=>{
-    const accountId = check.account_id;
-    const has = (await client.query(`SELECT EXISTS(SELECT 1 FROM cloud_passkeys WHERE account_id=$1) AS passkey,
-      EXISTS(SELECT 1 FROM cloud_factor_recovery_codes WHERE account_id=$1 AND consumed_at IS NULL) AS codes`,[accountId])).rows[0];
-    if (has.passkey && has.codes) {
-      await setup.live(client);
-      const next = randomBytes(32).toString('base64url');
-      const {expires_at: expiresAt} = (await client.query(`INSERT INTO cloud_sign_in_checks(token_hash,account_id,email_hash,password_fingerprint,code_hash,created_at,expires_at,attempt_limit)
-        SELECT $1,$2,$3,$4,$5,now,now+interval '5 minutes',$6 FROM (SELECT date_trunc('milliseconds',clock_timestamp()) AS now) t RETURNING expires_at`,
-        [digest(next),accountId,check.email_hash,check.password_fingerprint,recoveryStepHash(next),check.attempt_limit])).rows[0];
-      return {kind:'recovery',challengeToken:next,expiresAt:expiresAt.toISOString()};
-    }
-    const credentials = await createSession(client,accountId);
-    if (has.passkey) await setup.signIn(client,credentials);
-    // Without a time this proves nothing but the first method: other actions still ask for a fresh code.
-    else if (await setup.firstMethod(client,credentials))
-      await client.query("UPDATE cloud_sessions SET action_proof_method='email',action_credential_fingerprint=$2 WHERE token_hash=$1",[digest(credentials.token),check.password_fingerprint]);
-    return {...credentials,...await rememberWithoutPasskey(client,accountId,remember),setupTied:has.passkey};
-  });
+  return answerCheck<SetupCredentials | RecoveryStep>(pool,token,answersEmail(token,code),(client,check)=>connectWithEmailProof(client,check,remember,setup));
+}
+/** What the password and an emailed code open together, whichever came first. Lock the account first. */
+export async function connectWithEmailProof(client: PoolClient, check: Pick<OpenCheck, 'account_id' | 'email_hash' | 'password_fingerprint' | 'attempt_limit'>,
+  remember: boolean, setup: SetupPairingRequest): Promise<SetupCredentials | RecoveryStep> {
+  const accountId = check.account_id;
+  const has = (await client.query(`SELECT EXISTS(SELECT 1 FROM cloud_passkeys WHERE account_id=$1) AS passkey,
+    EXISTS(SELECT 1 FROM cloud_factor_recovery_codes WHERE account_id=$1 AND consumed_at IS NULL) AS codes`,[accountId])).rows[0];
+  if (has.passkey && has.codes) {
+    await setup.live(client);
+    const next = randomBytes(32).toString('base64url');
+    const {expires_at: expiresAt} = (await client.query(`INSERT INTO cloud_sign_in_checks(token_hash,account_id,email_hash,password_fingerprint,code_hash,created_at,expires_at,attempt_limit)
+      SELECT $1,$2,$3,$4,$5,now,now+interval '5 minutes',$6 FROM (SELECT date_trunc('milliseconds',clock_timestamp()) AS now) t RETURNING expires_at`,
+      [digest(next),accountId,check.email_hash,check.password_fingerprint,recoveryStepHash(next),check.attempt_limit])).rows[0];
+    return {kind:'recovery',challengeToken:next,expiresAt:expiresAt.toISOString()};
+  }
+  const credentials = has.passkey ? await createSession(client,accountId) : await firstMethodSession(client,accountId,check.password_fingerprint,setup);
+  if (has.passkey) await setup.signIn(client,credentials);
+  return {...credentials,...await rememberWithoutPasskey(client,accountId,remember),setupTied:has.passkey};
+}
+/** A session whose emailed code also covers the account's first passkey or app. */
+export async function firstMethodSession(client: PoolClient, accountId: string, passwordFingerprint: string, setup: SetupPairingRequest) {
+  const credentials = await createSession(client,accountId);
+  // Without a time this proves nothing but the first method: other actions still ask for a fresh code.
+  if (await setup.firstMethod(client,credentials))
+    await client.query("UPDATE cloud_sessions SET action_proof_method='email',action_credential_fingerprint=$2 WHERE token_hash=$1",[digest(credentials.token),passwordFingerprint]);
+  return credentials;
 }

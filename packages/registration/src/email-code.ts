@@ -85,7 +85,12 @@ export class EmailCodeStore {
 
   /** Says whether the address has an account, once its code is in. Without a code, answers only a token that is already proved. */
   async check(token: string, code?: string): Promise<EmailCodeAnswer> {
-    const answer = await transaction<EmailCodeAnswer | EmailCodeError>(this.#pool, async client => {
+    const {email: _, ...answer} = await this.proved(token, code);
+    return answer;
+  }
+
+  async proved(token: string, code?: string): Promise<EmailCodeAnswer & {email: string}> {
+    const answer = await transaction<EmailCodeAnswer & {email: string} | EmailCodeError>(this.#pool, async client => {
       const hash = digest(token);
       await client.query('SELECT 1 FROM cloud_email_codes WHERE token_hash=$1 FOR UPDATE', [hash]);
       // Read after the lock: the code can end, or run out of tries, while this waits.
@@ -102,10 +107,17 @@ export class EmailCodeStore {
       }
       const known = (await client.query(`SELECT EXISTS(SELECT 1 FROM cloud_passkeys p WHERE p.account_id=c.account_id) AS passkey
         FROM cloud_credentials c WHERE c.email=$1`, [held.email])).rows[0];
-      return known ? {account: true, passkey: known.passkey} : {account: false};
+      return {email: held.email, ...(known ? {account: true, passkey: known.passkey} : {account: false})};
     });
     // Thrown out here, because undoing the transaction would give the try back.
     if (answer instanceof Error) throw answer;
     return answer;
+  }
+
+  /** Uses up a proved token, in the transaction of the password it let in. */
+  async spend(client: PoolClient, token: string): Promise<void> {
+    const {rowCount} = await client.query(`UPDATE cloud_email_codes SET consumed_at=clock_timestamp()
+      WHERE token_hash=$1 AND ${emailCodeProved}`, [digest(token)]);
+    if (!rowCount) throw new EmailCodeError('email_code_ended');
   }
 }

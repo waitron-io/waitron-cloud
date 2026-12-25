@@ -3,7 +3,9 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { hashSecret } from '@waitron-cloud/identity';
 import type { EmailDeliveryContext, EmailDeliveryReceipt } from './email-delivery.ts';
 import type { EmailOutbox } from './email-outbox.ts';
-import {rememberBrowser} from './sign-in-check.ts';
+import {emailCodeProved} from './email-code.ts';
+import type {SetupPairingRequest} from './setup-pairing.ts';
+import {firstMethodSession, rememberBrowser} from './sign-in-check.ts';
 import {attachOwnerTransferRecipients} from './owner-transfer.ts';
 import { transaction } from './transaction.ts';
 import { normaliseEmail, validNewPassword, validLocale, type AccountLocale, type AccountEmail } from './account-input.ts';
@@ -20,6 +22,11 @@ export class SignupError extends Error {
   readonly code: 'country_unavailable' | 'signup_invalid' | 'verification_unavailable' | 'password_compromised' | 'password_screening_unavailable';
   constructor(code: SignupError['code']) { super(code); this.name = 'SignupError'; this.code = code; }
 }
+/** What shows that the address is theirs: the link sent to it, or a code sent to it and entered. */
+const proofs = {
+  link: {table: 'signup_requests', live: 'consumed_at IS NULL AND expires_at > clock_timestamp()'},
+  code: {table: 'cloud_email_codes', live: emailCodeProved},
+};
 export class SignupStore {
   readonly #pool: Pool;
   readonly #outbox: EmailOutbox;
@@ -71,19 +78,23 @@ export class SignupStore {
     return {accountId};
   }
 
-  async #complete<T extends object>(token:string,input:Pick<SignupDetails,'password'|'rememberBrowser'>,createBusiness:(client:PoolClient,accountId:string)=>Promise<T>, admit?: SignupAdmission){
+  /** Makes the account and signs in, for a box's request that still lives. */
+  completeWithCode(token: string, password: string, setup: SetupPairingRequest, admit: SignupAdmission) {
+    return this.#complete(token, {password}, (client, accountId, passwordHash) => firstMethodSession(client, accountId, digest(passwordHash), setup), admit, proofs.code);
+  }
+
+  async #complete<T extends object>(token:string,input:Pick<SignupDetails,'password'|'rememberBrowser'>,createBusiness:(client:PoolClient,accountId:string,passwordHash:string)=>Promise<T>, admit?: SignupAdmission, {table, live} = proofs.link){
     if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new SignupError('verification_unavailable');
     if (!input || !validNewPassword(input.password)) throw new SignupError('signup_invalid');
     const tokenHash = digest(token);
     return transaction(this.#pool, async client => {
-      const candidate = await client.query(`SELECT 1 FROM signup_requests
-        WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()`, [tokenHash]);
+      const candidate = await client.query(`SELECT 1 FROM ${table} WHERE token_hash = $1 AND ${live}`, [tokenHash]);
       if (!candidate.rowCount) throw new SignupError('verification_unavailable');
       const screening = await screenPassword(this.#screening, input.password);
       if (screening === 'compromised') throw new SignupError('password_compromised');
       if (screening === 'unavailable') throw new SignupError('password_screening_unavailable');
       const passwordHash = await hashSecret(input.password);
-      const request = (await client.query('SELECT email, expires_at, consumed_at FROM signup_requests WHERE token_hash = $1 FOR UPDATE', [tokenHash])).rows[0];
+      const request = (await client.query(`SELECT email, expires_at, consumed_at FROM ${table} WHERE token_hash = $1 FOR UPDATE`, [tokenHash])).rows[0];
       // Exit early after a request-lock wait; the final consume check also covers later write waits.
       const now: Date = (await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
       if (!request || request.consumed_at || request.expires_at <= now) throw new SignupError('verification_unavailable');
@@ -94,13 +105,13 @@ export class SignupStore {
         VALUES ($1, $2, $3, $4) ON CONFLICT (email) DO NOTHING`, [accountId, request.email, passwordHash, now]);
       if (!credentials.rowCount) throw new SignupError('verification_unavailable');
       await attachOwnerTransferRecipients(client, accountId, request.email);
-      const business=await createBusiness(client,accountId);
+      const business=await createBusiness(client,accountId,passwordHash);
       const browserToken=input.rememberBrowser?await rememberBrowser(client,accountId):undefined;
       // A handover can wait on an existing organisation. Finish that wait before taking shared admission locks.
       await admit?.(client, request.email);
       // Expiry after a contended write rolls back the account, business and membership together.
-      const consumed = await client.query(`UPDATE signup_requests SET consumed_at = clock_timestamp()
-        WHERE token_hash = $1 AND consumed_at IS NULL AND expires_at > clock_timestamp()`, [tokenHash]);
+      const consumed = await client.query(`UPDATE ${table} SET consumed_at = clock_timestamp()
+        WHERE token_hash = $1 AND ${live}`, [tokenHash]);
       if (!consumed.rowCount) throw new SignupError('verification_unavailable');
       return { accountId, ...business, ...(browserToken ? {browserToken} : {}) };
     });

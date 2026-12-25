@@ -10,7 +10,7 @@ import {createAccountApp} from '../src/app.ts';
 import {accountHttpConfig, type AccountHttpConfig} from '../src/config.ts';
 import {database, emailLoginPolicy, signupVerification} from './fixtures.ts';
 
-const origin = 'https://cloud.example.test', email = 'owner@example.test';
+const origin = 'https://cloud.example.test', email = 'owner@example.test', password = 'A long enough café password';
 let db: Awaited<ReturnType<typeof database>>, app: ReturnType<typeof createAccountApp>;
 type Ask = {email?: string; token?: unknown; locale?: unknown; turnstileToken?: string; setupPairing?: unknown};
 type Code = {token: string; expiresAt: string; resendInSeconds: number};
@@ -19,11 +19,11 @@ before(async () => { db = await database(); });
 after(async () => db?.close());
 beforeEach(async () => { await resetSchema(db.pool); app = createApp(); });
 /** Tests that reach the daily counts lift the hourly one, which stops at five. */
-function createApp(change: Partial<AccountHttpConfig> = {}, turnstileFetch?: typeof fetch, pool = db.pool) {
+function createApp(change: Partial<AccountHttpConfig> = {}, turnstileFetch?: typeof fetch, pool = db.pool, extra: Partial<Parameters<typeof createAccountApp>[0]> = {}) {
   return createAccountApp({pool, outbox: db.outbox, planMode: 'existing', turnstileFetch,
     factor: {keys: null, policy: emailLoginPolicy},
     config: {...accountHttpConfig({NODE_ENV: 'production', CLOUD_PORTAL_ORIGIN: origin, CLOUD_HTTP_RATE_KEY: db.rateKey,
-      CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: 'true'}), signupLimits: {requestsPerHour: 1000}, ...change}});
+      CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: 'true'}), signupLimits: {requestsPerHour: 1000}, ...change}, ...extra});
 }
 const request = (path: string, body: unknown, {target = app, peer = '192.0.2.1', headers = {}}: {target?: typeof app; peer?: string; headers?: Record<string, string>} = {}) =>
   target.request(origin + path, {method: 'POST', headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)},
@@ -72,7 +72,7 @@ const count = async (table: string) => (await db.pool.query(`SELECT count(*)::in
 async function account(address = email) {
   const signup = new SignupStore(db.pool, db.outbox);
   await signup.request(address);
-  await signup.completeAccount((await signupVerification(db, address)).token, {password: 'A long enough café password'});
+  await signup.completeAccount((await signupVerification(db, address)).token, {password});
 }
 
 test('asking emails a six-digit code that lasts 30 minutes, and hands the browser its token', async () => {
@@ -326,7 +326,7 @@ test('neither the code nor the token is logged, or stored where it can be read',
 });
 
 test('the token alone makes no account, and neither do token and code, through any route there is today', async () => {
-  const {token} = await asked(), {code} = (await mails())[0]!, password = 'A long enough café password';
+  const {token} = await asked(), {code} = (await mails())[0]!;
   await refused(await post('/signup/complete', {token, password}), 400, 'link_unavailable');
   await refused(await post('/password-reset/complete', {token, password}), 400, 'link_unavailable');
   await refused(await post('/login/email', {challengeToken: token, code}), 401, 'credentials_invalid');
@@ -371,8 +371,8 @@ test('until the right code is entered, every address gets the same answers after
   for (const [address, target] of [[email, app], ['new@example.test', app], ['stranger@example.test', pilot]] as const) {
     const {token} = await asked({email: address}, {target}), known = (await mails()).find(mail => mail.token === token)?.code;
     const seen = [], wrong = wrongFor(known ?? '000000');
-    for (const [path, body, before] of [['check', {code: wrong}, 0], ['check', {}, 1],
-      ['check', {code: wrong}, 9], ['check', {code: wrong}, 10], ['check', {}, 10]] as const) {
+    for (const [path, body, before] of [['check', {code: wrong}, 0], ['check', {}, 1], ['password', {password}, 1],
+      ['check', {code: wrong}, 9], ['check', {code: wrong}, 10], ['check', {}, 10], ['password', {password}, 10]] as const) {
       await db.pool.query('UPDATE cloud_email_codes SET attempts=$1', [before]);
       const started = performance.now(), reply = await post(`/email-code/${path}`, {token, setupPairing: box, ...body}, {target});
       assert.ok(performance.now() - started >= 295, `${address} must wait as long as the others`);
@@ -382,7 +382,7 @@ test('until the right code is entered, every address gets the same answers after
     journeys.push(seen);
   }
   const wrong = '{"error":"email_code_invalid"}', ended = '{"error":"email_code_ended"}';
-  assert.deepEqual(journeys[0]!.map(({status, body}) => [status, body]), [wrong, wrong, ended, ended, ended].map(body => [400, body]));
+  assert.deepEqual(journeys[0]!.map(({status, body}) => [status, body]), [wrong, wrong, wrong, ended, ended, ended, ended].map(body => [400, body]));
   assert.deepEqual(journeys[1], journeys[0]);
   assert.deepEqual(journeys[2], journeys[0]);
 });
@@ -448,4 +448,204 @@ test('only a live request can check, and a malformed check spends no try', async
   await db.pool.query("UPDATE setup_pairing_attempts SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour'");
   await refused(await check({token, code}), 400, 'pairing_expired');
   assert.deepEqual((await db.pool.query('SELECT attempts,proved_at FROM cloud_email_codes')).rows, [{attempts: 0, proved_at: null}]);
+});
+
+// The password that follows the code.
+const finish = (body: Record<string, unknown>, options?: Parameters<typeof post>[2]) => post('/email-code/password', {setupPairing: box, password, ...body}, options);
+const made = async () => [await count('cloud_accounts'), await count('cloud_credentials'), await count('cloud_sessions')];
+function sessionOf(reply: Response) {
+  const cookie = reply.headers.getSetCookie().map(item => item.split(';')[0]!).join('; ');
+  return {cookie, 'x-csrf-token': /__Host-cloud_csrf=([^;]+)/.exec(cookie)![1]!};
+}
+const counted = (limits: AccountHttpConfig['signupLimits'], extra?: Parameters<typeof createApp>[3]) =>
+  createApp({signupLimits: {requestsPerHour: 1000, ...limits}}, undefined, undefined, extra);
+
+test('for a new address the password makes the account and signs in, and the code covers its first passkey', async () => {
+  const {token, code} = await proved(), reply = await finish({token});
+  assert.equal(reply.status, 201, await reply.clone().text());
+  const headers = sessionOf(reply), {rows} = await db.pool.query('SELECT account_id,email,email_verified_at IS NOT NULL AS verified FROM cloud_credentials');
+  assert.deepEqual(await reply.json(), {accountId: rows[0].account_id, setupTied: false});
+  assert.deepEqual([rows[0].email, rows[0].verified], [email, true]);
+  await refused(await post('/passkeys/registration/options', {}, {headers}), 403, 'proof_required');
+  assert.equal((await post('/passkeys/registration/options', {setupPairing: box}, {headers})).status, 200);
+  await refused(await check({token, code}), 400, 'email_code_ended');
+  await refused(await finish({token}), 400, 'email_code_ended');
+  assert.deepEqual(await made(), [1, 1, 1]);
+});
+
+test('a token whose code was not entered makes no account, and a proved one makes none through an older route', async () => {
+  const {token} = await asked();
+  await refused(await finish({token}), 400, 'email_code_invalid');
+  await refused(await finish({token: 'x'.repeat(43)}), 400, 'email_code_ended');
+  assert.deepEqual(await attempts(), [0]);
+  await db.pool.query('UPDATE cloud_email_codes SET proved_at=clock_timestamp()');
+  await refused(await post('/signup/complete', {token, password}), 400, 'link_unavailable');
+  await refused(await post('/password-reset/complete', {token, password}), 400, 'link_unavailable');
+  assert.deepEqual(await made(), [0, 0, 0]);
+  const signup = new SignupStore(db.pool, db.outbox);
+  await signup.request('link@example.test');
+  await refused(await finish({token: (await signupVerification(db, 'link@example.test')).token}), 400, 'email_code_ended');
+  await later(1801);
+  await refused(await finish({token}), 400, 'email_code_ended');
+  assert.deepEqual(await made(), [0, 0, 0]);
+});
+
+test('two password sends at once make one account', async () => {
+  const {token} = await proved(), blocker = await db.secondPool.connect();
+  let both: Promise<Response[]> | undefined;
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT 1 FROM cloud_email_codes FOR UPDATE');
+    both = Promise.all([finish({token}), finish({token})]);
+    await waitingOnLocks(2);
+  } finally { await blocker.query('COMMIT'); blocker.release(); }
+  const replies = (await both).sort((a, b) => a.status - b.status);
+  assert.equal(replies[0]!.status, 201);
+  assert.deepEqual(replies[1]!.headers.getSetCookie(), []);
+  await refused(replies[1]!, 400, 'email_code_ended');
+  assert.deepEqual(await made(), [1, 1, 1]);
+});
+
+test('a connection at its accounts for the day is refused, counted with sign-up links, and the token stays good', async () => {
+  const target = counted({accountsPerConnectionPerDay: 1}), signup = new SignupStore(db.pool, db.outbox);
+  await signup.request('first@one.example.test');
+  const link = (await signupVerification(db, 'first@one.example.test')).token;
+  const {token} = await proved('second@two.example.test');
+  assert.equal((await post('/signup/complete', {token: link, password}, {target})).status, 201);
+  await refused(await finish({token}, {target}), 429, 'signup_rate_limited');
+  assert.deepEqual(await made(), [1, 1, 0]);
+  await says(await check({token}, {target}), 200, {account: false});
+  assert.equal((await finish({token}, {target, peer: '192.0.2.2'})).status, 201);
+});
+
+test('an email domain at its accounts for the day is refused from any connection, and the token stays good', async () => {
+  const target = counted({accountsPerDomainPerDay: 1}), {token: first} = await proved('first@venue.example.test'), {token} = await proved('second@venue.example.test');
+  assert.equal((await finish({token: first}, {target})).status, 201);
+  await refused(await finish({token}, {target, peer: '192.0.2.2'}), 429, 'signup_domain_limited');
+  assert.deepEqual(await made(), [1, 1, 1]);
+  assert.equal((await finish({token: (await proved('third@other.example.test')).token}, {target})).status, 201);
+  assert.equal((await finish({token}, {peer: '192.0.2.2'})).status, 201);
+});
+
+test('a leaked or too short password makes nothing, and another one then works', async () => {
+  const target = createApp({}, undefined, undefined, {passwordScreening: {check: async tried => tried === password ? 'compromised' : 'acceptable'}});
+  const {token} = await proved();
+  await refused(await finish({token}, {target}), 400, 'password_compromised');
+  await refused(await finish({token, password: 'short'}, {target}), 400, 'invalid_input');
+  assert.deepEqual(await made(), [0, 0, 0]);
+  assert.equal((await finish({token, password: 'Another long café password'}, {target})).status, 201);
+});
+
+test('accounts made with a code count towards the warning to Waitron', async t => {
+  const warn = t.mock.method(console, 'warn', () => {}), target = counted({operatorWarningThreshold: 1});
+  for (const [i, calls] of [0, 1, 1].entries()) {
+    assert.equal((await finish({token: (await proved(`owner@venue-${i}.example.test`)).token}, {target})).status, 201);
+    assert.equal(warn.mock.callCount(), calls);
+  }
+});
+
+test('an address off the pilot list makes no account, even with a code from before the list', async () => {
+  const {token} = await proved('stranger@example.test');
+  await refused(await finish({token}, {target: createApp({signupEmail: email})}), 400, 'email_code_ended');
+  assert.deepEqual(await made(), [0, 0, 0]);
+});
+
+for (const existing of [false, true]) test(`a request that is wrong or over ${existing ? 'signs nobody in' : 'makes no account'}, and the token works for the next one`, async () => {
+  if (existing) await account();
+  const {token} = await proved(), before = await made();
+  await refused(await finish({token, setupPairing: {...box, codeChallenge: 'x'.repeat(43)}}), 400, 'pairing_unavailable');
+  await db.pool.query("UPDATE setup_pairing_attempts SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour'");
+  await refused(await finish({token}), 400, 'pairing_expired');
+  assert.deepEqual(await made(), before);
+  box = await openBox();
+  assert.equal((await finish({token})).status, existing ? 200 : 201);
+});
+
+test('a request that ends while the password is checked makes no account', async () => {
+  const target = createApp({}, undefined, undefined, {passwordScreening: {async check() {
+    await db.secondPool.query("UPDATE setup_pairing_attempts SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour'");
+    return 'acceptable';
+  }}});
+  await refused(await finish({token: (await proved()).token}, {target}), 400, 'pairing_expired');
+  assert.deepEqual(await made(), [0, 0, 0]);
+});
+
+test('a wrong password for an existing account keeps the token, and the right one signs in without a second email', async () => {
+  await account();
+  const {token} = await proved();
+  await refused(await finish({token, password: 'Another long café password'}), 401, 'credentials_invalid');
+  await says(await check({token}), 200, {account: true, passkey: false});
+  const reply = await finish({token});
+  assert.equal(reply.status, 200, await reply.clone().text());
+  assert.equal((await reply.json()).setupTied, false);
+  await refused(await finish({token}), 400, 'email_code_ended');
+  assert.deepEqual(await made(), [1, 1, 1]);
+  assert.equal((await db.pool.query("SELECT 1 FROM email_outbox WHERE kind='sign_in_check'")).rowCount, 0);
+});
+
+test('two password sends at once sign in to an existing account once', async () => {
+  await account();
+  const {token} = await proved(), replies = await Promise.all([finish({token}), finish({token})]);
+  assert.deepEqual(replies.map(reply => reply.status).sort(), [200, 400]);
+  assert.deepEqual(await made(), [1, 1, 1]);
+});
+
+test('passwords count with sign-ins for the connection, and a refused person keeps the token', async () => {
+  await account();
+  const {token} = await proved();
+  for (let i = 0; i < 9; i++) assert.equal((await post('/login', {email: `n${i}@example.test`, password})).status, 401);
+  await refused(await finish({token, password: 'Another long café password'}), 401, 'credentials_invalid');
+  const reply = await finish({token});
+  assert.ok(Number(reply.headers.get('retry-after')) > 0);
+  await refused(reply, 429, 'rate_limited');
+  assert.equal((await finish({token}, {peer: '192.0.2.2'})).status, 200);
+});
+
+test('passwords count with sign-ins for the address, whatever the connection', async () => {
+  await account();
+  const {token} = await proved();
+  assert.equal((await post('/login', {email, password: 'Another long café password'}, {peer: '192.0.2.2'})).status, 401);
+  await db.pool.query('UPDATE account_rate_limits SET attempts=29');
+  await refused(await finish({token, password: 'Another long café password'}, {peer: '192.0.2.3'}), 401, 'credentials_invalid');
+  await refused(await finish({token}, {peer: '192.0.2.4'}), 429, 'rate_limited');
+  await says(await check({token}, {peer: '192.0.2.4'}), 200, {account: true, passkey: false});
+});
+
+test('passwords count with sign-ins for the account', async () => {
+  await account();
+  const target = createApp({}, undefined, undefined, {factor: {keys: null, policy: {...emailLoginPolicy, loginAccount: {limit: 2, windowSeconds: 900}}}});
+  const {token} = await proved();
+  assert.equal((await post('/login', {email, password}, {target})).status, 202);
+  assert.equal((await finish({token, password: 'Another long café password'}, {target})).status, 401);
+  await refused(await finish({token}, {target, peer: '192.0.2.2'}), 429, 'rate_limited');
+  assert.equal((await finish({token}, {peer: '192.0.2.2'})).status, 200);
+});
+
+test('a malformed password step is refused', async () => {
+  const {token} = await proved();
+  for (const body of [{token: 'short'}, {token, password: 7}, {token, password: 'é'.repeat(513)}, {token, setupPairing: undefined}, {token, email}])
+    await refused(await finish(body), 400, 'invalid_input');
+  await refused(await finish({token}, {headers: {origin: 'https://other.example.test'}}), 403, 'forbidden');
+  assert.deepEqual(await made(), [0, 0, 0]);
+});
+
+test('neither code, token nor password is logged, repeated in an answer or stored where it can be read', async t => {
+  const logged: unknown[] = [];
+  for (const method of ['log', 'info', 'warn', 'error', 'debug'] as const) t.mock.method(console, method, (...args: unknown[]) => { logged.push(args); });
+  const {token, code} = await emailed();
+  const replies = [await check({token, code: wrongFor(code)}), await check({token, code}), await finish({token, password: 'short'}), await finish({token}), await finish({token})];
+  const {token: again, code: second} = await proved();
+  replies.push(await finish({token: again, password: 'Another long café password'}), await finish({token: again}));
+  assert.deepEqual(replies.map(reply => reply.status), [400, 200, 400, 201, 400, 401, 200]);
+  assert.deepEqual(logged, []);
+  const secrets = [token, again, password];
+  for (const reply of replies) { const body = await reply.text(); for (const secret of [...secrets, code, second]) assert.equal(body.includes(secret), false, body); }
+  const {rows: tables} = await db.pool.query('SELECT tablename FROM pg_tables WHERE schemaname=current_schema()');
+  for (const {tablename} of tables) {
+    const {rows} = await db.pool.query(`SELECT to_jsonb(r) AS kept, r::text AS text FROM ${tablename} r`);
+    for (const row of rows) {
+      for (const secret of secrets) assert.equal(row.text.includes(secret), false, tablename);
+      assert.equal(Object.values(row.kept).some(value => value === code || value === second), false, tablename);
+    }
+  }
 });
