@@ -11,6 +11,15 @@ const digest = (value: string) => createHash('sha256').update(value).digest('hex
 
 /** SQL for a code that still works, on a cloud_email_codes row. */
 export const emailCodeLive = 'proved_at IS NULL AND consumed_at IS NULL AND attempts<10 AND expires_at>clock_timestamp()';
+/** SQL for a token whose code was entered, and that no password has used up. */
+export const emailCodeProved = 'proved_at IS NOT NULL AND consumed_at IS NULL AND expires_at>clock_timestamp()';
+
+/** `email_code_invalid` leaves the token usable: its code is still to be entered. */
+export class EmailCodeError extends Error {
+  readonly code: 'email_code_invalid' | 'email_code_ended';
+  constructor(code: EmailCodeError['code']) { super(code); this.name = 'EmailCodeError'; this.code = code; }
+}
+export type EmailCodeAnswer = {account: false} | {account: true; passkey: boolean};
 
 export interface EmailCodeMailer {
   sendEmailCode(message: AccountSignInCheck, context?: EmailDeliveryContext): Promise<void | EmailDeliveryReceipt>;
@@ -72,5 +81,31 @@ export class EmailCodeStore {
       if (deliver) await this.#outbox.enqueue(client, 'email_code', {email, token, code, expiresAt, locale});
       return {token, expiresAt, resendInSeconds: resendMs / 1000};
     });
+  }
+
+  /** Says whether the address has an account, once its code is in. Without a code, answers only a token that is already proved. */
+  async check(token: string, code?: string): Promise<EmailCodeAnswer> {
+    const answer = await transaction<EmailCodeAnswer | EmailCodeError>(this.#pool, async client => {
+      const hash = digest(token);
+      await client.query('SELECT 1 FROM cloud_email_codes WHERE token_hash=$1 FOR UPDATE', [hash]);
+      // Read after the lock: the code can end, or run out of tries, while this waits.
+      const held = (await client.query(`SELECT email,code_hash,${emailCodeLive} AS live,${emailCodeProved} AS proved
+        FROM cloud_email_codes WHERE token_hash=$1`, [hash])).rows[0];
+      if (!held?.live && !held?.proved) return new EmailCodeError('email_code_ended');
+      if (!held.proved) {
+        if (code === undefined) return new EmailCodeError('email_code_invalid');
+        if (signInCodeHash(token, code) !== held.code_hash) {
+          const {rows} = await client.query('UPDATE cloud_email_codes SET attempts=attempts+1 WHERE token_hash=$1 RETURNING attempts<10 AS more', [hash]);
+          return new EmailCodeError(rows[0].more ? 'email_code_invalid' : 'email_code_ended');
+        }
+        await client.query('UPDATE cloud_email_codes SET proved_at=clock_timestamp() WHERE token_hash=$1', [hash]);
+      }
+      const known = (await client.query(`SELECT EXISTS(SELECT 1 FROM cloud_passkeys p WHERE p.account_id=c.account_id) AS passkey
+        FROM cloud_credentials c WHERE c.email=$1`, [held.email])).rows[0];
+      return known ? {account: true, passkey: known.passkey} : {account: false};
+    });
+    // Thrown out here, because undoing the transaction would give the try back.
+    if (answer instanceof Error) throw answer;
+    return answer;
   }
 }

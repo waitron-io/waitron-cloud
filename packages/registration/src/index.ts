@@ -355,7 +355,7 @@ export {readBillingVenue,readVenueHistory} from './billing-venues.ts';
 export {effectiveVenueLevel,levelAllows} from './venue-service-rules.ts';
 
 export {SignInCheckError, type SignInCheckMailer} from './sign-in-check.ts';
-export {EmailCodeStore, type EmailCodeMailer, type EmailCodeReply} from './email-code.ts';
+export {EmailCodeError, EmailCodeStore, type EmailCodeAnswer, type EmailCodeMailer, type EmailCodeReply} from './email-code.ts';
 
 export {AccountActionProofStore,AccountActionProofError,requireAccountActionProof} from './account-action-proof.ts';
 export {requireConnectionProof,requirePendingConnectionProof} from './connection-proof.ts';

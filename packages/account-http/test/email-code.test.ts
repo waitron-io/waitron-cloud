@@ -61,6 +61,13 @@ async function mails() {
 /** Moves every code back in time, as if this long had passed since it was asked for. */
 const later = (seconds: number) => db.pool.query(`UPDATE cloud_email_codes SET created_at=created_at-$1*interval '1 second',
   sent_at=sent_at-$1*interval '1 second',expires_at=expires_at-$1*interval '1 second'`, [seconds]);
+async function waitingOnLocks(wanted: number) {
+  const waiting = "SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'";
+  for (const until = performance.now() + 5000; (await db.secondPool.query(waiting, [db.schema])).rows[0].n < wanted;) {
+    assert.ok(performance.now() < until, `${wanted} calls wait on the code`);
+    await delay(10);
+  }
+}
 const count = async (table: string) => (await db.pool.query(`SELECT count(*)::int AS n FROM ${table}`)).rows[0].n;
 async function account(address = email) {
   const signup = new SignupStore(db.pool, db.outbox);
@@ -145,11 +152,7 @@ test('two presses at once after the wait send one email', async () => {
     await blocker.query('BEGIN');
     await blocker.query('SELECT 1 FROM cloud_email_codes FOR UPDATE');
     both = Promise.all([asked({token}), asked({token})]);
-    const waiting = "SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'";
-    for (const until = performance.now() + 5000; (await db.secondPool.query(waiting, [db.schema])).rows[0].n < 2;) {
-      assert.ok(performance.now() < until, 'both presses wait on the code');
-      await delay(10);
-    }
+    await waitingOnLocks(2);
   } finally { await blocker.query('COMMIT'); blocker.release(); }
   const replies = await both;
   assert.deepEqual(replies.map(reply => reply.token), [token, token]);
@@ -330,4 +333,119 @@ test('the token alone makes no account, and neither do token and code, through a
   await refused(await post('/login/email', {challengeToken: token, code, setupPairing: box}), 401, 'credentials_invalid');
   await refused(await post('/login', {email, password}), 401, 'credentials_invalid');
   assert.deepEqual([await count('cloud_accounts'), await count('cloud_sessions')], [0, 0]);
+});
+
+// Checking the code.
+const check = (body: Record<string, unknown>, options?: Parameters<typeof post>[2]) => post('/email-code/check', {setupPairing: box, ...body}, options);
+const attempts = async () => (await db.pool.query('SELECT attempts FROM cloud_email_codes ORDER BY created_at')).rows.map(row => row.attempts);
+/** A code asked for from this browser, with the six digits that only the email shows. */
+async function emailed(address = email, options?: Parameters<typeof post>[2]) {
+  const {token} = await asked({email: address}, options);
+  const mail = (await mails()).find(item => item.token === token);
+  return {token, code: mail!.code};
+}
+const wrongFor = (code: string, step = 1) => ((Number(code) + step) % 1_000_000).toString().padStart(6, '0');
+async function proved(address = email, options?: Parameters<typeof post>[2]) {
+  const {token, code} = await emailed(address, options), reply = await check({token, code}, options);
+  assert.equal(reply.status, 200, await reply.clone().text());
+  return {token, code};
+}
+async function says(reply: Response, status: number, body: unknown) {
+  assert.deepEqual([reply.status, await reply.json()], [status, body]);
+}
+const savedPasskey = () => db.pool.query(`WITH person AS (INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT id,sha256($2::text::bytea) FROM cloud_accounts RETURNING account_id)
+  INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up) SELECT $1,account_id,$2,$3,0,'multiDevice',true FROM person`, [randomUUID(), randomBytes(32).toString('base64url'), Buffer.from([1, 2, 3])]);
+
+test('the right code says whether the address has an account, and whether that has a passkey', async () => {
+  await says(await check(await emailed('new@example.test')), 200, {account: false});
+  await account();
+  await says(await check(await emailed()), 200, {account: true, passkey: false});
+  await savedPasskey();
+  await says(await check(await emailed()), 200, {account: true, passkey: true});
+});
+
+test('until the right code is entered, every address gets the same answers after the same wait', async () => {
+  await account();
+  await savedPasskey();
+  const pilot = createApp({signupEmail: email}), journeys = [];
+  for (const [address, target] of [[email, app], ['new@example.test', app], ['stranger@example.test', pilot]] as const) {
+    const {token} = await asked({email: address}, {target}), known = (await mails()).find(mail => mail.token === token)?.code;
+    const seen = [], wrong = wrongFor(known ?? '000000');
+    for (const [path, body, before] of [['check', {code: wrong}, 0], ['check', {}, 1],
+      ['check', {code: wrong}, 9], ['check', {code: wrong}, 10], ['check', {}, 10]] as const) {
+      await db.pool.query('UPDATE cloud_email_codes SET attempts=$1', [before]);
+      const started = performance.now(), reply = await post(`/email-code/${path}`, {token, setupPairing: box, ...body}, {target});
+      assert.ok(performance.now() - started >= 295, `${address} must wait as long as the others`);
+      const headers = Object.fromEntries(reply.headers); delete headers.date;
+      seen.push({status: reply.status, body: await reply.text(), headers});
+    }
+    journeys.push(seen);
+  }
+  const wrong = '{"error":"email_code_invalid"}', ended = '{"error":"email_code_ended"}';
+  assert.deepEqual(journeys[0]!.map(({status, body}) => [status, body]), [wrong, wrong, ended, ended, ended].map(body => [400, body]));
+  assert.deepEqual(journeys[1], journeys[0]);
+  assert.deepEqual(journeys[2], journeys[0]);
+});
+
+test('ten wrong tries end the code, whoever sends them, and a resend gives none back', async () => {
+  const {token, code} = await emailed();
+  for (let i = 1; i <= 6; i++) await refused(await check({token, code: wrongFor(code, i)}, {peer: `192.0.2.${i}`}), 400, 'email_code_invalid');
+  await later(61);
+  assert.equal((await asked({token})).token, token);
+  for (let i = 7; i <= 9; i++) await refused(await check({token, code: wrongFor(code, i)}), 400, 'email_code_invalid');
+  await refused(await check({token, code: wrongFor(code)}), 400, 'email_code_ended');
+  await refused(await check({token, code}), 400, 'email_code_ended');
+  assert.deepEqual(await attempts(), [10]);
+});
+
+test('the right code still works on the tenth try', async () => {
+  const {token, code} = await emailed();
+  await db.pool.query('UPDATE cloud_email_codes SET attempts=9');
+  await says(await check({token, code}), 200, {account: false});
+});
+
+test('tries sent at once cannot pass ten', async () => {
+  const {token, code} = await emailed(), blocker = await db.secondPool.connect();
+  let all: Promise<Response[]> | undefined;
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('UPDATE cloud_email_codes SET attempts=7');
+    all = Promise.all(Array.from({length: 6}, (_, i) => check({token, code: wrongFor(code, i + 1)})));
+    await waitingOnLocks(6);
+  } finally { await blocker.query('COMMIT'); blocker.release(); }
+  const bodies = (await Promise.all((await all).map(reply => reply.json()))).map(body => body.error).sort();
+  assert.deepEqual(bodies, [...Array(4).fill('email_code_ended'), ...Array(2).fill('email_code_invalid')]);
+  assert.deepEqual(await attempts(), [10]);
+  await refused(await check({token, code}), 400, 'email_code_ended');
+});
+
+test('an accepted token gives the same answer again without its code, until its 30 minutes end', async () => {
+  const {token} = await proved();
+  await says(await check({token}), 200, {account: false});
+  await says(await check({token, code: '000000'}), 200, {account: false});
+  assert.deepEqual(await attempts(), [0]);
+  await later(1801);
+  await refused(await check({token}), 400, 'email_code_ended');
+});
+
+test('a code that is over, used, unknown or for another token is refused', async () => {
+  const first = await emailed(), second = await emailed('other@example.test');
+  if (first.code !== second.code) await refused(await check({token: first.token, code: second.code}), 400, 'email_code_invalid');
+  await refused(await check({token: 'x'.repeat(43), code: first.code}), 400, 'email_code_ended');
+  await db.pool.query('UPDATE cloud_email_codes SET proved_at=clock_timestamp(),consumed_at=clock_timestamp()');
+  await refused(await check(first), 400, 'email_code_ended');
+  await db.pool.query('UPDATE cloud_email_codes SET proved_at=NULL,consumed_at=NULL');
+  await later(1801);
+  await refused(await check(first), 400, 'email_code_ended');
+});
+
+test('only a live request can check, and a malformed check spends no try', async () => {
+  const {token, code} = await emailed();
+  for (const body of [{code}, {token: 'short', code}, {token, code: '12345'}, {token, code: 123456}, {token, code, extra: 'x'}, {token, code, setupPairing: undefined}])
+    await refused(await check(body), 400, 'invalid_input');
+  await refused(await check({token, code: wrongFor(code)}, {headers: {origin: 'https://other.example.test'}}), 403, 'forbidden');
+  await refused(await check({token, code: wrongFor(code), setupPairing: {...box, state: 'x'.repeat(43)}}), 400, 'pairing_unavailable');
+  await db.pool.query("UPDATE setup_pairing_attempts SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour'");
+  await refused(await check({token, code}), 400, 'pairing_expired');
+  assert.deepEqual((await db.pool.query('SELECT attempts,proved_at FROM cloud_email_codes')).rows, [{attempts: 0, proved_at: null}]);
 });
