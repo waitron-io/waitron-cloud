@@ -87,7 +87,7 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
       'billing_payment_methods', 'billing_method_setups', 'billing_payment_observations', 'billing_prices',
       'billing_trials', 'billing_venues', 'billing_service_authority',
       'data_lifecycles', 'data_lifecycle_operations', 'data_lifecycle_effects',
-      'cloud_sign_in_checks', 'cloud_recognised_browsers', 'cloud_email_changes',
+      'cloud_sign_in_checks', 'cloud_email_codes', 'cloud_recognised_browsers', 'cloud_email_changes',
       'billing_allowance_versions', 'billing_allowance_reservations',
       'remote_traffic_processes', 'remote_traffic_samples', 'remote_traffic_coverage', 'remote_traffic_reports',
       'remote_country_zones', 'remote_certificate_orders',

@@ -164,6 +164,7 @@ DELETE FROM cloud_recognised_browsers;
 UPDATE cloud_factor_login_challenges SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_factor_enrolments SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_sign_in_checks SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE cloud_email_codes SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_email_changes SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE password_reset_requests SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_webauthn_ceremonies SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
