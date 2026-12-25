@@ -83,8 +83,9 @@ test('account HTTP uses the measured runner only for the four-job allocation', (
   const packages = job('packages');
   assert.match(packages, /if: matrix\.package == '@waitron-cloud\/account-http' && matrix\.shards == 4\n\s+run: [^\n]+ci-run-account-http-shard\.mjs/);
 });
-test('work jobs stop within eight minutes and planner/summary within two',()=>{
-  for (const name of ['root','typecheck','receipts','packages']) assert.match(job(name),/^    timeout-minutes: 8$/m);
+test('work jobs stop within eight minutes, account HTTP within twelve and planner/summary within two',()=>{
+  for (const name of ['root','typecheck','receipts']) assert.match(job(name),/^    timeout-minutes: 8$/m);
+  assert.match(job('packages'),/^    timeout-minutes: \$\{\{ matrix\.package == '@waitron-cloud\/account-http' && 12 \|\| 8 \}\}$/m);
   for (const name of ['changes','summary','documentation']) assert.match(job(name),/^    timeout-minutes: 2$/m);
 });
 test('browser setup is limited to browser packages and bounded across two attempts',()=>{

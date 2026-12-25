@@ -89,7 +89,8 @@ schedules and manual runs still need hand moves. [Everything open](backlog/dispo
 - The [nightly full backstop](ci-nightly.md) follows the owner's 4 November decision.
 - The owner's target remains at most five minutes per work job and about ten
   minutes per complete run, including setup and queueing; keep the eight-minute
-  work-job cap. Passing local checks do not establish hosted duration or savings.
+  work-job cap, except twelve for account HTTP (campaign watcher, 25 December 2026).
+  Passing local checks do not establish hosted duration or savings.
 - Pull requests test only the packages they change: “yes, same rule”; “if code in package
   X changes then run the tests for package X ... and then catch anything else in the
   nightlies.” (owner, recorded 9 November 2026). Omitting the audited root suites was
