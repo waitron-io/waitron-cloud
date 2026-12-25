@@ -257,7 +257,9 @@ async function fillAuthenticatorCode(page: Page) {
 
 test('the recovery codes stay on screen after the hour until their button is pressed', async t => {
   const {start, expire, open, signIn} = await setup(t);
-  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  const {context, page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  const device = await addVirtualAuthenticator(context, page);
+  t.after(() => device.close());
   await page.clock.install();
   await page.goto(authorizationUrl);
   await signIn(page);
@@ -297,6 +299,8 @@ for (const ending of ['restored', 'stopped'] as const)
   test(`a page leaving for a box that does not answer takes no presses until it is ${ending}`, async t => {
     const {start, expire, open, signIn} = await setup(t);
     const {context, page, calls} = await open(), {requestId, authorizationUrl} = await start();
+    const device = await addVirtualAuthenticator(context, page);
+    t.after(() => device.close());
     await page.route('https://box.example.test/**', () => { /* The box never answers. */ });
     let asked = 0;
     await page.route('**/api/account/pairing/cancel', route => asked++ ? route.abort() : route.continue());

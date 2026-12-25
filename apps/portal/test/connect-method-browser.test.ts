@@ -84,6 +84,7 @@ test('the first app shows its key, then its recovery codes, and only their butto
   const kit = await setup(t, {requireEnrollment: true}), opened = await kit.open(), {f} = kit, {context, page, calls} = opened;
   await context.grantPermissions(['clipboard-read', 'clipboard-write']);
   await page.clock.install();
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   await heading(page, c.connectAppTitle);
@@ -119,6 +120,7 @@ test('the first app shows its key, then its recovery codes, and only their butto
 test('a tap on the recovery codes is reported as use', async t => {
   const kit = await setup(t), opened = await kit.open(), {page} = opened;
   await page.clock.install();
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
@@ -181,6 +183,7 @@ test('a page that waits for the first passkey returns to the box when the hour e
 
 test('a session that ended on the recovery codes goes to the box as expired', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
@@ -227,6 +230,7 @@ test('a device that cannot make a passkey starts with the app again after a new 
 
 test('an app saved without its reply says that it is on, and its button goes to the box', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
@@ -293,6 +297,7 @@ for (const [saved, next, read] of [['app', 'app', 'lost'], ['app', 'passkey', 'l
 
 test('an app switched on by a request that is answered as lapsed says that it is on', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
@@ -335,6 +340,7 @@ for (const next of ['passkey', 'app'] as const)
 
 test('a reload on the app key starts again and can finish', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   const old = await fillAppCode(page);
@@ -350,6 +356,7 @@ test('a reload on the app key starts again and can finish', async t => {
 
 test('a reload on the recovery codes goes on to the box by itself', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
@@ -408,6 +415,7 @@ test('an account that already has a passkey adds another, then signs in with one
 
 test('an app set-up that lapsed shows its sentence with a new key', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectUseApp);
   const old = await fillAppCode(page);
@@ -487,6 +495,7 @@ test('a return that fails after the passkey is saved is tried again without a se
 
 test('cancelling on the passkey page tells the box so', async t => {
   const kit = await setup(t), opened = await kit.open(), {page} = opened;
+  await device(t, opened);
   await reachFirstMethod(kit, opened);
   await press(page, c.connectCancel);
   assert.equal((await returned(page)).get('error'), 'access_denied');
