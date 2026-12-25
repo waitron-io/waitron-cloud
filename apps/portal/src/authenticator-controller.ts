@@ -72,6 +72,7 @@ export class AuthenticatorController {
     }
     // An uncertain completion may have consumed its proof; only a session read can reconcile it.
     if(result.status===0||result.status>=500){this.challenge=undefined;this.error='factorLoginUncertain';this.#changed();return 'reconcile';}
+    if(email&&setupPairing&&result.code==='pairing_unavailable')this.error='connectTaken';
     if(result.status===401&&email){this.error='emailCheckInvalid';this.#changed();return false;}
     if(result.status===401){this.challenge=undefined;this.#changed();return 'reconcile';}this.#changed();return false;
   }

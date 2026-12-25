@@ -134,3 +134,64 @@ test('Start sign-in again leaves the recovery step for the sign-in, and cancelli
   await press(page, c.pairSetupBack);
   assert.equal((await returned(page)).get('error'), 'access_denied');
 });
+
+for (const locale of ['en', 'es'] as const)
+  test(`${locale}: the emailed-code page says that someone else took the request, and nothing more`, async t => {
+    const {page, signIn, c} = await lostPasskey(t, {codes: false, locale});
+    await page.route('**/api/account/login/email', route => route.fulfill({status: 400, json: {error: 'pairing_unavailable'}}));
+    await signIn(page);
+    await page.getByText(c.connectTaken, {exact: true}).waitFor();
+    assert.deepEqual(await redLines(page), [c.connectTaken]);
+  });
+
+for (const step of ['emailed', 'recovery'] as const)
+  for (const [name, reply, sentence] of [
+    ['a request the box already used', undefined, 'connectTaken'],
+    ['no connection', 'abort', 'requestFailed'],
+  ] as const)
+    test(`a refused cancellation on the ${step}-code page says only what happened: ${name}`, async t => {
+      const kit = await lostPasskey(t, {codes: step === 'recovery'}), {f, page, requestId, c} = kit;
+      if (step === 'emailed') await page.route('**/api/account/login/email', route => route.fulfill({status: 401, json: {error: 'credentials_invalid'}}));
+      await kit.signIn(page);
+      await page.getByRole('heading', {name: step === 'emailed' ? c.emailCheckTitle : c.factorRecovery, exact: true}).waitFor();
+      await page.locator('#submit:not([loading])').waitFor();
+      if (reply) await page.route('**/api/account/pairing/cancel', route => route.abort());
+      else await f.db.pool.query('UPDATE setup_pairing_attempts SET redeemed_at=clock_timestamp() WHERE id=$1', [requestId]);
+      await press(page, c.pairSetupBack);
+      await page.getByText(c[sentence], {exact: true}).waitFor();
+      assert.equal(await page.getByText(c.pairUnavailable, {exact: true}).count(), 0);
+    });
+
+test('a request the box already used is said on the recovery step when the hour ends, and the code still signs in', async t => {
+  const kit = await lostPasskey(t), {f, page, requestId, codes, c} = kit;
+  await page.clock.install();
+  await kit.signIn(page);
+  await page.getByRole('heading', {name: c.factorRecovery, exact: true}).waitFor();
+  await f.db.pool.query('UPDATE setup_pairing_attempts SET redeemed_at=clock_timestamp() WHERE id=$1', [requestId]);
+  await page.clock.setSystemTime(Date.now() + 61 * 60_000);
+  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+  await page.getByText(c.connectTaken, {exact: true}).waitFor();
+  assert.deepEqual(await redLines(page), [c.connectTaken]);
+  await page.locator('input[name=factorProof]').fill(codes[0]!);
+  await press(page, c.factorVerify);
+  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+});
+
+for (const step of ['recovery', 'email'] as const)
+  test(`when the reply to the ${step === 'email' ? 'emailed' : 'recovery'} code and the next call are both lost, the page's own button goes on to the box`, async t => {
+    const kit = await lostPasskey(t, {codes: step === 'recovery'}), {f, page, c} = kit;
+    await page.route('**/api/account/pairing/authorize', route => route.abort('internetdisconnected'), {times: 1});
+    f.loseAccountReply(step === 'email' ? '/login/email' : '/login/recovery', 'body');
+    await kit.signIn(page);
+    if (step === 'recovery') {
+      await page.getByRole('heading', {name: c.factorRecovery, exact: true}).waitFor();
+      await page.locator('input[name=factorProof]').fill(kit.codes[0]!);
+      await press(page, c.factorVerify);
+      await page.getByText(c.requestFailed, {exact: true}).waitFor();
+      await press(page, c.factorVerify);
+    } else {
+      await page.getByText(c.pairSetupSignInAgain, {exact: true}).waitFor();
+      await page.locator('main').getByRole('link', {name: c.login, exact: true}).click();
+    }
+    assert.ok((await returned(page)).get('code'));
+  });

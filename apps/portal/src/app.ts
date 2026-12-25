@@ -95,6 +95,8 @@ export class PortalApp {
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
+  /** The reply to a sign-in was lost and so was the next answer, so the sign-in may already be tied to the request. */
+  #tieUnsure = false;
   #setupEndsAt = 0;
   #setupTimer: ReturnType<typeof setTimeout> | undefined;
   #setupReturn: Promise<boolean> | undefined;
@@ -563,6 +565,7 @@ export class PortalApp {
         this.draw();
       });
     } else if (this.sessionPage) void this.session.check();
+    if (path === '/login' && this.#tieUnsure) void this.returnToSetup(false, true);
     this.#offerPasskeys();
   }
   follow(event: MouseEvent, path: string, skipCurrent = false) {
@@ -898,6 +901,7 @@ export class PortalApp {
       // The lost reply may have tied the sign-in, and only Cloud knows.
       await this.returnToSetup(false, true);
       if (route !== this.#route || this.pending) return;
+      this.#tieUnsure = this.connect.returnError !== 'connectTaken';
       if ('recoveryRequired' in challenge) result = false;
     }
     if (this.setupPairing && (result === 'authenticated' || result === 'reconcile')) {
@@ -924,6 +928,11 @@ export class PortalApp {
     if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     this.readFields();
     this.error = undefined;
+    if (this.#tieUnsure) {
+      const route = this.#route;
+      await this.returnToSetup(false, true);
+      if (route !== this.#route || this.pending) return;
+    }
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
     const challenge = this.authenticator.challenge;
     const result = await this.authenticator.completeLogin(this.setupPairing);
