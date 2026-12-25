@@ -250,8 +250,9 @@ test('a code refused five minutes after the recovery step opened says that the s
 });
 
 test('the first page of a waiting box says nothing about sign-in methods', async t => {
-  const {page} = await lostPasskey(t);
-  assert.deepEqual(await page.locator('form .help').allTextContents(), []);
+  const {page, c} = await lostPasskey(t);
+  // A browser without passkeys, such as CI's, says so beside its passkey button.
+  assert.deepEqual((await page.locator('form .help').allTextContents()).filter(text => text !== c.passkeyUnsupported), []);
 });
 
 /** Cloud has tied the sign-in to the request, but the call for the return code got no answer. */
