@@ -47,7 +47,7 @@ export class AuthenticatorFactorStore {
   }
   #policyReady(): FactorManagementPolicy {
     const p=this.#policy;
-    if (!p || !Number.isSafeInteger(p.pendingLifetimeMs) || p.pendingLifetimeMs<1 || p.pendingLifetimeMs>300_000
+    if (!p || !Number.isSafeInteger(p.pendingLifetimeMs) || p.pendingLifetimeMs<1 || p.pendingLifetimeMs>900_000
       || !Number.isSafeInteger(p.enrolmentAttempts) || p.enrolmentAttempts<1 || p.enrolmentAttempts>2147483647)
       throw new FactorManagementError('temporarily_unavailable');
     return p;

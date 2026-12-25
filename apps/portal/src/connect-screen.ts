@@ -5,7 +5,7 @@ import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-spinner';
 import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
-import {confirmationField, factorQrCode} from './authenticator-screen.ts';
+import {appStoreLinks, confirmationField, factorQrCode} from './authenticator-screen.ts';
 
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
@@ -35,7 +35,7 @@ function page(app: PortalApp, redLine: () => string) {
   const cancel = html`<hr><wt-form-actions class="in-place" .error=${app.error === 'pairUnavailable' && app.returnRow === 'back' ? c[flow.returnError] : ''}>
     <button type="button" slot="start" class="text-button" ?disabled=${app.pending || keys.pending || f.pending || !!flow.returnWaiting}
       @click=${() => { void app.returnToSetup(true); }}>${c.pairSetupBack}</button></wt-form-actions>`;
-  if (f.enrolment) return html`<p>${c.connectAppHelp}</p>
+  if (f.enrolment) return html`<p>${c.connectAppHelp}</p>${appStoreLinks(c)}
     <code class="factor-secret">${f.enrolment.secret}</code>
     <wt-form-actions class="in-place" stacked>${button(c.connectAppCopy, () => flow.copyKey())}</wt-form-actions>
     <p class="connect-copied" role="status">${flow.copied ? c[flow.copied] : nothing}</p>

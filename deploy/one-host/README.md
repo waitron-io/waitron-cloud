@@ -74,7 +74,7 @@ Cloud sends a signup link, or an emailed code for connecting a box, to that addr
 
 While the address is set, a person invited to take over a business cannot create an account. You can name one address only.
 
-Keep `CLOUD_FACTOR_POLICY` from the sample file, which holds the [Spain sign-in policy](../../docs/superpowers/plans/2026-11-30-d667-spain-layout-build.md#spain-sign-in-policy). Without it, a correct password in a new browser gets a 503 because Cloud cannot send the sign-in code.
+Keep `CLOUD_FACTOR_POLICY` from the sample file, which holds the [Spain sign-in policy](../../docs/superpowers/plans/2026-11-30-d667-spain-layout-build.md#spain-sign-in-policy). Without it, a correct password in a new browser gets a 503 because Cloud cannot send the sign-in code. An account service older than the sample gives the same 503, so [update it before you change this line](../../docs/authenticator-app.md#configure-a-local-account-worker).
 
 ## Rehearse demo and preparation venues
 

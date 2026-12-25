@@ -327,6 +327,14 @@ test('factor configuration has strict independent keys and policy while bad inpu
   await refusal(await request('/login',{email:owner.email,password},{app:target}),503,'temporarily_unavailable');
 });
 
+test('an app key may last 15 minutes, while finishing a sign-in stays at five at most',()=>{
+  const parsed=(lifetimes:Partial<typeof policy>)=>configuration.factorConfigFromEnv({CLOUD_FACTOR_POLICY:JSON.stringify({...policy,...lifetimes})}).policy;
+  assert.equal(parsed({pendingLifetimeMs:900000})?.pendingLifetimeMs,900000);
+  assert.equal(parsed({pendingLifetimeMs:900001}),null);
+  assert.equal(parsed({loginLifetimeMs:300000,pendingLifetimeMs:900000})?.loginLifetimeMs,300000);
+  for(const loginLifetimeMs of [300001,900000])assert.equal(parsed({loginLifetimeMs,pendingLifetimeMs:900000}),null);
+});
+
 for(const reason of ['expired','consumed','superseded'] as const)test(`HTTP ${reason} setup gives restart guidance without clearing the session`,async()=>{
   const owner=await account(),headers=await signIn(owner.email);
   const begun=await request('/authenticator/begin',{},{headers});assert.equal(begun.status,200);

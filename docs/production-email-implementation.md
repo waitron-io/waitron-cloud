@@ -99,13 +99,15 @@ Each item needs the owner's approval first. The commands shown only read, except
 `create-email-identity` in item 4. Run the Amazon ones signed in to the Production account.
 
 1. **Sign-in policy.** Check and set `CLOUD_FACTOR_POLICY` on the live account service before
-   the first signup. Without it, a correct password in a new browser gets a 503. This prints
-   whether it is set; if it is not, copy the line from the
-   [sample settings](../deploy/one-host/.env.example) and run the one-host `up` command again.
+   the first signup. If it is missing or the server refuses it, a correct password in a new
+   browser gets a 503. The command below prints `accepted` or `missing or refused`. If it is not
+   accepted, set `CLOUD_IMAGE` to an image built from this version of the code, copy the line from
+   the [sample settings](../deploy/one-host/.env.example), run the one-host `up` command and check
+   again.
 
    ```sh
    docker compose --env-file "$HOME/.config/waitron-one-host/.env" -f deploy/one-host/compose.yaml \
-     exec account node -p 'process.env.CLOUD_FACTOR_POLICY ? "set" : "not set"'
+     exec account node --input-type=module -e 'const {factorConfigFromEnv} = await import("./packages/account-http/src/config.ts"); console.log(factorConfigFromEnv(process.env).policy ? "accepted" : "missing or refused")'
    ```
 
 2. **Paris sending.** The email worker accepts one Paris settings file, approved by the

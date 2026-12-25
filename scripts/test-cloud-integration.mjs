@@ -780,7 +780,7 @@ async function runClients({image, waitronImage, revision, verificationTarget, pr
         own: id => {owned.push(id); record('container', id);}})), baseImage: waitronImage};
       if (kubernetes) return;
       const limit = {limit: 20, windowSeconds: 60};
-      const factorPolicy = JSON.stringify({loginLifetimeMs: 300000, pendingLifetimeMs: 300000,
+      const factorPolicy = JSON.stringify({loginLifetimeMs: 300000, pendingLifetimeMs: 900000,
         challengeAttempts: 5, enrolmentAttempts: 5, loginAccount: limit, completeIp: limit, completeAccount: limit,
         completeChallenge: limit, manageIp: limit, manageAccount: limit});
       await writeFile(override, `name: ${project}\nservices:\n  gateway-manifest:\n    environment:\n      CLOUD_TEST_SERVICE_PLANS: "${paidRemote ? 1 : 0}"\n  account:\n    environment:\n      CLOUD_TEST_SERVICE_PLANS: "1"\n${paidExitDownload ? `      CLOUD_FACTOR_POLICY: '${factorPolicy}'\n      CLOUD_EXIT_STAGE_ROOT: /run/backup-stage\n      CLOUD_EXIT_RANGE_DOWNLOADS: \"1\"\n    volumes:\n      - type: bind\n        source: ${exitScratch.accountStage}\n        target: /run/backup-stage\n        bind:\n          create_host_path: false\n` : ''}  storage:\n    environment:\n      CLOUD_TEST_SERVICE_PLANS: "1"\n    ports: !override ["127.0.0.1::8333"]\n  postgres:\n    ports: !override ["127.0.0.1::5432"]\n  mailpit:\n    ports: !override ["127.0.0.1::1025", "127.0.0.1::8025"]\n  proxy:\n    ports: !override ["127.0.0.1::3000"]\n  gateway:\n    ports: !override ["127.0.0.1::443", "127.0.0.1::51820/udp"]\n`, {mode: 0o600});
