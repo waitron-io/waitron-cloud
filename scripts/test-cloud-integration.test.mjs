@@ -52,6 +52,43 @@ test('one failed owned cleanup cannot leave other removable resources behind', a
   } finally {await rm(root, {recursive: true, force: true});}
 });
 
+function backupsPage(hidden) {
+  const pressed = [];
+  const file = {
+    isVisible: async () => !hidden,
+    async waitFor({state}) {if (state === 'visible' && hidden) throw Error('still hidden');},
+  };
+  return {file, pressed, page: {
+    locator: selector => selector === '[data-point="point-1"]' ? file : undefined,
+    getByRole: (role, {name, exact}) => ({first: () => ({async click() {
+      pressed.push([role, name, exact]); hidden = false;
+    }})}),
+  }};
+}
+
+test('an older backup is reached by pressing Older backups', async () => {
+  const {showExitFile} = await load();
+  const {page, file, pressed} = backupsPage(true);
+  assert.deepEqual(await showExitFile(page, 'point-1', true), {file, olderBackupsPressed: true});
+  assert.deepEqual(pressed, [['button', 'Older backups', true]]);
+});
+
+test('the newest backup is shown without pressing Older backups', async () => {
+  const {showExitFile} = await load();
+  const {page, file, pressed} = backupsPage(false);
+  assert.deepEqual(await showExitFile(page, 'point-1', false), {file, olderBackupsPressed: false});
+  assert.deepEqual(pressed, []);
+});
+
+test('a backup in the wrong place stops the rehearsal instead of skipping the button', async () => {
+  const {showExitFile} = await load();
+  for (const older of [true, false]) {
+    const {page, pressed} = backupsPage(!older);
+    await assert.rejects(showExitFile(page, 'point-1', older), /integration\.exit_file_place/);
+    assert.deepEqual(pressed, []);
+  }
+});
+
 const wrongCode = {status: 401, body: {error: 'credentials_invalid'}};
 async function signInWith({codes, replies, noMail = Error('integration.mail_missing'), signal}) {
   const {createObserverLogin} = await load();

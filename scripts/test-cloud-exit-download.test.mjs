@@ -44,6 +44,11 @@ test('a test venue owner saves SQLite, opens the backup with one master key, and
   const window = snapshot.exitRecovery;
   assert.ok(window?.retainedSnapshotUnchanged);
   assert.equal(window.olderSnapshotRead, true);
+  assert.equal(window.olderBackups?.pressed, true, 'the browser pressed Older backups before Download');
+  assert.equal(window.olderBackups.database.olderBackupsPressed, true, 'the browser pressed Older backups before Download database');
+  assert.equal(window.olderBackups.database.sqliteIntegrity, 'ok');
+  assert.equal(window.olderBackups.database.sha256, database.sha256);
+  assert.ok(Date.parse(window.olderBackups.savedAt) < Date.parse(window.deadlineAt), 'the older backup was saved before the deadline');
   const secondsLeft = (Date.parse(window.deadlineAt) - Date.parse(window.cleanupFinishedAt)) / 1000;
   assert.ok(secondsLeft > 0 && secondsLeft <= 90, 'cleanup finished during the last 90 seconds');
   assert.equal(Date.parse(window.deadlineAt) - Date.parse(window.effectiveEndAt), 90 * 24 * 60 * 60 * 1000);

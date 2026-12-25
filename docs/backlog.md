@@ -185,7 +185,8 @@ practice backups for 30 days. In local English and Spanish browser tests, the se
 or database downloads when you confirm your sign-in (D769). If Cloud could not check your
 sign-in and you used **Try again**, press Download again after confirming.
 Deployment configuration and the joint restore
-rehearsal remain open. Test Cloud also rehearses the 90-day deadline. Open: support and machine-key controls before a real exit, paid-month cancellation,
+rehearsal remain open. The Test Cloud rehearsal also covers the 90-day deadline. Before the
+deadline, it saves a backup from **Older backups** in a browser (D772). Open: support and machine-key controls before a real exit, paid-month cancellation,
 the external vault archive format, sealing and deletion, slice 5's production enforcement, and all six
 lawyer questions. AI sending and the final destruction step stay disabled.
 [Decisions, limits and open work](backlog/data-protection.md).
