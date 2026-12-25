@@ -6,9 +6,8 @@ import type {captureStaffEmailProof} from './links.ts';
 import type {Copy} from './locale.ts';
 
 const refusal:Record<string,keyof Copy>={
-  relay_disabled:'staffEmailDisabled',grant_unavailable:'staffEmailOwner',forbidden:'staffEmailOwner',
-  origin_unverified:'staffEmailReopen',invalid_input:'staffEmailReopen',
-  grant_conflict:'staffEmailCheck',
+  relay_disabled:'staffEmailDisabled',grant_unavailable:'staffEmailOwner',forbidden:'staffEmailReopen',
+  origin_unverified:'staffEmailReopen',invalid_input:'staffEmailReopen',grant_conflict:'staffEmailReopen',
 };
 
 export class StaffEmailConsent {
@@ -17,7 +16,8 @@ export class StaffEmailConsent {
   #accountId:string|undefined;
   #request:AbortController|undefined;
   preview:StaffEmailPreview|undefined;
-  notice:keyof Copy|undefined;
+  approved:StaffEmailPreview|undefined;
+  refusal:keyof Copy|undefined;
   consent=false;
   readonly #draw:()=>void;
   constructor(draw:()=>void){this.#draw=draw;}
@@ -30,7 +30,7 @@ export class StaffEmailConsent {
   get canApprove(){return !!this.#proof&&!!this.preview&&this.consent&&!this.pending&&!this.expiry;}
   open(proof?:ReturnType<typeof captureStaffEmailProof>){
     this.#request?.abort();this.#request=undefined;this.#accountId=undefined;
-    this.#csrf=undefined;this.#proof=proof;this.preview=undefined;this.consent=false;this.notice=undefined;
+    this.#csrf=undefined;this.#proof=proof;this.preview=this.approved=undefined;this.consent=false;this.refusal=undefined;
   }
   account(accountId:string|undefined) {
     if(this.#accountId===accountId)return;
@@ -53,11 +53,15 @@ export class StaffEmailConsent {
     const reply=await accountRequest<StaffEmailPreview>('/staff-email/'+action,body,request.signal,this.#csrf);
     if(this.#request!==request)return;
     this.#request=undefined;
-    const enabled=this.preview?.pilotEndsAt?'staffEmailEnabled':'liveEmailEnabled';
     if(reply.ok&&action==='preview')this.preview=reply.value;
     else {
+      const {preview}=this,accountId=this.#accountId;
       this.open();
-      this.notice=reply.ok?enabled:refusal[reply.code]??(action==='approve'?'staffEmailCheck':'staffEmailReopen');
+      if(reply.ok){
+        this.approved=preview;
+        // Kept so that another account signing in clears the restaurant's name.
+        this.#accountId=accountId;
+      }else this.refusal=refusal[reply.code]??(action==='approve'?'pairUncertain':'requestFailed');
     }
     this.#draw();
   }
@@ -65,19 +69,20 @@ export class StaffEmailConsent {
 
 export function staffEmailScreen(app:PortalApp){
   const {staffEmail:consent,copy:c}=app;
-  const preview=consent.preview;
+  const {preview,approved}=consent,restaurant=preview??approved;
   // Only a practice restaurant's permission has an end date.
   const ends=preview?.pilotEndsAt;
-  const feedback=consent.notice??consent.expiry??(!preview&&!consent.pending?'staffEmailReopen':undefined);
-  return html`<div role="status">${feedback?html`<p>${c[feedback]}</p>`:nothing}</div>
-    ${preview?html`<h2>${preview.venueName??c.venueTitle}</h2>
-      <p>${ends?c.staffEmailDescription:c.liveEmailDescription}</p>
+  const refused=consent.refusal??consent.expiry??(!restaurant&&!consent.pending?'staffEmailReopen':undefined);
+  const error=refused?c[refused]:'';
+  return html`${restaurant?html`<h2>${restaurant.venueName??c.venueTitle}</h2>`:nothing}
+    <div role="status">${approved?html`<p>${c.staffEmailEnabled}</p>`:nothing}</div>
+    ${preview?html`<p>${ends?c.staffEmailDescription:c.liveEmailDescription}</p>
       ${ends?html`<p>${c.staffEmailPilot} <time datetime=${ends}>${formatDateTime(ends,app.locale)}</time></p>`:nothing}
-      <p><input id="staff-email-consent" name="consent" type="checkbox" required
+      <label class="disclosure"><input name="consent" type="checkbox" required
         .checked=${consent.consent} ?disabled=${consent.pending||!!consent.expiry}
-        @change=${(event:Event)=>{consent.consent=(event.target as HTMLInputElement).checked;app.draw();}}>
-        <label for="staff-email-consent">${ends?c.staffEmailConsent:c.liveEmailConsent}</label></p>
-      <wt-form-actions><wt-button id="submit" variant="primary" .disabled=${!consent.canApprove} .loading=${consent.pending}
-        @click=${()=>void consent.approve()}>${ends?c.staffEmailTitle:c.liveEmailApprove}</wt-button></wt-form-actions>`
+        @change=${(event:Event)=>{consent.consent=(event.target as HTMLInputElement).checked;app.draw();}}> ${ends?c.staffEmailConsent:c.liveEmailConsent}</label>
+      <wt-form-actions .error=${error}><wt-button id="submit" variant="primary" .disabled=${!consent.canApprove} .loading=${consent.pending}
+        @click=${()=>void consent.approve()}>${c.staffEmailApprove}</wt-button></wt-form-actions>`
+      :error?html`<wt-form-actions class="in-place" .error=${error}></wt-form-actions>`
       :consent.pending?html`<wt-spinner .label=${c.checking}></wt-spinner>`:nothing}`;
 }

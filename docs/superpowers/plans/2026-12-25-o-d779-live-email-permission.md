@@ -325,11 +325,22 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 |---|---|---|
 | Description, first sentence (approved) | Waitron Cloud sends this restaurant's emails, unless it has its own mail server. | Waitron Cloud envía los correos de este restaurante, salvo que tenga su propio servidor de correo. |
 | Description, second sentence (the watcher's rule of 25 December) | Cloud's emails are in Spanish or English. | Los correos de Cloud están en español o en inglés. |
-| Tick box | I agree that Waitron Cloud sends this restaurant's emails. | Acepto que Waitron Cloud envíe los correos de este restaurante. |
-| Button | Send emails with Waitron Cloud | Enviar los correos con Waitron Cloud |
-| Done | Waitron Cloud now sends this restaurant's emails. | Waitron Cloud ya envía los correos de este restaurante. |
+| Tick box | I agree to Waitron Cloud sending this restaurant's emails, including messages to guests and invoices. | Acepto que Waitron Cloud envíe los correos de este restaurante, incluidos los mensajes a los clientes y las facturas. |
 
-  The page's own title comes from `accountPages` before Cloud has answered, so it stays as it is.
+  These are the same for a practice restaurant (lane P's first read, and the watcher, 25 December 23:33):
+
+| Use | English | Spanish |
+|---|---|---|
+| Title | Email through Waitron Cloud | Correo a través de Waitron Cloud |
+| Button | Enable Cloud email | Activar el correo en Cloud |
+| Done, under the restaurant's name | Cloud email is on. Go back to System → Email on your box. | El correo en Cloud está activado. Vuelve a Sistema → Correo en tu servidor. |
+| Refused: `relay_disabled`, or the pilot has ended | Cloud email is not available. | El correo en Cloud no está disponible. |
+| Refused: `grant_unavailable` | This account does not own this restaurant, or its box is not connected to Waitron Cloud. | Esta cuenta no es la titular de este restaurante, o su servidor no está conectado a Waitron Cloud. |
+| Refused: `forbidden`, `origin_unverified`, `invalid_input`, `grant_conflict`, an expired link or none | This page is no longer valid. | Esta página ya no es válida. |
+| Any other failure while loading | Request unsuccessful, please try again. | No se ha podido completar la solicitud. Vuelve a intentarlo. |
+| Any other failure after the press | We could not confirm the approval. | No hemos podido confirmar la aprobación. |
+
+  A refusal is the red error line: above the button while the form shows, otherwise on a row of its own. Nobody live has agreed yet, so `live-2026-12-25` stays.
 - [ ] **Step 4:** Run the test again. Then look at the page: English and Spanish, light and dark, 390 and 1280 wide. The words, except the first sentence, are proposed: show them with the pictures before landing.
 - [ ] **Step 5:** Commit: `Show a live restaurant what it agrees to`.
 
@@ -358,6 +369,18 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 | `account-http/test/installations.test.ts:79-81`: a replaced practice box states its private address after Go live | `401 invalid_proof` | `403 {error: 'revoked', wentLive: true}` | Row 5 makes that question valid for a live restaurant, so the box gets the answer it already gets without an address (`:83`). It is given nothing: its signature is checked first, and the forged request stays `401` (reader) | 5 |
 | `registration/test/installations.test.ts:77`, `:101`, `:121`; `deploy/test-cloud/free-services-relay.test.mjs:165`, `:227` | An enabled permission without `remoteLinks` | With `remoteLinks: true` | The announcement | 6 |
 | The pinned migration lists of Task 1 | 129 | 130 | One more migration | 1 |
+| `apps/portal/test/staff-email-browser.test.ts:12`: live tick box words | I agree that Waitron Cloud sends this restaurant's emails. | I agree to Waitron Cloud sending this restaurant's emails, including messages to guests and invoices. | Change 3 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:58`: the button | Live: "Send emails with Waitron Cloud"; practice: "Enable Cloud staff email" | Both: "Enable Cloud email" | Change 2 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:73`: practice, done | Status line contains "Cloud staff email is on" | Status line is exactly "Cloud email is on. Go back to System → Email on your box." | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:76`: live, done | "Waitron Cloud now sends this restaurant's emails." | The same done line as practice | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:82`: `session-changed` (`forbidden`) | Status line contains "Sign in as the venue owner" | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:86`: `account-changed` | Status line contains "Open this page again from your box" | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:91`: `expired` | Status line contains "Open this page again from your box" | Error line is exactly "This page is no longer valid.", in the button's row | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:94`: `pilot-ended` (`relay_disabled`) | "Set up your mail server on the box" anywhere | Error line is exactly "Cloud email is not available." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:95`: `sign-in` (no link left) | "Open this page again from your box" anywhere | Error line is exactly "This page is no longer valid." | Changes 5 and 6 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:95`: `bad-date` (an answer the page cannot read) | "Open this page again from your box" anywhere | Error line is exactly "Request unsuccessful, please try again." | Changes 5 and 6: any other failure while loading (lane P's read, watcher 25 Dec 23:33) | 9 |
+
+The portal's line numbers are those before the change.
 
 The reader ran the whole `account-http` suite against a trial (1,587 tests): only `:79-81` changed.
 
