@@ -1015,7 +1015,12 @@ export class PortalApp {
     const result = await this.passkeys.signIn(autofill, false, this.setupPairing);
     if (route !== this.#route) return;
     if (!result) { if (!autofill && this.passkeys.error) this.#focusUnlessTyping(); return; }
-    if (this.setupPairing) { await this.returnToSetup(false, false, true); return; }
+    if (this.setupPairing) {
+      // This session holds the request now, so only the return can be tried again, not another sign-in.
+      if (result === 'authenticated' && this.connect.stage) this.connect.tie(true);
+      await this.returnToSetup(false, false, !this.connect.tied);
+      return;
+    }
     this.session.dispose(); this.session = this.#session();
     if (result === 'authenticated') { this.navigate(this.#signedInPath()); return; }
     await this.session.check();

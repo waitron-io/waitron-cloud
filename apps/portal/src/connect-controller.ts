@@ -27,7 +27,9 @@ export class ConnectController {
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
-  #stage: 'checking' | 'unchecked' | 'ended' | 'create' | 'choose' | undefined;
+  #stage: 'checking' | 'unchecked' | 'ended' | 'create' | 'choose' | 'password' | undefined;
+  /** The account has a passkey, which only a right emailed code may say. */
+  hasPasskey = false;
   #proof: EmailProof | undefined;
   #proofWaitUntil = 0;
   readonly #app: PortalApp;
@@ -36,7 +38,7 @@ export class ConnectController {
   reset() { this.#stage = this.#proof = undefined; this.tied = this.#bySignIn = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
   /** The shared controllers use one sentence for several of Cloud's answers, which these pages tell apart. */
   heard(path: string, reply: ApiResult<unknown>) {
-    if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path === '/passkeys/registration/options' || this.prompted);
+    if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path.endsWith('/options') || this.prompted);
     if (!path.startsWith('/pairing/')) return;
     this.#returnUntil = reply.ok ? 0 : performance.now() + reply.retryAfterMs;
     this.returnError = reply.ok ? 'requestFailed' : reply.status === 429 ? 'limited'
@@ -78,7 +80,10 @@ export class ConnectController {
     const reply = await this.#check(proof);
     if (proof !== this.#proof) return;
     app.error = undefined;
-    if (reply.ok) this.#stage = reply.value.account ? 'choose' : 'create';
+    if (reply.ok) {
+      this.#stage = reply.value.account ? 'choose' : 'create';
+      this.hasPasskey = reply.value.passkey === true;
+    }
     // An ended request already takes the page back to the box.
     else if (reply.code !== 'pairing_expired' && !this.#proofEnded(reply)) { this.#stage = 'unchecked'; this.#refuse(reply); }
     app.draw();
@@ -122,7 +127,8 @@ export class ConnectController {
     const token = lost ? await this.#check(proof) : reply;
     if (proof !== this.#proof) return;
     app.pending = false;
-    if (reply.code === 'password_compromised') app.errors.password = 'passwordCompromised';
+    if (reply.code === 'credentials_invalid') { app.error = 'credentials'; app.fields.password = ''; }
+    else if (reply.code === 'password_compromised') app.errors.password = 'passwordCompromised';
     else if (reply.code !== 'pairing_expired' && !this.#proofEnded(token)) this.#refuse(reply);
   }
   async #accepted(answer?: CodeSignIn) {
@@ -133,6 +139,23 @@ export class ConnectController {
     this.#stage = undefined;
   }
   #forgetProof() { forgetEmailProof(); this.#proof = undefined; }
+  async usePasskey() {
+    const app = this.#app;
+    await app.signInWithPasskey();
+    if (this.stage !== 'choose' || app.passkeys.notice !== 'passkeyCancelled') return;
+    const button = app.root.querySelector<WtButton>('#connect-passkey');
+    await button?.updateComplete;
+    button?.focus();
+  }
+  async usePassword(use = true) {
+    const app = this.#app;
+    this.#stage = use ? 'password' : 'choose';
+    app.error = app.passkeys.error = app.passkeys.notice = undefined;
+    app.errors = {};
+    app.fields.password = '';
+    app.draw();
+    if (use) await this.#focusPassword(); else app.focusHeading();
+  }
   /** Leaves for the ordinary sign-in of a waiting box, where any address can be used. */
   signInAfresh() {
     this.#forgetProof();
@@ -148,11 +171,12 @@ export class ConnectController {
     return true;
   }
   title(): string {
-    if (this.stage) return this.#app.copy[this.stage === 'create' ? 'connectCreateTitle' : 'pairSetupSignIn'];
+    if (this.stage) return this.#app.copy[this.stage === 'create' ? 'connectCreateTitle' : this.stage === 'choose' || this.stage === 'password' ? 'connectKnownTitle' : 'pairSetupSignIn'];
     const {copy: c, factorCodes, authenticator} = this.#app;
     return factorCodes.length ? c.factorCodesTitle : authenticator.enrolment ? c.connectAppTitle : this.#bySignIn ? c.pairSetupSignIn : c.connectTitle;
   }
   tie(bySignIn = false) {
+    this.#forgetProof();
     this.tied = true;
     this.#bySignIn = bySignIn;
     // A reload from here carries on to the box instead of offering a first method again.

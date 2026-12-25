@@ -12,23 +12,36 @@ export function connectScreen(app: PortalApp, redLine: () => string) {
 }
 /** The emailed code was entered before the password. */
 export function codeFirstScreen(app: PortalApp, redLine: () => string, password: () => TemplateResult) {
-  const c = app.copy, flow = app.connect;
+  const c = app.copy, flow = app.connect, keys = app.passkeys, busy = app.pending || keys.pending || !!app.waiting;
   const only = (label: string, action: () => void) => html`<wt-form-actions class="in-place" stacked .error=${redLine()}>
-    <wt-button variant="primary" .disabled=${app.pending || !!app.waiting} @click=${action}>${label}</wt-button></wt-form-actions>`;
+    <wt-button variant="primary" .disabled=${busy} @click=${action}>${label}</wt-button></wt-form-actions>`;
   if (flow.stage === 'checking') return html`<wt-spinner .label=${c.checking}></wt-spinner>`;
-  if (flow.stage === 'unchecked') return only(c.retry, () => { void flow.checkProof(); });
+  if (flow.stage === 'unchecked') return only(c.retry, () => { app.error = undefined; void flow.checkProof(); app.draw(); });
   if (flow.stage === 'ended') return only(c.factorRestart, () => flow.signInAfresh());
+  const known = flow.stage !== 'create', offerPasskey = known && flow.hasPasskey && keys.supported !== false;
+  const email = html`<p><strong>${flow.email}</strong></p>`;
+  const ways = known ? html`<nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${c.ownerRecoveryLost}</a>
+    <button type="button" class="text-button" ?disabled=${busy} @click=${() => flow.signInAfresh()}>${c.changeEmail}</button></nav>` : nothing;
+  if (flow.stage === 'choose') {
+    const refusal = redLine() || (app.error === 'pairUnavailable' && app.returnRow === 'passkey' ? c[flow.returnError] : sentence(app, keys.error));
+    return html`${email}${flow.hasPasskey && !offerPasskey ? html`<p role="status">${c.connectNoPasskeys}</p>` : nothing}
+      ${keys.notice === 'passkeyCancelled' ? html`<p role="status">${c.passkeyCancelled}</p>` : nothing}
+      <wt-form-actions class="in-place" stacked .error=${refusal}>
+        ${offerPasskey ? html`<wt-button id="connect-passkey" variant="primary" .disabled=${busy} .loading=${keys.pending} @click=${() => { void flow.usePasskey(); }}>${c.passkeySignIn}</wt-button>` : nothing}
+        <wt-button variant=${offerPasskey ? 'secondary' : 'primary'} .disabled=${busy} @click=${() => { void flow.usePassword(); }}>${c.connectUsePassword}</wt-button>
+      </wt-form-actions>${ways}`;
+  }
   // The hidden field lets the browser save the password with its address.
-  return html`<p><strong>${flow.email}</strong></p><input type="text" name="username" autocomplete="username" .value=${flow.email ?? ''} hidden readonly>
-    ${password()}<p class="help">${c.passwordHelp}</p>
-    <wt-form-actions class="in-place" .error=${redLine()}><wt-button id="submit" variant="primary" .disabled=${app.pending || !!app.waiting} .loading=${app.pending}
-      @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>`;
+  return html`${email}<input type="text" name="username" autocomplete="username" .value=${flow.email ?? ''} hidden readonly>
+    ${password()}${known || app.errors.password === 'passwordHelp' ? nothing : html`<p class="help">${c.passwordHelp}</p>`}
+    <wt-form-actions class="in-place" .error=${redLine()}>${offerPasskey ? html`<wt-button variant="secondary" .disabled=${busy} @click=${() => { void flow.usePassword(false); }}>${c.connectAppBack}</wt-button>` : nothing}<wt-button id="submit" variant="primary" .disabled=${busy} .loading=${app.pending}
+      @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>${ways}`;
 }
 /** The account page's sentences send people to a list or settings that these pages lack, so a failure here says only what happened. */
 function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined): string {
   if (!error) return '';
   if (error === 'pairUnavailable') return c.connectTaken;
-  return error === 'limited' || error === 'connectNewKey' || error === 'passkeyUnavailable' && connect.prompted ? c[error] : c.requestFailed;
+  return error === 'limited' || error === 'passkeyNotAccepted' || error === 'connectNewKey' || error === 'passkeyUnavailable' && connect.prompted ? c[error] : c.requestFailed;
 }
 function page(app: PortalApp, redLine: () => string) {
   const c = app.copy, f = app.authenticator, keys = app.passkeys, flow = app.connect, proof = app.actionProof;
