@@ -5,6 +5,7 @@ import {createHash, generateKeyPairSync, randomBytes, randomUUID, sign} from 'no
 import {after, before, beforeEach, test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {createLeaseIssuer, SignupStore, type PasskeyCeremonyAdapter, type RegistrationResponseJSON} from '@waitron-cloud/registration';
+import type {BackupKeyVault} from '@waitron-cloud/backups/keys';
 import {createAccountApp} from '../src/app.ts';
 import {accountHttpConfig} from '../src/config.ts';
 import {completeEmailProof, database, emailLoginPolicy} from './fixtures.ts';
@@ -34,10 +35,10 @@ const newPasskey = (): RegistrationResponseJSON => {
 
 before(async () => { db = await database(); });
 after(async () => db?.close());
-const createApp = (requireEnrollment: boolean) => createAccountApp({pool: db.pool, outbox: db.outbox, leaseIssuer: issuer, planMode: 'existing', passkeyAdapter: device,
+const createApp = (requireEnrollment: boolean, extra: Partial<Parameters<typeof createAccountApp>[0]> = {}) => createAccountApp({pool: db.pool, outbox: db.outbox, leaseIssuer: issuer, planMode: 'existing', passkeyAdapter: device,
     factor: {keys: {activeKeyId: 'fixture', keys: {fixture: '13'.repeat(32)}}, policy: emailLoginPolicy},
     config: {...accountHttpConfig({NODE_ENV: 'production', CLOUD_PORTAL_ORIGIN: origin, CLOUD_HTTP_RATE_KEY: db.rateKey,
-      CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: 'true'}), requireEnrollment}});
+      CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: 'true'}), requireEnrollment}, ...extra});
 async function signUp(address: string) {
   const signup = new SignupStore(db.pool, db.outbox);
   await signup.request(address);
@@ -351,6 +352,8 @@ for (const method of ['passkey', 'app'] as const)
     assert.ok((await methods[method].save(owner, mine.pairing)).ok);
   });
 
+const lockWaits = async (): Promise<number> => (await db.pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+  WHERE application_name=$1 AND wait_event_type='Lock'`, [db.schema])).rows[0].n;
 /** Holds the request until both last steps are waiting for a lock, so that they really meet. */
 async function together(box: Box, first: () => Promise<Response>, second: () => Promise<Response>) {
   const holder = await db.secondPool.connect();
@@ -360,10 +363,8 @@ async function together(box: Box, first: () => Promise<Response>, second: () => 
     await holder.query('SELECT id FROM setup_pairing_attempts WHERE id=$1 FOR UPDATE', [box.requestId]);
     replies = Promise.all([first(), second()]);
     replies.catch(() => {});
-    const waiting = async () => (await db.pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
-      WHERE application_name=$1 AND wait_event_type='Lock'`, [db.schema])).rows[0].n;
     const deadline = Date.now() + 10_000;
-    while (await waiting() < 2) {
+    while (await lockWaits() < 2) {
       assert.ok(Date.now() < deadline, 'both saves should be waiting');
       await new Promise(resolve => setTimeout(resolve, 5));
     }
@@ -650,6 +651,59 @@ test('two sign-ins at once with the same recovery code: one connects', async () 
   await answers(replies[1 - winner]!, 401, 'credentials_invalid');
   assert.deepEqual([await liveSessions(), await recoveryCodes(), await tied(boxes[1 - winner]!)], [1, 9, false]);
   await connected(replies[winner]!, boxes[winner]!);
+});
+
+test('one recovery step answered twice at once with two different codes connects once and spends one code', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), box = await openBox(), step = await recoveryStep(box);
+  const replies = await Promise.all(codes.slice(0, 2).map(code => recover(step, code, box.pairing)));
+  const winner = replies.findIndex(reply => reply.status === 200);
+  assert.ok(winner >= 0);
+  await answers(replies[1 - winner]!, 401, 'credentials_invalid');
+  assert.deepEqual([await liveSessions(), await recoveryCodes()], [1, 9]);
+  await connected(replies[winner]!, box);
+});
+
+test('a recovery step opened for one box connects only the box whose own secret comes with the code', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), opened = await openBox(), box = await openBox();
+  const reply = await recover(await recoveryStep(opened), codes[0]!, box.pairing);
+  await connected(reply, box);
+  assert.equal(await opened.connects(sessionOf(reply)), 403);
+  assert.deepEqual([await tied(opened), await liveSessions(), await recoveryCodes()], [false, 1, 9]);
+});
+
+for (const first of ['the sign-in', 'the cancellation'] as const)
+  test(`a recovery-code sign-in and a cancellation of its request at once, ${first} first`, async () => {
+    const {codes} = await accountWith('passkey', 'codes'), box = await openBox(), step = await recoveryStep(box);
+    const calls = [async () => recover(step, codes[0]!, box.pairing), async () => box.cancel()];
+    if (first === 'the cancellation') calls.reverse();
+    const replies = await together(box, calls[0]!, async () => {
+      const deadline = Date.now() + 5000;
+      while (Date.now() < deadline && await lockWaits() < 1) await new Promise(resolve => setTimeout(resolve, 5));
+      return calls[1]!();
+    });
+    const [signedIn, cancellation] = first === 'the sign-in' ? replies : replies.toReversed();
+    assert.equal(cancellation!.status, 200);
+    assert.equal(new URL((await cancellation!.json()).returnUrl).searchParams.get('error'), 'access_denied');
+    if (first === 'the cancellation') {
+      await answers(signedIn!, 400, 'pairing_expired');
+      assert.deepEqual([await liveSessions(), await recoveryCodes(), await tied(box)], [0, 10, false]);
+      return;
+    }
+    assert.equal(signedIn!.status, 200);
+    assert.equal((await signedIn!.clone().json()).setupTied, true);
+    assert.equal(await box.connects(sessionOf(signedIn!)), 400);
+  });
+
+test('connecting with the emailed code gives no right to download a backup or its key', async () => {
+  await accountWith('passkey');
+  const unexpected = () => { throw new Error('No backup is read in this test'); };
+  app = createApp(true, {planMode: 'test-venue-levels', captures: {vault: {} as BackupKeyVault, objects: unexpected, grant: unexpected}});
+  const box = await openBox(), owner = await signIn(box), backup = {venueId: randomUUID(), pointId: randomUUID()};
+  assert.equal(await box.connects(owner), 'account_bound');
+  const paths = ['/backups/download', '/backups/download-key', '/backups/download-manifest'];
+  for (const path of paths) await answers(await post(path, backup, owner), 403, 'proof_required');
+  await proveAgain();
+  for (const path of paths) await answers(await post(path, backup, owner), 403, 'permission_denied');
 });
 
 test('connecting with the emailed code gives no right to change how the owner signs in, or to approve a real box', async () => {
