@@ -183,7 +183,7 @@ summary { cursor: pointer; }
 .factor-proof-type { display: grid; gap: .3rem; }
 .authenticator canvas, .connect canvas { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
 .connect canvas { margin-inline: auto; }
-.connect hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margin: .75rem 0 .25rem; }
+.connect hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margin: .25rem 0 0; }
 .connect-copied:empty { display: none; }
 .factor-secret, .factor-codes code { overflow-wrap: anywhere; font-size: .9rem; }
 .factor-secret { display: block; }
