@@ -45,7 +45,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         return refreshFails ? route.fulfill({status: 503, json: {error: 'unavailable'}}) : route.fulfill({json: {installations: refreshed}});
       }
       calls.push({path, body: route.request().postData() ? route.request().postDataJSON() : null});
-      if (path.endsWith('/backups/list')) return route.fulfill({json: {venueId: route.request().postDataJSON().venueId, points: [{id: point, capturedAt: '2026-10-23T10:00:00.000Z', verification: 'verified', retention: 'daily', expiresAt: '2026-11-23T10:00:00.000Z', protection: 'fallback'}], nextCursor: 'older', defaultPointId: point, continuousRecovery: {recoverableAt: '2026-10-23T10:00:00.000Z', checkedAt: '2026-10-23T10:00:00.000Z', sourceNodeId: second}}});
+      if (path.endsWith('/backups/list')) return route.fulfill({json: {venueId: route.request().postDataJSON().venueId, points: [{id: point, capturedAt: '2026-10-23T10:00:00.000Z', verification: 'verified', retention: 'daily', expiresAt: '2026-11-23T10:00:00.000Z', protection: 'fallback'}], nextCursor: 'older', exportAvailable:true, defaultPointId: point, continuousRecovery: {recoverableAt: '2026-10-23T10:00:00.000Z', checkedAt: '2026-10-23T10:00:00.000Z', sourceNodeId: second}}});
       if (path.endsWith('/translation-consent')) return route.fulfill({json: {consents: []}});
       if (path.endsWith('/remote-access/dns')) return route.fulfill({json: {installationId: second, kind: 'staff', hostname: 'staff.cafe.example', records: [{type: 'CNAME', name: 'staff.cafe.example', value: 'staff.example.test'}]}});
       if (path.endsWith('/remote-access/status')) return route.fulfill({json: {installationId: second, revision: 0, revoked: false, names: {staff: {assigned: 'staff.example.test', current: 'staff.example.test'}, public: {assigned: 'public.example.test', current: 'public.example.test'}}, service: {state: 'unconfigured', health: 'unknown', observedAt: null, validUntil: null}}});
@@ -62,7 +62,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         app.remote.close(); app.backups.close(); app.path = path==='/account/venues'?path+'/'+second:path;
         app.recovery.open(undefined); app.recovery.open(request); app.recovery.code = '12345678';
         app.recovery.view = {requestId: request, state: 'awaiting_owner', expiresAt: new Date(Date.now() + 600000).toISOString(), operationId: null, operation: null};
-        if (path === '/account/venues') await app.translationConsent.load();
+        if (path === '/account/venues') {await app.translationConsent.load();await app.backups.open(second);}
         app.draw();
       }, {installations, second, request, path});
     };
@@ -129,7 +129,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       assert.equal(await page.getByLabel(c.recoveryVenue, {exact: true}).isEnabled(), true);
       if (result === 'removed') {
         assert.equal(await approve.count(), 0);
-        assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.backups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, false, false]);
+        assert.deepEqual(await page.evaluate(() => {const app = (window as any).app; return [app.recoveryBackups.venueId ?? null, app.recovery.venueId ?? null, app.recovery.stopped, app.recovery.acceptLoss];}), [null, null, false, false]);
       } else {
         assert.equal(await approve.isEnabled(), true);
         assert.equal(await page.getByLabel(c.recoveryVenue, {exact: true}).inputValue(), second);
@@ -142,10 +142,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await prepare(path);
       const remote = path === '/account/remote-access';
       const article = page.locator('article.installation');
-      if (expanded && !remote) {
-        await article.getByRole('button', {name: c.viewSnapshots, exact: true}).click();
-        await article.getByLabel(c.chooseSnapshot, {exact: true}).waitFor();
-      }
+      const download=article.locator('[data-download="download"] button');
+      if(!remote)assert.equal(await download.isEnabled(),true);
       if (expanded && remote) {
         await article.getByRole('button', {name: c.remoteSetup, exact: true}).click();
         await article.locator('wt-input[name=remoteHostname] input').fill('staff.cafe.example');
@@ -172,8 +170,12 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           if (expanded) assert.equal(await page.locator('#remote-kind').isDisabled(), true);
         } else {
           for(const [section,label] of actions){await visit(section);await disabled(page,[label]);}
-          await visit('');await disabled(page,expanded ? [c.latestSnapshots, c.olderSnapshots] : [c.viewSnapshots]);
-          if (expanded) assert.equal(await page.getByLabel(c.chooseSnapshot, {exact: true}).isDisabled(), true);
+          await visit('');
+          assert.equal(await download.isDisabled(),true);
+          if(expanded){
+            await article.getByRole('button',{name:c.olderSnapshots,exact:true}).first().click();
+            assert.equal(await article.locator('wt-disclosure wt-button button').isDisabled(),true);
+          }
         }
         assert.deepEqual(calls.slice(start), []);
         if (expanded && result === 'removed') await screenshot(remote ? 'remote-pending' : 'venues-pending');
@@ -188,7 +190,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await visit(section);assert.equal(await article.getByRole('button',{name:label,exact:true}).isEnabled(),true);
         }
         await visit('');
-        if (!expanded) assert.equal(await article.getByRole('button', {name: c.viewSnapshots, exact: true}).isEnabled(), true);
+        assert.equal(await download.isEnabled(),true);
       }
     });
   } finally {await browser.close();}

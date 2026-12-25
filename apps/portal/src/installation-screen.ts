@@ -7,7 +7,7 @@ import {permissionActions} from './permission-actions.ts';
 import {formatDateTime} from './dates.ts';
 import {translationConsentScreen} from './translation-consent-screen.ts';
 import {remoteScreen} from './remote-screen.ts';
-import {backupAlerts,monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
+import {monitoringScreen,remoteFaults,recentCheck} from './alert-screen.ts';
 import {backupScreen} from './backup-screen.ts';
 import {sentReportsScreen} from './sent-reports-screen.ts';
 import {countryFeatureRequestsScreen} from './country-feature-requests-screen.ts';
@@ -61,7 +61,10 @@ export function sectionNames(app:PortalApp):Record<string,string>{
 export function restaurantRefresh(app:PortalApp){
  const controller=app.installations,c=app.copy;
  return html`<wt-button shape="round" icon="menu-retry" aria-label=${c.refreshStatus}
-       .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>void controller.load()}></wt-button>`;
+       .disabled=${controller.pending||!!controller.waiting} .loading=${controller.pending} @click=${()=>{
+         if(app.backups.venueId&&!app.venueRoute?.[3]&&!app.backups.downloading&&!app.backups.downloadProof)void app.backups.load();
+         void controller.load();
+       }}></wt-button>`;
 }
 export function restaurantHeader(app:PortalApp,venue:AccountInstallation){
  const c=app.copy,controller=app.installations,state=boxState(venue);
@@ -147,7 +150,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
     ` : section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:html`
     <div class="restaurant-cards">
-    ${i.canRevoke?html`<wt-card>${backupScreen(app,i.venueId)}${backupAlerts(app,i)}</wt-card>`:nothing}
+    ${i.canRevoke?html`<wt-card>${backupScreen(app,i)}</wt-card>`:nothing}
     <wt-card>
     ${remoteSummary(i)}
     </wt-card>

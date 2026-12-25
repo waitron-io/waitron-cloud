@@ -117,3 +117,44 @@ test('practice copies require an explicit choice and only offer the encrypted ba
  await c.open(venue);
  assert.equal(c.selected,other);
 });
+
+test('restaurant browsing keeps earlier files across preparation pages without choosing a recovery point',async()=>{
+ const practice={...point,id:other,practiceUntil:point.expiresAt};
+ const older={...point,id:'32345678-1234-4234-8234-123456789abc',capturedAt:'2025-12-31T12:00:00.000Z'};
+ const replies=[{points:[point],nextCursor:'two'},{points:[practice],nextCursor:'three'},{points:[older],nextCursor:null},{points:[point],nextCursor:null}];
+ const calls:unknown[]=[];
+ const c=new BackupController(()=>{},async<T>(_path:string,body?:Record<string,unknown>):Promise<ApiResult<T>>=>{
+  calls.push(body);return {ok:true,value:{...page,exitDownloadAvailable:true,exportAvailable:true,defaultPointId:older.id,...replies.shift()} as T};
+ },'restaurant');
+ c.account('owner');await c.open(venue);
+ assert.equal(c.selected,undefined);
+ assert.equal(c.selectedSource,undefined);
+ await c.load(true);
+ assert.deepEqual(c.page?.points,[point,practice]);
+ assert.equal(c.canDownload('download-database',point.id),true);
+ assert.equal(c.canDownload('download-database',practice.id),false);
+ assert.equal(c.canDownload('download',practice.id),true);
+ assert.equal(c.canDownload('download',older.id),false);
+ await c.load(true);
+ assert.deepEqual(c.page?.points,[point,practice,older]);
+ assert.deepEqual(calls,[{venueId:venue},{venueId:venue,cursor:'two'},{venueId:venue,cursor:'three'}]);
+ assert.equal(c.selected,undefined);
+ c.select(older.id);assert.equal(c.selected,older.id);
+ await c.load();
+ assert.deepEqual(c.page?.points,[point]);
+ assert.equal(c.selected,undefined);
+});
+
+test('a restaurant refresh clears the chosen file even when the new list is unavailable',async()=>{
+ let available=true;
+ const c=new BackupController(()=>{},async<T>():Promise<ApiResult<T>>=>available
+  ?{ok:true,value:{...page,exportAvailable:true} as T}
+  :{ok:false,status:503,code:'unavailable',retryAfterMs:0},'restaurant');
+ c.account('owner');await c.open(venue);c.select(point.id);
+ assert.equal(c.canDownload('download'),true);
+ available=false;await c.load();
+ assert.equal(c.error,'unavailable');
+ assert.equal(c.canDownload('download'),false);
+ assert.equal(c.selected,undefined);
+ assert.equal(c.page,undefined);
+});

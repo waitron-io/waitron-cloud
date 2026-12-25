@@ -44,6 +44,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           return route.fulfill({status: 429, headers: attempts === 1 ? {'Retry-After': '2'} : {}, json: {error: 'rate_limited'}});
         }
         if (path.endsWith('/session') || path.endsWith('/session/activity')) return route.fulfill({json: {accountId: 'owner', expiresAt: expiry}});
+        if (path === '/api/account/backups/list' && route.request().method() === 'POST') {
+          assert.deepEqual(route.request().postDataJSON(), {venueId: id});
+          return route.fulfill({json: {venueId: id, points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null}});
+        }
         if (path.endsWith('/installations')) return route.fulfill({json: {installations: [installation]}});
         if (path.endsWith('/authenticator')) return route.fulfill({json: {active: false, version: 0, recoveryCodesRemaining: 0, available: true}});
         if (path.endsWith('/passkeys')) return route.fulfill({json: {passkeys: []}});

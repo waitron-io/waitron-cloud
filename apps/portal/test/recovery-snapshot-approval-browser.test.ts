@@ -75,7 +75,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const stopped=page.getByRole('checkbox',{name:c.recoveryStopped,exact:true}),approve=page.getByRole('button',{name:c.recoveryApprove,exact:true});
   await stopped.check();await page.getByRole('checkbox',{name:c.recoveryAcceptLoss,exact:true}).check();
   await snapshot.check();
-  assert.equal(await page.getByLabel(c.chooseSnapshot,{exact:true}).count(),0);
+  assert.equal(await page.getByLabel((locale==='en'?'Choose a backup':'Elige una copia de seguridad'),{exact:true}).count(),0);
   assert.equal(await page.getByRole('button',{name:c.olderSnapshots,exact:true}).count(),0);
   const loss=page.getByRole('checkbox',{name:locale==='en'?/losing.*changes.*backup/i:/perder.*cambios.*copia de seguridad/i});
   assert.equal(await stopped.isChecked(),false);assert.equal(await loss.isChecked(),false);assert.equal(await approve.isEnabled(),false);

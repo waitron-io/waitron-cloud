@@ -5,7 +5,7 @@ import type {PortalApp} from './app.ts';
 import {venueChoiceLabels} from './venue-choice-labels.ts';
 import {permissionActions} from './permission-actions.ts';
 export function recoveryScreen(app:PortalApp,redLine:()=>string){
- const r=app.recovery,c=app.copy,installations=app.installations,b=app.backups;
+ const r=app.recovery,c=app.copy,installations=app.installations,b=app.recoveryBackups;
  if(!r.requestId||app.link.invalid)return html`<p>${c.recoveryMissing}</p>`;
  if(app.session.state.kind!=='authenticated')return html`<p role="status">${app.session.state.kind==='unavailable'?c.sessionUnavailable:c.checking}</p>${app.session.state.kind==='unavailable'?html`<wt-button .disabled=${!!app.waiting} @click=${()=>{void app.session.check();}}>${c.retry}</wt-button>`:nothing}`;
  const disabled=r.pending||!!app.waiting,op=r.view?.operation,replacement=r.view?.replacement,complete=replacement?.state==='complete',expired=!!r.view&&!complete&&Date.parse(op?.expiresAt??r.view.expiresAt)<=Date.now();

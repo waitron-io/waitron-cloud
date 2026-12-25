@@ -1294,22 +1294,21 @@ rehearse restoring the encrypted backup on an isolated replacement. Save and
 check your copies before the deadline so you can use them after access closes.
 
 With [private staging](local-backups.md#use-disk-stages-for-the-local-publication-trial),
-you can also use **Download backup** for an unchecked or refused backup.
+you can also use **Download** for an unchecked or refused backup.
 You need a usable restore key in the copy and the matching recovery pack to
 open it. Saving a copy does not establish that it will restore. Cloud records
 the download in Activity and queues an email to the owner before sending the
 file, even if the transfer then stops. Retrying creates another entry.
 See the [owner download checks](../packages/account-http/test/backups.test.ts).
 
-Sign in as the owner of a synthetic test venue. Open **View backups** and
-choose a verified backup. Select **Download database** to save the venue’s
+Sign in as the owner of a synthetic test venue. Open the restaurant and
+find a verified file under **Backups**. Select **Download database** to save the venue’s
 SQLite database. If the sign-in prompt opens, confirm your sign-in to start
-the download. If Cloud could not check your sign-in and you used **Try again**,
-select **Download database** again after confirming.
+the download. This also applies if you used **Try again**.
 Your browser checks and opens the encrypted copy on your computer. Keep the
 saved database private because it can contain staff and customer records.
 
-Select **Download backup**, then **Download backup manifest** to keep a version 2
+Select **Download**, then **Download backup manifest** to keep a version 2
 encrypted copy of the same backup with its box state and checksum. Match the
 displayed master key name to your recovery pack. An older backup can
 name an earlier master key. A backup without a usable key record still offers

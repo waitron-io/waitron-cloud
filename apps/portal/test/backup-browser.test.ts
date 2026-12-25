@@ -30,9 +30,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await picture('alert');
   await page.unroute("**/api/account/installations");
   await page.locator('main a.tap-link').click();
-  const browse=locale==='en'?'View backups':'Ver copias de seguridad',refresh=locale==='en'?'Latest backups':'Últimas copias',older=locale==='en'?'Older backups':'Copias anteriores',choose=locale==='en'?'Choose a backup':'Elige una copia de seguridad';
-  await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No daily or monthly backups have been stored for this venue.':'No se han guardado copias diarias ni mensuales de este local.',{exact:true}).waitFor();
-  await page.getByRole('heading',{name:locale==='en'?'Backup history':'Historial de copias de seguridad',exact:true}).waitFor();
+  const refresh=c.refreshStatus,older=c.olderSnapshots;
+  await page.getByText(c.noFile,{exact:true}).waitFor();
+  await page.getByRole('heading',{name:c.snapshotHistory,exact:true}).waitFor();
   await picture('empty');
   await page.setViewportSize(viewport);
   await f.db.pool.query("INSERT INTO backup_locations(venue_id,installation_id,endpoint,bucket,region) VALUES($1,$2,'https://store.test','catalogue-browser','local')",[v.venueId,v.installationId]);await f.db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'unusable-fixture')",[v.venueId]);
@@ -42,32 +42,54 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    await f.db.pool.query("INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,verification) VALUES($1,$2,$3,1,'snapshot',$4,$5,100,clock_timestamp()-($6::text||' days')::interval,'daily',$7,jsonb_build_object('core',1),$8)",[id,v.venueId,v.installationId,'snapshots/'+id,'a'.repeat(64),n,randomUUID(),n===1?'verified':'pending']);
   }
   await admitPointFixture(f.db.pool,verifiedId);
-  await page.getByRole('button',{name:refresh,exact:true}).click();const choices=page.getByLabel(choose,{exact:true});await choices.waitFor();assert.equal(await choices.locator('option').count(),50);assert.equal(await choices.inputValue(),verifiedId);
-  await page.getByText(locale==='en'?'Verified':'Verificada',{exact:true}).waitFor();await choices.selectOption({index:0});await page.getByText(locale==='en'?'Awaiting verification':'Pendiente de verificación',{exact:true}).waitFor();
-  await page.getByText(locale==='en'?'To restore a backup, open the Cloud recovery link from the replacement server’s setup screen.':'Para restaurar una copia de seguridad, abre el enlace de recuperación de Cloud desde la configuración del servidor de sustitución.',{exact:true}).waitFor();
+  await page.getByRole('button',{name:refresh,exact:true}).click();const choices=page.locator('.backup-list');
+  const files=choices.locator('[data-point]');
+  const file=(id:string)=>choices.locator(`[data-point="${id}"]`);
+  const newest=file(failedId),verified=file(verifiedId);
+  const expand=async()=>{
+   if(!await verified.isVisible())await choices.getByRole('button',{name:older,exact:true}).click();
+   await verified.waitFor();
+  };
+  await newest.getByText(c.filePending,{exact:true}).waitFor();
+  assert.equal(await files.count(),50);
+  assert.equal(await verified.isVisible(),false);
+  await expand();
+  await verified.getByText(c.snapshotVerified,{exact:true}).waitFor();
+  assert.equal(await choices.getByText((locale==='en'?'To restore a backup, open the Cloud recovery link from the replacement server’s setup screen.':'Para restaurar una copia de seguridad, abre el enlace de recuperación de Cloud desde la configuración del servidor de sustitución.')).count(),0);
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);await page.screenshot({path:new URL(`../dist/backups-${locale}.png`,import.meta.url).pathname,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth).map(e=>({tag:e.tagName,width:e.getBoundingClientRect().width})))));
-  await page.getByRole('button',{name:older,exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('#snapshot-choice option').length===2);assert.equal(await page.getByRole('button',{name:older,exact:true}).count(),0);
-  await page.getByRole('button',{name:refresh,exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('#snapshot-choice option').length===50);
-  const saveDatabase=page.getByRole('button',{name:locale==='en'?'Download database':'Descargar base de datos',exact:true});
-  const saveArchive=page.getByRole('button',{name:locale==='en'?'Download backup':'Descargar copia',exact:true});
-  assert.equal(await saveArchive.count(),0);
+  const more=choices.locator('wt-disclosure wt-button').getByRole('button',{name:c.loadOlder,exact:true});
+  if(locale==='en'){
+   await page.route('**/api/account/backups/list',route=>route.fulfill({status:429,headers:{'Retry-After':'2'},json:{error:'rate_limited'}}),{times:1});
+   await more.click();
+   const failure=choices.getByRole('alert');
+   await failure.waitFor();
+   assert.equal((await failure.innerText()).trim(),c.limited);
+   assert.ok(await failure.evaluate(e=>e.getBoundingClientRect().top>=0&&e.getBoundingClientRect().bottom<=innerHeight));
+   assert.equal(await files.count(),50);
+  }
+  await more.click();await page.waitForFunction(()=>document.querySelectorAll('[data-point]').length===52);
+  assert.equal(await more.count(),0);assert.equal(await newest.isVisible(),true);
+  await page.getByRole('button',{name:refresh,exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('[data-point]').length===50);
+  const saveDatabase=verified.locator('[data-download="download-database"] button');
+  const saveArchive=verified.locator('[data-download="download"] button');
+  assert.equal(await choices.locator('[data-download]').count(),0);
   const effectiveEndAt='2026-01-01T12:00:00.000Z',deadlineAt='2026-04-01T12:00:00.000Z';
-  const endedLabel=locale==='en'?'Service ended (UTC)':'Fin del servicio (UTC)',deadlineLabel=locale==='en'?'Download deadline (UTC)':'Fecha límite de descarga (UTC)';
+  const endedLabel=locale==='en'?'Service ended':'Fin del servicio',deadlineLabel=locale==='en'?'Download deadline':'Fecha límite de descarga';
   const ended=page.getByText(locale==='en'?'Downloads have ended.':'El plazo de descarga ha terminado.',{exact:true});
   const saveKey=page.getByRole('button',{name:locale==='en'?'Download recovery key':'Descargar clave de recuperación',exact:true});
-  const saveManifest=page.getByRole('button',{name:locale==='en'?'Download backup manifest':'Descargar manifiesto de la copia',exact:true});
+  const saveManifest=verified.locator('[data-download="download-manifest"] button');
   const warning=page.getByText(locale==='en'?'You are now responsible for keeping your fiscal records. Download and check your backups.':'Ahora debes conservar tus registros fiscales. Descarga y comprueba tus copias.',{exact:true});
   assert.equal(await saveManifest.count(),0);
   let serviceEnded=false;
   let expired=false;
   const flag=async(route:import('playwright').Route)=>{
    const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),
-    ...(serviceEnded?{exitRecovery:{effectiveEndAt,deadlineAt,expired}}:{}),...(expired?{}:{exportAvailable:true,exitDownloadAvailable:true})}});
+    ...(serviceEnded?{exitRecovery:{effectiveEndAt,deadlineAt,expired}}:{}),exportAvailable:true,exitDownloadAvailable:true}});
   };
   const checkDates=async()=>{
    for(const [label,instant,shown] of [[endedLabel,effectiveEndAt,locale==='en'?'1 Jan 2026 12:00':'1 ene 2026 12:00'],[deadlineLabel,deadlineAt,locale==='en'?'1 Apr 2026 12:00':'1 abr 2026 12:00']] as const){
     await page.getByText(label,{exact:true}).waitFor();
-    assert.equal(await page.locator(`time[datetime="${instant}"]`).innerText(),shown);
+    assert.equal(await page.locator(`time[datetime="${instant}"]`).innerText(),shown+' UTC');
    }
   };
   const captureWindow=async(state:string)=>{
@@ -96,7 +118,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    assert.equal(route.request().method(),'POST');assert.ok(route.request().headers()['x-csrf-token']);
    exportsStarted++;
    if(exportsStarted===1){
-    await page.waitForFunction(()=>document.querySelector<HTMLElement & {loading:boolean}>('[data-download="download"]')?.loading);
+    await page.waitForFunction(()=>document.querySelector<HTMLElement & {loading:boolean}>('[data-download="download"][loading]')?.loading);
     assert.equal(await page.evaluate(()=>document.activeElement?.getAttribute("data-download")),"download");
     await captureWindow('loading');
    }
@@ -113,21 +135,21 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    });
   }
   await page.getByRole('button',{name:refresh,exact:true}).click();
-  await saveManifest.waitFor();
+  await expand();await saveManifest.waitFor();
   assert.equal(await saveManifest.isDisabled(),true);
   assert.equal(await saveKey.count(),0);
   assert.equal(await warning.count(),0);
+  await more.click();
+  await page.waitForFunction(()=>document.querySelectorAll('[data-point]').length===52);
+  assert.ok(await files.nth(50).locator('[data-download="download"] button').evaluate(el=>el.matches(':focus')));
   serviceEnded=true;
   await page.getByRole('button',{name:refresh,exact:true}).click();
   await checkDates();assert.equal(await ended.count(),0);
-  await choices.selectOption({index:0});
-  assert.equal(await saveManifest.count(),0);
-  assert.equal(await saveDatabase.count(),0);
-  assert.equal(await saveArchive.count(),1);
+  assert.equal(await newest.locator('[data-download]').count(),1);
+  assert.equal(await newest.locator('[data-download="download"]').count(),1);
   await warning.waitFor();
   assert.equal(await page.locator('wt-banner[tone=warning]').filter({has:warning}).count(),1);
-  await choices.selectOption(verifiedId);
-  await page.getByText(locale==='en'?'Later changes may be missing.':'Puede que falten cambios posteriores.',{exact:true}).waitFor();
+  await expand();
   await captureWindow('open');
   assert.deepEqual(page.viewportSize(),viewport);
   const proofPrompt=page.locator('#action-proof-heading');
@@ -135,16 +157,24 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const confirm=page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true});
   await saveArchive.click();
   await proofPrompt.waitFor();
+  assert.equal(await saveArchive.count(),0);
+  const refreshed=page.waitForResponse('**/api/account/installations');
+  await page.getByRole('button',{name:refresh,exact:true}).click();
+  await refreshed;
   await code.fill('123');
   await confirm.click();
   await page.locator('.action-proof [role=alert]').filter({hasText:c.factorCodeInvalid}).waitFor();
   assert.equal(exportsStarted,0);
-  await choices.selectOption({index:0});
+  await verified.getByText(locale==='en'?/Sales and changes made after/:/Las ventas y los cambios posteriores al/).waitFor();
+  await verified.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   await proofPrompt.waitFor({state:'hidden'});
-  await choices.selectOption(verifiedId);
+  assert.ok(await saveArchive.evaluate(el=>el.matches(':focus')));
+  if(locale==='es')await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await saveDatabase.click();
   await proofPrompt.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');
+  if(locale==='es'){await verified.getByRole('button',{name:c.retry,exact:true}).waitFor();assert.equal(await verified.getByText(c.actionProofUnavailable,{exact:true}).count(),1);await verified.getByRole('button',{name:c.retry,exact:true}).click();}
   await code.fill('1'.repeat(32));
+
   await page.route("**/api/account/backups/download",async route=>{
    await page.evaluate(()=>window.scrollTo(0,0));await route.fallback();
   },{times:1});
@@ -164,10 +194,12 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const capturedAt=(await f.db.pool.query('SELECT captured_at FROM backup_points WHERE id=$1',[verifiedId])).rows[0].captured_at.toISOString();
   await page.route('**/api/account/backups/export',async route=>{
     await openVenueSection(page,'details');await page.goBack();
-    assert.equal(await page.locator('[data-download="download"]').evaluate(el=>(el as HTMLElement & {loading:boolean}).loading),true);
+    assert.equal(await verified.locator('[data-download="download"]').evaluate(el=>(el as HTMLElement & {loading:boolean}).loading),true);
     await route.fulfill({status:504,contentType:'text/html',body:'<h1>Gateway Timeout</h1>'});
   },{times:1});
+  await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await saveArchive.click();
+  await verified.getByRole('button',{name:c.retry,exact:true}).click();
   await page.locator('wt-form-actions.in-place').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.getByText('Gateway Timeout').count(),0);
   assert.equal(await saveArchive.isEnabled(),true);
@@ -193,16 +225,16 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   });
   assert.equal(await proofPrompt.count(),0);
   await captureWindow('saved');
-  await choices.selectOption({index:0});
+
   let unexpected=0;
   const count=()=>{unexpected++;};
   page.on('download',count);
-  await saveArchive.click();
+  await newest.locator('[data-download="download"]').click();
   await page.getByText(c.snapshotRestoreKeyUnavailable,{exact:true}).waitFor();
   await captureWindow('missing');
   page.off('download',count);
   assert.equal(unexpected,0);
-  await choices.selectOption(verifiedId);
+
   assert.equal(await saveManifest.isDisabled(),true);
   if(locale==='en'){
    await page.evaluate(()=>{
@@ -236,7 +268,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
    page.off('download',countDownload);
    await page.unroute('**/api/account/session',replaceSession);
    await page.reload();
-   await page.getByRole('button',{name:browse,exact:true}).click();
+   await expand();
    await saveDatabase.waitFor();
 
    const piece = 4 * 1024 ** 2, attemptId = randomUUID();
@@ -290,6 +322,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   expired=true;
   await page.getByRole('button',{name:refresh,exact:true}).click();
   await ended.waitFor();await checkDates();
+  assert.equal(await choices.locator('[data-download]').count(),0);
   assert.equal(await saveDatabase.count(),0);assert.equal(await saveArchive.count(),0);assert.equal(await saveKey.count(),0);
   assert.equal(await saveManifest.count(),0);
   assert.equal(await warning.count(),0);
@@ -304,25 +337,19 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.locator('main a.tap-link').click();
   await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
   await page.getByRole('button',{name:refresh,exact:true}).click();
-  await choices.locator('option[value=""]').waitFor({state:'attached'});
-  assert.equal(await choices.inputValue(),'');
-  assert.equal(await saveArchive.count(),0);
-  const preparation=locale==='en'?'Preparation':'Preparación';
-  const history=page.getByRole('region',{name:c.snapshotHistory,exact:true});
-  for(const copy of [c.snapshotPurpose,c.recoveryUnavailable,c.snapshotRetentionHelp])
-   assert.equal(await history.getByText(copy,{exact:true}).count(),0,copy);
+  const preparation=choices.getByRole('button',{name:new RegExp(c.practiceFiles)});
+  await preparation.waitFor();
+  assert.equal(await choices.getByRole('button',{name:new RegExp(c.saveFile)}).count(),0);
+  for(const copy of [(locale==='en'?'Continuous backups normally provide the newest recovery point. If continuous data is lost, you can use a daily or monthly backup.':'Las copias continuas suelen ofrecer el punto de recuperación más reciente. Si se pierden los datos continuos, puedes usar una copia de seguridad diaria o mensual.'),(locale==='en'?'To restore a backup, open the Cloud recovery link from the replacement server’s setup screen.':'Para restaurar una copia de seguridad, abre el enlace de recuperación de Cloud desde la configuración del servidor de sustitución.'),(locale==='en'?'The last backup that passed verification is protected from automatic expiry. Until one passes, the newest backup is kept. Retention dates are not guaranteed deletion times.':'La última copia de seguridad que superó la verificación está protegida frente al borrado automático. Hasta que una la supere, se conserva la más reciente. Las fechas de conservación no garantizan cuándo se borrarán.')])
+   assert.equal(await choices.getByText(copy,{exact:true}).count(),0,copy);
   await captureWindow('unselected');
-  assert.ok((await choices.locator(`option[value="${failedId}"]`).innerText()).includes(` · ${c.snapshotFailed} · ${preparation} · `));
-  await choices.selectOption(failedId);
-  await history.getByText(c.snapshotIntegrityFailed,{exact:true}).waitFor();
+  await preparation.click();
+  await newest.getByText(c.fileFailed,{exact:true}).waitFor();
   await captureWindow('failed');
-  assert.ok((await choices.locator(`option[value="${verifiedId}"]`).innerText()).includes(` · ${preparation} · ${verifiedId.slice(0,8)}`));
-  await choices.selectOption(verifiedId);
-  const details=page.getByRole('region',{name:c.snapshotHistory,exact:true}).locator('dl dt');
-  assert.deepEqual(await details.allTextContents(),[c.snapshotCaptured,locale==='en'?'Kept until':'Se conserva hasta',locale==='en'?'Backup identifier':'Identificador de la copia de seguridad']);
+  assert.equal(await verified.locator('wt-lozenge').count(),0);
+  assert.equal(await choices.getByText(new RegExp(c.snapshotKeptUntil)).filter({visible:true}).count(),1);
   assert.equal(await saveDatabase.count(),0);
   await saveArchive.waitFor();
-  assert.equal(await history.getByText(c.snapshotIntegrityFailed,{exact:true}).count(),0);
   await captureWindow('practice');
   const [practiceFile]=await Promise.all([page.waitForEvent('download'),saveArchive.click()]);
   assert.equal(practiceFile.suggestedFilename(),filename);
@@ -330,6 +357,6 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   assert.equal(await saveManifest.count(),0);
   await captureWindow('production');
   await page.unroute('**/api/account/backups/list',flag);
-  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:refresh,exact:true}).click();await page.getByRole('alert').waitFor();assert.equal(await choices.count(),0);
+  await f.db.pool.query('UPDATE organisation_memberships SET is_owner=false');await page.getByRole('button',{name:refresh,exact:true}).click();await choices.waitFor({state:'detached'});assert.equal(await files.count(),0);
  }finally{await f.close();}
 });

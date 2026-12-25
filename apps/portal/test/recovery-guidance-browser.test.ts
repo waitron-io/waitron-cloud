@@ -77,7 +77,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     if(scenario.code==='unverified'){
      stage='recovery snapshot guidance';
      assert.equal(snapshotReads,1);
-     assert.equal(await page.getByLabel(c.chooseSnapshot,{exact:true}).count(),0);
+     assert.equal(await page.getByLabel((locale==='en'?'Choose a backup':'Elige una copia de seguridad'),{exact:true}).count(),0);
      assert.equal(await page.getByRole('button',{name:c.latestSnapshots,exact:true}).count(),0);
      assert.equal(calls.length,2);
     }

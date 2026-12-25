@@ -30,8 +30,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.route('https://portal.test/**',route=>{
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:expiry}});
+   if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:['passkey'],freshUntil:null}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[installation]}});
-   if(path.endsWith('/backups/list'))return route.fulfill({json:{venueId:venue,points:[{id:point,capturedAt:stamp,verification:'verified',retention:'daily',expiresAt:expiry,protection:'fallback'}],nextCursor:null,defaultPointId:point,continuousRecovery:{recoverableAt:stamp,checkedAt:stamp,sourceNodeId:venue}}});
+   if(path.endsWith('/backups/list'))return route.fulfill({json:{venueId:venue,exportAvailable:true,points:[{id:request,capturedAt:stamp,verification:"pending",retention:"monthly",expiresAt:expiry,protection:null},{id:point,capturedAt:stamp.replace(":09.",":01."),verification:'verified',retention:'daily',expiresAt:expiry,protection:'fallback'}],nextCursor:null,defaultPointId:point,continuousRecovery:{recoverableAt:stamp,checkedAt:stamp,sourceNodeId:venue}}});
    if(path.startsWith('/api/'))return route.fulfill({status:503,json:{error:'unavailable'}});
    return route.fulfill({contentType:'text/html',body:'<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'});
   });
@@ -47,12 +48,33 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),venue);
   await assertTimes(8);
   await page.locator('main a.tap-link').click();
-  await page.getByRole('button',{name:c.viewSnapshots,exact:true}).click();await page.getByLabel(c.chooseSnapshot,{exact:true}).waitFor();
+  const newest=page.getByRole('button',{name:locale==='en'?'Download Monthly backup 10 Nov 2026 10:05:09':'Descargar Copia mensual 10 nov 2026 10:05:09',exact:true});
+  await newest.waitFor();
+  if(width===1280)assert.ok((await page.locator('.newest').boundingBox())!.height<=65);
   const contact=page.locator('main [role=status] time');
   assert.equal(await contact.getAttribute('datetime'),stamp);
   assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
-  await assertTimes(2,'wt-card time');assert.deepEqual(await page.locator('wt-card time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime')).filter(Boolean).slice(0,2)),[stamp,expiry]);assert((await page.locator('option:checked').allTextContents()).some(text=>text.startsWith(locale==='en'?'10 Nov 2026 10:05':'10 nov 2026 10:05')));
+  const older=page.getByRole('button',{name:locale==='en'?'Download Scheduled backup 10 Nov 2026 10:05:01':'Descargar Copia programada 10 nov 2026 10:05:01',exact:true});
+  assert.equal(await older.isVisible(),false);
+  await page.getByRole('button',{name:c.olderSnapshots,exact:true}).click();
+  await older.waitFor();
+  assert.ok(await newest.isVisible());
+  assert.equal(await page.getByText((locale==='en'?'Kept as the fallback.':'Se conserva como copia de reserva.'),{exact:true}).count(),0);
+  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.DATES_RECEIPT_DIR){await mkdir(process.env.DATES_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.DATES_RECEIPT_DIR}/${locale}-${theme}-${width}-account.png`,fullPage:true});}
+  await newest.click();
+  const cancel=page.getByRole('button',{name:c.billingBackupCancel,exact:true});
+  const passkey=page.getByRole('button',{name:c.actionProofPasskey,exact:true});
+  await passkey.waitFor();
+  const left=await cancel.boundingBox(),right=await passkey.boundingBox();
+  assert.ok(left&&right&&left.x+left.width+8<=right.x&&left.y===right.y,JSON.stringify({left,right}));
+  await page.getByText(/10:05:09/, {exact:false}).filter({hasText:/Sales|ventas/}).first().waitFor();
+  await cancel.click();
+  await page.route('**/api/account/action-proof',route=>route.fulfill({json:{methods:['email'],freshUntil:null}}));
+  await newest.click();
+  await page.getByRole('link',{name:c.accountSecurity,exact:true}).waitFor();
+  assert.deepEqual(await page.locator('.backup-list [role=alert]').allInnerTexts(),[c.pairEnrollment]);
+  await cancel.click();
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';
    app.recovery.view={requestId:request,state:'awaiting_owner',expiresAt:expiry,operationId:null,operation:null};app.draw();

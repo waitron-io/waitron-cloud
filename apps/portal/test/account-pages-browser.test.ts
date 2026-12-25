@@ -35,6 +35,7 @@ async function account(t: TestContext, billingTrialAvailable = true, enrollmentR
       return signedIn ? route.fulfill({json: session}) : route.fulfill({status: 401, json: {error: 'session_expired'}});
     }
     if (endpoint === '/logout') { signedIn = false; return route.fulfill({status: 204}); }
+    if (endpoint === '/backups/list') return route.fulfill({json: {venueId: route.request().postDataJSON().venueId, points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null}});
     const data: Record<string, unknown> = {
       '/sessions': {sessions: []},
       '/installations': {installations},
@@ -140,7 +141,7 @@ test('restaurant and remote links open only the requested venue in the second bu
   assert.equal(await link.count(), 1);
   const cards = page.locator('main wt-card');
   assert.equal(await cards.count(), 3);
-  assert.ok(await cards.nth(0).getByRole('button', {name:'View backups'}).isVisible());
+  await cards.nth(0).getByRole('region', {name:'Backups'}).waitFor();
   assert.ok(await cards.nth(1).getByRole('link', {name:/Remote access/}).isVisible());
   assert.ok(await cards.nth(2).getByRole('button', {name:'More'}).isVisible());
   await link.click();
@@ -860,7 +861,7 @@ test('More opens one restaurant section at a time without starting an action', a
 
 test('direct links obey the same permissions as More', async t => {
   const venue = {...installation('4','Zest'),canRevoke:false};
-  const {page} = await account(t,true,false,[venue]);
+  const {page,calls} = await account(t,true,false,[venue]);
   const base = '/account/venues/'+venue.venueId;
   for(const section of ['translation','reports','requests','diagnostics','remove']){
     await page.goto(origin+base+'/'+section);
@@ -868,6 +869,24 @@ test('direct links obey the same permissions as More', async t => {
     assert.equal(page.url(),origin+base);
     assert.deepEqual(await page.locator('wt-disclosure a').evaluateAll(links=>links.map(a=>a.getAttribute('href'))),[base+'/details']);
   }
+  assert.equal(calls.includes('/backups/list'),false);
+});
+
+test('the sole restaurant loads its backups once on entry and again on Refresh',async t=>{
+  const venue=installation('2','Alba');
+  const {page}=await account(t,true,false,[venue]);
+  const requests:unknown[]=[];
+  await page.route('**/api/account/backups/list',route=>{
+    requests.push(route.request().postDataJSON());
+    return route.fulfill({json:{venueId:venue.venueId,points:[],nextCursor:null,defaultPointId:null,continuousRecovery:null}});
+  });
+  await page.goto(origin+'/account/venues');
+  await page.getByText('No backup yet',{exact:true}).waitFor();
+  assert.deepEqual(requests,[{venueId:venue.venueId}]);
+  const refreshed=page.waitForResponse('**/api/account/backups/list');
+  await page.getByRole('button',{name:'Refresh status'}).click();
+  await refreshed;
+  assert.deepEqual(requests,[{venueId:venue.venueId},{venueId:venue.venueId}]);
 });
 
 test('the restaurant keeps backup alerts by backups and quiet services compact',async t=>{
@@ -882,6 +901,13 @@ test('the restaurant keeps backup alerts by backups and quiet services compact',
   await cards.first().locator('wt-banner').getByText('Verification failed',{exact:true}).waitFor();
   assert.doesNotMatch(await cards.nth(1).innerText(),/backup|Monitoring/);
   for(const index of [1,2])assert.equal((await cards.nth(index).boundingBox())?.height,64);
+  const file={id:first,capturedAt:now,verification:'failed',retention:'daily',expiresAt:'2099-01-01T00:00:00.000Z',protection:'fallback'};
+  await page.route('**/api/account/backups/list',route=>route.fulfill({json:{
+    venueId:venue.venueId,points:[file],nextCursor:null,defaultPointId:null,continuousRecovery:null
+  }}));
+  await page.getByRole('button',{name:'Refresh status'}).click();
+  await cards.first().locator('wt-lozenge').filter({hasText:'Failed'}).waitFor();
+  assert.equal(await cards.first().locator('wt-banner').count(),0);
 });
 
 test('retry a restaurant link after the first read fails',async t=>{

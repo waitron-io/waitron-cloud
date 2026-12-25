@@ -327,8 +327,9 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
     page.setDefaultTimeout(10_000);
     const response = await page.goto(origin + '/account/venues');
     assert.equal(response.status(), 200, 'integration.exit_portal');
-    await page.getByRole('button', {name: 'View backups', exact: true}).click();
-    await page.locator('#snapshot-choice').selectOption(pointId);
+    const file = page.locator(`[data-point="${pointId}"]`);
+    await file.waitFor({state: 'attached'});
+    if (!await file.isVisible()) await page.getByRole('button', {name: 'Older backups', exact: true}).first().click();
     const requests = new Map();
     if (archive || rangeSize) {
       page.on('request', request => {
@@ -343,7 +344,7 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
     }
     const clickedAt = performance.now();
     const [download] = await Promise.all([page.waitForEvent('download', {timeout: archive ? 90_000 : 60_000}),
-      page.getByRole('button', {name: archive ? 'Download backup' : 'Download database', exact: true}).click()]);
+      file.locator(archive ? '[data-download="download"]' : '[data-download="download-database"]').click()]);
     const downloadMs = performance.now() - clickedAt;
     const stamp = archive && new Date(archive.capturedAt).toISOString().replace(/[-:]/g, '').slice(0, 15);
     assert.equal(download.suggestedFilename(), archive
@@ -364,7 +365,7 @@ async function saveExitFile({origin, port, session, pointId, rangeSize, archive 
     if (archive) {
       await page.getByText(masterKeyName,{exact:true}).waitFor();
       const [checksum] = await Promise.all([page.waitForEvent('download'),
-        page.getByRole('button',{name:'Download backup manifest',exact:true}).click()]);
+        file.locator('[data-download="download-manifest"]').click()]);
       assert.equal(checksum.suggestedFilename(), `waitron-backup-${pointId}.manifest.json`);
       const [reply] = requests.values();
       const exportTransfer = {requests: [...requests].map(([req, row]) => [req.method(), row.route, row.status]),

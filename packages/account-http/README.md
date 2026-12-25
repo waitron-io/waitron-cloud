@@ -725,12 +725,11 @@ adapters must supply actual measurements and separately scoped authority.
 
 ## Browse backups
 
-Open **View backups** on the restaurant page to inspect your retained backup history. You
-must own the organisation. Choose a backup to see its capture time, verification
-result, retention class and ordinary expiry date. The list shows up to 50 backups;
-use **Older backups** for the next page or **Latest backups** to start again.
-When you open the list, the screen selects the latest verified backup if it
-appears on the page. You choose a preparation backup yourself after go-live.
+If you own the organisation, open the restaurant to see its newest backup.
+Expand **Older backups** to see earlier files. Each page adds up to 50 files.
+After go-live, look under **Preparation backups** for files from practice sales.
+Choose **Download** on the row with the time you need. The continuous copy
+shows how far you could recover and has no download button.
 Switching organisation or account clears the open catalogue.
 
 POST `/api/account/backups/list` accepts `{"venueId":"<uuid>"}` and an optional
