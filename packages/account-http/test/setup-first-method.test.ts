@@ -558,6 +558,18 @@ async function recoveryStep(box: Box): Promise<Step> {
 }
 const recover = ({challengeToken}: Step, code: string, setupPairing?: unknown) => post('/login/recovery', {challengeToken, code, ...naming(setupPairing)});
 const passwordStep = async () => (await post('/login', {email, password})).json();
+/** The token of a code that was emailed, and entered, before anybody signed in. */
+async function enteredCode(box: Box): Promise<string> {
+  const asked = await (await post('/email-code/request', {email, setupPairing: box.pairing})).json();
+  const mail = db.outbox.open((await db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1")).rows[0]);
+  assert.ok('code' in mail);
+  const checked = await post('/email-code/check', {token: asked.token, code: mail.code, setupPairing: box.pairing});
+  assert.equal(checked.status, 200, await checked.clone().text());
+  assert.equal((await checked.json()).account, true);
+  return asked.token;
+}
+const passwordAfterCode = async (token: string, box: Box) => post('/email-code/password', {token, password, setupPairing: box.pairing});
+const codeThenPassword = async (box: Box) => passwordAfterCode(await enteredCode(box), box);
 async function connected(reply: Response, box: Box) {
   assert.equal(reply.status, 200, await reply.clone().text());
   assert.equal((await reply.clone().json()).setupTied, true);
@@ -750,4 +762,71 @@ test('connecting with the emailed code gives no right to change how the owner si
   const {organisation_id: organisationId, id: legalBusinessId} = (await db.pool.query('SELECT id,organisation_id FROM legal_businesses')).rows[0];
   await answers(await post('/pairing/approve', {requestId: randomUUID(), code: '12345678', organisationId, legalBusinessId}, owner), 403, 'proof_required');
   assert.deepEqual(await snapshot(), before);
+});
+
+for (const has of [['passkey'], ['passkey', 'used codes']] as const)
+  test(`a code entered before the password connects the box with ${has.join(' and ')}, and no second email is sent`, async () => {
+    await accountWith(...has);
+    const box = await openBox(), sent = await emails();
+    await connected(await codeThenPassword(box), box);
+    assert.equal(await emails(), sent);
+  });
+
+for (const has of [['passkey', 'app'], ['passkey', 'app', 'codes']] as const)
+  test(`a code entered before the password still leaves an account with ${has.join(', ')} to use its app${has.length > 2 ? ' or a recovery code' : ''}`, async () => {
+    const {appCode, codes} = await accountWith(...has), box = await openBox(), sent = await emails();
+    const reply = await codeThenPassword(box);
+    assert.equal(reply.status, 202, await reply.clone().text());
+    assert.deepEqual(reply.headers.getSetCookie(), []);
+    const {challengeToken, expiresAt, ...step} = await reply.json();
+    assert.deepEqual(step, {factorRequired: true});
+    assert.ok(Date.parse(expiresAt) > Date.now());
+    assert.deepEqual([await liveSessions(), await tied(box)], [0, false]);
+    const proof = has.length > 2 ? {kind: 'recovery', code: codes[0]!} : {kind: 'totp', code: appCode()};
+    await connected(await post('/login/factor', {challengeToken, proof, setupPairing: box.pairing}), box);
+    assert.equal(await emails(), sent);
+  });
+
+test('with an app, a request that ends while the password waits opens no further step, and the token works for the next box', async () => {
+  await accountWith('passkey', 'app');
+  const box = await openBox(), token = await enteredCode(box), holder = await db.secondPool.connect();
+  let reply: Promise<Response> | undefined;
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM cloud_accounts FOR UPDATE');
+    reply = passwordAfterCode(token, box);
+    const deadline = Date.now() + 10_000;
+    while (await lockWaits() < 1) {
+      assert.ok(Date.now() < deadline, 'the password should be waiting');
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+    await endHour();
+  } finally { await holder.query('ROLLBACK'); holder.release(); }
+  await answers(await reply, 400, 'pairing_expired');
+  assert.equal(await count('cloud_factor_login_challenges'), 0);
+  assert.deepEqual((await db.pool.query('SELECT consumed_at FROM cloud_email_codes')).rows, [{consumed_at: null}]);
+  assert.equal((await passwordAfterCode(token, await openBox())).status, 202);
+});
+
+test('a code entered before the password still needs a recovery code when some are unused', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), box = await openBox(), reply = await codeThenPassword(box);
+  assert.equal(reply.status, 202, await reply.clone().text());
+  assert.deepEqual(reply.headers.getSetCookie(), []);
+  const {challengeToken, expiresAt, ...step} = await reply.json();
+  assert.deepEqual(step, {recoveryRequired: true});
+  assert.ok(Date.parse(expiresAt) > Date.now());
+  assert.deepEqual([await liveSessions(), await tied(box), await recoveryCodes()], [0, false, 10]);
+  await connected(await recover({challengeToken}, codes[0]!, box.pairing), box);
+  assert.equal(await recoveryCodes(), 9);
+});
+
+test('a code entered before the password ties nothing for an account with neither passkey nor app, and covers its first method only', async () => {
+  const box = await openBox(), reply = await codeThenPassword(box), owner = sessionOf(reply);
+  assert.equal(reply.status, 200);
+  assert.equal((await reply.json()).setupTied, false);
+  assert.equal(await box.connects(owner), 403);
+  await answers(await passkeyOptions(owner), 403, 'proof_required');
+  assert.equal((await savePasskey(owner, box.pairing)).status, 201);
+  assert.equal(await box.connects(owner), 'account_bound');
+  await answers(await post('/security/password', {password: 'Another long café password'}, owner), 403, 'proof_required');
 });

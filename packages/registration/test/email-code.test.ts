@@ -104,3 +104,10 @@ test('the queue refuses a code email without a six-digit code', async () => {
   for (const broken of [message, {...message, code: '12345'}])
     await assert.rejects(transaction(pool, client => testOutbox.enqueue(client, 'email_code', broken)), /Invalid queued email/);
 });
+
+test('a waiting email is dropped once its code is entered', async () => {
+  const {token: held} = await ask('owner@example.test'), {code} = await queued();
+  assert.deepEqual(await new EmailCodeStore(pool, testOutbox, '5c'.repeat(32)).check(held, {live: async () => {}}, code), {account: false});
+  await new EmailWorker(pool, testOutbox, {...mailer(), async sendEmailCode() { assert.fail('sent a used code'); }}).runOnce();
+  assert.deepEqual(await outcome(), [{status: 'cancelled', last_error: null}]);
+});

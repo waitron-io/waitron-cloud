@@ -261,7 +261,9 @@ an error. A different installation cannot consume the request or its approval re
 `EmailCodeStore` emails a six-digit code to a page connecting a box, whether or not the address has an
 account. `cloud_email_codes` keeps hashes of the browser's token and of token and code together, and
 the address. The code is worked out from the server's secret and the token, so it can be sent again
-after the queue has wiped the email. A code cannot be checked yet. When you deploy it, run the
+after the queue has wiped the email. `check` allows ten wrong tries and marks the token proved. Then one
+password uses the token up, in the same transaction that makes the account (`SignupStore.completeWithCode`)
+or signs in (`PasswordLoginStore.connectAfterEmailCode`). When you deploy it, run the
 migration first, then update the email worker, then the web server: an older worker cancels these
 emails, or stops with `schema_incompatible` when it opens a new database connection. An older web
 server that is already running keeps working, but the older release's deployment will not start on
@@ -274,13 +276,13 @@ one hour from its first `start`. Redeeming it moves its end to the end of the Cl
 Saving an account's first passkey or app can tie the session to that request in the same
 transaction. The account is locked first, then the request. The account's security revision goes
 up before the tie, because redeeming checks the request against the new value. While the request
-lives, the emailed code from a sign-in that named it, or one asked for in that session, is enough
-proof for that first method only. A session older than the request cannot use it. The save itself
+lives, the emailed code from a sign-in that named it, one entered before the password, or one asked for in
+that session, is enough proof for that first method only. A session older than the request cannot use it. The save itself
 refuses to tie a later method, and then saves nothing.
 
-On an account with a passkey and no app, `connectWithEmailCheck` ties the sign-in to the request. If
-the account has unused recovery codes it opens no session and adds a second `cloud_sign_in_checks`
-row instead. That row's `code_hash` holds a value that no emailed code can match, and
+On an account with a passkey and no app, `connectWithEmailCheck` and `connectAfterEmailCode` tie the
+sign-in to the request. If the account has unused recovery codes they open no session and add a
+`cloud_sign_in_checks` row for the recovery step instead. That row's `code_hash` holds a value that no emailed code can match, and
 `completeRecoveryCheck` takes a recovery code for a request only on such a row.
 
 `approveLocal` and `approveCloud` persist the approvals. For a new registration,

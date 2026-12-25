@@ -2,7 +2,7 @@ import {createHash, randomBytes} from 'node:crypto';
 import type {Pool, PoolClient} from 'pg';
 import {createSession, decryptFactorSecret, IdentityError, matchedTotpSteps, requirePasswordAuthority,
   type FactorKeys, type SessionCredentials} from '@waitron-cloud/identity';
-import {issueSignInCheck, completeSignInCheck, connectWithSignInCheck, recognisedBrowser, SignInCheckError, type EmailSignInChallenge} from './sign-in-check.ts';
+import {issueSignInCheck, completeSignInCheck, connectWithEmailProof, connectWithSignInCheck, recognisedBrowser, SignInCheckError, type EmailSignInChallenge, type RecoveryStep, type SetupCredentials} from './sign-in-check.ts';
 import type {EmailOutbox} from './email-outbox.ts';
 import type {AccountLocale} from './account-input.ts';
 import {PairingError} from './pairing-proof.ts';
@@ -14,6 +14,9 @@ export type FactorProof = {kind: 'totp' | 'recovery'; code: string};
 export interface PasswordLoginPolicy {loginLifetimeMs: number; challengeAttempts: number}
 export type PasswordLoginResult = {kind: 'session'; credentials: SessionCredentials}
   | {kind: 'factor'; challengeToken: string; expiresAt: string} | EmailSignInChallenge;
+type FactorStep = Extract<PasswordLoginResult, {kind: 'factor'}>;
+type LoginAdmission = (accountId: string, client: PoolClient) => Promise<Error | void>;
+type PasswordAuthority = Awaited<ReturnType<typeof requirePasswordAuthority>>;
 export class FactorError extends Error {
   readonly code: 'credentials_invalid' | 'temporarily_unavailable';
   constructor(code: FactorError['code'] = 'credentials_invalid') {super(code); this.name = 'FactorError'; this.code = code;}
@@ -78,25 +81,40 @@ export class PasswordLoginStore {
   constructor(pool: Pool, keys: FactorKeys | null, policy: PasswordLoginPolicy | null, outbox?: EmailOutbox) {
     this.#pool = pool; this.#keys = keys; this.#policy = policy; this.#outbox = outbox;
   }
-  async start(input: {email: string; password: string; locale?: AccountLocale; browserToken?: string},
-    verified?: (accountId:string, client:PoolClient)=>Promise<Error|void>): Promise<PasswordLoginResult> {
-    const result = await transaction<PasswordLoginResult | Error>(this.#pool, async client => {
+  start(input: {email: string; password: string; locale?: AccountLocale; browserToken?: string}, verified?: LoginAdmission): Promise<PasswordLoginResult> {
+    return this.#start<PasswordLoginResult>(input, verified, async (client, authority) => {
+      const passkeys = await client.query('SELECT 1 FROM cloud_passkeys WHERE account_id=$1 LIMIT 1', [authority.accountId]);
+      if (passkeys.rowCount || !await recognisedBrowser(client,authority.accountId,input.browserToken)) {
+        const email = (await client.query('SELECT email FROM cloud_credentials WHERE account_id=$1', [authority.accountId])).rows[0].email;
+        return issueSignInCheck(client,this.#outbox,this.#policy,{...authority,email,locale:input.locale,rememberBrowserAllowed:!passkeys.rowCount});
+      }
+      return {kind:'session',credentials:await createSession(client,authority.accountId)};
+    });
+  }
+  /** The password of somebody whose emailed code is already in; `spend` uses that code up. */
+  connectAfterEmailCode(input: {email: string; password: string}, spend: (client: PoolClient) => Promise<void>,
+    setup: SetupPairingRequest, verified?: LoginAdmission): Promise<SetupCredentials | RecoveryStep | FactorStep> {
+    return this.#start<SetupCredentials | RecoveryStep>(input, verified, (client, authority) => connectWithEmailProof(client,
+      {account_id: authority.accountId, email_hash: factorDigest(input.email), password_fingerprint: authority.passwordFingerprint,
+        attempt_limit: requirePolicy(this.#policy).challengeAttempts}, false, setup), async client => {
+      // The code before the request, as a check locks them.
+      await spend(client);
+      await setup.live(client);
+    });
+  }
+  async #start<T>(input: {email: string; password: string}, verified: LoginAdmission | undefined,
+    withoutApp: (client: PoolClient, authority: PasswordAuthority) => Promise<T>, spend?: (client: PoolClient) => Promise<void>): Promise<T | FactorStep> {
+    const result = await transaction<T | FactorStep | Error>(this.#pool, async client => {
       const authority = await requirePasswordAuthority(client, {email: input.email}, input.password, 'update');
       // Commit a refused issuance budget without borrowing a second connection or creating authority.
       const refused=await verified?.(authority.accountId,client);
       if(refused)return refused;
       await client.query('SAVEPOINT login_issuance_effects');
       try {
+        await spend?.(client);
         const factor = (await client.query(`SELECT * FROM cloud_authenticator_factors WHERE account_id=$1 FOR UPDATE`,
           [authority.accountId])).rows[0];
-        if (!factor?.secret_envelope) {
-          const passkeys = await client.query('SELECT 1 FROM cloud_passkeys WHERE account_id=$1 LIMIT 1', [authority.accountId]);
-          if (passkeys.rowCount || !await recognisedBrowser(client,authority.accountId,input.browserToken)) {
-            const email = (await client.query('SELECT email FROM cloud_credentials WHERE account_id=$1', [authority.accountId])).rows[0].email;
-            return await issueSignInCheck(client,this.#outbox,this.#policy,{...authority,email,locale:input.locale,rememberBrowserAllowed:!passkeys.rowCount});
-          }
-          return {kind:'session',credentials:await createSession(client,authority.accountId)};
-        }
+        if (!factor?.secret_envelope) return await withoutApp(client, authority);
         const policy = requirePolicy(this.#policy);
         secretFor(factor, this.#keys);
         const token = randomBytes(32).toString('base64url');

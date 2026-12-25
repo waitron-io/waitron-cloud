@@ -63,11 +63,12 @@ import type { HttpBindings } from '@hono/node-server';
 import type { Pool } from 'pg';
 import { setTimeout as delay } from 'node:timers/promises';
 import { endSession, IdentityError, resolveSession, withEnrollmentPolicy } from '@waitron-cloud/identity';
-import { EmailOutbox, pairingCodeKeysFromEnv, type PairingCodeKeys, PasskeyStore, PasswordRecoveryError, PasswordRecoveryStore, SignupError, SignupStore, normaliseEmail, transaction, type PasskeyCeremonyAdapter, type PasswordScreeningProvider } from '@waitron-cloud/registration';
+import { EmailCodeError, EmailOutbox, pairingCodeKeysFromEnv, type PairingCodeKeys, PasskeyStore, PasswordRecoveryError, PasswordRecoveryStore, SignupError, SignupStore, normaliseEmail, transaction, type PasskeyCeremonyAdapter, type PasswordScreeningProvider } from '@waitron-cloud/registration';
 import { type AccountHttpConfig, validateConfig, factorConfigFromEnv, validateFactorConfig, type FactorConfig } from './config.ts';
 import {AuthenticatorFactorStore,PasswordLoginStore,FactorError,SignInCheckError} from '@waitron-cloud/registration';
 import { AccountRateLimiter, type RateRule } from './rate-limit.ts';
-import {admitSignup, admitSignupRequest, warnAboutSignupVolume} from './signup-limits.ts';
+import {admitNewAccount, admitSignupRequest} from './signup-limits.ts';
+import {loginLimits} from './login-limits.ts';
 import { clientAddress } from './client-address.ts';
 import { MalformedAccountJsonError, readAccountBody } from './request.ts';
 import { readSessionCookie, writeSessionCookies, readBrowserCookie } from './cookies.ts';
@@ -86,6 +87,7 @@ function protect(c: Context) {
 function publicError(error: unknown): AccountHttpError {
   if (error instanceof AccountHttpError) return error;
   if(error instanceof FactorError||error instanceof SignInCheckError)return new AccountHttpError(error.code==='temporarily_unavailable'?503:401,error.code,error.code==='temporarily_unavailable'?1:undefined);
+  if (error instanceof EmailCodeError) return new AccountHttpError(400, error.code);
   if(error instanceof OwnerTransferError)return new AccountHttpError(error.code==='transfer_unavailable'?404:error.code==='invalid_input'?400:409,error.code);
   if(error instanceof CloudActionError)return new AccountHttpError(error.code==='conflict'?409:400,error.code);
   if(error instanceof AccountActionProofError)return new AccountHttpError(403,'proof_required');
@@ -227,6 +229,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     const decision = await limiter.consume(rules);
     if (!decision.allowed) throw new AccountHttpError(429, 'rate_limited', decision.retryAfterSeconds);
   };
+  const passwordLimits = loginLimits(limiter, consume, factor.policy);
   app.use('*', async (c, next) => {
     const read = c.req.method === 'GET' && ['/api/account/action-proof','/api/account/session', '/api/account/passkeys', '/api/account/authenticator'].includes(c.req.path);
     const write = c.req.method === 'POST' && ['/api/account/session/activity', '/api/account/logout',
@@ -277,7 +280,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path.startsWith('/api/account/usage/'))return usageResponse(c,{pool,origin:config.portalOrigin,secure,consume});
     if(c.req.path.startsWith('/api/account/security-audit/'))return securityAuditResponse(c,{pool,origin:config.portalOrigin,secure,consume});
     if(c.req.path==='/api/account/sessions'||c.req.path.startsWith('/api/account/sessions/'))return accountSessionResponse(c,{pool,origin:config.portalOrigin,secure});
-    if (c.req.path.startsWith('/api/account/email-code/')) return emailCodeResponse(c, {pool, outbox, config, ip, limiter, verifyBrowser, setupPairing});
+    if (c.req.path.startsWith('/api/account/email-code/')) return emailCodeResponse(c, {pool, outbox, config, ip, limiter, verifyBrowser, setupPairing, secure, operatorAccountId, signup, login: passwordLogin, limits: passwordLimits});
     if (accountBusinessPaths.includes(c.req.path)) return accountBusinessResponse(c, accountBusinesses, config.portalOrigin, secure);
     if(c.req.path==='/api/account/owner-transfers'||c.req.path.startsWith('/api/account/owner-transfers/'))return ownerTransferResponse(c,{pool,store:ownerTransfers,origin:config.portalOrigin,secure,ip,consume});
     if(c.req.path.startsWith('/api/account/security/'))return accountSecurityResponse(c,{pool,store:accountSecurity,origin:config.portalOrigin,secure,ip,consume});
@@ -336,13 +339,9 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
       if ('token' in body && !/^[A-Za-z0-9_-]{43}$/.test(body.token!)) throw new AccountHttpError(400, 'link_unavailable');
       if (path === '/login') {
         // IP-blocked traffic must not spend another person's shared email allowance.
-        await consume([{scope: 'login-ip', subject: ip, limit: 10, windowSeconds: 60}]);
-        await consume([{scope: 'login-email', subject: email!, limit: 30, windowSeconds: 900}]);
-        if(factor.policy)await consume([{scope:'factor-login-email',subject:email!,...factor.policy.loginAccount}]);
-        const result=await passwordLogin.start({email:email!,password:body.password!,locale,browserToken:readBrowserCookie(c,secure)},factor.policy?async (accountId,client)=>{
-          const decision=await limiter.consume([{scope:'factor-login-account',subject:accountId,...factor.policy!.loginAccount}],client);
-          if(!decision.allowed)return new AccountHttpError(429,'rate_limited',decision.retryAfterSeconds);
-        }:undefined);
+        await passwordLimits.connection(ip);
+        await passwordLimits.address(email!);
+        const result=await passwordLogin.start({email:email!,password:body.password!,locale,browserToken:readBrowserCookie(c,secure)},passwordLimits.account);
         if(result.kind==='factor')return c.json({factorRequired:true,challengeToken:result.challengeToken,expiresAt:result.expiresAt},202);
         if(result.kind==='email')return c.json({emailRequired:true,challengeToken:result.challengeToken,expiresAt:result.expiresAt,...(result.rememberBrowserAllowed?{rememberBrowserAllowed:true}:{})},202);
         const credentials=result.credentials;
@@ -368,13 +367,8 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
         await consume([{scope: `${path}-ip`, subject: ip, limit: 10, windowSeconds: 900},
           {scope: `${path}-token`, subject: body.token!, limit: 10, windowSeconds: 900}]);
         if (path === '/signup/complete') {
-          let warningDay: string | undefined;
-          const account = await signup.completeAccount(body.token!, {password: body.password!}, async (client, address) => {
-            if (config.signupEmail && address !== config.signupEmail) throw new SignupError('verification_unavailable');
-            warningDay = await admitSignup(client, limiter, config.signupLimits, ip, address);
-          });
-          if (warningDay) await warnAboutSignupVolume(pool, outbox, options.operatorAccountId, warningDay, config.signupLimits.operatorWarningThreshold);
-          return c.json(account, 201);
+          return c.json(await admitNewAccount({pool, outbox, limiter, ip, operatorAccountId, config},
+            admit => signup.completeAccount(body.token!, {password: body.password!}, admit)), 201);
         }
         return c.json(await recovery.complete(body.token!, body.password!, locale));
       }

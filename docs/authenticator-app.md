@@ -133,7 +133,7 @@ Recovery codes may also use four groups of eight characters separated by hyphens
 | Request | Body and authority | Successful reply |
 | --- | --- | --- |
 | POST `/login` | Email and password | 200 with account ID and cookies, or 202 with `factorRequired:true` (app) or `emailRequired:true` (a new password-only browser or passkey password fallback), `challengeToken`, `expiresAt` and no cookies |
-| POST `/login/recovery` | Email-step `challengeToken`, saved recovery `code`, exact Origin; [to connect a box](waitron-integration-contract.md#connecting-a-box-without-the-passkey), the token from the emailed code's reply | 200 with account ID and session cookies; no browser-recognition cookie |
+| POST `/login/recovery` | Email-step `challengeToken`, saved recovery `code`, exact Origin; [to connect a box](waitron-integration-contract.md#connecting-a-box-without-the-passkey), the token from the reply to the emailed code, or to the password when the code came first | 200 with account ID and session cookies; no browser-recognition cookie |
 | POST `/login/factor` | `challengeToken`, `proof`, exact Origin | 200 with account ID and cookies |
 | GET `/action-proof` | Live session | Available methods and `freshUntil`, or null when verification is needed |
 | POST `/action-proof/email` | Exact Origin, live session and CSRF; no enrolled method | Five-minute emailed challenge; no session cookie |

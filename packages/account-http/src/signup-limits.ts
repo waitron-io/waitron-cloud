@@ -1,5 +1,5 @@
 import type {Pool, PoolClient} from 'pg';
-import {transaction, type AccountLocale, type EmailOutbox} from '@waitron-cloud/registration';
+import {SignupError, transaction, type AccountLocale, type EmailOutbox} from '@waitron-cloud/registration';
 import type {SignupLimits} from './config.ts';
 import {AccountHttpError} from './errors.ts';
 import type {AccountRateLimiter, RateRule} from './rate-limit.ts';
@@ -22,7 +22,7 @@ export async function dailyRules(client: PoolClient) {
     ({scope, subject: JSON.stringify([day, subject]), limit, windowSeconds: 86400})};
 }
 
-export async function admitSignup(client: PoolClient, limiter: AccountRateLimiter, limits: SignupLimits, ip: string, email: string) {
+async function admitSignup(client: PoolClient, limiter: AccountRateLimiter, limits: SignupLimits, ip: string, email: string) {
   const {day, daily} = await dailyRules(client);
   const domain = email.split('@')[1]!;
   // Every completion locks the connection before the domain and the shared count.
@@ -38,6 +38,22 @@ export async function admitSignup(client: PoolClient, limiter: AccountRateLimite
   if ((await limiter.consume([daily('signup-volume-warning', '*', 1)], client)).allowed) return day;
 }
 
+export interface AccountAdmission {
+  pool: Pool; outbox: EmailOutbox; limiter: AccountRateLimiter; ip: string; operatorAccountId: string | undefined;
+  config: {signupLimits: SignupLimits; signupEmail?: string};
+}
+/** Every new account goes through here, whichever proof of its address it brings. */
+export async function admitNewAccount<T>({pool, outbox, limiter, ip, operatorAccountId, config}: AccountAdmission,
+  make: (admit: (client: PoolClient, email: string) => Promise<void>) => Promise<T>): Promise<T> {
+  let warningDay: string | undefined;
+  const account = await make(async (client, email) => {
+    if (config.signupEmail && email !== config.signupEmail) throw new SignupError('verification_unavailable');
+    warningDay = await admitSignup(client, limiter, config.signupLimits, ip, email);
+  });
+  if (warningDay) await warnAboutSignupVolume(pool, outbox, operatorAccountId, warningDay, config.signupLimits.operatorWarningThreshold);
+  return account;
+}
+
 export async function operatorNoticeRecipient(client:PoolClient,operator:string){
   return (await client.query<{email:string;locale:AccountLocale|null}>(`SELECT credential.email, preferences.locale FROM cloud_accounts account
     JOIN cloud_credentials credential ON credential.account_id = account.id
@@ -45,7 +61,7 @@ export async function operatorNoticeRecipient(client:PoolClient,operator:string)
     WHERE account.id = $1 AND account.disabled_at IS NULL AND credential.email_verified_at IS NOT NULL`, [operator])).rows[0];
 }
 
-export async function warnAboutSignupVolume(pool: Pool, outbox: EmailOutbox, operator: string | undefined, day: string, threshold: number) {
+async function warnAboutSignupVolume(pool: Pool, outbox: EmailOutbox, operator: string | undefined, day: string, threshold: number) {
   console.warn('Cloud sign-up volume exceeded', day, threshold);
   if (!operator) return;
   try {
