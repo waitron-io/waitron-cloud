@@ -86,8 +86,8 @@ AWS and EU SES selection, the actual OpenAI adapter, and candidate Anthropic and
 **Draft browser-check privacy notice for legal review.**
 
 **English.** Waitron Cloud is the controller responsible for how your data is used
-for the browser check. We use Cloudflare Turnstile to protect sign-up and
-password-reset email requests, the form for reporting illegal content and the contact form
+for the browser check. We use Cloudflare Turnstile to protect sign-up,
+password-reset and code email requests, the form for reporting illegal content and the contact form
 from automated abuse. Our legal basis is our
 legitimate interest in protecting these services. Turnstile receives browser signals
 including your IP address, a fingerprint of how your browser sets up an encrypted
@@ -113,7 +113,7 @@ also complain to your data protection authority.
 
 **Español.** Waitron Cloud es responsable del tratamiento de tus datos para la
 comprobación del navegador. Usamos Cloudflare Turnstile para proteger las solicitudes
-de correo de registro y de restablecimiento de contraseña, el formulario para denunciar contenido
+de correo de registro, de restablecimiento de contraseña y de códigos, el formulario para denunciar contenido
 ilegal y el de contacto frente a abusos automatizados.
 La base jurídica es nuestro interés legítimo en proteger estos servicios.
 Turnstile recibe señales del navegador, como tu dirección IP, una huella de cómo

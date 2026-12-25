@@ -52,7 +52,7 @@ for (const {name, config, certificate, targetPort, invited, signup=403} of [
  if(config){
   assert.equal((await send({},'/api/health/ready')).status,200);
   assert.equal((await send({},'/signup')).status,signup);
-  for(const path of ['/signup/next','/api/account/signup/request','/api/account/signup/complete']){
+  for(const path of ['/signup/next','/api/account/signup/request','/api/account/signup/complete','/api/account/email-code/request']){
    assert.equal((await send({},path,'POST')).status,signup,path);
   }
   for(const path of ['/api\\account/signup/request','/api/account/%73ignup/request','/api/./account/signup/request','/api/account/../account/signup/request']){
