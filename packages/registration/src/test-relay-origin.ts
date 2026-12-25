@@ -29,7 +29,7 @@ export function testRelayInstallationProof(config:TestRelayOrigin,installation:I
   return c;
 }
 
-// The caller holds test-only owner and installation authority; this checks the signed statement.
+// The caller holds owner and installation authority; this checks the signed statement.
 export function testRelayOriginProof(config:TestRelayOrigin,installation:Installation,managementOrigin:string,envelope:SignedEnvelope,time:number):void {
   if(!privateManagementOrigin(managementOrigin))throw Error('origin_unverified');
   const claims=testRelayInstallationProof(config,installation,envelope,time);
