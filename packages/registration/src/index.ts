@@ -301,7 +301,7 @@ export { PasskeyError, PasskeyStore } from './passkeys.ts';
 export type { PasskeyAuthenticationOptions, PasskeyCeremonyAdapter, PasskeyRegistrationOptions, PasskeySummary } from './passkeys.ts';
 export type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 
-export type { AccountLocale, AccountNotification } from './account-input.ts';
+export type { AccountLocale, AccountNotification, BackupProblemVenue } from './account-input.ts';
 export {OtherBusinessError,VenueWentLiveError,PairingStore,type PairingView} from './pairing.ts';
 export {PairingError,readGoLivePairing,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof,verifyPairingDemoProof,pairingPayload,type PairingClaims,type PairingV4Claims} from './pairing-proof.ts';
 

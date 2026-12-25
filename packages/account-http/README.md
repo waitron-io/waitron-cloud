@@ -786,8 +786,9 @@ An archive transfer the server already approved can finish. All three responses 
 with `Cache-Control: no-store`. Test mode and test venue ownership are required on all three routes.
 
 Daily backups have 30-day ordinary retention and monthly backups have 12 calendar
-months, calculated in UTC for both display and cleanup. The last backup that passed verification remains protected even if a later
-check fails; before any verification succeeds, the newest backup is kept. Active,
+months, calculated in UTC for both display and cleanup, from the later of the box's date and the day Cloud received
+the backup. Cleanup deletes nothing unless another backup that passed its latest check stays; until one passes,
+every backup is kept. `protection: "fallback"` marks the backup this screen and cleanup put first. Active,
 unexpired recovery operations also prevent deletion. Expiry dates do not guarantee
 when deletion occurs. There is no customer deletion action in this screen.
 
