@@ -1,7 +1,9 @@
 import assert from 'node:assert/strict';
+import {randomUUID} from 'node:crypto';
 import {test} from 'node:test';
 import axe from 'axe-core';
 import type {Page} from 'playwright';
+import {hashSecret} from '@waitron-cloud/identity';
 import {signupVerification} from '../../../packages/account-http/test/fixtures.ts';
 import {SignupStore} from '@waitron-cloud/registration';
 import {createAccountRecoveryCodes} from '../../../packages/registration/src/account-recovery-codes.ts';
@@ -622,6 +624,67 @@ test('on the ordinary sign-in, an email and password after a failed return go to
   assert.ok((await returned(page)).get('code'));
   assert.deepEqual(calls, ['/pairing/authorize']);
 });
+
+test('on the ordinary sign-in, a failed return is tried again only for the account that signed in, and a final refusal only once', async t => {
+  const {f, context, page, requestId, calls, c} = await atFailedReturn(t);
+  const other = {id: randomUUID(), email: `other-${randomUUID()}@example.test`};
+  await f.db.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)', [other.id]);
+  await f.db.pool.query('INSERT INTO cloud_credentials(account_id,email,password_hash,email_verified_at) VALUES($1,$2,$3,clock_timestamp())', [other.id, other.email, await hashSecret(fixturePassword)]);
+  const holder = async () => (await f.db.pool.query('SELECT cloud_account_id,cloud_session_id,code_hash FROM setup_pairing_attempts WHERE id=$1', [requestId])).rows;
+  const first = await holder();
+  assert.equal((await contextSignIn(f, context, other.email, fixturePassword)).status(), 200);
+  const tried = page.waitForResponse('**/pairing/authorize');
+  await press(page, c.passkeySignIn);
+  assert.equal((await tried).status(), 403);
+  await page.getByText(c.pairUnavailable, {exact: true}).waitFor();
+  assert.deepEqual(calls, ['/pairing/authorize', '/passkeys/authentication/options', '/passkeys/authentication/verify']);
+  calls.length = 0;
+  const again = page.waitForResponse('**/passkeys/authentication/verify');
+  await press(page, c.passkeySignIn);
+  assert.equal((await again).status(), 400);
+  await page.getByText(c.pairUnavailable, {exact: true}).waitFor();
+  assert.deepEqual(calls, ['/passkeys/authentication/options', '/passkeys/authentication/verify']);
+  assert.deepEqual([await holder(), new URL(page.url()).pathname], [first, '/login']);
+});
+
+test('on the ordinary sign-in, a failed return is never tried for the next box', async t => {
+  const {page, requestId, link, c} = await atFailedReturn(t), next = await link();
+  const asked: string[] = [];
+  page.on('request', request => { if (request.url().endsWith('/pairing/authorize')) asked.push(request.postDataJSON().requestId); });
+  await page.goto(next.url.split('#')[0]!);
+  await press(page, c.passkeySignIn);
+  assert.equal((await returned(page)).get('request_id'), next.requestId);
+  assert.ok(asked.length > 0 && asked.every(id => id === next.requestId && id !== requestId), asked.join());
+});
+
+test('on the ordinary sign-in, a request that ended after the failed return goes back to the box as expired', async t => {
+  const {page, requestId, expire, c} = await atFailedReturn(t);
+  await expire(requestId);
+  await press(page, c.passkeySignIn);
+  assert.equal((await returned(page)).get('error'), 'expired');
+});
+
+for (const way of ['passkey', 'password'] as const)
+  test(`without a waiting box, a ${way} sign-in whose session cannot be read asks nothing about a box`, async t => {
+    const {f, page, email, calls, c} = await atKnownAccount(t, {passkey: true});
+    await page.goto(`${f.origin}/signup`);
+    await page.evaluate(() => sessionStorage.clear());
+    await page.route('**/api/account/session', route => route.abort(), {times: 1});
+    await page.goto(`${f.origin}/login`);
+    calls.length = 0;
+    if (way === 'passkey') {
+      await press(page, c.passkeySignIn);
+      await page.getByText(c.accountIntro, {exact: true}).waitFor();
+      assert.deepEqual(calls.slice(0, 2), ['/passkeys/authentication/options', '/passkeys/authentication/verify']);
+    } else {
+      await page.getByLabel(c.email).fill(email);
+      await page.locator('input[name=password]').fill(fixturePassword);
+      await press(page, c.login);
+      await page.locator('input[name=factorProof]').waitFor();
+      assert.deepEqual(calls, ['/login']);
+    }
+    assert.equal(calls.some(path => path.startsWith('/pairing/')), false);
+  });
 
 test('a new visitor whose session cannot be read signs in after one refused return, with what was typed', async t => {
   const {page, url, calls, email, c} = await atKnownAccount(t);
