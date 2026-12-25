@@ -6,7 +6,7 @@ import {cloudActionsScreen} from './cloud-actions-screen.ts';
 import {operatorVenuesScreen} from './operator-venues-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {billingScreen} from './billing-screen.ts';
-import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen,connectingWithoutPasskey} from './authenticator-screen.ts';
+import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen,connectingWithCode} from './authenticator-screen.ts';
 import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
@@ -148,7 +148,7 @@ export function screen(app: PortalApp) {
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
         ${content}
         ${refusalText && !refusalShown && !logoutError ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
-        ${app.setupPairing && !app.connect.active ? html`${connectingWithoutPasskey(app) ? html`<hr>` : nothing}<wt-form-actions class="in-place" .error=${returnRow === 'back' ? returnRefusal : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
+        ${app.setupPairing && !app.connect.active ? html`${connectingWithCode(app) ? html`<hr>` : nothing}<wt-form-actions class="in-place" .error=${returnRow === 'back' ? returnRefusal : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}

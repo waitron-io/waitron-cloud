@@ -94,6 +94,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
     assert.equal(await input.getAttribute('aria-invalid'), 'false'); assert.deepEqual(writes, []);
    }
    if (flow === 'login') assert.equal(await page.locator('.form-message').count(), 0);
+   // The red star and the thin line belong to the pages that connect a box.
+   if (flow === 'login') assert.deepEqual([await field.evaluate((element: HTMLElement & {required: boolean}) => element.required), await page.locator('form hr').count()], [false, 0]);
    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
    assert.deepEqual(errors, []);
    if (process.env.AUTHENTICATOR_EDIT_RECEIPT_DIR) {

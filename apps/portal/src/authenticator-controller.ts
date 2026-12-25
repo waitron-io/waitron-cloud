@@ -55,7 +55,7 @@ export class AuthenticatorController {
     const email='emailRequired' in this.challenge;
     const step='recoveryRequired' in this.challenge;
     const recovery=step||'emailRequired' in this.challenge&&!this.challenge.rememberBrowserAllowed&&this.proofKind==='recovery';
-    if(!validCode(code,recovery?'recovery':email?'totp':this.proofKind))return this.#required(step||email&&setupPairing?'connectCodeWrong':'factorCodeInvalid','proof');
+    if(!validCode(code,recovery?'recovery':email?'totp':this.proofKind))return this.#required(step||setupPairing?'connectCodeWrong':'factorCodeInvalid','proof');
     const generation=this.#start();if(generation===undefined)return false;
     const body={challengeToken:this.challenge.challengeToken,...(email||recovery?{code,...(!recovery&&this.rememberBrowser?{rememberBrowser:true}:{})}:{proof:{kind:this.proofKind,code}}),...(setupPairing ? {setupPairing} : {})};this.#clearInput();
     const result=await this.#request<LoginCompletion>(recovery?'/login/recovery':email?'/login/email':'/login/factor',body);

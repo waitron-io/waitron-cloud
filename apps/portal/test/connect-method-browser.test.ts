@@ -463,6 +463,25 @@ test('a wrong app code at sign-in is said under its field, and the right one the
   await send(right());
   assert.ok((await returned(page)).get('code'));
 });
+test('while a box connects, a malformed app or recovery code gets the same sentence as a wrong one, and nothing is sent', async t => {
+  const {page, calls, send} = await atAppCode(t), input = field(page, 'factorProof');
+  calls.length = 0;
+  for (const [kind, malformed] of [['totp', '12345'], ['recovery', 'ABC']] as const) {
+    await page.locator('main select').selectOption(kind);
+    await send(malformed);
+    await input.locator('[aria-invalid=true]').waitFor();
+    assert.deepEqual([await input.getByText(c.connectCodeWrong, {exact: true}).count(), await input.getByText(c.factorCodeInvalid, {exact: true}).count()], [1, 0], kind);
+    await page.locator('input[name=factorProof]').fill('1');
+    await input.getByText(c.connectCodeWrong, {exact: true}).waitFor({state: 'detached'});
+  }
+  assert.deepEqual(calls.filter(path => path.startsWith('/login')), []);
+});
+test('while a box connects, the app-code page has the red star on its field and the thin line above the cancel link', async t => {
+  const {page} = await atAppCode(t), input = field(page, 'factorProof');
+  assert.equal(await input.getByText(c.factorProof, {exact: true}).count(), 1);
+  assert.equal(await input.evaluate((element: HTMLElement & {required: boolean}) => element.required), true);
+  assert.deepEqual(await page.locator('form hr').evaluateAll(lines => lines.map(line => line.nextElementSibling?.querySelector('.text-button')?.textContent?.trim())), [c.pairSetupBack]);
+});
 test('the app-code page says that someone else took the request, also when cancelling is refused', async t => {
   const {page, send} = await atAppCode(t);
   for (const path of ['login/factor', 'pairing/cancel'])
