@@ -1392,7 +1392,8 @@ disabled, the pinned Waitron opener uses the master key and compares every
 opened byte with the stored copy. Chromium saves the SQLite
 database for a small archive and for a second archive of about 20 MiB. The test
 checks SQLite integrity and compares each file with the independently opened
-archive. It checks for one export per backup and a first byte within 60 seconds.
+archive. For the first save of each backup, it checks for one export and a first byte
+within 60 seconds.
 It records staging and transfer times for the larger database. It checks that the original box still serves with the same
 installation after the downloads. It then ends
 service for that same synthetic venue and records a fixed cutoff 90 days later.
@@ -1402,10 +1403,15 @@ It simulates day 90 by advancing the time used to compare ordinary expiry. The
 signed capture times stay intact. It then runs normal cleanup.
 The older verified daily snapshot is past ordinary expiry and has no recovery hold.
 Cleanup keeps both snapshots. You can still save the older backup in that window.
+The page lists this older backup under **Older backups** because the larger one is now
+the newest. Before the cutoff, Chromium presses **Older backups** and saves the backup
+again with **Download** and **Download database**. The test fails if the page already
+shows the backup before the button is pressed, or if the database differs from the first save.
 After the cutoff, the three requests that supply the browser with the original
 archive, key and manifest return HTTP 410. The dates stay visible and the stored
 archive still matches its verified checksum. The receipt includes both lifecycle
-dates, the cleanup time and the saved file’s size and checksum.
+dates, the cleanup time and the saved file’s size and checksum. It also gives the time of
+the save from **Older backups**, and that database’s size and checksum.
 
 ## Check real free and paid clients
 
