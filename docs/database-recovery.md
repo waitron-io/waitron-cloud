@@ -151,7 +151,7 @@ hand-over](../deploy/one-host/README.md#hand-each-certificate-to-the-portal) wit
 
 Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended
-since the backup, unexpired sign-up and reset links, and business transfers cancelled since. **Before
+since the backup, unexpired sign-up and reset links and emailed codes, and business transfers cancelled since. **Before
 opening traffic**, end them all, along with remembered browsers and unfinished moves between cells, and
 raise every box's settings number. First run `date -u` on the new machine and check it against another
 clock. The settings number comes from this clock. If it is wrong, boxes can refuse this restore or a
@@ -176,7 +176,8 @@ UPDATE installations SET configuration_revision =
 SQL
 ```
 
-If the command fails, nothing is changed: keep traffic closed until it succeeds. The last statement
+If the command fails, nothing is changed: keep traffic closed until it succeeds.
+A backup from before migration 129 has no `cloud_email_codes` table: leave that line out. The last statement
 matters when a box's settings changed after the backup, for example because its owner changed an address
 in the portal. The box refuses any reply with a lower settings number than it holds, so it would show
 Cloud as unavailable and could not renew its access, which lasts an hour. The new number is the current

@@ -147,7 +147,7 @@ contact and retention separately.
 
 | Account surface | Supplier evidence | Open qualification |
 | --- | --- | --- |
-| Browser checks for sign-up and password-reset email, reports and contact messages | `cloudflare-turnstile`, `ev-cloudflare-turnstile-v1` | Cloudflare processes browser signals to provide the check and acts as controller for detection improvement. The check protects Cloud accounts and its public forms. Public enablement awaits the supplier, transfer and cookie evidence. |
+| Browser checks for sign-up, password-reset and code email, reports and contact messages | `cloudflare-turnstile`, `ev-cloudflare-turnstile-v1` | Cloudflare processes browser signals to provide the check and acts as controller for detection improvement. The check protects Cloud accounts and its public forms. Public enablement awaits the supplier, transfer and cookie evidence. |
 
 The proposed authorisation process is **general written authorisation with 30 days'
 advance supplier-change notice**, subject to lawyer question 3. Thirty days is a

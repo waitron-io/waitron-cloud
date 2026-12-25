@@ -56,7 +56,7 @@ export function createTurnstileGuard(options: {
     if (checking >= 4) throw new AccountHttpError(503, 'browser_check_failed');
     checking++;
     try {
-      // The public forms do not spend the checks that sign-up and password reset need.
+      // The public forms do not spend the checks that account emails need.
       const scope = action === 'report' || action === 'contact' ? 'turnstile-form-ip' : 'turnstile-ip';
       const allowance = await limiter.consume([{scope, subject: ip, limit: 20, windowSeconds: 900}]);
       if (!allowance.allowed) throw new AccountHttpError(429, 'rate_limited', allowance.retryAfterSeconds);

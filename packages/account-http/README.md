@@ -370,6 +370,7 @@ All responses disable caching and referrer forwarding, and set `nosniff`. Errors
 | 408 / 413 / 415 / 431 | `invalid_input` | Receive timeout, body too large, unsupported encoding/type or headers too large |
 | 429 | `rate_limited` | Shared request allowance exhausted; obey `Retry-After` |
 | 429 | `signup_rate_limited` | Connection limit reached. Hourly refusals include `Retry-After`. Daily refusals leave the verification link usable until it expires. |
+| 429 | `email_code_limited` | Daily limit of emailed codes reached for this connection and address, or for the address |
 | 429 | `signup_domain_limited` | Daily private email domain limit reached. The verification link remains usable until it expires. |
 | 503 | `temporarily_unavailable`, `password_screening_unavailable` (credential password change only) | Database or password-screening failure, admission limit or shutdown; retry after the advertised delay |
 
@@ -387,15 +388,17 @@ PostgreSQL counters apply across all API instances and survive restarts:
 | Login, per IP / normalised email | 10 per minute / 30 per 15 minutes |
 | Credential changes, per IP / account | 10 per minute / 20 per 5 minutes |
 | Email-change delivery, per destination address | One per minute; wait before requesting another link to the same address |
-| Sign-up email requests, per connection | 5 per hour |
+| Sign-up email and emailed code requests together, per connection | 5 per hour |
 | Password-reset email requests, per connection | 10 per 15 minutes |
 | New accounts, per completing connection and per private email domain | 5 per UTC day each |
 | Signup or reset completion, per IP and token | 10 per 15 minutes |
 | Diagnostic export, per account | 30 per minute |
 | Report form and contact form, per connection | 10 per 15 minutes each |
 | Receipts for reports, per mailbox | 10 per day |
+| Emailed codes, per connection and address | 3 new codes and 5 emails per UTC day |
+| Emailed codes, per address | 10 emails per UTC day |
 
-Both successful and failed requests count against request limits. The receipt limit is the exception: it counts only reports that were queued. Daily account limits count committed sign-ups. Login checks the
+Both successful and failed requests count against request limits. Two limits are exceptions: the receipt limit counts only reports that were queued, and the daily emailed code limits do not count refused requests or a request within 60 seconds of the last email. Daily account limits count committed sign-ups. Login checks the
 IP limit first; requests it refuses do not consume the email allowance. This prevents
 an already-blocked IP from spending another person's address allowance. Requests
 admitted by IP limits can still exhaust that address allowance, so distributed
@@ -459,7 +462,8 @@ promises.
 Rate identities are HMAC digests, a keyed hash of the scope and IP, email or token.
 Use one persistent `CLOUD_HTTP_RATE_KEY` across all instances. Cloud also works out
 each emailed code for connecting a box from this key and the browser's token. After a
-change, asking again sends a new code. Changing the key creates
+change, asking again sends a new code. Keep it as secret as the email keys: whoever has it can work out
+the code for any address they ask about. Changing the key creates
 new allowances immediately; coordinate changes across instances and do not treat
 rotation as seamless counter preservation. The CLI deletes up to 1,000 expired
 counters each minute without overlapping cleanup runs.

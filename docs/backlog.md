@@ -350,7 +350,7 @@ movement and outage behaviour against the [requirements and deliberate limits](b
 
 ## Cloud signup and business moves
 
-Qualify and enable Turnstile for public sign-up and password-reset email, reports and contact messages. The account
+Qualify and enable Turnstile for public sign-up, password-reset and code email, reports and contact messages. The account
 service and both test launchers support opt-in configuration. Deployments continue
 to use the existing email confirmation and connection, mailbox and domain limits
 until keys are set. Qualify the live widget with the portal's content security and
