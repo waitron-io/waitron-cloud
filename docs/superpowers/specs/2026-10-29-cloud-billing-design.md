@@ -430,12 +430,22 @@ enrolment and environment-backed settings still need joint formats and tests.
   Cloud's own billing records" (`docs/superpowers/specs/2026-10-22-cloud-data-protection-design.md:39`).
 - On 2026-11-24 at 17:58, the owner said “yes to all” to the three exit changes
   (lane G questions). Keep the full download and 90 days of read-only recovery.
-  Destroy venue data only after proof of return, either a completed download or
-  confirmation that the venue’s box holds the data. Seal it if return is unproved.
   Close venue access on day 90 and destroy every copy eligible for deletion by
-  day 120. The [data-protection design](2026-10-22-cloud-data-protection-design.md#6-make-cancellation-return-and-deletion-one-recorded-instruction)
+  day 120. Backups go by day 120 whether or not anyone downloaded one (next point).
+  Destroy other venue data only after proof of return, either a completed download or
+  confirmation that the venue’s box holds the data. Seal it if return is unproved. The [data-protection design](2026-10-22-cloud-data-protection-design.md#6-make-cancellation-return-and-deletion-one-recorded-instruction)
   defines the clocks and proof. The final production destruction step still needs
   specialist confirmation.
+- **A venue’s backups are deleted by day 120 even if it never downloaded one.** On
+  2026-12-25 at 14:19 the owner answered that question: “Yes, delete by day 120
+  (Recommended)” (lane B questions). The page shows the date from the start, and an email
+  goes out a week before; neither is built. For backups this ends the 24 November
+  exception, under which copies nobody proved to have downloaded were locked for up to
+  six years. It does not change Cloud’s own billing records or its sealed evidence file
+  (below), or venue data other than backups. Spanish law may forbid destroying data the
+  venue must keep, and the
+  [question drafted for the lawyer](2026-11-24-d101-privacy-answers.md#1-the-agreement-the-90-days-and-return-before-deletion)
+  is still open.
 - A trial that ends unpaid (§4), a lapsed level 2 (§6) and a hosted venue stopped for
   non-payment (§6) all enter that same path (owner for the hosted case; driver's call for
   the other two).

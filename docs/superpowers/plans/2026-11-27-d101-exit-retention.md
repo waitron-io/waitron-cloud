@@ -19,6 +19,9 @@ After the end, keep all snapshots that were still available. A point marked
 deleting earlier stays unavailable and its removal pauses. Keep ordinary cleanup
 paused after the download deadline because deletion requires proof of return.
 
+> 25 December 2026: the owner decided that backups are deleted by day 120 without proof of
+> return. [Rule](../specs/2026-10-29-cloud-billing-design.md#8-cancelling-lapsing-and-closing-an-account)
+
 The rehearsal covers the existing test download. Full return, download audit,
 sealing and deletion remain later exit work. [Exit plan](2026-11-24-cloud-exit.md#later-retention-and-deletion)
 

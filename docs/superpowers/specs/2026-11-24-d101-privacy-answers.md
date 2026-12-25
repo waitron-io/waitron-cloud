@@ -2,6 +2,8 @@
 
 **Researched by an AI from published sources on 2026-11-24. Not legal advice. Not confirmed by anyone.** Owner's decision, 2026-11-24: go with our best guess and ask the specialist to confirm later. That lifts the 9 November wait. It does not authorise slices 6–12, spending, a provider or a contract.
 
+> **2026-12-25, 14:19, the owner:** “Yes, delete by day 120 (Recommended)”, to whether a restaurant’s backups are deleted by day 120 even if it never downloaded one. The page shows the date from the start and an email goes out a week before; neither is built. **For backups, this replaces “lock it” for up to six years** in the summary, the table of conflicts and question 1. It does not change what Cloud keeps of its own (question 2: billing records, contract evidence, account and security records), or venue data other than backups. The research below is unchanged, and so is its doubt: Spanish law may forbid destroying data the venue must keep. The drafted question at the end of question 1 is still open. It asks about the old rule, locking for six years; the lawyer now also has to say whether backups may go by day 120 with no proof of return.
+
 Words used. **Controller**: whoever decides why data is used. **Processor**: whoever handles it for them.
 **Locked** (Spanish *bloqueo*): set aside so nobody can use or see it except courts and authorities, then destroyed. **Curly quotation marks hold text checked by script against the downloaded source, nothing else.** Translations in round brackets are ours. **[ours]** marks a period or limit we chose because no source sets it.
 
@@ -24,7 +26,7 @@ Words used. **Controller**: whoever decides why data is used. **Processor**: who
 
 | Owner's rule | Conflict | Smallest change |
 | --- | --- | --- |
-| Offer a download, then delete on day 90 | Spanish law forbids a processor destroying data the venue must by law keep; it must be given back (question 1). An offer nobody took up is not a return. | Deletion runs only after proof of return. Without proof, lock the data instead of destroying it. |
+| Offer a download, then delete on day 90 | Spanish law forbids a processor destroying data the venue must by law keep; it must be given back (question 1). An offer nobody took up is not a return. | Deletion runs only after proof of return. Without proof, lock the data instead of destroying it. (Backups: changed on 2026-12-25, see the note at the top.) |
 | Delete everything except billing records | Cloud must lock, not just delete, its **own** account and security records (question 2) | Add one locked evidence file, with no venue content |
 | Everything deleted at day 90 | AWS keys take 7 to 30 days to destroy; shared backups expire later (question 5) | Day 90: nothing can be opened. Day 120: everything gone. |
 | Never send personal data to AI | Nobody can guarantee that for typed text (question 6) | Keep the rule as the design. To customers, say what we block, not "never". |
@@ -44,7 +46,7 @@ Words used. **Controller**: whoever decides why data is used. **Processor**: who
 
 **Question.** Does a contract instruction to keep backups read-only for 90 days, with earlier return or deletion on request, satisfy the law, and does any duty stop the deletion?
 
-**Best guess, as rules.**
+**Best guess, as rules.** (For backups, changed on 2026-12-25: see the note at the top.)
 - The agreement says: read-only for 90 days after service end, then delete. The venue can change that to "return and delete now" at any time, by a verified owner.
 - **Destroy only after proof of return.** Proof is (a) a completed, checksum-verified full download by the current owner, or (b) for a paired venue, the venue's own box confirming it holds the final captured state. A venue's statement that it has a copy is not proof until the specialist says so.
 - With no proof at day 90, or on an earlier delete request: lock it. No support, no resubscription; only return to the owner, or a court or authority. Remind on days 30, 60, 75 and 85 **[ours]**. Destroy when returned, or six years after the last entry, whichever is first **[ours, using the Código de Comercio period in question 2]**.
