@@ -75,7 +75,7 @@ test('version two discovers only its installation grant without changing service
   const initial=await read();assert.deepEqual(initial.emailRelay,{version:1,grant:null});
   const {grant}=await relayGrant();
   const discovered=await read();
-  assert.deepEqual(discovered.emailRelay,{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true}});
+  assert.deepEqual(discovered.emailRelay,{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true,remoteLinks:true}});
   assert.equal(discovered.revision,legacy.revision);
   assert.deepEqual(discovered.services,initial.services);
   for(const mode of ['test-free-paid','test-venue-levels'] as const){
@@ -99,7 +99,7 @@ test('exact version two replay reads current relay stop, revoke and renewed gran
   await grants.revoke(session.token,session.csrfToken,grant.id);
   assert.deepEqual((await read()).emailRelay,{version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:false}});
   const next=await relayGrant(1);
-  assert.deepEqual((await read()).emailRelay,{version:1,grant:{id:next.grant.id,revision:2,expiresAt:next.grant.expiresAt,enabled:true}});
+  assert.deepEqual((await read()).emailRelay,{version:1,grant:{id:next.grant.id,revision:2,expiresAt:next.grant.expiresAt,enabled:true,remoteLinks:true}});
   assert.equal((await db.pool.query('SELECT configuration_revision FROM installations WHERE id=$1',[a.installationId])).rows[0].configuration_revision,0);
   assert.equal((await db.pool.query("SELECT count(*)::int AS n FROM installation_operations WHERE installation_id=$1 AND operation_id=$2",[a.installationId,JSON.parse(Buffer.from(proof.payload,'base64url').toString())[4]])).rows[0].n,1);
 });
@@ -119,7 +119,7 @@ test('a stopped paid relay hides its sender and preserves saved consent on repla
   const proof=request(a,'configuration',renewed.lease,{servicesVersion:2});
   const read=async()=>(await paid.execute('configuration',proof)).emailRelay;
   const live={id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true};
-  const enabled={version:1,grant:{...live,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true},consent:true,sender:{address:'relay@example.test',name:'Waitron',replyTo:null}};
+  const enabled={version:1,grant:{...live,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true},consent:true,sender:{address:'relay@example.test',name:'Waitron',replyTo:null}};
   assert.deepEqual(await read(),enabled);
   await control.stop();
   assert.deepEqual(await read(),{version:1,grant:{...live,enabled:false},consent:true,sender:null});
@@ -358,7 +358,7 @@ test('a live permission reads off when it no longer holds',async()=>{
   const {id}=await privateRelayStore().approveAfterSetup(session.token,session.csrfToken,proof,
     {consent:true,consentVersion:liveConsentVersion,expectedRevision:0,expectedRevoked:false});
   const hint={id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z'};
-  const on={version:1,grant:{...hint,enabled:true,paid:true,collectionMail:true}},off={version:1,grant:{...hint,enabled:false}};
+  const on={version:1,grant:{...hint,enabled:true,remoteLinks:true,paid:true,collectionMail:true}},off={version:1,grant:{...hint,enabled:false}};
   const read=async(target=reader)=>(await target.execute('configuration',proof)).emailRelay;
   assert.deepEqual(await read(),on);
   assert.deepEqual(await read(withRelay('fixture-v2')),on);
@@ -379,7 +379,7 @@ test('a live permission offers customer mail only when it can be recorded',async
   const {grant}=await relayGrant(),lease=await liveLease();
   await db.pool.query("UPDATE relay_grants SET environment='production',consent_version=$2 WHERE id=$1",[grant.id,liveConsentVersion]);
   const read=async()=>(await withRelay().execute('configuration',request(a,'configuration',lease,{servicesVersion:2}))).emailRelay;
-  const staffOnly={version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true}};
+  const staffOnly={version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true,remoteLinks:true}};
   assert.deepEqual(await read(),staffOnly);
   await transaction(db.pool,publishLiveMailAllowance);
   assert.deepEqual(await read(),{version:1,grant:{...staffOnly.grant,paid:true,collectionMail:true}});
@@ -388,9 +388,9 @@ test('a newer practice agreement turns practice off',async()=>{
   const lease=(await store.execute('renew',request())).lease!,{grant}=await relayGrant();
   const read=async(target:InstallationStore)=>(await target.execute('configuration',request(a,'configuration',lease,{servicesVersion:2}))).emailRelay?.grant;
   const hint={id:grant.id,revision:1,expiresAt:grant.expiresAt};
-  assert.deepEqual(await read(withRelay()),{...hint,enabled:true});
+  assert.deepEqual(await read(withRelay()),{...hint,enabled:true,remoteLinks:true});
   assert.deepEqual(await read(withRelay('fixture-v2')),{...hint,enabled:false});
-  assert.deepEqual(await read(store),{...hint,enabled:true});
+  assert.deepEqual(await read(store),{...hint,enabled:true,remoteLinks:true});
 });
 test('durable renewal is scoped and replayed once across independent workers',async()=>{
   const operationId=randomUUID(),proof=request(a,'renew',undefined,{},operationId),[one,two]=await Promise.all([store.execute('renew',proof),other.execute('renew',proof)]);

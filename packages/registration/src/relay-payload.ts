@@ -1,6 +1,7 @@
 import {createCipheriv,createDecipheriv,createHash,createHmac,randomBytes} from 'node:crypto';
 import {normaliseEmail} from './account-input.ts';
 import {isPairingUuid} from './pairing-proof.ts';
+import {canonicalOrigin} from './test-relay-origin.ts';
 import {backupPlaces, builtInRoles, securityChanges} from './relay-staff-notices.ts';
 export class RelayMessageError extends Error {
  readonly code:'invalid_message'|'relay_unavailable'|'grant_unavailable'|'retry_blocked'|'provider_suppressed'|'retry_cooldown'|'message_conflict'|'paid_mail_paused';
@@ -20,9 +21,10 @@ interface RelayRequest {
 }
 type RelayV1Body = RelayRequest & {version: 1} & (
   | {class: 'invitation' | 'password_reset'; token: string}
-  | {class: 'invitation' | 'password_reset'; code: string}
+  | {class: 'password_reset'; code: string}
+  | {class: 'invitation'; code: string; dashboardOrigin?: string}
   | {class: 'password_reset'; purpose: 'pin_recovery'; code: string}
-  | {class: 'email_change'; code: string; codeExpiresAt: string}
+  | {class: 'email_change'; code: string; codeExpiresAt: string; dashboardOrigin?: string}
 );
 type SecurityChangeFacts =
   | {change: keyof typeof securityChanges; at: string}
@@ -87,7 +89,7 @@ export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report'
 export type RelayCollectionReady = RelayRequest & {version: 2; class: 'collection_ready'; facts: {orderNumber: number}};
 export type RelayDetached = {attachment: string; logo?: string};
 export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport | RelayCollectionReady) & {typedRetry?:true};
-export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached};
+export type RelayContent = RelayBody & {managementOrigin: string; linkOrigin?: string; detached?: RelayDetached};
 export type RelayClass = RelayBody['class'];
 
 export function paidRelayMessage(body: RelayBody): boolean {
@@ -96,6 +98,17 @@ export function paidRelayMessage(body: RelayBody): boolean {
     || body.class === 'box_alert' && [
       'start.unplanned_stop', 'start.shutdown_paused', 'start.shutdown_upload_stalled', 'start.selling_unconfirmed', 'venue.bank_account_changed',
     ].includes(body.facts.code));
+}
+
+/** The address a message asks its Dashboard link to open; absent means the permission's own. */
+export function relayLinkOrigin(body: RelayBody): string | undefined {
+  let sent: string | undefined;
+  if (body.class === 'daily_report') sent = body.facts.salesUrl;
+  else if (body.class === 'monthly_hours_reminder') sent = body.facts.hoursUrl;
+  else if (body.class === 'box_alert' && 'backupsUrl' in body.facts) sent = body.facts.backupsUrl;
+  else if ('dashboardOrigin' in body) sent = body.dashboardOrigin;
+  if (sent === undefined) return;
+  try {return new URL(sent).origin;} catch {return messageError('invalid_message');}
 }
 
 /** The Dashboard link a staff notice carries, refused unless it is the page at the verified origin. */
@@ -391,6 +404,11 @@ const submitFields = [
   'displayName', 'locale', 'timeZone', 'expiresAt',
 ];
 
+function dashboardField(value: Record<string, unknown>): string[] {
+  if (!Object.hasOwn(value, 'dashboardOrigin')) return [];
+  if (!canonicalOrigin(value.dashboardOrigin)) messageError('invalid_message');
+  return ['dashboardOrigin'];
+}
 type RelayLookup = {version: 1; messageId: string};
 export function relayBody(text: string, submit: true): RelayBody;
 export function relayBody(text: string, submit: boolean): RelayBody | RelayLookup;
@@ -434,7 +452,7 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
       messageError('invalid_message');
     }
   } else if (value.class === 'email_change') {
-    if (!exact(value, [...submitFields, 'code', 'codeExpiresAt'])
+    if (!exact(value, [...submitFields, 'code', 'codeExpiresAt', ...dashboardField(value)])
       || !sixDigitCode(value.code) || !date(value.codeExpiresAt)) {
       messageError('invalid_message');
     }
@@ -442,7 +460,8 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
     messageError('invalid_message');
   } else if (Object.hasOwn(value, 'code')) {
     const fields = value.class === 'password_reset' && value.purpose === 'pin_recovery'
-      ? [...submitFields, 'code', 'purpose'] : [...submitFields, 'code'];
+      ? [...submitFields, 'code', 'purpose']
+      : [...submitFields, 'code', ...(value.class === 'invitation' ? dashboardField(value) : [])];
     if (!exact(value, fields) || !sixDigitCode(value.code)) {
       messageError('invalid_message');
     }

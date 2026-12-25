@@ -162,7 +162,7 @@ test(automatic ? 'setup box and Cloud staff mail reach Mailpit with the Stockhol
         approval: {installationId, expectedRevision: 0, consent: true, consentVersion: 'local-v1', managementOrigin, expiresAt}});
     }
     const {emailRelay} = await post('/api/installations/configuration', configuration(), 200);
-    assert.deepEqual(emailRelay, {version: 1, grant: {id: grant.id, revision: 1, enabled: true, expiresAt}});
+    assert.deepEqual(emailRelay, {version: 1, grant: {id: grant.id, revision: 1, enabled: true, expiresAt, remoteLinks: true}});
     const recipient = `setup-staff-${randomUUID()}@example.test`, messageId = randomUUID();
     const message = {version: 1, messageId, grantId: emailRelay.grant.id, grantRevision: emailRelay.grant.revision,
       class: 'password_reset', recipient, displayName: 'Test', locale: 'en', timeZone: 'Europe/Rome',
@@ -224,7 +224,7 @@ test('a completed classic pairing can approve staff email and deliver an invitat
   const {consentVersion, revision, revoked} = await post('/api/account/staff-email/preview', statement, 200);
   const grant = await post('/api/account/staff-email/approve', {...statement, consent: true, consentVersion,
     expectedRevision: revision, expectedRevoked: revoked}, 200);
-  assert.deepEqual((await post(url, config({servicesVersion: 2}), 200)).emailRelay, {version: 1, grant});
+  assert.deepEqual((await post(url, config({servicesVersion: 2}), 200)).emailRelay, {version: 1, grant: {...grant, remoteLinks: true}});
   const recipient = `after-setup-${randomUUID()}@example.test`, messageId = randomUUID();
   const invitation = {version: 1, messageId, grantId: grant.id, grantRevision: grant.revision,
     class: 'invitation', recipient, displayName: 'Test', locale: 'en', timeZone: 'Europe/Rome',

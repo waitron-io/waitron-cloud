@@ -19,11 +19,11 @@ export interface RelayTemplate {
 
 /** Revalidate decrypted content before it can reach any SMTP field. */
 export function relayTemplate(content:RelayContent):RelayTemplate{
- const {managementOrigin,detached,...stored}=content;
+ const {managementOrigin,linkOrigin=managementOrigin,detached,...stored}=content;
  const body=relayBody(JSON.stringify(stored),true);
  const parts=relayDetachedContent(body,detached);
- const origin=new URL(managementOrigin);
- if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
+ const origin=new URL(linkOrigin);
+ if(origin.protocol!=='https:'||origin.origin!==linkOrigin)throw new Error('relay_unavailable');
  const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
  if(body.class==='invoice'&&parts?.attachment){
   const link=body.facts.orderUrl;
@@ -40,7 +40,7 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  if(body.version===2&&body.class!=='invoice'){
   const {subject,text}=relayStaffNotice(body);
   const html='<p>'+escape(text.trimEnd()).replaceAll('\n\n','</p><p>')+'</p>';
-  const link=relayNoticeLink(body,managementOrigin);
+  const link=relayNoticeLink(body,linkOrigin);
   if(!link)return {subject,text,html};
   const spanish=body.locale.startsWith('es');
   const label=body.class==='box_alert'?(spanish?'Abre Copias de seguridad':'Open Backups'):spanish?'Revisar horas':'Review hours';
