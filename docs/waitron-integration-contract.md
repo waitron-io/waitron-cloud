@@ -246,6 +246,40 @@ held by another session opens no session.
 Connecting this way gives the session no fresh proof: changing how the owner signs in, or approving
 another box, still asks for it.
 
+#### Asking for an emailed code
+
+A page connecting a box can ask Cloud to email a six-digit code before anyone knows whether the address
+has an account. Cloud cannot check the code yet, and no page uses this call. The page sends
+`POST /api/account/email-code/request` from the portal's origin:
+
+| Field | Value |
+| --- | --- |
+| `email` | The address to send the code to |
+| `setupPairing` | The live request's `requestId`, `state` and `codeChallenge` |
+| `locale` | Optional: `en`, the default, or `es` |
+| `token` | When asking again: the `token` from the last reply |
+| `turnstileToken` | The browser check's proof for the action `email_code`, when the check is on |
+
+The reply is `202` with `token`, `expiresAt` and `resendInSeconds`. It is the same, after the same
+300 ms floor, for an account, for a new address and for one that `CLOUD_SIGNUP_EMAIL` leaves out, which
+gets no email. The page keeps `token`; the email never shows it, and the token alone makes no account.
+
+A code lasts 30 minutes and allows ten tries. Asking again with its token:
+
+- within 60 seconds of the last email, sends nothing, and `resendInSeconds` says how long is left;
+- after that, sends the same code again, with the same end and the tries it has left;
+- once the code has ended, been used or run out of tries, or with another address, makes a new code and
+  a new `token`.
+
+| Refusal | When |
+| --- | --- |
+| `400 pairing_expired` | The box's request has ended |
+| `400 pairing_unavailable` | The request is unknown, or somebody signed in with it |
+| `400` or `503 browser_check_failed` | The browser check failed, or was busy |
+| `429 rate_limited` | Twenty browser checks in 15 minutes from this connection, counted with sign-up and password reset |
+| `429 signup_rate_limited` | Five requests in an hour from this connection, counted with sign-up requests |
+| `429 email_code_limited` | Since midnight UTC, this connection has had three new codes or five emails for this address, or the address has had ten emails from anywhere |
+
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
 

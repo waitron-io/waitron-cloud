@@ -2,6 +2,7 @@ import {resetSchema} from '../../registration/test/fixtures/reset-schema.ts';
 import assert from 'node:assert/strict';
 import {createHash, generateKeyPairSync, randomBytes, randomUUID, sign} from 'node:crypto';
 import {after, before, beforeEach, test} from 'node:test';
+import {setTimeout as delay} from 'node:timers/promises';
 import type {HttpBindings} from '@hono/node-server';
 import {Pool} from 'pg';
 import {SignupStore} from '@waitron-cloud/registration';
@@ -138,7 +139,19 @@ test('asking again within 60 seconds sends nothing and says how long is left', a
 test('two presses at once after the wait send one email', async () => {
   const {token} = await asked();
   await later(61);
-  const replies = await Promise.all([asked({token}), asked({token})]);
+  const blocker = await db.secondPool.connect();
+  let both: Promise<Code[]> | undefined;
+  try {
+    await blocker.query('BEGIN');
+    await blocker.query('SELECT 1 FROM cloud_email_codes FOR UPDATE');
+    both = Promise.all([asked({token}), asked({token})]);
+    const waiting = "SELECT count(*)::int AS n FROM pg_stat_activity WHERE application_name=$1 AND wait_event_type='Lock'";
+    for (const until = performance.now() + 5000; (await db.secondPool.query(waiting, [db.schema])).rows[0].n < 2;) {
+      assert.ok(performance.now() < until, 'both presses wait on the code');
+      await delay(10);
+    }
+  } finally { await blocker.query('COMMIT'); blocker.release(); }
+  const replies = await both;
   assert.deepEqual(replies.map(reply => reply.token), [token, token]);
   assert.equal((await mails()).length, 2);
 });

@@ -417,7 +417,8 @@ implementation or production evidence.
   connects the box without a second sign-in. Without the passkey, the password and the
   emailed code connect it, with a recovery code if any is unused; with an app, the password and
   the app's code or a recovery code. A first sign-in with one email
-  and one password is still to build.
+  and one password is still to build: Cloud can email its code, but cannot check it, and no
+  page asks for one.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous

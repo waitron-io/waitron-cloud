@@ -121,6 +121,7 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | Request | JSON body | Successful response |
 | --- | --- | --- |
 | POST `/signup/request` | `{"email":"owner@example.test"}` | 202 `{"status":"accepted"}` |
+| POST `/email-code/request` | `{"email":"owner@example.test","setupPairing":{…}}`, and `token` when asking again | 202 with `token`, `expiresAt` and `resendInSeconds`; see [the contract](../../docs/waitron-integration-contract.md#asking-for-an-emailed-code) |
 | POST `/signup/complete` | `{"token":"<emailed token>","password":"a long unique password"}` | 201 `{"accountId":"<uuid>"}` |
 | POST `/login` | `{"email":"owner@example.test","password":"a long unique password"}` | 200 `{"accountId":"<uuid>"}` with cookies, or 202 app or email challenge without cookies |
 | GET `/session` | No body; session cookie | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>"}` |
@@ -415,8 +416,8 @@ warning. The hosted SES pilot keeps it in the local inbox. Test Cloud supplies t
 operator account in its action demo. Further sign-ups remain subject to their
 usual connection and domain limits.
 
-Set `CLOUD_SIGNUP_EMAIL` to accept sign-ups from one address only. Any other address gets
-the same `202` and no email, and a link already sent to one is refused as invalid. An empty
+Set `CLOUD_SIGNUP_EMAIL` to accept sign-ups from one address only. Any other address that asks for a
+sign-up link or an emailed code gets the same `202` and no email, and a link already sent to one is refused as invalid. An empty
 or malformed value stops the service at start.
 
 Set `CLOUD_CONTACT_EMAIL` to the public address a venue's owner can write to. The portal
@@ -456,7 +457,9 @@ the response floor. These are local measurements, not deployment capacity or tim
 promises.
 
 Rate identities are HMAC digests, a keyed hash of the scope and IP, email or token.
-Use one persistent `CLOUD_HTTP_RATE_KEY` across all instances. Changing it creates
+Use one persistent `CLOUD_HTTP_RATE_KEY` across all instances. Cloud also works out
+each emailed code for connecting a box from this key and the browser's token. After a
+change, asking again sends a new code. Changing the key creates
 new allowances immediately; coordinate changes across instances and do not treat
 rotation as seamless counter preservation. The CLI deletes up to 1,000 expired
 counters each minute without overlapping cleanup runs.
@@ -479,8 +482,8 @@ says how the emails arrive and what happens when one cannot be delivered.
 ### Turnstile for account email requests and public forms
 
 Set `CLOUD_TURNSTILE_SITE_KEY` and `CLOUD_TURNSTILE_SECRET_KEY` together for the
-account service to require a browser check for sign-up and password-reset emails,
-including resends, and for the report and contact forms. Local Stack and Test Cloud pass these settings to the account
+account service to require a browser check for sign-up and password-reset emails and
+emailed codes, including resends, and for the report and contact forms. Local Stack and Test Cloud pass these settings to the account
 service. With neither set, Cloud keeps its existing limits. One key alone prevents
 startup.
 
@@ -488,16 +491,16 @@ With both keys set, send the browser's proof as `turnstileToken` in the JSON bod
 with the email and optional locale. The account service sends only the secret
 and proof to Cloudflare Siteverify. It checks the reply's hostname and form
 action, and claims the proof once across account processes before spending a mail
-allowance. A connection can start up to 20 checks in 15 minutes for the two account
+allowance. A connection can start up to 20 checks in 15 minutes for the three account
 email requests together, and another 20 for the two forms together. Requests above
 that limit return HTTP 429 and a retry wait. Each account process can run four
 verifications at once, which leaves room for sign-in while Cloudflare responds.
 A missing, expired or refused proof returns `{"error":"browser_check_failed"}`.
 A busy account process can return the same error with HTTP 503. These failures
-spend no mail allowance or resend wait. For the two account email requests, the 300 ms
+spend no mail allowance or resend wait. For the three account email requests, the 300 ms
 response floor still applies after successful verification.
 
-If Cloudflare is down or blocked, sign-up and reset email requests, reports and contact messages stop until the
+If Cloudflare is down or blocked, sign-up, reset and code email requests, reports and contact messages stop until the
 browser check works again. Existing links and sign-in still work. See the
 [Turnstile plan](../../docs/superpowers/plans/2026-11-25-signup-turnstile.md) for
 the widget settings and checks to complete before public enablement.

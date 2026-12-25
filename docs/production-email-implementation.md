@@ -68,7 +68,8 @@ before sending message data; a trusted certificate alone is not enough.
 
 On one host, the [email worker profile](../deploy/one-host/README.md#invite-one-owner)
 runs this worker, and its `CLOUD_SMTP_CA_FILE` setting supplies a private CA. Set
-`CLOUD_SIGNUP_EMAIL` on the account service to send signup links to one address only.
+`CLOUD_SIGNUP_EMAIL` on the account service to send signup links, and emailed codes for connecting
+a box, to one address only.
 Any other address gets the same reply and no email. Without the setting, the account
 service accepts any address; an empty or invalid value stops it at start.
 Of the deployment stacks, only one-host passes that setting on.
