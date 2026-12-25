@@ -522,7 +522,7 @@ export class PortalApp {
     this.countryFeatureRequests.close();
     const venue=this.venueRoute?.[2];
     const base='/account/venues/'+venue;
-    if(!venue||this.venueRoute?.[1]!=='venues'||(path!==base&&!path.startsWith(base+'/')))this.backups.cancelDownload();
+    if(!venue||this.venueRoute?.[1]!=='venues'||(path!==base&&!path.startsWith(base+'/')))this.backups.close();
     if(this.venueRoute?.[3]==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
