@@ -18,6 +18,8 @@ export class BackupWorker {
  }
  async schedule(){
   let count=0;
+  // Clean-up never gives up; an older worker did.
+  await this.#pool.query("UPDATE backup_jobs SET status='pending',attempts=0,available_at=clock_timestamp() WHERE kind<>'verify' AND status='failed'");
   const points=await this.#pool.query(`INSERT INTO backup_jobs(kind,venue_id,target_id)
    SELECT 'verify',p.venue_id,p.id FROM backup_points p JOIN venues v ON v.id=p.venue_id
    WHERE ${snapshotVenueSql('$1')} AND p.kind='snapshot' AND NOT p.deleting AND p.deleted_at IS NULL
@@ -39,9 +41,9 @@ export class BackupWorker {
     WHERE ${snapshotVenueSql('$2')} AND (j.kind<>'verify' OR $1::boolean) AND ((j.status='pending' AND j.available_at<=clock_timestamp()) OR(j.status='running' AND j.lease_until<=clock_timestamp()))
     ORDER BY j.available_at,j.id LIMIT 1 FOR UPDATE OF j SKIP LOCKED`,[!!policy?.target,this.#customerSnapshotsOnly])).rows[0] as Job|undefined;
    if(!row)return undefined;
-   if(row.attempts>=8){await client.query("UPDATE backup_jobs SET status='failed',claim_id=NULL,lease_until=NULL,last_error='attempts_exhausted' WHERE id=$1",[row.id]);return null;}
+   if(row.kind==='verify'&&row.attempts>=8){await client.query("UPDATE backup_jobs SET status='failed',claim_id=NULL,lease_until=NULL,last_error='attempts_exhausted' WHERE id=$1",[row.id]);return null;}
    const leaseSeconds=row.kind==='verify'&&this.#diskBackedVerification?360:120;
-   return (await client.query("UPDATE backup_jobs SET status='running',claim_id=$2,lease_until=clock_timestamp()+$3*interval '1 second',attempts=attempts+1,runs=runs+1 WHERE id=$1 RETURNING *",[row.id,randomUUID(),leaseSeconds])).rows[0] as Job;
+   return (await client.query("UPDATE backup_jobs SET status='running',claim_id=$2,lease_until=clock_timestamp()+$3*interval '1 second',attempts=LEAST(8,attempts+1),runs=runs+1 WHERE id=$1 RETURNING *",[row.id,randomUUID(),leaseSeconds])).rows[0] as Job;
   });
   if(job===undefined)return false;if(job===null)return true;
   if(job.kind==='verify'){
@@ -53,8 +55,7 @@ export class BackupWorker {
   }
   try{
    if(signal.aborted)throw Error('backup.cancelled');
-   if(job.kind==='retention')await this.#catalogue.cleanupOne(job.venue_id,new Date(),client=>this.#fence(client,job));
-   else await this.#catalogue.cleanupCapture(job.venue_id,client=>this.#fence(client,job));
+   await this.#cleanUp(job,signal);
    await this.#finish(job);
   }catch(error){
    try{await transaction(this.#pool,async client=>{
@@ -62,11 +63,26 @@ export class BackupWorker {
     if(isBackupCancellation(error,signal)){
      // Shutdown hands back retry budget only while this worker still owns the lease.
      await client.query(`UPDATE backup_jobs SET status='pending',attempts=GREATEST(0,attempts-1),available_at=clock_timestamp(),claim_id=NULL,lease_until=NULL WHERE id=$1`,[job.id]);
-    }else await client.query(`UPDATE backup_jobs SET failures=failures+1,last_error='operation_failed',status=CASE WHEN attempts>=8 THEN 'failed' ELSE 'pending' END,
-     available_at=clock_timestamp()+LEAST(900,30*power(2,attempts-1))*interval '1 second',claim_id=NULL,lease_until=NULL WHERE id=$1`,[job.id]);
+    }else await client.query(`UPDATE backup_jobs SET failures=failures+1,last_error=$2,status='pending',
+     available_at=clock_timestamp()+LEAST(900,30*power(2,attempts-1))*interval '1 second',claim_id=NULL,lease_until=NULL WHERE id=$1`,[job.id,cleanupReason(error)]);
    });}catch(failure){if(!(failure instanceof Error&&failure.message==='backup.claim_expired'))throw failure;}
   }
   return true;
+ }
+ /** One stuck copy never holds up the others; a place that does not answer ends the pass. */
+ async #cleanUp(job:Job,signal:AbortSignal){
+  const skip:string[]=[],end=Date.now()+60000;let failed:unknown;
+  const fence=(client:PoolClient)=>this.#fence(client,job);
+  while(!signal.aborted&&Date.now()<end){
+   try{if(!await(job.kind==='retention'?this.#catalogue.cleanupOne(job.venue_id,new Date(),fence,skip):this.#catalogue.cleanupCapture(job.venue_id,fence,skip)))break;}
+   catch(error){
+    failed??=error;
+    const {copyId}=error as {copyId?:string};
+    if(!copyId||!cleanupReason(error).startsWith('copy_'))break;
+    skip.push(copyId);
+   }
+  }
+  if(failed)throw failed;
  }
  async #fence(client:PoolClient,job:Job){
   // Lock before reading the clock: a wait for another transaction can outlast the lease.
@@ -83,6 +99,20 @@ export class BackupWorker {
  }
  async retryFailed(){return retryFailedBackupJobs(this.#pool);}
  async status(){return backupWorkerStatus(this.#pool);}
+}
+const cleanupReasons=['no_checked_copy','too_many_due','clock_wrong','second_place_unknown','copy_on_its_way','copy_state_unknown','copy_still_stored'];
+function cleanupReason(error:unknown){
+ const {name='',message='',$metadata}=error as Error&{$metadata?:{httpStatusCode?:number}},reason=message.replace('backup.','');
+ if(cleanupReasons.includes(reason))return reason;
+ return name==='RequestTimeTooSkewed'?'clock_wrong':name==='ReplicationConfigurationNotFoundError'?'second_place_unknown':$metadata?.httpStatusCode===403?'storage_refused':'operation_failed';
+}
+/** Lets one venue's clean-up pass the ceiling once, for exactly the number it was refused at. */
+export async function allowCleanup(pool:Pool,venueId:string,days:number){
+ return transaction(pool,async client=>{
+  const allowed=await client.query('UPDATE backup_locations SET cleanup_allowed=$2,cleanup_due=NULL WHERE venue_id=$1 AND cleanup_due=$2',[venueId,days]);
+  if(allowed.rowCount)await client.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention' AND venue_id=$1 AND status='pending'",[venueId]);
+  return !!allowed.rowCount;
+ });
 }
 export async function backupWorkerStatus(pool:Pool){
  const counts={pending:0,running:0,failed:0,completed:0};

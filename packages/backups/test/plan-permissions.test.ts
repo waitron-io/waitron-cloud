@@ -65,7 +65,8 @@ async function stagedCapture(days=0){
 }
 async function snapshot(days=0){
  const {reserved,metadata}=await stagedCapture(days);
- const point=await catalogue().publish(a.installationId,reserved.id,metadata);await verifyPointFixture(db.pool,catalogue(),point.id);return {point,metadata};
+ const point=await catalogue().publish(a.installationId,reserved.id,metadata);await verifyPointFixture(db.pool,catalogue(),point.id);
+ if(days)await db.pool.query('UPDATE backup_captures SET created_at=$2,expired_at=$2,cleaned_at=$2 WHERE id=$1',[point.id,point.capturedAt]);return {point,metadata};
 }
 function recordServiceEnd(effectiveEndAt?:string){
  return new LifecycleStore(db.pool).request({venueId:a.venueId,kind:'cancel',expectedRevision:0,operationId:randomUUID(),fingerprint:'a'.repeat(64),effectiveEndAt});

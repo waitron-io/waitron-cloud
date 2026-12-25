@@ -102,7 +102,7 @@ function retainedBytesUnchecked(events, window, policy) {
           if (policy.noncurrentSeconds === null) unbounded = true; }
       }
     }
-    // The last verified capture wins; until one exists, preserve the most recent capture.
+    // Simplified: the service keeps every capture until one passes its check.
     const protectedObject = [...states.values()].filter(s => !s.deleted && !s.noncurrent
       && ['snapshot', 'daily-archive', 'monthly-archive'].includes(s.class))
       .sort((a, b) => Number(b.verified) - Number(a.verified) || b.created - a.created || b.ordinal - a.ordinal)[0];

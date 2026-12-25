@@ -1,5 +1,6 @@
 import type {Pool} from 'pg';
-import {transaction, type EmailOutbox} from '@waitron-cloud/registration';
+import {transaction, type BackupProblemVenue, type EmailOutbox} from '@waitron-cloud/registration';
+import {passedCheckSql as passed} from '@waitron-cloud/backups/retention';
 import type {AccountRateLimiter} from './rate-limit.ts';
 import {operatorNoticeRecipient} from './signup-limits.ts';
 
@@ -7,14 +8,11 @@ const warnAboveBytes = 256 * 1024 * 1024;
 // backup_points_catalogue covers these conditions, so each venue reads only its kept copies.
 const kept = (alias: string) =>
   `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot' AND NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL`;
-// p.verification keeps the last checker's answer, so a pass stops counting once its next check is a day
-// late. backup_point_qualification is not used: it returns every copy to pending as soon as the checker
-// changes, before anybody could recheck them.
-const passed = (alias: string) => `${alias}.verification='verified' AND NOT EXISTS(SELECT 1 FROM backup_jobs j
-  WHERE j.kind='verify' AND j.target_id=${alias}.id AND j.available_at<clock_timestamp()-interval '24 hours')`;
 // Age uses Cloud's own clock: captured_at comes from the box.
 const problems = `SELECT * FROM (
-  SELECT l.venue_id AS "venueId",array_remove(ARRAY[
+  SELECT l.venue_id AS "venueId",l.cleanup_due AS "dueDays",ARRAY(SELECT c.id FROM backup_captures c
+      WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL AND c.unrecorded_at IS NOT NULL ORDER BY c.created_at,c.id LIMIT 5) AS files,
+    array_remove(CASE WHEN EXISTS(SELECT 1 FROM installations i WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL) THEN ARRAY[
     CASE WHEN (SELECT p.verification FROM backup_points p WHERE ${kept('p')} AND p.verification<>'pending'
       ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)='failed' THEN 'refused' END,
     CASE WHEN EXISTS(SELECT 1 FROM backup_points p JOIN backup_captures c ON c.id=p.id
@@ -23,9 +21,17 @@ const problems = `SELECT * FROM (
           OR NOT (${passed('p')}) AND NOT EXISTS(SELECT 1 FROM backup_points n WHERE ${kept('n')} AND ${passed('n')}
             AND (n.captured_at,n.id)>(p.captured_at,p.id)))) THEN 'unchecked' END,
     CASE WHEN (SELECT p.size FROM backup_points p WHERE ${kept('p')}
-      ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1 THEN 'large' END],NULL) AS reasons
+      ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1 THEN 'large' END] ELSE '{}' END
+    -- A venue whose box was removed still has copies to clean up.
+    || CASE WHEN l.cleanup_due IS NOT NULL THEN 'too_many_due' END
+    || ARRAY(SELECT DISTINCT CASE COALESCE(j.last_error,'') WHEN '' THEN 'cleanup_not_run' WHEN 'attempts_exhausted' THEN 'operation_failed' ELSE j.last_error END
+      -- A job counts, even a missing one, only while it has something to look after.
+      FROM (SELECT 'retention' AS kind WHERE EXISTS(SELECT 1 FROM backup_points p WHERE p.venue_id=l.venue_id AND p.kind='snapshot' AND p.deleted_at IS NULL)
+        UNION ALL SELECT 'incoming' WHERE EXISTS(SELECT 1 FROM backup_captures c WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL)) work
+      LEFT JOIN backup_jobs j ON j.venue_id=l.venue_id AND j.kind=work.kind WHERE j.last_error IS DISTINCT FROM 'too_many_due'
+        AND COALESCE(j.last_success_at,(SELECT min(k.created_at) FROM backup_key_versions k WHERE k.venue_id=l.venue_id))<clock_timestamp()-interval '24 hours' ORDER BY 1)
+    || CASE WHEN EXISTS(SELECT 1 FROM backup_captures c WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL AND c.unrecorded_at IS NOT NULL) THEN 'unrecorded' END,NULL) AS reasons
   FROM backup_locations l
-  WHERE EXISTS(SELECT 1 FROM installations i WHERE i.venue_id=l.venue_id AND i.revoked_at IS NULL)
 ) venue WHERE reasons<>'{}' ORDER BY "venueId"`;
 
 const logVenues = (venues: {venueId: string; reasons: string[]}[]) =>
@@ -34,8 +40,10 @@ const logVenues = (venues: {venueId: string; reasons: string[]}[]) =>
 /** Tells the operator at most once a day about every venue whose Cloud backups need attention. */
 export async function warnAboutBackups(pool: Pool, limiter: AccountRateLimiter, outbox: EmailOutbox, operator: string | undefined) {
   const warned = await transaction(pool, async client => {
-    const {rows: venues} = await client.query<{venueId: string; reasons: ('refused' | 'unchecked' | 'large')[]}>(problems, [warnAboveBytes]);
-    if (!venues.length) return;
+    const {rows} = await client.query<BackupProblemVenue & {dueDays: number | null; files: string[]}>(problems, [warnAboveBytes]);
+    if (!rows.length) return;
+    const venues: BackupProblemVenue[] = rows.map(({venueId, reasons, dueDays, files}) =>
+      ({venueId, reasons, ...(dueDays ? {dueDays} : {}), ...(files.length ? {files} : {})}));
     const recipient = operator ? await operatorNoticeRecipient(client, operator) : undefined;
     // A day spent only logging must not delay the first email once an operator can be reached.
     const subject = recipient ? 'email' : 'log';

@@ -40,7 +40,8 @@ async function capture(f:Fixture,days=0){
  const metadata:PointMetadata={...receipt(bytes),capturedAt:new Date(Date.now()-days*86400000).toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}};
  return {reserved,metadata,bytes};
 }
-async function snapshot(f:Fixture,days=0){const c=await capture(f,days),point=await f.catalogue.publish(f.installation,c.reserved.id,c.metadata);return {...c,point};}
+async function snapshot(f:Fixture,days=0){const c=await capture(f,days),point=await f.catalogue.publish(f.installation,c.reserved.id,c.metadata);
+ if(days)await f.pool.query('UPDATE backup_captures SET created_at=$2,expired_at=$2,cleaned_at=$2 WHERE id=$1',[point.id,point.capturedAt]);return {...c,point};}
 function latch(){let release!:()=>void;const promise=new Promise<void>(r=>release=r);return {promise,release};}
 
 test('snapshot exit cutoff refuses venue-level publication when service ends during the copy',async()=>{
@@ -109,8 +110,8 @@ test('venue level one pauses retained expiry but cleans only abandoned staging',
   await set(f,'registered');assert.equal(await f.catalogue.cleanupOne(f.venues[0]!),null);
   assert.equal(await f.catalogue.cleanupCapture(f.venues[0]!),abandoned.reserved.id);
   assert.equal(await f.catalogue.cleanupCapture(f.venues[0]!),null);
-  assert.deepEqual(f.removed,['incoming/'+old.point.id,'incoming/'+last.point.id,'incoming/'+abandoned.reserved.id,'snapshots/'+abandoned.reserved.id]);
-  assert.deepEqual([...f.objects.keys()].sort(),[old.point.objectKey,last.point.objectKey].sort());
+  assert.deepEqual(f.removed,['incoming/'+old.point.id,'incoming/'+last.point.id,'incoming/'+abandoned.reserved.id]);
+  assert.deepEqual([...f.objects.keys()].sort(),[old.point.objectKey,last.point.objectKey,'snapshots/'+abandoned.reserved.id].sort());
   assert.deepEqual((await f.pool.query('SELECT * FROM backup_key_versions ORDER BY venue_id,version')).rows,keys);
   assert.equal((await f.pool.query('SELECT count(*) FROM backup_points WHERE NOT deleting AND deleted_at IS NULL')).rows[0].count,'2');
   await set(f);assert.equal(await f.catalogue.cleanupOne(f.venues[0]!),old.point.id);assert.equal(await f.catalogue.cleanupOne(f.venues[0]!),null);

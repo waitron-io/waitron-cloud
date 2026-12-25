@@ -404,14 +404,17 @@ contains no secret key values. Recovery targets prove possession of a fresh boun
 Ed25519 key that has never been used by another recovery operation. Owner removal, account disabling, closure and expiry stop new access;
 already-issued storage credentials remain usable until their 15-minute expiry.
 
-Daily points expire after 30 days, monthly points after 12 calendar months. Cleanup
-protects active recovery references and the latest successfully verified snapshot,
-even if a later recheck fails. If no snapshot has verified yet, it preserves the newest
-snapshot without calling it verified. It retries interrupted object deletion and removes
-the incoming copy after publication; a failed removal is retried by publication. Recovery
+Daily points expire after 30 days, monthly points after 12 calendar months, counted from the
+later of the box's date and the day Cloud received them. Cleanup protects active recovery
+references. Except for practice copies after go-live, it deletes nothing until another snapshot has passed its
+latest check and stays;
+[the rules and the reasons it waits](authenticated-captures.md#delete-expired-copies-for-good)
+are in the captures guide. It retries interrupted object deletion and removes
+the incoming copy after publication; a failed removal is retried by publication. On storage that keeps
+versions this only hides the incoming copy; the worker destroys it about a day after the upload began. Recovery
 start and cleanup close expired operations, including those whose owner is disabled.
 Verification releases the venue lock during the restore and rechecks the point before
-recording the result. A master-key error leaves archive verification status unchanged. Subscription
+recording the result. After a master-key error, a copy that had passed goes back to pending. Subscription
 cancellation and explicit deletion policy are not implemented. Cloud's retained-snapshot
 publication, conditional-conflict comparison, verification and local recovery proof stream
 through bounded private stages. The end-to-end archive ceiling remains 512 MiB because
@@ -506,7 +509,7 @@ state. A hosted target that keeps that key externally remains blocked on the
 
 ## Run background maintenance locally
 
-Apply migrations through `018_managed_continuous_recovery.sql`. Configure `DATABASE_URL`, a persistent
+Apply all current migrations. Configure `DATABASE_URL`, a persistent
 64-hex-character `CLOUD_BACKUP_MASTER_KEY`, a built `CLOUD_VERIFIER_IMAGE`, and a stable
 `CLOUD_VERIFIER_OWNER` unique to this worker slot. The worker needs the Docker CLI and
 access to your local Docker daemon. Build the image with the
@@ -514,15 +517,18 @@ access to your local Docker daemon. Build the image with the
 `CLOUD_BACKUP_REGION`, `CLOUD_BACKUP_ACCESS_KEY` and `CLOUD_BACKUP_SECRET_KEY`.
 Set `CLOUD_BACKUP_SESSION_TOKEN` when needed and `CLOUD_BACKUP_CA_FILE` for a private
 local CA. The worker refuses catalogue endpoints or regions that differ from these
-operator settings before sending storage credentials.
+operator settings before sending storage credentials. `CLOUD_BACKUP_SECOND_ENDPOINT` and
+`CLOUD_BACKUP_SECOND_REGION` name the second storage place; storage in the region `local` has none.
 
 ```sh
 pnpm backup:worker --once
 pnpm backup:worker
 pnpm backup:status
 pnpm backup:worker --retry-failed
+pnpm backup:worker --allow-cleanup "$venue_id" 11
 ```
 
+[When to allow a clean-up](authenticated-captures.md#delete-expired-copies-for-good) explains the last command.
 Status and manual retry require only database access. Retry resets at most 100 failed
 jobs per command. Continuous mode processes one job at a time; `--once` schedules
 bounded work and attempts one job. The queue reports pending, running, failed and
@@ -531,15 +537,19 @@ oldest due time. Inspect `backup_jobs.last_error` for fixed diagnostic codes.
 
 Only configured test venues are eligible. Verification runs immediately for new
 snapshots and weekly after success; retention and upload cleanup run every minute.
-Failures retry after 30 seconds, doubling up to 15 minutes, for eight attempts.
+Failures retry after 30 seconds, doubling up to 15 minutes. Verification stops after eight
+attempts; retention and upload cleanup never stop. A pass starts no further copy after a minute. A search in
+storage is given up after 20 to 40 seconds, and a deletion after 20. Meanwhile the venue is locked: a new backup,
+a restore or a go-live waits up to 10 seconds, then is refused and must be tried again. Connect for a replacement
+box waits 2 seconds, then finishes without moving the backup place.
 A random claim and 120-second lease fence database mutations so a late verifier cannot
 replace a newer result. Crashes leave work reclaimable after lease expiry. Deletes
 can repeat after interrupted work; retained snapshot protection still applies.
 
 Unpublished capture requests expire after 24 hours. Cleanup waits a further 16 minutes
-for issued upload authority to expire, records a tombstone, then deletes incoming and
-orphan snapshot objects. Published points keep their snapshot; only incoming data is
-removed. Tombstones prevent capture-ID reuse, while exact committed publish retries
+for issued upload authority to expire, records a tombstone, then deletes incoming
+data. A stored snapshot without a point is kept and reported to the operator. Published points
+keep their snapshot. Tombstones prevent capture-ID reuse, while exact committed publish retries
 remain valid. Future authenticated grant issuers must enforce that same capture deadline.
 
 Each verification imports Waitron's actual validation and restore hooks in a separate

@@ -26,7 +26,8 @@ beforeEach(async()=>{
  catalogue=new BackupCatalogue(db.pool,vault,storage);await catalogue.provision(venue.installationId,{endpoint:'https://storage.test',bucket:'worker-fixture',region:'local'});
  worker=new BackupWorker(db.pool,catalogue,async(_s,_k,r)=>{await restore();return verificationOutput(r);},'worker-fixture');
 });
-async function snapshot(days=0){const capture=await catalogue.reserveCapture(venue.installationId,randomUUID()),bytes=Buffer.from('encrypted fixture '+capture.id);objects.set(capture.incomingKey,bytes);return catalogue.publish(venue.installationId,capture.id,{...receipt(bytes),capturedAt:new Date(Date.now()-days*86400000).toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});}
+async function snapshot(days=0){const capture=await catalogue.reserveCapture(venue.installationId,randomUUID()),bytes=Buffer.from('encrypted fixture '+capture.id);objects.set(capture.incomingKey,bytes);const point=await catalogue.publish(venue.installationId,capture.id,{...receipt(bytes),capturedAt:new Date(Date.now()-days*86400000).toISOString(),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
+ if(days)await db.pool.query('UPDATE backup_captures SET created_at=$2,expired_at=$2,cleaned_at=$2 WHERE id=$1',[point.id,point.capturedAt]);return point;}
 async function only(kind:string){await worker.schedule();await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp()+interval '1 day' WHERE kind<>$1",[kind]);}
 test('scheduling is idempotent and concurrent workers claim verification once',async()=>{
  const point=await snapshot();await Promise.all([worker.schedule(),worker.schedule()]);await only('verify');
@@ -88,11 +89,11 @@ test('shutdown does not turn an unexpected exception into a corruption verdict',
  assert.deepEqual((await db.pool.query('SELECT outcome FROM backup_verifications WHERE point_id=$1',[point.id])).rows.map(row=>row.outcome),[]);
  assert.equal((await db.pool.query('SELECT verification FROM backup_points WHERE id=$1',[point.id])).rows[0].verification,'pending');
 });
-test('abandoned captures expire, cannot be reused and clean orphan objects after restart',async()=>{
+test('abandoned captures expire, cannot be reused and lose only their upload after restart',async()=>{
  const capture=await catalogue.reserveCapture(venue.installationId,randomUUID());objects.set(capture.incomingKey,Buffer.from('abandoned'));objects.set('snapshots/'+capture.id,Buffer.from('uncommitted'));
  await db.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '25 hours' WHERE id=$1",[capture.id]);
  await assert.rejects(catalogue.reserveCapture(venue.installationId,capture.id),/expired/);await only('incoming');failDelete=true;assert.equal(await worker.runOnce(),true);assert(objects.has(capture.incomingKey));
- failDelete=false;await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='incoming'");assert.equal(await worker.runOnce(),true);assert.equal(objects.size,0);
+ failDelete=false;await db.pool.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='incoming'");assert.equal(await worker.runOnce(),true);assert.deepEqual([...objects.keys()],['snapshots/'+capture.id]);
  const row=(await db.pool.query('SELECT expired_at,cleaned_at FROM backup_captures WHERE id=$1',[capture.id])).rows[0];assert(row.expired_at);assert(row.cleaned_at);await assert.rejects(catalogue.reserveCapture(venue.installationId,capture.id),/expired/);
 });
 test('upload grace refuses late publication but preserves committed snapshots and exact retries',async()=>{
@@ -121,7 +122,7 @@ test('worker keeps preparation backups until the deadline and then removes them'
  await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1",[venue.venueId]);
  const live=new BackupCatalogue(db.pool,vault,storage,'existing',undefined,true);
  worker=new BackupWorker(db.pool,live,async()=>assert.fail('unexpected verification'),'worker-fixture',{customerSnapshotsOnly:true});
- await db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '1 day' WHERE id=$1",[point.id]);
+ await db.pool.query("UPDATE backup_points SET deleting=true,practice=true,keep_until=clock_timestamp()+interval '1 day' WHERE id=$1",[point.id]);
  await only('retention');
  assert.equal(await worker.runOnce(),true);
  assert(objects.has(point.objectKey));

@@ -176,6 +176,7 @@ test('taking a preparation venue live retires its recovery and verification auth
   [{environment: 'production', venue_kind: null}]);
  const kept = await state();
  assert.equal(kept.deleting, true);
+ assert.equal(kept.practice, true);
  const duration = 30 * 86400000;
  assert.ok(kept.keep_until >= start + duration && kept.keep_until <= (await databaseTime()) + duration,
   'practice copy expires thirty days after the switch');

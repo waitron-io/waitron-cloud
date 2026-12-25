@@ -149,6 +149,7 @@ async function capture(
     reservation.id,
     metadata,
   );
+  if (days) await db.pool.query('UPDATE backup_captures SET created_at=$2,expired_at=$2,cleaned_at=$2 WHERE id=$1', [point.id, point.capturedAt]);
   return { reservation, bytes, metadata, point };
 }
 test("capture retries survive worker restart and key rotation without exposing another venue", async () => {
@@ -270,7 +271,7 @@ test("verification disposes a stage completed as shutdown arrives without record
 test("practice retention outlasts ordinary expiry and ends at the switch deadline", async () => {
   const { point, reservation, bytes } = await capture(a, 70);
   const day = 86400000, now = Date.now(), deadline = new Date(now + 30 * day);
-  await db.pool.query("UPDATE backup_points SET deleting=true,keep_until=$2 WHERE id=$1", [point.id, deadline]);
+  await db.pool.query("UPDATE backup_points SET deleting=true,practice=true,keep_until=$2 WHERE id=$1", [point.id, deadline]);
   await db.pool.query("UPDATE backup_captures SET expired_at=clock_timestamp(),cleaned_at=NULL WHERE id=$1", [point.id]);
   const key = reservation.location.bucket + "/" + point.objectKey;
   const incoming = reservation.location.bucket + "/" + reservation.incomingKey;
@@ -312,7 +313,7 @@ test("cleanup is resumable, serialised and keeps the last verified snapshot and 
 
 test("verification releases the venue while restoring and refuses a point deleted during the restore", async () => {
   const item = await capture(a, 50);
-  await capture(a, 40);
+  await verifyPointFixture(db.pool, store, (await capture(a, 40)).point.id);
   let entered!: () => void, release!: () => void;
   const begun = new Promise<void>((r) => (entered = r)),
     gate = new Promise<void>((r) => (release = r));
@@ -378,12 +379,12 @@ test("key-vault failure does not change archive verification status", async () =
   );
 });
 
-test("retention preserves the newest unverified snapshot when no verification has succeeded", async () => {
+test("retention preserves every snapshot when no verification has succeeded", async () => {
   const old = await capture(a, 60),
     latest = await capture(a, 50);
-  assert.equal(await store.cleanupOne(a.venueId), old.point.id);
-  assert.equal(await store.cleanupOne(a.venueId), null);
-  assert(objects.has("venue-a/" + latest.point.objectKey));
+  await assert.rejects(store.cleanupOne(a.venueId), /no_checked_copy/);
+  await assert.rejects(store.cleanupOne(a.venueId), /no_checked_copy/);
+  for (const item of [old, latest]) assert(objects.has("venue-a/" + item.point.objectKey));
 });
 
 test("publication removes incoming data and retries interrupted removal after commit", async () => {
@@ -478,12 +479,11 @@ test('last_historical_success_survives_refused_or_failed_recheck and newer failu
  const fallback=await capture(a,60),newer=await capture(a,50);
  await configureRecoveryVerification(db.pool);await verifyPointFixture(db.pool,store,fallback.point.id);
  await verifyPointFixture(db.pool,store,fallback.point.id,async()=>{throw Error('temporary refusal');});
- assert.equal(await store.cleanupOne(a.venueId),newer.point.id);
- assert.equal(await store.cleanupOne(a.venueId),null);
+ await assert.rejects(store.cleanupOne(a.venueId),/no_checked_copy/);
  await verifyPointFixture(db.pool,store,fallback.point.id,async(_s,_k,r)=>verificationOutput(r,'invalid','archive_invalid'));
  await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
- assert.equal(await store.cleanupOne(a.venueId),null);
- assert(objects.has('venue-a/'+fallback.point.objectKey));
+ await assert.rejects(store.cleanupOne(a.venueId),/no_checked_copy/);
+ for(const item of [fallback,newer])assert(objects.has('venue-a/'+item.point.objectKey));
  assert.equal((await db.pool.query("SELECT count(*) FROM backup_verifications WHERE point_id=$1 AND outcome='verified'",[fallback.point.id])).rows[0].count,'1');
 });
 
@@ -514,7 +514,7 @@ test('active_recovery_holds_survive: target change and new recovery commit befor
  }finally{await holder.query('ROLLBACK');await work?.catch(()=>{});holder.release();}
 });
 test('retention wins an acknowledged venue lock race against result admission',async()=>{
- const old=await capture(a,60);await capture(a,50);
+ const old=await capture(a,60);await verifyPointFixture(db.pool,store,(await capture(a,50)).point.id);
  let verifierEntered!:()=>void,releaseVerifier!:()=>void,cleanupEntered!:(pid:number)=>void,releaseCleanup!:()=>void;
  const verified=new Promise<void>(r=>{verifierEntered=r;}),verifyGate=new Promise<void>(r=>{releaseVerifier=r;});
  const cleaning=new Promise<number>(r=>{cleanupEntered=r;}),cleanupGate=new Promise<void>(r=>{releaseCleanup=r;});

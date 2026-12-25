@@ -7,6 +7,7 @@
   "authenticator-factor.test.ts": 219661.573956,
   "authenticator-keys.test.ts": 50374.822741,
   "authenticator-schema.test.ts": 3603.532548,
+  "backup-cleanup-migration.test.ts": 2816.722959,
   "backup-verification-migration.test.ts": 13791.5332,
   "billing-allowance-migration.test.ts": 15091.05983,
   "billing-allowance-options.test.ts": 48.275374,

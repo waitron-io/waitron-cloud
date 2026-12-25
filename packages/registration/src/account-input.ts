@@ -213,13 +213,19 @@ export function validBackupTransferNotice(message:AccountNotification):message i
     &&[fields.accountId,fields.venueId].every(id=>typeof id==='string'&&noticeId.test(id));
 }
 
-export type BackupProblem='refused'|'unchecked'|'large'|'stopped'|'arrived';
-export interface BackupAlarmNotice extends AccountNotification {event:'backup_alarm';accountId:string;venues:{venueId:string;reasons:BackupProblem[]}[]}
+export const backupProblemCodes=['refused','unchecked','large','stopped','arrived','no_checked_copy','too_many_due','clock_wrong','second_place_unknown',
+  'copy_on_its_way','copy_state_unknown','copy_still_stored','storage_refused','operation_failed','cleanup_not_run','unrecorded'] as const;
+export type BackupProblem=typeof backupProblemCodes[number];
+/** dueDays goes with too_many_due and files, at most five, with unrecorded. */
+export interface BackupProblemVenue {venueId:string;reasons:BackupProblem[];dueDays?:number;files?:string[]}
+export interface BackupAlarmNotice extends AccountNotification {event:'backup_alarm';accountId:string;venues:BackupProblemVenue[]}
 export function validBackupAlarmNotice(message:AccountNotification):message is BackupAlarmNotice {
   const {event,accountId,venues}=message as Partial<BackupAlarmNotice>;
   return event==='backup_alarm'&&typeof accountId==='string'&&noticeId.test(accountId)
     &&Array.isArray(venues)&&venues.length>0&&venues.every(venue=>typeof venue?.venueId==='string'&&noticeId.test(venue.venueId)
-      &&Array.isArray(venue.reasons)&&venue.reasons.length>0&&venue.reasons.every(reason=>['refused','unchecked','large','stopped','arrived'].includes(reason)));
+      &&Array.isArray(venue.reasons)&&venue.reasons.length>0&&venue.reasons.every(reason=>backupProblemCodes.includes(reason))
+      &&(venue.reasons.includes('too_many_due')?Number.isSafeInteger(venue.dueDays):venue.dueDays===undefined)
+      &&(venue.reasons.includes('unrecorded')?Array.isArray(venue.files)&&venue.files.length>0&&venue.files.length<=5&&venue.files.every(id=>typeof id==='string'&&noticeId.test(id)):venue.files===undefined));
 }
 export type OperatorWarning=BackupAlarmNotice|BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
 export function validOperatorWarning(message:AccountNotification):message is OperatorWarning {

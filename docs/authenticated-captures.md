@@ -60,7 +60,7 @@ command on the same box leaves its service state alone, including a failure.
 
 After a file restore, approve **Connect** for the same real venue. Cloud moves
 the existing location to the replacement with a new key. If the move fails,
-Connect can still finish. Look for `Cloud backup transfer failed` and the venue
+Connect can still finish. This can also happen when the clean-up is deleting a copy at that moment. Look for `Cloud backup transfer failed` and the venue
 ID in the account server log. Cloud queues an email for the configured, verified
 operator when available. The log may be your only warning. Until you repair
 the location, scheduled uploads stop and a Cloud restore can fail at replacement
@@ -70,6 +70,78 @@ already has a location.
 
 Run the account HTTP tests in `test/pairing.test.ts` and `test/server.test.ts`
 with `--test-name-pattern='snapshot place'` for local checks of these paths.
+
+## Delete expired copies for good
+
+The backup worker deletes an expired copy from both storage places, the second one first. **Nobody can bring
+a deleted copy back.** Whoever takes over the worker, or the account server, which uses the same database user,
+could destroy every venue's Cloud copies.
+
+Give the worker the second place's address with `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
+Amazon's own copy rule on the first storage says which storage there holds the copies: one enabled rule for
+all of `snapshots/`. The worker uses the same key in both places. If a setting or the rule is missing, or the
+rule is off or covers only some copies, the worker still checks copies but deletes none of them. A rule that names
+the wrong storage does not stop it: see below. If the key may delete versions only in the second place,
+one copy per venue loses its second file and waits, half deleted. Storage in the region `local` has one place. A
+worker with only the ordinary delete right deletes nothing.
+
+The worker looks only in the storage named today. After a change it would record a copy as deleted while its old
+file remains. To change that rule, the two settings or a venue's backup location, stop the worker, make the change,
+remove the venue's files from the old storage by hand, then start the worker.
+
+A copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
+Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for
+its next one, and whose file is seen in both places. The pass must be from a check in the last eight days. Practice copies go 30 days after go-live, whatever else stays.
+
+These rules do not catch every mistake. A wrong date that makes up to ten days' copies due deletes them. If the
+checker wrongly refuses every new copy for 30 days, those copies go and an older one stays. Files that an older
+worker deleted remain as old versions; this worker does not go back to them.
+
+The daily email gives the reason when copies wait:
+
+| Reason in `backup_jobs.last_error` | What to do |
+| --- | --- |
+| `no_checked_copy` | Find out why no copy passes its check or reaches the second place. Every copy is kept until one does. |
+| `too_many_due` | Copies from more than ten days are due. Check the clock and the copies' dates first. If the number is right, allow it once with the command below. |
+| `clock_wrong` | The worker's clock differs from Amazon's or the database's by over five minutes. Correct the wrong one. |
+| `second_place_unknown` | Check the two settings and the copy rule. |
+| `copy_on_its_way` | Amazon is still copying the file. Its own guide says 24 to 48 hours, without a promise. |
+| `copy_state_unknown`, `copy_still_stored` | One copy is stuck; the others still go. If it lasts, Cloud's owner removes every version of that file by hand, in both places. The next pass then records it as deleted. |
+| `storage_refused` | The worker's key lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
+| `operation_failed` | A place did not answer, or failed. |
+| empty, or no such job | No clean-up has finished for a day. Check that the worker is running. |
+
+```sh
+pnpm backup:worker --allow-cleanup "$venue_id" 11
+```
+
+It answers `{"allowed":true}` only for the exact number the worker was refused at. If more days fall due
+before the copies are gone, the worker stops again and needs the new number.
+
+Cloud never deletes a stored file it has no record of. That can be a good copy after a database restore, or what
+an interrupted save left. The email names up to five files each day. To see them all:
+
+```sql
+SELECT venue_id, 'snapshots/' || id AS file FROM backup_captures WHERE unrecorded_at IS NOT NULL AND cleaned_at IS NULL;
+```
+
+First check whether the database was restored to a moment before Cloud recorded this copy, even if the upload had
+already begun: the file may then be the venue's newest good copy. If so, leave it. If it is not needed, remove it by hand from both places. Cloud looks again a day after
+its last look and closes the finding.
+A file sent wholly after the moment a database was restored to is unknown even here.
+
+Stop the older worker before migration 130: its ordinary delete hides a file and records the copy as deleted.
+Update the account server before or together with the worker. A venue taken live after that migration by an older
+account server leaves practice copies that this worker does not delete, and no email says so. Find them:
+
+```sql
+SELECT venue_id, id, keep_until FROM backup_points WHERE keep_until IS NOT NULL AND NOT practice AND deleted_at IS NULL;
+```
+
+If they are from such a go-live, set `practice` to `true` on those rows. The worker then deletes them after `keep_until`.
+
+These rules are proved locally with imitation storage (`packages/backups/test/destroy.test.ts` and
+`cleanup.test.ts`), never on Amazon.
 
 ## Get told about backup problems
 
@@ -82,6 +154,14 @@ has a backup location, a box that has not been removed and any of these problems
   changed, and no newer copy has passed;
 - the checker's settings are saved as not release ready and the venue has a copy over 24 hours old;
 - the newest copy is over 256 MB. The limit is 512 MB.
+
+The same email says when expired copies are not being deleted, also for a venue whose box was removed:
+
+- copies from more than ten different days are due at once, with their number;
+- the clean-up has not finished without a problem for 24 hours, with the reason;
+- the storage holds a file that Cloud has no record of, with the names of up to five.
+
+[Deleting expired copies](#delete-expired-copies-for-good) explains each one.
 
 The email lists every such venue by ID, practice venues included. A problem that starts after that
 day's email waits for the next one. If copies are refused, or still unchecked a day later, soon after

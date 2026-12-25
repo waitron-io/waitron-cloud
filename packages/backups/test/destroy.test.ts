@@ -1,0 +1,101 @@
+import assert from 'node:assert/strict';
+import {after,afterEach,before,beforeEach,test} from 'node:test';
+import {cleanupObjects,workerObjects} from '../src/worker-config.ts';
+import {twoPlaces} from './fixtures/two-places.ts';
+let storage:Awaited<ReturnType<typeof twoPlaces>>,opened:{close():void}[]=[];
+const spain='venue-spain',paris='venue-paris',other='venue-other',copy='snapshots/one';
+before(async()=>{storage=await twoPlaces();});
+after(async()=>{await storage?.close();});
+beforeEach(()=>{for(const b of [spain,paris,other])for(const k of [copy,'snapshots/one-more','incoming/one'])storage.clear(b,k);storage.rule(spain,paris);storage.log.length=0;});
+afterEach(()=>{storage.refuse=storage.onHead=storage.date=undefined;storage.pageSize=1000;storage.delay=0;for(const x of opened.splice(0))x.close();});
+const settings=()=>({CLOUD_BACKUP_ENDPOINT:storage.endpoint,CLOUD_BACKUP_REGION:'eu-south-2',CLOUD_BACKUP_ACCESS_KEY:'a',CLOUD_BACKUP_SECRET_KEY:'b',
+ CLOUD_BACKUP_SECOND_ENDPOINT:storage.endpoint,CLOUD_BACKUP_SECOND_REGION:'eu-west-3'});
+function open(changed:Record<string,string|undefined>={}){
+ const env={...settings(),...changed},factory=cleanupObjects(env,storage.ca);opened.push(factory);
+ return factory.objects({endpoint:storage.endpoint,bucket:spain,region:env.CLOUD_BACKUP_REGION!});
+}
+const stored=()=>({spain:storage.count(spain,copy),paris:storage.count(paris,copy)});
+const both=(state:string|undefined='COMPLETED')=>{storage.put(spain,copy,7,state);storage.put(paris,copy,7);};
+const deletes=()=>storage.log.filter(x=>x.startsWith('DELETE'));
+
+test('every version of one copy is destroyed in Paris first and then in Spain',async()=>{
+ both();both('FAILED');storage.mark(spain,copy);storage.mark(paris,copy);storage.put(spain,'snapshots/one-more',7,'COMPLETED');storage.put(paris,'snapshots/one-more',7);storage.pageSize=1;
+ await open().remove(copy);
+ assert.deepEqual(stored(),{spain:0,paris:0});
+ assert.deepEqual(deletes().map(x=>x.split('/')[1]),[paris,paris,paris,spain,spain,spain]);
+ assert.equal(storage.count(spain,'snapshots/one-more')+storage.count(paris,'snapshots/one-more'),2,'a longer name is another copy');
+});
+for(const [state,reason] of [['PENDING',/copy_on_its_way/],['REPLICA',/copy_state_unknown/],['NEW-WORD',/copy_state_unknown/],[undefined,/copy_state_unknown/]] as const)
+ test(`a version whose copying state is ${state??'missing'} waits, with the rest of its copy`,async()=>{
+  both();storage.put(spain,copy,7,state);
+  await assert.rejects(open().remove(copy),reason);assert.deepEqual(stored(),{spain:2,paris:1});assert.deepEqual(deletes(),[]);
+ });
+test('a version gone when its copying state is asked is unknown, and any other refusal stays itself',async()=>{
+ both();for(const [status,reason] of [[404,/copy_state_unknown/],[403,(e:{$metadata:{httpStatusCode:number}})=>e.$metadata.httpStatusCode===403]] as const){
+  storage.refuse=request=>request.startsWith('HEAD')?{status,code:'Refused'}:undefined;await assert.rejects(open().remove(copy),reason);
+ }
+ assert.deepEqual(stored(),{spain:1,paris:1});assert.deepEqual(deletes(),[]);
+});
+test('one look and one removal each end after their own limit, however many requests answer in time',async t=>{
+ // A tenth of the real limits: 1 second a request, 2 seconds in all.
+ const real=AbortSignal.timeout.bind(AbortSignal);t.mock.method(AbortSignal,'timeout',(ms:number)=>real(ms/10));
+ for(let i=0;i<12;i++)both();storage.pageSize=1;storage.delay=300;
+ for(const work of [()=>open().look(copy),()=>open().remove(copy)]){const started=Date.now();await assert.rejects(work,{name:'AbortError'});assert(Date.now()-started<4000);}
+ assert.deepEqual(stored(),{spain:12,paris:12});
+});
+test('a version stored in Spain after the question is left there, and the copy is not gone',async()=>{
+ both();storage.onHead=()=>{storage.put(spain,copy,9,'PENDING');};
+ await assert.rejects(open().remove(copy),/copy_still_stored/);assert.deepEqual(stored(),{spain:1,paris:0});
+ await assert.rejects(open().remove(copy),/copy_on_its_way/);assert.deepEqual(stored(),{spain:1,paris:0});
+});
+test('a file that arrives in Paris during the pass keeps Spain whole',async()=>{
+ both();let refused=false;
+ storage.refuse=request=>{if(request.startsWith('DELETE /'+paris)&&!refused){refused=true;storage.put(paris,copy,7);}return undefined;};
+ await assert.rejects(open().remove(copy),/copy_still_stored/);assert.deepEqual(stored(),{spain:1,paris:1});
+});
+test('a stop between the two places leaves the copy in Spain, and the next pass finishes',async()=>{
+ both();storage.refuse=request=>request.startsWith('DELETE /'+spain)?{status:503,code:'SlowDown'}:undefined;
+ await assert.rejects(open().remove(copy));assert.deepEqual(stored(),{spain:1,paris:0});
+ storage.refuse=undefined;await open().remove(copy);assert.deepEqual(stored(),{spain:0,paris:0});
+});
+for(const [name,arrange,changed] of [
+ ['no copy rule',()=>storage.rule(spain),{}],
+ ['a rule that is off',()=>storage.rule(spain,paris,{enabled:false}),{}],
+ ['a rule for other files',()=>storage.rule(spain,paris,{prefix:'streams/'}),{}],
+ ['a rule for only some copies',()=>storage.rule(spain,paris,{prefix:'snapshots/a'}),{}],
+ ['no second address',()=>{},{CLOUD_BACKUP_SECOND_ENDPOINT:undefined}],
+ ['no second region',()=>{},{CLOUD_BACKUP_SECOND_REGION:''}],
+ ['a second address that is not safe',()=>{},{CLOUD_BACKUP_SECOND_ENDPOINT:'http://localhost'}],
+ ['the first region named twice',()=>{},{CLOUD_BACKUP_SECOND_REGION:'eu-south-2'}],
+] as [string,()=>void,Record<string,string|undefined>][])test(`${name}: nothing is destroyed`,async()=>{
+ both();arrange();const objects=open(changed);
+ await assert.rejects(objects.look(copy),/second_place_unknown|ReplicationConfigurationNotFound/);
+ await assert.rejects(objects.remove(copy),/second_place_unknown|ReplicationConfigurationNotFound/);
+ assert.deepEqual(stored(),{spain:1,paris:1});assert.deepEqual(deletes(),[]);
+});
+test('looking reads both places',async()=>{
+ both();storage.mark(paris,copy);
+ const {main,second}=await open().look(copy);
+ assert.deepEqual([main,second].map(x=>x?.map(({latest,marker,size})=>({latest,marker,size}))),
+  [[{latest:true,marker:false,size:7}],[{latest:false,marker:false,size:7},{latest:true,marker:true,size:0}]]);
+});
+test('an uploaded original goes for good without asking about Paris',async()=>{
+ storage.put(spain,'incoming/one',7);storage.put(spain,'incoming/one',7);storage.rule(spain);
+ await open().remove('incoming/one');assert.equal(storage.count(spain,'incoming/one'),0);
+ assert(storage.log.every(x=>!x.includes(paris)&&!x.includes('replication')));
+});
+for(const minutes of [-6,6])test(`a clock ${minutes} minutes from Amazon’s stops everything`,async()=>{
+ both();storage.put(spain,'incoming/one',7);storage.date=new Date(Date.now()+minutes*60000);
+ for(const attempt of [()=>open().look(copy),()=>open().remove(copy),()=>open().remove('incoming/one')])await assert.rejects(attempt,/clock_wrong/);
+ assert.deepEqual(stored(),{spain:1,paris:1});assert.deepEqual(deletes(),[]);
+});
+test('four minutes apart is close enough',async()=>{
+ both();storage.date=new Date(Date.now()+4*60000);await open().remove(copy);assert.deepEqual(stored(),{spain:0,paris:0});
+});
+test('the local stand-in storage has one place, and the account server destroys nothing for good',async()=>{
+ both(undefined);const local=open({CLOUD_BACKUP_REGION:'local',CLOUD_BACKUP_SECOND_ENDPOINT:undefined,CLOUD_BACKUP_SECOND_REGION:undefined});
+ assert.equal((await local.look(copy)).second,null);await local.remove(copy);assert.deepEqual(stored(),{spain:0,paris:1});
+ both();const factory=workerObjects(settings(),storage.ca);opened.push(factory);const account=factory.objects({endpoint:storage.endpoint,bucket:spain,region:'eu-south-2'});
+ await assert.rejects(account.look(copy),/second_place_unknown/);await account.remove(copy);
+ assert(deletes().at(-1)?.endsWith('?x-id=DeleteObject'));assert.equal(storage.count(spain,copy),2,'an ordinary delete keeps the file as an old version');
+});

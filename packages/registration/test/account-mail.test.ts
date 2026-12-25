@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import { validBackupAlarmNotice } from '../src/account-input.ts';
 import { accountMail } from '../src/account-mail.ts';
 import { createLocalAccountMailer } from '../src/local-mailer.ts';
 const token = 'a'.repeat(43);
@@ -186,6 +187,36 @@ ID del local: ${second}
 - Ha llegado una copia nueva.`});
  assert.deepEqual(mail('en', 'arrived'), {subject: 'Waitron Cloud: a new backup has arrived', text: `Venue ID: ${first}\n- A new backup has arrived.`});
  assert.deepEqual(mail('es', 'arrived'), {subject: 'Waitron Cloud: ha llegado una copia nueva', text: `ID del local: ${first}\n- Ha llegado una copia nueva.`});
+});
+
+test('the backup email gives each reason the clean-up waits, with the command and the files it names', () => {
+ const venueId = '11111111-2222-4333-8444-555555555555', file = '22222222-3333-4444-8555-666666666666';
+ const mail = (locale: 'en' | 'es', venue: object) => accountMail(new URL('https://cloud.example.test'), 'operator_notice',
+  {email: 'operator@example.test', locale, event: 'backup_alarm', accountId: '33333333-4444-4555-8666-777777777777', venues: [{venueId, ...venue}]} as never);
+ assert.equal(mail('en', {reasons: ['too_many_due', 'unrecorded'], dueDays: 11, files: [file]}).text, `Venue ID: ${venueId}
+- Expired backups are being kept: too many days’ backups are due at once.
+  Days: 11
+  To allow it once: pnpm backup:worker --allow-cleanup ${venueId} 11
+- Cloud has no record of a stored backup and never deletes one by itself. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:
+  snapshots/${file}`);
+ assert.equal(mail('es', {reasons: ['too_many_due', 'unrecorded'], dueDays: 11, files: [file]}).text, `ID del local: ${venueId}
+- Se conservan copias caducadas: caducan a la vez las de demasiados días.
+  Días: 11
+  Para permitirlo una vez: pnpm backup:worker --allow-cleanup ${venueId} 11
+- Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:
+  snapshots/${file}`);
+ for (const reason of ['no_checked_copy', 'clock_wrong', 'second_place_unknown', 'copy_on_its_way', 'copy_state_unknown', 'copy_still_stored', 'storage_refused', 'operation_failed', 'cleanup_not_run'])
+  for (const locale of ['en', 'es'] as const) assert.match(mail(locale, {reasons: [reason]}).text, /\n- .{40,}\.$/, reason);
+ for (const [reason, en, es] of [
+  ['storage_refused', 'Expired backups or uploads are not being deleted: the storage refused the worker access.', 'No se borran copias o cargas caducadas: el almacenamiento denegó el acceso al proceso.'],
+  ['cleanup_not_run', 'The deletion of expired backups and uploads has not run for over 24 hours.', 'El borrado de copias y cargas caducadas no se ejecuta desde hace más de 24 horas.'],
+  ['clock_wrong', 'Expired backups are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.', 'Se conservan copias caducadas: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.'],
+ ] as const) {
+  assert(mail('en', {reasons: [reason]}).text.endsWith(`\n- ${en}`), reason);
+  assert(mail('es', {reasons: [reason]}).text.endsWith(`\n- ${es}`), reason);
+ }
+ for (const wrong of [{reasons: ['too_many_due']}, {reasons: ['refused'], dueDays: 11}, {reasons: ['unrecorded']}, {reasons: ['unrecorded'], files: ['../other']}, {reasons: ['unrecorded'], files: Array(6).fill(file)}])
+  assert.equal(validBackupAlarmNotice({email: 'operator@example.test', event: 'backup_alarm', accountId: file, venues: [{venueId, ...wrong}]} as never), false, JSON.stringify(wrong));
 });
 
 test('handover invitations link to the public explanation in both languages',()=>{

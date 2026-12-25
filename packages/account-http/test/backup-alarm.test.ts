@@ -143,6 +143,74 @@ test('a removed box ends its venue\'s warning and a replacement brings it back',
   assert.deepEqual(await emails(), [[{venueId: venue.venueId, reasons: ['refused']}]]);
 });
 
+async function cleanupJob(venue: Venue, hours: number, error: string | null, kind = 'retention') {
+  await db.pool.query(`INSERT INTO backup_jobs(kind,venue_id,target_id,last_error,last_success_at) VALUES($1,$2,$2,$3,clock_timestamp()-$4*interval '1 hour')
+    ON CONFLICT(kind,target_id) DO UPDATE SET last_error=EXCLUDED.last_error,last_success_at=EXCLUDED.last_success_at`, [kind, venue.venueId, error, hours]);
+}
+
+test('the daily email says why clean-up has not finished for a day, also after the box was removed', async () => {
+  const venue = await venueWithPlace(), recent = await venueWithPlace();
+  await copy(venue, {result: 'failed'});
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1', [venue.installationId]);
+  await cleanupJob(recent, 23, 'storage_refused');
+  await cleanupJob(venue, 23, 'copy_on_its_way');
+  await pass();
+  assert.deepEqual(await emails(), []);
+  const expected = [];
+  for (const [error, reason] of [['copy_on_its_way', 'copy_on_its_way'], ['attempts_exhausted', 'operation_failed'], [null, 'cleanup_not_run']] as const) {
+    await cleanupJob(venue, 25, error);
+    await cleanupJob(venue, 25, error, 'incoming');
+    await db.pool.query('DELETE FROM account_rate_limits');
+    await pass();
+    expected.push([{venueId: venue.venueId, reasons: [reason]}]);
+    assert.deepEqual(await emails(), expected);
+  }
+  await cleanupJob(venue, 1, null);
+  await cleanupJob(venue, 1, null, 'incoming');
+  await db.pool.query('UPDATE backup_jobs SET last_success_at=NULL WHERE venue_id=$1', [venue.venueId]);
+  await db.pool.query('DELETE FROM account_rate_limits');
+  await pass();
+  assert.equal((await emails()).length, 3, 'a job a venue has just been given is not late');
+});
+
+test('a clean-up job that is missing or never finished is named only when it has something to look after', async () => {
+  const [missing, never, uploads, empty] = [await venueWithPlace(), await venueWithPlace(), await venueWithPlace(), await venueWithPlace()];
+  for (const venue of [missing, never, uploads]) await copy(venue, {result: 'verified'});
+  const cleaned = (venue: Venue) => db.pool.query('UPDATE backup_captures SET cleaned_at=clock_timestamp() WHERE venue_id=$1', [venue.venueId]);
+  await cleaned(missing);
+  await cleaned(never);
+  await db.pool.query('UPDATE backup_points SET deleting=true,deleted_at=clock_timestamp() WHERE venue_id=$1', [uploads.venueId]);
+  for (const venue of [never, empty]) await cleanupJob(venue, 25, 'storage_refused');
+  await db.pool.query('UPDATE backup_jobs SET last_success_at=NULL');
+  await pass();
+  assert.deepEqual(await emails(), [], 'new venues');
+  await db.pool.query("UPDATE backup_key_versions SET created_at=clock_timestamp()-interval '25 hours'");
+  await pass();
+  assert.deepEqual(new Map((await emails())[0]!.map(venue => [venue.venueId, venue.reasons])),
+    new Map([[missing.venueId, ['cleanup_not_run']], [never.venueId, ['storage_refused']], [uploads.venueId, ['cleanup_not_run']]]));
+});
+
+test('too many days due and files without a record are named at once, and each day until settled', async () => {
+  const venue = await venueWithPlace(), files: string[] = [];
+  await db.pool.query('UPDATE backup_locations SET cleanup_due=11 WHERE venue_id=$1', [venue.venueId]);
+  await cleanupJob(venue, 25, 'too_many_due');
+  for (let i = 0; i < 6; i++) {
+    files.push(randomUUID());
+    await db.pool.query(`INSERT INTO backup_captures(id,venue_id,installation_id,key_version,created_at,unrecorded_at)
+      VALUES($1,$2,$3,1,clock_timestamp()-$4*interval '1 day',clock_timestamp())`, [files[i], venue.venueId, venue.installationId, 9 - i]);
+  }
+  const expected = [{venueId: venue.venueId, reasons: ['too_many_due', 'unrecorded'], dueDays: 11, files: files.slice(0, 5)}];
+  await pass();
+  await db.pool.query('DELETE FROM account_rate_limits');
+  await pass();
+  assert.deepEqual(await emails(), [expected, expected]);
+  await db.pool.query('UPDATE backup_captures SET unrecorded_at=NULL,cleaned_at=clock_timestamp()');
+  await db.pool.query('UPDATE backup_locations SET cleanup_due=NULL,cleanup_allowed=11');
+  await db.pool.query('DELETE FROM account_rate_limits');
+  await pass();
+  assert.equal((await emails()).length, 2);
+});
+
 test('two servers checking at once queue one email naming practice and real venues', async () => {
   const practice = await venueWithPlace(), real = await venueWithPlace();
   await copy(practice, {result: 'failed'});
@@ -312,6 +380,7 @@ for (const [reason, newest] of [
   const venue = await connectedPlace();
   await copy(venue, {hours: 100, result: 'verified'});
   await copy(venue, newest);
+  for (const kind of ['retention', 'incoming']) await cleanupJob(venue, 1, null, kind);
   await renewed(venue, 30);
   await stoppedPass();
   await pass();

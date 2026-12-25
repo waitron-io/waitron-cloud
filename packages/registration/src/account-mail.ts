@@ -14,12 +14,34 @@ const backupProblems={
     unchecked:'A backup more than 24 hours old needs checking, and no newer one has a current pass.',
     large:'The newest backup is over 256 MB. The limit is 512 MB.',
     stopped:'No backup has arrived for over three days. The box is still connected.',
-    arrived:'A new backup has arrived.'},
+    arrived:'A new backup has arrived.',
+    no_checked_copy:'Expired backups are being kept: no other backup has passed its latest check and reached both storage places.',
+    too_many_due:'Expired backups are being kept: too many days’ backups are due at once.',
+    clock_wrong:'Expired backups are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.',
+    second_place_unknown:'Expired backups are being kept: the worker’s second storage settings or Amazon’s copy rule are missing or wrong.',
+    copy_on_its_way:'An expired backup is being kept: Amazon is still copying it to the second storage place.',
+    copy_state_unknown:'An expired backup is being kept: Amazon does not say whether it reached the second storage place.',
+    copy_still_stored:'An expired backup is still stored after its deletion.',
+    storage_refused:'Expired backups or uploads are not being deleted: the storage refused the worker access.',
+    operation_failed:'Expired backups or uploads have not been deleted for over 24 hours.',
+    cleanup_not_run:'The deletion of expired backups and uploads has not run for over 24 hours.',
+    unrecorded:'Cloud has no record of a stored backup and never deletes one by itself. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:'},
   es:{refused:'Se rechazó la copia más reciente con resultado de comprobación.',
     unchecked:'Una copia de más de 24 horas está pendiente de comprobar y ninguna más reciente tiene una comprobación vigente.',
     large:'La copia más reciente supera los 256 MB. El límite es de 512 MB.',
     stopped:'No llega ninguna copia desde hace más de tres días. El servidor sigue conectado.',
-    arrived:'Ha llegado una copia nueva.'},
+    arrived:'Ha llegado una copia nueva.',
+    no_checked_copy:'Se conservan copias caducadas: ninguna otra ha superado su última comprobación y llegado a los dos almacenamientos.',
+    too_many_due:'Se conservan copias caducadas: caducan a la vez las de demasiados días.',
+    clock_wrong:'Se conservan copias caducadas: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.',
+    second_place_unknown:'Se conservan copias caducadas: la configuración del segundo almacenamiento o la regla de copia de Amazon falta o es incorrecta.',
+    copy_on_its_way:'Se conserva una copia caducada: Amazon aún la está copiando al segundo almacenamiento.',
+    copy_state_unknown:'Se conserva una copia caducada: Amazon no indica si llegó al segundo almacenamiento.',
+    copy_still_stored:'Una copia caducada sigue almacenada después de borrarla.',
+    storage_refused:'No se borran copias o cargas caducadas: el almacenamiento denegó el acceso al proceso.',
+    operation_failed:'Hace más de 24 horas que no se borran las copias o cargas caducadas.',
+    cleanup_not_run:'El borrado de copias y cargas caducadas no se ejecuta desde hace más de 24 horas.',
+    unrecorded:'Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:'},
 };
 const copy = {
   en: {
@@ -183,8 +205,10 @@ ${link.href}`};
       subject:message.venues.every(({reasons})=>reasons.every(reason=>reason==='arrived'))
         ?locale==='es'?'Waitron Cloud: ha llegado una copia nueva':'Waitron Cloud: a new backup has arrived'
         :locale==='es'?'Waitron Cloud: problemas con las copias de seguridad':'Waitron Cloud: backup problems',
-      text:message.venues.map(({venueId,reasons})=>[`${locale==='es'?'ID del local':'Venue ID'}: ${venueId}`,
-        ...reasons.map(reason=>`- ${backupProblems[locale][reason]}`)].join('\n')).join('\n\n'),
+      text:message.venues.map(({venueId,reasons,dueDays,files})=>[`${locale==='es'?'ID del local':'Venue ID'}: ${venueId}`,
+        ...reasons.map(reason=>[`- ${backupProblems[locale][reason]}`,
+          ...reason==='too_many_due'?[`  ${locale==='es'?'Días':'Days'}: ${dueDays}`,`  ${locale==='es'?'Para permitirlo una vez':'To allow it once'}: pnpm backup:worker --allow-cleanup ${venueId} ${dueDays}`]
+            :reason==='unrecorded'?files!.map(id=>`  snapshots/${id}`):[]].join('\n'))].join('\n')).join('\n\n'),
     };
     if(validBackupTransferNotice(message))return locale==='es'
       ?{subject:'Waitron Cloud: fallo al transferir las copias',text:`El nuevo servidor no recibió la ubicación de las copias de seguridad. Las copias están detenidas. Usa provision-snapshot-cli.ts para recuperar la ubicación.\nID del local: ${message.venueId}`}
