@@ -567,24 +567,7 @@ async function collection(t: test.TestContext, bounds = {}) {
  };
  const charged = async () => (await f.db.pool.query(
   "SELECT count(*)::int AS n FROM billing_allowance_reservations WHERE service='transactional_email'")).rows[0].n;
- async function deliver() {
-  const worker = new RelayWorker(f.db.pool, {
-   mode: 'local-proof', grants: f.grants, payloadKeys: f.relay.payloadKeys,
-   suppressionKeys: {activeKeyId: 's1', keys: {s1: randomBytes(32).toString('hex')}},
-   smtpPort: Number(process.env.MAILPIT_TEST_SMTP_PORT),
-  }, paidPlan.planMode, paidPlan.allowances);
-  while (await worker.runOnce()) {}
-  const inbox = process.env.MAILPIT_TEST_URL + '/api/v1/';
-  const get = async (route: string) => (await fetch(inbox + route, {signal: AbortSignal.timeout(15000)})).json();
-  const {messages} = await get('messages?limit=1000') as {messages: Summary[]};
-  return async ({messageId}: {messageId: string}) => {
-   const found = messages.filter(mail => mail.MessageID === messageId + '@relay.example.test');
-   assert.equal(found.length, 1, messageId);
-   const mail = await get('message/' + found[0]!.ID) as Detail & {Subject: string};
-   return {subject: mail.Subject, text: mail.Text.replaceAll('\r\n', '\n'), html: mail.HTML, files: mail.Attachments.map(file => file.FileName)};
-  };
- }
- return {f, venue, place, receipt, ready, linked, submit, charged, deliver};
+ return {f, venue, place, receipt, ready, linked, submit, charged, deliver: () => f.deliver(paidPlan.planMode)};
 }
 
 test('a receipt links to its collection order in both versions of the email, once', async t => {

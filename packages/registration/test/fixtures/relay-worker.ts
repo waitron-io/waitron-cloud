@@ -8,6 +8,7 @@ import {RelayGrantStore,type RelayConfig} from '../../src/relay-grants.ts';
 import {RelayMessages,type RelayAdmissionConfig} from '../../src/relay-messages.ts';
 import {createLeaseIssuer,encodeMachine} from '../../src/installation-proof.ts';
 import type {Release} from './migration-release.ts';
+import {makeLive} from './live-relay.ts';
 function reportSetupFailure(stage:string){
  // Keep failure reporting independent of query inputs and the thrown value.
  try{console.error(JSON.stringify({event:'cloud-relay-fixture-setup-failed',stage}));}catch{}
@@ -39,7 +40,7 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
  const approval=typeof initialise==='function'?{RelayGrantStore}:
   await initialise.registrationModule<typeof import('../../src/relay-grants.ts')>('relay-grants.ts');
  const messages=new admission.RelayMessages(pool,issuer,'http://localhost',relay);
- async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}}){
+ async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}},live=false){
   let stage='venue-prepare';
   try{
   const account=previous?.account??randomUUID(),organisation=previous?.organisation??randomUUID(),business=randomUUID(),venue=previous?.grant.venueId??randomUUID(),installation=randomUUID();
@@ -71,9 +72,10 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
   const session=await transaction(pool,c=>createSession(c,account));
   stage='grant-approve';
   const grant=await new approval.RelayGrantStore(pool,grants).approve(session.token,session.csrfToken,{installationId:installation,expectedRevision:0,consent:true,consentVersion:'local-v1',managementOrigin:'https://manage.example.test',expiresAt:new Date(Date.now()+3600000).toISOString()});
+  if(live){stage='live';await makeLive(pool,venue,grant.id);}
   stage='lease-build';
   const issuedAt=Date.now();
-  const leaseInput={origin:'http://localhost',leaseId:randomUUID(),installationId:installation,venueId:venue,environment:'test' as const,publicKey,issuedAt,expiresAt:issuedAt+3600000};
+  const leaseInput={origin:'http://localhost',leaseId:randomUUID(),installationId:installation,venueId:venue,environment:live?'production' as const:'test' as const,publicKey,issuedAt,expiresAt:issuedAt+3600000};
   const lease=issuer.issue(leaseInput);
   function proof(action:'email-submit'|'email-status'|'email-cancel'|'configuration',body:any,overrides:{issuedAt?:number;leaseExpiresAt?:number}={}){
    const payload=encodeMachine({origin:'http://localhost',action,installationId:installation,operationId:action==='email-submit'?body.messageId:randomUUID(),issuedAt:overrides.issuedAt??Date.now(),lease:JSON.stringify(overrides.leaseExpiresAt?issuer.issue({...leaseInput,expiresAt:overrides.leaseExpiresAt}):lease),body:JSON.stringify(body)});

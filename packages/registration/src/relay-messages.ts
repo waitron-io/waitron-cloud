@@ -80,6 +80,7 @@ export class RelayMessages {
    let created=false;
    if(!row){
     if(reservation.replay)messageError('relay_unavailable');
+    if(installation.environment==='production'&&Object.hasOwn(submitted,'token'))messageError('invalid_message');
     // Signed time already passed the 60-second proof window; keep the queue's own
     // deadline within 24 Cloud hours without rejecting a slightly fast venue clock.
     const deadline=Date.parse(submitted.expiresAt);
