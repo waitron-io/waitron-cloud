@@ -24,6 +24,12 @@ export function validLoginCompletion(value:unknown,status:number,path:string,for
   if(status===202)return forSetup&&path==='/login/email'&&exact(value,['recoveryRequired','challengeToken','expiresAt'])&&value.recoveryRequired===true&&token(value.challengeToken)&&date(value.expiresAt);
   return status===200&&exact(value,forSetup?['accountId','setupTied']:['accountId'])&&typeof value.accountId==='string'&&value.accountId.length>0&&(!forSetup||typeof value.setupTied==='boolean');
 }
+export type CodeSignIn={accountId:string;setupTied:boolean}|FactorChallenge|RecoveryChallenge;
+/** The password after an emailed code. A new account is never tied, because it has no method yet. */
+export function validCodeSignIn(value:unknown,status:number):value is CodeSignIn {
+  return status===201?validLoginCompletion(value,200,'',true)&&'setupTied' in value&&!value.setupTied
+    :status===202&&object(value)&&'factorRequired' in value?validPasswordLogin(value,status):validLoginCompletion(value,status,'/login/email',true);
+}
 export function validFactorStatus(value:unknown):value is FactorStatus {
   return object(value)&&exact(value,['active','version','recoveryCodesRemaining','available'])&&typeof value.active==='boolean'&&typeof value.available==='boolean'
     &&Number.isSafeInteger(value.version)&&(value.version as number)>=0&&(!value.active||(value.version as number)>0)

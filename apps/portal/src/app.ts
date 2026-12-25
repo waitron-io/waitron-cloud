@@ -26,7 +26,7 @@ import { render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, setupLifetimeMs, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, captureStaffEmailProof, staffEmailPath, captureEmailProof, captureSetupPairingLink, forgetSetupPairingLink, setupLifetimeMs, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
@@ -84,7 +84,7 @@ export class PortalApp {
   authenticator: AuthenticatorController;
   actionProof:AccountActionProofController;
   factorCodes: string[] = [];
-  readonly connect = new ConnectController(this);
+  readonly connect = new ConnectController(this, (...args) => this.#request(...args));
   billing: BillingController;
   diagnostics: DiagnosticController;
   cloudActions:CloudActionsController;
@@ -246,6 +246,8 @@ export class PortalApp {
       {...history.state,pairingRequestId:this.pairing.requestId?undefined:history.state?.pairingRequestId});
     if(url.pathname===operatorVenuesPath&&url.hash)
       history.replaceState({...history.state,operatorVenueId:link.operatorVenueId,operatorVenueLocale:link.locale},'');
+    // The address is wiped by now, so nothing below can send it on.
+    this.connect.open(captureEmailProof(url, !!setup));
     if (link.requestId || link.invalid) this.pairing.open(link.requestId, pairingCode);
     if (url.pathname === '/connect' || url.pathname === '/login') {
       // Browsers may persist history state. The code stays in memory.
@@ -344,7 +346,7 @@ export class PortalApp {
       void this.businesses.request('/businesses');
   }
   #offerPasskeys() {
-    if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length) return;
+    if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length || this.connect.stage) return;
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
   }
@@ -482,6 +484,7 @@ export class PortalApp {
     if (this.enrollmentPage) return c.enrollmentRequiredTitle;
     if (this.path === '/login' && this.factorCodes.length) return c.factorCodesTitle;
     if (this.path === '/login' && this.authenticator.challenge) return 'recoveryRequired' in this.authenticator.challenge?c.factorRecovery:'emailRequired' in this.authenticator.challenge?(this.authenticator.proofKind==='recovery'&&!this.authenticator.challenge.rememberBrowserAllowed?c.factorRecovery:c.emailCheckTitle):c.factorTitle;
+    if (this.connect.stage) return this.connect.title();
     if (this.setupPairing && this.path === '/login') return c.pairSetupSignIn;
     if(this.path==='/operator/actions')return c.cloudActionsTitle;
     if(this.path===operatorVenuesPath){

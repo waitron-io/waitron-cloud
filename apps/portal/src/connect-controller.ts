@@ -1,8 +1,9 @@
 import type {WtButton} from '@waitron-io/ui-core/components/wt-button';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
-import type {ApiResult} from './api.ts';
+import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
+import {forgetEmailProof, type EmailProof} from './links.ts';
 import type {Copy} from './locale.ts';
 import {focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
@@ -25,9 +26,13 @@ export class ConnectController {
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
+  #stage: 'checking' | 'unchecked' | 'ended' | 'create' | 'choose' | undefined;
+  #proof: EmailProof | undefined;
+  #proofWaitUntil = 0;
   readonly #app: PortalApp;
-  constructor(app: PortalApp) { this.#app = app; }
-  reset() { this.tied = this.#bySignIn = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
+  readonly #request: typeof accountRequest;
+  constructor(app: PortalApp, request: typeof accountRequest) { this.#app = app; this.#request = request; }
+  reset() { this.#stage = this.#proof = undefined; this.tied = this.#bySignIn = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
   /** The shared controllers use one sentence for several of Cloud's answers, which these pages tell apart. */
   heard(path: string, reply: ApiResult<unknown>) {
     if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path === '/passkeys/registration/options' || this.prompted);
@@ -47,7 +52,54 @@ export class ConnectController {
   /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
   get returnWaiting() { return this.active ? Math.max(0, Math.ceil((this.#returnUntil - performance.now()) / 1000)) : 0; }
   /** On /login these limits count only while these pages show; the sign-in form has its own. */
-  get waiting() { return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting) : 0; }
+  get waiting() {
+    return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting)
+      : this.stage ? Math.max(0, Math.ceil((this.#proofWaitUntil - performance.now()) / 1000)) : 0;
+  }
+  /** The page for somebody whose emailed code came before the password, until that password or a passkey is accepted. */
+  get stage() {
+    const app = this.#app;
+    return app.path === '/login' && app.setupPairing && !this.active && !app.authenticator?.challenge ? this.#stage : undefined;
+  }
+  get email() { return this.#proof?.email; }
+  open(proof: EmailProof | undefined) {
+    this.#proof = proof;
+    if (proof) void this.checkProof();
+  }
+  #check({token}: EmailProof) {
+    return this.#request<{account: boolean; passkey?: boolean}>('/email-code/check', {token, setupPairing: this.#app.setupPairing});
+  }
+  /** Asks what the address has, which Cloud says only once its code was entered. */
+  async checkProof() {
+    const app = this.#app, proof = this.#proof;
+    if (!proof) return;
+    this.#stage = 'checking';
+    const reply = await this.#check(proof);
+    if (proof !== this.#proof) return;
+    app.error = undefined;
+    if (reply.ok) this.#stage = reply.value.account ? 'choose' : 'create';
+    // An ended request already takes the page back to the box.
+    else if (reply.code !== 'pairing_expired' && !this.#proofEnded(reply)) { this.#stage = 'unchecked'; this.#refuse(reply); }
+    app.draw();
+    if (app.error) focusRedLine(app.root); else app.focusHeading();
+  }
+  #refuse(reply: Extract<ApiResult<unknown>, {ok: false}>) {
+    this.#app.error = reply.code === 'pairing_unavailable' ? 'connectTaken' : reply.status === 429 ? 'limited' : 'requestFailed';
+    if (this.#app.error === 'limited') this.#proofWaitUntil = performance.now() + reply.retryAfterMs;
+  }
+  #proofEnded(reply: ApiResult<unknown>) {
+    if (reply.ok || reply.code !== 'email_code_ended' && reply.code !== 'email_code_invalid') return false;
+    this.#forgetProof();
+    this.#stage = 'ended';
+    this.#app.error = 'connectCodeWrong';
+    return true;
+  }
+  #forgetProof() { forgetEmailProof(); this.#proof = undefined; }
+  /** Leaves for the ordinary sign-in of a waiting box, where any address can be used. */
+  signInAfresh() {
+    this.#forgetProof();
+    this.#app.navigate('/login');
+  }
   /** The session ended before a method was saved, so the sign-in shows again and starts afresh. */
   signInAgain(state: SessionState) {
     const app = this.#app;
@@ -58,6 +110,7 @@ export class ConnectController {
     return true;
   }
   title(): string {
+    if (this.stage) return this.#app.copy.pairSetupSignIn;
     const {copy: c, factorCodes, authenticator} = this.#app;
     return factorCodes.length ? c.factorCodesTitle : authenticator.enrolment ? c.connectAppTitle : this.#bySignIn ? c.pairSetupSignIn : c.connectTitle;
   }

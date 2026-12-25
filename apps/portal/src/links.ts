@@ -1,3 +1,4 @@
+import {validEmail} from './email.ts';
 import type { Locale } from './locale.ts';
 export const staffEmailPath='/account/staff-email';
 export function captureStaffEmailProof(url:URL) {
@@ -75,7 +76,35 @@ function validSetupPairingLink(value: Partial<SetupPairingLink>): value is Setup
 }
 
 export function forgetSetupPairingLink() {
+  forgetEmailProof();
   try { sessionStorage.removeItem(setupStorageKey); } catch { /* The current page can still sign in. */ }
+}
+
+const emailProofKey = 'cloud.emailProof';
+/** The token of an emailed code that was already entered, and the address the code went to. */
+export interface EmailProof {token: string; email: string}
+const validEmailProof = (value: Partial<EmailProof> | null): value is EmailProof =>
+  typeof value?.token === 'string' && pairingToken.test(value.token) && typeof value.email === 'string' && validEmail(value.email);
+
+export function forgetEmailProof() {
+  try { sessionStorage.removeItem(emailProofKey); } catch { /* It was never kept. */ }
+}
+
+/** Reads the token from after the # and keeps it for a reload, only while a box's request waits. captureLink then wipes the address. */
+export function captureEmailProof(url: URL, waiting: boolean): EmailProof | undefined {
+  if (url.pathname === '/login' && waiting) {
+    try {
+      const link = new URLSearchParams(url.hash.slice(1)), opened = link.has('email_token');
+      const proof = opened ? {token: link.get('email_token')!, email: link.get('email') ?? ''}
+        : JSON.parse(sessionStorage.getItem(emailProofKey) ?? 'null') as Partial<EmailProof> | null;
+      if (validEmailProof(proof) && (!opened || link.size === 2)) {
+        const {token, email} = proof;
+        try { sessionStorage.setItem(emailProofKey, JSON.stringify({token, email})); } catch { /* Only a reload needs it. */ }
+        return {token, email};
+      }
+    } catch { /* Unavailable or invalid tab storage opens nothing. */ }
+  }
+  forgetEmailProof();
 }
 
 export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {
