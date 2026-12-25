@@ -4,6 +4,7 @@ import {setImmediate} from 'node:timers/promises';
 import {test} from 'node:test';
 import type {Pool,PoolClient} from 'pg';
 import type {AllowanceVersion,AllowanceService} from '../src/billing-allowance-rules.ts';
+import * as allowances from '../src/billing-allowances.ts';
 import {transaction} from '../src/transaction.ts';
 import {venueServiceFixture,set,event} from './fixtures/venue-service.ts';
 
@@ -16,7 +17,7 @@ const TEST_ALLOWANCES:AllowanceVersion={revision:1,effectiveFrom:'2020-01-01',li
 type Reservation={id:string;month:string;revision:number;units:string;state:'held'|'spent'|'released'};
 type Input={accountId:string;venueId:string;installationId:string;service:AllowanceService;operationId:string;binding:string;units:bigint};
 type Config={publish(value:AllowanceVersion):Promise<AllowanceVersion>;effective(month:string):Promise<AllowanceVersion>};
-type Api={AllowanceConfigStore:new(pool:Pool)=>Config;reserveAllowance(client:PoolClient,input:Input):Promise<Reservation>;spendAllowance(client:PoolClient,id:string):Promise<Reservation>;releaseUnstartedAllowance(client:PoolClient,id:string):Promise<Reservation>;recordAllowanceAttempt(client:PoolClient,id:string,at:string):Promise<void>};
+type Api={AllowanceConfigStore:new(pool:Pool)=>Config;reserveAllowance(client:PoolClient,input:Input,options?:{liveMail?:true}):Promise<Reservation>;spendAllowance(client:PoolClient,id:string):Promise<Reservation>;releaseUnstartedAllowance(client:PoolClient,id:string):Promise<Reservation>;recordAllowanceAttempt(client:PoolClient,id:string,at:string):Promise<void>};
 async function api():Promise<Api>{
  const module=await import(new URL('../src/index.ts',import.meta.url).href);
  for(const name of ['AllowanceConfigStore','reserveAllowance','spendAllowance','releaseUnstartedAllowance','recordAllowanceAttempt'])assert.equal(typeof module[name],'function',name+' must implement durable country allowances');
@@ -35,7 +36,7 @@ async function fixture(){
   const installation=async(venueId:string)=>(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venueId])).rows[0].id as string;
   const input:Input={accountId,venueId:f.venues[0]!,installationId:await installation(f.venues[0]!),service:'transactional_email',operationId:randomUUID(),binding:'fixed-request-body',units:1n};
   return {...f,methods,config,accountId,otherAccount,foreignAccount,input,installation,
-   reserve(value:Partial<Input>={},pool=f.pool){return transaction(pool,client=>methods.reserveAllowance(client,{...input,...value}));},
+   reserve(value:Partial<Input>={},pool=f.pool,options?:{liveMail:true}){return transaction(pool,client=>methods.reserveAllowance(client,{...input,...value},options));},
    spend(id:string){return transaction(f.pool,client=>methods.spendAllowance(client,id));},
    async total(where='true',args:unknown[]=[]){return BigInt((await f.pool.query(`SELECT coalesce(sum(units),0)::text AS total FROM billing_allowance_reservations WHERE state IN ('held','spent') AND ${where}`,args)).rows[0].total);}};
  }catch(error){await f.close();throw error;}
@@ -320,4 +321,71 @@ test('a month-end bucket wait uses the new database month and configuration with
   assert.deepEqual([admitted.month,admitted.revision,admitted.units],['2026-12-01',2,'1']);
   assert.equal(await f.total("month='2026-11-01'"),2n);assert.equal(await f.total("month='2026-12-01'"),1n);
  }finally{await holder.query('ROLLBACK');await pending?.catch(()=>{});await client.query('ROLLBACK');client.query=query;client.release();holder.release();await f.close();}
+});
+
+async function liveInstallation(f:Awaited<ReturnType<typeof fixture>>){
+ const business=randomUUID(),venueId=randomUUID(),installationId=randomUUID();
+ await f.pool.query('INSERT INTO legal_businesses(id,organisation_id) VALUES($1,$2)',[business,f.scope.organisationId]);
+ await f.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'production')",[venueId,f.scope.organisationId,business]);
+ await f.pool.query('INSERT INTO installations(id,venue_id,public_key) VALUES($1,$2,$3)',[installationId,venueId,installationId]);
+ return {business,venueId,installationId};
+}
+
+test("a live restaurant's email is recorded without a billing row",async()=>{
+ const f=await fixture();try{
+  const {business,...live}=await liveInstallation(f);
+  await transaction(f.pool,allowances.publishLiveMailAllowance);
+  const held=await f.reserve(live,f.pool,{liveMail:true});
+  assert.deepEqual(held,{id:held.id,month:f.today.slice(0,7)+'-01',revision:1,units:'1',state:'held'});
+  assert.equal((await f.pool.query('SELECT count(*) FROM billing_businesses WHERE legal_business_id=$1',[business])).rows[0].count,'0');
+ }finally{await f.close();}
+});
+
+test('live email opens no other service',async()=>{
+ const f=await fixture();try{
+  const {business,...live}=await liveInstallation(f);
+  await transaction(f.pool,allowances.publishLiveMailAllowance);
+  await assert.rejects(f.reserve({...live,service:'address_lookup'},f.pool,{liveMail:true}),{code:'allowance_exhausted'});
+  assert.equal(await f.total(),0n);
+ }finally{await f.close();}
+});
+
+test('live email admits no practice restaurant',async()=>{
+ const f=await fixture();try{
+  await f.config.publish(TEST_ALLOWANCES);
+  await assert.rejects(f.reserve({},f.pool,{liveMail:true}),{code:'allowance_scope_not_found'});
+  assert.equal(await f.total(),0n);
+ }finally{await f.close();}
+});
+
+test('live and practice emails are counted apart',async()=>{
+ const f=await fixture();try{
+  await f.config.publish(TEST_ALLOWANCES);
+  const live={venueId:f.production,installationId:await f.installation(f.production)};
+  await f.pool.query(`INSERT INTO relay_grants(id,installation_id,account_id,organisation_id,venue_id,environment,public_key,management_origin,consent_version,revision,enabled,expires_at,origin_verified_until)
+   VALUES($1,$2,$3,$4,$5,'production','key','https://manage.example.test','live-v1',1,true,'9999-12-31','9999-12-31')`,[randomUUID(),live.installationId,f.accountId,f.scope.organisationId,live.venueId]);
+  const sendLive=()=>f.reserve({...live,operationId:randomUUID()},f.pool,{liveMail:true}),sendPractice=()=>f.reserve({operationId:randomUUID()});
+  await sendLive();await sendLive();
+  await assert.rejects(sendLive(),{code:'allowance_exhausted'});
+  await sendPractice();await sendPractice();
+  await assert.rejects(sendPractice(),{code:'allowance_exhausted'});
+  assert.equal(await f.total('venue_id=$1',[live.venueId]),2n);assert.equal(await f.total('venue_id=$1',[f.input.venueId]),2n);
+ }finally{await f.close();}
+});
+
+test('publishing the live number twice, or after another version, changes nothing',async()=>{
+ const versions=async(f:Awaited<ReturnType<typeof fixture>>)=>(await f.pool.query('SELECT to_jsonb(v) AS row FROM billing_allowance_versions v ORDER BY revision')).rows;
+ const f=await fixture();try{
+  await Promise.all([f.pool,f.peer].map(pool=>transaction(pool,allowances.publishLiveMailAllowance)));
+  const number='9223372036854775807',level={transactional_email:number,address_lookup:'0',sms:'0',content_translation:'0',rota_solver:'0'};
+  assert.deepEqual(await f.config.effective('2026-01-01'),{revision:1,effectiveFrom:'2026-01-01',limits:{registered:level,connected:level,hosted:level},unpaidTrial:{content_translation:'0',rota_solver:'0'}});
+  const published=await versions(f);assert.equal(published.length,1);
+  await transaction(f.pool,allowances.publishLiveMailAllowance);
+  assert.deepEqual(await versions(f),published);
+ }finally{await f.close();}
+ const other=await fixture();try{
+  await other.config.publish(TEST_ALLOWANCES);const published=await versions(other);
+  await transaction(other.pool,allowances.publishLiveMailAllowance);
+  assert.deepEqual(await versions(other),published);
+ }finally{await other.close();}
 });

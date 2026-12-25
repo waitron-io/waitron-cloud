@@ -25,21 +25,30 @@ export async function readAllowanceVersion(client:PoolClient,month:CivilDate):Pr
  const row=(await client.query(versionSelect+' WHERE effective_from<=$1::date ORDER BY revision DESC LIMIT 1',[month])).rows[0];
  if(!row)fail('allowance_unavailable');return rowVersion(row);
 }
+async function lockVersions(client:PoolClient):Promise<void>{await client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('billing_allowance_versions'))");}
+async function publishVersion(client:PoolClient,value:AllowanceVersion):Promise<AllowanceVersion>{
+ await lockVersions(client);
+ const prior=(await client.query(versionSelect+' WHERE revision=$1',[value.revision])).rows[0];
+ if(prior){const saved=rowVersion(prior);if(JSON.stringify(saved)!==JSON.stringify(value))fail('allowance_conflict');return saved;}
+ const latest=(await client.query(versionSelect+' ORDER BY revision DESC LIMIT 1')).rows[0];
+ if(latest&&(value.revision<=Number(latest.revision)||value.effectiveFrom<=latest.effective_from))fail('allowance_conflict');
+ const quantities=levels.flatMap(level=>services.map(service=>value.limits[level][service])).concat([value.unpaidTrial.content_translation,value.unpaidTrial.rota_solver]);
+ await client.query(`INSERT INTO billing_allowance_versions(revision,effective_from,${columns.join(',')}) VALUES(${[value.revision,value.effectiveFrom,...quantities].map((_,i)=>'$'+(i+1)).join(',')})`,[value.revision,value.effectiveFrom,...quantities]);
+ return value;
+}
+// A live restaurant's email has no real limit, but each one is still recorded against a published version.
+export async function publishLiveMailAllowance(client:PoolClient):Promise<void>{
+ await lockVersions(client);
+ if((await client.query('SELECT 1 FROM billing_allowance_versions LIMIT 1')).rowCount)return;
+ const level={transactional_email:'9223372036854775807',address_lookup:'0',sms:'0',content_translation:'0',rota_solver:'0'};
+ await publishVersion(client,{revision:1,effectiveFrom:'2026-01-01',limits:{registered:level,connected:level,hosted:level},unpaidTrial:{content_translation:'0',rota_solver:'0'}});
+}
 export class AllowanceConfigStore{
  private readonly pool:Pool;
  constructor(pool:Pool){this.pool=pool;}
  async publish(input:AllowanceVersion):Promise<AllowanceVersion>{
   const value=validateAllowanceVersion(input);
-  return transaction(this.pool,async client=>{
-   await client.query("SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext('billing_allowance_versions'))");
-   const prior=(await client.query(versionSelect+' WHERE revision=$1',[value.revision])).rows[0];
-   if(prior){const saved=rowVersion(prior);if(JSON.stringify(saved)!==JSON.stringify(value))fail('allowance_conflict');return saved;}
-   const latest=(await client.query(versionSelect+' ORDER BY revision DESC LIMIT 1')).rows[0];
-   if(latest&&(value.revision<=Number(latest.revision)||value.effectiveFrom<=latest.effective_from))fail('allowance_conflict');
-   const quantities=levels.flatMap(level=>services.map(service=>value.limits[level][service])).concat([value.unpaidTrial.content_translation,value.unpaidTrial.rota_solver]);
-   await client.query(`INSERT INTO billing_allowance_versions(revision,effective_from,${columns.join(',')}) VALUES(${[value.revision,value.effectiveFrom,...quantities].map((_,i)=>'$'+(i+1)).join(',')})`,[value.revision,value.effectiveFrom,...quantities]);
-   return value;
-  });
+  return transaction(this.pool,client=>publishVersion(client,value));
  }
  async effective(month:CivilDate):Promise<AllowanceVersion>{return transaction(this.pool,client=>readAllowanceVersion(client,month));}
 }
@@ -57,7 +66,7 @@ async function lock(client:PoolClient,key:string):Promise<void>{await client.que
 async function day(client:PoolClient):Promise<CivilDate>{return (await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;}
 
 // The caller keeps these locks through the service write; no allowance is customer authority.
-export async function lockAllowanceScope(client:PoolClient,input:Pick<Input,'accountId'|'venueId'>,options?:{allowMissingBusiness:true}){
+export async function lockAllowanceScope(client:PoolClient,input:Pick<Input,'accountId'|'venueId'>,options?:{allowMissingBusiness?:true;liveMail?:true}){
  if(!(await client.query('SELECT id FROM cloud_accounts WHERE id=$1 AND disabled_at IS NULL FOR SHARE',[input.accountId])).rowCount)fail('allowance_scope_not_found');
  if(!(await client.query('SELECT account_id FROM cloud_credentials WHERE account_id=$1 AND email_verified_at IS NOT NULL FOR SHARE',[input.accountId])).rowCount)fail('allowance_scope_not_found');
  const candidate=(await client.query<{organisation_id:string;legal_business_id:string}>('SELECT organisation_id,legal_business_id FROM venues WHERE id=$1',[input.venueId])).rows[0];
@@ -67,8 +76,8 @@ export async function lockAllowanceScope(client:PoolClient,input:Pick<Input,'acc
  await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[args[0]]);
  if(!(await client.query('SELECT id FROM legal_businesses WHERE organisation_id=$1 AND id=$2 FOR SHARE',args)).rowCount)fail('allowance_scope_not_found');
  const business=(await client.query<{current_method_id:string|null}>('SELECT current_method_id FROM billing_businesses WHERE organisation_id=$1 AND legal_business_id=$2 FOR SHARE',args)).rows[0];
- if(!business&&!options?.allowMissingBusiness)fail('allowance_scope_not_found');
- const venue=(await client.query("SELECT id FROM venues WHERE id=$1 AND organisation_id=$2 AND legal_business_id=$3 AND environment='test' FOR NO KEY UPDATE",[input.venueId,...args])).rows[0];
+ if(!business&&!options?.allowMissingBusiness&&!options?.liveMail)fail('allowance_scope_not_found');
+ const venue=(await client.query("SELECT id FROM venues WHERE id=$1 AND organisation_id=$2 AND legal_business_id=$3 AND environment=$4 FOR NO KEY UPDATE",[input.venueId,...args,options?.liveMail?'production':'test'])).rows[0];
  if(!venue)fail('allowance_scope_not_found');
  await client.query('SELECT venue_id FROM billing_service_authority WHERE venue_id=$1 FOR SHARE',[input.venueId]);
  return {scope:{organisationId:candidate.organisation_id,legalBusinessId:candidate.legal_business_id},business};
@@ -77,9 +86,9 @@ export async function lockAllowanceInstallation(client:PoolClient,input:Pick<Inp
  if(!(await client.query('SELECT id FROM installations WHERE id=$1 AND venue_id=$2 AND revoked_at IS NULL FOR SHARE',[input.installationId,input.venueId])).rowCount)fail('allowance_scope_not_found');
 }
 
-export async function reserveAllowance(client:PoolClient,input:Input):Promise<AllowanceReservation>{
+export async function reserveAllowance(client:PoolClient,input:Input,options?:{liveMail?:true}):Promise<AllowanceReservation>{
  validateInput(input);await requireAllowanceTransaction(client);
- const {scope,business}=await lockAllowanceScope(client,input);
+ const {scope,business}=await lockAllowanceScope(client,input,options);
  const original=(await client.query('SELECT venue_id FROM billing_allowance_reservations WHERE service=$1 AND installation_id=$2 AND operation_id=$3',[input.service,input.installationId,input.operationId])).rows[0];
  if(original&&original.venue_id!==input.venueId)fail('allowance_conflict');
  await lockAllowanceInstallation(client,input);
@@ -101,15 +110,18 @@ export async function reserveAllowance(client:PoolClient,input:Input):Promise<Al
  }
  const version=await readAllowanceVersion(client,month);
  const limit=allowanceLimit(version,{base,trials,day:today,hasPaymentMethod:business?.current_method_id!=null,service:input.service});
- const accountScope=effectiveVenueLevel(base,trials,today)==='registered'&&['transactional_email','sms','address_lookup'].includes(input.service);
+ const accountScope=!options?.liveMail&&effectiveVenueLevel(base,trials,today)==='registered'&&['transactional_email','sms','address_lookup'].includes(input.service);
  // Paid mail history keeps the cancellation for at least 31 days, beyond the end of its UTC allowance month.
  // Keep the debit itself so the original message ID still binds replays.
  const pauseExclusion=input.service==='transactional_email'?`AND NOT EXISTS (
   SELECT 1 FROM relay_messages m WHERE m.installation_id=r.installation_id AND m.message_id=r.operation_id
   AND m.reason='paid_mail_paused')`:'';
+ // Live emails are counted by restaurant, so they never use up the account's practice number.
+ const liveExclusion=accountScope&&input.service==='transactional_email'?`AND NOT EXISTS (
+  SELECT 1 FROM relay_grants g WHERE g.installation_id=r.installation_id AND g.environment='production')`:'';
  const used=BigInt((await client.query(`SELECT coalesce(sum(units),0)::text AS used FROM billing_allowance_reservations r
   WHERE r.service=$1 AND r.month=$2::date AND r.state IN ('held','spent') AND r.${accountScope?'account_id':'venue_id'}=$3
-  ${pauseExclusion}`,[input.service,month,accountScope?input.accountId:input.venueId])).rows[0].used);
+  ${pauseExclusion} ${liveExclusion}`,[input.service,month,accountScope?input.accountId:input.venueId])).rows[0].used);
  if(used+input.units>limit)throw new AllowanceError('allowance_exhausted',limit>used?limit-used:0n);
  const row=(await client.query<AllowanceReservation>(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,revision,state)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'held') RETURNING id,month::text,revision,units,state`,[randomUUID(),input.accountId,scope.organisationId,scope.legalBusinessId,input.venueId,input.installationId,input.service,input.operationId,input.binding,input.units.toString(),month,version.revision])).rows[0]!;
