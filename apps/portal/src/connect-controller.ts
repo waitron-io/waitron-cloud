@@ -9,8 +9,10 @@ import type {SessionState} from './session.ts';
 
 /** Gives an account its first passkey or app while a box waits, and goes back to the box with it. */
 export class ConnectController {
-  /** The new passkey or app is saved and this session may connect the box, so only the return is left. */
+  /** This session may connect the box, so only the return is left. */
   tied = false;
+  /** The sign-in itself tied the session, so the account got no new method. */
+  #bySignIn = false;
   codesSaved = false;
   copied: keyof Copy | undefined;
   /** Why the last return to the box, or its cancellation, failed. */
@@ -25,7 +27,7 @@ export class ConnectController {
   #unsure = false;
   readonly #app: PortalApp;
   constructor(app: PortalApp) { this.#app = app; }
-  reset() { this.tied = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
+  reset() { this.tied = this.#bySignIn = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
   /** The shared controllers use one sentence for several of Cloud's answers, which these pages tell apart. */
   heard(path: string, reply: ApiResult<unknown>) {
     if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path === '/passkeys/registration/options' || this.prompted);
@@ -57,10 +59,11 @@ export class ConnectController {
   }
   title(): string {
     const {copy: c, factorCodes, authenticator} = this.#app;
-    return factorCodes.length ? c.factorCodesTitle : authenticator.enrolment ? c.connectAppTitle : c.connectTitle;
+    return factorCodes.length ? c.factorCodesTitle : authenticator.enrolment ? c.connectAppTitle : this.#bySignIn ? c.pairSetupSignIn : c.connectTitle;
   }
-  tie() {
+  tie(bySignIn = false) {
     this.tied = true;
+    this.#bySignIn = bySignIn;
     // A reload from here carries on to the box instead of offering a first method again.
     history.replaceState({...history.state, setupEnrollment: undefined}, '');
   }

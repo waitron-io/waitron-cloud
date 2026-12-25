@@ -6,6 +6,7 @@ import type {EmailChallenge,FactorChallenge,FactorChange,FactorEnrolment,FactorP
 type Request=<T>(path:string,body?:Record<string,unknown>)=>Promise<ApiResult<T>>;
 const normaliseCode=(code:string)=>code.replace(/\s/g,'');
 const validCode=(code:string,kind:FactorProof['kind'])=>kind==='totp'?/^\d{6}$/.test(code):/^(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{8}){3})$/.test(code);
+const recoveryStepMs=5*60_000;
 export class AuthenticatorController {
   challenge:FactorChallenge|EmailChallenge|RecoveryChallenge|undefined;
   enrolment:FactorEnrolment|undefined;
@@ -18,6 +19,8 @@ export class AuthenticatorController {
   #retryUntil=0;
   get retryAt(){const remaining=this.#retryUntil-performance.now();return remaining>0?Date.now()+remaining:0;}
   get waiting(){return Math.max(0,Math.ceil((this.#retryUntil-performance.now())/1000));}
+  /** By this device's clock, which may differ from Cloud's, so it is never compared with expiresAt. */
+  #recoveryStepAt=0;
   #account:string|undefined;#generation=0;#request:Request;#changed:()=>void;
   constructor(changed:()=>void,request:Request=accountRequest){this.#changed=changed;this.#request=request;}
   #clearInput(){this.password='';this.proofCode='';this.confirmation='';}
@@ -52,13 +55,14 @@ export class AuthenticatorController {
     const email='emailRequired' in this.challenge;
     const step='recoveryRequired' in this.challenge;
     const recovery=step||'emailRequired' in this.challenge&&!this.challenge.rememberBrowserAllowed&&this.proofKind==='recovery';
-    if(!validCode(code,recovery?'recovery':email?'totp':this.proofKind))return this.#required(step?'connectCodeWrong':'factorCodeInvalid','proof');
+    if(!validCode(code,recovery?'recovery':email?'totp':this.proofKind))return this.#required(step||email&&setupPairing?'connectCodeWrong':'factorCodeInvalid','proof');
     const generation=this.#start();if(generation===undefined)return false;
     const body={challengeToken:this.challenge.challengeToken,...(email||recovery?{code,...(!recovery&&this.rememberBrowser?{rememberBrowser:true}:{})}:{proof:{kind:this.proofKind,code}}),...(setupPairing ? {setupPairing} : {})};this.#clearInput();
     const result=await this.#request<LoginCompletion>(recovery?'/login/recovery':email?'/login/email':'/login/factor',body);
     if(generation!==this.#generation)return false;this.pending=false;
     if(result.ok){
       const {value}=result;
+      this.#recoveryStepAt=Date.now();
       this.challenge='recoveryRequired' in value?value:undefined;this.#changed();
       return 'recoveryRequired' in value?'factor':value.setupTied?'tied':'authenticated';
     }
@@ -66,13 +70,15 @@ export class AuthenticatorController {
     if(step){
       // The code is long and shown once, so a refusal leaves it in the field.
       this.proofCode=code;
-      if(result.status===401)this.requiredField='proof';
-      this.error=result.status===401?'connectCodeWrong':result.status===429?'limited':result.code==='pairing_unavailable'?'connectTaken':'requestFailed';
+      const lapsed=Date.now()-this.#recoveryStepAt>=recoveryStepMs;
+      if(result.status===401&&!lapsed)this.requiredField='proof';
+      this.error=result.status===401?(lapsed?'connectSignInExpired':'connectCodeWrong'):result.status===429?'limited':result.code==='pairing_unavailable'?'connectTaken':'requestFailed';
       this.#changed();return result.status===0||result.status>=500?'reconcile':false;
     }
     // An uncertain completion may have consumed its proof; only a session read can reconcile it.
     if(result.status===0||result.status>=500){this.challenge=undefined;this.error='factorLoginUncertain';this.#changed();return 'reconcile';}
-    if(email&&setupPairing&&result.code==='pairing_unavailable')this.error='connectTaken';
+    if(setupPairing&&result.code==='pairing_unavailable')this.error='connectTaken';
+    if(setupPairing&&result.status===401){this.error='connectCodeWrong';this.requiredField='proof';this.#changed();return false;}
     if(result.status===401&&email){this.error='emailCheckInvalid';this.#changed();return false;}
     if(result.status===401){this.challenge=undefined;this.#changed();return 'reconcile';}this.#changed();return false;
   }

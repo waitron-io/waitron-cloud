@@ -95,7 +95,7 @@ export class PortalApp {
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
-  /** The reply to a sign-in was lost and so was the next answer, so the sign-in may already be tied to the request. */
+  /** Cloud has not yet said whether the last sign-in is tied to the request. */
   #tieUnsure = false;
   #setupEndsAt = 0;
   #setupTimer: ReturnType<typeof setTimeout> | undefined;
@@ -887,6 +887,7 @@ export class PortalApp {
     const reply = await this.#request<{returnUrl: string}>(cancel ? '/pairing/cancel' : '/pairing/authorize',
       cancel ? {requestId, state} : {...link});
     if (route !== this.#route) return;
+    if (!cancel) this.#tieUnsure = !reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500);
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, cancel)) return;
     this.pending = false;
     // The method is saved, but its session has ended: the box is told, and a new sign-in there uses the method.
@@ -896,12 +897,12 @@ export class PortalApp {
     if (!resume) this.#focusRefusal();
   }
   async #factorLoginResult(result:'authenticated'|'tied'|'factor'|'reconcile'|false,route:number,previouslyAnonymous:boolean,challenge?:AuthenticatorController['challenge']) {
+    if (this.setupPairing && result === 'tied') this.connect.tie(true);
     if (this.setupPairing && (result === 'tied' || result === 'reconcile' && challenge && 'factorRequired' in challenge)) { await this.returnToSetup(); return; }
     if (result === 'reconcile' && this.setupPairing && challenge) {
       // The lost reply may have tied the sign-in, and only Cloud knows.
       await this.returnToSetup(false, true);
       if (route !== this.#route || this.pending) return;
-      this.#tieUnsure = this.connect.returnError !== 'connectTaken';
       if ('recoveryRequired' in challenge) result = false;
     }
     if (this.setupPairing && (result === 'authenticated' || result === 'reconcile')) {

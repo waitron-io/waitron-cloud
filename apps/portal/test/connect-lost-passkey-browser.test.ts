@@ -3,6 +3,7 @@ import {test} from 'node:test';
 import type {Page, Route} from 'playwright';
 import {createAccountRecoveryCodes} from '../../../packages/registration/src/account-recovery-codes.ts';
 import {translations, type Locale} from '../src/locale.ts';
+import {completeBrowserEmail} from './fixtures.ts';
 import {returned, setup} from './setup-request-fixture.ts';
 
 const press = (page: Page, name: string) => page.getByRole('button', {name, exact: true}).click();
@@ -12,7 +13,7 @@ const redLines = async (page: Page) =>
 const recovery = '**/api/account/login/recovery';
 
 /** The sign-in page of a waiting box, for an owner whose passkey is not on this device. */
-async function lostPasskey(t: Parameters<typeof setup>[0], {codes = true, locale = 'en' as Locale} = {}) {
+async function lostPasskey(t: Parameters<typeof setup>[0], {codes = true, locale = 'en' as Locale, clockAhead = 0} = {}) {
   const kit = await setup(t, {locale}), {f} = kit, opened = await kit.open(), {page} = opened, c = translations[locale];
   await f.db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT account_id,$1 FROM cloud_credentials ON CONFLICT DO NOTHING', [Buffer.alloc(32, 7)]);
   await f.db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
@@ -23,18 +24,37 @@ async function lostPasskey(t: Parameters<typeof setup>[0], {codes = true, locale
     if (codes) saved = await createAccountRecoveryCodes(client, (await client.query('SELECT account_id FROM cloud_credentials')).rows[0].account_id);
   } finally { client.release(); }
   const request = await kit.start();
+  if (clockAhead) await page.clock.install({time: Date.now() + clockAhead});
   await page.goto(request.authorizationUrl);
   await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
   const unused = async () => (await f.db.pool.query('SELECT count(*)::int AS n FROM cloud_factor_recovery_codes WHERE consumed_at IS NULL')).rows[0].n;
   return {...kit, ...opened, ...request, c, codes: saved, unused};
 }
 /** Password and emailed code are right; the page now asks for a recovery code. */
-async function atRecoveryCode(t: Parameters<typeof setup>[0], locale: Locale = 'en') {
-  const kit = await lostPasskey(t, {locale}), {page, c} = kit;
+async function atRecoveryCode(t: Parameters<typeof setup>[0], locale: Locale = 'en', clockAhead = 0) {
+  const kit = await lostPasskey(t, {locale, clockAhead}), {page, c} = kit;
   await kit.signIn(page);
   await page.getByRole('heading', {name: c.factorRecovery, exact: true}).waitFor();
   const send = async (code: string) => { await page.locator('input[name=factorProof]').fill(code); await press(page, c.factorVerify); };
   return {...kit, send};
+}
+/** The field has the red star, and the same thin line as on the other connecting pages parts the cancel link from the rest. */
+async function marksFieldAndCancel(page: Page) {
+  assert.equal(await field(page).evaluate((input: HTMLElement & {required: boolean}) => input.required), true);
+  const line = await page.locator('form hr').evaluate(hr => {
+    const {borderTopWidth, borderTopStyle, borderBottomWidth, marginTop} = getComputedStyle(hr);
+    return [borderTopWidth, borderTopStyle, borderBottomWidth, marginTop, !!hr.nextElementSibling?.querySelector('.text-button')];
+  });
+  assert.deepEqual(line, ['1px', 'solid', '0px', '4px', true]);
+}
+/** The password is right; the page now asks for the emailed code. */
+async function atEmailedCode(t: Parameters<typeof setup>[0], locale: Locale = 'en') {
+  const kit = await lostPasskey(t, {codes: false, locale}), {page, email, c} = kit;
+  await page.getByLabel(c.email).fill(email);
+  await page.locator('input[name=password]').fill('A synthetic setup owner password');
+  await press(page, c.login);
+  await page.getByRole('heading', {name: c.emailCheckTitle, exact: true}).waitFor();
+  return kit;
 }
 const focused = (page: Page) => page.waitForFunction(() =>
   document.querySelector('wt-input[name=factorProof]')?.shadowRoot?.activeElement?.matches('input'));
@@ -59,7 +79,8 @@ for (const locale of ['en', 'es'] as const)
     assert.deepEqual(calls.filter(path => path.startsWith('/login')), ['/login', '/login/email']);
     assert.equal(await field(page).getByText(c.factorRecovery, {exact: true}).count(), 1);
     assert.equal(await page.locator('main select').count(), 0);
-    assert.equal(await page.locator('main p').filter({hasText: /\S/}).count(), 0);
+    assert.deepEqual(await page.locator('main p').filter({hasText: /\S/}).allTextContents(), [c.connectRecoveryHelp]);
+    await marksFieldAndCancel(page);
     for (const wrong of ['AB'.repeat(16), '123456']) {
       await send(wrong);
       await field(page).getByText(c.connectCodeWrong, {exact: true}).waitFor();
@@ -195,3 +216,84 @@ for (const step of ['recovery', 'email'] as const)
     }
     assert.ok((await returned(page)).get('code'));
   });
+
+for (const locale of ['en', 'es'] as const)
+  test(`${locale}: a malformed or wrong emailed code is said under its field, and the right one connects`, async t => {
+    const {f, page, email, c} = await atEmailedCode(t, locale);
+    assert.equal(await field(page).getByText(c.emailCode, {exact: true}).count(), 1);
+    await marksFieldAndCancel(page);
+    for (const wrong of ['12345', '000000']) {
+      await page.locator('input[name=factorProof]').fill(wrong);
+      await press(page, c.factorVerify);
+      await field(page).getByText(c.connectCodeWrong, {exact: true}).waitFor();
+      await focused(page);
+      assert.deepEqual(await redLines(page), []);
+      await page.keyboard.type('1');
+      await field(page).getByText(c.connectCodeWrong, {exact: true}).waitFor({state: 'detached'});
+    }
+    await completeBrowserEmail(f, page, email, locale);
+    assert.ok((await returned(page)).get('code'));
+  });
+
+test('a code refused five minutes after the recovery step opened says that the sign-in has expired, whatever the device clock reads', async t => {
+  const {page, send, c} = await atRecoveryCode(t, 'en', 10 * 60_000);
+  await send('AB'.repeat(16));
+  await field(page).getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await page.clock.setSystemTime(Date.now() + 15 * 60_000);
+  await send('CD'.repeat(16));
+  await page.getByText(c.connectSignInExpired, {exact: true}).waitFor();
+  assert.deepEqual([await redLines(page), await page.getByText(c.connectCodeWrong, {exact: true}).count()], [[c.connectSignInExpired], 0]);
+  await press(page, c.factorRestart);
+  await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
+  await press(page, c.pairSetupBack);
+  assert.equal((await returned(page)).get('error'), 'access_denied');
+});
+
+test('the first page of a waiting box says nothing about sign-in methods', async t => {
+  const {page} = await lostPasskey(t);
+  assert.deepEqual(await page.locator('form .help').allTextContents(), []);
+});
+
+/** Cloud has tied the sign-in to the request, but the call for the return code got no answer. */
+async function atRetry(t: Parameters<typeof setup>[0]) {
+  const kit = await lostPasskey(t, {codes: false}), {page, c} = kit;
+  await page.route('**/api/account/pairing/authorize', route => route.abort('internetdisconnected'), {times: 1});
+  await kit.signIn(page);
+  await page.getByRole('button', {name: c.retry, exact: true}).waitFor();
+  return kit;
+}
+test('a confirmed sign-in whose return fails can be tried again without a new sign-in', async t => {
+  const {page, calls, c} = await atRetry(t);
+  await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
+  assert.deepEqual([await redLines(page), await page.locator('input').count()], [[c.requestFailed], 0]);
+  await press(page, c.retry);
+  assert.ok((await returned(page)).get('code'));
+  assert.equal(calls.filter(path => path === '/login').length, 1);
+});
+test('a retry whose session has ended goes back to the box as expired', async t => {
+  const {f, page, c} = await atRetry(t);
+  await f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
+  await press(page, c.retry);
+  assert.equal((await returned(page)).get('error'), 'expired');
+});
+
+test('when the whole reply to the recovery code is lost, the page can still cancel', async t => {
+  const {f, page, codes, send, unused, c} = await atRecoveryCode(t);
+  f.loseAccountReply('/login/recovery');
+  await send(codes[0]!);
+  // The browser sends a request again when its connection closes without a reply, and Cloud has already used the code.
+  await field(page).getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  assert.equal(await unused(), 9);
+  await press(page, c.pairSetupBack);
+  assert.equal((await returned(page)).get('error'), 'access_denied');
+});
+
+test('once Cloud has answered that a sign-in is not tied to the request, the next press does not ask again', async t => {
+  const {page, calls, codes, send, c} = await atRecoveryCode(t);
+  await page.route(recovery, route => route.abort('internetdisconnected'), {times: 1});
+  await send(codes[0]!);
+  await page.getByText(c.requestFailed, {exact: true}).waitFor();
+  await press(page, c.factorVerify);
+  assert.ok((await returned(page)).get('code'));
+  assert.deepEqual(calls.filter(path => /recovery|pairing/.test(path)), ['/login/recovery', '/pairing/authorize', '/login/recovery', '/pairing/authorize']);
+});

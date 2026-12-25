@@ -433,6 +433,45 @@ test('a wrong app code is said under its field, and the same key still connects'
   assert.ok((await returned(page)).get('code'));
 });
 
+/** The app-code page of a second box, for an account whose app was made while the first one connected. */
+async function atAppCode(t: Parameters<typeof setup>[0]) {
+  const kit = await atFirstMethod(t), {context, page, email} = kit;
+  await press(page, c.connectUseApp);
+  const secret = await fillAppCode(page);
+  await press(page, c.continue);
+  await press(page, c.factorCodesSaved);
+  await returned(page);
+  await context.clearCookies();
+  await page.goto((await kit.start()).authorizationUrl);
+  await page.getByLabel(c.email).fill(email);
+  await page.locator('input[name=password]').fill('A synthetic setup owner password');
+  await press(page, c.login);
+  await heading(page, c.factorTitle);
+  const send = async (code: string) => { await page.locator('input[name=factorProof]').fill(code); await press(page, c.factorVerify); };
+  return {...kit, send, right: () => actionTestTotp(secret, 1)};
+}
+test('a wrong app code at sign-in is said under its field, and the right one then connects the box', async t => {
+  const {page, send, right} = await atAppCode(t);
+  await send(right().replace(/^./, first => String((Number(first) + 1) % 10)));
+  await field(page, 'factorProof').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await page.waitForFunction(() => document.querySelector('wt-input[name=factorProof]')?.shadowRoot?.activeElement?.matches('input'));
+  assert.deepEqual(await redLines(page), []);
+  await send(right());
+  assert.ok((await returned(page)).get('code'));
+});
+test('the app-code page says that someone else took the request, also when cancelling is refused', async t => {
+  const {page, send} = await atAppCode(t);
+  for (const path of ['login/factor', 'pairing/cancel'])
+    await page.route('**/api/account/' + path, route => route.fulfill({status: 400, json: {error: 'pairing_unavailable'}}));
+  await send('123456');
+  await page.getByText(c.connectTaken, {exact: true}).waitFor();
+  assert.deepEqual(await redLines(page), [c.connectTaken]);
+  await page.locator('input[name=factorProof]').fill('1');
+  await Promise.all([page.waitForResponse('**/pairing/cancel'), press(page, c.pairSetupBack)]);
+  await page.getByText(c.connectTaken, {exact: true}).waitFor();
+  assert.equal(await page.getByText(c.pairUnavailable, {exact: true}).count(), 0);
+});
+
 /** The same page in a browser that Cloud remembers, so this sign-in gave no emailed code. */
 async function rememberedAtFirstMethod(t: Parameters<typeof setup>[0]) {
   const kit = await setup(t), opened = await kit.open(), {f, email} = kit, {context, page} = opened;

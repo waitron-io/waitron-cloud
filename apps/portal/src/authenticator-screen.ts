@@ -12,18 +12,20 @@ function clearRequired(app:PortalApp,field:'password'|'proof'|'confirmation',val
 const askedForRecovery=(app:PortalApp)=>!!app.authenticator.challenge&&'recoveryRequired' in app.authenticator.challenge;
 /** While a box connects, a recovery code never replaces the emailed code. */
 const emailOnly=(app:PortalApp)=>{const challenge=app.authenticator.challenge;return !!challenge&&'emailRequired' in challenge&&(!!challenge.rememberBrowserAllowed||!!app.setupPairing);};
-function proof(app:PortalApp){const c=app.copy,f=app.authenticator,recovery=askedForRecovery(app);
+/** The emailed-code and recovery-code pages while a box connects. */
+export const connectingWithoutPasskey=(app:PortalApp)=>!!app.setupPairing&&!!app.authenticator.challenge&&!('factorRequired' in app.authenticator.challenge);
+function proof(app:PortalApp){const c=app.copy,f=app.authenticator,recovery=askedForRecovery(app),connecting=connectingWithoutPasskey(app);
   return html`${recovery||emailOnly(app)?nothing:html`<label class="factor-proof-type">${c.factorProofType}<select aria-label=${c.factorProofType} .value=${f.proofKind} ?disabled=${f.pending}
     @change=${(e:Event)=>{app.readFields();f.proofKind=(e.target as HTMLSelectElement).value as typeof f.proofKind;f.proofCode='';app.draw();}}>
     <option value="totp">${f.challenge&&'emailRequired' in f.challenge?c.emailCode:c.factorTotp}</option><option value="recovery">${c.factorRecovery}</option></select></label>`}
-    <wt-input name="factorProof" .error=${f.requiredField==='proof'&&f.error?c[f.error]:''} .label=${recovery?c.factorRecovery:c.factorProof} .value=${f.proofCode} .autocomplete=${recovery?'off':'one-time-code'} .disabled=${f.pending}
+    <wt-input name="factorProof" .error=${f.requiredField==='proof'&&f.error?c[f.error]:''} .label=${recovery?c.factorRecovery:connecting?c.emailCode:c.factorProof} .required=${connecting} .value=${f.proofCode} .autocomplete=${recovery?'off':'one-time-code'} .disabled=${f.pending}
       @wt-change=${(e:CustomEvent<{value:string}>)=>{f.proofCode=e.detail.value;clearRequired(app,'proof',f.proofCode);}}></wt-input>`;}
 export function rememberBrowserChoice(app:PortalApp){const c=app.copy,f=app.authenticator;
   return html`<label class="disclosure"><input name="rememberBrowser" type="checkbox" .checked=${f.rememberBrowser} ?disabled=${app.pending||f.pending}
     @change=${(event:Event)=>{f.rememberBrowser=(event.target as HTMLInputElement).checked;}}> ${c.rememberBrowser}</label><p class="help">${c.rememberBrowserHelp}</p>`;
 }
 export function authenticatorLoginScreen(app:PortalApp,refusal:string){const c=app.copy,f=app.authenticator;
-  return html`${askedForRecovery(app)?nothing:html`<p>${f.challenge&&'emailRequired' in f.challenge?(emailOnly(app)?c.emailCheckHelp:c.emailOrRecoveryHelp):c.factorLoginHelp}</p>`}${proof(app)}${f.challenge&&'emailRequired' in f.challenge&&f.challenge.rememberBrowserAllowed?rememberBrowserChoice(app):nothing}<wt-form-actions .error=${refusal}>
+  return html`<p>${askedForRecovery(app)?c.connectRecoveryHelp:f.challenge&&'emailRequired' in f.challenge?(emailOnly(app)?c.emailCheckHelp:c.emailOrRecoveryHelp):c.factorLoginHelp}</p>${proof(app)}${f.challenge&&'emailRequired' in f.challenge&&f.challenge.rememberBrowserAllowed?rememberBrowserChoice(app):nothing}<wt-form-actions .error=${refusal}>
     <wt-button id="submit" variant="primary" .disabled=${f.pending||!!f.waiting} .loading=${f.pending} @click=${()=>{void app.completeFactorLogin();}}>${c.factorVerify}</wt-button>
     <wt-button .disabled=${f.pending} @click=${()=>{app.navigate('/login');}}>${c.factorRestart}</wt-button></wt-form-actions>`;}
 export function authenticatorCodesScreen(app:PortalApp){const c=app.copy;
