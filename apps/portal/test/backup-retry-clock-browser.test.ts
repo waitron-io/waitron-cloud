@@ -43,7 +43,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.backups.error==='limited');
   const section=page.getByRole('region',{name:translations[locale].snapshotHistory,exact:true});
-  const refresh=section.getByRole('button',{name:translations[locale].latestSnapshots,exact:true});
+  const refresh=section.getByRole('button',{name:translations[locale].retry,exact:true});
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),2);
   await page.evaluate(() => { (window as any).backupClock.wall -= 3_600_000; });
   await page.evaluate(()=>(window as any).app.draw());

@@ -58,7 +58,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.getByRole('button',{name:c.olderSnapshots,exact:true}).click();
   await older.waitFor();
   assert.ok(await newest.isVisible());
-  await page.getByText(c.snapshotFallback,{exact:true}).waitFor();
+  assert.equal(await page.getByText((locale==='en'?'Kept as the fallback.':'Se conserva como copia de reserva.'),{exact:true}).count(),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.DATES_RECEIPT_DIR){await mkdir(process.env.DATES_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.DATES_RECEIPT_DIR}/${locale}-${theme}-${width}-account.png`,fullPage:true});}
   await newest.click();

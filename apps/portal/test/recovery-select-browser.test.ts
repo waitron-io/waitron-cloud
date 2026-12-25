@@ -95,7 +95,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.getByRole('radio', {name:c.recoverySnapshotFallback,exact:true}).waitFor();
       await openVenues();
       await page.getByRole('link',{name:/Live Café/}).click();
-      assert.equal(await page.getByRole("button",{name:c.viewSnapshots,exact:true}).count(),0);
+      assert.equal(await page.getByRole("button",{name:(locale==='en'?'View backups':'Ver copias de seguridad'),exact:true}).count(),0);
       await page.locator('time[datetime="2026-04-01T12:00:00.000Z"]').waitFor();
       assert.equal(await page.evaluate(()=>(window as any).app.backups.page.venueId),production);
       await page.goBack();
@@ -104,7 +104,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await returnToRecovery();
       assert.equal(await venue.inputValue(), second);
       assert.equal(await venue.locator('option:checked').textContent(), 'Second Café');
-      assert.equal(await page.getByLabel(c.chooseSnapshot, {exact: true}).count(), 0);
+      assert.equal(await page.getByLabel((locale==='en'?'Choose a backup':'Elige una copia de seguridad'), {exact: true}).count(), 0);
       assert.equal(await page.getByRole('radio', {name: c.recoverySnapshotFallback, exact: true}).isChecked(), true);
       assert.equal(await page.locator('time[datetime="2026-04-01T12:00:00.000Z"]').count(), 0);
       assert.equal(await page.getByText(locale==='en'?'Downloads have ended.':'El plazo de descarga ha terminado.',{exact:true}).count(),0);

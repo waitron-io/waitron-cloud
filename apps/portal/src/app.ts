@@ -693,7 +693,7 @@ export class PortalApp {
     if(this.actionProof.status?.methods.every(method=>method==='email'))b.downloadError='pairEnrollment';
     else if(!proved){
       b.downloadError=this.actionProof.error?'actionProofUnavailable':'snapshotDownloadProof';
-      if(!this.actionProof.error&&this.actionProof.status)b.pendingDownload=()=>this.downloadBackup(action);
+      b.pendingDownload=()=>this.downloadBackup(action);
     }
     else{
       b.downloadProof=false;

@@ -1,12 +1,12 @@
 import {html,nothing} from 'lit';
 import {submitOnEnter} from '@waitron-io/ui-core/submit-on-enter';
 import type {PortalApp} from './app.ts';
-export function accountActionProofScreen(app:PortalApp,headingLevel:2|3=3,cancel?:()=>void){
+export function accountActionProofScreen(app:PortalApp,headingLevel:2|3=3,cancel?:()=>void,retryProof?:()=>void){
  const p=app.actionProof,c=app.copy,disabled=p.pending||!!p.waiting||app.passkeys.pending;
  const verify=(method:'email'|'app'|'recovery',label:string,id?:string)=>html`<wt-button id=${id??nothing} .disabled=${disabled||!p.code} @click=${()=>{void app.proveWithCode(method);}}>${label}</wt-button>`;
  const passkeyOnly=cancel&&p.status?.methods.length===1&&p.status.methods[0]==='passkey'&&!p.status.freshUntil;
  const passkey=html`<wt-button variant=${passkeyOnly?'primary':'secondary'} .disabled=${disabled} @click=${()=>{void app.proveWithPasskey();}}>${c.actionProofPasskey}</wt-button>`;
- const retry=html`<wt-button .disabled=${disabled} @click=${()=>{void p.load();}}>${c.retry}</wt-button>`;
+ const retry=html`<wt-button .disabled=${disabled} @click=${retryProof??(()=>{void p.load();})}>${c.retry}</wt-button>`;
  const stop=cancel?html`<wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button>`:nothing;
  return html`<section class="action-proof" aria-labelledby="action-proof-heading">${headingLevel===2?html`<h2 id="action-proof-heading" tabindex="-1">${c.actionProofTitle}</h2>`:html`<h3 id="action-proof-heading" tabindex="-1">${c.actionProofTitle}</h3>`}
   ${passkeyOnly?nothing:html`<p>${p.status?.freshUntil ? c.actionProofReady : app.verifyingToAddPasskey ? c.actionProofAddPasskey : c.actionProofHelp}</p>`}${p.error?html`<p role="alert">${c[p.error]}</p>`:nothing}

@@ -1304,8 +1304,7 @@ See the [owner download checks](../packages/account-http/test/backups.test.ts).
 Sign in as the owner of a synthetic test venue. Open the restaurant and
 find a verified file under **Backups**. Select **Download database** to save the venue’s
 SQLite database. If the sign-in prompt opens, confirm your sign-in to start
-the download. If Cloud could not check your sign-in and you used **Try again**,
-select **Download database** again after confirming.
+the download. This also applies if you used **Try again**.
 Your browser checks and opens the encrypted copy on your computer. Keep the
 saved database private because it can contain staff and customer records.
 
