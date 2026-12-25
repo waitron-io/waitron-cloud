@@ -79,13 +79,21 @@ could destroy every venue's Cloud copies.
 
 Give the worker the second place's address with `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
 Amazon's own copy rule on the first storage says which storage there holds the copies: one enabled rule for
-all of `snapshots/`. The worker uses the same key in both places. If a setting, the rule or a right is missing or
-wrong, the worker still checks copies but deletes none of them. Storage in the region `local` has one place. A
+all of `snapshots/`. The worker uses the same key in both places. If a setting or the rule is missing or wrong,
+the worker still checks copies but deletes none of them. If the key may delete versions only in the second place,
+one copy per venue loses its second file and waits, half deleted. Storage in the region `local` has one place. A
 worker with only the ordinary delete right deletes nothing.
+
+Before you change that rule or the two settings, remove the venue's files from the old second storage by hand.
+The worker looks only in the storage named today. It would record a copy as deleted while its old file remains.
 
 A copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
 Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for
 its next one, and whose file is seen in both places. Practice copies go 30 days after go-live, whatever else stays.
+
+These rules do not catch every mistake. A wrong date that makes up to ten days' copies due deletes them. If the
+checker wrongly refuses every new copy for 30 days, those copies go and an older one stays. Files that an older
+worker deleted remain as old versions; this worker does not go back to them.
 
 The daily email gives the reason when copies wait:
 
@@ -97,8 +105,9 @@ The daily email gives the reason when copies wait:
 | `second_place_unknown` | Check the two settings and the copy rule. |
 | `copy_on_its_way` | Amazon is still copying the file. Its own guide says 24 to 48 hours, without a promise. |
 | `copy_state_unknown`, `copy_still_stored` | One copy is stuck; the others still go. If it lasts, Cloud's owner removes every version of that file by hand, in both places. The next pass then records it as deleted. |
-| `storage_refused` | The worker's key lacks a right. |
+| `storage_refused` | The worker's key lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
 | `operation_failed` | A place did not answer, or failed. |
+| empty, or no such job | No clean-up has finished. Check that the worker is running. |
 
 ```sh
 pnpm backup:worker --allow-cleanup "$venue_id" 11
@@ -114,11 +123,20 @@ an interrupted save left. The email names up to five files each day. To see them
 SELECT venue_id, 'snapshots/' || id AS file FROM backup_captures WHERE unrecorded_at IS NOT NULL AND cleaned_at IS NULL;
 ```
 
-Remove each one by hand from both places. Cloud looks again a day after its last look and closes the finding.
+First check whether the database was restored to a moment before the file was sent: the file may then be the
+venue's newest good copy. If it is not needed, remove it by hand from both places. Cloud looks again a day after
+its last look and closes the finding.
 A file sent wholly after the moment a database was restored to is unknown even here.
 
+Stop the older worker before migration 130: its ordinary delete hides a file and records the copy as deleted.
 Update the account server before or together with the worker. A venue taken live by an account server from before
-migration 130 leaves practice copies that this worker does not delete.
+that migration leaves practice copies that this worker does not delete, and no email says so. Find them:
+
+```sql
+SELECT venue_id, id, keep_until FROM backup_points WHERE keep_until IS NOT NULL AND NOT practice AND deleted_at IS NULL;
+```
+
+If they are from such a go-live, set `practice` to `true` on those rows. The worker then deletes them after `keep_until`.
 
 These rules are proved locally with imitation storage (`packages/backups/test/destroy.test.ts` and
 `cleanup.test.ts`), never on Amazon.

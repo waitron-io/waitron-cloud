@@ -752,7 +752,7 @@ both test plan modes. An available verified backup can outlast its `expiresAt`.
 The dates remain visible after expiry. While a venue is being purged or has been purged,
 the response omits the dates and download flags. Each point includes only `id`, `capturedAt`,
 `verification`, `retention`, `expiresAt` and `protection`. Protection is `fallback`,
-`recovery` or null; `recovery` takes precedence when both protections apply. It describes retention, separately from current verification.
+`recovery` or null; `recovery` takes precedence when both protections apply. It describes retention. `fallback` follows the backup's latest check; `verification` can also return to `pending` when the checker changes.
 The catalogue omits archive locations and keys.
 Only undeleted daily and monthly backups appear. An unprovisioned venue has an empty list.
 
@@ -787,8 +787,8 @@ with `Cache-Control: no-store`. Test mode and test venue ownership are required 
 
 Daily backups have 30-day ordinary retention and monthly backups have 12 calendar
 months, calculated in UTC for both display and cleanup, from the later of the box's date and the day Cloud received
-the backup. Cleanup deletes nothing unless another backup that passed its latest check stays; until one passes,
-every backup is kept. `protection: "fallback"` marks the backup this screen and cleanup put first. Active,
+the backup. Cleanup deletes no expired backup unless another one stays that passed its latest check and is stored in
+both places; until then every one is kept. Preparation backups go 30 days after go-live regardless. `protection: "fallback"` marks the backup this screen and cleanup put first. Active,
 unexpired recovery operations also prevent deletion. Expiry dates do not guarantee
 when deletion occurs. There is no customer deletion action in this screen.
 

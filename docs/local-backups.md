@@ -406,10 +406,12 @@ already-issued storage credentials remain usable until their 15-minute expiry.
 
 Daily points expire after 30 days, monthly points after 12 calendar months, counted from the
 later of the box's date and the day Cloud received them. Cleanup protects active recovery
-references. It deletes nothing until another snapshot has passed its latest check and stays;
+references. Except for practice copies after go-live, it deletes nothing until another snapshot has passed its
+latest check and stays;
 [the rules and the reasons it waits](authenticated-captures.md#delete-expired-copies-for-good)
 are in the captures guide. It retries interrupted object deletion and removes
-the incoming copy after publication; a failed removal is retried by publication. Recovery
+the incoming copy after publication; a failed removal is retried by publication. On storage that keeps
+versions this only hides the incoming copy; the worker destroys it about a day after the upload began. Recovery
 start and cleanup close expired operations, including those whose owner is disabled.
 Verification releases the venue lock during the restore and rechecks the point before
 recording the result. A master-key error leaves archive verification status unchanged. Subscription
@@ -523,8 +525,10 @@ pnpm backup:worker --once
 pnpm backup:worker
 pnpm backup:status
 pnpm backup:worker --retry-failed
+pnpm backup:worker --allow-cleanup "$venue_id" 11
 ```
 
+[When to allow a clean-up](authenticated-captures.md#delete-expired-copies-for-good) explains the last command.
 Status and manual retry require only database access. Retry resets at most 100 failed
 jobs per command. Continuous mode processes one job at a time; `--once` schedules
 bounded work and attempts one job. The queue reports pending, running, failed and
@@ -534,7 +538,8 @@ oldest due time. Inspect `backup_jobs.last_error` for fixed diagnostic codes.
 Only configured test venues are eligible. Verification runs immediately for new
 snapshots and weekly after success; retention and upload cleanup run every minute.
 Failures retry after 30 seconds, doubling up to 15 minutes. Verification stops after eight
-attempts; retention and upload cleanup never stop. One pass deletes for up to a minute.
+attempts; retention and upload cleanup never stop. A pass starts no further copy after a minute. A search or
+deletion in storage is given up after about 20 seconds; meanwhile that venue's new backups wait.
 A random claim and 120-second lease fence database mutations so a late verifier cannot
 replace a newer result. Crashes leave work reclaimable after lease expiry. Deletes
 can repeat after interrupted work; retained snapshot protection still applies.

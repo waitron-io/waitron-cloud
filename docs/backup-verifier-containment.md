@@ -311,7 +311,7 @@ A failed download, Docker connection or start, container cleanup, configuration,
 transfer or result protocol leaves the snapshot's last verification state unchanged.
 The worker records `verification_unavailable` and retries the same snapshot. It does not
 write a `backup_verifications` row or turn an uncertain copy into a failed-copy alert.
-A new copy stays pending; an older verified fallback keeps its verdict and protection.
+A new copy stays pending. While no copy has a current pass, clean-up deletes no expired copy.
 Custom restore adapters must use `backup.verifier_*` codes for infrastructure failures.
 Only `backup.verifier_failed`, `backup.verifier_resource` and `backup.verifier_timeout`
 within that namespace mean completed refusals; an unfamiliar code stays uncertain.

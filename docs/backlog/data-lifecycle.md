@@ -20,6 +20,10 @@ activation.
 
 ## Open
 
+- **Expired copies destroyed in both places (D782).** The worker's step, guard and emails are
+  [built and proved locally](../authenticated-captures.md#delete-expired-copies-for-good), never on Amazon. Open: the
+  worker's rights and the steps after a database restore (#1762), then its settings and the live step, which need the
+  owner's approval.
 - **Backup problems emails (D760, D767).** Built and tested locally: the account server
   [tells the operator](../authenticated-captures.md#get-told-about-backup-problems) about refused,
   unchecked and large copies, and once when a connected box stops sending copies or never sends one.
