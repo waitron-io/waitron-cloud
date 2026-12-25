@@ -354,7 +354,8 @@ export class RelayGrantStore {
   if(!grant||grant.account_id!==candidate.account_id||grant.installation_id!==installation.id||grant.venue_id!==installation.venue_id
    ||grant.organisation_id!==installation.organisation_id||grant.environment!==installation.environment||grant.public_key!==installation.public_key
    ||authenticated.publicKey!==installation.public_key||grant.revision!==input.grantRevision||!grant.enabled||grant.revoked_at
-   ||grant.consent_version!==config.consentVersion)fail('grant_unavailable');
+   ||grant.consent_version!==currentConsentVersion(installation.environment,config.consentVersion))fail('grant_unavailable');
+  const live=installation.environment==='production',recorded=!!this.#allowances||live;
   // An account-wide turn covers every installation and the empty first period as well as retries.
   await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-account:'||$1,0))",[grant.account_id]);
   const policy=config.policy;
@@ -373,7 +374,7 @@ export class RelayGrantStore {
   if(prior){
    if(prior.binding!==input.binding||prior.grant_id!==grant.id||prior.grant_revision!==grant.revision||prior.account_id!==grant.account_id
     ||(prior.paid===true)!==paid)fail('message_conflict');
-   if(paid||this.#allowances){
+   if(paid||recorded){
     const saved=(await client.query(`SELECT account_id,venue_id,binding,units::text,state FROM billing_allowance_reservations
      WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2 FOR SHARE`,[installation.id,input.messageId])).rows[0];
     if(!saved&&(paid||intent!=='handoff-paid-only'))throw new AllowanceError('allowance_unavailable');
@@ -383,11 +384,11 @@ export class RelayGrantStore {
    }
    return reservationView(prior,true);
   }
-  if(this.#allowances){
+  if(recorded){
    try{
     // An orphaned debit cannot license replacement service work after its row disappears.
     if((await client.query("SELECT id FROM billing_allowance_reservations WHERE service='transactional_email' AND installation_id=$1 AND operation_id=$2",[installation.id,input.messageId])).rowCount)throw new AllowanceError('allowance_conflict');
-    const monthly=await reserveAllowance(client,{accountId:grant.account_id,venueId:installation.venue_id,installationId:installation.id,service:'transactional_email',operationId:input.messageId,binding:input.binding,units:1n});
+    const monthly=await reserveAllowance(client,{accountId:grant.account_id,venueId:installation.venue_id,installationId:installation.id,service:'transactional_email',operationId:input.messageId,binding:input.binding,units:1n},live?{liveMail:true}:undefined);
     await spendAllowance(client,monthly.id);
     const admittedAt=await now(client);liveInstallation(installation,admittedAt);time=admittedAt;
     if(grant.expires_at.getTime()<=admittedAt||grant.origin_verified_until.getTime()<=admittedAt)fail('grant_unavailable');
@@ -396,10 +397,10 @@ export class RelayGrantStore {
   const epoch=Date.parse(policy.epoch),duration=policy.periodSeconds*1000;
   if(time<epoch)fail('policy_conflict');
   const start=epoch+Math.floor((time-epoch)/duration)*duration;
-  if(!paid){
+  if(!paid&&!live){
    // Historical schemas have no paid field and every reservation on them is free.
    const used=Number((await client.query(`SELECT count(*) FROM relay_reservations r WHERE account_id=$1 AND period_start=$2
-    AND NOT (to_jsonb(r) @> '{"paid":true}')`,[grant.account_id,new Date(start)])).rows[0].count);
+    AND NOT (to_jsonb(r) @> '{"paid":true}') AND EXISTS (SELECT 1 FROM relay_grants g WHERE g.id=r.grant_id AND g.environment='test')`,[grant.account_id,new Date(start)])).rows[0].count);
    if(used>=policy.units)fail('allowance_exhausted');
   }
   // Persist the checked admission instant so a later insert cannot move it outside its period.

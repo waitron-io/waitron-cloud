@@ -11,6 +11,7 @@ import {createLeaseIssuer,createLeaseTrust,encodeMachine} from '../src/installat
 import {RelayControl} from '../src/relay-control.ts';
 import {migrate} from '../src/migrate.ts';
 import {transaction} from '../src/transaction.ts';
+import {publishLiveMailAllowance} from '../src/billing-allowances.ts';
 import * as relay from '../src/relay-grants.ts';
 const url=process.env.TEST_DATABASE_URL;
 if(!url)throw new Error('Run through scripts/test-postgres.mjs');
@@ -563,4 +564,81 @@ test('an approval stops when the restaurant changes environment or business whil
    await code(pending,'grant_unavailable');
   }finally{await blocker.query('ROLLBACK');blocker.release();await Promise.allSettled([pending]);}
  }
+});
+
+async function liveBox(){
+ const {s,proof}=await completedBox('production');
+ const grant=await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
+ const {rows:[{public_key:publicKey}]}=await pool.query('SELECT public_key FROM installations WHERE id=$1',[installation]);
+ const send=(intent:'free-submit'|'paid-submit'|'status'|'handoff'='free-submit',messageId=randomUUID(),permission:{id:string;revision:number}=grant)=>
+  transaction(pool,c=>s.reserve(c,{installationId:installation,publicKey},reservation(permission,messageId),intent));
+ return {s,proof,grant,send};
+}
+
+test('every kind of a live restaurant is accepted and recorded',async()=>{
+ const {send}=await liveBox();
+ for(const [intent,paid] of [['paid-submit',true],['free-submit',false]] as const){
+  const messageId=randomUUID(),records=async()=>(await pool.query("SELECT state,units::int FROM billing_allowance_reservations WHERE service='transactional_email' AND operation_id=$1",[messageId])).rows;
+  const first=await send(intent,messageId);
+  assert.equal(first.paid,paid);assert.equal(first.replay,false);
+  assert.deepEqual(await records(),[{state:'spent',units:1}]);
+  for(const again of [intent,'handoff','status'] as const)assert.deepEqual(await send(again,messageId),{...first,replay:true},again);
+  assert.deepEqual(await records(),[{state:'spent',units:1}]);
+  await pool.query(`ALTER TABLE billing_allowance_reservations DISABLE TRIGGER billing_allowance_reservations_immutable;
+   DELETE FROM billing_allowance_reservations WHERE operation_id='${messageId}';
+   ALTER TABLE billing_allowance_reservations ENABLE TRIGGER billing_allowance_reservations_immutable`);
+  await code(send(intent,messageId),'allowance_unavailable');
+ }
+ assert.equal((await pool.query('SELECT 1 FROM billing_businesses')).rowCount,0);
+});
+
+test("a live restaurant's emails arriving together are all accepted",async()=>{
+ const {send}=await liveBox();
+ const results=await Promise.allSettled(Array.from({length:40},()=>send('paid-submit')));
+ assert.deepEqual(results.flatMap(result=>result.status==='rejected'?[String(result.reason)]:[]),[]);
+ assert.equal((await pool.query("SELECT 1 FROM billing_allowance_reservations WHERE state='spent'")).rowCount,40);
+});
+
+test('a live email waits for its business before it holds the restaurant',async()=>{
+ const {send}=await liveBox(),blocker=await pool.connect();
+ let pending:ReturnType<typeof send>|undefined;
+ try{
+  await blocker.query('BEGIN');
+  const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
+  await blocker.query('SELECT id FROM legal_businesses FOR UPDATE');
+  pending=send('paid-submit');void pending.catch(()=>{});
+  await waitLock(pool,schema,'FROM legal_businesses',pid);
+  await blocker.query('SELECT id FROM venues FOR UPDATE NOWAIT');
+  await blocker.query('COMMIT');
+  assert.equal((await pending).replay,false);
+ }finally{await blocker.query('ROLLBACK');blocker.release();await Promise.allSettled([pending]);}
+});
+
+test("live staff emails and practice's number are apart",async()=>{
+ const {s,send}=await liveBox(),practice=await approve(s,approval(secondInstallation));
+ for(let i=0;i<10;i++)await send();
+ for(let i=0;i<3;i++)await reserve(s,practice);
+ await code(reserve(s,practice),'allowance_exhausted');
+ assert.equal((await send()).replay,false);
+});
+
+test('an old agreement or a replaced permission sends nothing',async()=>{
+ const {s,proof,grant,send}=await liveBox();
+ await pool.query("UPDATE relay_grants SET consent_version='live-old'");
+ for(const intent of ['free-submit','paid-submit'] as const)await code(send(intent),'grant_unavailable');
+ await pool.query('UPDATE relay_grants SET consent_version=$1',[liveConsentVersion]);
+ await changeOwner();
+ await code(send(),'grant_unavailable');
+ const next=await s.approveAfterSetup(otherSession.token,otherSession.csrfToken,proof,liveConsent(1));
+ await code(send('free-submit',randomUUID(),grant),'grant_unavailable');
+ assert.equal((await pool.query('SELECT 1 FROM relay_reservations')).rowCount,0);
+ assert.equal((await send('paid-submit',randomUUID(),next)).accountId,otherAccount);
+});
+
+test('practice in the ordinary plan mode still sends only the free kinds',async()=>{
+ const s=store(),grant=await approve(s);
+ await transaction(pool,publishLiveMailAllowance);
+ assert.equal((await reserve(s,grant) as {paid:boolean}).paid,false);
+ await code(transaction(pool,c=>s.reserve(c,{installationId:installation,publicKey:`key-${installation}`},reservation(grant),'paid-submit')),'grant_unavailable');
+ assert.equal((await pool.query('SELECT 1 FROM billing_allowance_reservations')).rowCount,0);
 });
