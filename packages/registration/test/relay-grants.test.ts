@@ -264,13 +264,14 @@ test('recovered scope: owner relay approval is confined while an existing machin
  await setRecoveryScope(pool,account,org);assert.equal((await approve(s,approval(secondInstallation))).organisationId,org);
 });
 
-async function setupGrant() {
+async function setupGrant(environment:'test'|'production'='test') {
  const keys=generateKeyPairSync('ed25519'),issuer=createLeaseIssuer(keys.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
  const publicKey=keys.publicKey.export({type:'spki',format:'der'}).toString('base64url');
  const {rows:[row]}=await pool.query('UPDATE installations SET public_key=$2,setup_pairing_account_id=$3 WHERE id=$1 RETURNING venue_id',[installation,publicKey,account]);
+ await pool.query('UPDATE venues SET environment=$2 WHERE id=$1',[row.venue_id,environment]);
  const {venue_id:venueId}=row,cloudOrigin='https://cloud.example.test',managementOrigin='https://box.local:3000',issuedAt=Date.now();
  const setupExpiresAt=new Date(issuedAt+600_000).toISOString();
- const lease=issuer.issue({origin:cloudOrigin,leaseId:randomUUID(),installationId:installation,venueId,publicKey,environment:'test',issuedAt,expiresAt:issuedAt+3600_000});
+ const lease=issuer.issue({origin:cloudOrigin,leaseId:randomUUID(),installationId:installation,venueId,publicKey,environment,issuedAt,expiresAt:issuedAt+3600_000});
  const requestId=randomUUID(),binding={requestId,accountId:account,installationId:installation,venueId,managementOrigin,expiresAt:new Date(issuedAt+3600_000)};
  const payload=encodeMachine({origin:cloudOrigin,action:'configuration',installationId:installation,operationId:randomUUID(),issuedAt,
   lease:JSON.stringify(lease),body:JSON.stringify({purpose:'waitron-cloud-setup-email-consent-v1',requestId,consent:true,consentVersion:'local-owner-v1'})});
@@ -311,15 +312,15 @@ test('setup consent is unavailable when the operator has left the pilot date uns
 const afterSetupOrigin='https://box.local:3000';
 const afterSetupConsent={consent:true as const,consentVersion:'local-owner-v1',expectedRevision:0,expectedRevoked:false};
 
-async function completedBox() {
+async function completedBox(environment:'test'|'production'='test') {
  const keys=generateKeyPairSync('ed25519'),issuer=createLeaseIssuer(keys.privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
  const publicKey=keys.publicKey.export({type:'spki',format:'der'}).toString('base64url');
  const {rows:[{venue_id:venueId}]}=await pool.query('UPDATE installations SET public_key=$2 WHERE id=$1 RETURNING venue_id',[installation,publicKey]);
- await pool.query("UPDATE venues SET display_name='Café de prueba' WHERE id=$1",[venueId]);
+ await pool.query("UPDATE venues SET display_name='Café de prueba',environment=$2 WHERE id=$1",[venueId,environment]);
  const cloudOrigin='https://cloud.example.test',issuedAt=Date.now();
  const setupExpiresAt=new Date(issuedAt+600_000).toISOString();
  const testOrigin={environment:'test',origin:cloudOrigin,trusted:createLeaseTrust(issuer)};
- const lease=issuer.issue({origin:cloudOrigin,leaseId:randomUUID(),installationId:installation,venueId,publicKey,environment:'test',issuedAt,expiresAt:issuedAt+3600_000});
+ const lease=issuer.issue({origin:cloudOrigin,leaseId:randomUUID(),installationId:installation,venueId,publicKey,environment,issuedAt,expiresAt:issuedAt+3600_000});
  async function configuration(body='{"servicesVersion":2,"managementOrigin":"https://box.local:3000"}',recorded=true,time=issuedAt) {
   const operationId=randomUUID();
   const payload=encodeMachine({origin:cloudOrigin,action:'configuration',installationId:installation,operationId,issuedAt:time,lease:JSON.stringify(lease),body});
@@ -327,7 +328,7 @@ async function completedBox() {
    [installation,operationId,createHash('sha256').update(JSON.stringify(['configuration',body])).digest('hex')]);
   return {payload:payload.toString('base64url'),signature:sign(null,payload,keys.privateKey).toString('base64url')};
  }
- const s=store(configured({testOrigin,setupExpiresAt}));
+ const s=store(configured({testOrigin,...(environment==='test'?{setupExpiresAt}:{})}));
  const proof=await configuration();
  return {s,proof,configuration,setupExpiresAt,issuedAt,testOrigin};
 }
@@ -450,5 +451,116 @@ test('post-setup approval leaves a live grant for a different identity in place'
    [existing.id,grant.account_id,grant.public_key,grant.venue_id,grant.organisation_id]);
   await assert.rejects(s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision:existing.revision}),{code:'grant_conflict'},field);
   assert.deepEqual((await pool.query('SELECT id,revision,management_origin,account_id,public_key,venue_id,organisation_id FROM relay_grants')).rows,[grant],field);
+ }
+});
+
+const liveEnd='9999-12-31T23:59:59.999Z',{liveConsentVersion}=relay;
+function liveConsent(expectedRevision=0,consentVersion=liveConsentVersion){return {consent:true as const,consentVersion,expectedRevision,expectedRevoked:false};}
+async function changeOwner(){
+ await pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1 AND organisation_id=$2',[account,org]);
+ await pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[otherAccount,org]);
+}
+
+test('a live owner approves once, without an end date',async()=>{
+ const {s,proof,issuedAt,testOrigin}=await completedBox('production');
+ const expected={venueName:'Café de prueba',proofExpiresAt:new Date(issuedAt+60_000).toISOString(),consentVersion:'live-2026-12-25',revision:0,revoked:false};
+ assert.deepEqual(await s.previewAfterSetup(session.token,session.csrfToken,proof),expected);
+ const ended=store(configured({testOrigin,setupExpiresAt:'2000-01-01T00:00:00.000Z'}));
+ assert.deepEqual(await ended.previewAfterSetup(session.token,session.csrfToken,proof),expected);
+ assert.equal((await pool.query('SELECT 1 FROM relay_grants')).rowCount,0);
+ const first=await ended.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
+ assert.deepEqual(first,{id:first.id,revision:1,enabled:true,expiresAt:liveEnd});
+ assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),first);
+ assert.deepEqual((await pool.query('SELECT account_id,environment,management_origin,consent_version,origin_verified_until FROM relay_grants')).rows,
+  [{account_id:account,environment:'production',management_origin:afterSetupOrigin,consent_version:'live-2026-12-25',origin_verified_until:new Date(liveEnd)}]);
+ assert.deepEqual((await pool.query('SELECT revision::int,registered_transactional_email::text AS email FROM billing_allowance_versions')).rows,
+  [{revision:1,email:'9223372036854775807'}]);
+});
+
+test('live and practice agree to their own version',async()=>{
+ const live=await completedBox('production');
+ await code(live.s.approveAfterSetup(session.token,session.csrfToken,live.proof,liveConsent(0,'local-owner-v1')),'invalid_input');
+ await code(live.s.approveAfterSetup('no-session',session.csrfToken,live.proof,liveConsent(0,'neither')),'invalid_input');
+ const practice=await completedBox();
+ await code(practice.s.approveAfterSetup(session.token,session.csrfToken,practice.proof,liveConsent()),'invalid_input');
+ for(const table of ['relay_grants','billing_allowance_versions'])assert.equal((await pool.query(`SELECT 1 FROM ${table}`)).rowCount,0,table);
+ await practice.s.approveAfterSetup(session.token,session.csrfToken,practice.proof,afterSetupConsent);
+ assert.equal((await pool.query('SELECT 1 FROM billing_allowance_versions')).rowCount,0);
+});
+
+test('a newer agreement replaces a live one',async()=>{
+ const {s,proof}=await completedBox('production');
+ const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
+ await pool.query("UPDATE relay_grants SET consent_version='live-old'");
+ assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),{...first,revision:2});
+ assert.equal((await pool.query('SELECT consent_version FROM relay_grants')).rows[0].consent_version,liveConsentVersion);
+});
+
+test('a new owner replaces the permission of a former live owner',async()=>{
+ const {s,proof}=await completedBox('production');
+ const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
+ await changeOwner();
+ await code(s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),'grant_unavailable');
+ await code(s.approveAfterSetup(otherSession.token,otherSession.csrfToken,proof,liveConsent()),'grant_conflict');
+ assert.deepEqual(await s.approveAfterSetup(otherSession.token,otherSession.csrfToken,proof,liveConsent(1)),{...first,revision:2});
+ assert.deepEqual((await pool.query('SELECT account_id,revision FROM relay_grants')).rows,[{account_id:otherAccount,revision:2}]);
+});
+
+test('a live restaurant cannot have a second owner',async()=>{
+ await completedBox('production');
+ await assert.rejects(pool.query('INSERT INTO organisation_memberships(account_id,organisation_id,is_owner) VALUES($1,$2,true)',[otherAccount,org]),
+  {constraint:'organisation_single_owner'});
+});
+
+test('a live permission for another key, restaurant or organisation stays',async()=>{
+ const {s,proof}=await completedBox('production');
+ await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
+ const {rows:[{venue_id:otherVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[secondInstallation]);
+ const {rows:[{venue_id:foreignVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[foreignInstallation]);
+ const {rows:[saved]}=await pool.query('SELECT * FROM relay_grants');
+ for(const [field,change] of Object.entries({key:{public_key:'different-key'},venue:{venue_id:otherVenue},
+  'foreign venue and organisation':{venue_id:foreignVenue,organisation_id:otherOrg}})){
+  const grant={...saved,...change};
+  await pool.query('UPDATE relay_grants SET public_key=$2,venue_id=$3,organisation_id=$4 WHERE id=$1',[grant.id,grant.public_key,grant.venue_id,grant.organisation_id]);
+  await assert.rejects(s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),{code:'grant_conflict'},field);
+  assert.deepEqual((await pool.query('SELECT * FROM relay_grants')).rows,[grant],field);
+ }
+});
+
+test('Demo, the operator tool and setup consent stay closed for live',async()=>{
+ const {issue}=await setupGrant('production');
+ await code(issue(),'grant_unavailable');
+ await pool.query('UPDATE installations SET setup_pairing_account_id=NULL');
+ await code(approve(store(configured({verifyOrigin:async()=>assert.fail('a live approval must stop before origin verification')}))),'grant_unavailable');
+ await pool.query("UPDATE venues SET environment='test' WHERE organisation_id=$1",[org]);
+ await code(approve(store(configured({verifyOrigin:async(request:any)=>{
+  await pool.query("UPDATE venues SET environment='production' WHERE organisation_id=$1",[org]);
+  return configured().verifyOrigin(request);
+ }}))),'grant_unavailable');
+ const {s,proof,testOrigin}=await completedBox();
+ await pool.query(`UPDATE venues SET venue_kind='demo',demo_account_id=$2,demo_expires_at=clock_timestamp()+interval '1 month'
+  WHERE id=(SELECT venue_id FROM installations WHERE id=$1)`,[installation,account]);
+ for(const demo of [s,store(configured({testOrigin}))]){
+  await code(demo.previewAfterSetup(session.token,session.csrfToken,proof),'grant_unavailable');
+  await code(demo.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent()),'grant_unavailable');
+ }
+ assert.equal((await pool.query('SELECT 1 FROM relay_grants')).rowCount,0);
+});
+
+test('an approval stops when the restaurant changes environment or business while it waits',async()=>{
+ for(const [from,change,consent] of [['test',"environment='production'",afterSetupConsent],['production',"environment='test'",liveConsent()],
+  ['production','legal_business_id=(SELECT legal_business_id FROM venues WHERE id=(SELECT venue_id FROM installations WHERE id=$2))',liveConsent()]] as const){
+  const {s,proof}=await completedBox(from),blocker=await pool.connect();
+  let pending:Promise<unknown>|undefined;
+  try{
+   await blocker.query('BEGIN');
+   const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
+   await blocker.query(`UPDATE venues SET ${change} WHERE id=(SELECT venue_id FROM installations WHERE id=$1) AND $2::uuid IS NOT NULL`,[installation,secondInstallation]);
+   pending=s.approveAfterSetup(session.token,session.csrfToken,proof,consent);
+   void pending.catch(()=>{});
+   await waitLock(pool,schema,'FROM venues WHERE id=$1 AND venue_kind',pid);
+   await blocker.query('COMMIT');
+   await code(pending,'grant_unavailable');
+  }finally{await blocker.query('ROLLBACK');blocker.release();await Promise.allSettled([pending]);}
  }
 });

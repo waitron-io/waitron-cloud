@@ -9,7 +9,7 @@ import type {Pool,PoolClient} from 'pg';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
 import {transaction} from './transaction.ts';
 import {AllowanceError,allowanceMonth,validateAllowanceOptions,type AllowanceOptions} from './billing-allowance-rules.ts';
-import {readAllowanceVersion,reserveAllowance,spendAllowance} from './billing-allowances.ts';
+import {publishLiveMailAllowance,readAllowanceVersion,reserveAllowance,spendAllowance} from './billing-allowances.ts';
 import {RelayControl} from './relay-control.ts';
 import {localRelaySender,readLocalVenueMailSender,savedRelaySender,type LocalRelaySender} from './venue-mail-sender.ts';
 import type {RelayClass} from './relay-payload.ts';
@@ -17,6 +17,11 @@ import type {PaidMailPause} from './paid-mail-pause.ts';
 
 const uuid=/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const version=/^[a-zA-Z0-9_.:-]{1,100}$/;
+// Change this whenever the live words in apps/portal/src/locale.ts change: every live owner must then agree again.
+export const liveConsentVersion='live-2026-12-25';
+// The columns and the box need a date; a live permission ends only by revocation.
+const liveExpiresAt='9999-12-31T23:59:59.999Z';
+export function currentConsentVersion(environment:string,practice:string):string{return environment==='production'?liveConsentVersion:practice;}
 export class RelayError extends Error {
  readonly code:'relay_disabled'|'invalid_input'|'grant_unavailable'|'origin_unverified'|'grant_conflict'|'message_conflict'|'allowance_exhausted'|'policy_conflict'|'transaction_required';
  constructor(code:RelayError['code']){super(code);this.name='RelayError';this.code=code;}
@@ -109,10 +114,11 @@ async function account(client:PoolClient,accountId:string){
  if(!(await client.query('SELECT account_id FROM cloud_credentials WHERE account_id=$1 AND email_verified_at IS NOT NULL FOR SHARE',[accountId])).rowCount)fail('grant_unavailable');
 }
 async function authority(client:PoolClient,accountId:string,installationId:string,planMode:PlanMode,allowances?:AllowanceOptions,sessionAuthority=false,paidCapture=false):Promise<InstallationRow>{
- const candidate=(await client.query('SELECT v.organisation_id,v.legal_business_id,i.venue_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1',[installationId])).rows[0];
+ const candidate=(await client.query('SELECT v.organisation_id,v.legal_business_id,v.environment,i.venue_id FROM installations i JOIN venues v ON v.id=i.venue_id WHERE i.id=$1',[installationId])).rows[0];
  if(!candidate)fail('grant_unavailable');
  if(!(await client.query(`SELECT account_id FROM organisation_memberships WHERE account_id=$1 AND organisation_id=$2 AND is_owner AND ${sessionAuthority?organisationScopeSql('account_id','organisation_id'):'true'} FOR SHARE`,[accountId,candidate.organisation_id])).rowCount)fail('grant_unavailable');
- if(allowances){
+ const live=candidate.environment==='production';
+ if(allowances||live){
   // Billing writers take business parents before venue and installation locks.
   await client.query('SELECT id FROM organisations WHERE id=$1 FOR SHARE',[candidate.organisation_id]);
   await client.query('SELECT id FROM legal_businesses WHERE id=$1 AND organisation_id=$2 FOR SHARE',[candidate.legal_business_id,candidate.organisation_id]);
@@ -127,13 +133,19 @@ async function authority(client:PoolClient,accountId:string,installationId:strin
   }else await requireVenueService(client,candidate.venue_id,'transactional_email',planMode);
  }
  catch(error){if(error instanceof Error&&error.message==='permission_denied')fail('grant_unavailable');throw error;}
+ // A live email's record needs the stronger lock; upgrading from SHARE deadlocks emails that arrive together.
  const venue=(await client.query(`SELECT organisation_id,legal_business_id,environment${paidLevel?',waitron_mail_paid':''}
-  FROM venues WHERE id=$1 AND venue_kind IS DISTINCT FROM 'demo' FOR SHARE`,[candidate.venue_id])).rows[0];
- if(!venue||venue.organisation_id!==candidate.organisation_id||venue.environment!=='test')fail('grant_unavailable');
- if(allowances&&venue.legal_business_id!==candidate.legal_business_id)fail('grant_unavailable');
+  FROM venues WHERE id=$1 AND venue_kind IS DISTINCT FROM 'demo' FOR ${live?'NO KEY UPDATE':'SHARE'}`,[candidate.venue_id])).rows[0];
+ if(!venue||venue.organisation_id!==candidate.organisation_id||venue.environment!==candidate.environment||!['test','production'].includes(venue.environment))fail('grant_unavailable');
+ if((allowances||live)&&venue.legal_business_id!==candidate.legal_business_id)fail('grant_unavailable');
  const row=(await client.query('SELECT * FROM installations WHERE id=$1 FOR SHARE',[installationId])).rows[0];
  if(!row||row.venue_id!==candidate.venue_id||row.revoked_at||row.superseded_by)fail('grant_unavailable');
- return {...row,...venue,paidMail:paidLevel&&venue.waitron_mail_paid===true};
+ return {...row,...venue,paidMail:live||(paidLevel&&venue.waitron_mail_paid===true)};
+}
+async function practiceAuthority(client:PoolClient,accountId:string,installationId:string,planMode:PlanMode):Promise<InstallationRow>{
+ const installation=await authority(client,accountId,installationId,planMode,undefined,true);
+ if(installation.environment!=='test')fail('grant_unavailable');
+ return installation;
 }
 async function hasPaidAllowance(client:PoolClient):Promise<boolean>{
  const day=(await client.query("SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day")).rows[0].day;
@@ -158,7 +170,7 @@ async function writeGrant(client:PoolClient,installation:InstallationRow,account
  RETURNING *`,[randomUUID(),installation.id,accountId,installation.organisation_id,installation.venue_id,installation.environment,installation.public_key,input.managementOrigin,input.consentVersion,input.expiresAt,verifiedUntil])).rows[0]!;
 }
 
-/** A test relay grant binds an owner to one installed box. */
+/** A relay grant binds an owner to one installed box. */
 export class RelayGrantStore {
  readonly #pool:Pool;readonly #config:RelayConfig|undefined;readonly #planMode:PlanMode;readonly #allowances:AllowanceOptions|undefined;
  readonly #paidCapture:boolean;
@@ -193,7 +205,7 @@ export class RelayGrantStore {
   };
   // Authenticate before network proof; the test exception is checked again under the grant's locks.
   await transaction(this.#pool,async client=>{const actor=await session(client,token,csrfToken);await account(client,actor.accountId);
-   const installation=await authority(client,actor.accountId,input.installationId,this.#planMode,undefined,true);
+   const installation=await practiceAuthority(client,actor.accountId,input.installationId,this.#planMode);
    if(proof)await verifyTest(client,installation);
   });
   let verifiedUntil=input.expiresAt;
@@ -206,7 +218,7 @@ export class RelayGrantStore {
    verifiedUntil=evidence.expiresAt;
   }
   return transaction(this.#pool,async client=>{
-   const actor=await session(client,token,csrfToken);await account(client,actor.accountId);const installation=await authority(client,actor.accountId,input.installationId,this.#planMode,undefined,true);
+   const actor=await session(client,token,csrfToken);await account(client,actor.accountId);const installation=await practiceAuthority(client,actor.accountId,input.installationId,this.#planMode);
    const prior=await lockGrant(client,installation.id);
    if((prior?.revision??0)!==input.expectedRevision)fail('grant_conflict');
    const time=await now(client);liveInstallation(installation,time);
@@ -220,7 +232,7 @@ export class RelayGrantStore {
  }
  async #afterSetupAuthority(client:PoolClient,token:string,csrfToken:string,proof:SignedEnvelope,approving:boolean){
   const {testOrigin,setupExpiresAt,consentVersion}=this.#configured();
-  if(!testOrigin||!setupExpiresAt)fail('relay_disabled');
+  if(!testOrigin)fail('relay_disabled');
   if((await new RelayControl(this.#pool).lock(client)).stopped)fail('relay_disabled');
   const actor=await session(client,token,csrfToken);
   await account(client,actor.accountId);
@@ -234,7 +246,8 @@ export class RelayGrantStore {
   const digest=createHash('sha256').update(JSON.stringify(['configuration',claims.body])).digest('hex');
   await session(client,token,csrfToken);
   const time=await now(client);
-  if(Date.parse(setupExpiresAt)<=time)fail('relay_disabled');
+  const live=installation.environment==='production',expiresAt=live?liveExpiresAt:setupExpiresAt;
+  if(!expiresAt||Date.parse(expiresAt)<=time)fail('relay_disabled');
   liveInstallation(installation,time);
   if(operation?.digest!==digest)fail('origin_unverified');
   let managementOrigin:string;
@@ -242,32 +255,36 @@ export class RelayGrantStore {
    managementOrigin=JSON.parse(claims.body).managementOrigin;
    testRelayOriginProof(testOrigin,installation,managementOrigin,proof,time);
   }catch{fail('origin_unverified');}
-  return {actor,installation,prior,time,setupExpiresAt,consentVersion,managementOrigin,issuedAt:claims.issuedAt};
+  return {actor,installation,prior,time,live,expiresAt,consentVersion:currentConsentVersion(installation.environment,consentVersion),managementOrigin,issuedAt:claims.issuedAt};
  }
  async previewAfterSetup(token:string,csrfToken:string,proof:SignedEnvelope){
   return transaction(this.#pool,async client=>{
-   const {installation,prior,setupExpiresAt,consentVersion,issuedAt}=await this.#afterSetupAuthority(client,token,csrfToken,proof,false);
+   const {installation,prior,live,expiresAt,consentVersion,issuedAt}=await this.#afterSetupAuthority(client,token,csrfToken,proof,false);
    // Read the name only here so grant authority also works against older upgrade schemas.
    const venue=(await client.query<{display_name:string|null}>('SELECT display_name FROM venues WHERE id=$1',[installation.venue_id])).rows[0]!;
-   return {venueName:venue.display_name,pilotEndsAt:setupExpiresAt,proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
+   return {venueName:venue.display_name,...(live?{}:{pilotEndsAt:expiresAt}),proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
     consentVersion,revision:prior?.revision??0,revoked:!!prior?.revoked_at};
   });
  }
  async approveAfterSetup(token:string,csrfToken:string,proof:SignedEnvelope,consent:RelayAfterSetupConsent):Promise<RelayGrantHint>{
   const config=this.#configured();
-  if(!exact(consent,['consent','consentVersion','expectedRevision','expectedRevoked'])||consent.consent!==true||consent.consentVersion!==config.consentVersion
+  if(!exact(consent,['consent','consentVersion','expectedRevision','expectedRevoked'])||consent.consent!==true||![config.consentVersion,liveConsentVersion].includes(consent.consentVersion)
    ||!Number.isSafeInteger(consent.expectedRevision)||consent.expectedRevision<0||consent.expectedRevision>=2147483647||typeof consent.expectedRevoked!=='boolean')fail('invalid_input');
   return transaction(this.#pool,async client=>{
-   const {actor,installation,prior,time,setupExpiresAt,consentVersion,managementOrigin}=await this.#afterSetupAuthority(client,token,csrfToken,proof,true);
+   const {actor,installation,prior,time,live,expiresAt,consentVersion,managementOrigin}=await this.#afterSetupAuthority(client,token,csrfToken,proof,true);
+   if(consent.consentVersion!==consentVersion)fail('invalid_input');
    // Revocation leaves the revision unchanged, so consent binds both fields.
    if((prior?.revision??0)!==consent.expectedRevision||!!prior?.revoked_at!==consent.expectedRevoked)fail('grant_conflict');
    if(prior?.enabled&&!prior.revoked_at&&prior.expires_at.getTime()>time){
-    if(prior.account_id!==actor.accountId||prior.public_key!==installation.public_key
+    // One owner per organisation: a live permission from another account is a former owner's, which the current owner replaces.
+    const sameAccount=prior.account_id===actor.accountId;
+    if((!live&&!sameAccount)||prior.public_key!==installation.public_key
      ||prior.venue_id!==installation.venue_id||prior.organisation_id!==installation.organisation_id)fail('grant_conflict');
-    if(prior.management_origin===managementOrigin&&prior.consent_version===consentVersion)
+    if(sameAccount&&prior.management_origin===managementOrigin&&prior.consent_version===consentVersion)
      return {id:prior.id,revision:prior.revision,expiresAt:prior.expires_at.toISOString(),enabled:true};
    }
-   const grant=await writeGrant(client,installation,actor.accountId,{managementOrigin,consentVersion,expiresAt:setupExpiresAt},setupExpiresAt);
+   const grant=await writeGrant(client,installation,actor.accountId,{managementOrigin,consentVersion,expiresAt},expiresAt);
+   if(live)await publishLiveMailAllowance(client);
    return {id:grant.id,revision:grant.revision,expiresAt:grant.expires_at.toISOString(),enabled:true};
   });
  }
@@ -276,7 +293,7 @@ export class RelayGrantStore {
   const {testOrigin,setupExpiresAt,consentVersion}=this.#configured();
   if(!testOrigin||!setupExpiresAt||!privateManagementOrigin(binding.managementOrigin))fail('grant_unavailable');
   await account(client,binding.accountId);
-  const installation=await authority(client,binding.accountId,binding.installationId,this.#planMode,undefined,true);
+  const installation=await practiceAuthority(client,binding.accountId,binding.installationId,this.#planMode);
   if(installation.venue_id!==binding.venueId||installation.setup_pairing_account_id!==binding.accountId)fail('grant_unavailable');
   const prior=await lockGrant(client,installation.id);
   const time=await now(client);
