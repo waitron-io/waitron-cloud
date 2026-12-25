@@ -73,9 +73,15 @@ remains separate. Bring later plans to the watcher one at a time for clearance.
   keys remain in `eu-south-2`.
 - The 21 October exit decision includes a full download and fixed UTC 90-day
   read-only recovery. On 2026-11-24 at 17:58 the owner said “yes to all” to the
-  three changes (lane G questions). Require proof of return before destruction, and
-  seal data if it has not been returned. Close venue access on day 90 and destroy
-  all copies eligible for deletion by day 120. Keep billing records and one sealed
+  three changes (lane G questions). Close venue access on day 90 and destroy
+  all copies eligible for deletion by day 120. On 2026-12-25 at 14:19 the owner
+  answered “Yes, delete by day 120 (Recommended)” (lane B questions): backups go by
+  day 120 even if the venue never downloaded one. The page shows the date from the
+  start and an email goes out a week before; neither is built. For other venue data,
+  require proof of return before destruction, and seal it if it has not been returned.
+  Spanish law may forbid destroying data the venue must keep, and the
+  [question drafted for the lawyer](../superpowers/specs/2026-11-24-d101-privacy-answers.md#1-the-agreement-the-90-days-and-return-before-deletion)
+  is still open. Keep billing records and one sealed
   file of Cloud’s own account and security evidence for three years per event or
   five years for contract evidence, with no venue content. The owner also said
   “invoices may be kept in europe”. P6/P7 own the future hosted signup and failover

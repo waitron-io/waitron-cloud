@@ -36,7 +36,7 @@ planning approval recorded below, carried into D101 and D88:
 | --- | --- |
 | Country packs choose locations | Each pack names a home region and permitted backup regions. Same-country hosting is not always possible. Spain uses AWS `eu-south-2` for venue data, logs and keys, with one extra backup copy in another EU region. |
 | Translation sends menu text only | Never send personal data. Arbitrary text entered in a menu can contain it; section 4 proposes the missing outbound boundary. SES email in an EU region is a separate approved exception, owned by D102. |
-| Cancellation provides an exit | Full standard-format download of database, latest backup and its key; plain fiscal-retention warning; backups read-only for 90 days, recoverable on resubscription; then delete everything except Cloud's own billing records. Section 6 records the 2026-11-24 changes to this decision. |
+| Cancellation provides an exit | Full standard-format download of database, latest backup and its key; plain fiscal-retention warning; backups read-only for 90 days, recoverable on resubscription; then delete everything except Cloud's own billing records. Section 6 records the 2026-11-24 and 2026-12-25 changes to this decision. |
 | Support needs approval each time | Time-limited session, every action logged and visible to you. **24 hours is the approved maximum** for one venue approval, shorter where practical; extension requires fresh approval. |
 | Emergency has two conditions | Your venue cannot trade **and** cannot be reached. Access only keeps it running, with a log and a report straight afterward. Keys use AWS's key service; machines have scoped restore/verification access, Cloud personnel only these two support routes. |
 | Standby starts cold | Start and restore only when needed. A continuously running Cloud follower is a future, unapproved option. Reliability and prices wait for measurement and D68. |
@@ -241,6 +241,16 @@ access on day 90 and destroy every copy eligible for deletion by day 120.
 Keep Cloud’s billing records and one sealed file of its own evidence as described
 below. [Research and open confirmations](2026-11-24-d101-privacy-answers.md)
 
+On 2026-12-25 at 14:19 the owner answered “Yes, delete by day 120 (Recommended)” to
+whether a restaurant’s backups are deleted by day 120 even if it never downloaded one
+(lane B questions). The page shows the date from the start and an email goes out a week
+before; neither is built. So by day 120 backups need no proof of return and are not
+sealed. For all other venue data the 24 November rule above stands, and Cloud’s billing
+records and sealed evidence file keep their own periods. Spanish law may forbid
+destroying data the venue must keep: the
+[question drafted for the lawyer](2026-11-24-d101-privacy-answers.md#1-the-agreement-the-90-days-and-return-before-deletion)
+is still open.
+
 The approved engineering states are: **active**, **exit preparing**, **read-only until deadline**,
 **purging**, **purged**. Record cancellation receipt and effective service-end time
 separately. Compute the deadline once as 90 × 24 hours after effective end, using the
@@ -295,8 +305,8 @@ identifying metadata. Inventory shared platform/database backups too. If selecti
 erasure is unavailable, those backups need an approved bounded expiry and isolated
 restore process that reapplies deletion instructions before access. Such a residual
 copy is **pending deletion** until its expiry is verified. Rehearse the expiry
-within the day-120 window before launch. Keep unreturned venue data sealed until
-return can be proved.
+within the day-120 window before launch. Backups are eligible by day 120 without proof
+of return. Keep other unreturned venue data sealed until return can be proved.
 
 Preserve every needed key version until all authorised return/recovery dependencies
 finish, then revoke grants and retire keys only after checking all dependent copies.

@@ -2996,6 +2996,12 @@ setting is on or off. A venue that is not at an active Connected level under
 billing section 7 answers `open:false`. Otherwise a box whose venue dropped a
 level keeps an obsolete `open:true`.
 
+25 December 2026: this display no longer carries `codeIssuedAt`. Waitron
+[#4452](https://github.com/clintongormley/waitron/pull/4452) removed the emergency code, after the
+owner's decision of 21 November that the emergency start needs only the
+[master key](superpowers/specs/2026-10-29-cloud-billing-design.md#7-emergency-hosting-when-the-owner-cannot-be-reached).
+Its reader refuses a display with that field, even as null. Cloud has not built this endpoint, so nothing sends the field.
+
 The proposed closed response has exactly these fields. UUIDs, `UtcInstant` and
 price validation follow the billing display section. Examples below are
 synthetic wire examples, not runnable endpoints or production prices.
@@ -3006,8 +3012,7 @@ type EmergencyDisplayV1 = {
   asOf:UtcInstant;
   emergency:{status:'ready'; open:boolean;
     closedReason:null|'setting_off'|'level_inactive'|'no_payment_method'|'not_provisioned';
-    address:string|null;
-    codeIssuedAt:UtcInstant|null}
+    address:string|null}
     | {status:'unavailable'; reason:'state_not_ready'};
   prices:Prices;
 };
@@ -3026,26 +3031,22 @@ must show the price as unavailable and supplies no permission to start hosting.
 
 `open` is true only when Cloud knows the owner's advance setting is on, the
 venue's Connected level is active under billing section 7, a payment method is
-on file, and its emergency address and current code exist. Resolve all of these
+on file, and its emergency address exists. Resolve all of these
 facts in the same scoped snapshot. `closedReason` is null exactly when `open`
 is true; otherwise it names the first known closure in this order:
-setting off, Connected level not active, no payment method on file, address or
-code not provisioned. A known closure wins over unrelated unknown facts: in
+setting off, Connected level not active, no payment method on file, address
+not provisioned. A known closure wins over unrelated unknown facts: in
 particular, a known inactive level returns `open:false` even if no setting was
 ever recorded. An unset setting is unknown, not an implicit opt-in or off value;
 this read never applies the sign-up default. With no known closure, return
 `state_not_ready` unless every required fact is known and consistent. A closed
-reply may withhold an unknown address or issuance date as null; in that reply,
+reply may withhold an unknown address as null; in that reply,
 null alone does not assert that provisioning never happened.
-The reason names no payment method or provider. The code read's
-403 body is `{"error":"emergency_hosting_closed","reason":<the same value>}`.
-An unprovisioned code or address gives `not_provisioned` unless an earlier known
+The reason names no payment method or provider.
+An unprovisioned address gives `not_provisioned` unless an earlier known
 closure wins; 503
 `temporarily_unavailable` is kept for unknown or inconsistent state.
-`codeIssuedAt` is the issuance instant of the current code, including
-after replacement, not the time of this read or print. It lets you compare a
-printed recovery pack with the current card. Neither this instant nor an address
-is a code or authority. With no current code return null; do not create one.
+An address is not authority.
 
 `address` is the complete saved HTTPS emergency URL with no userinfo, query or
 fragment. Cloud provisions its origin separately from the staff address and
@@ -3070,15 +3071,15 @@ snapshot supplies neither field. The address reveals no code or staff credential
 For an open venue with unpublished prices, the proposed response is:
 
 ```json
-{"version":1,"installationId":"11111111-1111-4111-8111-111111111111","venueId":"22222222-2222-4222-8222-222222222222","countryCode":"ES","asOf":"2026-11-10T12:00:00.000Z","emergency":{"status":"ready","open":true,"closedReason":null,"address":"https://harbour-emergency.cloud.example.test/","codeIssuedAt":"2026-11-01T09:00:00.000Z"},"prices":{"status":"unavailable","reason":"not_published"}}
+{"version":1,"installationId":"11111111-1111-4111-8111-111111111111","venueId":"22222222-2222-4222-8222-222222222222","countryCode":"ES","asOf":"2026-11-10T12:00:00.000Z","emergency":{"status":"ready","open":true,"closedReason":null,"address":"https://harbour-emergency.cloud.example.test/"},"prices":{"status":"unavailable","reason":"not_published"}}
 ```
 
 An unavailable emergency snapshot is exactly
 `{"status":"unavailable","reason":"state_not_ready"}`. Prices remain
 independently published or unavailable. Reject extra fields, mismatched saved
-registration, malformed dates/URLs/prices and `open:true` with a null address
-or issuance date, and any `open`/`closedReason` mismatch. An off setting can retain
-its provisioned address and current issuance date; it never permits start or code disclosure by itself.
+registration, malformed dates/URLs/prices and `open:true` with a null address,
+and any `open`/`closedReason` mismatch. An off setting can retain
+its provisioned address; it never permits start by itself.
 
 A `404 not_found` means this Cloud does not offer the emergency display. The box
 shows no emergency card and forgets the address it saved.
@@ -3092,12 +3093,12 @@ as unavailable. Billing and emergency reads do not order one another.
 
 A1188 needs one deliberate difference from billing display: the box keeps the
 last successfully validated emergency address and open flag for the tills and
-their existing saved view when the box disappears. Include its issuance and
-observation dates so the card can describe its age. The box keeps the saved facts
+their existing saved view when the box disappears. It keeps the display's `asOf`
+with them. The box keeps the saved facts
 beside its installation key, outside the venue database and its backups, so a
 restored copy never carries them and no table is added. The till start read uses
 only these saved facts and never waits on Cloud. Only `open` and `address` reach
-the tills; the issue and observation dates stay on the dashboard card.
+the tills.
 Bind saved facts to the
 registration; clear them on disconnect, replacement registration, known
 revocation or a `404 not_found`. Any other failed read marks the display stale/unavailable without presenting
@@ -3106,6 +3107,9 @@ true. Old facts can offer a link only; Cloud must recheck current eligibility
 at the code page and before confirmation. No emergency code is saved here.
 
 ### Fetch the code only when someone asks
+
+25 December 2026: retired, and kept as history. With no emergency code, no box calls this read, and Cloud
+never built it. Contract package `0.2.86` [removed its signing action](shared-ui-release.md).
 
 The pinned contract refuses signed requests for `emergency-hosting-code`. To use
 this action, Cloud needs a signing-package release that accepts it.
@@ -3751,7 +3755,8 @@ interface DishView {
   state: "unpaid" | "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
   mine: boolean;                    // sent from this phone
   canChange: boolean;
-  moveTo: { courseId: string; name: string }[];
+  moveTo: { courseId: string; name: string }[];   // the courses still waiting, a held dish's own included;
+                                    // empty when `canChange` is false
   money: "owed" | "being_paid" | "paid";
   setMenu: string | null;           // an id in setMenus
   menuItemId: string; variantId: string | null;
@@ -4027,8 +4032,9 @@ interface DishChange {
     | { kind: "edit"; saved: SavedDish;
         options: OptionSelection[]; extras: ExtraSelection[];
         quantity: number;           // the same or fewer; more is a new order (Proposed)
-        courseId: string | null;    // "Bring it with"; null leaves it where it is. For now an id is
-                                    // 400 request.invalid with the field courseId
+        courseId: string | "now" | null;   // "When to bring it"; null leaves it where it is. An id from `moveTo` moves
+                                    // the dish and its extras to that course; "now" sends a `held` dish and its
+                                    // extras to the kitchen, and leaves any other where it is
         expectedPrice: string;      // the row's `price` after the change (Proposed)
         warnings?: Quote["warnings"] };   // the allergy warnings the guest saw; left out means none
 }
@@ -4040,8 +4046,11 @@ kitchen that only prints), `409 dish.paid` (paid or being paid), `409 dish.gone`
 `409 bill.payment_in_progress` or `409 bill.refund_in_progress` ([one waits on the bill](#sending-an-order)),
 `409 bill.covered` (the bill would come to less than the money received and waiting), `409 order.changed` with a
 `Quote` whose `key`s are the `lineId`, or `409 bill.closed`, in the same cases and with the same `params` as [from `orders`](#sending-an-order).
-A guest never sends a held course.
+A guest never sends a whole held course.
 
+- **When to bring it** (25 December 2026; Waitron [#7146](https://github.com/clintongormley/waitron/pull/7146) and
+  [#7186](https://github.com/clintongormley/waitron/pull/7186), not released): sending a dish `"now"` leaves the rest of its course waiting. A `courseId` that is
+  not a course still waiting is `409 course.sent`, and one that is neither an id, `"now"` nor `null` is `400 request.invalid` with the field `courseId`.
 - **The dish is no longer what the guest saw** (watcher, 24 December 2026; A2276, not released): if the row's quantity, options or extras differ from `saved`,
   a cancel and an edit are both `409 order.changed` with `stale: true`. Its one difference is a `choice`, `lines` is empty, and `total` is `"0.00"`, which is
   no price. The page says "This dish has changed." and the guest opens the dish again. `dish.gone`, `dish.paid` and `dish.started` come before it.
