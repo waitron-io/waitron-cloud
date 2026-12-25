@@ -248,6 +248,7 @@ test('pressing Back to Waitron still cancels a live request', async t => {
 });
 
 async function fillAuthenticatorCode(page: Page) {
+  await page.getByRole('heading', {name: c.connectTitle, exact: true}).waitFor();
   await page.getByRole('button', {name: c.connectUseApp, exact: true}).click();
   const secret = await page.locator('.factor-secret').textContent();
   assert.ok(secret);
@@ -395,7 +396,8 @@ test('a browser that prefers passkeys keeps the recovery codes on screen and off
   await prepareBrowserActionWindow(f, page);
   await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
   const secret = await page.locator('.factor-secret').textContent();
-  await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(secret!));
+  assert.ok(secret);
+  await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(secret));
   calls.length = 0;
   const checked = page.waitForResponse(response => response.url().endsWith('/api/account/session') && response.status() === 401);
   await page.getByRole('button', {name: c.factorActivate, exact: true}).click();

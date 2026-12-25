@@ -13,8 +13,6 @@ export class AuthenticatorController {
   password='';proofKind:FactorProof['kind']='totp';proofCode='';confirmation='';
   rememberBrowser=false;
   pending=false;loaded=false;loadAttempted=false;error:keyof Copy|undefined;
-  /** Why Cloud refused the last call, for a page that has to tell refusals apart. */
-  refusal:string|undefined;
   requiredField:'password'|'proof'|'confirmation'|undefined;
   // Server delays measure elapsed time, including across account and wall-clock changes.
   #retryUntil=0;
@@ -26,7 +24,6 @@ export class AuthenticatorController {
   fence(){this.rememberBrowser=false;this.#generation++;this.pending=false;this.loaded=false;this.loadAttempted=false;this.error=undefined;this.requiredField=undefined;this.challenge=undefined;this.enrolment=undefined;this.status=undefined;this.#clearInput();}
   account(id:string|undefined){if(id===this.#account)return;this.#account=id;this.fence();}
   #failure(result:Extract<ApiResult<unknown>,{ok:false}>,change=false,context?:'factor'|'factorSignIn'|'factorVerify'){
-    this.refusal=result.code;
     this.#retryUntil=performance.now()+result.retryAfterMs;
     const cause=context&&bodyRefusal(result);
     this.error=result.code==='proof_required'?'actionProofUnavailable':result.code==='pairing_unavailable'?'pairUnavailable':cause?`${context}Request${cause}`:result.status===429?'limited':result.code==='credentials_invalid'?'credentials':result.status===403?'forbidden'
@@ -40,7 +37,7 @@ export class AuthenticatorController {
       if(result.code==='factor_not_active')this.error='factorNotActive';
     }
   }
-  #start(){if(this.pending||this.waiting)return undefined;this.pending=true;this.error=undefined;this.refusal=undefined;this.requiredField=undefined;this.#changed();return this.#generation;}
+  #start(){if(this.pending||this.waiting)return undefined;this.pending=true;this.error=undefined;this.requiredField=undefined;this.#changed();return this.#generation;}
   #required(error:'requiredPassword'|'factorCodeRequired'|'factorCodeInvalid'|'factorConfirmationInvalid',field:NonNullable<AuthenticatorController['requiredField']>){if(!this.pending&&!this.waiting){this.error=error;this.requiredField=field;this.#changed();}return false as const;}
   async startLogin(email:string,password:string,locale?:'en'|'es'):Promise<'authenticated'|'factor'|'reconcile'|false>{
     const generation=this.#start();if(generation===undefined)return false;
@@ -76,7 +73,7 @@ export class AuthenticatorController {
     await this.load();
   }
   #authority(setupPairing?:SetupPairingLink){return setupPairing?{setupPairing}:{};}
-  async begin(setupPairing?:SetupPairingLink){if(!this.#account||this.loadAttempted&&!this.loaded)return;const body=this.#authority(setupPairing);if(!body)return;
+  async begin(setupPairing?:SetupPairingLink){if(!this.#account||this.loadAttempted&&!this.loaded)return;const body=this.#authority(setupPairing);
     const generation=this.#start();if(generation===undefined)return;
     this.#clearInput();const result=await this.#request<FactorEnrolment>('/authenticator/begin',body);
     if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;

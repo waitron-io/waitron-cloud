@@ -48,8 +48,6 @@ export class PasskeyController {
   loaded = false;
   listLoaded = false;
   error: keyof Copy | undefined;
-  /** Why Cloud refused the last call, for a page that has to tell refusals apart. */
-  refusal: string | undefined;
   notice: keyof Copy | undefined;
   #account: string | undefined;
   #generation = 0;
@@ -103,7 +101,6 @@ export class PasskeyController {
   }
 
   #failure(result: Extract<ApiResult<unknown>, {ok: false}>, password = false, refusal?: 'passkeyRegistrationRefused' | 'passkeyRemovalRefused' | 'signIn') {
-    this.refusal = result.code;
     this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
     const body = result.code === 'invalid_input' && refusal
       ? result.status === 408 ? 'passkeyRequestInterrupted' : result.status === 413 ? 'passkeyRequestSize' : result.status === 415 ? 'passkeyRequestFormat' : undefined
@@ -210,7 +207,7 @@ export class PasskeyController {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
     const before = new Set(this.passkeys.map(passkey => passkey.id));
-    this.pending = true; this.error = undefined; this.refusal = undefined; this.notice = undefined; this.#changed();
+    this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
     const request = setupPairing ? {setupPairing} : {};
     const options = await this.#request<RegistrationOptions>('/passkeys/registration/options', request);
     if (generation !== this.#generation) return;

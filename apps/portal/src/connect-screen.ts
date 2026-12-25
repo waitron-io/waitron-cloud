@@ -6,97 +6,6 @@ import '@waitron-io/ui-core/components/wt-spinner';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import type {PortalApp} from './app.ts';
 import {confirmationField, factorQrCode} from './authenticator-screen.ts';
-import {saveBackupBlob} from './backup-database-download.ts';
-import type {Copy} from './locale.ts';
-import {focusRedLine} from './page-parts.ts';
-
-/** Gives an account its first passkey or app while a box waits, and goes back to the box with it. */
-export class ConnectFlow {
-  /** The new passkey or app is saved and this session may connect the box, so only the return is left. */
-  tied = false;
-  codesSaved = false;
-  copied: keyof Copy | undefined;
-  #offeredApp = false;
-  readonly #app: PortalApp;
-  constructor(app: PortalApp) { this.#app = app; }
-  reset() { this.tied = this.codesSaved = this.#offeredApp = false; this.copied = undefined; }
-  title(): string {
-    const {copy: c, factorCodes, authenticator} = this.#app;
-    return factorCodes.length ? c.factorCodesTitle : authenticator.enrolment ? c.connectAppTitle : c.connectTitle;
-  }
-  tie() {
-    this.tied = true;
-    // A reload from here carries on to the box instead of offering a first method again.
-    history.replaceState({...history.state, setupEnrollment: undefined}, '');
-  }
-  /** A device that cannot make a passkey starts with the app. */
-  settle() {
-    const {passkeys, authenticator: f, actionProof} = this.#app;
-    if (this.#offeredApp || this.tied || passkeys.supported !== false || !actionProof.status || !f.status?.available || f.pending) return;
-    this.#offeredApp = true;
-    void this.openApp();
-  }
-  async openApp() {
-    const app = this.#app, f = app.authenticator, current = app.sameView();
-    this.#offeredApp = true;
-    this.copied = undefined;
-    app.passkeys.error = app.passkeys.notice = undefined;
-    if (f.loadAttempted && !f.loaded) await f.load();
-    await f.begin(app.setupPairing);
-    if (!current()) return;
-    if (f.refusal === 'proof_required') { app.proveFirstMethod(true); return; }
-    this.#show();
-  }
-  async activate() {
-    const app = this.#app, f = app.authenticator, current = app.sameView();
-    app.readFields();
-    const result = await f.activate(app.setupPairing);
-    if (!current()) return;
-    if (result && result !== 'reconcile') {
-      this.tie();
-      app.factorCodes = [...result.recoveryCodes ?? []];
-      if (app.factorCodes.length) this.#show(); else await app.returnToSetup();
-      return;
-    }
-    const error = f.error;
-    if (result === 'reconcile') {
-      await f.load();
-      if (!current()) return;
-      if (f.status?.active) this.tie();
-    } else if (error === 'factorSetupUnavailable') {
-      this.copied = undefined;
-      await f.begin(app.setupPairing);
-      if (!current()) return;
-    }
-    f.error ??= error;
-    this.#show();
-  }
-  async back() {
-    const app = this.#app, current = app.sameView();
-    await app.authenticator.cancel();
-    if (!current()) return;
-    app.authenticator.error = undefined;
-    this.#show();
-  }
-  async copyKey() {
-    const key = this.#app.authenticator.enrolment?.secret;
-    if (!key) return;
-    try { await navigator.clipboard.writeText(key); this.copied = 'venueDnsCopied'; }
-    catch { this.copied = 'venueDnsCopyFailed'; }
-    this.#app.draw();
-  }
-  downloadCodes() {
-    saveBackupBlob(new Blob([this.#app.factorCodes.join('\n') + '\n'], {type: 'text/plain'}), 'waitron-cloud-recovery-codes.txt');
-  }
-  finish() { this.codesSaved = true; return this.#app.returnToSetup(); }
-  #show() {
-    const app = this.#app, f = app.authenticator;
-    app.draw();
-    if (f.requiredField) app.root.querySelector<HTMLElement>('wt-input[name=factorConfirmation]')?.focus();
-    else if (f.error) focusRedLine(app.root);
-    else app.focusHeading();
-  }
-}
 
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
@@ -122,8 +31,13 @@ function page(app: PortalApp, redLine: () => string) {
     ${factorQrCode(app)}${confirmationField(app, c.connectAppCode)}
     <wt-form-actions class="in-place" .error=${refusal()}>${keys.supported === false ? nothing : button(c.connectAppBack, () => flow.back())}
       ${button(c.continue, () => flow.activate(), {id: 'submit', primary: true, loading: f.pending})}</wt-form-actions>${cancel}`;
-  if (flow.tied) return html`${keys.notice ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
-    <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(c.retry, () => app.returnToSetup(), {primary: true, loading: app.pending})}</wt-form-actions>${cancel}`;
+  if (flow.tied) {
+    // Only an app whose reply was lost, and its codes with it, has been read back as on.
+    const appOn = f.status?.active;
+    return html`${appOn ? html`<p role="status">${c.factorOn}</p><p>${c.factorRecoveryHelp}</p>`
+      : keys.notice ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
+      <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(appOn ? c.continue : c.retry, () => app.returnToSetup(), {primary: true, loading: app.pending})}</wt-form-actions>${cancel}`;
+  }
   const proof = app.actionProof;
   if (!proof.status) return html`${proof.error
     ? html`<wt-form-actions class="in-place" stacked .error=${c[proof.error]}>${button(c.retry, () => proof.load(), {primary: true})}</wt-form-actions>`
