@@ -367,8 +367,8 @@ test('a session that ended on the recovery codes goes to the box as expired, and
   assert.equal(await apps(f), 1);
 });
 
-test('an account that already has a passkey adds another, then signs in with one to connect the box', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {context, page} = opened;
+test('an account that already has a passkey connects the box with the password and the emailed code, and adds no method', async t => {
+  const kit = await setup(t), opened = await kit.open(), {f} = kit, {context, page, calls} = opened;
   const first = await addVirtualAuthenticator(context, page);
   await page.goto(f.origin + '/login');
   await kit.signIn(page);
@@ -381,15 +381,19 @@ test('an account that already has a passkey adds another, then signs in with one
   await context.clearCookies();
   await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
 
-  await page.goto((await kit.start()).authorizationUrl);
+  const {requestId, authorizationUrl} = await kit.start(), saved = 'SELECT id,credential_id FROM cloud_passkeys';
+  const before = (await f.db.pool.query(saved)).rows;
+  await page.goto(authorizationUrl);
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
+  calls.length = 0;
   await kit.signIn(page);
-  await page.getByText(c.pairSetupSignInAgain, {exact: true}).waitFor();
-  await prepareBrowserActionWindow(f, page);
-  await press(page, c.passkeyAdd);
-  await heading(page, c.pairSetupSignIn);
-  assert.equal(await count(f, 'cloud_passkeys'), 2);
-  await press(page, c.passkeySignIn);
-  assert.ok((await returned(page)).get('code'));
+  const answer = await returned(page);
+  assert.ok(answer.get('code'));
+  assert.deepEqual([answer.get('request_id'), answer.get('error')], [requestId, null]);
+  assert.equal(before.length, 1);
+  assert.deepEqual((await f.db.pool.query(saved)).rows, before);
+  assert.equal(await apps(f), 0);
+  assert.equal(calls.some(path => path.startsWith('/passkeys/registration') || path.startsWith('/authenticator')), false);
 });
 
 test('the app button works while its key loads, and the key page names its font and says what copying did', async t => {
