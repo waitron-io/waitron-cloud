@@ -67,13 +67,14 @@ import { EmailOutbox, pairingCodeKeysFromEnv, type PairingCodeKeys, PasskeyStore
 import { type AccountHttpConfig, validateConfig, factorConfigFromEnv, validateFactorConfig, type FactorConfig } from './config.ts';
 import {AuthenticatorFactorStore,PasswordLoginStore,FactorError,SignInCheckError} from '@waitron-cloud/registration';
 import { AccountRateLimiter, type RateRule } from './rate-limit.ts';
-import {admitSignup, warnAboutSignupVolume} from './signup-limits.ts';
+import {admitSignup, admitSignupRequest, warnAboutSignupVolume} from './signup-limits.ts';
 import { clientAddress } from './client-address.ts';
 import { MalformedAccountJsonError, readAccountBody } from './request.ts';
 import { readSessionCookie, writeSessionCookies, readBrowserCookie } from './cookies.ts';
 import { AccountHttpError } from './errors.ts';
 import {createTurnstileGuard, turnstileAction} from './turnstile.ts';
 import {contactFormResponse} from './contact-forms.ts';
+import {emailCodeResponse} from './email-code.ts';
 const paths: Record<string, readonly string[]> = {
   '/signup/request': ['email'], '/signup/complete': ['token', 'password'],
   '/login': ['email', 'password'], '/session/activity': [], '/logout': [],
@@ -276,6 +277,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(c.req.path.startsWith('/api/account/usage/'))return usageResponse(c,{pool,origin:config.portalOrigin,secure,consume});
     if(c.req.path.startsWith('/api/account/security-audit/'))return securityAuditResponse(c,{pool,origin:config.portalOrigin,secure,consume});
     if(c.req.path==='/api/account/sessions'||c.req.path.startsWith('/api/account/sessions/'))return accountSessionResponse(c,{pool,origin:config.portalOrigin,secure});
+    if (c.req.path.startsWith('/api/account/email-code/')) return emailCodeResponse(c, {pool, outbox, config, ip, limiter, verifyBrowser, setupPairing});
     if (accountBusinessPaths.includes(c.req.path)) return accountBusinessResponse(c, accountBusinesses, config.portalOrigin, secure);
     if(c.req.path==='/api/account/owner-transfers'||c.req.path.startsWith('/api/account/owner-transfers/'))return ownerTransferResponse(c,{pool,store:ownerTransfers,origin:config.portalOrigin,secure,ip,consume});
     if(c.req.path.startsWith('/api/account/security/'))return accountSecurityResponse(c,{pool,store:accountSecurity,origin:config.portalOrigin,secure,ip,consume});
@@ -355,8 +357,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
           padReply = true;
         }
         if (path === '/signup/request') {
-          const decision = await limiter.consume([{scope: 'signup-request-hour-ip', subject: ip, limit: config.signupLimits.requestsPerHour, windowSeconds: 3600}]);
-          if (!decision.allowed) throw new AccountHttpError(429, 'signup_rate_limited', decision.retryAfterSeconds);
+          await admitSignupRequest(limiter, config.signupLimits, ip);
           if (config.signupEmail && email !== config.signupEmail) return c.json({status: 'accepted'}, 202);
           return c.json(await signup.request(email!, locale, config.signupLimits), 202);
         }

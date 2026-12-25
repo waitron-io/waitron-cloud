@@ -3,6 +3,7 @@ import {ownerTransferMailLive} from './owner-transfer.ts';
 import {IDLE_TIMEOUT_MS} from '@waitron-cloud/identity';
 import type {EmailChangeMailer} from './account-security.ts';
 import type {SignInCheckMailer} from './sign-in-check.ts';
+import {emailCodeLive,type EmailCodeMailer} from './email-code.ts';
 import {validServiceAlert,type ServiceAlert,type ServiceAlertMailer} from './service-alert.ts';
 import { createCipheriv, createDecipheriv, createHash, randomBytes, randomUUID } from 'node:crypto';
 import type { Pool, PoolClient } from 'pg';
@@ -31,7 +32,7 @@ export interface ContactMailer {
   sendContactMessage?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
   sendReportReceipt?(message:AccountNotification,context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
 }
-export type EmailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+export type EmailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed' | 'email_code';
 type Status = 'pending' | 'processing' | 'sent' | 'expired' | 'cancelled' | 'failed';
 type Failure = EmailDeliveryFailure | 'payload_unavailable' | 'attempts_exhausted';
 interface MessageRow {
@@ -147,7 +148,7 @@ export class EmailOutbox {
   }
 
   async enqueue(client: PoolClient, kind: Exclude<EmailKind, 'billing_trial_reminder'>, message: AccountEmail | AccountNotification | AccountSignInCheck | ServiceAlert | OwnerTransferMail | SignupVolumeNotice | AddressCapNotice | VenueSigningNotice | PaidMailPauseNotice | MenuBlockedNotice | BackupTransferNotice | BackupAlarmNotice | MenuBlockMailFailedNotice | ContactMessage | ContactMessageFailedNotice | BackupDownloadNotice | EmailChangedNotice | ReportReceipt): Promise<string> {
-    if (!['backup_downloaded', 'verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause','menu_blocked','contact_message','report_receipt'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
+    if (!['backup_downloaded', 'verification', 'password_reset', 'password_changed', 'service_alert', 'sign_in_check', 'email_change', 'email_changed', 'operator_notice','owner_transfer','venue_signing_lost','email_recovery','paid_mail_pause','menu_blocked','contact_message','report_receipt','email_code'].includes(kind) || normaliseEmail(message.email) !== message.email || (message.locale !== undefined && !validLocale(message.locale))) throw new Error('Invalid queued email');
     if(kind==='service_alert')return (await this.enqueueServiceAlerts(client,[message as ServiceAlert]))[0]!;
     let tokenHash: string | null = null;
     let expiresAt: Date;
@@ -205,7 +206,7 @@ export class EmailOutbox {
       if (!('token' in message) || !/^[A-Za-z0-9_-]{43}$/.test(message.token) || !Number.isFinite(Date.parse(message.expiresAt))) throw new Error('Invalid queued email');
       expiresAt = new Date(message.expiresAt);
       content = {email: message.email, token: message.token, expiresAt: expiresAt.toISOString()};
-      if (kind === 'sign_in_check') {
+      if (kind === 'sign_in_check' || kind === 'email_code') {
         if (!('code' in message) || !/^[0-9]{6}$/.test(message.code)) throw new Error('Invalid queued email');
         content = {...content,code:message.code};
       }
@@ -261,13 +262,13 @@ export class EmailOutbox {
       if(row.kind==='operator_notice'&&'event' in message&&!validOperatorWarning(message))throw new Error();
       if (row.kind !== 'backup_downloaded' && row.kind !== 'contact_message' && row.kind !== 'report_receipt' && row.kind !== 'menu_blocked' && row.kind !== 'paid_mail_pause' && row.kind !== 'venue_signing_lost' && row.kind !== 'owner_transfer' && row.kind !== 'operator_notice' && row.kind !== 'password_changed' && row.kind !== 'email_changed' && row.kind !== 'service_alert' && (typeof message.token !== 'string' || digest(message.token) !== row.token_hash
         || Date.parse(message.expiresAt) !== row.expires_at.getTime())) throw new Error();
-      if (row.kind === 'sign_in_check' && (typeof message.code !== 'string' || !/^[0-9]{6}$/.test(message.code))) throw new Error();
+      if ((row.kind === 'sign_in_check' || row.kind === 'email_code') && (typeof message.code !== 'string' || !/^[0-9]{6}$/.test(message.code))) throw new Error();
       return message;
     } catch { throw new Error('Queued email payload unavailable'); }
   }
 }
 
-type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer & ContactMailer> & {
+type AccountMailer = SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & Partial<SignInCheckMailer & EmailCodeMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer & ContactMailer> & {
   sendBackupDownloaded?(message:AccountNotification, context:EmailDeliveryContext):Promise<void|EmailDeliveryReceipt>;
   sendBillingTrialReminder?(message: AccountNotification, context: EmailDeliveryContext): Promise<void>;
   sendVenueSigningLost?(message:AccountNotification,context:EmailDeliveryContext):Promise<void>;
@@ -342,7 +343,7 @@ export class EmailWorker {
     }
     const ses=signingNotice||pilot&&(claim.kind==='operator_notice'||message.email!==pilot.email)?undefined:this.#ses;
     const mailer=pilot&&!ses?pilot.captureMailer:this.#mailer;
-    if ((claim.kind==='backup_downloaded'&&!mailer.sendBackupDownloaded) || (claim.kind==='menu_blocked'&&!mailer.sendMenuBlocked) || (claim.kind==='contact_message'&&!mailer.sendContactMessage) || (claim.kind==='report_receipt'&&!mailer.sendReportReceipt) || (signingNotice&&!mailer.sendVenueSigningLost) || (claim.kind==='email_recovery'&&!mailer.sendEmailRecovery) || (claim.kind === 'operator_notice' && (!mailer.sendOperatorNotice || (ses && !validOperatorWarning(message))))) {
+    if ((claim.kind==='email_code'&&!mailer.sendEmailCode) || (claim.kind==='backup_downloaded'&&!mailer.sendBackupDownloaded) || (claim.kind==='menu_blocked'&&!mailer.sendMenuBlocked) || (claim.kind==='contact_message'&&!mailer.sendContactMessage) || (claim.kind==='report_receipt'&&!mailer.sendReportReceipt) || (signingNotice&&!mailer.sendVenueSigningLost) || (claim.kind==='email_recovery'&&!mailer.sendEmailRecovery) || (claim.kind === 'operator_notice' && (!mailer.sendOperatorNotice || (ses && !validOperatorWarning(message))))) {
       await this.#fail(claim, 'delivery_configuration', false);
       return true;
     }
@@ -366,7 +367,7 @@ export class EmailWorker {
     let onTimeout:(()=>void)|undefined;
     try {
       if(signal.aborted)throw new EmailDeliveryError('delivery_timeout');
-      const send = () => claim.kind==='backup_downloaded' ? mailer.sendBackupDownloaded!(message,context)
+      const send = () => claim.kind==='email_code' ? mailer.sendEmailCode!(message as AccountSignInCheck,context) : claim.kind==='backup_downloaded' ? mailer.sendBackupDownloaded!(message,context)
         : claim.kind==='menu_blocked' ? mailer.sendMenuBlocked!(message,context) : claim.kind==='contact_message' ? mailer.sendContactMessage!(message,context) : claim.kind==='report_receipt' ? mailer.sendReportReceipt!(message,context) : trialReminder ? this.#mailer.sendBillingTrialReminder!(message,context)
         : pauseNotice ? this.#mailer.sendPaidMailPause!(message,context) : signingNotice ? mailer.sendVenueSigningLost!(message,context) : claim.kind === 'owner_transfer' ? this.#sendOwnerTransfer(mailer,message as OwnerTransferMail,context) : claim.kind === 'operator_notice' ? mailer.sendOperatorNotice!(message,context) : claim.kind === 'email_change' || claim.kind === 'email_changed' ? this.#sendEmailChange(mailer,claim.kind,message,context) : claim.kind === 'sign_in_check' ? this.#sendCheck(mailer,message as AccountSignInCheck,context) : claim.kind === 'service_alert' ? this.#sendAlert(mailer,message as ServiceAlert,context) : claim.kind === 'verification' ? mailer.sendVerification(message as AccountEmail, context)
         : claim.kind === 'password_reset' ? mailer.sendPasswordReset(message as AccountEmail, context)
@@ -425,6 +426,7 @@ export class EmailWorker {
     return transaction(this.#pool,async client=>{
       if(!await this.#live(client,row,message)){await this.#finish(row,'cancelled',undefined,client);return false;}
       if(row.kind==='verification')await client.query('SELECT token_hash FROM signup_requests WHERE token_hash=$1 FOR SHARE',[row.token_hash]);
+      if(row.kind==='email_code')await client.query('SELECT token_hash FROM cloud_email_codes WHERE token_hash=$1 FOR SHARE',[row.token_hash]);
       if(row.kind==='email_change'){
         const pending=(await client.query('SELECT account_id FROM cloud_email_changes WHERE token_hash=$1',[row.token_hash])).rows[0];
         if(pending)await client.query('SELECT id FROM cloud_accounts WHERE id=$1 FOR SHARE',[pending.account_id]);
@@ -597,6 +599,8 @@ export class EmailWorker {
       return !!live && digest(live.password_hash)===live.password_fingerprint;
     }
     if (row.kind === 'backup_downloaded' || row.kind === 'password_changed' || row.kind === 'email_changed') return true;
+    if (row.kind === 'email_code') return !!(await client.query(`SELECT 1 FROM cloud_email_codes WHERE token_hash=$1 AND email=$2 AND ${emailCodeLive}`,
+      [row.token_hash, message.email])).rowCount;
     if (row.kind === 'verification') {
       return !!(await client.query(`SELECT 1 FROM signup_requests WHERE token_hash = $1 AND email = $2
         AND consumed_at IS NULL AND expires_at > clock_timestamp()`, [row.token_hash, message.email])).rowCount;

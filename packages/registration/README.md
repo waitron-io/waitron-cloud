@@ -258,6 +258,16 @@ subject to the approval protocol's final policy. Repeating `start` never extends
 An operation ID is scoped to its installation key; changing other binding fields is
 an error. A different installation cannot consume the request or its approval receipt.
 
+`EmailCodeStore` emails a six-digit code to a page connecting a box, whether or not the address has an
+account. `cloud_email_codes` keeps hashes of the browser's token and of token and code together, and
+the address. The code is worked out from the server's secret and the token, so it can be sent again
+after the queue has wiped the email. A code cannot be checked yet. When you deploy it, run the
+migration first, then update the email worker, then the web server: an older worker cancels these
+emails, or stops with `schema_incompatible` when it opens a new database connection. An older web
+server that is already running keeps working, but the older release's deployment will not start on
+this database: its migration job and the deployment's start check refuse. To go back, [recover the
+old release from its pre-upgrade backup](../../docs/database-recovery.md#recover-an-old-release-after-a-schema-upgrade).
+
 A setup request, where the box asks for a Cloud sign-in through `SetupPairingStore`, lasts
 one hour from its first `start`. Redeeming it moves its end to the end of the Cloud session.
 

@@ -31,6 +31,7 @@
   "country-feature-requests.test.ts": 51427,
   "database-template.test.ts": 2691,
   "diagnostics.test.ts": 40773,
+  "email-code.test.ts": 119333,
   "enrollment-config.test.ts": 7,
   "fiscal-registry-removed.test.ts": 4009,
   "forwarding-causes.test.ts": 46335,

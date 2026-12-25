@@ -151,7 +151,7 @@ hand-over](../deploy/one-host/README.md#hand-each-certificate-to-the-portal) wit
 
 Copy both files to the empty machine with `scp` and follow the [restore commands
 above](#rebuild-the-one-host-account-service-from-a-backup). A restore brings back sign-ins ended
-since the backup, unexpired sign-up and reset links, and business transfers cancelled since. **Before
+since the backup, unexpired sign-up and reset links and emailed codes, and business transfers cancelled since. **Before
 opening traffic**, end them all, along with remembered browsers and unfinished moves between cells, and
 raise every box's settings number. First run `date -u` on the new machine and check it against another
 clock. The settings number comes from this clock. If it is wrong, boxes can refuse this restore or a
@@ -164,6 +164,7 @@ DELETE FROM cloud_recognised_browsers;
 UPDATE cloud_factor_login_challenges SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_factor_enrolments SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_sign_in_checks SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
+UPDATE cloud_email_codes SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_email_changes SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE password_reset_requests SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
 UPDATE cloud_webauthn_ceremonies SET consumed_at = clock_timestamp() WHERE consumed_at IS NULL;
@@ -175,7 +176,8 @@ UPDATE installations SET configuration_revision =
 SQL
 ```
 
-If the command fails, nothing is changed: keep traffic closed until it succeeds. The last statement
+If the command fails, nothing is changed: keep traffic closed until it succeeds.
+A backup from before migration 129 has no `cloud_email_codes` table: leave that line out. The last statement
 matters when a box's settings changed after the backup, for example because its owner changed an address
 in the portal. The box refuses any reply with a lower settings number than it holds, so it would show
 Cloud as unavailable and could not renew its access, which lasts an hour. The new number is the current
@@ -256,7 +258,7 @@ name, and run it once by hand. Once the restore is accepted, delete the dump, it
 On 22 December 2026 a local rehearsal took 14 seconds from stopping the source to signing in with
 password and app code, with the commands run as one script on a Mac, a 16 MB database and a local
 folder in place of Amazon. It ran before the download commands were rewritten and before the passkey,
-sign-up and transfer statements were added. A script standing in for the paired box was accepted on the lease it held
+sign-up, emailed code and transfer statements were added. A script standing in for the paired box was accepted on the lease it held
 before the backup. Allow far longer for a real restore. A later rehearsal that day, with a real Waitron
 box and local stand-ins for Amazon, brought a guest menu back at its printed address within seconds of
 starting the menu, but only after the steps in [Open traffic](#open-traffic). It added 1000 to the

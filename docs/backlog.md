@@ -350,7 +350,7 @@ movement and outage behaviour against the [requirements and deliberate limits](b
 
 ## Cloud signup and business moves
 
-Qualify and enable Turnstile for public sign-up and password-reset email, reports and contact messages. The account
+Qualify and enable Turnstile for public sign-up, password-reset and code email, reports and contact messages. The account
 service and both test launchers support opt-in configuration. Deployments continue
 to use the existing email confirmation and connection, mailbox and domain limits
 until keys are set. Qualify the live widget with the portal's content security and
@@ -417,7 +417,8 @@ implementation or production evidence.
   connects the box without a second sign-in. Without the passkey, the password and the
   emailed code connect it, with a recovery code if any is unused; with an app, the password and
   the app's code or a recovery code. A first sign-in with one email
-  and one password is still to build.
+  and one password is still to build: Cloud can email its code, but cannot check it, and no
+  page asks for one.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous

@@ -23,6 +23,13 @@ export function mailDayTime(value: string | Date, locale: string, timeZone: stri
   return `${mailDay(value, locale, timeZone)} ${mailTime(value, locale, timeZone)}`;
 }
 
+/** "24 Dec 2026 at 10:45 CET" or «24 dic 2026 10:45 CET», in Madrid. */
+export function mailZonedTime(value: string, locale: 'en' | 'es'): string {
+  const timeZone = 'Europe/Madrid';
+  const zone = new Intl.DateTimeFormat('en-GB', {timeZone, timeZoneName: 'short'}).formatToParts(new Date(value)).find(part => part.type === 'timeZoneName')!.value;
+  return `${mailDay(value, locale, timeZone)} ${locale === 'es' ? '' : 'at '}${mailTime(value, locale, timeZone)} ${zone}`;
+}
+
 export function mailDateTime(value: string | Date, locale: 'en' | 'es'): string {
   const timeZone = 'Europe/Madrid';
   const day = mailDay(value, locale, timeZone), time = mailTime(value, locale, timeZone);

@@ -49,14 +49,14 @@ export function createTurnstileGuard(options: {
 }) {
   const {limiter, hostname, secret, fetcher} = options;
   let checking = 0;
-  return async (ip: string, action: 'signup' | 'password_reset' | 'report' | 'contact', token?: string) => {
+  return async (ip: string, action: 'signup' | 'password_reset' | 'email_code' | 'report' | 'contact', token?: string) => {
     const refused = new AccountHttpError(400, 'browser_check_failed');
     if (!token || token.length > 2048 || /\s/.test(token)) throw refused;
     // Reserve a slot before spending an attempt so a busy refusal leaves the allowance available.
     if (checking >= 4) throw new AccountHttpError(503, 'browser_check_failed');
     checking++;
     try {
-      // The public forms do not spend the checks that sign-up and password reset need.
+      // The public forms do not spend the checks that account emails need.
       const scope = action === 'report' || action === 'contact' ? 'turnstile-form-ip' : 'turnstile-ip';
       const allowance = await limiter.consume([{scope, subject: ip, limit: 20, windowSeconds: 900}]);
       if (!allowance.allowed) throw new AccountHttpError(429, 'rate_limited', allowance.retryAfterSeconds);

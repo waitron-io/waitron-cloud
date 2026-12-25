@@ -70,7 +70,7 @@ docker compose --env-file "$HOME/.config/waitron-one-host/.env" \
   run --rm --no-deps -T email-worker node packages/registration/src/email-worker-cli.ts --status
 ```
 
-Cloud sends a signup link to that address only. Anyone else who asks gets the same reply and no email, and a link sent earlier to another address stops working. The proxy learns that signup is open but not the address. Leave `CLOUD_SIGNUP_EMAIL` out of the file to keep signup closed: an empty or invalid value stops the account service at start. The worker exits if a mail setting is missing or malformed, and Compose keeps restarting it. The relay must follow the [worker's TLS and sign-in rules](../../docs/production-email-implementation.md#configure-the-worker).
+Cloud sends a signup link, or an emailed code for connecting a box, to that address only. Anyone else who asks gets the same reply and no email, and a link sent earlier to another address stops working. The proxy learns that signup is open but not the address. Leave `CLOUD_SIGNUP_EMAIL` out of the file to keep signup and emailed codes closed: an empty or invalid value stops the account service at start. The worker exits if a mail setting is missing or malformed, and Compose keeps restarting it. The relay must follow the [worker's TLS and sign-in rules](../../docs/production-email-implementation.md#configure-the-worker).
 
 While the address is set, a person invited to take over a business cannot create an account. You can name one address only.
 

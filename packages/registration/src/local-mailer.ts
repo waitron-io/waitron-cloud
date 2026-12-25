@@ -1,6 +1,7 @@
 import type {OwnerTransferMailer,OperatorNoticeMailer,EmailRecoveryMailer,PaidMailPauseMailer,MenuBlockedMailer,ContactMailer} from './email-outbox.ts';
 import type {EmailChangeMailer} from './account-security.ts';
 import type {SignInCheckMailer} from './sign-in-check.ts';
+import type {EmailCodeMailer} from './email-code.ts';
 import type {ServiceAlert,ServiceAlertMailer} from './service-alert.ts';
 import type { SignupMailer } from './signup.ts';
 import type { PasswordRecoveryMailer } from './password-recovery.ts';
@@ -9,7 +10,7 @@ import type { AccountEmail, AccountNotification, AccountSignInCheck, OwnerTransf
 import nodemailer from 'nodemailer';
 
 /** Development capture only; the SMTP host is fixed to loopback and has no production configuration. */
-export function createLocalAccountMailer(options: {port?: number; portalOrigin?: string} = {}): SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & SignInCheckMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer & ContactMailer & {sendBackupDownloaded?(message:AccountNotification):Promise<void>} {
+export function createLocalAccountMailer(options: {port?: number; portalOrigin?: string} = {}): SignupMailer & PasswordRecoveryMailer & ServiceAlertMailer & SignInCheckMailer & EmailCodeMailer & EmailChangeMailer & OperatorNoticeMailer & OwnerTransferMailer & EmailRecoveryMailer & PaidMailPauseMailer & MenuBlockedMailer & ContactMailer & {sendBackupDownloaded?(message:AccountNotification):Promise<void>} {
   const port = options.port ?? 1125;
   let origin: URL;
   try { origin = new URL(options.portalOrigin ?? 'http://localhost:3000'); }
@@ -42,6 +43,7 @@ export function createLocalAccountMailer(options: {port?: number; portalOrigin?:
     sendEmailChange: message => action('email_change', message),
     sendEmailChanged: message => action('email_changed', message),
     sendSignInCheck: message => action('sign_in_check', message),
+    sendEmailCode: message => action('email_code', message),
     sendVerification: message => action('verification', message),
     sendPasswordReset: message => action('password_reset', message),
     sendEmailRecovery: message => action('email_recovery', message),

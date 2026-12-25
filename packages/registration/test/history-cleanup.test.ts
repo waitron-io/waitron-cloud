@@ -606,6 +606,26 @@ test('mailbox cleanup deletes expired and used code rows but keeps a pending ema
   assert.deepEqual((await pool.query('SELECT token_hash FROM cloud_sign_in_checks')).rows,[{token_hash:hash('d')}]);
 });
 
+test('emailed code cleanup deletes expired and used rows but keeps a pending email and a live code', async () => {
+  const boundary = (await pool.query("SELECT clock_timestamp()-interval '30 seconds' AS cutoff")).rows[0].cutoff.toISOString();
+  const add = (token: string, startedMinutesAgo: number, consumedMinutesAgo: number | null) => pool.query(`INSERT INTO cloud_email_codes(token_hash,email,code_hash,created_at,sent_at,expires_at,consumed_at)
+    SELECT $1,'owner@example.test',$2,start,start,start+interval '30 minutes',statement_timestamp()-$4*interval '1 minute'
+    FROM (SELECT statement_timestamp()-$3*interval '1 minute' AS start) s`, [hash(token), hash('e'), startedMinutesAgo, consumedMinutesAgo]);
+  await add('a', 31, null); await add('b', 5, 2); await add('c', 31, null); await add('d', 0, null);
+  await pool.query(`INSERT INTO email_outbox(id,kind,token_hash,key_id,payload,expires_at)
+    VALUES($1,'email_code',$2,'key',decode('00','hex'),clock_timestamp()+interval '1 minute')`, [randomUUID(), hash('c')]);
+  const policy = parseHistoryCleanupPolicy({cutoffs: {emailCodes: boundary}, chunkSize: 10});
+  const left = async () => (await pool.query('SELECT token_hash FROM cloud_email_codes ORDER BY token_hash')).rows.map(row => row.token_hash);
+  const preview = await cleanup.run(policy, {apply: false});
+  assert.deepEqual([preview.categories.emailCodes?.eligible, preview.categories.emailCodes?.blocked], [2, 1]);
+  assert.equal((await left()).length, 4);
+  await cleanup.run(policy, {apply: true});
+  assert.deepEqual(await left(), [hash('c'), hash('d')]);
+  await pool.query("UPDATE email_outbox SET status='cancelled',payload=NULL,key_id=NULL,finished_at=clock_timestamp()");
+  await cleanup.run(policy, {apply: true});
+  assert.deepEqual(await left(), [hash('d')]);
+});
+
 
 const seedRelayProviderHistory = (scope = {venueId, installationId}) =>
   seedPaidHistory(pool, {accountId, organisationId, businessId, ...scope}, old, future);
