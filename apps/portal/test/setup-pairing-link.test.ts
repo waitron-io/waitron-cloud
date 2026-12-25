@@ -53,7 +53,7 @@ test('an authenticator sign-in for a request someone else took says the request 
   controller.challenge = {factorRequired: true, challengeToken: 'A'.repeat(43), expiresAt: '2030-01-01T00:00:00.000Z'};
   controller.proofCode = '123456';
   assert.equal(await controller.completeLogin(link), false);
-  assert.equal(controller.error, 'pairUnavailable');
+  assert.equal(controller.error, 'connectTaken');
 });
 
 test('the page never shows how long a request lasts', () => {

@@ -187,7 +187,7 @@ summary { cursor: pointer; }
 .authenticator canvas, .connect canvas { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
 .connect canvas { margin-inline: auto; }
 .connect h2 { font-size: 1.25rem; }
-.connect hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margin: .25rem 0 0; }
+form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margin: .25rem 0 0; }
 .connect-copied:empty { margin: 0; }
 .factor-secret, .factor-codes code { overflow-wrap: anywhere; font-family: var(--wt-font-family-mono); font-size: .9rem; }
 .factor-secret { display: block; }

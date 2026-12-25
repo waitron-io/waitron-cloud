@@ -6,7 +6,7 @@ import {cloudActionsScreen} from './cloud-actions-screen.ts';
 import {operatorVenuesScreen} from './operator-venues-screen.ts';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {billingScreen} from './billing-screen.ts';
-import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen} from './authenticator-screen.ts';
+import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen,connectingWithCode} from './authenticator-screen.ts';
 import {recoveryScreen} from './recovery-screen.ts';
 import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
@@ -58,7 +58,9 @@ export function screen(app: PortalApp) {
     ?? (app.path === '/connect' && !app.pairing.codeError && !app.pairing.businessError ? app.pairing.error : undefined)
     ?? (app.showTurnstile && app.turnstileUnavailable ? 'browserCheckFailed' : undefined);
   const passkeyRefusal = returnRow === 'passkey' ? c.pairUnavailable : signingIn && !returnRow && !refusal && app.passkeys.error ? c[app.passkeys.error] as string : '';
-  const refusalText = refusal ? c[refusal] as string : '';
+  // These pages have no code from the box to check, so they say only what happened.
+  const returnRefusal = c[app.authenticator.challenge ? app.connect.returnError : 'pairUnavailable'];
+  const refusalText = refusal === 'pairUnavailable' ? returnRefusal : refusal ? c[refusal] as string : '';
   let refusalShown = false;
   // Whichever row of buttons takes the line shows it. A page without one gets a row of its own below.
   const redLine = () => { refusalShown = true; return refusalText; };
@@ -144,10 +146,9 @@ export function screen(app: PortalApp) {
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
   const form = html`<form novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
-        ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.connect.active && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
         ${content}
         ${refusalText && !refusalShown && !logoutError ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
-        ${app.setupPairing && !app.connect.active ? html`<wt-form-actions class="in-place" .error=${returnRow === 'back' ? c.pairUnavailable : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
+        ${app.setupPairing && !app.connect.active ? html`${connectingWithCode(app) ? html`<hr>` : nothing}<wt-form-actions class="in-place" .error=${returnRow === 'back' ? returnRefusal : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}

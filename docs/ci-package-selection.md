@@ -76,11 +76,13 @@ for that table's source runs.
 To refresh portal’s table, take the basename and `durationMs` from each
 `# File duration:` record in all six portal jobs of one healthy hosted run.
 The portal table uses [run 43699590055](https://github.com/waitron-io/waitron-cloud/actions/runs/43699590055).
-For [account HTTP](../scripts/ci-account-http-durations.json), use two complete
-file inventories with passing test totals and keep the higher rounded value per file.
-The initial table uses [the #1489 PR retry](https://github.com/waitron-io/waitron-cloud/actions/runs/46182025685)
-and [the first merge attempt](https://github.com/waitron-io/waitron-cloud/actions/runs/46183621144),
-which reached the final counts before cancellation.
+The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
+`durationMs` of every file in the four account HTTP jobs of
+[run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).
+All 1,523 tests passed there, but job 3 was cancelled at eight minutes. The files of
+jobs 1 and 3 took 1.7 and 2.1 times as long there as in other runs of the same branch,
+so they weigh more here than they would in an even run.
+Account HTTP jobs stop after 12 minutes; other package jobs stop after eight.
 Test deadlines remain 120 seconds for portal and 30 for registration and account HTTP.
 
 Check discovery and packing with the focused runner tests.

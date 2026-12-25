@@ -55,7 +55,13 @@ export async function authenticatorResponse(c:Context,options: Options):Promise<
       await options.consume([{scope:'factor-complete-challenge',subject:challengeToken,...p.completeChallenge},
         {scope:'factor-complete-account',subject:candidate?.account_id??`unknown:${digest(challengeToken)}`,...p.completeAccount}]);
       const setup = setupPairingRequest(options.pool, options.setupPairing, body.setupPairing);
-      const credentials=await (recovery?options.login.completeRecoveryCheck(challengeToken,parsed as string,setup?.signIn):email?options.login.completeEmailCheck(challengeToken,parsed as string,body.rememberBrowser===true,setup?.firstMethod):options.login.complete(challengeToken,parsed as FactorProof,setup?.signIn));writeSessionCookies(c,options.secure,credentials);if('browserToken' in credentials)writeBrowserCookie(c,options.secure,credentials.browserToken as string);return c.json({accountId:credentials.accountId});
+      const answer=await (recovery?options.login.completeRecoveryCheck(challengeToken,parsed as string,setup?.signIn)
+        :!email?options.login.complete(challengeToken,parsed as FactorProof,setup?.signIn)
+        :setup?options.login.connectWithEmailCheck(challengeToken,parsed as string,body.rememberBrowser===true,setup)
+        :options.login.completeEmailCheck(challengeToken,parsed as string,body.rememberBrowser===true));
+      if('kind' in answer)return c.json({recoveryRequired:true,challengeToken:answer.challengeToken,expiresAt:answer.expiresAt},202);
+      writeSessionCookies(c,options.secure,answer);if('browserToken' in answer)writeBrowserCookie(c,options.secure,answer.browserToken as string);
+      return c.json({accountId:answer.accountId,...(setup?{setupTied:'setupTied' in answer?answer.setupTied:true}:{})});
     }
     exact(body,action==='/cancel'?['pendingToken']:action==='/activate'?['pendingToken','code']:[],['/begin','/activate'].includes(action)&&options.setupPairing?['setupPairing']:[]);
     bindsSetup=body.setupPairing!==undefined;

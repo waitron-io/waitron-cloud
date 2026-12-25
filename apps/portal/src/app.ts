@@ -95,6 +95,8 @@ export class PortalApp {
   #operatorSignin:{path:string;venueId?:string}|undefined;
   #passkeyOffered = false;
   #setupResumeAttempted = false;
+  /** Cloud has not yet said whether the last sign-in is tied to the request. */
+  #tieUnsure = false;
   #setupEndsAt = 0;
   #setupTimer: ReturnType<typeof setTimeout> | undefined;
   #setupReturn: Promise<boolean> | undefined;
@@ -468,7 +470,7 @@ export class PortalApp {
     if (this.connect.active) return this.connect.title();
     if (this.enrollmentPage) return c.enrollmentRequiredTitle;
     if (this.path === '/login' && this.factorCodes.length) return c.factorCodesTitle;
-    if (this.path === '/login' && this.authenticator.challenge) return 'emailRequired' in this.authenticator.challenge?(this.authenticator.proofKind==='recovery'&&!this.authenticator.challenge.rememberBrowserAllowed?c.factorRecovery:c.emailCheckTitle):c.factorTitle;
+    if (this.path === '/login' && this.authenticator.challenge) return 'recoveryRequired' in this.authenticator.challenge?c.factorRecovery:'emailRequired' in this.authenticator.challenge?(this.authenticator.proofKind==='recovery'&&!this.authenticator.challenge.rememberBrowserAllowed?c.factorRecovery:c.emailCheckTitle):c.factorTitle;
     if (this.setupPairing && this.path === '/login') return c.pairSetupSignIn;
     if(this.path==='/operator/actions')return c.cloudActionsTitle;
     if(this.path===operatorVenuesPath){
@@ -563,6 +565,7 @@ export class PortalApp {
         this.draw();
       });
     } else if (this.sessionPage) void this.session.check();
+    if (path === '/login' && this.#tieUnsure) void this.returnToSetup(false, true);
     this.#offerPasskeys();
   }
   follow(event: MouseEvent, path: string, skipCurrent = false) {
@@ -884,17 +887,24 @@ export class PortalApp {
     const reply = await this.#request<{returnUrl: string}>(cancel ? '/pairing/cancel' : '/pairing/authorize',
       cancel ? {requestId, state} : {...link});
     if (route !== this.#route) return;
+    if (!cancel) this.#tieUnsure = !reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500);
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, cancel)) return;
     this.pending = false;
-    // The method is saved, but its session has ended: the box is told, and a new sign-in there uses the method.
+    // The session has ended: the box is told, and the person starts again there.
     if (!reply.ok && reply.status === 401 && !cancel && this.connect.tied) { await this.returnToSetup(true); return; }
     if (!resume) { this.error = 'pairUnavailable'; this.returnRow = cancel ? 'back' : passkey ? 'passkey' : undefined; }
     this.draw();
     if (!resume) this.#focusRefusal();
   }
-  async #factorLoginResult(result:'authenticated'|'factor'|'reconcile'|false,route:number,previouslyAnonymous:boolean,bindsSetup=false) {
+  async #factorLoginResult(result:'authenticated'|'tied'|'factor'|'reconcile'|false,route:number,previouslyAnonymous:boolean,challenge?:AuthenticatorController['challenge']) {
+    if (this.setupPairing && result === 'tied') { this.connect.tie(true); await this.returnToSetup(); return; }
+    if (result === 'reconcile' && this.setupPairing && challenge) {
+      // The lost reply may have tied the sign-in, and only Cloud knows.
+      await this.returnToSetup(false, true);
+      if (route !== this.#route || this.pending) return;
+      if (!('emailRequired' in challenge)) result = false;
+    }
     if (this.setupPairing && (result === 'authenticated' || result === 'reconcile')) {
-      if (bindsSetup) { await this.returnToSetup(); return; }
       // An email or password-only session can enrol a stronger method. It connects the box only by saving the account's first method.
       history.replaceState({...history.state, setupEnrollment: true}, '', location.pathname);
       this.#setupResumeAttempted = true;
@@ -906,7 +916,7 @@ export class PortalApp {
       }
       return;
     }
-    if(result==='authenticated'){this.session.dispose();this.session=this.#session();this.navigate(this.#signedInPath());return;}
+    if(result==='authenticated'||result==='tied'){this.session.dispose();this.session=this.#session();this.navigate(this.#signedInPath());return;}
     if(result==='reconcile'){
       this.session.dispose();this.session=this.#session();await this.session.check();
       if(route!==this.#route)return;
@@ -918,12 +928,15 @@ export class PortalApp {
     if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     this.readFields();
     this.error = undefined;
+    if (this.#tieUnsure) {
+      const route = this.#route;
+      await this.returnToSetup(false, true);
+      if (route !== this.#route || this.pending) return;
+    }
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
     const challenge = this.authenticator.challenge;
-    const bindsSetup = !!challenge && (!('emailRequired' in challenge)
-      || (!challenge.rememberBrowserAllowed && this.authenticator.proofKind === 'recovery'));
     const result = await this.authenticator.completeLogin(this.setupPairing);
-    if (route === this.#route) await this.#factorLoginResult(result, route, previouslyAnonymous, bindsSetup);
+    if (route === this.#route) await this.#factorLoginResult(result, route, previouslyAnonymous, challenge);
   }
   async manageFactor(action:'begin'|'activate'|'regenerate'|'remove'|'cancel'|'refresh',passkeyRecovery=false){
     this.readFields();const route=this.#route;

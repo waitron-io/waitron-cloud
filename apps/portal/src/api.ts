@@ -2,7 +2,7 @@ import {validAccountBusinesses} from './account-businesses-controller.ts';
 import {validOwnerRecoveryResult} from './owner-recovery-controller.ts';
 import {validOwnerTransfer,validOwnerTransferList} from './owner-transfer-types.ts';
 import {translations} from './locale.ts';
-import {validPasswordLogin,validFactorStatus,validFactorEnrolment,validFactorChange} from './authenticator-types.ts';
+import {validPasswordLogin,validLoginCompletion,validFactorStatus,validFactorEnrolment,validFactorChange} from './authenticator-types.ts';
 import {validRecoveryDate,validRecoveryView} from './recovery-types.ts';
 import {validRemoteView,validRemoteDns,validGuestMenuView,validVenueEmail} from './remote-types.ts';
 import {validBackupPage,validBackupRangeStage} from './backup-types.ts';
@@ -98,7 +98,7 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/action-proof/email')return status===200&&!!value&&typeof value==='object'&&typeof (value as any).challengeToken==='string'&&/^[A-Za-z0-9_-]{43}$/.test((value as any).challengeToken)&&typeof (value as any).expiresAt==='string'&&Number.isFinite(Date.parse((value as any).expiresAt));
   if(path==='/action-proof/passkey/options')return status===200&&validAuthenticationOptions(value);
   if(path==='/login')return validPasswordLogin(value,status);
-  if((path==='/login/factor'||path==='/login/email'||path==='/login/recovery'))return validPasswordLogin(value,status)&&status===200;
+  if((path==='/login/factor'||path==='/login/email'||path==='/login/recovery'))return validLoginCompletion(value,status,path,body?.setupPairing!==undefined);
   if(path==='/authenticator')return status===200&&validFactorStatus(value);
   if(path==='/authenticator/begin')return status===200&&validFactorEnrolment(value);
   if(path==='/authenticator/activate'||path==='/authenticator/regenerate')return status===200&&validFactorChange(value,path==='/authenticator/activate'?'activate':'regenerate');

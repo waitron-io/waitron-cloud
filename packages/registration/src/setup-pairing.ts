@@ -30,6 +30,13 @@ export interface SetupPairingContext { requestId: string; state: string; codeCha
 type SetupSession = Pick<SessionCredentials, 'token' | 'accountId'>;
 export type SetupPairingSignIn = (client: PoolClient, session: SetupSession) => Promise<void>;
 export type SetupPairingFirstMethod = (client: PoolClient, session: SetupSession) => Promise<boolean>;
+export interface SetupPairingRequest {
+  /** Ties the session to the request. */
+  signIn: SetupPairingSignIn;
+  firstMethod: SetupPairingFirstMethod;
+  /** Refuses a request that is wrong, has ended or is taken. Lock the account first. */
+  live(client: PoolClient): Promise<void>;
+}
 
 interface Attempt {
   version: number;
@@ -103,16 +110,23 @@ async function requireNotEnded(client: PoolClient, row: Attempt) {
   if (!row.redeemed_at && (row.cancelled_at || row.expires_at <= await now(client))) throw new SetupRequestEndedError();
 }
 
-/** Locks the request for a sign-in made after it started, while nobody has taken it. */
-async function openRequest(client: PoolClient, context: SetupPairingContext, setup: SetupPairingAccess, who: SetupSession) {
+/** Locks the request while it lives and nobody has taken it. */
+async function liveRequest(client: PoolClient, context: SetupPairingContext, setup: SetupPairingAccess) {
   const row = await attempt(client, context.requestId, setup);
   checkContext(row, context);
   await requireNotEnded(client, row);
+  if (row.cloud_session_id) throw unavailable();
+  return row;
+}
+
+/** The same, for a sign-in made after the request started. */
+async function openRequest(client: PoolClient, context: SetupPairingContext, setup: SetupPairingAccess, who: SetupSession) {
+  const row = await liveRequest(client, context, setup);
   const session = (await client.query<SignIn>(`SELECT s.id,s.created_at,s.absolute_expires_at,
     s.action_security_revision,c.password_hash FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
     WHERE s.token_hash=$1 AND s.account_id=$2 AND s.ended_at IS NULL`,
   [codeHash(who.token), who.accountId])).rows[0];
-  if (!session || row.cloud_session_id || session.created_at < row.started_at) throw unavailable();
+  if (!session || session.created_at < row.started_at) throw unavailable();
   return {row, session};
 }
 
@@ -218,6 +232,12 @@ export class SetupPairingStore {
   readonly #pool: Pool;
 
   constructor(pool: Pool) { this.#pool = pool; }
+
+  /** What a sign-in that names this request may do with it. */
+  request(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingRequest {
+    return {signIn: this.signIn(context, setup), firstMethod: this.firstMethod(context, setup),
+      live: async client => { await liveRequest(client, context, setup); }};
+  }
 
   signIn(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingSignIn {
     return async (client, credentials) => {

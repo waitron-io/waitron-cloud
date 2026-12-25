@@ -31,8 +31,7 @@ function setupContext(input: unknown): SetupPairingContext {
 export function setupPairingRequest(pool: Pool, setup: Setup, value: unknown) {
   if (value === undefined) return;
   if (!setup) throw new AccountHttpError(400, 'invalid_input');
-  const store = new SetupPairingStore(pool), context = setupContext(value);
-  return {signIn: store.signIn(context, setup), firstMethod: store.firstMethod(context, setup)};
+  return new SetupPairingStore(pool).request(setupContext(value), setup);
 }
 
 export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants'];reconnect?:PairingStore['reconnect'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {

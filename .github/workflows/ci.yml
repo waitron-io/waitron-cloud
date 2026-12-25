@@ -322,7 +322,7 @@ jobs:
     if: needs.changes.outputs.packages == 'true'
     name: package (${{ matrix.package }}${{ matrix.shards && format(', shard {0}/{1}', matrix.shard, matrix.shards) || '' }})
     runs-on: ubuntu-latest
-    timeout-minutes: 8
+    timeout-minutes: ${{ matrix.package == '@waitron-cloud/account-http' && 12 || 8 }}
     strategy:
       fail-fast: false
       matrix: ${{ fromJSON(needs.changes.outputs.package_matrix) }}

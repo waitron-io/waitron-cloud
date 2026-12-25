@@ -367,8 +367,8 @@ test('a session that ended on the recovery codes goes to the box as expired, and
   assert.equal(await apps(f), 1);
 });
 
-test('an account that already has a passkey adds another, then signs in with one to connect the box', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {context, page} = opened;
+test('an account that already has a passkey connects the box with the password and the emailed code, and adds no method', async t => {
+  const kit = await setup(t), opened = await kit.open(), {f} = kit, {context, page, calls} = opened;
   const first = await addVirtualAuthenticator(context, page);
   await page.goto(f.origin + '/login');
   await kit.signIn(page);
@@ -381,15 +381,19 @@ test('an account that already has a passkey adds another, then signs in with one
   await context.clearCookies();
   await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
 
-  await page.goto((await kit.start()).authorizationUrl);
+  const {requestId, authorizationUrl} = await kit.start(), saved = 'SELECT id,credential_id FROM cloud_passkeys';
+  const before = (await f.db.pool.query(saved)).rows;
+  await page.goto(authorizationUrl);
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
+  calls.length = 0;
   await kit.signIn(page);
-  await page.getByText(c.pairSetupSignInAgain, {exact: true}).waitFor();
-  await prepareBrowserActionWindow(f, page);
-  await press(page, c.passkeyAdd);
-  await heading(page, c.pairSetupSignIn);
-  assert.equal(await count(f, 'cloud_passkeys'), 2);
-  await press(page, c.passkeySignIn);
-  assert.ok((await returned(page)).get('code'));
+  const answer = await returned(page);
+  assert.ok(answer.get('code'));
+  assert.deepEqual([answer.get('request_id'), answer.get('error')], [requestId, null]);
+  assert.equal(before.length, 1);
+  assert.deepEqual((await f.db.pool.query(saved)).rows, before);
+  assert.equal(await apps(f), 0);
+  assert.equal(calls.some(path => path.startsWith('/passkeys/registration') || path.startsWith('/authenticator')), false);
 });
 
 test('the app button works while its key loads, and the key page names its font and says what copying did', async t => {
@@ -426,6 +430,121 @@ test('a wrong app code is said under its field, and the same key still connects'
   await fillAppCode(page);
   await press(page, c.continue);
   await press(page, c.factorCodesSaved);
+  assert.ok((await returned(page)).get('code'));
+});
+
+/** The app-code page of a second box, for an account whose app was made while the first one connected. */
+async function atAppCode(t: Parameters<typeof setup>[0], clockAhead = 0) {
+  const kit = await atFirstMethod(t), {context, page, email} = kit;
+  await press(page, c.connectUseApp);
+  const secret = await fillAppCode(page);
+  await press(page, c.continue);
+  await heading(page, c.factorCodesTitle);
+  const codes = await page.locator('.factor-codes code').allTextContents();
+  await press(page, c.factorCodesSaved);
+  await returned(page);
+  await context.clearCookies();
+  if (clockAhead) await page.clock.install({time: Date.now() + clockAhead});
+  await page.goto((await kit.start()).authorizationUrl);
+  await page.getByLabel(c.email).fill(email);
+  await page.locator('input[name=password]').fill('A synthetic setup owner password');
+  await press(page, c.login);
+  await heading(page, c.factorTitle);
+  const send = async (code: string) => { await page.locator('input[name=factorProof]').fill(code); await press(page, c.factorVerify); };
+  const right = () => actionTestTotp(secret, 1), wrong = () => right().replace(/^./, first => String((Number(first) + 1) % 10));
+  return {...kit, send, codes, right, wrong};
+}
+test('a wrong app code at sign-in is said under its field, and the right one then connects the box', async t => {
+  const {page, send, right} = await atAppCode(t);
+  await send(right().replace(/^./, first => String((Number(first) + 1) % 10)));
+  await field(page, 'factorProof').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await page.waitForFunction(() => document.querySelector('wt-input[name=factorProof]')?.shadowRoot?.activeElement?.matches('input'));
+  assert.deepEqual(await redLines(page), []);
+  await send(right());
+  assert.ok((await returned(page)).get('code'));
+});
+test('while a box connects, a malformed app or recovery code gets the same sentence as a wrong one, and nothing is sent', async t => {
+  const {page, calls, send} = await atAppCode(t), input = field(page, 'factorProof');
+  calls.length = 0;
+  for (const [kind, malformed] of [['totp', '12345'], ['recovery', 'ABC']] as const) {
+    await page.locator('main select').selectOption(kind);
+    await send(malformed);
+    await input.locator('[aria-invalid=true]').waitFor();
+    assert.deepEqual([await input.getByText(c.connectCodeWrong, {exact: true}).count(), await input.getByText(c.factorCodeInvalid, {exact: true}).count()], [1, 0], kind);
+    await page.locator('input[name=factorProof]').fill('1');
+    await input.getByText(c.connectCodeWrong, {exact: true}).waitFor({state: 'detached'});
+  }
+  assert.deepEqual(calls.filter(path => path.startsWith('/login')), []);
+});
+test('while a box connects, the app-code page has the red star on its field and the thin line above the cancel link', async t => {
+  const {page} = await atAppCode(t), input = field(page, 'factorProof');
+  assert.equal(await input.getByText(c.factorProof, {exact: true}).count(), 1);
+  assert.equal(await input.evaluate((element: HTMLElement & {required: boolean}) => element.required), true);
+  assert.deepEqual(await page.locator('form hr').evaluateAll(lines => lines.map(line => line.nextElementSibling?.querySelector('.text-button')?.textContent?.trim())), [c.pairSetupBack]);
+});
+test('the app-code page says that someone else took the request, also when cancelling is refused', async t => {
+  const {page, send} = await atAppCode(t);
+  for (const path of ['login/factor', 'pairing/cancel'])
+    await page.route('**/api/account/' + path, route => route.fulfill({status: 400, json: {error: 'pairing_unavailable'}}));
+  await send('123456');
+  await page.getByText(c.connectTaken, {exact: true}).waitFor();
+  assert.deepEqual(await redLines(page), [c.connectTaken]);
+  await page.locator('input[name=factorProof]').fill('1');
+  await Promise.all([page.waitForResponse('**/pairing/cancel'), press(page, c.pairSetupBack)]);
+  await page.getByText(c.connectTaken, {exact: true}).waitFor();
+  assert.equal(await page.getByText(c.pairUnavailable, {exact: true}).count(), 0);
+});
+
+test('an app code refused five minutes after its page opened says that the sign-in has expired, whatever the device clock reads', async t => {
+  const {page, send, wrong} = await atAppCode(t, 10 * minute);
+  await send(wrong());
+  await field(page, 'factorProof').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await page.clock.setSystemTime(Date.now() + 15 * minute);
+  await send(wrong());
+  await page.locator('.form-message').filter({hasText: c.connectSignInExpired}).waitFor();
+  assert.deepEqual([await redLines(page), await page.getByText(c.connectCodeWrong, {exact: true}).count()], [[c.connectSignInExpired], 0]);
+  await press(page, c.factorRestart);
+  await heading(page, c.pairSetupSignIn);
+});
+for (const [name, reply] of [['no connection', 0], ['a service that is down', 503]] as const)
+  test(`the app-code page stays and says only what happened: ${name}, and the next press connects`, async t => {
+    const {page, send, right} = await atAppCode(t);
+    await page.route('**/api/account/**', route => reply ? route.fulfill({status: reply, json: {error: 'temporarily_unavailable'}}) : route.abort('internetdisconnected'));
+    await send(right());
+    await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+    await page.locator('#submit:not([loading])').waitFor();
+    assert.deepEqual(await redLines(page), [c.requestFailed]);
+    await heading(page, c.factorTitle);
+    await page.unroute('**/api/account/**');
+    await send(right());
+    assert.ok((await returned(page)).get('code'));
+  });
+for (const next of ['answered', 'lost'] as const)
+  test(`an app code whose reply is lost goes on to the box, with the next call ${next}`, async t => {
+    const {f, page, calls, send, right} = await atAppCode(t);
+    if (next === 'lost') await page.route('**/api/account/pairing/authorize', route => route.abort('internetdisconnected'), {times: 1});
+    f.loseAccountReply('/login/factor', 'body');
+    calls.length = 0;
+    await send(right());
+    if (next === 'lost') {
+      await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
+      await press(page, c.factorVerify);
+    }
+    assert.ok((await returned(page)).get('code'));
+    assert.deepEqual(calls.filter(path => /login|pairing/.test(path)),
+      ['/login/factor', '/pairing/authorize', ...next === 'lost' ? ['/pairing/authorize'] : []]);
+  });
+test('on the app-code page a refused recovery code stays in the field, and a refused app code does not', async t => {
+  const {page, send, codes, wrong} = await atAppCode(t), input = page.locator('input[name=factorProof]');
+  const refused = () => field(page, 'factorProof').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await send(wrong());
+  await refused();
+  assert.equal(await input.inputValue(), '');
+  await page.locator('main select').selectOption('recovery');
+  await send('AB'.repeat(16));
+  await refused();
+  assert.equal(await input.inputValue(), 'AB'.repeat(16));
+  await send(codes[0]!);
   assert.ok((await returned(page)).get('code'));
 });
 

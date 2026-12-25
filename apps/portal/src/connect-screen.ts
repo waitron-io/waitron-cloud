@@ -47,7 +47,7 @@ function page(app: PortalApp, redLine: () => string) {
     const appOn = f.status?.active;
     return html`${appOn ? html`<p role="status">${c.factorOn}</p><p>${c.connectCodesLost}</p>`
       : keys.notice ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
-      <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(appOn ? c.continue : c.retry, () => app.returnToSetup(), {primary: true, loading: app.pending})}</wt-form-actions>${cancel}`;
+      <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(appOn ? c.continue : app.pending ? c.wait : c.retry, () => app.returnToSetup(), {primary: true, loading: app.pending})}</wt-form-actions>${cancel}`;
   }
   if (!proof.status) return html`${proof.error
     ? html`<wt-form-actions class="in-place" stacked .error=${sentence(app, proof.error)}>${button(c.retry, () => proof.load(), {primary: true})}</wt-form-actions>`

@@ -61,7 +61,10 @@ Use a Cloud account with a passkey or authenticator app. If you need
 an account, choose **Create an account**. When the account is ready, sign in
 from the original setup tab and add a passkey or authenticator app. Saving your first
 passkey returns you to Waitron. With an app, save the recovery codes and choose the button
-under them. You do not sign in again. The request lasts one hour. When it
+under them. You do not sign in again. If the account has a passkey that you cannot use here,
+sign in with your password. Cloud then asks for the app's code or a recovery code if the account
+has an app. Without an app it asks for the emailed code, and then for a recovery code if any is
+unused. The request lasts one hour. When it
 ends, the page returns to the box by itself, or after you confirm that you saved your
 recovery codes if they are on screen. Then start again from Waitron.
 The same tab returns to your box and Cloud files the saved venue under the
