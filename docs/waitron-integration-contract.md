@@ -221,6 +221,30 @@ has a passkey or app. For either app call, a session that
 has timed out gets `401 session_expired` and one that has ended gets `401 unauthenticated`. If the tied
 session ends before the return, cancelling the request sends the box `error=expired`.
 
+#### Connecting a box without the passkey
+
+An owner whose passkey is not at hand can connect a box with the password and what the account
+still has. The portal page adds `setupPairing` to the call that completes the password sign-in:
+
+| Besides the passkey | Call after `POST /login` | What connects the box |
+| --- | --- | --- |
+| No app, no unused recovery codes | `POST /login/email` | The emailed code |
+| Unused recovery codes, no app | `POST /login/email`, then `POST /login/recovery` | The emailed code, then one recovery code |
+| An app | `POST /login/factor` | The app's code or an unused recovery code; no email is sent |
+
+In the second case `/login/email` answers 202 with `recoveryRequired: true`, `challengeToken` and
+`expiresAt`, and no cookies. Send that token to `/login/recovery` within five minutes. With
+`setupPairing`, Cloud accepts a recovery code only with that token; otherwise it answers
+`401 credentials_invalid`, uses no code and opens no session.
+
+Every 200 reply to a call that carried `setupPairing` says in `setupTied` whether the session was tied
+to the request. If it is `true`, ask for the return code. It is `false` for an account with neither
+a passkey nor an app, which connects by saving its first one. A request that is wrong, has ended or is
+held by another session opens no session.
+
+Connecting this way gives the session no fresh proof: changing how the owner signs in, or approving
+another box, still asks for it.
+
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
 

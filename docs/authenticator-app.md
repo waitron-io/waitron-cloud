@@ -4,7 +4,7 @@ For a password-only account, a new browser needs an emailed code. If you choose
 **Remember this browser (30 days)**, that browser can then use your password alone.
 Keep the choice off on a shared browser. Password reset forgets every recognised browser. You can add an optional
 authenticator app from **Account**, then use its six-digit code or a saved recovery
-code when signing in with your password. Passkey sign-in remains available separately. If you have a passkey, you can also create recovery codes under **Passkeys** after verifying your security changes. After entering your email and password, choose **Recovery code** to use one instead of the emailed code. You do not need an authenticator app for this.
+code when signing in with your password. Passkey sign-in remains available separately. If you have a passkey, you can also create recovery codes under **Passkeys** after verifying your security changes. After entering your email and password, choose **Recovery code** to use one instead of the emailed code. You do not need an authenticator app for this. While you connect a Waitron box, a recovery code does not replace the emailed code: if you have unused codes and no app, Cloud asks for one after it.
 
 If your country service requires sign-in protection, you see **Set up sign-in
 protection** after signing in. Add a passkey or activate an authenticator app before
@@ -125,7 +125,7 @@ Recovery codes may also use four groups of eight characters separated by hyphens
 | Request | Body and authority | Successful reply |
 | --- | --- | --- |
 | POST `/login` | Email and password | 200 with account ID and cookies, or 202 with `factorRequired:true` (app) or `emailRequired:true` (a new password-only browser or passkey password fallback), `challengeToken`, `expiresAt` and no cookies |
-| POST `/login/recovery` | Email-step `challengeToken`, saved recovery `code`, exact Origin | 200 with account ID and session cookies; no browser-recognition cookie |
+| POST `/login/recovery` | Email-step `challengeToken`, saved recovery `code`, exact Origin; [to connect a box](waitron-integration-contract.md#connecting-a-box-without-the-passkey), the token from the emailed code's reply | 200 with account ID and session cookies; no browser-recognition cookie |
 | POST `/login/factor` | `challengeToken`, `proof`, exact Origin | 200 with account ID and cookies |
 | GET `/action-proof` | Live session | Available methods and `freshUntil`, or null when verification is needed |
 | POST `/action-proof/email` | Exact Origin, live session and CSRF; no enrolled method | Five-minute emailed challenge; no session cookie |

@@ -1,6 +1,9 @@
 export type FactorProof={kind:'totp'|'recovery';code:string};
 export type FactorChallenge={factorRequired:true;challengeToken:string;expiresAt:string};
 export type EmailChallenge={emailRequired:true;challengeToken:string;expiresAt:string;rememberBrowserAllowed?:true};
+/** The emailed code was right, and connecting the box takes one of the account's recovery codes too. */
+export type RecoveryChallenge={recoveryRequired:true;challengeToken:string;expiresAt:string};
+export type LoginCompletion={accountId:string;setupTied?:boolean}|RecoveryChallenge;
 export type PasswordLogin={accountId:string}|FactorChallenge|EmailChallenge;
 export type FactorStatus={active:boolean;version:number;recoveryCodesRemaining:number;available:boolean};
 export type FactorEnrolment={pendingToken:string;secret:string;uri:string;expiresAt:string};
@@ -14,6 +17,12 @@ export function validPasswordLogin(value:unknown,status:number):value is Passwor
   if(status===200)return exact(value,['accountId'])&&typeof value.accountId==='string'&&value.accountId.length>0;
   return status===202&&token(value.challengeToken)&&date(value.expiresAt)&&
     (exact(value,['factorRequired','challengeToken','expiresAt'])&&value.factorRequired===true||(exact(value,['emailRequired','challengeToken','expiresAt'])||exact(value,['emailRequired','challengeToken','expiresAt','rememberBrowserAllowed'])&&value.rememberBrowserAllowed===true)&&value.emailRequired===true);
+}
+/** A sign-in that names a box's request is told whether it was tied to it. */
+export function validLoginCompletion(value:unknown,status:number,path:string,forSetup:boolean):value is LoginCompletion {
+  if(!object(value))return false;
+  if(status===202)return forSetup&&path==='/login/email'&&exact(value,['recoveryRequired','challengeToken','expiresAt'])&&value.recoveryRequired===true&&token(value.challengeToken)&&date(value.expiresAt);
+  return status===200&&exact(value,forSetup?['accountId','setupTied']:['accountId'])&&typeof value.accountId==='string'&&value.accountId.length>0&&(!forSetup||typeof value.setupTied==='boolean');
 }
 export function validFactorStatus(value:unknown):value is FactorStatus {
   return object(value)&&exact(value,['active','version','recoveryCodesRemaining','available'])&&typeof value.active==='boolean'&&typeof value.available==='boolean'

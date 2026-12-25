@@ -222,7 +222,7 @@ or migration is needed.
 202 with `emailRequired:true`, `challengeToken` and `expiresAt`, without cookies.
 Send `POST /login/email {"challengeToken":"<browser challenge>","code":"000123"}`
 from the exact portal origin. A valid code returns 200 with the account ID and session
-cookies. For a passkey fallback, send a saved code to `/login/recovery` with the same challenge and `code` fields instead. This never remembers the browser. To remember that browser, add `"rememberBrowser":true` to this completion.
+cookies. For a passkey fallback, send a saved code to `/login/recovery` with the same challenge and `code` fields instead. This never remembers the browser. A sign-in that [connects a box](../../docs/waitron-integration-contract.md#connecting-a-box-without-the-passkey) needs the emailed code first. To remember that browser, add `"rememberBrowser":true` to this completion.
 The response sets a 30-day HttpOnly cookie, `__Host-cloud_browser` on HTTPS or
 `cloud_browser` in local HTTP tests. It cannot replace an app code or passkey fallback's
 email check. Cloud stores the cookie's hash with the account and expiry.

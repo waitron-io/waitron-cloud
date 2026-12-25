@@ -268,6 +268,11 @@ lives, the emailed code from a sign-in that named it, or one asked for in that s
 proof for that first method only. A session older than the request cannot use it. The save itself
 refuses to tie a later method, and then saves nothing.
 
+On an account with a passkey and no app, `connectWithEmailCheck` ties the sign-in to the request. If
+the account has unused recovery codes it opens no session and adds a second `cloud_sign_in_checks`
+row instead. That row's `code_hash` holds a value that no emailed code can match, and
+`completeRecoveryCheck` takes a recovery code for a request only on such a row.
+
 `approveLocal` and `approveCloud` persist the approvals. For a new registration,
 `complete` locks the request, checks both approvals and current permission, and records it in the
 same transaction as its venue, installation and service rows. Permission rows remain

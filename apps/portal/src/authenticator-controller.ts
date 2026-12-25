@@ -2,12 +2,12 @@ import type {SetupPairingLink} from './links.ts';
 import {bodyRefusal} from './body-refusal.ts';
 import {accountRequest,type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
-import type {EmailChallenge,FactorChallenge,FactorChange,FactorEnrolment,FactorProof,FactorStatus,PasswordLogin} from './authenticator-types.ts';
+import type {EmailChallenge,FactorChallenge,FactorChange,FactorEnrolment,FactorProof,FactorStatus,LoginCompletion,PasswordLogin,RecoveryChallenge} from './authenticator-types.ts';
 type Request=<T>(path:string,body?:Record<string,unknown>)=>Promise<ApiResult<T>>;
 const normaliseCode=(code:string)=>code.replace(/\s/g,'');
 const validCode=(code:string,kind:FactorProof['kind'])=>kind==='totp'?/^\d{6}$/.test(code):/^(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{8}){3})$/.test(code);
 export class AuthenticatorController {
-  challenge:FactorChallenge|EmailChallenge|undefined;
+  challenge:FactorChallenge|EmailChallenge|RecoveryChallenge|undefined;
   enrolment:FactorEnrolment|undefined;
   status:FactorStatus|undefined;
   password='';proofKind:FactorProof['kind']='totp';proofCode='';confirmation='';
@@ -38,7 +38,7 @@ export class AuthenticatorController {
     }
   }
   #start(){if(this.pending||this.waiting)return undefined;this.pending=true;this.error=undefined;this.requiredField=undefined;this.#changed();return this.#generation;}
-  #required(error:'requiredPassword'|'factorCodeRequired'|'factorCodeInvalid'|'factorConfirmationInvalid',field:NonNullable<AuthenticatorController['requiredField']>){if(!this.pending&&!this.waiting){this.error=error;this.requiredField=field;this.#changed();}return false as const;}
+  #required(error:'requiredPassword'|'factorCodeRequired'|'factorCodeInvalid'|'factorConfirmationInvalid'|'connectCodeWrong',field:NonNullable<AuthenticatorController['requiredField']>){if(!this.pending&&!this.waiting){this.error=error;this.requiredField=field;this.#changed();}return false as const;}
   async startLogin(email:string,password:string,locale?:'en'|'es'):Promise<'authenticated'|'factor'|'reconcile'|false>{
     const generation=this.#start();if(generation===undefined)return false;
     this.challenge=undefined;this.proofKind='totp';this.#clearInput();
@@ -47,17 +47,29 @@ export class AuthenticatorController {
     if(result.ok){if('challengeToken' in result.value){this.challenge=result.value;this.#changed();return 'factor';}this.#changed();return 'authenticated';}
     this.#failure(result,false,'factorSignIn');if(this.error==='factorUnavailable')this.error=result.status===400?'invalid':'unavailable';this.#changed();return result.status===0||result.status>=500?'reconcile':false;
   }
-  async completeLogin(setupPairing?:SetupPairingLink):Promise<'authenticated'|'reconcile'|false>{
+  async completeLogin(setupPairing?:SetupPairingLink):Promise<'authenticated'|'tied'|'factor'|'reconcile'|false>{
     const code=normaliseCode(this.proofCode);if(!this.challenge)return false;if(!code)return this.#required('factorCodeRequired','proof');
     const email='emailRequired' in this.challenge;
-    const recovery='emailRequired' in this.challenge&&!this.challenge.rememberBrowserAllowed&&this.proofKind==='recovery';
-    if(!validCode(code,email&&!recovery?'totp':this.proofKind))return this.#required('factorCodeInvalid','proof');
+    const step='recoveryRequired' in this.challenge;
+    const recovery=step||'emailRequired' in this.challenge&&!this.challenge.rememberBrowserAllowed&&this.proofKind==='recovery';
+    if(!validCode(code,recovery?'recovery':email?'totp':this.proofKind))return this.#required(step?'connectCodeWrong':'factorCodeInvalid','proof');
     const generation=this.#start();if(generation===undefined)return false;
-    const body={challengeToken:this.challenge.challengeToken,...(email?{code,...(!recovery&&this.rememberBrowser?{rememberBrowser:true}:{})}:{proof:{kind:this.proofKind,code}}),...(setupPairing ? {setupPairing} : {})};this.#clearInput();
-    const result=await this.#request<{accountId:string}>(email?(recovery?'/login/recovery':'/login/email'):'/login/factor',body);
+    const body={challengeToken:this.challenge.challengeToken,...(email||recovery?{code,...(!recovery&&this.rememberBrowser?{rememberBrowser:true}:{})}:{proof:{kind:this.proofKind,code}}),...(setupPairing ? {setupPairing} : {})};this.#clearInput();
+    const result=await this.#request<LoginCompletion>(recovery?'/login/recovery':email?'/login/email':'/login/factor',body);
     if(generation!==this.#generation)return false;this.pending=false;
-    if(result.ok){this.challenge=undefined;this.#changed();return 'authenticated';}
+    if(result.ok){
+      const {value}=result;
+      this.challenge='recoveryRequired' in value?value:undefined;this.#changed();
+      return 'recoveryRequired' in value?'factor':value.setupTied?'tied':'authenticated';
+    }
     this.#failure(result,false,'factorVerify');
+    if(step){
+      // The code is long and shown once, so a refusal leaves it in the field.
+      this.proofCode=code;
+      if(result.status===401)this.requiredField='proof';
+      this.error=result.status===401?'connectCodeWrong':result.status===429?'limited':result.code==='pairing_unavailable'?'connectTaken':'requestFailed';
+      this.#changed();return result.status===0||result.status>=500?'reconcile':false;
+    }
     // An uncertain completion may have consumed its proof; only a session read can reconcile it.
     if(result.status===0||result.status>=500){this.challenge=undefined;this.error='factorLoginUncertain';this.#changed();return 'reconcile';}
     if(result.status===401&&email){this.error='emailCheckInvalid';this.#changed();return false;}
