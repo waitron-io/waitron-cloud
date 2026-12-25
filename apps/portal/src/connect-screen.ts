@@ -5,15 +5,27 @@ import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-spinner';
 import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import type {PortalApp} from './app.ts';
+import type {Copy} from './locale.ts';
 import {confirmationField, factorQrCode} from './authenticator-screen.ts';
 
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
 }
+/** These pages have no list, settings or code to check, so a failure says only what happened. */
+function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined): string {
+  if (!error) return '';
+  if (error === 'pairUnavailable') return c.connectTaken;
+  return error === 'limited' || error === 'connectNewKey' || error === 'passkeyUnavailable' && connect.prompted ? c[error] : c.requestFailed;
+}
 function page(app: PortalApp, redLine: () => string) {
   const c = app.copy, f = app.authenticator, keys = app.passkeys, flow = app.connect;
   const busy = app.pending || f.pending || keys.actionPending || !!f.waiting || !!keys.waiting;
-  const refusal = () => redLine() || (keys.error ? c[keys.error] : f.error && !f.requiredField ? c[f.error] : '');
+  const refusal = () => {
+    if (redLine()) return c[flow.returnError];
+    const error = keys.error ?? (f.requiredField ? undefined : f.error);
+    // Cloud wants the emailed code, which the page asks for next.
+    return error === 'actionProofUnavailable' ? '' : sentence(app, error);
+  };
   const button = (label: string, action: () => Promise<unknown> | void, options: {id?: string; primary?: boolean; loading?: boolean} = {}) =>
     html`<wt-button id=${options.id ?? nothing} variant=${options.primary ? 'primary' : 'secondary'} .disabled=${busy} .loading=${!!options.loading}
       @click=${() => { void action(); }}>${label}</wt-button>`;
@@ -21,7 +33,7 @@ function page(app: PortalApp, redLine: () => string) {
     <ul class="factor-codes">${app.factorCodes.map(code => html`<li><code>${code}</code></li>`)}</ul>
     <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(c.connectCodesDownload, () => flow.downloadCodes())}
       ${button(c.factorCodesSaved, () => flow.finish(), {id: 'submit', primary: true, loading: app.pending})}</wt-form-actions>`;
-  const cancel = html`<hr><wt-form-actions class="in-place" .error=${app.error === 'pairUnavailable' && app.returnRow === 'back' ? c.pairUnavailable : ''}>
+  const cancel = html`<hr><wt-form-actions class="in-place" .error=${app.error === 'pairUnavailable' && app.returnRow === 'back' ? c[flow.returnError] : ''}>
     <button type="button" slot="start" class="text-button" ?disabled=${app.pending || keys.pending || f.pending}
       @click=${() => { void app.returnToSetup(true); }}>${c.connectCancel}</button></wt-form-actions>`;
   if (f.enrolment) return html`<p>${c.connectAppHelp}</p>
@@ -40,10 +52,10 @@ function page(app: PortalApp, redLine: () => string) {
   }
   const proof = app.actionProof;
   if (!proof.status) return html`${proof.error
-    ? html`<wt-form-actions class="in-place" stacked .error=${c[proof.error]}>${button(c.retry, () => proof.load(), {primary: true})}</wt-form-actions>`
+    ? html`<wt-form-actions class="in-place" stacked .error=${sentence(app, proof.error)}>${button(c.retry, () => proof.load(), {primary: true})}</wt-form-actions>`
     : html`<wt-spinner .label=${c.checking}></wt-spinner>`}${cancel}`;
   const canMakePasskey = keys.supported !== false;
-  return html`${canMakePasskey ? html`<p>${c.connectPasskeyHelp}</p><p>${c.connectPasskeyShared}</p>` : html`<p role="status">${c.passkeyUnsupported}</p>`}
+  return html`${canMakePasskey ? html`<p>${c.connectPasskeyHelp}</p><p>${c.connectPasskeyShared}</p>` : html`<p role="status">${c.connectNoPasskeys}</p>`}
     ${keys.notice && keys.notice !== 'passkeyUnsupported' ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
     ${app.provingFirstMethod ? accountActionProofScreen(app, 2) : nothing}
     <wt-form-actions class="in-place" stacked .error=${refusal()}>

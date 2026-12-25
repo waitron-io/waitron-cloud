@@ -1,3 +1,4 @@
+import type {ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
 import type {Copy} from './locale.ts';
@@ -10,12 +11,22 @@ export class ConnectController {
   tied = false;
   codesSaved = false;
   copied: keyof Copy | undefined;
+  /** Why the last return to the box, or its cancellation, failed. */
+  returnError: 'connectTaken' | 'limited' | 'requestFailed' = 'requestFailed';
+  /** Cloud has sent what the passkey prompt needs and refused nothing since, so a failure is the device's own. */
+  prompted = false;
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
   readonly #app: PortalApp;
   constructor(app: PortalApp) { this.#app = app; }
   reset() { this.tied = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
+  /** The shared controllers use one sentence for several of Cloud's answers, which these pages tell apart. */
+  heard(path: string, reply: ApiResult<unknown>) {
+    if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path === '/passkeys/registration/options' || this.prompted);
+    if (path.startsWith('/pairing/')) this.returnError = reply.ok ? 'requestFailed' : reply.status === 429 ? 'limited'
+      : reply.code === 'pairing_unavailable' || reply.code === 'permission_denied' ? 'connectTaken' : 'requestFailed';
+  }
   /** This sign-in is giving the account a method, also after a reload. */
   get enrolling() { return this.#app.path === '/login' && history.state?.setupEnrollment === true; }
   /** The pages that give the account its first passkey or app, and connect the box with it. */
@@ -86,18 +97,26 @@ export class ConnectController {
     // The controller has checked that the session lives, so Cloud refused the code itself.
     if (f.error === 'credentials') { f.error = 'connectCodeWrong'; f.requiredField = 'confirmation'; }
     const error = f.error;
-    if (result === 'reconcile' || error === 'factorSetupUnavailable') {
+    // Cloud answers too many wrong codes as invalid input.
+    const lapsed = error === 'factorSetupUnavailable' || error === 'factorCheckSettings';
+    if (result === 'reconcile' || lapsed) {
       this.#unsure = true;
+      f.enrolment = undefined;
       await f.load();
       if (!current()) return;
       if (f.status?.active) { this.tie(); this.#show(); return; }
     }
-    if (error === 'factorSetupUnavailable') {
+    if (lapsed) {
       this.copied = undefined;
       await f.begin(app.setupPairing);
       if (!current()) return;
     }
-    f.error ??= error;
+    f.error ??= lapsed ? 'connectNewKey' : error;
+    if (f.error === 'actionProofUnavailable') {
+      f.enrolment = undefined;
+      await this.#prove(true, current);
+      return;
+    }
     this.#show();
   }
   /** Goes on with a method that an earlier press saved without its reply, instead of starting another. */

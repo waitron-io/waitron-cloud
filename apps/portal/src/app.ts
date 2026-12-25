@@ -793,7 +793,7 @@ export class PortalApp {
     return false;
   }
   #request: typeof accountRequest = async <T>(...args: Parameters<typeof accountRequest>) => {
-    const reply = await accountRequest<T>(...args);
+    const reply = await accountRequest<T>(...args); this.connect.heard(args[0], reply);
     if (!reply.ok && reply.code === 'pairing_expired') { this.#setupEndsAt = 0; this.#watchSetup(); }
     if (!reply.ok && reply.status === 401 && this.enrollmentPage && this.setupPairing) void this.session.check({fresh: true});
     return reply;

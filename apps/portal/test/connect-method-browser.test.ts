@@ -271,8 +271,8 @@ test('an app saved without its reply says that it is on, and its button goes to 
   await page.route('**/api/account/pairing/authorize',
     route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 1});
   await press(page, c.continue);
-  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
-  assert.deepEqual([await redLines(page), (await lines()).slice(0, 2)], [[c.pairUnavailable], [c.factorOn, c.factorRecoveryHelp]]);
+  await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
+  assert.deepEqual([await redLines(page), (await lines()).slice(0, 2)], [[c.requestFailed], [c.factorOn, c.factorRecoveryHelp]]);
   await press(page, c.continue);
   assert.ok((await returned(page)).get('code'));
 });
@@ -304,7 +304,7 @@ for (const [saved, next, read] of [['app', 'app', 'lost'], ['app', 'passkey', 'l
       const list = saved === 'app' ? 'authenticator' : 'passkeys';
       await page.route(`**/api/account/${list}`, route => { reads.push('lost again'); return route.abort(); }, {times: 1});
       await press(page, next === 'app' ? c.connectUseApp : c.passkeyAdd);
-      await page.locator('.form-message').filter({hasText: saved === 'app' ? c.factorUnavailable : c.passkeyUnavailable}).waitFor();
+      await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
       assert.equal(reads.join(), 'lost,lost again');
     }
     await press(page, next === 'app' ? c.connectUseApp : c.passkeyAdd);
@@ -333,11 +333,12 @@ test('an app switched on by a request that is answered as lapsed says that it is
   assert.equal(await apps(f), 1);
 });
 
-for (const next of ['passkey', 'app'] as const)
+for (const next of ['passkey', 'app', 'app code'] as const)
   test(`a passkey that another session added meanwhile leads from the ${next} button to the sign-in`, async t => {
     const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
     await device(t, opened);
     await reachFirstMethod(kit, opened);
+    if (next === 'app code') { await press(page, c.connectUseApp); await fillAppCode(page); }
     await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
     const other = await kit.open();
     t.after(() => other.context.close());
@@ -349,7 +350,7 @@ for (const next of ['passkey', 'app'] as const)
     await press(other.page, c.passkeyAdd);
     await other.page.getByText(c.passkeyAdded, {exact: true}).waitFor();
 
-    await press(page, next === 'app' ? c.connectUseApp : c.passkeyAdd);
+    await press(page, next === 'app code' ? c.continue : next === 'app' ? c.connectUseApp : c.passkeyAdd);
     await page.getByText(c.pairSetupSignInAgain, {exact: true}).waitFor();
     assert.equal(await page.getByRole('button', {name: c.actionProofEmail, exact: true}).count(), 0);
     await page.locator('main').getByRole('link', {name: c.login, exact: true}).click();
@@ -459,7 +460,7 @@ test('an app set-up that lapsed shows its sentence with a new key', async t => {
   const old = await fillAppCode(page);
   await f.db.pool.query("UPDATE cloud_factor_enrolments SET created_at=created_at-interval '6 minutes',expires_at=expires_at-interval '6 minutes'");
   await press(page, c.continue);
-  await page.locator('.form-message').filter({hasText: c.factorSetupUnavailable}).waitFor();
+  await page.locator('.form-message').filter({hasText: c.connectNewKey}).waitFor();
   assert.notEqual(await fillAppCode(page), old);
   await press(page, c.continue);
   await heading(page, c.factorCodesTitle);
@@ -509,7 +510,8 @@ test('a request someone else took leaves the page as it is, with nothing saved',
   await f.db.pool.query(`UPDATE setup_pairing_attempts SET cloud_account_id=s.account_id,cloud_session_id=s.id,cloud_security_revision=0,
     credential_hash=repeat('a',64) FROM cloud_sessions s WHERE setup_pairing_attempts.id=$1`, [requestId]);
   await press(page, c.passkeyAdd);
-  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+  await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+  assert.deepEqual(await redLines(page), [c.connectTaken]);
   await heading(page, c.connectTitle);
   await page.waitForTimeout(500);
   assert.equal(page.url(), f.origin + '/login');
@@ -524,11 +526,92 @@ test('a return that fails after the passkey is saved is tried again without a se
   await page.route('**/api/account/pairing/authorize',
     route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 1});
   await press(page, c.passkeyAdd);
-  await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
+  await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
   assert.equal(await page.getByRole('button', {name: c.passkeyAdd, exact: true}).count(), 0);
   await press(page, c.retry);
   assert.ok((await returned(page)).get('code'));
   assert.equal(await count(f, 'cloud_passkeys'), 1);
+});
+
+for (const [name, path, reply, sentence] of [
+  ['no connection when the passkey is pressed', 'passkeys/registration/options', 0, c.requestFailed],
+  ['no connection while the passkey is saved', 'passkeys/registration/verify', 0, c.requestFailed],
+  ['too many passkey requests', 'passkeys/registration/options', 429, c.limited],
+  ['no connection when the app is pressed', 'authenticator/begin', 0, c.requestFailed],
+  ['no connection when the app code is sent', 'authenticator/activate', 0, c.requestFailed],
+  ['too many app codes sent', 'authenticator/activate', 429, c.limited],
+  ['no connection when cancelling', 'pairing/cancel', 0, c.requestFailed],
+  ['too many cancellations', 'pairing/cancel', 429, c.limited],
+  ['a cancelled request that the box already used', 'pairing/cancel', 400, c.connectTaken],
+  ['a saved passkey whose request the box already used', 'pairing/authorize', 400, c.connectTaken],
+  ['a saved passkey whose request another sign-in took', 'pairing/authorize', 403, c.connectTaken],
+] as const)
+  test(`the page says only what happened: ${name}`, async t => {
+    const {page} = await atFirstMethod(t);
+    await page.route(`**/api/account/${path}`, route => reply ? route.fulfill({status: reply,
+      json: {error: {400: 'pairing_unavailable', 403: 'permission_denied', 429: 'rate_limited'}[reply]}}) : route.abort());
+    if (path.startsWith('authenticator')) await press(page, c.connectUseApp);
+    else await press(page, path === 'pairing/cancel' ? c.connectCancel : c.passkeyAdd);
+    if (path.endsWith('activate')) { await fillAppCode(page); await press(page, c.continue); }
+    await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+    await page.waitForTimeout(200);
+    assert.deepEqual(await redLines(page), [sentence]);
+  });
+
+test('a first check without a connection can be tried again', async t => {
+  const kit = await setup(t), opened = await kit.open(), {page} = opened;
+  await device(t, opened);
+  await page.route('**/api/account/action-proof', route => route.abort(), {times: 1});
+  await page.goto((await kit.start()).authorizationUrl);
+  await kit.signIn(page);
+  await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+  assert.deepEqual(await redLines(page), [c.requestFailed]);
+  await press(page, c.retry);
+  await press(page, c.passkeyAdd);
+  assert.ok((await returned(page)).get('code'));
+});
+
+test('a device without passkeys that cannot open the app says both, and nothing about a password', async t => {
+  const kit = await setup(t), {page} = await kit.open();
+  await page.addInitScript(() => { delete (window as {PublicKeyCredential?: unknown}).PublicKeyCredential; });
+  await page.route('**/api/account/authenticator/begin', route => route.abort(), {times: 1});
+  await page.goto((await kit.start()).authorizationUrl);
+  await kit.signIn(page);
+  await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+  assert.deepEqual([await redLines(page), await page.locator('.connect p[role=status]').allTextContents()], [[c.requestFailed], [c.connectNoPasskeys]]);
+  await press(page, c.connectUseApp);
+  await fillAppCode(page);
+});
+
+test('a device that refuses to make a passkey keeps its own sentence', async t => {
+  const {page} = await atFirstMethod(t);
+  await page.evaluate(() => { navigator.credentials.create = () => Promise.reject(new DOMException('No', 'NotSupportedError')); });
+  await press(page, c.passkeyAdd);
+  await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+  assert.deepEqual(await redLines(page), [c.passkeyUnavailable]);
+});
+
+test('too many wrong app codes bring a new key, whose tries start afresh', async t => {
+  const {f, page} = await atFirstMethod(t);
+  await press(page, c.connectUseApp);
+  const old = await fillAppCode(page);
+  await f.db.pool.query('UPDATE cloud_factor_enrolments SET attempts=attempt_limit-1');
+  await fillWrongAppCode(page);
+  await press(page, c.continue);
+  await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await fillAppCode(page);
+  await press(page, c.continue);
+  await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+  assert.deepEqual(await redLines(page), [c.connectNewKey]);
+  assert.notEqual(await page.locator('.factor-secret').textContent(), old);
+  assert.equal(await count(f, 'cloud_factor_enrolments', 'consumed_at IS NULL AND attempts=0'), 1);
+  await fillWrongAppCode(page);
+  await press(page, c.continue);
+  await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await fillAppCode(page);
+  await press(page, c.continue);
+  await press(page, c.factorCodesSaved);
+  assert.ok((await returned(page)).get('code'));
 });
 
 test('cancelling on the passkey page tells the box so', async t => {
