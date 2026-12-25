@@ -367,11 +367,8 @@ const enBase = {
   snapshotServiceEnded:'Service ended (UTC)', snapshotDownloadDeadline:'Download deadline (UTC)', snapshotDownloadsEnded:'Downloads have ended.',
   snapshotPurpose:'Continuous backups normally provide the newest recovery point. If continuous data is lost, you can use a daily or monthly backup.', recoveryUnavailable:'To restore a backup, open the Cloud recovery link from the replacement server’s setup screen.',
   snapshotPractice:'Preparation', snapshotKeptUntil:'Kept until',
-  snapshotVerified:'Verified', snapshotFailed:'Verification failed', snapshotCheck:'Verification', backupIdentifier:'Backup identifier',
+  snapshotVerified:'Verified', snapshotFailed:'Verification failed', backupIdentifier:'Backup identifier',
   snapshotRecoveryHold:'Protected by an active recovery. Fallback retention can also apply.', snapshotFallback:'Kept as the fallback.',
-
-
-
   snapshotRetentionHelp:'The last backup that passed verification is protected from automatic expiry. Until one passes, the newest backup is kept. Retention dates are not guaranteed deletion times.',
   staffHistory:'Activity history', historyCoverage:'See recorded actions on your organisation and venues, newest first. It includes report lists and reads, diagnostic reads, email displays and some refused actions.',
   historyLoading:'Loading activity history…', historyNoOrganisations:'You own no organisations.',
@@ -868,11 +865,8 @@ const esBase: typeof enBase = {
   snapshotServiceEnded:'Fin del servicio (UTC)', snapshotDownloadDeadline:'Fecha límite de descarga (UTC)', snapshotDownloadsEnded:'El plazo de descarga ha terminado.',
   snapshotPurpose:'Las copias continuas suelen ofrecer el punto de recuperación más reciente. Si se pierden los datos continuos, puedes usar una copia de seguridad diaria o mensual.', recoveryUnavailable:'Para restaurar una copia de seguridad, abre el enlace de recuperación de Cloud desde la configuración del servidor de sustitución.',
   snapshotPractice:'Preparación', snapshotKeptUntil:'Se conserva hasta',
-  snapshotVerified:'Verificada', snapshotFailed:'Verificación fallida', snapshotCheck:'Verificación', backupIdentifier:'Identificador de la copia de seguridad',
+  snapshotVerified:'Verificada', snapshotFailed:'Verificación fallida', backupIdentifier:'Identificador de la copia de seguridad',
   snapshotRecoveryHold:'Protegida por una recuperación activa. También puede conservarse como reserva.', snapshotFallback:'Se conserva como copia de reserva.',
-
-
-
   snapshotRetentionHelp:'La última copia de seguridad que superó la verificación está protegida frente al borrado automático. Hasta que una la supere, se conserva la más reciente. Las fechas de conservación no garantizan cuándo se borrarán.',
   staffHistory:'Historial de actividad', historyCoverage:'Consulta las acciones registradas en tu organización y tus locales, de la más reciente a la más antigua. Incluye consultas de informes, diagnósticos y direcciones de correo, y algunas acciones rechazadas.',
   historyLoading:'Cargando el historial…', historyNoOrganisations:'No eres titular de ninguna organización.',

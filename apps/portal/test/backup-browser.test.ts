@@ -59,10 +59,11 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);await page.screenshot({path:new URL(`../dist/backups-${locale}.png`,import.meta.url).pathname,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth).map(e=>({tag:e.tagName,width:e.getBoundingClientRect().width})))));
   const more=choices.locator('wt-disclosure wt-button').getByRole('button',{name:c.loadOlder,exact:true});
   if(locale==='en'){
-   await page.route('**/api/account/backups/list',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
+   await page.route('**/api/account/backups/list',route=>route.fulfill({status:429,headers:{'Retry-After':'2'},json:{error:'rate_limited'}}),{times:1});
    await more.click();
    const failure=choices.getByRole('alert');
    await failure.waitFor();
+   assert.ok(await choices.locator("wt-disclosure").getByText(c.snapshotRetry,{exact:true}).isVisible());
    assert.ok(await failure.evaluate(e=>e.getBoundingClientRect().top>=0&&e.getBoundingClientRect().bottom<=innerHeight));
    assert.equal(await files.count(),50);
   }

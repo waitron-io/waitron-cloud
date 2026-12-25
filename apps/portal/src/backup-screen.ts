@@ -31,6 +31,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
  const continuous=i.services.find(s=>s.service==='continuous_backup')?.state;
  const stream=page?.continuousRecovery;
  const recent=(value:string)=>html`<time datetime=${value}>${formatRecentMinute(value,app.locale)}</time>`;
+ const wait=b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing;
  const cancel=()=>{b.cancelDownload();app.draw();};
  const row=(p:BackupPointView)=>{
   const selected=p.id===b.selected,proof=selected&&b.downloadProof;
@@ -52,10 +53,11 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    </div>${action('download',c.saveFile)}</div>
    ${!p.practiceUntil&&p.protection?html`<p>${p.protection==='recovery'?c.snapshotRecoveryHold:c.snapshotFallback}</p>`:nothing}
    ${b.canDownload('download-database',p.id)&&!exit?.expired?html`<div class="snapshot-actions">${action('download-database',c.snapshotDownloadDatabase)}${action('download-manifest',c.snapshotDownloadManifest)}</div>`:nothing}
+   ${failure?wait:nothing}
    ${failure&&failure!=='snapshotDownloadProof'?html`<wt-form-actions class="in-place" .error=${c[failure]}></wt-form-actions>`:nothing}
    ${selected&&b.exportManifest?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(b.exportManifest)}</span></p>`:nothing}
    ${proof?html`${p.practiceUntil||i.overview?.preparation?nothing:html`<p>${c.cutoff.replace('{time}',capture)}</p>`}
-    ${b.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button @click=${cancel}>${c.billingBackupCancel}</wt-button>`:accountActionProofScreen(app,3,cancel)}`:nothing}
+    ${b.error==='pairEnrollment'?html`<wt-form-actions class="in-place"><a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button slot="cancel" @click=${cancel}>${c.billingBackupCancel}</wt-button></wt-form-actions>`:accountActionProofScreen(app,3,cancel)}`:nothing}
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };
@@ -68,17 +70,17 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
   ${!page&&!b.pending?html`${b.error?html`<p role="alert">${c[b.error]}</p>`:nothing}
     <wt-button .disabled=${disabled} @click=${()=>void b.load()}>${c.latestSnapshots}</wt-button>`:nothing}${permissionActions(app,b.error)}
   ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
-  ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}
+  ${!page?wait:nothing}
   ${latest?row(latest):page?html`<p>${c.noFile}</p>`:nothing}
   ${latest&&latest.verification!=='verified'?html`<p>${c.verifiedSnapshot} · ${i.overview?.verifiedSnapshotAt?recent(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</p>`:nothing}
   ${older.length||page?.nextCursor?html`<wt-disclosure heading=${c.olderSnapshots} .open=${older.some(p=>p.id===b.selected)?true:noChange}>
     ${older.map(row)}
     ${b.pending?html`<p role="status">${c.wait}</p>`:nothing}
-    ${b.error&&!b.downloadError?html`<p role="alert">${c[b.error]}</p>`:nothing}
+    ${b.error&&!b.downloadError?html`<div role="alert">${c[b.error]}${wait}</div>`:nothing}
     ${page?.nextCursor?html`<wt-button aria-label=${c.loadOlder} .disabled=${disabled||b.downloadProof} @click=${async(e:Event)=>{
      const group=(e.currentTarget as HTMLElement).closest('wt-disclosure');
      await b.load(true);
-     group?.querySelector('[role=alert]')?.scrollIntoView({block:'nearest'});
+     group?.querySelector('[role=alert]')?.scrollIntoView({block:'center',behavior:'instant'});
     }}>${c.olderSnapshots}</wt-button>`:nothing}
   </wt-disclosure>`:nothing}
   ${practice.length?html`<wt-disclosure heading=${c.practiceFiles} .open=${practice.some(p=>p.id===b.selected)?true:noChange}
