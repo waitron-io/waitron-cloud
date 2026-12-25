@@ -54,7 +54,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   const contact=page.locator('main [role=status] time');
   assert.equal(await contact.getAttribute('datetime'),stamp);
   assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
-  const older=page.getByRole('button',{name:locale==='en'?'Download Daily backup 10 Nov 2026 10:05:01':'Descargar Copia diaria 10 nov 2026 10:05:01',exact:true});
+  const older=page.getByRole('button',{name:locale==='en'?'Download Scheduled backup 10 Nov 2026 10:05:01':'Descargar Copia programada 10 nov 2026 10:05:01',exact:true});
   assert.equal(await older.isVisible(),false);
   await page.getByRole('button',{name:c.olderSnapshots,exact:true}).click();
   await older.waitFor();
