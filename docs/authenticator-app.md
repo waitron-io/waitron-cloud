@@ -147,7 +147,7 @@ login proof returns 401 `credentials_invalid`; invalid management authority retu
 be completed through a sign-in endpoint or moved to another session. Requests
 are limited to ten per IP per minute and twenty per account per five minutes;
 email guesses use the configured `challengeAttempts` limit. If setup has expired, been cancelled or been replaced,
-you receive 400 `setup_unavailable`: verify again if needed, then start setup again. A removal request for an inactive app, or code regeneration with no enrolled app or passkey, returns
+you receive 400 `setup_unavailable`: verify again if needed, then start setup again. On the pages that add your first passkey or app to connect a Waitron box, the page starts it again for you and shows a new key. A removal request for an inactive app, or code regeneration with no enrolled app or passkey, returns
 400 `factor_not_active`; use **Check authenticator settings** to refresh the status.
 Management requests refuse the obsolete `password` and `proof` fields with
 400 `invalid_input`; send the documented fields only. For example,

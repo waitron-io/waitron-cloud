@@ -10,7 +10,7 @@ import {confirmationField, factorQrCode} from './authenticator-screen.ts';
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
 }
-/** These pages have no list, settings or code to check, so a failure says only what happened. */
+/** The account page's sentences send people to a list or settings that these pages lack, so a failure here says only what happened. */
 function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined): string {
   if (!error) return '';
   if (error === 'pairUnavailable') return c.connectTaken;
@@ -18,7 +18,7 @@ function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined):
 }
 function page(app: PortalApp, redLine: () => string) {
   const c = app.copy, f = app.authenticator, keys = app.passkeys, flow = app.connect, proof = app.actionProof;
-  const busy = app.pending || f.pending || keys.actionPending || proof.pending || !!f.waiting || !!keys.waiting || !!proof.waiting;
+  const busy = app.pending || f.pending || keys.actionPending || proof.pending || !!f.waiting || !!keys.waiting || !!flow.waiting;
   const refusal = () => {
     if (redLine()) return c[flow.returnError];
     const error = keys.error ?? (f.requiredField ? undefined : f.error);
@@ -33,8 +33,8 @@ function page(app: PortalApp, redLine: () => string) {
     <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(c.connectCodesDownload, () => flow.downloadCodes())}
       ${button(c.factorCodesSaved, () => flow.finish(), {id: 'submit', primary: true, loading: app.pending})}</wt-form-actions>`;
   const cancel = html`<hr><wt-form-actions class="in-place" .error=${app.error === 'pairUnavailable' && app.returnRow === 'back' ? c[flow.returnError] : ''}>
-    <button type="button" slot="start" class="text-button" ?disabled=${app.pending || keys.pending || f.pending}
-      @click=${() => { void app.returnToSetup(true); }}>${c.connectCancel}</button></wt-form-actions>`;
+    <button type="button" slot="start" class="text-button" ?disabled=${app.pending || keys.pending || f.pending || !!flow.returnWaiting}
+      @click=${() => { void app.returnToSetup(true); }}>${c.pairSetupBack}</button></wt-form-actions>`;
   if (f.enrolment) return html`<p>${c.connectAppHelp}</p>
     <code class="factor-secret">${f.enrolment.secret}</code>
     <wt-form-actions class="in-place" stacked>${button(c.connectAppCopy, () => flow.copyKey())}</wt-form-actions>
@@ -45,7 +45,7 @@ function page(app: PortalApp, redLine: () => string) {
   if (flow.tied) {
     // Only an app whose reply was lost, and its codes with it, has been read back as on.
     const appOn = f.status?.active;
-    return html`${appOn ? html`<p role="status">${c.factorOn}</p><p>${c.factorRecoveryHelp}</p>`
+    return html`${appOn ? html`<p role="status">${c.factorOn}</p><p>${c.connectCodesLost}</p>`
       : keys.notice ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
       <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(appOn ? c.continue : c.retry, () => app.returnToSetup(), {primary: true, loading: app.pending})}</wt-form-actions>${cancel}`;
   }
@@ -53,11 +53,12 @@ function page(app: PortalApp, redLine: () => string) {
     ? html`<wt-form-actions class="in-place" stacked .error=${sentence(app, proof.error)}>${button(c.retry, () => proof.load(), {primary: true})}</wt-form-actions>`
     : html`<wt-spinner .label=${c.checking}></wt-spinner>`}${cancel}`;
   if (app.provingFirstMethod) return html`<h2 id="action-proof-heading" tabindex="-1">${c.actionProofTitle}</h2>
-    ${proof.challengeToken ? html`<wt-input name="actionProofCode" .label=${c.factorProof} .value=${proof.code} .error=${flow.codeError ? c[flow.codeError] : ''}
+    ${proof.challengeToken ? html`<wt-input name="actionProofCode" .label=${c.emailCode} .value=${proof.code} .error=${flow.codeError ? c[flow.codeError] : ''}
       .autocomplete=${'one-time-code'} .disabled=${proof.pending} .required=${true}
       @wt-change=${(event: CustomEvent<{value: string}>) => { proof.code = event.detail.value; if (flow.codeError) proof.error = undefined; app.draw(); }}></wt-input>` : nothing}
     <wt-form-actions class="in-place" stacked .error=${flow.codeError ? '' : sentence(app, proof.error)}>${proof.challengeToken
-      ? button(c.factorVerify, () => flow.verifyCode(), {id: 'submit', primary: true, loading: proof.pending})
+      ? html`${button(c.factorVerify, () => flow.verifyCode(), {id: 'submit', primary: true, loading: proof.pending})}
+        ${proof.refused ? button(c.actionProofEmail, () => flow.emailCode()) : nothing}`
       : button(c.actionProofEmail, () => flow.emailCode(), {primary: true, loading: proof.pending})}</wt-form-actions>${cancel}`;
   const canMakePasskey = keys.supported !== false;
   return html`${canMakePasskey ? html`<p>${c.connectPasskeyHelp}</p><p>${c.connectPasskeyShared}</p>` : html`<p role="status">${c.connectNoPasskeys}</p>`}

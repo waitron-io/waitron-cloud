@@ -755,7 +755,7 @@ export class PortalApp {
     if (!this.#setupReturn && this.#setupReturnHeld()) return false;
     this.#setupReturn ??= this.#askEndedSetup(this.setupPairing!, press).finally(() => { this.#setupReturn = undefined; });
     const live = await this.#setupReturn;
-    if (press && !live && this.error === 'pairUnavailable') this.#focusRefusal();
+    if (press && !live && this.error) this.#focusRefusal();
     return live;
   }
   #setupReturnHeld() {
@@ -786,6 +786,7 @@ export class PortalApp {
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, true)) return false;
     this.error = 'pairUnavailable'; this.returnRow = 'back';
     if (!reply.ok && reply.code === 'pairing_unavailable') {
+      if (this.connect.active) this.error = 'connectTaken';
       // Someone else's sign-in used it, so this is now an ordinary sign-in page.
       forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;
     } else if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);
@@ -988,6 +989,7 @@ export class PortalApp {
     this.draw();
     this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
   }
+  stopProvingFirstMethod() { this.#passkeyAddRequest = undefined; }
   /** Says later whether the page and the account are still the same. */
   sameView() {
     const route = this.#route, account = this.session.state.kind === 'authenticated' ? this.session.state.accountId : undefined;

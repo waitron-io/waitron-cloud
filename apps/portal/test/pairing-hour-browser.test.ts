@@ -239,7 +239,7 @@ test('a return refused as unavailable is not tried again by itself', async t => 
   assert.equal(cancels(calls), 1);
 });
 
-test('pressing Back to Waitron still cancels a live request', async t => {
+test('pressing Cancel and return to Waitron still cancels a live request', async t => {
   const {start, open} = await setup(t);
   const {page} = await open(), {authorizationUrl} = await start();
   await page.goto(authorizationUrl);

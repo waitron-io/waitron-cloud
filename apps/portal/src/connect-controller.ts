@@ -15,12 +15,11 @@ export class ConnectController {
   copied: keyof Copy | undefined;
   /** Why the last return to the box, or its cancellation, failed. */
   returnError: 'connectTaken' | 'limited' | 'requestFailed' = 'requestFailed';
-  /** Cloud has sent what the passkey prompt needs and refused nothing since, so a failure is the device's own. */
+  /** Cloud has sent what the passkey prompt needs and no passkey request has failed since, so a failure is the device's own. */
   prompted = false;
-  /** Cloud refused the emailed code itself. */
-  codeRefused = false;
   /** The app's key is on its way. */
   opening = false;
+  #returnUntil = 0;
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
@@ -30,8 +29,9 @@ export class ConnectController {
   /** The shared controllers use one sentence for several of Cloud's answers, which these pages tell apart. */
   heard(path: string, reply: ApiResult<unknown>) {
     if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path === '/passkeys/registration/options' || this.prompted);
-    if (path === '/action-proof/email/verify') this.codeRefused = !reply.ok && reply.code === 'proof_required';
-    if (path.startsWith('/pairing/')) this.returnError = reply.ok ? 'requestFailed' : reply.status === 429 ? 'limited'
+    if (!path.startsWith('/pairing/')) return;
+    this.#returnUntil = reply.ok ? 0 : performance.now() + reply.retryAfterMs;
+    this.returnError = reply.ok ? 'requestFailed' : reply.status === 429 ? 'limited'
       : reply.code === 'pairing_unavailable' || reply.code === 'permission_denied' ? 'connectTaken' : 'requestFailed';
   }
   /** This sign-in is giving the account a method, also after a reload. */
@@ -42,8 +42,10 @@ export class ConnectController {
     return app.path === '/login' && !!app.setupPairing && (this.tied
       || app.enrollmentPage && !app.actionProof?.status?.methods.some(method => method !== 'email'));
   }
-  /** The limit on the emailed code counts here only; the sign-in page has its own. */
-  get waiting() { return this.active ? this.#app.actionProof.waiting : 0; }
+  /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
+  get returnWaiting() { return this.active ? Math.max(0, Math.ceil((this.#returnUntil - performance.now()) / 1000)) : 0; }
+  /** On /login these limits count only while these pages show; the sign-in form has its own. */
+  get waiting() { return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting) : 0; }
   /** The session ended before a method was saved, so the sign-in shows again and starts afresh. */
   signInAgain(state: SessionState) {
     const app = this.#app;
@@ -158,6 +160,13 @@ export class ConnectController {
     await app.actionProof.load();
     if (!current()) return;
     if (this.active) { app.proveFirstMethod(forApp); return; }
+    await this.#signInWithMethod(current);
+  }
+  async #signInWithMethod(current: () => boolean) {
+    const app = this.#app;
+    app.stopProvingFirstMethod();
+    app.actionProof.challengeToken = undefined;
+    app.actionProof.code = '';
     app.passkeys.error = app.authenticator.error = undefined;
     // The list brings the link to that sign-in.
     await app.passkeys.load();
@@ -166,16 +175,24 @@ export class ConnectController {
   async emailCode() {
     const app = this.#app, current = app.sameView();
     await app.actionProof.email(app.locale);
-    if (current()) await this.#focusCode();
+    if (current()) await this.#afterCode(current);
   }
   async verifyCode() {
     const app = this.#app, p = app.actionProof, current = app.sameView();
     if (p.code.trim()) await app.proveWithCode('email');
     else { p.error = 'factorCodeRequired'; app.draw(); }
-    if (current() && app.provingFirstMethod) await this.#focusCode();
+    if (current() && app.provingFirstMethod) await this.#afterCode(current);
   }
-  async #focusCode() {
-    const {root, actionProof: p} = this.#app;
+  async #afterCode(current: () => boolean) {
+    const {root, actionProof: p} = this.#app, {error} = p;
+    // Cloud refuses in the same words once another session has given the account a method.
+    if (p.refused && error === 'actionProofUnavailable') {
+      await p.load();
+      if (!current()) return;
+      if (!this.active) { await this.#signInWithMethod(current); return; }
+      p.error ??= error;
+      this.#app.draw();
+    }
     if (!p.challengeToken || p.error && !this.codeError) { focusRedLine(root); return; }
     const input = root.querySelector<WtInput>('wt-input[name=actionProofCode]');
     await input?.updateComplete;
@@ -183,9 +200,9 @@ export class ConnectController {
   }
   /** What the field of the emailed code says. */
   get codeError() {
-    const {error} = this.#app.actionProof;
+    const p = this.#app.actionProof, {error} = p;
     return error === 'factorCodeRequired' ? error
-      : error === 'factorCodeInvalid' || error === 'actionProofUnavailable' && this.codeRefused ? 'connectCodeWrong' : undefined;
+      : error === 'factorCodeInvalid' || error === 'actionProofUnavailable' && p.challengeToken && p.refused ? 'connectCodeWrong' : undefined;
   }
   async back() {
     const app = this.#app, current = app.sameView();

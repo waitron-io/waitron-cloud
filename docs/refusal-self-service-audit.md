@@ -74,6 +74,14 @@ whether a token exists or belongs to another account. These are source receipts,
 not local database execution; PostgreSQL qualification runs in CI while local
 Docker is unavailable.
 
+The pages that give an account its first passkey or app for a waiting box differ.
+They have no settings or list to check. After an uncertain app save the page reads
+the status at once and says if the app is on. Otherwise an uncertain save says
+“Request unsuccessful, please try again.”, and the next press reads the account's
+methods before it starts another. A setup that expired or ran out of tries is replaced at once, and
+the page says so. “Passkeys are unavailable.” appears there only when the device
+itself refuses.
+
 | Producer | Causes and boundary | Portal handling |
 | --- | --- | --- |
 | [HTTP parser](../packages/account-http/src/authenticator-factor.ts#L16) | Wrong/extra fields, obsolete password/proof fields, malformed token or confirmation. | General guidance and a status check. No server 400 becomes a code-field error. |

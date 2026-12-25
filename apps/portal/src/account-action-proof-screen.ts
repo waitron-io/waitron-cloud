@@ -8,7 +8,7 @@ export function accountActionProofScreen(app:PortalApp,headingLevel:2|3=3){
   <p>${p.status?.freshUntil ? c.actionProofReady : app.verifyingToAddPasskey ? c.actionProofAddPasskey : c.actionProofHelp}</p>${p.error?html`<p role="alert">${c[p.error]}</p>`:nothing}
   ${p.status?.freshUntil?nothing:html`
    ${p.status?.methods.includes('passkey')?html`<wt-button .disabled=${disabled} @click=${()=>{void app.proveWithPasskey();}}>${c.actionProofPasskey}</wt-button>`:nothing}
-   ${p.status?.methods.includes('email')&&!p.challengeToken?html`<wt-button .disabled=${disabled} @click=${()=>{void p.email(app.locale);}}>${c.actionProofEmail}</wt-button>`:nothing}
+   ${p.status?.methods.includes('email')&&(!p.challengeToken||p.refused)?html`<wt-button .disabled=${disabled} @click=${()=>{void p.email(app.locale);}}>${c.actionProofEmail}</wt-button>`:nothing}
    ${p.challengeToken||p.status?.methods.some(m=>m==='app'||m==='recovery')?html`<wt-input name="actionProofCode" .label=${c.factorProof} .value=${p.code} .error=${p.error==='factorCodeInvalid'?c.factorCodeInvalid:''} .autocomplete=${'one-time-code'} .disabled=${disabled}
     @wt-change=${(e:CustomEvent<{value:string}>)=>{p.code=e.detail.value;if(p.error==='factorCodeInvalid')p.error=undefined;app.draw();}} @keydown=${(e:KeyboardEvent)=>submitOnEnter(e,app.root.querySelector('#action-proof-verify'))}></wt-input>
     <wt-form-actions>${p.challengeToken?verify('email',c.factorVerify,'action-proof-verify'):html`${p.status?.methods.includes('app')?verify('app',c.factorTotp,'action-proof-verify'):nothing}${verify('recovery',c.factorRecovery,p.status?.methods.includes('app')?undefined:'action-proof-verify')}`}</wt-form-actions>`:nothing}

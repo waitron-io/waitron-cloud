@@ -26,7 +26,7 @@ async function device(t: {after(fn: () => Promise<void>): void}, {context, page}
 async function reachFirstMethod(kit: Awaited<ReturnType<typeof setup>>, {page}: Opened) {
   const request = await kit.start();
   await page.goto(request.authorizationUrl);
-  await page.getByRole('button', {name: c.connectCancel, exact: true}).waitFor();
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
   await kit.signIn(page);
   await heading(page, c.connectTitle);
   await page.getByRole('button', {name: c.connectUseApp, exact: true, disabled: false}).waitFor();
@@ -124,7 +124,7 @@ test('the first app shows its key, then its recovery codes, and only their butto
   await heading(page, c.factorCodesTitle);
   const codes = await page.locator('.factor-codes code').allTextContents();
   assert.equal(codes.length, 10);
-  assert.equal(await page.getByRole('button', {name: c.connectCancel, exact: true}).count(), 0);
+  assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).count(), 0);
   const [download] = await Promise.all([page.waitForEvent('download'), press(page, c.connectCodesDownload)]);
   assert.equal(await readFile(await download.path(), 'utf8'), codes.join('\n') + '\n');
   await page.waitForTimeout(500);
@@ -152,9 +152,7 @@ test('a tap on the recovery codes is reported as use', async t => {
 
 for (const method of ['passkey', 'app'] as const)
   test(`a session that ended before the ${method} was saved asks for a new sign-in, which carries on`, async t => {
-    const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-    await device(t, opened);
-    await reachFirstMethod(kit, opened);
+    const kit = await atFirstMethod(t), {f, page} = kit;
     if (method === 'app') { await press(page, c.connectUseApp); await fillAppCode(page); }
     await unused(f, 31);
     await press(page, method === 'app' ? c.continue : c.passkeyAdd);
@@ -168,9 +166,7 @@ for (const method of ['passkey', 'app'] as const)
 
 for (const step of ['passkey', 'app', 'app code', 'refused app code'] as const)
   test(`a session signed out elsewhere before the ${step} asks for a new sign-in, which carries on`, async t => {
-    const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-    await device(t, opened);
-    await reachFirstMethod(kit, opened);
+    const kit = await atFirstMethod(t), {f, page} = kit;
     // The page reports use once a minute, which would notice the ended session before the press under test.
     const used = page.waitForResponse('**/session/activity');
     await page.locator('h1').click();
@@ -196,52 +192,20 @@ for (const step of ['passkey', 'app', 'app code', 'refused app code'] as const)
   });
 
 test('a page that waits for the first passkey returns to the box when the hour ends', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  const {requestId} = await reachFirstMethod(kit, opened);
-  await kit.expire(requestId);
+  const {f, page, requestId, expire} = await atFirstMethod(t);
+  await expire(requestId);
   await press(page, c.passkeyAdd);
   assert.equal((await returned(page)).get('error'), 'expired');
   assert.equal(await count(f, 'cloud_passkeys'), 0);
 });
 
-test('a session that ended on the recovery codes goes to the box as expired', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
-  await press(page, c.connectUseApp);
-  await fillAppCode(page);
-  await press(page, c.continue);
-  await heading(page, c.factorCodesTitle);
-  await unused(f, 31);
-  const checked = page.waitForResponse(response => response.url().endsWith('/api/account/session') && response.status() === 401);
-  await page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
-  await checked;
-  await page.waitForTimeout(300);
-  assert.equal(await page.locator('.factor-codes code').count(), 10);
-  await press(page, c.factorCodesSaved);
-  assert.equal((await returned(page)).get('error'), 'expired');
-  assert.equal(await apps(f), 1);
-});
-
-test('a device that cannot make a passkey starts with the app, without a way back to the passkey', async t => {
-  const kit = await setup(t), opened = await kit.open(), {page} = opened, request = await kit.start();
-  await page.addInitScript(() => { delete (window as {PublicKeyCredential?: unknown}).PublicKeyCredential; });
-  await page.goto(request.authorizationUrl);
-  await kit.signIn(page);
-  await fillAppCode(page);
-  assert.equal(await page.getByRole('button', {name: c.connectAppBack, exact: true}).count(), 0);
-  await press(page, c.continue);
-  await press(page, c.factorCodesSaved);
-  assert.ok((await returned(page)).get('code'));
-});
-
-test('a device that cannot make a passkey starts with the app again after a new sign-in', async t => {
+test('a device that cannot make a passkey starts with the app, without a way back to the passkey, and again after a new sign-in', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened, request = await kit.start();
   await page.addInitScript(() => { delete (window as {PublicKeyCredential?: unknown}).PublicKeyCredential; });
   await page.goto(request.authorizationUrl);
   await kit.signIn(page);
   await fillAppCode(page);
+  assert.equal(await page.getByRole('button', {name: c.connectAppBack, exact: true}).count(), 0);
   await unused(f, 31);
   await press(page, c.continue);
   await page.getByText(c.sessionExpired, {exact: true}).waitFor();
@@ -253,9 +217,7 @@ test('a device that cannot make a passkey starts with the app again after a new 
 });
 
 test('an app saved without its reply says that it is on, and its button goes to the box', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
+  const {f, page} = await atFirstMethod(t);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
   await page.route('**/api/account/authenticator/activate', async route => {
@@ -265,7 +227,7 @@ test('an app saved without its reply says that it is on, and its button goes to 
   await press(page, c.continue);
   await page.locator('.connect p[role=status]').filter({hasText: c.factorOn}).waitFor();
   const lines = () => page.locator('.connect p').allTextContents();
-  assert.deepEqual(await lines(), [c.factorOn, c.factorRecoveryHelp]);
+  assert.deepEqual(await lines(), [c.factorOn, c.connectCodesLost]);
   assert.deepEqual(await redLines(page), []);
   assert.equal(await page.getByRole('button', {name: c.retry, exact: true}).count(), 0);
   assert.equal(await apps(f), 1);
@@ -274,7 +236,7 @@ test('an app saved without its reply says that it is on, and its button goes to 
     route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 1});
   await press(page, c.continue);
   await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
-  assert.deepEqual([await redLines(page), (await lines()).slice(0, 2)], [[c.requestFailed], [c.factorOn, c.factorRecoveryHelp]]);
+  assert.deepEqual([await redLines(page), (await lines()).slice(0, 2)], [[c.requestFailed], [c.factorOn, c.connectCodesLost]]);
   await press(page, c.continue);
   assert.ok((await returned(page)).get('code'));
 });
@@ -282,9 +244,7 @@ test('an app saved without its reply says that it is on, and its button goes to 
 for (const [saved, next, read] of [['app', 'app', 'lost'], ['app', 'passkey', 'lost'], ['passkey', 'passkey', 'lost'], ['passkey', 'app', 'lost'],
   ['app', 'app', 'early'], ['passkey', 'passkey', 'early']] as const)
   test(`${saved} saved, its reply lost and the next read ${read}: pressing ${next} goes on to the box`, async t => {
-    const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-    await device(t, opened);
-    await reachFirstMethod(kit, opened);
+    const {f, page} = await atFirstMethod(t);
     if (saved === 'app') { await press(page, c.connectUseApp); await fillAppCode(page); }
     const reads: string[] = [];
     await page.route(saved === 'app' ? '**/api/account/authenticator/activate' : '**/api/account/passkeys/registration/verify', async route => {
@@ -319,9 +279,7 @@ for (const [saved, next, read] of [['app', 'app', 'lost'], ['app', 'passkey', 'l
   });
 
 test('an app switched on by a request that is answered as lapsed says that it is on', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
+  const {f, page} = await atFirstMethod(t);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
   await page.route('**/api/account/authenticator/activate', async route => {
@@ -337,9 +295,7 @@ test('an app switched on by a request that is answered as lapsed says that it is
 
 for (const next of ['passkey', 'app', 'app code'] as const)
   test(`a passkey that another session added meanwhile leads from the ${next} button to the sign-in`, async t => {
-    const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-    await device(t, opened);
-    await reachFirstMethod(kit, opened);
+    const kit = await atFirstMethod(t), {f, page} = kit;
     if (next === 'app code') { await press(page, c.connectUseApp); await fillAppCode(page); }
     await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
     const other = await kit.open();
@@ -363,9 +319,7 @@ for (const next of ['passkey', 'app', 'app code'] as const)
   });
 
 test('a reload on the app key starts again and can finish', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
+  const {f, page} = await atFirstMethod(t);
   await press(page, c.connectUseApp);
   const old = await fillAppCode(page);
   await page.reload();
@@ -379,9 +333,7 @@ test('a reload on the app key starts again and can finish', async t => {
 });
 
 test('a reload on the recovery codes goes on to the box by itself', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
+  const {f, page} = await atFirstMethod(t);
   await press(page, c.connectUseApp);
   await fillAppCode(page);
   await press(page, c.continue);
@@ -391,7 +343,7 @@ test('a reload on the recovery codes goes on to the box by itself', async t => {
   assert.equal(await apps(f), 1);
 });
 
-test('a browser that prefers passkeys is not asked for one while the recovery codes show', async t => {
+test('a session that ended on the recovery codes goes to the box as expired, and a browser that prefers passkeys is not asked for one meanwhile', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page, calls} = opened;
   await device(t, opened);
   await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
@@ -410,6 +362,9 @@ test('a browser that prefers passkeys is not asked for one while the recovery co
   await page.waitForTimeout(1000);
   assert.equal(await page.locator('.factor-codes code').count(), 10);
   assert.equal(calls.includes('/passkeys/authentication/options'), false);
+  await press(page, c.factorCodesSaved);
+  assert.equal((await returned(page)).get('error'), 'expired');
+  assert.equal(await apps(f), 1);
 });
 
 test('an account that already has a passkey adds another, then signs in with one to connect the box', async t => {
@@ -474,20 +429,6 @@ test('a wrong app code is said under its field, and the same key still connects'
   assert.ok((await returned(page)).get('code'));
 });
 
-test('an app set-up that lapsed shows its sentence with a new key', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
-  await press(page, c.connectUseApp);
-  const old = await fillAppCode(page);
-  await f.db.pool.query("UPDATE cloud_factor_enrolments SET created_at=created_at-interval '6 minutes',expires_at=expires_at-interval '6 minutes'");
-  await press(page, c.continue);
-  await page.locator('.form-message').filter({hasText: c.connectNewKey}).waitFor();
-  assert.notEqual(await fillAppCode(page), old);
-  await press(page, c.continue);
-  await heading(page, c.factorCodesTitle);
-});
-
 /** The same page in a browser that Cloud remembers, so this sign-in gave no emailed code. */
 async function rememberedAtFirstMethod(t: Parameters<typeof setup>[0]) {
   const kit = await setup(t), opened = await kit.open(), {f, email} = kit, {context, page} = opened;
@@ -525,12 +466,13 @@ for (const [first, then] of [['passkey', 'passkey'], ['app', 'app'], ['app', 'pa
     const {f, page, enter} = await rememberedAtFirstMethod(t);
     await press(page, first === 'app' ? c.connectUseApp : c.passkeyAdd);
     await heading(page, c.actionProofTitle);
-    assert.deepEqual([await buttons(page), (await page.locator('.connect p').allTextContents()).filter(Boolean)], [[c.actionProofEmail, c.connectCancel], []]);
+    assert.deepEqual([await buttons(page), (await page.locator('.connect p').allTextContents()).filter(Boolean)], [[c.actionProofEmail, c.pairSetupBack], []]);
     assert.equal(await page.getByRole('heading', {name: c.actionProofTitle}).evaluate(title => getComputedStyle(title).fontSize), '20px');
     assert.equal(await page.locator('wt-button', {hasText: c.actionProofEmail}).getAttribute('variant'), 'primary');
     await press(page, c.actionProofEmail);
     await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'actionProofCode');
-    assert.deepEqual(await buttons(page), [c.factorVerify, c.connectCancel]);
+    await page.getByRole('textbox', {name: c.emailCode}).waitFor();
+    assert.deepEqual(await buttons(page), [c.factorVerify, c.pairSetupBack]);
     await press(page, c.factorVerify);
     await field(page, 'actionProofCode').getByText(c.factorCodeRequired, {exact: true}).waitFor();
     const code = await enter('actionProofCode');
@@ -550,13 +492,14 @@ for (const [first, then] of [['passkey', 'passkey'], ['app', 'app'], ['app', 'pa
   });
 
 test('a limit on the emailed code keeps its sentence and its wait, and a reload offers both methods again', async t => {
-  const {page, enter} = await rememberedAtFirstMethod(t);
+  const {f, page, enter} = await rememberedAtFirstMethod(t);
   await press(page, c.connectUseApp);
   await page.route('**/api/account/action-proof/email', route =>
     route.fulfill({status: 429, headers: {'retry-after': '2'}, json: {error: 'rate_limited'}}), {times: 1});
   await press(page, c.actionProofEmail);
   await page.locator('.form-message').filter({hasText: c.limited}).waitFor();
   await page.getByText(c.cooldown).waitFor();
+  assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).isEnabled(), true);
   await page.route('**/api/account/action-proof/email', route => route.abort(), {times: 1});
   await press(page, c.actionProofEmail);
   await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
@@ -564,10 +507,33 @@ test('a limit on the emailed code keeps its sentence and its wait, and a reload 
   await press(page, c.passkeyAdd);
   await press(page, c.actionProofEmail);
   await page.locator('input[name=actionProofCode]').waitFor();
-  await enter('actionProofCode');
+  const dead = await enter('actionProofCode');
+  await f.db.pool.query('UPDATE cloud_sign_in_checks SET attempts=attempt_limit WHERE consumed_at IS NULL');
+  await press(page, c.factorVerify);
+  await field(page, 'actionProofCode').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
+  await press(page, c.actionProofEmail);
+  await page.getByRole('button', {name: c.actionProofEmail, exact: true}).waitFor({state: 'detached'});
+  assert.deepEqual([await redLines(page), await page.getByText(c.connectCodeWrong).count()], [[], 0]);
+  assert.notEqual(await enter('actionProofCode'), dead);
   await press(page, c.factorVerify);
   assert.ok((await returned(page)).get('code'));
 });
+
+for (const step of ['request', 'check'] as const)
+  test(`a passkey that another session added before the ${step} of the emailed code leads to the sign-in`, async t => {
+    const {f, page, enter} = await rememberedAtFirstMethod(t);
+    await press(page, c.connectUseApp);
+    await heading(page, c.actionProofTitle);
+    if (step === 'check') { await press(page, c.actionProofEmail); await page.locator('input[name=actionProofCode]').waitFor(); await enter('actionProofCode'); }
+    await f.db.pool.query('INSERT INTO cloud_passkey_users(account_id,user_handle) SELECT account_id,$1 FROM cloud_credentials ON CONFLICT DO NOTHING', [Buffer.alloc(32, 7)]);
+    await f.db.pool.query(`INSERT INTO cloud_passkeys(id,account_id,credential_id,public_key,counter,device_type,backed_up)
+      SELECT gen_random_uuid(),account_id,'b3RoZXI','\\x010203',0,'multiDevice',true FROM cloud_credentials`);
+    await press(page, step === 'check' ? c.factorVerify : c.actionProofEmail);
+    await page.getByText(c.pairSetupSignInAgain, {exact: true}).waitFor();
+    await page.locator('main').getByRole('link', {name: c.login, exact: true}).waitFor();
+    assert.deepEqual([await page.getByText(c.connectCodeWrong).count(), await page.locator('input[name=actionProofCode]').count()], [0, 0]);
+  });
 
 test('a session that ended before the emailed code was checked asks for a new sign-in, not another code', async t => {
   const {f, page, enter} = await rememberedAtFirstMethod(t);
@@ -581,9 +547,7 @@ test('a session that ended before the emailed code was checked asks for a new si
 });
 
 test('a request someone else took leaves the page as it is, with nothing saved', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page, calls} = opened;
-  await device(t, opened);
-  const {requestId} = await reachFirstMethod(kit, opened);
+  const {f, page, calls, requestId} = await atFirstMethod(t);
   await f.db.pool.query(`UPDATE setup_pairing_attempts SET cloud_account_id=s.account_id,cloud_session_id=s.id,cloud_security_revision=0,
     credential_hash=repeat('a',64) FROM cloud_sessions s WHERE setup_pairing_attempts.id=$1`, [requestId]);
   await press(page, c.passkeyAdd);
@@ -594,12 +558,16 @@ test('a request someone else took leaves the page as it is, with nothing saved',
   assert.equal(page.url(), f.origin + '/login');
   assert.equal(calls.includes('/pairing/cancel'), false);
   assert.equal(await count(f, 'cloud_passkeys'), 0);
+
+  // Once the hour is over Cloud is asked, and the page stops waiting for the box.
+  await f.db.pool.query('UPDATE setup_pairing_attempts SET redeemed_at=clock_timestamp() WHERE id=$1', [requestId]);
+  await page.evaluate(() => { const now = Date.now; Date.now = () => now() + 61 * 60_000; document.dispatchEvent(new Event('visibilitychange')); });
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor({state: 'detached'});
+  assert.deepEqual([await redLines(page), calls.includes('/pairing/cancel')], [[c.connectTaken], true]);
 });
 
 test('a return that fails after the passkey is saved is tried again without a second passkey', async t => {
-  const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
+  const {f, page} = await atFirstMethod(t);
   await page.route('**/api/account/pairing/authorize',
     route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 1});
   await press(page, c.passkeyAdd);
@@ -619,20 +587,27 @@ for (const [name, path, reply, sentence] of [
   ['too many app codes sent', 'authenticator/activate', 429, c.limited],
   ['no connection when cancelling', 'pairing/cancel', 0, c.requestFailed],
   ['too many cancellations', 'pairing/cancel', 429, c.limited],
+  ['too many returns', 'pairing/authorize', 429, c.limited],
   ['a cancelled request that the box already used', 'pairing/cancel', 400, c.connectTaken],
   ['a saved passkey whose request the box already used', 'pairing/authorize', 400, c.connectTaken],
   ['a saved passkey whose request another sign-in took', 'pairing/authorize', 403, c.connectTaken],
 ] as const)
   test(`the page says only what happened: ${name}`, async t => {
     const {page} = await atFirstMethod(t);
-    await page.route(`**/api/account/${path}`, route => reply ? route.fulfill({status: reply,
+    await page.route(`**/api/account/${path}`, route => reply ? route.fulfill({status: reply, headers: {'retry-after': '2'},
       json: {error: {400: 'pairing_unavailable', 403: 'permission_denied', 429: 'rate_limited'}[reply]}}) : route.abort());
     if (path.startsWith('authenticator')) await press(page, c.connectUseApp);
-    else await press(page, path === 'pairing/cancel' ? c.connectCancel : c.passkeyAdd);
+    else await press(page, path === 'pairing/cancel' ? c.pairSetupBack : c.passkeyAdd);
     if (path.endsWith('activate')) { await fillAppCode(page); await press(page, c.continue); }
     await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
     await page.waitForTimeout(200);
     assert.deepEqual(await redLines(page), [sentence]);
+    if (reply !== 429) return;
+    const main = page.locator('.connect wt-button[variant=primary]');
+    assert.equal(await main.evaluate((button: HTMLElement & {disabled: boolean}) => button.disabled), true);
+    if (path === 'pairing/cancel') assert.equal(await page.getByRole('button', {name: c.pairSetupBack, exact: true}).isDisabled(), true);
+    await page.getByText(c.cooldown).waitFor({state: 'detached'});
+    assert.equal(await main.evaluate((button: HTMLElement & {disabled: boolean}) => button.disabled), false);
   });
 
 test('a first check without a connection can be tried again', async t => {
@@ -660,41 +635,39 @@ test('a device without passkeys that cannot open the app says both, and nothing 
   await fillAppCode(page);
 });
 
-test('a device that refuses to make a passkey keeps its own sentence', async t => {
+test('a device that refuses to make a passkey keeps its own sentence, and cancelling tells the box so', async t => {
   const {page} = await atFirstMethod(t);
   await page.evaluate(() => { navigator.credentials.create = () => Promise.reject(new DOMException('No', 'NotSupportedError')); });
   await press(page, c.passkeyAdd);
   await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
   assert.deepEqual(await redLines(page), [c.passkeyUnavailable]);
-});
-
-test('too many wrong app codes bring a new key, whose tries start afresh', async t => {
-  const {f, page} = await atFirstMethod(t);
-  await press(page, c.connectUseApp);
-  const old = await fillAppCode(page);
-  await f.db.pool.query('UPDATE cloud_factor_enrolments SET attempts=attempt_limit-1');
-  await fillWrongAppCode(page);
-  await press(page, c.continue);
-  await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
-  await fillAppCode(page);
-  await press(page, c.continue);
-  await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
-  assert.deepEqual(await redLines(page), [c.connectNewKey]);
-  assert.notEqual(await page.locator('.factor-secret').textContent(), old);
-  assert.equal(await count(f, 'cloud_factor_enrolments', 'consumed_at IS NULL AND attempts=0'), 1);
-  await fillWrongAppCode(page);
-  await press(page, c.continue);
-  await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
-  await fillAppCode(page);
-  await press(page, c.continue);
-  await press(page, c.factorCodesSaved);
-  assert.ok((await returned(page)).get('code'));
-});
-
-test('cancelling on the passkey page tells the box so', async t => {
-  const kit = await setup(t), opened = await kit.open(), {page} = opened;
-  await device(t, opened);
-  await reachFirstMethod(kit, opened);
-  await press(page, c.connectCancel);
+  await press(page, c.pairSetupBack);
   assert.equal((await returned(page)).get('error'), 'access_denied');
 });
+
+for (const spent of ['lapsed', 'had too many wrong codes'] as const)
+  test(`an app key that ${spent} is replaced by a new one, whose tries start afresh`, async t => {
+    const {f, page} = await atFirstMethod(t);
+    await press(page, c.connectUseApp);
+    const old = await fillAppCode(page);
+    if (spent === 'lapsed') await f.db.pool.query("UPDATE cloud_factor_enrolments SET created_at=created_at-interval '6 minutes',expires_at=expires_at-interval '6 minutes'");
+    else {
+      await f.db.pool.query('UPDATE cloud_factor_enrolments SET attempts=attempt_limit-1');
+      await fillWrongAppCode(page);
+      await press(page, c.continue);
+      await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+      await fillAppCode(page);
+    }
+    await press(page, c.continue);
+    await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+    assert.deepEqual(await redLines(page), [c.connectNewKey]);
+    assert.notEqual(await page.locator('.factor-secret').textContent(), old);
+    assert.equal(await count(f, 'cloud_factor_enrolments', 'consumed_at IS NULL AND attempts=0'), 1);
+    await fillWrongAppCode(page);
+    await press(page, c.continue);
+    await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+    await fillAppCode(page);
+    await press(page, c.continue);
+    await press(page, c.factorCodesSaved);
+    assert.ok((await returned(page)).get('code'));
+  });
