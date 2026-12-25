@@ -73,6 +73,32 @@ test('a worker that cannot word the email says so and sends nothing else', async
   assert.deepEqual(await outcome(), [{status: 'failed', last_error: 'delivery_configuration'}]);
 });
 
+test('a code that ends while its resend waits to be admitted gives way to a new one', async () => {
+  const store = new EmailCodeStore(pool, testOutbox, '5c'.repeat(32)), input = {email: 'owner@example.test', locale: 'en', deliver: true} as const;
+  const first = await store.request(input, async () => {}), old = await queued();
+  await pool.query('DELETE FROM email_outbox');
+  await pool.query(`UPDATE cloud_email_codes SET created_at=now()-interval '29 minutes 57 seconds',
+    sent_at=now()-interval '2 minutes',expires_at=now()+interval '3 seconds'`);
+  await pool.query('CREATE TABLE admitted(fresh boolean NOT NULL)');
+  try {
+    const asked: boolean[] = [];
+    const reply = await store.request({...input, token: first.token}, async (client, fresh) => {
+      asked.push(fresh);
+      await client.query('INSERT INTO admitted VALUES($1)', [fresh]);
+      if (!fresh) await client.query('SELECT pg_sleep_until(expires_at) FROM cloud_email_codes');
+    });
+    assert.notEqual(reply.token, first.token);
+    assert.ok(Date.parse(reply.expiresAt) > Date.now() + 29 * 60_000);
+    assert.equal(reply.resendInSeconds, 60);
+    assert.deepEqual(asked, [false, true]);
+    assert.deepEqual((await pool.query('SELECT fresh FROM admitted')).rows, [{fresh: true}]);
+    assert.equal((await pool.query('SELECT id FROM email_outbox')).rowCount, 1);
+    const sent = await queued();
+    assert.deepEqual([sent.token, sent.expiresAt], [reply.token, reply.expiresAt]);
+    assert.notEqual(sent.code, old.code);
+  } finally { await pool.query('DROP TABLE admitted'); }
+});
+
 test('the queue refuses a code email without a six-digit code', async () => {
   const message = {email: 'owner@example.test', token, expiresAt: new Date(Date.now() + 60_000).toISOString()};
   for (const broken of [message, {...message, code: '12345'}])

@@ -25,6 +25,8 @@ export interface EmailCodeRequest {
   deliver: boolean;
 }
 
+class CodeEnded extends Error {}
+
 /** Codes that prove an email address before Cloud says whether it has an account. */
 export class EmailCodeStore {
   readonly #pool: Pool;
@@ -40,8 +42,15 @@ export class EmailCodeStore {
     return (mac.readUIntBE(0, 6) % 1_000_000).toString().padStart(6, '0');
   }
 
-  /** `admit` runs once for each email and refuses by throwing, which also undoes whatever it counted. */
-  request(input: EmailCodeRequest, admit: (client: PoolClient, fresh: boolean) => Promise<void>): Promise<EmailCodeReply> {
+  /** `admit` counts once for each email and refuses by throwing, which also undoes whatever it counted.
+   * It runs again, as fresh, when the held code ends while it waits. */
+  async request(input: EmailCodeRequest, admit: (client: PoolClient, fresh: boolean) => Promise<void>): Promise<EmailCodeReply> {
+    try { return await this.#request(input, admit); }
+    catch (error) { if (!(error instanceof CodeEnded)) throw error; }
+    return this.#request(input, admit);
+  }
+
+  #request(input: EmailCodeRequest, admit: (client: PoolClient, fresh: boolean) => Promise<void>): Promise<EmailCodeReply> {
     const {email, locale, deliver} = input;
     return transaction(this.#pool, async client => {
       const held = input.token === undefined ? undefined : (await client.query(`SELECT code_hash,sent_at,expires_at,
@@ -55,8 +64,10 @@ export class EmailCodeStore {
       if (waitMs > 0) return {token, expiresAt, resendInSeconds: Math.ceil(waitMs / 1000)};
       await admit(client, !again);
       const code = this.#code(token);
-      if (again) await client.query('UPDATE cloud_email_codes SET sent_at=$2 WHERE token_hash=$1', [digest(token), now]);
-      else await client.query(`INSERT INTO cloud_email_codes(token_hash,email,code_hash,created_at,sent_at,expires_at)
+      if (again) {
+        const {rowCount} = await client.query(`UPDATE cloud_email_codes SET sent_at=$2 WHERE token_hash=$1 AND ${emailCodeLive}`, [digest(token), now]);
+        if (!rowCount) throw new CodeEnded();
+      } else await client.query(`INSERT INTO cloud_email_codes(token_hash,email,code_hash,created_at,sent_at,expires_at)
         VALUES($1,$2,$3,$4,$4,$5)`, [digest(token), email, signInCodeHash(token, code), now, expiresAt]);
       if (deliver) await this.#outbox.enqueue(client, 'email_code', {email, token, code, expiresAt, locale});
       return {token, expiresAt, resendInSeconds: resendMs / 1000};
