@@ -9,7 +9,7 @@ import type {Copy} from './locale.ts';
 import {focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
 
-/** Gives an account its first passkey or app while a box waits, and goes back to the box with it, or retries that return after a confirmed sign-in. */
+/** The pages of a waiting box: the password or passkey after an emailed code, the account's first passkey or app, and the return to the box. */
 export class ConnectController {
   /** This session may connect the box, so only the return is left. */
   tied = false;
@@ -54,9 +54,10 @@ export class ConnectController {
   }
   /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
   get returnWaiting() { return this.active ? Math.max(0, Math.ceil((this.#returnUntil - performance.now()) / 1000)) : 0; }
-  /** On /login these limits count only while these pages show; the sign-in form has its own. */
+  /** On /login these limits count only while these pages show; the sign-in form has its own. After an emailed code, only the limit on what this page sends counts. */
   get waiting() {
     return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting)
+      : this.stage === 'choose' ? this.#app.passkeys.waiting
       : this.stage ? Math.max(0, Math.ceil((this.#proofWaitUntil - performance.now()) / 1000)) : 0;
   }
   /** The page for somebody whose emailed code came before the password, until that password or a passkey is accepted. */
@@ -109,11 +110,14 @@ export class ConnectController {
   /** Makes the account, or signs in to it. Cloud uses the token up when the password is accepted. */
   async sendPassword() {
     const app = this.#app, proof = this.#proof, password = app.fields.password;
-    const signedIn = () => app.session.state.kind === 'authenticated' ? app.session.state.accountId : undefined;
+    // Nothing while Cloud has not said who is signed in here.
+    const session = () => { const {state} = app.session; return state.kind === 'authenticated' ? {accountId: state.accountId} : state.kind === 'anonymous' ? {accountId: undefined} : undefined; };
     if (!proof) return;
-    const before = signedIn();
     app.pending = true;
     app.draw();
+    if (!session()) await app.session.check();
+    if (proof !== this.#proof) return;
+    const before = session();
     const reply = await this.#request<CodeSignIn>('/email-code/password', {token: proof.token, password, setupPairing: app.setupPairing});
     if (proof !== this.#proof) return;
     if (reply.ok) { await this.#accepted(reply.value); return; }
@@ -122,14 +126,20 @@ export class ConnectController {
       // The lost reply may have signed this browser in. A browser can also repeat the call by itself, and then the used token is refused.
       await app.session.check({fresh: true});
       if (proof !== this.#proof) return;
-      if (signedIn() && signedIn() !== before) { await this.#accepted(); return; }
+      const now = session()?.accountId;
+      if (before && now && now !== before.accountId) { await this.#accepted(); return; }
     }
-    const token = lost ? await this.#check(proof) : reply;
+    const checked = lost ? await this.#check(proof) : reply;
     if (proof !== this.#proof) return;
     app.pending = false;
-    if (reply.code === 'credentials_invalid') { app.error = 'credentials'; app.fields.password = ''; }
-    else if (reply.code === 'password_compromised') app.errors.password = 'passwordCompromised';
-    else if (reply.code !== 'pairing_expired' && !this.#proofEnded(token)) this.#refuse(reply);
+    const refused = checked.ok ? reply : checked;
+    if (refused.code === 'credentials_invalid') {
+      app.error = 'credentials'; app.fields.password = '';
+      // The address had no account when the page opened, so somebody has made one since.
+      if (this.#stage === 'create') this.#stage = 'password';
+    }
+    else if (refused.code === 'password_compromised') app.errors.password = 'passwordCompromised';
+    else if (refused.code !== 'pairing_expired' && !this.#proofEnded(refused)) this.#refuse(refused);
   }
   async #accepted(answer?: CodeSignIn) {
     const app = this.#app;

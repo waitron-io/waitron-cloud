@@ -428,6 +428,7 @@ export class PortalApp {
       case 'staffHistory': return Math.max(this.session.waiting, this.businesses.waiting, this.staffHistory.waiting);
       case 'staffEmailTitle': return this.session.waiting;
     }
+    if (this.connect.stage) return this.connect.waiting;
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
     return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
   }
@@ -511,7 +512,7 @@ export class PortalApp {
     return c.login;
   }
   #carryEmailRequest(path: string) {
-    // Only the operation IDs and language cross a document boundary. Codes and link secrets stay in memory.
+    // This carries only the operation IDs and language, never a code or a link's secret.
     saveEmailRequestReturn({path, pairingId: this.pairing.requestId, recoveryId: this.recovery.requestId, locale: this.locale});
   }
   navigate(path: string, push = true) {
@@ -772,6 +773,7 @@ export class PortalApp {
     if (Object.keys(this.errors).length) { this.draw(); this.#focusErrors(); return; }
     if (this.link.invalid || (this.path === '/reset-password' && !this.link.token)) return;
     if (this.connect.stage) {
+      if (this.#tieUnsure && !await this.#settleTie()) return;
       const route = this.#route;
       await this.connect.sendPassword();
       if (route !== this.#route) return;
@@ -871,7 +873,7 @@ export class PortalApp {
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, true)) return false;
     this.error = 'pairUnavailable'; this.returnRow = 'back';
     if (!reply.ok && reply.code === 'pairing_unavailable') {
-      if (this.connect.active) this.error = 'connectTaken';
+      if (this.connect.active || this.connect.stage) this.error = 'connectTaken';
       // Someone else's sign-in used it, so this is now an ordinary sign-in page.
       forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;
     } else if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);
@@ -901,6 +903,13 @@ export class PortalApp {
     if (this.root.inert === leaving) return;
     this.root.inert = this.pending = leaving;
     this.draw();
+  }
+  /** An earlier sign-in whose answer was lost may hold the request, and Cloud then refuses every new one. True when a new one may go ahead.
+   * Awaited only while #tieUnsure: any other wait before the caller is pending lets a second press through. */
+  async #settleTie() {
+    const route = this.#route;
+    await this.returnToSetup(false, true);
+    return route === this.#route && !this.pending;
   }
   async returnToSetup(cancel = false, resume = false, passkey = false) {
     const link = this.setupPairing;
@@ -978,11 +987,7 @@ export class PortalApp {
     if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     this.readFields();
     this.error = undefined;
-    if (this.#tieUnsure) {
-      const route = this.#route;
-      await this.returnToSetup(false, true);
-      if (route !== this.#route || this.pending) return;
-    }
+    if (this.#tieUnsure && !await this.#settleTie()) return;
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
     const challenge = this.authenticator.challenge;
     const result = await this.authenticator.completeLogin(this.setupPairing);
@@ -1011,8 +1016,11 @@ export class PortalApp {
   }
   async signInWithPasskey(autofill = false) {
     if (this.#setupEnded && !await this.#returnEndedSetup(!autofill)) return;
+    if (!autofill) {
+      this.error = undefined;
+      if (this.#tieUnsure && !await this.#settleTie()) return;
+    }
     const route = this.#route;
-    if (!autofill) this.error = undefined;
     this.authenticator.fence();this.factorCodes=[];
     const result = await this.passkeys.signIn(autofill, false, this.setupPairing);
     if (route !== this.#route) return;
