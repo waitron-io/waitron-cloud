@@ -7,6 +7,7 @@ import {AccountActionProofController} from './account-action-proof-controller.ts
 import {bodyRefusal} from './body-refusal.ts';
 import {validEmail} from './email.ts';
 import {AuthenticatorController} from './authenticator-controller.ts';
+import type {CodeSignIn} from './authenticator-types.ts';
 import {RecoveryController} from './recovery-controller.ts';
 import {RemoteController} from './remote-controller.ts';
 import {TranslationConsentController} from './translation-consent-controller.ts';
@@ -368,7 +369,7 @@ export class PortalApp {
     if(this.ownerRecovery?.stage==='cancel'||this.ownerRecovery?.stage==='cancelled')return false;
     return state.kind === 'authenticated' && (this.setupPairing ? this.connect.enrolling : state.enrollmentRequired === true);
   }
-  get completion() { return (this.path === '/signup' && !!this.link.token) || this.path === '/reset-password'; }
+  get completion() { return (this.path === '/signup' && !!this.link.token) || this.path === '/reset-password' || this.connect.stage === 'create'; }
   get operation() {
     if (this.path === '/signup') return this.link.token ? '/signup/complete' : '/signup/request';
     if (this.path === '/forgot-password') return '/password-reset/request';
@@ -760,7 +761,7 @@ export class PortalApp {
     this.readFields(); this.errors = {}; this.error = undefined;
     if (this.path === '/login') this.passkeys.fence();
     const f = this.fields;
-    const emailNeeded = this.path === '/login' || !this.completion;
+    const emailNeeded = this.path === '/login' ? !this.connect.stage : !this.completion;
     const passwordNeeded = this.path === '/login' || this.completion;
     if (emailNeeded) f.email = f.email.trim();
     if (emailNeeded && !validEmail(f.email)) this.errors.email = 'emailError';
@@ -768,6 +769,14 @@ export class PortalApp {
       this.errors.password = new TextEncoder().encode(f.password).length > 1024 ? 'passwordLong' : this.completion ? 'passwordHelp' : 'requiredPassword';
     if (Object.keys(this.errors).length) { this.draw(); this.#focusErrors(); return; }
     if (this.link.invalid || (this.path === '/reset-password' && !this.link.token)) return;
+    if (this.connect.stage) {
+      const route = this.#route;
+      await this.connect.sendPassword();
+      if (route !== this.#route) return;
+      this.draw();
+      if (this.error || this.errors.password) this.#focusErrors();
+      return;
+    }
     if(this.path==='/login'){
       const route=this.#route;const previouslyAnonymous=this.session.state.kind==='anonymous';const result=await this.authenticator.startLogin(f.email,f.password,this.locale);this.fields.password='';
       if(route!==this.#route)return;await this.#factorLoginResult(result,route,previouslyAnonymous);return;
@@ -938,6 +947,30 @@ export class PortalApp {
       if(previouslyAnonymous&&this.session.state.kind==='authenticated'){this.navigate(this.#signedInPath());return;}
     }
     this.draw();if(this.authenticator.error)this.#focusErrors();else this.focusHeading();
+  }
+  /** The password after an emailed code is right. Without an answer, only the new session shows it. */
+  async passwordAccepted(answer?: CodeSignIn) {
+    const route = this.#route;
+    if (answer && 'challengeToken' in answer) {
+      this.pending = false;
+      this.authenticator.startStep(answer);
+      await this.#factorLoginResult('factor', route, false);
+      return;
+    }
+    if (answer?.setupTied) {
+      this.pending = false;
+      await this.#factorLoginResult('tied', route, false);
+      return;
+    }
+    if (!answer) {
+      // The lost reply may have tied the sign-in, and only Cloud knows.
+      this.pending = false;
+      await this.returnToSetup(false, true);
+      if (route !== this.#route || this.pending) return;
+      this.pending = true;
+    }
+    await this.#factorLoginResult('authenticated', route, false);
+    if (route === this.#route) this.pending = false;
   }
   async completeFactorLogin() {
     if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;

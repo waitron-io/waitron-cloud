@@ -50,7 +50,7 @@ export function screen(app: PortalApp) {
       ${key === 'password' ? html`<button type="button" slot="end" class="reveal" aria-label=${app.reveal ? c.hide : c.show}
         @click=${() => {app.readFields(); app.reveal = !app.reveal; app.draw();}}>${app.reveal ? c.hide : c.show}</button>` : nothing}
     </wt-input>`;
-  const password = () => field('password', app.completion ? 'newPassword' : 'password', app.reveal ? 'text' : 'password', app.completion ? 'new-password' : 'current-password');
+  const password = (label: keyof Copy = app.completion ? 'newPassword' : 'password') => field('password', label, app.reveal ? 'text' : 'password', app.completion ? 'new-password' : 'current-password');
   const signingIn = app.path === '/login' && !app.enrollmentPage;
   const returnRow = app.error === 'pairUnavailable' ? app.returnRow : undefined;
   const refusal = returnRow ? undefined : app.error ?? (signingIn && !app.authenticator.requiredField ? app.authenticator.error : undefined)
@@ -99,7 +99,7 @@ export function screen(app: PortalApp) {
   const hasSetupMethod = app.setupPairing && (app.passkeys.passkeys.length > 0 || app.authenticator.status?.active);
   const enrollmentHelp = app.setupPairing ? c.pairSetupSignInAgain : c.enrollmentRequiredHelp;
   if (app.connect.active) content = connectScreen(app, redLine);
-  else if (app.connect.stage) content = codeFirstScreen(app, redLine);
+  else if (app.connect.stage) content = codeFirstScreen(app, redLine, () => password('password'));
   else if (app.enrollmentPage) content = html`<p>${enrollmentHelp}</p>
     <section aria-labelledby="enrollment-security-heading"><h2 id="enrollment-security-heading">${c.accountSecurity}</h2>
       ${accountActionProofScreen(app)}${passkeyAccountScreen(app)}${authenticatorAccountScreen(app)}</section>

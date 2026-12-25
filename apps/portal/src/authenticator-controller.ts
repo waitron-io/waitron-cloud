@@ -42,6 +42,8 @@ export class AuthenticatorController {
   }
   #start(){if(this.pending||this.waiting)return undefined;this.pending=true;this.error=undefined;this.requiredField=undefined;this.#changed();return this.#generation;}
   #required(error:'requiredPassword'|'factorCodeRequired'|'factorCodeInvalid'|'factorConfirmationInvalid'|'connectCodeWrong',field:NonNullable<AuthenticatorController['requiredField']>){if(!this.pending&&!this.waiting){this.error=error;this.requiredField=field;this.#changed();}return false as const;}
+  /** Takes up a step that another sign-in call opened. */
+  startStep(challenge:FactorChallenge|RecoveryChallenge){this.#stepAt=Date.now();this.proofKind='totp';this.#clearInput();this.challenge=challenge;}
   async startLogin(email:string,password:string,locale?:'en'|'es'):Promise<'authenticated'|'factor'|'reconcile'|false>{
     const generation=this.#start();if(generation===undefined)return false;
     this.challenge=undefined;this.proofKind='totp';this.#clearInput();

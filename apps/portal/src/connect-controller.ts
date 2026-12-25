@@ -2,6 +2,7 @@ import type {WtButton} from '@waitron-io/ui-core/components/wt-button';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
+import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
 import {forgetEmailProof, type EmailProof} from './links.ts';
 import type {Copy} from './locale.ts';
@@ -81,10 +82,16 @@ export class ConnectController {
     // An ended request already takes the page back to the box.
     else if (reply.code !== 'pairing_expired' && !this.#proofEnded(reply)) { this.#stage = 'unchecked'; this.#refuse(reply); }
     app.draw();
-    if (app.error) focusRedLine(app.root); else app.focusHeading();
+    if (app.error) focusRedLine(app.root); else if (this.stage === 'create') await this.#focusPassword(); else app.focusHeading();
+  }
+  async #focusPassword() {
+    const input = this.#app.root.querySelector<WtInput>('wt-input[name=password]');
+    await input?.updateComplete;
+    input?.focus();
   }
   #refuse(reply: Extract<ApiResult<unknown>, {ok: false}>) {
-    this.#app.error = reply.code === 'pairing_unavailable' ? 'connectTaken' : reply.status === 429 ? 'limited' : 'requestFailed';
+    this.#app.error = reply.code === 'pairing_unavailable' ? 'connectTaken' : reply.code === 'signup_rate_limited' ? 'signupConnectionLimited'
+      : reply.code === 'signup_domain_limited' ? 'signupDomainLimited' : reply.status === 429 ? 'limited' : 'requestFailed';
     if (this.#app.error === 'limited') this.#proofWaitUntil = performance.now() + reply.retryAfterMs;
   }
   #proofEnded(reply: ApiResult<unknown>) {
@@ -93,6 +100,37 @@ export class ConnectController {
     this.#stage = 'ended';
     this.#app.error = 'connectCodeWrong';
     return true;
+  }
+  /** Makes the account, or signs in to it. Cloud uses the token up when the password is accepted. */
+  async sendPassword() {
+    const app = this.#app, proof = this.#proof, password = app.fields.password;
+    const signedIn = () => app.session.state.kind === 'authenticated' ? app.session.state.accountId : undefined;
+    if (!proof) return;
+    const before = signedIn();
+    app.pending = true;
+    app.draw();
+    const reply = await this.#request<CodeSignIn>('/email-code/password', {token: proof.token, password, setupPairing: app.setupPairing});
+    if (proof !== this.#proof) return;
+    if (reply.ok) { await this.#accepted(reply.value); return; }
+    const lost = reply.status === 0 || reply.status >= 500;
+    if (lost || reply.code === 'email_code_ended') {
+      // The lost reply may have signed this browser in. A browser can also repeat the call by itself, and then the used token is refused.
+      await app.session.check({fresh: true});
+      if (proof !== this.#proof) return;
+      if (signedIn() && signedIn() !== before) { await this.#accepted(); return; }
+    }
+    const token = lost ? await this.#check(proof) : reply;
+    if (proof !== this.#proof) return;
+    app.pending = false;
+    if (reply.code === 'password_compromised') app.errors.password = 'passwordCompromised';
+    else if (reply.code !== 'pairing_expired' && !this.#proofEnded(token)) this.#refuse(reply);
+  }
+  async #accepted(answer?: CodeSignIn) {
+    const app = this.#app;
+    this.#forgetProof();
+    app.fields.password = '';
+    await app.passwordAccepted(answer);
+    this.#stage = undefined;
   }
   #forgetProof() { forgetEmailProof(); this.#proof = undefined; }
   /** Leaves for the ordinary sign-in of a waiting box, where any address can be used. */
@@ -110,7 +148,7 @@ export class ConnectController {
     return true;
   }
   title(): string {
-    if (this.stage) return this.#app.copy.pairSetupSignIn;
+    if (this.stage) return this.#app.copy[this.stage === 'create' ? 'connectCreateTitle' : 'pairSetupSignIn'];
     const {copy: c, factorCodes, authenticator} = this.#app;
     return factorCodes.length ? c.factorCodesTitle : authenticator.enrolment ? c.connectAppTitle : this.#bySignIn ? c.pairSetupSignIn : c.connectTitle;
   }

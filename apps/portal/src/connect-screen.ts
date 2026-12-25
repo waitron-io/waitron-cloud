@@ -1,4 +1,4 @@
-import {html, nothing} from 'lit';
+import {html, nothing, type TemplateResult} from 'lit';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-input';
@@ -11,14 +11,18 @@ export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
 }
 /** The emailed code was entered before the password. */
-export function codeFirstScreen(app: PortalApp, redLine: () => string) {
+export function codeFirstScreen(app: PortalApp, redLine: () => string, password: () => TemplateResult) {
   const c = app.copy, flow = app.connect;
   const only = (label: string, action: () => void) => html`<wt-form-actions class="in-place" stacked .error=${redLine()}>
     <wt-button variant="primary" .disabled=${app.pending || !!app.waiting} @click=${action}>${label}</wt-button></wt-form-actions>`;
   if (flow.stage === 'checking') return html`<wt-spinner .label=${c.checking}></wt-spinner>`;
   if (flow.stage === 'unchecked') return only(c.retry, () => { void flow.checkProof(); });
   if (flow.stage === 'ended') return only(c.factorRestart, () => flow.signInAfresh());
-  return html`<p><strong>${flow.email}</strong></p>`;
+  // The hidden field lets the browser save the password with its address.
+  return html`<p><strong>${flow.email}</strong></p><input type="text" name="username" autocomplete="username" .value=${flow.email ?? ''} hidden readonly>
+    ${password()}<p class="help">${c.passwordHelp}</p>
+    <wt-form-actions class="in-place" .error=${redLine()}><wt-button id="submit" variant="primary" .disabled=${app.pending || !!app.waiting} .loading=${app.pending}
+      @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>`;
 }
 /** The account page's sentences send people to a list or settings that these pages lack, so a failure here says only what happened. */
 function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined): string {
