@@ -51,7 +51,7 @@ export class PairingController {
     this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);
     const cause=bodyRefusal(result);
     this.error=cause?write&&this.replacing?`requestBody${cause}`:`${write?'pairingApprove':'pairing'}Request${cause}`:result.code==='enrollment_required'?'pairEnrollment':result.code==='proof_required'?'actionProofUnavailable':result.status===429?'limited':result.status===401?'pairSession':result.code==='pairing_unavailable'?'pairUnavailable'
-      :result.code==='venue_in_other_business'?'pairOtherBusiness':result.status===403||result.code==='binding_conflict'?'pairPermission':write&&(result.status===0||result.status>=500)?'pairUncertain':'unavailable';
+      :result.code==='venue_in_other_business'?'pairOtherBusiness':result.code==='venue_went_live'?'pairVenueLive':result.status===403||result.code==='binding_conflict'?'pairPermission':write&&(result.status===0||result.status>=500)?'pairUncertain':'unavailable';
   }
   async load(){
     if(!this.#ready())return;this.pending=true;this.error=undefined;const generation=this.#generation;this.#changed();

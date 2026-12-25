@@ -783,7 +783,7 @@ test('a practice copy cannot replace the real box',async()=>{
   const old=await connectedBox();await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[old.venueId]);
   const before=await installations(),box=await asking(old.venueId),seen=await inspect(box);
   assert.equal(Object.hasOwn(seen,'replacing'),false);assert.equal(seen.venueName,'Name from the asking box');
-  await assert.rejects(approve(box),/permission_denied/);
+  await assert.rejects(approve(box),{message:'permission_denied',reason:'venue_went_live'});
   assert.deepEqual(await saved(box),{cloud_account_id:null,replaces_installation_id:null});assert.deepEqual(await installations(),before);
 });
 const pick=(c:PairingClaims,[org,business]:readonly [string,string],who=session,target=store)=>target.approve(c.requestId,c.code,org,business,who.token,who.csrfToken);

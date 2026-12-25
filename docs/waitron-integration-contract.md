@@ -466,6 +466,15 @@ create the note or clear it, so a note an owner left stays. A wrong code, a venu
 hold, a demo venue, a venue in the other environment, or a go-live request creates no note. Browser replies never carry
 the field. A box that does not know it can ignore it.
 
+If a test box, or a second go-live request, asks for a venue that is already live, approval gets
+`403 venue_went_live` when the account is an owner and chose the business that holds the venue.
+For a test box, the account must also be allowed to add venues to that business.
+Anybody else, another business, a wrong code, an unknown venue, or a go-live request that names
+a box this venue never had gets the usual refusal.
+Inspection, the box's status reply and its completion call do not carry this reason. Once the venue
+is live, inspecting a second go-live request gets `403 permission_denied`, so the portal can show its
+owner the reason only if the request was inspected before the venue went live.
+
 Version 3 signs compact JSON in this order:
 
 ```text
@@ -2686,11 +2695,12 @@ app's 120/IP/minute general budget plus 60/IP/minute machine and
 | 400 | `invalid_request` / `unsupported_billing_version` | Signed body differs from exact v1 / sole canonical integer version is unsupported. | `cloud.request_invalid` |
 | 401 | `invalid_proof` | Unknown installation, bad key/action/origin/time, lease or binding. | `cloud.unavailable` |
 | 403 | `forbidden` / `revoked` | Browser Origin/wrong host / revoked or superseded installation. | `cloud.unavailable` |
-| 405 | `method_not_allowed` | Anything except POST. | `cloud.request_invalid` |
+| 404 | `not_found` | This Cloud does not offer the billing display. The answer is the same as for an unknown address. | None: the box shows no plan card. Without this code in the body, `cloud.unavailable`. |
+| 405 | `method_not_allowed` | Anything except POST, when this Cloud offers the display. | `cloud.request_invalid` |
 | 408 | `invalid_input` | Request time bound. | `cloud.unavailable` |
 | 413 / 415 | `invalid_input` | Request byte / media or encoding bound. | `cloud.request_invalid` |
 | 429 | `rate_limited` | Shared budget exhausted; observe `Retry-After`. | `cloud.unavailable` |
-| 503 | `temporarily_unavailable` | Display adapter/issuer unconfigured, missing trusted country/calendar or unavailable database/schema. | `cloud.unavailable` |
+| 503 | `temporarily_unavailable` | Issuer unconfigured, missing trusted country/calendar or unavailable database/schema. | `cloud.unavailable` |
 
 Malformed, oversized, redirected, stale or incorrectly bound responses also
 produce `cloud.unavailable` locally; they never supply fallback billing facts.
@@ -2709,7 +2719,8 @@ startup or in a sale path. Fence overlapping responses by saved
 registration and request generation; ignore a slower older response. Persist
 no billing snapshot. On an error, partial unavailability, disconnect or
 revocation, show the affected section unavailable and clear its old values;
-retain independent connection/service health. Do not turn an error into
+retain independent connection/service health. A `404 not_found` is the exception:
+leave the section out, and keep it out if a later read fails. Do not turn an error into
 `registered`, `lapsed`, zero prices or an entitlement decision. Retry 429 only
 after its hint and do not renew a lease just because prices are unpublished.
 
@@ -2754,10 +2765,10 @@ fields, invalid combinations, an incorrect membership flag or a different
 
 ### Implementation and release gates
 
-This accepted wire section is the target for Slice J. The endpoint, provider
-adapter, omission checks, fixed signing vector and Waitron consumer remain
-unbuilt. Contract agreement is not runtime qualification. Record actual Cloud
-and Waitron implementation pins and results when those adapters land.
+Cloud's endpoint and adapter (#745), the fixed signing vector and Waitron's
+consumer (Waitron #2261) are built. Contract agreement is not
+runtime qualification. Record actual Cloud and Waitron implementation pins and
+results when they are qualified.
 
 The production billing calendar and the pre-connection public price read remain
 owner decisions raised by Lane B. Version 1 requires an explicit configured
@@ -3006,6 +3017,8 @@ registration, malformed dates/URLs/prices and `open:true` with a null address
 or issuance date, and any `open`/`closedReason` mismatch. An off setting can retain
 its provisioned address and current issuance date; it never permits start or code disclosure by itself.
 
+A `404 not_found` means this Cloud does not offer the emergency display. The box
+shows no emergency card and forgets the address it saved.
 Use the billing display's error mappings, 16,384-byte request/response limits,
 five-second body bound, eight-second client bound, redirect refusal and
 `Cache-Control: no-store`. Unsupported versions use
@@ -3023,8 +3036,8 @@ restored copy never carries them and no table is added. The till start read uses
 only these saved facts and never waits on Cloud. Only `open` and `address` reach
 the tills; the issue and observation dates stay on the dashboard card.
 Bind saved facts to the
-registration; clear them on disconnect, replacement registration or known
-revocation. A failed read marks the display stale/unavailable without presenting
+registration; clear them on disconnect, replacement registration, known
+revocation or a `404 not_found`. Any other failed read marks the display stale/unavailable without presenting
 the saved flag as current permission. A known `open:false` replaces an older
 true. Old facts can offer a link only; Cloud must recheck current eligibility
 at the code page and before confirmation. No emergency code is saved here.

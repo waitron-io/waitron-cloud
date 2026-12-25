@@ -163,6 +163,24 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
   });
 }
 
+for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'] as const) for (const width of [390, 1280])
+  test(`${locale} ${theme} ${width}: a venue that is already live is named as the reason`, async () => {
+    const browser = await chromium.launch({headless: true});
+    try {
+      const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 1000}}); page.setDefaultTimeout(4000);
+      const c = translations[locale], api = await start(page, true, {...view, venueId: '40000000-0000-4000-8000-000000000001'});
+      await page.locator('wt-input[name=pairingCode] input').fill('12345678');
+      await page.getByRole('button', {name: c.pairInspect, exact: true}).click();
+      api.fail({status: 403, error: 'venue_went_live'});
+      await page.getByRole('button', {name: c.pairApprove, exact: true}).click();
+      await page.getByText(locale === 'en' ? 'This venue is already live.' : 'Este local ya está en vivo.', {exact: true}).waitFor();
+      assert.equal(await page.getByText(c.pairPermission, {exact: true}).count(), 0);
+      if (process.env.PAIRING_CHOICE_RECEIPT_DIR) await page.screenshot({
+        path: `${process.env.PAIRING_CHOICE_RECEIPT_DIR}/${locale}-${theme}-${width}-live.png`, fullPage: true,
+      });
+    } finally { await browser.close(); }
+  });
+
 for (const locale of ['en', 'es'] as const) test(`${locale}: a single business still approves without a choice list`, async () => {
   const browser = await chromium.launch({headless: true});
   try {

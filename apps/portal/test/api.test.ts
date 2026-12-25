@@ -55,6 +55,17 @@ test('pairing reads validate named businesses and writes carry CSRF and bound vi
   assert.equal((await accountRequest('/pairing/approve',{})).ok,true);
 });
 
+for(const code of ['venue_in_other_business','venue_went_live'])test(`API ${code}: only a 403 reply to an approval names the reason`,async t=>{
+  const priorLocation=Object.getOwnPropertyDescriptor(globalThis,'location'),priorDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
+  Object.defineProperty(globalThis,'location',{configurable:true,value:{protocol:'https:'}});
+  Object.defineProperty(globalThis,'document',{configurable:true,value:{cookie:'__Host-cloud_csrf=browser-proof'}});
+  t.after(()=>{for(const [key,prior] of [['location',priorLocation],['document',priorDocument]] as const) {if(prior)Object.defineProperty(globalThis,key,prior);else Reflect.deleteProperty(globalThis,key);}});
+  let status=403;t.mock.method(globalThis,'fetch',async()=>Response.json({error:code},{status}));
+  assert.deepEqual(await accountRequest('/pairing/approve',{}),{ok:false,status,code,retryAfterMs:0});
+  assert.deepEqual(await accountRequest('/pairing/inspect',{}),{ok:false,status,code:'unexpected_response',retryAfterMs:0});
+  status=400;assert.deepEqual(await accountRequest('/pairing/approve',{}),{ok:false,status,code:'unexpected_response',retryAfterMs:0});
+});
+
 test('passkey requests validate nested ceremony replies and carry CSRF only for account management', async t => {
   const priorLocation=Object.getOwnPropertyDescriptor(globalThis,'location'),priorDocument=Object.getOwnPropertyDescriptor(globalThis,'document');
   Object.defineProperty(globalThis,'location',{configurable:true,value:{protocol:'https:'}});

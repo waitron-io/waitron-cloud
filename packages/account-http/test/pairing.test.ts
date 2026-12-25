@@ -919,6 +919,125 @@ test('preparation go-live refuses an expired approval and a member with registra
   assert.equal((await box.call('complete')).status, 400);
 });
 
+async function liveVenue() {
+  const {venueId} = await preparationInstallation();
+  await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1", [venueId]);
+  return venueId;
+}
+async function testBox(venueId: string) {
+  const box = machine();
+  box.c.venueId = venueId;
+  assert.equal((await box.call('start')).status, 200);
+  return box;
+}
+async function otherBusiness() {
+  const id = randomUUID();
+  await db.pool.query("INSERT INTO legal_businesses(id,organisation_id,name,country_code) VALUES($1,$2,'Second SL','ES')", [id, owner.organisationId]);
+  return id;
+}
+async function answer(reply: Response, status: number, error: string) {
+  assert.deepEqual({status: reply.status, body: await reply.json()}, {status, body: {error}});
+}
+const saved = async (requestId: string) => (await db.pool.query('SELECT * FROM pairing_requests WHERE id=$1', [requestId])).rows[0];
+
+test('an owner is told that the venue a test box asks for is already live, and the box is not', async () => {
+  const box = await testBox(await liveVenue()), before = await saved(box.c.requestId), heard = await (await box.call('status')).json();
+  await answer(await browser('approve', choice(box)), 403, 'venue_went_live');
+  assert.deepEqual(await saved(box.c.requestId), before);
+  assert.deepEqual(await (await box.call('status')).json(), heard);
+});
+
+test('a member who is not an owner is not told that the venue is live', async () => {
+  const box = await testBox(await liveVenue());
+  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1', [owner.accountId]);
+  await answer(await browser('approve', choice(box)), 403, 'permission_denied');
+});
+
+test('an owner who chose another business is not told that the venue is live', async () => {
+  const box = await testBox(await liveVenue());
+  await answer(await browser('approve', {...choice(box), legalBusinessId: await otherBusiness()}), 403, 'permission_denied');
+});
+
+test('a wrong code is not told that the venue is live', async () => {
+  const box = await testBox(await liveVenue());
+  await answer(await browser('approve', {...choice(box), code: '87654321'}), 400, 'pairing_unavailable');
+});
+
+test('an unknown venue is refused as before', async () => {
+  const box = await testBox(randomUUID());
+  await answer(await browser('approve', choice(box)), 403, 'permission_denied');
+});
+
+test('a box whose venue goes live after approval hears the same completion answer as before', async () => {
+  const {venueId, sourceInstallationId} = await preparationInstallation();
+  await db.pool.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1', [sourceInstallationId]);
+  const box = await testBox(venueId);
+  assert.equal((await browser('approve', choice(box))).status, 200);
+  await db.pool.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1", [venueId]);
+  await answer(await box.call('complete'), 403, 'permission_denied');
+});
+
+test('only an owner who chose its business is told that a second go-live request is for a live venue', async () => {
+  const source = await preparationInstallation(), first = goLive(source), second = goLive(source);
+  assert.equal((await first.call('start')).status, 200);
+  assert.equal((await first.account('approve')).status, 200);
+  assert.equal((await second.call('start')).status, 200);
+  assert.equal((await first.call('complete')).status, 200);
+  const before = await saved(second.requestId);
+  await answer(await second.account('approve'), 403, 'venue_went_live');
+  assert.deepEqual(await saved(second.requestId), before);
+  await answer(await second.account('inspect'), 403, 'permission_denied');
+  await answer(await second.account('approve', {legalBusinessId: await otherBusiness()}), 403, 'permission_denied');
+  await answer(await second.account('approve', {legalBusinessId: 'not-an-id'}), 403, 'permission_denied');
+  for (const sourceInstallationId of [randomUUID(), (await preparationInstallation()).sourceInstallationId]) {
+    const unrelated = goLive({...source, sourceInstallationId});
+    assert.equal((await unrelated.call('start')).status, 200);
+    await answer(await unrelated.account('approve'), 403, 'permission_denied');
+  }
+  await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1', [owner.accountId]);
+  await answer(await second.account('approve'), 403, 'permission_denied');
+});
+
+test('an owner whose session ends while the approval waits is not told why the venue is refused', async t => {
+  const source = await preparationInstallation(), first = goLive(source), second = goLive(source);
+  assert.equal((await first.call('start')).status, 200);
+  assert.equal((await first.account('approve')).status, 200);
+  assert.equal((await second.call('start')).status, 200);
+  assert.equal((await first.call('complete')).status, 200);
+  const box = await testBox(source.venueId);
+  const elsewhere = await testBox((await preparationInstallation()).venueId), legalBusinessId = await otherBusiness();
+  for (const [requestId, approve] of [
+    [box.c.requestId, () => browser('approve', choice(box))],
+    [second.requestId, () => second.account('approve')],
+    [elsewhere.c.requestId, () => browser('approve', {...choice(elsewhere), legalBusinessId})],
+  ] as const) {
+    const locker = await db.secondPool.connect();
+    let approval: Promise<Response> | undefined;
+    try {
+      await locker.query('BEGIN');
+      const {rows: [{pid}]} = await locker.query('SELECT pg_backend_pid() AS pid');
+      await locker.query('SELECT id FROM pairing_requests WHERE id=$1 FOR UPDATE', [requestId]);
+      const {rows: [{deadline}]} = await db.pool.query(`UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()+interval '2 seconds'
+        WHERE account_id=$1 RETURNING absolute_expires_at::text AS deadline`, [owner.accountId]);
+      approval = Promise.resolve(approve());
+      // The approval is past its first session check once it waits for the request.
+      await t.waitFor(async () => {
+        const {rows: [{waiting}]} = await db.pool.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+          WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))) AS waiting`, [db.schema, pid]);
+        assert.equal(waiting, true);
+      }, {timeout: 3000});
+      await t.waitFor(async () => assert.equal((await db.pool.query('SELECT clock_timestamp()>$1::timestamptz AS ended', [deadline])).rows[0].ended, true), {timeout: 5000});
+      await locker.query('COMMIT');
+      await answer(await approval, 401, 'session_expired');
+    } finally {
+      await locker.query('ROLLBACK');
+      locker.release();
+      await approval?.catch(() => undefined);
+    }
+  }
+  assert.equal((await (await elsewhere.call('status')).json()).refusal, 'venue_in_other_business');
+});
+
 test('machine and browser authority, action, origin, method and shape stay separate',async()=>{
   const m=machine();
   assert.equal((await request('/api/pairing/start',m.proof('start'),{origin})).status,403);
