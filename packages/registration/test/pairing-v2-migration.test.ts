@@ -60,7 +60,7 @@ test('v2 discards old connection requests and unclaimed codes while preserving v
   assert.equal((await pool.query('SELECT status FROM backup_recoveries WHERE id=$1',[snapshotPending])).rows[0].status,'pending');
   assert.deepEqual((await pool.query('SELECT id,result FROM installation_replacements')).rows,[{id:completed,result:{registration:result.registration,state:'complete'}}]);
   assert.deepEqual((await pool.query('SELECT * FROM backup_key_versions')).rows,retained);
-  assert.deepEqual((await pool.query('SELECT * FROM backup_points')).rows,objects.map(row=>({...row,keep_until:null})));
+  assert.deepEqual((await pool.query('SELECT * FROM backup_points')).rows,objects.map(row=>({...row,keep_until:null,practice:false})));
   assert.deepEqual((await pool.query('SELECT * FROM backup_recovery_requests WHERE id=$1',[pending])).rows,claimed);
   assert.deepEqual(columns,[{table_name:'connection_requests',column_name:'requested_venue_id',is_nullable:'YES'},{table_name:'pairing_requests',column_name:'requested_venue_id',is_nullable:'YES'}]);
  }finally{await pool.end();await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.end();}

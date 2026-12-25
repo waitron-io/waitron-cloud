@@ -8,6 +8,7 @@ import {promisify} from 'node:util';
 import type {Pool} from 'pg';
 
 const revisions = {
+  129:'7656c83ee3bf4f2bcecb7dc63dd984ad618e8a34',
   128:'ab8da0f677b455e60320c7caac885b4c74cce50d',
   117:'189fcb49ae3eddcd9fb5202d7e7ba1fb4310da4e',
   116:'4ae2e96d9956357a7581ed6fa3d32d3be183d011',

@@ -23,6 +23,7 @@ import {
   type StageOptions,
 } from "./object-transfer.ts";
 export { receipt, type ObjectReceipt } from "./object-transfer.ts";
+import type { StoredCopy } from "./destroy.ts";
 export interface StorageLocation {
   endpoint: string;
   bucket: string;
@@ -349,6 +350,10 @@ export class BackupObjects {
         throw error;
       }
     }
+  }
+  /** Only the clean-up worker knows the second place, so the clean-up refuses any other storage. */
+  async look(_key: string): Promise<StoredCopy> {
+    throw new Error("backup.second_place_unknown");
   }
   close() {
     this.#client.destroy();

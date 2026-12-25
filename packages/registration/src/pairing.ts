@@ -172,7 +172,7 @@ export async function switchPreparationVenue(client: PoolClient, input: {
   const installation = await insertVenueInstallation(client, venueId, publicKey, sourceInstallationId);
   await client.query("UPDATE backup_recoveries SET status='closed' WHERE venue_id=$1 AND status<>'closed'", [venueId]);
   // Preparation archives stop being eligible for recovery and verification at the switch.
-  await client.query("UPDATE backup_points SET deleting=true,keep_until=statement_timestamp()+interval '720 hours' WHERE venue_id=$1 AND deleted_at IS NULL AND NOT deleting", [venueId]);
+  await client.query("UPDATE backup_points SET deleting=true,practice=true,keep_until=statement_timestamp()+interval '720 hours' WHERE venue_id=$1 AND deleted_at IS NULL AND NOT deleting", [venueId]);
   await client.query("UPDATE venues SET environment='production',venue_kind=NULL WHERE id=$1", [venueId]);
   if (location) await reclaimBackup(client, installation.id, location);
   return {venueId, installationId: installation.id, organisationId: owner.organisation_id, legalBusinessId: venue.legal_business_id};
