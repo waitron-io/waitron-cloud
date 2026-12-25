@@ -262,6 +262,16 @@ for(const lost of ['consent','level','allowances'] as const)test('paid handoff c
  assert.match(s.captured[0]!,/disco/i);
 });
 
+test('a venue without the paid plan is told when a backup is downloaded',async t=>{
+ const f=await setup(t),v=await f.venue(),s=await smtp(t),{token,...details}=v.body();
+ await assert.rejects(v.submit(paidAlert(v.body())),{code:'grant_unavailable'});
+ await v.submit({...details,version:2,class:'box_alert',facts:{code:'backup.downloaded',editorName:'Bea',
+  downloadedAt:'2026-11-09T11:30:00.000Z',downloadedAtOffset:60}});
+ assert.equal(await f.worker(s.port).runOnce(),true);
+ assert.equal((await f.row(details.messageId)).state,'accepted');
+ assert.equal(s.captured.length,1);
+});
+
 test('an owner can withdraw paid mail after removing the venue’s last paired box',async t=>{
  const f=await setup(t),v=await f.venue();
  await v.trial();

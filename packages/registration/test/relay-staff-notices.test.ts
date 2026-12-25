@@ -282,6 +282,45 @@ for (const [locale, english] of [['en-GB', true], ['es-ES', false]] as const) {
   });
 }
 
+const downloaded = {
+  code: 'backup.downloaded', editorName: 'Ana & Bea <admin>', downloadedAt: at, downloadedAtOffset: 60,
+};
+
+for (const [locale, subject, sentence] of [
+  ['en-GB', 'A backup was downloaded',
+    'Ana & Bea <admin> downloaded a backup on 2 Jan 2026 01:15. It holds your sales and staff data.'],
+  ['es-ES', 'Se ha descargado una copia de seguridad',
+    'Ana & Bea <admin> ha descargado una copia de seguridad el 2 ene 2026 01:15. Contiene los datos de ventas y personal.'],
+] as const) {
+  test(`Cloud names who downloaded a backup in ${locale}`, () => {
+    const submitted = {...common, locale, class: 'box_alert', facts: downloaded};
+    const body = relayBody(JSON.stringify(submitted), true) as RelayBody;
+    assert.deepEqual(body, submitted);
+    const rendered = relayTemplate({...body, managementOrigin: 'https://manage.example.test'});
+    assert.equal(rendered.subject, subject);
+    assert.equal(rendered.text, `Cafe Norte\n\n${sentence}\n`);
+    assert.equal(rendered.html,
+      `<p>Cafe Norte</p><p>${sentence.replace('Ana & Bea <admin>', 'Ana &amp; Bea &lt;admin&gt;')}</p>`);
+  });
+}
+
+test('a downloaded backup notice refuses missing, extra and misshapen facts', () => {
+  const parse = (facts: object) =>
+    relayBody(JSON.stringify({...common, locale: 'en-GB', class: 'box_alert', facts}), true);
+  for (const facts of [
+    {editorName: '👩'.repeat(80)}, {downloadedAtOffset: -840}, {downloadedAtOffset: 0}, {downloadedAtOffset: 840},
+  ]) assert.doesNotThrow(() => parse({...downloaded, ...facts}), JSON.stringify(facts));
+  for (const facts of [
+    {editorName: undefined}, {editorName: null}, {editorName: ''}, {editorName: '   '}, {editorName: 7},
+    {editorName: 'a'.repeat(81)}, {editorName: 'Ana\nBea'},
+    {downloadedAt: undefined}, {downloadedAt: null}, {downloadedAt: 'tomorrow'}, {downloadedAt: '2026-02-30T00:15:00.000Z'},
+    {downloadedAt: '2026-01-02T00:15:00Z'},
+    {downloadedAtOffset: undefined}, {downloadedAtOffset: null}, {downloadedAtOffset: '60'}, {downloadedAtOffset: 0.5},
+    {downloadedAtOffset: -841}, {downloadedAtOffset: 841},
+    {text: 'extra'}, {backupsUrl: 'https://manage.example.test/backup'},
+  ]) assert.throws(() => parse({...downloaded, ...facts}), RelayMessageError, JSON.stringify(facts));
+});
+
 test('new notice classes refuse invalid facts and fields', () => {
   const backup = {code: 'backup.archives_deleted', count: 1, date: '2026-01-02', lastDate: '2026-01-02'};
   const due = {stage: 'due', date: '2026-01-02', daysLeft: 0};
@@ -531,7 +570,7 @@ test('only the new templates and alert codes require paid relay', () => {
       {code: 'storage.space_low'}, {code: 'storage.disk_full'},
       {code: 'backup.archives_deleted', count: 1, date: '2026-01-02', lastDate: '2026-01-02'},
       {code: 'backup.run_stopped', neededBytes: 2, availableBytes: 1},
-      {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, clock, overdue, resumed,
+      {code: 'upgrade.rolled_back', fromVersion: '1.2.3', toVersion: '1.3.0'}, clock, overdue, resumed, downloaded,
     ].map(facts => ({class: 'box_alert', facts})),
   ];
   for (const notice of free) assert.equal(isPaid(notice), false, JSON.stringify(notice));
