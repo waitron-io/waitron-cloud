@@ -47,7 +47,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const file=(id:string)=>choices.locator(`[data-point="${id}"]`);
   const newest=file(failedId),verified=file(verifiedId);
   const expand=async()=>{
-   if(!await verified.isVisible())await choices.getByRole('button',{name:older,exact:true}).first().click();
+   if(!await verified.isVisible())await choices.getByRole('button',{name:older,exact:true}).click();
    await verified.waitFor();
   };
   await newest.getByText(c.filePending,{exact:true}).waitFor();
@@ -57,7 +57,15 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await verified.getByText(c.snapshotVerified,{exact:true}).waitFor();
   assert.equal(await choices.getByText(c.recoveryUnavailable).count(),0);
   await page.evaluate(axe.source);assert.deepEqual(await page.evaluate(async()=>(await window.axe.run(document)).violations),[]);await page.screenshot({path:new URL(`../dist/backups-${locale}.png`,import.meta.url).pathname,fullPage:true});assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),JSON.stringify(await page.evaluate(()=>[...document.querySelectorAll('*')].filter(e=>e.getBoundingClientRect().right>innerWidth).map(e=>({tag:e.tagName,width:e.getBoundingClientRect().width})))));
-  const more=choices.locator('wt-disclosure wt-button').getByRole('button',{name:older,exact:true});
+  const more=choices.locator('wt-disclosure wt-button').getByRole('button',{name:c.loadOlder,exact:true});
+  if(locale==='en'){
+   await page.route('**/api/account/backups/list',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
+   await more.click();
+   const failure=choices.getByRole('alert');
+   await failure.waitFor();
+   assert.ok(await failure.evaluate(e=>e.getBoundingClientRect().top>=0&&e.getBoundingClientRect().bottom<=innerHeight));
+   assert.equal(await files.count(),50);
+  }
   await more.click();await page.waitForFunction(()=>document.querySelectorAll('[data-point]').length===52);
   assert.equal(await more.count(),0);assert.equal(await newest.isVisible(),true);
   await page.getByRole('button',{name:refresh,exact:true}).click();await page.waitForFunction(()=>document.querySelectorAll('[data-point]').length===50);
@@ -152,13 +160,20 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await verified.getByText(locale==='en'?/Sales and changes made after/:/Esta copia no incluye/).waitFor();
   await verified.getByRole('button',{name:c.billingBackupCancel,exact:true}).click();
   await proofPrompt.waitFor({state:'hidden'});
+  if(locale==='es')await page.route('**/api/account/action-proof',route=>route.fulfill({status:503,json:{error:'temporarily_unavailable'}}),{times:1});
   await saveDatabase.click();
   await proofPrompt.waitFor();await page.waitForFunction(()=>document.activeElement?.id==='action-proof-heading');
+  if(locale==='es')await verified.getByRole('button',{name:c.retry,exact:true}).click();
   await code.fill('1'.repeat(32));
+  if(locale==='es'){
+   await confirm.click();
+   await verified.getByText(c.actionProofReady,{exact:true}).waitFor();
+   assert.ok(await saveDatabase.isEnabled());
+  }
   await page.route("**/api/account/backups/download",async route=>{
    await page.evaluate(()=>window.scrollTo(0,0));await route.fallback();
   },{times:1});
-  const [database]=await Promise.all([page.waitForEvent('download',{timeout:5000}),confirm.click()]);
+  const [database]=await Promise.all([page.waitForEvent('download',{timeout:5000}),locale==='es'?saveDatabase.click():confirm.click()]);
   assert.equal(exportsStarted,0);
   assert.equal(database.suggestedFilename(),`waitron-backup-${verifiedId}.venue.db`);
   assert.deepEqual(await readFile((await database.path())!),venueDatabase);

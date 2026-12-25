@@ -42,7 +42,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    const loading=selected&&b.exporting&&!proof&&kind==='download';
    return html`<wt-button data-download=${kind} icon=${kind==='download'?'download':nothing}
     aria-label=${label+' '+type+' '+capture} .loading=${loading}
-    .disabled=${!loading&&(disabled||b.downloadProof||(kind==='download-manifest'&&(!selected||!b.exportManifest)))}
+    .disabled=${!loading&&(disabled||(kind==='download-manifest'&&(!selected||!b.exportManifest)))}
     @click=${()=>{b.select(p.id);void app.downloadBackup(kind);}}>${label}</wt-button>`;
   };
   return html`<div class="backup-file" data-point=${p.id}>
@@ -65,15 +65,21 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    <wt-banner tone="warning" .message=${exit.expired?c.snapshotDownloadsEnded:c.snapshotFiscalWarning}></wt-banner>`:nothing}
   ${page&&!i.revokedAt&&!exit?.expired?html`<div class="file-line"><strong>${c.continuousCopy}</strong>
     ${stream?recent(stream.recoverableAt):continuous==='unconfigured'?c.copyUnset:continuous==='provisioning'?c.copyStarting:c.copyUnknown}</div>`:nothing}
-  ${b.error&&(!b.downloadError||!b.selected)?html`<p role="alert">${c[b.error]}</p>
+  ${b.error&&!page?html`<p role="alert">${c[b.error]}</p>
     <wt-button .disabled=${disabled} @click=${()=>void b.load()}>${c.latestSnapshots}</wt-button>`:nothing}${permissionActions(app,b.error)}
-  ${b.pending?html`<p role="status">${c.wait}</p>`:nothing}
+  ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
   ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}
   ${latest?row(latest):page?html`<p>${c.noFile}</p>`:nothing}
   ${latest&&latest.verification!=='verified'?html`<p>${c.verifiedSnapshot} · ${i.overview?.verifiedSnapshotAt?recent(i.overview.verifiedSnapshotAt):c.noVerifiedSnapshot}</p>`:nothing}
   ${older.length||page?.nextCursor?html`<wt-disclosure heading=${c.olderSnapshots} .open=${older.some(p=>p.id===b.selected)?true:noChange}>
     ${older.map(row)}
-    ${page?.nextCursor?html`<wt-button .disabled=${disabled||b.downloadProof} @click=${()=>void b.load(true)}>${c.olderSnapshots}</wt-button>`:nothing}
+    ${b.pending?html`<p role="status">${c.wait}</p>`:nothing}
+    ${b.error&&!b.downloadError?html`<p role="alert">${c[b.error]}</p>`:nothing}
+    ${page?.nextCursor?html`<wt-button aria-label=${c.loadOlder} .disabled=${disabled||b.downloadProof} @click=${async(e:Event)=>{
+     const group=(e.currentTarget as HTMLElement).closest('wt-disclosure');
+     await b.load(true);
+     group?.querySelector('[role=alert]')?.scrollIntoView({block:'nearest'});
+    }}>${c.olderSnapshots}</wt-button>`:nothing}
   </wt-disclosure>`:nothing}
   ${practice.length?html`<wt-disclosure heading=${c.practiceFiles} .open=${practice.some(p=>p.id===b.selected)?true:noChange}
    summary=${c.snapshotKeptUntil+' '+formatDateTime(practice[0]!.practiceUntil!,app.locale)}>
