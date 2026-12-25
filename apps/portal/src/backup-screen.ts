@@ -65,7 +65,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    <wt-banner tone="warning" .message=${exit.expired?c.snapshotDownloadsEnded:c.snapshotFiscalWarning}></wt-banner>`:nothing}
   ${page&&!i.revokedAt&&!exit?.expired?html`<div class="file-line"><strong>${c.continuousCopy}</strong>
     ${stream?recent(stream.recoverableAt):continuous==='unconfigured'?c.copyUnset:continuous==='provisioning'?c.copyStarting:c.copyUnknown}</div>`:nothing}
-  ${b.error&&!page?html`<p role="alert">${c[b.error]}</p>
+  ${!page&&!b.pending?html`${b.error?html`<p role="alert">${c[b.error]}</p>`:nothing}
     <wt-button .disabled=${disabled} @click=${()=>void b.load()}>${c.latestSnapshots}</wt-button>`:nothing}${permissionActions(app,b.error)}
   ${b.pending&&!page?html`<p role="status">${c.wait}</p>`:nothing}
   ${b.waiting?html`<p role="status">${c.snapshotRetry}</p>`:nothing}

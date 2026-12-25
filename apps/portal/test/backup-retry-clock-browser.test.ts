@@ -49,6 +49,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.evaluate(()=>(window as any).app.draw());
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),2);
   assert.equal(await refresh.isDisabled(),true);assert.equal(reads,1);
+  if(locale==="en"&&theme==="light"&&width===390)await page.evaluate(async id=>{const app=(window as any).app;app.backups.close();await app.backups.open(id);},id);
   await page.evaluate(() => { (window as any).backupClock.elapsed = 1_999; (window as any).app.draw(); });
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),1);assert.equal(await refresh.isDisabled(),true);
   await page.evaluate(() => { (window as any).backupClock.elapsed = 2_000; (window as any).app.draw(); });

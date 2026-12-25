@@ -83,7 +83,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   let expired=false;
   const flag=async(route:import('playwright').Route)=>{
    const response=await route.fetch();await route.fulfill({response,json:{...await response.json(),
-    ...(serviceEnded?{exitRecovery:{effectiveEndAt,deadlineAt,expired}}:{}),...(expired?{}:{exportAvailable:true,exitDownloadAvailable:true})}});
+    ...(serviceEnded?{exitRecovery:{effectiveEndAt,deadlineAt,expired}}:{}),exportAvailable:true,exitDownloadAvailable:true}});
   };
   const checkDates=async()=>{
    for(const [label,instant,shown] of [[endedLabel,effectiveEndAt,locale==='en'?'1 Jan 2026 12:00':'1 ene 2026 12:00'],[deadlineLabel,deadlineAt,locale==='en'?'1 Apr 2026 12:00':'1 abr 2026 12:00']] as const){
@@ -153,6 +153,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const confirm=page.locator('.action-proof').getByRole('button',{name:c.factorRecovery,exact:true});
   await saveArchive.click();
   await proofPrompt.waitFor();
+  const refreshed=page.waitForResponse('**/api/account/installations');
+  await page.getByRole('button',{name:refresh,exact:true}).click();
+  await refreshed;
   await code.fill('123');
   await confirm.click();
   await page.locator('.action-proof [role=alert]').filter({hasText:c.factorCodeInvalid}).waitFor();
@@ -315,6 +318,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   expired=true;
   await page.getByRole('button',{name:refresh,exact:true}).click();
   await ended.waitFor();await checkDates();
+  assert.equal(await choices.locator('[data-download]').count(),0);
   assert.equal(await saveDatabase.count(),0);assert.equal(await saveArchive.count(),0);assert.equal(await saveKey.count(),0);
   assert.equal(await saveManifest.count(),0);
   assert.equal(await warning.count(),0);

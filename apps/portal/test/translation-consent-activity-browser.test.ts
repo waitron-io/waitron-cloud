@@ -50,6 +50,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.route('https://portal.test/account/venues', route => route.fulfill({contentType: 'text/html', body: '<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1"><div id="portal" class="portal"></div>'}));
       await page.route('**/api/account/**', async route => {
         const request = route.request(), path = new URL(request.url()).pathname.replace('/api/account', '');
+        if (path === '/backups/list' && request.method() === 'POST') {
+          assert.deepEqual(request.postDataJSON(), {venueId: venue});
+          return route.fulfill({json: {venueId: venue, points: [], nextCursor: null, defaultPointId: null, continuousRecovery: null}});
+        }
         if (request.method() === 'POST') writes.push(path);
         if (path === '/session/activity') { await activityReply; return route.fulfill({json: {accountId: 'owner', expiresAt: '2030-01-02T00:00:00.000Z'}}); }
         if (path === '/session') return route.fulfill({json: {accountId: 'owner', expiresAt: ++sessionReads === 1 ? expiresAt : '2030-01-03T00:00:00.000Z'}});
