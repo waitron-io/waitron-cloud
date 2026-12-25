@@ -996,6 +996,43 @@ test('only an owner who chose its business is told that a second go-live request
   await answer(await second.account('approve'), 403, 'permission_denied');
 });
 
+test('an owner whose session ends while the approval waits is not told that the venue is live', async t => {
+  const source = await preparationInstallation(), first = goLive(source), second = goLive(source);
+  assert.equal((await first.call('start')).status, 200);
+  assert.equal((await first.account('approve')).status, 200);
+  assert.equal((await second.call('start')).status, 200);
+  assert.equal((await first.call('complete')).status, 200);
+  const box = await testBox(source.venueId);
+  for (const [requestId, approve] of [
+    [box.c.requestId, () => browser('approve', choice(box))],
+    [second.requestId, () => second.account('approve')],
+  ] as const) {
+    const locker = await db.secondPool.connect();
+    let approval: Promise<Response> | undefined;
+    try {
+      await locker.query('BEGIN');
+      const {rows: [{pid}]} = await locker.query('SELECT pg_backend_pid() AS pid');
+      await locker.query('SELECT id FROM pairing_requests WHERE id=$1 FOR UPDATE', [requestId]);
+      const {rows: [{deadline}]} = await db.pool.query(`UPDATE cloud_sessions SET absolute_expires_at=clock_timestamp()+interval '2 seconds'
+        WHERE account_id=$1 RETURNING absolute_expires_at::text AS deadline`, [owner.accountId]);
+      approval = Promise.resolve(approve());
+      // The approval is past its first session check once it waits for the request.
+      await t.waitFor(async () => {
+        const {rows: [{waiting}]} = await db.pool.query(`SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+          WHERE application_name=$1 AND $2=ANY(pg_blocking_pids(pid))) AS waiting`, [db.schema, pid]);
+        assert.equal(waiting, true);
+      }, {timeout: 3000});
+      await t.waitFor(async () => assert.equal((await db.pool.query('SELECT clock_timestamp()>$1::timestamptz AS ended', [deadline])).rows[0].ended, true), {timeout: 5000});
+      await locker.query('COMMIT');
+      await answer(await approval, 401, 'session_expired');
+    } finally {
+      await locker.query('ROLLBACK');
+      locker.release();
+      await approval?.catch(() => undefined);
+    }
+  }
+});
+
 test('machine and browser authority, action, origin, method and shape stay separate',async()=>{
   const m=machine();
   assert.equal((await request('/api/pairing/start',m.proof('start'),{origin})).status,403);

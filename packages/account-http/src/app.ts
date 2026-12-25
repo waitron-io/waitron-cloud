@@ -307,7 +307,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
     if(featureCountry&&featureAction)
       return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,action:featureAction,consume});
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
-    if(c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{offered:!!options.billingDisplay,machine:billingDisplay,ip,consume});
+    if(options.billingDisplay&&c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
     if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{addressRefusal,pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
     if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants,goLive,reconnect});
     const path = c.req.path.startsWith('/api/account/') ? c.req.path.slice('/api/account'.length) : '';

@@ -23,6 +23,8 @@ attempt limits and binding.
 - Except on a go-live request, when an owner of the organisation that holds a venue approves its waiting box
   with the right code, but under another business where they may add venues, Cloud refuses. It tells only that box why, when the box
   next asks. Other people's attempts cannot create that note, and an owner's earlier note stays.
+- When a test box, or a second go-live request, asks for a venue that is already live, Cloud tells only an
+  owner who chose the business that holds it, at approval. The box and everybody else get the general refusal.
 - Local business confirmation stays required.
 - Keep pairing, machine-proof and access-lease formats in Waitron's published
   `@waitron-io/contract`; Cloud keeps its configured trust and fixed wire vectors.

@@ -210,7 +210,7 @@ test('the enabled exit route serves repeatable pieces from one qualified archive
   assert.equal(last.headers.get('content-range'),'bytes 4194304-4194307/4194308');
   assert.equal(await last.text(),'tail');
  }
- // The test has no billing machine. This is its normal answer to a box request from the same address.
+ // This Cloud does not offer the billing display. This is its normal answer to a box request from the same address.
  const box=await send.boxRequest();
  assert.equal(box.status,404);
  assert.deepEqual(await box.json(),{error:'not_found'});

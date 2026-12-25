@@ -468,8 +468,12 @@ the field. A box that does not know it can ignore it.
 
 If a test box, or a second go-live request, asks for a venue that is already live, approval gets
 `403 venue_went_live` when the account is an owner and chose the business that holds the venue.
-Anybody else, another business, a wrong code or an unknown venue gets the usual refusal.
-Inspection, the box's status reply and its completion call do not carry this reason.
+For a test box, the account must also be allowed to add venues to that business.
+Anybody else, another business, a wrong code, an unknown venue, or a go-live request that names
+another venue's box gets the usual refusal.
+Inspection, the box's status reply and its completion call do not carry this reason. Once the venue
+is live, inspecting a second go-live request gets `403 permission_denied`, so the portal can show its
+owner the reason only if the request was inspected before the venue went live.
 
 Version 3 signs compact JSON in this order:
 
@@ -2715,7 +2719,8 @@ startup or in a sale path. Fence overlapping responses by saved
 registration and request generation; ignore a slower older response. Persist
 no billing snapshot. On an error, partial unavailability, disconnect or
 revocation, show the affected section unavailable and clear its old values;
-retain independent connection/service health. Do not turn an error into
+retain independent connection/service health. A `404 not_found` is the exception:
+leave the section out. Do not turn an error into
 `registered`, `lapsed`, zero prices or an entitlement decision. Retry 429 only
 after its hint and do not renew a lease just because prices are unpublished.
 
@@ -3012,7 +3017,8 @@ registration, malformed dates/URLs/prices and `open:true` with a null address
 or issuance date, and any `open`/`closedReason` mismatch. An off setting can retain
 its provisioned address and current issuance date; it never permits start or code disclosure by itself.
 
-A `404 not_found` means this Cloud does not offer the emergency display.
+A `404 not_found` means this Cloud does not offer the emergency display. The box
+shows no emergency card and forgets the address it saved.
 Use the billing display's error mappings, 16,384-byte request/response limits,
 five-second body bound, eight-second client bound, redirect refusal and
 `Cache-Control: no-store`. Unsupported versions use
@@ -3030,8 +3036,8 @@ restored copy never carries them and no table is added. The till start read uses
 only these saved facts and never waits on Cloud. Only `open` and `address` reach
 the tills; the issue and observation dates stay on the dashboard card.
 Bind saved facts to the
-registration; clear them on disconnect, replacement registration or known
-revocation. A failed read marks the display stale/unavailable without presenting
+registration; clear them on disconnect, replacement registration, known
+revocation or a `404 not_found`. Any other failed read marks the display stale/unavailable without presenting
 the saved flag as current permission. A known `open:false` replaces an older
 true. Old facts can offer a link only; Cloud must recheck current eligibility
 at the code page and before confirmation. No emergency code is saved here.

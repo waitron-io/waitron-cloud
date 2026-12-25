@@ -74,7 +74,7 @@ async function requestedVenue(client:PoolClient,row:Row,org:string,business:stri
   if(!venue.rowCount)throw new PairingError('permission_denied');
 }
 /** Names the reason only to an owner who chose the business that holds the venue. */
-async function refuseLiveVenue(client:PoolClient,row:Row,account:string,org:string,business:string){
+async function refuseLiveVenue(client:PoolClient,row:Row,account:string,org:string,business:string,token:string,csrf:string){
   if(row.result||row.environment!=='test'&&!row.go_live)return;
   if(!isPairingUuid(org)||!isPairingUuid(business))return;
   const live=await client.query(`SELECT 1 FROM venues v
@@ -83,7 +83,10 @@ async function refuseLiveVenue(client:PoolClient,row:Row,account:string,org:stri
       AND ($5::uuid IS NULL OR EXISTS(SELECT 1 FROM installations i WHERE i.id=$5 AND i.venue_id=v.id))
       AND ${organisationScopeSql('m.account_id','m.organisation_id')} AND ${ordinaryOrganisationSql('m.organisation_id')}`,
     [row.requested_venue_id,account,org,business,row.go_live?.sourceInstallationId??null]);
-  if(live.rowCount)throw new VenueWentLiveError();
+  if(!live.rowCount)return;
+  // The session can end while the approval waits for a lock.
+  await requireConnectionProof(client,token,csrf);
+  throw new VenueWentLiveError();
 }
 /** Notes on the request whether this owner chose a business that does not hold the venue. Anybody but an owner of the organisation that holds it changes nothing. */
 async function noteOtherBusiness(client:PoolClient,row:Row,account:string,org:string,business:string){
@@ -228,7 +231,7 @@ export class PairingStore {
         return null;
       }
       if(row.cloud_account_id&&row.cloud_account_id!==session.accountId)throw new PairingError('permission_denied');
-      if(choice&&row.go_live)await refuseLiveVenue(client,row,session.accountId,choice.org,choice.business);
+      if(choice&&row.go_live)await refuseLiveVenue(client,row,session.accountId,choice.org,choice.business,token,csrf);
       const preparation=row.go_live?await preparationForOwner(client,row,session.accountId):undefined;
       if(preparation&&row.result)await available(client,row);
       let prior=choice?undefined:await priorBox(client,row,session.accountId);
@@ -241,7 +244,7 @@ export class PairingStore {
           const mismatch=await noteOtherBusiness(client,row,session.accountId,choice.org,choice.business);
           await client.query('SAVEPOINT noted');noted=true;
           if(mismatch)throw new OtherBusinessError();
-          await refuseLiveVenue(client,row,session.accountId,choice.org,choice.business);
+          await refuseLiveVenue(client,row,session.accountId,choice.org,choice.business,token,csrf);
           await requestedVenue(client,row,choice.org,choice.business);
         }
         prior=await priorBox(client,row,session.accountId);

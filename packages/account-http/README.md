@@ -657,7 +657,8 @@ node --input-type=module -e 'import {generateKeyPairSync} from "node:crypto"; co
 ```
 
 Keep this key across API restarts and use the same key on every API instance. Omitting
-it leaves pairing available but makes installation routes return 503. Rotation needs
+it leaves pairing available but makes installation routes return 503, except the billing
+display, which returns 404 when this Cloud does not offer it. Rotation needs
 a coordinated trust-key rollout. Set `CLOUD_INSTALLATION_TRUSTED_KEYS` to a JSON array
 of additional Ed25519 public keys in unpadded base64url form. The active issuer is
 always trusted. Add the new public key first, switch every signer while both public
