@@ -17,12 +17,23 @@ test('a second sign-in never ends the first one\'s request; once it has ended th
   async function person() {
     const opened = await open(), authenticator = await addVirtualAuthenticator(opened.context, opened.page);
     t.after(() => authenticator.close());
+    const proofs: {status: number; freshUntil?: string | null}[] = [];
+    opened.page.on('response', async response => {
+      if (new URL(response.url()).pathname !== '/api/account/action-proof') return;
+      const proof: typeof proofs[number] = {status: response.status()};
+      proofs.push(proof);
+      proof.freshUntil = (await response.json().catch(() => undefined))?.freshUntil;
+    });
     await opened.page.goto(f.origin + '/login');
     await signIn(opened.page);
     await opened.page.getByText(c.accountIntro, {exact: true}).waitFor();
     await prepareBrowserActionWindow(f, opened.page);
     await opened.page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
-    await opened.page.getByText(c.passkeyAdded, {exact: true}).waitFor();
+    await opened.page.getByText(c.passkeyAdded, {exact: true}).waitFor().catch(async error => {
+      const text = (selector: string) => opened.page.locator(selector).innerText({timeout: 1000}).catch(() => 'unavailable');
+      console.error('Passkey not added', {proofs, proof: await text('.action-proof'), passkeys: await text('.passkeys')});
+      throw error;
+    });
     await opened.context.clearCookies();
     return opened;
   }

@@ -35,9 +35,11 @@ both cases record recovery completion responses.
 [One job on #1763](https://github.com/waitron-io/waitron-cloud/actions/runs/51798736023/job/160136904089)
 timed out waiting for "Your passkey was added." The test helper marks the session as verified in the
 database, and a press made while the page's earlier `/action-proof` read is still under way uses the
-older "not verified" answer. Holding that answer back reproduces the wait; `prepareBrowserActionWindow`
-now waits for the read. The job recorded no calls, so its own cause is inferred. If it returns, capture
-the `/action-proof` answer and the page text.
+older "not verified" answer. Holding that answer back reproduces the wait;
+`prepareBrowserActionWindow` now waits up to 8 seconds for the read, then fails by name. The job
+recorded no calls, so its own cause is inferred. If the same wait in that test
+(`pairing-hour-browser.test.ts`) times out again, it prints the `/action-proof` answers and the text of
+the identity and passkey panels.
 
 ## Changed-email sign-in wait
 
