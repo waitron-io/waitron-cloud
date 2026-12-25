@@ -83,6 +83,8 @@ export class ConnectController {
       if (app.factorCodes.length) this.#show(); else await app.returnToSetup();
       return;
     }
+    // The controller has checked that the session lives, so Cloud refused the code itself.
+    if (f.error === 'credentials') { f.error = 'connectCodeWrong'; f.requiredField = 'confirmation'; }
     const error = f.error;
     if (result === 'reconcile' || error === 'factorSetupUnavailable') {
       this.#unsure = true;

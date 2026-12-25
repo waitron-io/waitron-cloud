@@ -31,6 +31,22 @@ async function reachFirstMethod(kit: Awaited<ReturnType<typeof setup>>, {page}: 
   await page.getByRole('button', {name: c.connectUseApp, exact: true, disabled: false}).waitFor();
   return request;
 }
+/** The page that offers the first passkey or app. */
+async function atFirstMethod(t: Parameters<typeof setup>[0]) {
+  const kit = await setup(t), opened = await kit.open();
+  await device(t, opened);
+  const {requestId} = await reachFirstMethod(kit, opened);
+  return {...kit, ...opened, requestId};
+}
+const redLines = async (page: Page) =>
+  (await page.locator('.form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
+const field = (page: Page, name: string) => page.locator(`wt-input[name=${name}]`);
+const focused = (page: Page, name: string) => page.locator(`input[name=${name}]`).evaluate(input => input.matches(':focus'));
+/** A code that the page's key does not give. */
+async function fillWrongAppCode(page: Page) {
+  const right = actionTestTotp((await page.locator('.factor-secret').textContent())!);
+  await page.locator('input[name=factorConfirmation]').fill(right.replace(/^./, first => String((Number(first) + 1) % 10)));
+}
 async function fillAppCode(page: Page) {
   await heading(page, c.connectAppTitle);
   const secret = await page.locator('.factor-secret').textContent();
@@ -148,7 +164,7 @@ for (const method of ['passkey', 'app'] as const)
     assert.ok((await returned(page)).get('code'));
   });
 
-for (const step of ['passkey', 'app', 'app code'] as const)
+for (const step of ['passkey', 'app', 'app code', 'refused app code'] as const)
   test(`a session signed out elsewhere before the ${step} asks for a new sign-in, which carries on`, async t => {
     const kit = await setup(t), opened = await kit.open(), {f} = kit, {page} = opened;
     await device(t, opened);
@@ -157,8 +173,14 @@ for (const step of ['passkey', 'app', 'app code'] as const)
     const used = page.waitForResponse('**/session/activity');
     await page.locator('h1').click();
     await used;
-    if (step === 'app code') { await press(page, c.connectUseApp); await fillAppCode(page); }
-    await f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
+    if (step.endsWith('app code')) { await press(page, c.connectUseApp); await fillAppCode(page); }
+    const end = () => f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
+    // Cloud words a session that ends while the code is checked like a wrong code.
+    if (step === 'refused app code') await page.route('**/api/account/authenticator/activate', async route => {
+      await end();
+      await route.fulfill({status: 403, json: {error: 'credentials_invalid'}});
+    }, {times: 1});
+    else await end();
     await press(page, step === 'passkey' ? c.passkeyAdd : step === 'app' ? c.connectUseApp : c.continue);
     await heading(page, c.pairSetupSignIn);
     assert.deepEqual([await count(f, 'cloud_passkeys'), await apps(f)], [0, 0]);
@@ -242,8 +264,7 @@ test('an app saved without its reply says that it is on, and its button goes to 
   await page.locator('.connect p[role=status]').filter({hasText: c.factorOn}).waitFor();
   const lines = () => page.locator('.connect p').allTextContents();
   assert.deepEqual(await lines(), [c.factorOn, c.factorRecoveryHelp]);
-  const redLines = async () => (await page.locator('.form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
-  assert.deepEqual(await redLines(), []);
+  assert.deepEqual(await redLines(page), []);
   assert.equal(await page.getByRole('button', {name: c.retry, exact: true}).count(), 0);
   assert.equal(await apps(f), 1);
 
@@ -251,7 +272,7 @@ test('an app saved without its reply says that it is on, and its button goes to 
     route => route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}}), {times: 1});
   await press(page, c.continue);
   await page.locator('.form-message').filter({hasText: c.pairUnavailable}).waitFor();
-  assert.deepEqual([await redLines(), (await lines()).slice(0, 2)], [[c.pairUnavailable], [c.factorOn, c.factorRecoveryHelp]]);
+  assert.deepEqual([await redLines(page), (await lines()).slice(0, 2)], [[c.pairUnavailable], [c.factorOn, c.factorRecoveryHelp]]);
   await press(page, c.continue);
   assert.ok((await returned(page)).get('code'));
 });
@@ -410,6 +431,23 @@ test('an account that already has a passkey adds another, then signs in with one
   await heading(page, c.pairSetupSignIn);
   assert.equal(await count(f, 'cloud_passkeys'), 2);
   await press(page, c.passkeySignIn);
+  assert.ok((await returned(page)).get('code'));
+});
+
+test('a wrong app code is said under its field, and the same key still connects', async t => {
+  const {page} = await atFirstMethod(t);
+  await press(page, c.connectUseApp);
+  const key = await fillAppCode(page);
+  await fillWrongAppCode(page);
+  await press(page, c.continue);
+  await field(page, 'factorConfirmation').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  assert.deepEqual([await redLines(page), await focused(page, 'factorConfirmation'), await page.locator('.factor-secret').textContent()], [[], true, key]);
+  assert.ok(await page.locator('canvas').evaluate((canvas: HTMLCanvasElement) => canvas.width));
+  await page.locator('input[name=factorConfirmation]').press('1');
+  assert.equal(await page.getByText(c.connectCodeWrong, {exact: true}).count(), 0);
+  await fillAppCode(page);
+  await press(page, c.continue);
+  await press(page, c.factorCodesSaved);
   assert.ok((await returned(page)).get('code'));
 });
 

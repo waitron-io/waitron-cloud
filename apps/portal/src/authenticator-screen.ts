@@ -4,7 +4,7 @@ import QRCode from 'qrcode';
 import type {PortalApp} from './app.ts';
 function clearRequired(app:PortalApp,field:'password'|'proof'|'confirmation',value:string){const f=app.authenticator;
   const required=f.error===(field==='password'?'requiredPassword':'factorCodeRequired')&&(field==='password'?value:value.replace(/\s/g,''));
-  const malformed=field==='proof'&&f.error==='factorCodeInvalid'||field==='confirmation'&&f.error==='factorConfirmationInvalid';
+  const malformed=field==='proof'&&f.error==='factorCodeInvalid'||field==='confirmation'&&(f.error==='factorConfirmationInvalid'||f.error==='connectCodeWrong');
   if(f.requiredField===field&&(required||malformed)){
     f.error=undefined;f.requiredField=undefined;app.draw();
   }
@@ -32,7 +32,7 @@ export function factorQrCode(app:PortalApp){const f=app.authenticator;
     void QRCode.toCanvas(element,uri,{width:240,margin:4}).then(()=>{if(!element.isConnected||f.enrolment?.uri!==uri)element.width=0;}).catch(()=>{element.width=0;});
   })}></canvas>`;}
 export function confirmationField(app:PortalApp,label:string){const c=app.copy,f=app.authenticator;
-  return html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&(f.error==='factorCodeRequired'||f.error==='factorConfirmationInvalid')?c[f.error]:''} .label=${label} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending} .required=${app.connect.active}
+  return html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&f.error?c[f.error]:''} .label=${label} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending} .required=${app.connect.active}
     @wt-change=${(e:CustomEvent<{value:string}>)=>{f.confirmation=e.detail.value;clearRequired(app,'confirmation',f.confirmation);}}></wt-input>`;}
 export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app.authenticator;
   const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel')=>html`<wt-button id=${action==='begin'&&!f.status?.active?'factor-enable':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}
