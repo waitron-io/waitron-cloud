@@ -86,8 +86,17 @@ for(const state of ['revoked','superseded'] as const)test('billing HTTP refuses 
  }
  await fault(await f.send(),403,'revoked');
 });
+test('billing HTTP answers like an unknown address when this Cloud has no billing display',async t=>{
+ const f=await fixture(t),target=createAccountApp({...f.options,billingDisplay:undefined});
+ for(const extra of [{},{method:'GET'},{headers:{origin}}]){
+  const reply=await f.send(undefined,{target,...extra}),unknown=await f.send(undefined,{target,...extra,url:origin+'/api/installations/unknown'});
+  assert.equal(unknown.status,404);assert.equal(reply.status,404);
+  assert.deepEqual([...reply.headers],[...unknown.headers]);assert.equal(await reply.text(),await unknown.text());
+ }
+ await fault(await f.send(undefined,{target}),404,'not_found');
+});
 for(const [name,changes] of [
- ['missing display options',{billingDisplay:undefined}],['missing issuer',{leaseIssuer:undefined}],
+ ['missing issuer',{leaseIssuer:undefined}],
  ['missing calendar',{billingDisplay:{countryCode:'ES',calendarTimeZone:''}}],
  ['wrong country',{billingDisplay:{countryCode:'FR',calendarTimeZone:'Europe/Madrid'}}],
 ] as const)test('billing HTTP returns unavailable for '+name,async t=>{

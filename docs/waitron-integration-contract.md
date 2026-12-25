@@ -466,6 +466,11 @@ create the note or clear it, so a note an owner left stays. A wrong code, a venu
 hold, a demo venue, a venue in the other environment, or a go-live request creates no note. Browser replies never carry
 the field. A box that does not know it can ignore it.
 
+If a test box, or a second go-live request, asks for a venue that is already live, approval gets
+`403 venue_went_live` when the account is an owner and chose the business that holds the venue.
+Anybody else, another business, a wrong code or an unknown venue gets the usual refusal.
+Inspection, the box's status reply and its completion call do not carry this reason.
+
 Version 3 signs compact JSON in this order:
 
 ```text
@@ -2686,11 +2691,12 @@ app's 120/IP/minute general budget plus 60/IP/minute machine and
 | 400 | `invalid_request` / `unsupported_billing_version` | Signed body differs from exact v1 / sole canonical integer version is unsupported. | `cloud.request_invalid` |
 | 401 | `invalid_proof` | Unknown installation, bad key/action/origin/time, lease or binding. | `cloud.unavailable` |
 | 403 | `forbidden` / `revoked` | Browser Origin/wrong host / revoked or superseded installation. | `cloud.unavailable` |
+| 404 | `not_found` | This Cloud does not offer the billing display. The answer is the same as for an unknown address. | `cloud.unavailable` |
 | 405 | `method_not_allowed` | Anything except POST. | `cloud.request_invalid` |
 | 408 | `invalid_input` | Request time bound. | `cloud.unavailable` |
 | 413 / 415 | `invalid_input` | Request byte / media or encoding bound. | `cloud.request_invalid` |
 | 429 | `rate_limited` | Shared budget exhausted; observe `Retry-After`. | `cloud.unavailable` |
-| 503 | `temporarily_unavailable` | Display adapter/issuer unconfigured, missing trusted country/calendar or unavailable database/schema. | `cloud.unavailable` |
+| 503 | `temporarily_unavailable` | Issuer unconfigured, missing trusted country/calendar or unavailable database/schema. | `cloud.unavailable` |
 
 Malformed, oversized, redirected, stale or incorrectly bound responses also
 produce `cloud.unavailable` locally; they never supply fallback billing facts.
@@ -3006,6 +3012,7 @@ registration, malformed dates/URLs/prices and `open:true` with a null address
 or issuance date, and any `open`/`closedReason` mismatch. An off setting can retain
 its provisioned address and current issuance date; it never permits start or code disclosure by itself.
 
+A `404 not_found` means this Cloud does not offer the emergency display.
 Use the billing display's error mappings, 16,384-byte request/response limits,
 five-second body bound, eight-second client bound, redirect refusal and
 `Cache-Control: no-store`. Unsupported versions use

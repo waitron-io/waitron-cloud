@@ -15,7 +15,8 @@ export function createBillingDisplayMachine(options:{pool:Pool;issuer?:LeaseIssu
   throw error;
  }
 }
-export async function billingDisplayResponse(c:Context,options:{machine?:BillingDisplayMachine;ip:string;consume:(rules:RateRule[])=>Promise<void>}):Promise<Response>{
+export async function billingDisplayResponse(c:Context,options:{offered:boolean;machine?:BillingDisplayMachine;ip:string;consume:(rules:RateRule[])=>Promise<void>}):Promise<Response>{
+ if(!options.offered)throw new AccountHttpError(404,'not_found');
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==undefined)throw new AccountHttpError(403,'forbidden');
  if(!options.machine)throw new AccountHttpError(503,'temporarily_unavailable');
