@@ -17,12 +17,23 @@ test('a second sign-in never ends the first one\'s request; once it has ended th
   async function person() {
     const opened = await open(), authenticator = await addVirtualAuthenticator(opened.context, opened.page);
     t.after(() => authenticator.close());
+    const proofs: {status: number; freshUntil?: string | null}[] = [];
+    opened.page.on('response', async response => {
+      if (new URL(response.url()).pathname !== '/api/account/action-proof') return;
+      const proof: typeof proofs[number] = {status: response.status()};
+      proofs.push(proof);
+      proof.freshUntil = (await response.json().catch(() => undefined))?.freshUntil;
+    });
     await opened.page.goto(f.origin + '/login');
     await signIn(opened.page);
     await opened.page.getByText(c.accountIntro, {exact: true}).waitFor();
     await prepareBrowserActionWindow(f, opened.page);
     await opened.page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
-    await opened.page.getByText(c.passkeyAdded, {exact: true}).waitFor();
+    await opened.page.getByText(c.passkeyAdded, {exact: true}).waitFor().catch(async error => {
+      const text = (selector: string) => opened.page.locator(selector).innerText({timeout: 1000}).catch(() => 'unavailable');
+      console.error('Passkey not added', {proofs, proof: await text('.action-proof'), passkeys: await text('.passkeys')});
+      throw error;
+    });
     await opened.context.clearCookies();
     return opened;
   }
@@ -58,6 +69,27 @@ test('a second sign-in never ends the first one\'s request; once it has ended th
   await f.db.pool.query('UPDATE setup_pairing_attempts SET cancelled_at=clock_timestamp() WHERE id=$1', [cancelled.requestId]);
   await passkeyButton(second.page).click();
   assert.equal((await returned(second.page)).get('error'), 'access_denied');
+});
+
+test('a passkey is added when the page was still reading the identity check as the test opened its window', async t => {
+  const {f, open, signIn} = await setup(t);
+  const {context, page} = await open(), authenticator = await addVirtualAuthenticator(context, page);
+  t.after(() => authenticator.close());
+  let answered!: () => void;
+  const read = new Promise<void>(resolve => { answered = resolve; });
+  await page.route('**/api/account/action-proof', async route => {
+    const response = await route.fetch();
+    assert.equal((await response.json()).freshUntil, null);
+    answered();
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await route.fulfill({response});
+  }, {times: 1});
+  await page.goto(f.origin + '/login');
+  await signIn(page);
+  await read;
+  await prepareBrowserActionWindow(f, page);
+  await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
+  await page.getByText(c.passkeyAdded, {exact: true}).waitFor();
 });
 
 test('an open page returns to the box by itself after 60 minutes, and not before', async t => {
