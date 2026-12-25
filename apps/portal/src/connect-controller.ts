@@ -24,6 +24,8 @@ export class ConnectController {
   /** The app's key is on its way. */
   opening = false;
   #returnUntil = 0;
+  /** The part of #returnUntil that a passkey press would meet: Cloud limits the cancellation separately. */
+  #authorizeUntil = 0;
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
@@ -44,6 +46,7 @@ export class ConnectController {
     if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path.endsWith('/options') || this.prompted);
     if (!path.startsWith('/pairing/')) return;
     this.#returnUntil = reply.ok ? 0 : performance.now() + reply.retryAfterMs;
+    if (path === '/pairing/authorize') this.#authorizeUntil = this.#returnUntil;
     this.returnError = reply.ok ? 'requestFailed' : reply.status === 429 ? 'limited'
       : reply.code === 'pairing_unavailable' || reply.code === 'permission_denied' ? 'connectTaken' : 'requestFailed';
   }
@@ -57,10 +60,10 @@ export class ConnectController {
   }
   /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
   get returnWaiting() { return this.active ? Math.max(0, Math.ceil((this.#returnUntil - performance.now()) / 1000)) : 0; }
-  /** On /login these limits count only while these pages show; the sign-in form has its own. After an emailed code, only the limit on what this page sends counts. */
+  /** On /login these limits count only while these pages show; the sign-in form has its own. After an emailed code, only the limits on what the page's own button sends count: for a passkey, that includes the return to the box. */
   get waiting() {
     return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting)
-      : this.stage === 'choose' ? this.#app.passkeys.waiting
+      : this.stage === 'choose' ? Math.max(this.#app.passkeys.waiting, Math.ceil((this.#authorizeUntil - performance.now()) / 1000))
       : this.stage ? Math.max(0, Math.ceil((this.#proofWaitUntil - performance.now()) / 1000)) : 0;
   }
   /** The page for somebody whose emailed code came before the password, until that password or a passkey is accepted. */
@@ -92,6 +95,14 @@ export class ConnectController {
     else if (reply.code !== 'pairing_expired' && !this.#proofEnded(reply)) { this.#stage = 'unchecked'; this.#refuse(reply); }
     app.draw();
     if (app.error) focusRedLine(app.root); else if (this.stage === 'create') await this.#focusPassword(); else app.focusHeading();
+  }
+  /** The request may be refused because an earlier sign-in here holds it, so that one goes first. */
+  async recheck() {
+    const app = this.#app;
+    app.error = undefined;
+    if (!await app.settleTie()) return;
+    void this.checkProof();
+    app.draw();
   }
   async #focusPassword() {
     const input = this.#app.root.querySelector<WtInput>('wt-input[name=password]');

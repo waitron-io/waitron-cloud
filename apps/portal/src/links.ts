@@ -84,7 +84,7 @@ export function forgetEmailProof() {
   try { sessionStorage.removeItem(emailProofKey); } catch { /* It was never kept. */ }
 }
 
-/** Reads the token of an emailed code that was already entered from after the #, and keeps it for a reload, only while a box's request waits. captureLink then wipes the address. */
+/** Reads the token of an emailed code that was already entered from after the #, and keeps it for a reload, only while a box's request waits. captureLink has already wiped the address bar. */
 export function captureEmailProof(url: URL, waiting: boolean): string | undefined {
   if (url.pathname === '/login' && waiting) {
     try {

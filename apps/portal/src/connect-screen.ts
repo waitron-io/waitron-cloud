@@ -18,7 +18,7 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
   const only = (label: string, action: () => void, disabled = busy) => html`<wt-form-actions class="in-place" stacked .error=${redLine()}>
     <wt-button variant="primary" .disabled=${disabled} @click=${action}>${label}</wt-button></wt-form-actions>`;
   if (flow.stage === 'checking') return html`<wt-spinner .label=${c.checking}></wt-spinner>`;
-  if (flow.stage === 'unchecked') return only(c.retry, () => { app.error = undefined; void flow.checkProof(); app.draw(); }, limited);
+  if (flow.stage === 'unchecked') return only(c.retry, () => { void flow.recheck(); }, limited);
   if (flow.stage === 'ended') return only(c.factorRestart, () => flow.signInAfresh());
   const known = flow.stage !== 'create', offerPasskey = known && flow.hasPasskey && keys.supported !== false;
   const email = html`<p class="connect-email"><strong>${flow.email}</strong></p>`;

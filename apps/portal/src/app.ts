@@ -772,8 +772,8 @@ export class PortalApp {
       this.errors.password = new TextEncoder().encode(f.password).length > 1024 ? 'passwordLong' : this.completion ? 'passwordHelp' : 'requiredPassword';
     if (Object.keys(this.errors).length) { this.draw(); this.#focusErrors(); return; }
     if (this.link.invalid || (this.path === '/reset-password' && !this.link.token)) return;
+    if (this.path === '/login' && this.#mayBeTied && !await this.settleTie()) return;
     if (this.connect.stage) {
-      if (this.#tieUnsure && !await this.#settleTie()) return;
       const route = this.#route;
       await this.connect.sendPassword();
       if (route !== this.#route) return;
@@ -904,9 +904,12 @@ export class PortalApp {
     this.root.inert = this.pending = leaving;
     this.draw();
   }
-  /** An earlier sign-in whose answer was lost may hold the request, and Cloud then refuses every new one. True when a new one may go ahead.
-   * Awaited only while #tieUnsure: any other wait before the caller is pending lets a second press through. */
-  async #settleTie() {
+  /** A reload forgets a failed return, and without the session nothing else says that an earlier sign-in is there. */
+  get #mayBeTied() { return this.#tieUnsure || !!this.setupPairing && this.session.state.kind === 'unavailable'; }
+  /** An earlier sign-in may still hold the request when the return to the box failed, and Cloud then refuses every new one. True when a new one may go ahead.
+   * Awaited only when the request may be held: any other wait before the caller is pending lets a second press through. */
+  async settleTie() {
+    if (!this.#mayBeTied) return true;
     const route = this.#route;
     await this.returnToSetup(false, true);
     return route === this.#route && !this.pending;
@@ -987,7 +990,7 @@ export class PortalApp {
     if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     this.readFields();
     this.error = undefined;
-    if (this.#tieUnsure && !await this.#settleTie()) return;
+    if (this.#mayBeTied && !await this.settleTie()) return;
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
     const challenge = this.authenticator.challenge;
     const result = await this.authenticator.completeLogin(this.setupPairing);
@@ -1018,7 +1021,7 @@ export class PortalApp {
     if (this.#setupEnded && !await this.#returnEndedSetup(!autofill)) return;
     if (!autofill) {
       this.error = undefined;
-      if (this.#tieUnsure && !await this.#settleTie()) return;
+      if (this.#mayBeTied && !await this.settleTie()) return;
     }
     const route = this.#route;
     this.authenticator.fence();this.factorCodes=[];

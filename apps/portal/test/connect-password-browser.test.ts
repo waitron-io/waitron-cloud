@@ -566,6 +566,111 @@ test('on the ordinary sign-in of a waiting box, an accepted passkey whose return
   assert.ok((await returned(page)).get('code'));
 });
 
+const failedReturn = (page: Page) => page.waitForEvent('requestfailed', request => request.url().endsWith('/pairing/authorize'));
+/** Cloud answers the passkey, but the page never sees the answer. */
+const losePasskeyAnswer = (page: Page) =>
+  page.route('**/passkeys/authentication/verify', async route => { await route.fetch(); await route.abort(); }, {times: 1});
+/** The ordinary sign-in of a waiting box, after a passkey that Cloud accepted and a return that failed. */
+async function atFailedReturn(t: Parameters<typeof setup>[0]) {
+  const kit = await atKnownAccount(t, {passkey: true}), {page, url, calls, c} = kit;
+  await page.goto(url.split('#')[0]!);
+  await page.locator('input[name=email]').waitFor();
+  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  const failed = failedReturn(page);
+  await press(page, c.passkeySignIn);
+  await failed;
+  await page.getByRole('button', {name: c.passkeySignIn, exact: true, disabled: false}).waitFor();
+  calls.length = 0;
+  return kit;
+}
+async function reloadWithoutSession(page: Page, times?: number) {
+  await page.route('**/api/account/session', route => route.abort(), {times});
+  const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/api/account/session'));
+  await page.reload();
+  await failed;
+}
+
+test('a lost passkey answer, two failed returns with a reload between them: trying the check again reaches the box', async t => {
+  const {page, calls, c} = await atKnownAccount(t, {passkey: true});
+  await page.route('**/pairing/authorize', route => route.abort(), {times: 2});
+  await losePasskeyAnswer(page);
+  await press(page, c.passkeySignIn);
+  await page.getByText(c.requestFailed, {exact: true}).waitFor();
+  const second = failedReturn(page);
+  await page.reload();
+  await second;
+  await page.getByText(c.connectTaken, {exact: true}).waitFor();
+  calls.length = 0;
+  await press(page, c.retry);
+  assert.ok((await returned(page)).get('code'));
+  assert.deepEqual(calls, ['/pairing/authorize']);
+});
+
+test('on the ordinary sign-in, a failed return and a reload that cannot read the session: the next passkey press reaches the box', async t => {
+  const {page, calls, c} = await atFailedReturn(t);
+  await reloadWithoutSession(page, 1);
+  await press(page, c.passkeySignIn);
+  assert.ok((await returned(page)).get('code'));
+  assert.deepEqual(calls, ['/pairing/authorize']);
+});
+
+test('on the ordinary sign-in, an email and password after a failed return go to the box with the earlier sign-in', async t => {
+  const {page, calls, email, c} = await atFailedReturn(t);
+  await page.getByLabel(c.email).fill(email);
+  await page.locator('input[name=password]').fill(fixturePassword);
+  await press(page, c.login);
+  assert.ok((await returned(page)).get('code'));
+  assert.deepEqual(calls, ['/pairing/authorize']);
+});
+
+test('a new visitor whose session cannot be read signs in after one refused return, with what was typed', async t => {
+  const {page, url, calls, email, c} = await atKnownAccount(t);
+  await page.goto(url.split('#')[0]!);
+  await page.locator('input[name=email]').waitFor();
+  await reloadWithoutSession(page);
+  let send!: () => void;
+  const held = new Promise<void>(resolve => { send = resolve; });
+  await page.route('**/pairing/authorize', async route => { await held; await route.continue(); });
+  await page.getByLabel(c.email).fill(email);
+  await page.locator('input[name=password]').fill(fixturePassword);
+  calls.length = 0;
+  const refused = page.waitForResponse('**/pairing/authorize'), login = page.waitForRequest('**/api/account/login');
+  await page.locator('#submit').evaluate(button => { (button as HTMLElement).click(); (button as HTMLElement).click(); });
+  await page.waitForFunction(() => (document.querySelector('#submit') as HTMLElement & {disabled: boolean}).disabled);
+  assert.deepEqual([await page.locator('input[name=email]').inputValue(), await page.locator('input[name=password]').inputValue()], [email, fixturePassword]);
+  send();
+  assert.equal((await refused).status(), 401);
+  const {email: sentEmail, password: sentPassword} = (await login).postDataJSON();
+  assert.deepEqual([sentEmail, sentPassword], [email, fixturePassword]);
+  await page.locator('input[name=factorProof]').waitFor();
+  assert.deepEqual(calls, ['/pairing/authorize', '/login']);
+});
+
+test('a limit on the return after a lost passkey answer shows its wait and stops the passkey until it is over', async t => {
+  const {page, calls, c} = await atKnownAccount(t, {passkey: true});
+  await page.route('**/pairing/authorize', route => route.fulfill({status: 429, headers: {'retry-after': '6'}, json: {error: 'rate_limited'}}), {times: 1});
+  await losePasskeyAnswer(page);
+  await press(page, c.passkeySignIn);
+  await page.getByText(c.limited, {exact: true}).waitFor();
+  const off = (name: string) => page.getByRole('button', {name, exact: true}).isDisabled();
+  assert.deepEqual([await page.getByText(c.cooldown, {exact: false}).count(), await off(c.passkeySignIn), await off(c.connectUsePassword)], [1, true, false]);
+  calls.length = 0;
+  await press(page, c.passkeySignIn);
+  assert.ok((await returned(page)).get('code'));
+  assert.deepEqual(calls, ['/pairing/authorize']);
+});
+
+test('a limit on the cancellation leaves the passkey usable', async t => {
+  const {page, calls, c} = await atKnownAccount(t, {passkey: true});
+  await page.route('**/pairing/cancel', route => route.fulfill({status: 429, headers: {'retry-after': '40'}, json: {error: 'rate_limited'}}), {times: 1});
+  calls.length = 0;
+  await press(page, c.pairSetupBack);
+  await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+  await press(page, c.passkeySignIn);
+  assert.ok((await returned(page)).get('code'));
+  assert.deepEqual(calls, ['/pairing/cancel', '/passkeys/authentication/options', '/passkeys/authentication/verify', '/pairing/authorize']);
+});
+
 test('a limit stops only the button it refused, and its wait shows only there', async t => {
   const {page, c} = await atKnownAccount(t, {passkey: true});
   const limited = {status: 429, headers: {'retry-after': '40'}, json: {error: 'rate_limited'}};

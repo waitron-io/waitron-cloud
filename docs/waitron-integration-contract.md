@@ -346,9 +346,9 @@ The email address on the page is the one in Cloud's answer to the check; one in 
 passkey belongs to whichever account the device offers, so the box can be connected to another account
 than the address shown.
 
-If the answer to the password is lost, the page first looks for a new session and goes on with it.
-Without one it checks the token. A token that still works can be sent again. A used one says that the code is no
-longer valid, and the page offers the ordinary sign-in, where a password that did make an account signs in.
+If the answer to the password is lost, the page looks for a new session. It goes on with one only if Cloud had
+said, before the password was sent, who was signed in here. Otherwise it checks the token. A token that
+still works can be sent again. A used one says that the code is no longer valid, and the page offers the ordinary sign-in, where a password that did make an account signs in.
 If the lost sign-in had already connected the request, the page says that the request is no longer available,
 and the person cancels and starts again from the box.
 
