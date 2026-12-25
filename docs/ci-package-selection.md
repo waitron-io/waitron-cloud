@@ -75,7 +75,9 @@ for that table's source runs.
 
 To refresh portal’s table, take the basename and `durationMs` from each
 `# File duration:` record in all six portal jobs of one healthy hosted run.
-The portal table uses [run 43699590055](https://github.com/waitron-io/waitron-cloud/actions/runs/43699590055).
+The portal table uses [the #1764 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51773538441)
+and [the #1759 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51774629638),
+because neither ran every file; it keeps the higher value per file.
 The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
 `durationMs` of every file in the four account HTTP jobs of
 [run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).
