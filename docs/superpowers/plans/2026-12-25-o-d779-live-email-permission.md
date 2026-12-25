@@ -327,7 +327,7 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 |---|---|---|
 | Description, first sentence (approved) | Waitron Cloud sends this restaurant's emails, unless it has its own mail server. | Waitron Cloud envía los correos de este restaurante, salvo que tenga su propio servidor de correo. |
 | Description, second sentence (the watcher's rule of 25 December) | Cloud's emails are in Spanish or English. | Los correos de Cloud están en español o en inglés. |
-| Tick box | I agree to Waitron Cloud sending this restaurant's emails, including messages to guests and invoices. | Acepto que Waitron Cloud envíe los correos de este restaurante, incluidos los mensajes a los clientes y las facturas. |
+| Tick box | I agree to Waitron Cloud sending this restaurant's emails, including invoices and messages to guests. | Acepto que Waitron Cloud envíe los correos de este restaurante, incluidas las facturas y los mensajes a los clientes. |
 
   These are the same for a practice restaurant (lane P's first read, and the watcher, 25 December 23:33):
 
@@ -371,7 +371,7 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 | `account-http/test/installations.test.ts:79-81`: a replaced practice box states its private address after Go live | `401 invalid_proof` | `403 {error: 'revoked', wentLive: true}` | Row 5 makes that question valid for a live restaurant, so the box gets the answer it already gets without an address (`:83`). It is given nothing: its signature is checked first, and the forged request stays `401` (reader) | 5 |
 | `registration/test/installations.test.ts:77`, `:101`, `:121`; `deploy/test-cloud/free-services-relay.test.mjs:165`, `:227` | An enabled permission without `remoteLinks` | With `remoteLinks: true` | The announcement | 6 |
 | The pinned migration lists of Task 1 | 130 | 131 | One more migration | 1 |
-| `apps/portal/test/staff-email-browser.test.ts:12`: live tick box words | I agree that Waitron Cloud sends this restaurant's emails. | I agree to Waitron Cloud sending this restaurant's emails, including messages to guests and invoices. | Change 3 (lane P's read, watcher 25 Dec 23:33) | 9 |
+| `apps/portal/test/staff-email-browser.test.ts:12`: live tick box words | I agree that Waitron Cloud sends this restaurant's emails. | I agree to Waitron Cloud sending this restaurant's emails, including invoices and messages to guests. | Change 3 (lane P's read, watcher 25 Dec 23:33) | 9 |
 | `apps/portal/test/staff-email-browser.test.ts:58`: the button | Live: "Send emails with Waitron Cloud"; practice: "Enable Cloud staff email" | Both: "Enable Cloud email" | Change 2 (lane P's read, watcher 25 Dec 23:33) | 9 |
 | `apps/portal/test/staff-email-browser.test.ts:73`: practice, done | Status line contains "Cloud staff email is on" | Status line is exactly "Cloud email is on. Go back to System → Email on your box." | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |
 | `apps/portal/test/staff-email-browser.test.ts:76`: live, done | "Waitron Cloud now sends this restaurant's emails." | The same done line as practice | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |

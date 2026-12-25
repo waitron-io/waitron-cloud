@@ -9,14 +9,14 @@ const date=new Date(), at=(ms:number)=>new Date(+date+ms).toISOString();
 const preview={venueName:'Café Sol',pilotEndsAt:at(600_000),proofExpiresAt:at(60_000),consentVersion:'local-v1',revision:4,revoked:true};
 const {pilotEndsAt,...undated}=preview,livePreview={...undated,consentVersion:'live-v1'};
 const liveWords=['Waitron Cloud sends this restaurant’s emails, unless it has its own mail server. Cloud’s emails are in Spanish or English.',
- 'I agree to Waitron Cloud sending this restaurant’s emails, including messages to guests and invoices.'];
+ 'I agree to Waitron Cloud sending this restaurant’s emails, including invoices and messages to guests.'];
 const words={
  en:{title:'Email through Waitron Cloud',button:'Enable Cloud email',tick:liveWords[1]!,practiceTick:'I agree to use Cloud to send these emails from this box.',
   done:'Cloud email is on. Go back to System → Email on your box.',disabled:'Cloud email is not available.',
   owner:'This account does not own this restaurant, or its box is not connected to Waitron Cloud.',invalid:'This page is no longer valid.',
   failed:'Request unsuccessful, please try again.',uncertain:'We could not confirm the approval.'},
  es:{title:'Correo a través de Waitron Cloud',button:'Activar el correo en Cloud',
-  tick:'Acepto que Waitron Cloud envíe los correos de este restaurante, incluidos los mensajes a los clientes y las facturas.',
+  tick:'Acepto que Waitron Cloud envíe los correos de este restaurante, incluidas las facturas y los mensajes a los clientes.',
   practiceTick:'Acepto usar Cloud para enviar estos correos desde este equipo.',
   done:'El correo en Cloud está activado. Vuelve a Sistema → Correo en tu servidor.',disabled:'El correo en Cloud no está disponible.',
   owner:'Esta cuenta no es la titular de este restaurante, o su servidor no está conectado a Waitron Cloud.',invalid:'Esta página ya no es válida.',

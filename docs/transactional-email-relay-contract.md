@@ -266,7 +266,7 @@ authority, the relay stop switch and, for practice, the pilot end date when you 
 approve.
 
 A live restaurant uses the same page. It asks the owner to agree to every email
-of the restaurant, including messages to guests and invoices, and shows no end date.
+of the restaurant, including invoices and messages to guests, and shows no end date.
 Live has its own agreement version, `liveConsentVersion` in
 `packages/registration/src/relay-grants.ts`. Change it whenever the live wording
 changes: each live restaurant then reads `enabled: false` until its owner agrees
