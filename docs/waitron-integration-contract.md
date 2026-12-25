@@ -2691,7 +2691,7 @@ app's 120/IP/minute general budget plus 60/IP/minute machine and
 | 400 | `invalid_request` / `unsupported_billing_version` | Signed body differs from exact v1 / sole canonical integer version is unsupported. | `cloud.request_invalid` |
 | 401 | `invalid_proof` | Unknown installation, bad key/action/origin/time, lease or binding. | `cloud.unavailable` |
 | 403 | `forbidden` / `revoked` | Browser Origin/wrong host / revoked or superseded installation. | `cloud.unavailable` |
-| 404 | `not_found` | This Cloud does not offer the billing display. The answer is the same as for an unknown address. | `cloud.unavailable` |
+| 404 | `not_found` | This Cloud does not offer the billing display. The answer is the same as for an unknown address. | None: the box shows no plan card. Without this code in the body, `cloud.unavailable`. |
 | 405 | `method_not_allowed` | Anything except POST. | `cloud.request_invalid` |
 | 408 | `invalid_input` | Request time bound. | `cloud.unavailable` |
 | 413 / 415 | `invalid_input` | Request byte / media or encoding bound. | `cloud.request_invalid` |
