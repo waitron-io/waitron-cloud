@@ -150,7 +150,7 @@ export function installationScreen(app:PortalApp, remoteOnly = false){
       ${canWithdrawPaidMail(i)?withdrawPaidMail(i):nothing}
     ` : section&&venueSections(i).includes(section)?html`<wt-card>${content(i)}</wt-card>`:html`
     <div class="restaurant-cards">
-    ${i.canRevoke?html`<wt-card>${backupScreen(app,i.venueId)}${backupAlerts(app,i)}</wt-card>`:nothing}
+    ${i.canRevoke?html`<wt-card>${backupScreen(app,i)}${backupAlerts(app,i)}</wt-card>`:nothing}
     <wt-card>
     ${remoteSummary(i)}
     </wt-card>

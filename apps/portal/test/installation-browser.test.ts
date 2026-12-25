@@ -43,8 +43,8 @@ for(const locale of ['en','es'] as const)test(`${locale} installation status and
   await admitPointFixture(f.db.pool,pointId);
 
   const openInstalled=()=>page.locator('main a[href$="/'+installed.venueId+'"]').click();await openInstalled();
-  await page.getByRole('button',{name:c.viewSnapshots,exact:true}).click();await page.getByLabel(c.chooseSnapshot,{exact:true}).waitFor();
-  await page.goBack();await choose.selectOption(org2);assert.equal(await page.getByLabel(c.chooseSnapshot,{exact:true}).count(),0);await choose.selectOption(owner.organisationId);await openInstalled();assert.equal(await page.getByLabel(c.chooseSnapshot,{exact:true}).count(),0);
+  const file=page.locator(`[data-point="${pointId}"]`);await file.waitFor();
+  await page.goBack();await choose.selectOption(org2);assert.equal(await file.count(),0);await choose.selectOption(owner.organisationId);await openInstalled();await file.waitFor();
   await f.db.pool.query("UPDATE installation_services SET state='ready' WHERE installation_id=$1 AND service='remote_access'",[installed.installationId]);
   await f.db.pool.query("INSERT INTO installation_observations(installation_id,service,revision,health,observed_at) VALUES($1,'remote_access',0,'healthy',clock_timestamp()-interval '299 seconds')",[installed.installationId]);
   await page.getByRole('button',{name:locale==='en'?'Refresh status':'Actualizar estado',exact:true}).click();

@@ -355,7 +355,7 @@ const enBase = {
   diagnosticHelp:"Download a redacted report of this venue’s current Cloud status to share when troubleshooting.",
   diagnosticUnavailable:"The diagnostic report is temporarily unavailable. Retry or refresh the status.",
 
-  viewSnapshots:'View backups', snapshotHistory:'Backup history', chooseSnapshot:'Choose a backup', noBackups:'No daily or monthly backups have been stored for this venue.',
+  viewSnapshots:'View backups', snapshotHistory:'Backups',dailyFile:'Daily backup',monthlyFile:'Monthly backup',practiceFiles:'Preparation backups',saveFile:'Download',continuousCopy:'Continuous copy',copyUnset:'Not configured',copyStarting:'Setting up',copyUnknown:'Time unavailable',cutoff:'Sales and changes made after {time} are not in this backup.',fileFailed:'Failed',filePending:'Pending', chooseSnapshot:'Choose a backup', noBackups:'No daily or monthly backups have been stored for this venue.',noFile:'No backup yet',
   snapshotDownload:'Download backup', snapshotDownloadProof:'Verify it’s you before downloading.',
   snapshotMasterKey:'Find this master key in your recovery pack.', snapshotRestoreKeyUnavailable:'This copy has no usable restore key.',
   snapshotDatabaseStorageUnavailable:"This browser can't save the database. If you are using a private/incognito browser window then try again with a normal window. Alternatively, try another browser.",
@@ -856,7 +856,7 @@ const esBase: typeof enBase = {
   diagnosticHelp:"Descarga un informe sin datos sensibles sobre el estado actual de Cloud de este local para compartirlo al investigar un problema.",
   diagnosticUnavailable:"El informe de diagnóstico no está disponible temporalmente. Reinténtalo o actualiza el estado.",
 
-  viewSnapshots:'Ver copias de seguridad', snapshotHistory:'Historial de copias de seguridad', chooseSnapshot:'Elige una copia de seguridad', noBackups:'No se han guardado copias diarias ni mensuales de este local.',
+  viewSnapshots:'Ver copias de seguridad', snapshotHistory:'Copias de seguridad',dailyFile:'Copia diaria',monthlyFile:'Copia mensual',practiceFiles:'Copias de preparación',saveFile:'Descargar',continuousCopy:'Copia continua',copyUnset:'Sin configurar',copyStarting:'Configurando',copyUnknown:'Hora no disponible',cutoff:'Esta copia no incluye las ventas ni los cambios posteriores al {time}.',fileFailed:'Fallida',filePending:'Pendiente', chooseSnapshot:'Elige una copia de seguridad', noBackups:'No se han guardado copias diarias ni mensuales de este local.',noFile:'Todavía no hay copias',
   snapshotDownload:'Descargar copia', snapshotDownloadProof:'Verifica que eres tú antes de descargar.',
   snapshotMasterKey:'Busca esta clave maestra en tu paquete de recuperación.', snapshotRestoreKeyUnavailable:'Esta copia no tiene una clave de restauración válida.',
   snapshotDatabaseStorageUnavailable:'Este navegador no puede guardar la base de datos. Si usas una ventana privada o de incógnito, inténtalo de nuevo en una ventana normal. También puedes usar otro navegador.',

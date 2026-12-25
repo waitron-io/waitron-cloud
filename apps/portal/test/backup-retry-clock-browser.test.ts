@@ -41,7 +41,6 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    unexpected.push(path);return route.fulfill({status:500,json:{error:'unexpected_fixture_request'}});
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
-  await page.getByRole('button',{name:translations[locale].viewSnapshots,exact:true}).click();
   await page.waitForFunction(()=>(window as any).app.backups.error==='limited');
   const section=page.getByRole('region',{name:translations[locale].snapshotHistory,exact:true});
   const refresh=section.getByRole('button',{name:translations[locale].latestSnapshots,exact:true});
@@ -56,12 +55,12 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),0);assert.equal(await refresh.isEnabled(),true);assert.equal(reads,1);
   if(process.env.BACKUP_CLOCK_RECEIPT_DIR){await mkdir(process.env.BACKUP_CLOCK_RECEIPT_DIR,{recursive:true});await section.scrollIntoViewIfNeeded();await section.screenshot({path:`${process.env.BACKUP_CLOCK_RECEIPT_DIR}/${locale}-${theme}-${width}.png`});}
   await refresh.click();await page.waitForFunction(()=>(window as any).app.backups.page!==undefined);
-  assert.equal(reads,2);assert.equal(await section.getByLabel(translations[locale].chooseSnapshot,{exact:true}).inputValue(),id);
+  assert.equal(reads,2);assert.equal(await section.locator('[data-point]').getAttribute('data-point'),id);
   await page.evaluate(() => { (window as any).backupClock.wall -= 3_600_000; (window as any).app.draw(); });
   assert.equal(await page.evaluate(()=>(window as any).app.waiting),0);
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   assert.deepEqual(unexpected,[]);assert.deepEqual(pageErrors,[]);
-  bodyRefused=true;await refresh.click();const c=translations[locale],message=section.getByRole('alert').filter({hasText:c.requestBodyInterrupted});await message.waitFor();
+  bodyRefused=true;await page.getByRole("button",{name:translations[locale].refreshStatus,exact:true}).click();const c=translations[locale],message=section.getByRole('alert').filter({hasText:c.requestBodyInterrupted});await message.waitFor();
   assert.equal(await message.textContent(),`${c.requestBodyInterrupted} ${c.latestSnapshots}.`);assert.equal(await refresh.isEnabled(),true);
   if(process.env.BACKUP_CLOCK_RECEIPT_DIR)await section.screenshot({path:`${process.env.BACKUP_CLOCK_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});
  }finally{await browser.close();}

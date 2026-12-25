@@ -63,8 +63,7 @@ for (const locale of ['en', 'es'] as const) for (const source of ['snapshot', 'c
       await page.getByRole('link', {name: c.account, exact: true}).click();
       await openNavigation(page, c);
       await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venues, exact: true}).click();
-      await page.getByRole('button', {name: c.viewSnapshots, exact: true}).click();
-      await page.getByLabel(c.chooseSnapshot, {exact: true}).waitFor();
+      await page.locator(`[data-point="${point.id}"]`).waitFor();
       assert.equal(await page.getByRole('button', {name: c.recoveryApprove, exact: true}).count(), 0);
       if (journey === 'account-api') {
         const sent = {requestId: target.id, code: target.code, ...(source === 'snapshot' ? {source: 'snapshot', pointId: point.id} : {source: 'continuous', venueId: venue.venueId}), oldServerUnavailable: 'true', acceptDataLoss: 'true'};

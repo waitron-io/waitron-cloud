@@ -700,8 +700,9 @@ export class PortalApp {
       if(action==='download-manifest')this.draw();
       const transfer=b.download(action,()=>this.#requireActionProof());
       if(action!=='download')await transfer;
+      else if(resuming)await Promise.resolve();
       if(resuming&&route===this.#route&&page===b.page&&point===b.selected&&document.activeElement===document.body)
-        this.root.querySelector<HTMLElement>(`[data-download="${action}"]`)?.focus({preventScroll:true});
+        this.root.querySelector<HTMLElement>(`[data-point="${point}"] [data-download="${action}"]`)?.focus({preventScroll:true});
       return transfer;
     }
     this.draw();

@@ -291,3 +291,10 @@ section > .venue-link { box-sizing: border-box; }
 .restaurant-cards .venue-link ~ p:last-child,
 .restaurant-cards .venue-link ~ div > div:last-child > p { margin-block-end: 0; }
 section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
+.backup-list .file-line { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .5rem; padding-block: .75rem; }
+.backup-list .file-line > div { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; }
+.backup-list .file-line strong { font-weight: 500; }
+.backup-list :is(.backup-file, wt-disclosure) { display: block; border-top: 1px solid var(--wt-color-border); }
+@media (max-width: 40rem) {
+ .backup-file .file-line > div { display: grid; justify-items: start; gap: .25rem; }
+}

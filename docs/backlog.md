@@ -149,8 +149,9 @@ monitoring, email, guest menus, translation, handover and the test-only billing 
 built and exercised by local or test-Cloud checks. The portal has Account, Venues, Remote
 access and, for eligible accounts, Billing. In the local build, use the sidebar or the phone
 Menu to switch pages. In Venues, choose a restaurant to check its box and remote access.
-Open More for details and the actions available to your account. The backup picker
-still needs the [download changes](superpowers/plans/2026-12-24-d772-restaurant.md#pr-4--download-the-chosen-backup).
+Open More for details and the actions available to your account. Owners can download a file by date
+under Backups, Older backups or Preparation backups
+([browser checks](../apps/portal/test/backup-browser.test.ts)).
 Open Your account to change language or sign out
 ([browser checks](../apps/portal/test/account-pages-browser.test.ts)).
 **Only the Spain account portal is deployed:** it has

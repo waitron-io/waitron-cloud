@@ -141,7 +141,7 @@ test('restaurant and remote links open only the requested venue in the second bu
   assert.equal(await link.count(), 1);
   const cards = page.locator('main wt-card');
   assert.equal(await cards.count(), 3);
-  await cards.nth(0).getByRole('region', {name:'Backup history'}).waitFor();
+  await cards.nth(0).getByRole('region', {name:'Backups'}).waitFor();
   assert.ok(await cards.nth(1).getByRole('link', {name:/Remote access/}).isVisible());
   assert.ok(await cards.nth(2).getByRole('button', {name:'More'}).isVisible());
   await link.click();
@@ -881,7 +881,7 @@ test('the sole restaurant loads its backups once on entry and again on Refresh',
     return route.fulfill({json:{venueId:venue.venueId,points:[],nextCursor:null,defaultPointId:null,continuousRecovery:null}});
   });
   await page.goto(origin+'/account/venues');
-  await page.getByText('No daily or monthly backups have been stored for this venue.',{exact:true}).waitFor();
+  await page.getByText('No backup yet',{exact:true}).waitFor();
   assert.deepEqual(requests,[{venueId:venue.venueId}]);
   const refreshed=page.waitForResponse('**/api/account/backups/list');
   await page.getByRole('button',{name:'Refresh status'}).click();
