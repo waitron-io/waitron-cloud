@@ -356,7 +356,7 @@ can use the remaining allowance and delay a password reset until the next hour.
 | `box_alert`, `storage.space_low` or `storage.disk_full` | `code` alone. |
 | `box_alert`, `backup.archives_deleted` | `code`, positive safe integer `count`, `date` (oldest backup), `lastDate` (newest backup). |
 | `box_alert`, `backup.run_stopped` | `code`, nonnegative safe integers `neededBytes` and `availableBytes`. |
-| `box_alert`, `backup.downloaded` | `code`, `editorName` (who downloaded it, within the account notice label bounds), UTC ISO `downloadedAt` with milliseconds, `downloadedAtOffset` (whole minutes from -840 to 840). Cloud displays the time in that offset. This code is free. |
+| `box_alert`, `backup.downloaded` | `code`, `editorName` (who downloaded it, within the account notice label bounds), UTC ISO `downloadedAt` with milliseconds, `downloadedAtOffset` (whole minutes from -840 to 840). |
 | `box_alert`, `backup.overdue` | `code`, `backupsUrl`, `failing` (at least one entry) and `others` (can be empty). Each `failing` entry has `place` and exactly one of `lastGood` or `failingSince`, and can add `refused: true` when the storage refused the box access. Each `others` entry has `lastGood` and a `place` other than `spare` or `stream`, or is `{place: "spare", upToDate: true}` or `{place: "stream", upToDate: true}`. |
 | `box_alert`, `backup.resumed` | `code`, `backupsUrl`, `working` (at least one entry, each with `place` and `day`) and `failing` (can be empty, each with `place` alone). |
 | `box_alert`, `upgrade.rolled_back` | `code`, `fromVersion` (restored version), `toVersion` (attempted version). Waitron release versions use `major.minor.patch` and may have an `-alpha.n`, `-beta.n` or `-rc.n` suffix, up to 50 characters. |
@@ -365,8 +365,8 @@ can use the remaining allowance and delay a password reset until the next hour.
 
 Use real calendar days in `YYYY-MM-DD` format. Cloud displays the stated day.
 For a clock correction, send the rounded measured step, which excludes elapsed
-time, with the offset recorded at each reading. Cloud displays each reading in
-its recorded offset. Send warning and urgent certificate reminders as `due`
+time, with the offset recorded at each reading. Cloud displays each reading, and
+the time of a backup download, in its recorded offset. Send warning and urgent certificate reminders as `due`
 with the venue-local expiry day and calendar days left. Send an expired
 certificate as `expired` with the same date.
 
@@ -374,10 +374,12 @@ The backup places are `folder`, `off_box`, `cloud`, `spare` (the copy on the spa
 box) and `stream` (the continuous copy). A place can appear once in the whole message. `lastGood`
 is the day of the last good backup. Send `failingSince`, the day of the first
 failure, when no good backup is known. `day` is the day of the backup that worked
-again. All three are days in the venue's time zone. Both codes are free.
+again. All three are days in the venue's time zone. Every class and code
+in this table is free.
 
-Both codes carry `backupsUrl`: the grant's verified management origin
-followed by exactly `/backup`. Any other address returns `400 invalid_message`.
+`backup.overdue` and `backup.resumed` carry `backupsUrl`: the grant's verified
+management origin followed by exactly `/backup`. Any other address returns
+`400 invalid_message`.
 The email then ends with “Open Backups” or “Abre Copias de seguridad” and the
 link. A box sends it whatever its address: a `.local` address opens only on the
 venue's own network.

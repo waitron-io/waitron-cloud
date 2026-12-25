@@ -287,9 +287,9 @@ const downloaded = {
 };
 
 for (const [locale, subject, sentence] of [
-  ['en-GB', 'Cafe Norte: a backup was downloaded',
+  ['en-GB', 'A backup was downloaded',
     'Ana & Bea <admin> downloaded a backup on 2 Jan 2026 01:15. It holds your sales and staff data.'],
-  ['es-ES', 'Cafe Norte: se ha descargado una copia de seguridad',
+  ['es-ES', 'Se ha descargado una copia de seguridad',
     'Ana & Bea <admin> ha descargado una copia de seguridad el 2 ene 2026 01:15. Contiene los datos de ventas y personal.'],
 ] as const) {
   test(`Cloud names who downloaded a backup in ${locale}`, () => {
