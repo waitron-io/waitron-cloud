@@ -3,11 +3,11 @@ import {test, type TestContext} from 'node:test';
 import {accountRequest} from '../src/api.ts';
 import {captureEmailProof, captureSetupPairingLink, forgetSetupPairingLink} from '../src/links.ts';
 
-const token = 't'.repeat(43), email = 'ana+box@example.test', proof = {token, email};
+const token = 't'.repeat(43), email = 'ana@example.test';
 const box = 'https://cloud.example/login?' + new URLSearchParams({request_id: '12345678-1234-4234-8234-123456789abc',
   state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'});
 const after = (values: Record<string, string>) => '#' + new URLSearchParams(values);
-const proved = after({email_token: token, email});
+const proved = after({email_token: token});
 
 function tab(t: TestContext) {
   const items = new Map<string, string>();
@@ -22,21 +22,26 @@ function open(address: string) {
   return captureEmailProof(url, !!captureSetupPairingLink(url));
 }
 
-test('a proved token and its email open with a live request, and a reload finds them again', t => {
-  tab(t);
-  assert.deepEqual(open(box + proved), proof);
-  assert.deepEqual(open('https://cloud.example/login'), proof);
+test('a proved token opens with a live request, and a reload finds it again', t => {
+  const {kept} = tab(t);
+  assert.equal(open(box + proved), token);
+  assert.equal(open('https://cloud.example/login'), token);
+  assert.equal(kept().includes(token), true);
+});
+
+test('an address beside the token is neither read nor kept', t => {
+  const {kept} = tab(t);
+  assert.equal(open(box + after({email_token: token, email})), token);
+  assert.equal(kept().includes(email), false);
 });
 
 for (const [name, address] of [
   ['no request', 'https://cloud.example/login' + proved],
   ['another page', 'https://cloud.example/signup' + proved],
-  ['a short token', box + after({email_token: 'short', email})],
-  ['no email', box + after({email_token: token})],
-  ['an email with markup', box + after({email_token: token, email: '<b>ana</b>@example.test'})],
+  ['a short token', box + after({email_token: 'short'})],
+  ['no token', box + after({email})],
   ['two tokens', `${box}${proved}&email_token=${token}`],
-  ['something else beside them', box + proved + '&next=x'],
-  ['the token in the query', box + '&email_token=' + token + '&email=ana%40example.test'],
+  ['the token in the query', box + '&email_token=' + token],
 ] as const)
   test(`${name} opens nothing and keeps nothing`, t => {
     const {kept} = tab(t);
@@ -47,14 +52,14 @@ for (const [name, address] of [
 for (const [name, leave] of [
   ['another page', () => open('https://cloud.example/account')],
   ['a new link from the box', () => open(box)],
-  ['a bad link in the same tab', () => open(box + after({email_token: 'short', email}))],
+  ['a bad link in the same tab', () => open(box + after({email_token: 'short'}))],
   ['forgetting the request', () => forgetSetupPairingLink()],
 ] as const)
   test(`the tab forgets the token on ${name}`, t => {
     const {kept} = tab(t);
     open(box + proved);
     leave();
-    assert.deepEqual([kept().includes(token), kept().includes(email)], [false, false]);
+    assert.equal(kept().includes(token), false);
   });
 
 const reply = (t: TestContext, status: number, body: unknown) =>
@@ -62,7 +67,7 @@ const reply = (t: TestContext, status: number, body: unknown) =>
 const unexpected = {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0};
 const step = {challengeToken: 'A'.repeat(43), expiresAt: '2030-01-01T00:00:00.000Z'};
 for (const [path, status, body] of [
-  ['check', 200, {account: false}], ['check', 200, {account: true, passkey: false}], ['check', 200, {account: true, passkey: true}],
+  ['check', 200, {email, account: false}], ['check', 200, {email, account: true, passkey: false}], ['check', 200, {email, account: true, passkey: true}],
   ['password', 201, {accountId: 'new', setupTied: false}], ['password', 200, {accountId: 'old', setupTied: true}],
   ['password', 200, {accountId: 'old', setupTied: false}], ['password', 202, {factorRequired: true, ...step}],
   ['password', 202, {recoveryRequired: true, ...step}],
@@ -72,7 +77,8 @@ for (const [path, status, body] of [
     assert.deepEqual(await accountRequest('/email-code/' + path, {}), {ok: true, value: body});
   });
 for (const [path, status, body] of [
-  ['check', 200, {}], ['check', 200, {account: true}], ['check', 200, {account: false, passkey: true}], ['check', 202, {account: false}],
+  ['check', 200, {}], ['check', 200, {email, account: true}], ['check', 200, {email, account: false, passkey: true}], ['check', 202, {email, account: false}],
+  ['check', 200, {account: false}], ['check', 200, {account: true, passkey: true}], ['check', 200, {email: '<b>ana</b>@example.test', account: false}], ['check', 200, {email: 7, account: false}],
   ['password', 201, {accountId: 'new', setupTied: true}], ['password', 201, {accountId: 'new'}], ['password', 200, {accountId: ''}],
   ['password', 202, {emailRequired: true, ...step}], ['password', 202, {factorRequired: true}], ['request', 202, {token}],
 ] as const)

@@ -287,7 +287,8 @@ A code lasts 30 minutes and allows ten tries. Asking again with its token:
 #### Checking the emailed code
 
 The page sends `POST /api/account/email-code/check` with `token`, `code` and `setupPairing`. The right
-code gets `200` with `{"account": false}`, or `{"account": true, "passkey": true}` or `false`. Only this
+code gets `200` with `{"email": "owner@example.test", "account": false}`, or with `"account": true` and
+`"passkey": true` or `false`. `email` is the address that the code went to; no refusal carries it. Only this
 answer says whether the address has an account. Until then every address gets the same status, body and
 headers after the same 300 ms floor, one that `CLOUD_SIGNUP_EMAIL` leaves out included.
 
@@ -334,15 +335,15 @@ After a refusal other than `email_code_ended`, a token whose code was entered st
 #### The pages for the password
 
 The portal shows the password or passkey page at `/login` when the address holds the box's request in
-its query, as in the box's own link, and `email_token` and `email`, and nothing else, after the `#`.
-Encode both as form values. When the tab already holds a box's request, the part after the `#` is enough.
-The page wipes the address before it calls Cloud. It keeps both values in the tab for a reload until the
-password or a passkey is accepted, Cloud says that the token has ended, the person chooses another address,
-another page opens or the request is forgotten. Without a request, or with a malformed token or email, it
-opens the ordinary sign-in. No page leads there yet.
+its query, as in the box's own link, and one `email_token` after the `#`. When the tab
+already holds a box's request, the part after the `#` is enough. The page wipes the address before it
+calls Cloud. It keeps the token in the tab for a reload until the password or a passkey is accepted, Cloud
+says that the token has ended, the person chooses another address, another page opens or the request is
+forgotten. Without a request, or with a malformed token, it opens the ordinary sign-in. No page leads
+there yet.
 
-The email is only shown: Cloud goes by the token, and the page cannot tell whether the two belong together.
-A passkey belongs to whichever account the device offers, so the box can be connected to another account
+The email address on the page is the one in Cloud's answer to the check; one in the link is ignored. A
+passkey belongs to whichever account the device offers, so the box can be connected to another account
 than the address shown.
 
 If the answer to the password is lost, the page first looks for a new session and goes on with it.

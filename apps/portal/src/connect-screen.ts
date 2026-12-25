@@ -34,7 +34,7 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
       </wt-form-actions>${ways}`;
   }
   // The hidden field lets the browser save the password with its address.
-  return html`${email}<input type="text" name="username" autocomplete="username" .value=${flow.email ?? ''} hidden readonly>
+  return html`${email}<input type="text" name="username" autocomplete="username" .value=${flow.email} hidden readonly>
     ${password()}${known || app.errors.password === 'passwordHelp' ? nothing : html`<p class="help">${c.passwordHelp}</p>`}
     <wt-form-actions class="in-place" .error=${redLine()}>${offerPasskey ? html`<wt-button variant="secondary" .disabled=${busy} @click=${() => { void flow.usePassword(false); }}>${c.connectAppBack}</wt-button>` : nothing}<wt-button id="submit" variant="primary" .disabled=${limited} .loading=${app.pending}
       @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>${ways}`;

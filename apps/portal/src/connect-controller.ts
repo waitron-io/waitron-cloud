@@ -4,7 +4,7 @@ import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
-import {forgetEmailProof, type EmailProof} from './links.ts';
+import {forgetEmailProof} from './links.ts';
 import type {Copy} from './locale.ts';
 import {focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
@@ -30,7 +30,10 @@ export class ConnectController {
   #stage: 'checking' | 'unchecked' | 'ended' | 'create' | 'choose' | 'password' | undefined;
   /** The account has a passkey, which only a right emailed code may say. */
   hasPasskey = false;
-  #proof: EmailProof | undefined;
+  /** The address that the emailed code went to, as Cloud names it with the account. */
+  email = '';
+  /** The token of the emailed code. */
+  #proof: string | undefined;
   #proofWaitUntil = 0;
   readonly #app: PortalApp;
   readonly #request: typeof accountRequest;
@@ -65,13 +68,12 @@ export class ConnectController {
     const app = this.#app;
     return app.path === '/login' && app.setupPairing && !this.active && !app.authenticator?.challenge ? this.#stage : undefined;
   }
-  get email() { return this.#proof?.email; }
-  open(proof: EmailProof | undefined) {
+  open(proof: string | undefined) {
     this.#proof = proof;
     if (proof) void this.checkProof();
   }
-  #check({token}: EmailProof) {
-    return this.#request<{account: boolean; passkey?: boolean}>('/email-code/check', {token, setupPairing: this.#app.setupPairing});
+  #check(token: string) {
+    return this.#request<{email: string; account: boolean; passkey?: boolean}>('/email-code/check', {token, setupPairing: this.#app.setupPairing});
   }
   /** Asks what the address has, which Cloud says only once its code was entered. */
   async checkProof() {
@@ -83,6 +85,7 @@ export class ConnectController {
     app.error = undefined;
     if (reply.ok) {
       this.#stage = reply.value.account ? 'choose' : 'create';
+      this.email = reply.value.email;
       this.hasPasskey = reply.value.passkey === true;
     }
     // An ended request already takes the page back to the box.
@@ -118,7 +121,7 @@ export class ConnectController {
     if (!session()) await app.session.check();
     if (proof !== this.#proof) return;
     const before = session();
-    const reply = await this.#request<CodeSignIn>('/email-code/password', {token: proof.token, password, setupPairing: app.setupPairing});
+    const reply = await this.#request<CodeSignIn>('/email-code/password', {token: proof, password, setupPairing: app.setupPairing});
     if (proof !== this.#proof) return;
     if (reply.ok) { await this.#accepted(reply.value); return; }
     const lost = reply.status === 0 || reply.status >= 500;

@@ -100,8 +100,9 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/login')return validPasswordLogin(value,status);
   if((path==='/login/factor'||path==='/login/email'||path==='/login/recovery'))return validLoginCompletion(value,status,path,body?.setupPairing!==undefined);
   if(path==='/email-code/check'){
-    const answer=value as {account?:unknown;passkey?:unknown}|null;
-    return status===200&&(answer?.account===false&&answer.passkey===undefined||answer?.account===true&&typeof answer.passkey==='boolean');
+    const answer=value as {email?:unknown;account?:unknown;passkey?:unknown}|null;
+    return status===200&&typeof answer?.email==='string'&&validEmail(answer.email)
+      &&(answer.account===false&&answer.passkey===undefined||answer.account===true&&typeof answer.passkey==='boolean');
   }
   if(path==='/email-code/password')return validCodeSignIn(value,status);
   if(path==='/authenticator')return status===200&&validFactorStatus(value);

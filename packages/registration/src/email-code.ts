@@ -20,7 +20,8 @@ export class EmailCodeError extends Error {
   readonly code: 'email_code_invalid' | 'email_code_ended';
   constructor(code: EmailCodeError['code']) { super(code); this.name = 'EmailCodeError'; this.code = code; }
 }
-export type EmailCodeAnswer = {account: false} | {account: true; passkey: boolean};
+/** `email` is the address that the code went to. */
+export type EmailCodeAnswer = {email: string} & ({account: false} | {account: true; passkey: boolean});
 
 export interface EmailCodeMailer {
   sendEmailCode(message: AccountSignInCheck, context?: EmailDeliveryContext): Promise<void | EmailDeliveryReceipt>;
@@ -86,12 +87,7 @@ export class EmailCodeStore {
 
   /** Says whether the address has an account, once its code is in. Without a code, answers only a token that is already proved. */
   async check(token: string, setup: Pick<SetupPairingRequest, 'live'>, code?: string): Promise<EmailCodeAnswer> {
-    const {email: _, ...answer} = await this.proved(token, setup, code);
-    return answer;
-  }
-
-  async proved(token: string, setup: Pick<SetupPairingRequest, 'live'>, code?: string): Promise<EmailCodeAnswer & {email: string}> {
-    const answer = await transaction<EmailCodeAnswer & {email: string} | EmailCodeError>(this.#pool, async client => {
+    const answer = await transaction<EmailCodeAnswer | EmailCodeError>(this.#pool, async client => {
       const hash = digest(token);
       await client.query('SELECT 1 FROM cloud_email_codes WHERE token_hash=$1 FOR UPDATE', [hash]);
       await setup.live(client);

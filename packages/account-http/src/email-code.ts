@@ -79,7 +79,7 @@ async function finishWithPassword(c: Context, options: Options, body: Record<str
   await pairing.requireOpen();
   return sameWait(async () => {
     await limits.connection(ip);
-    const codes = new EmailCodeStore(pool, outbox, config.rateKey), {email, account} = await codes.proved(token, pairing);
+    const codes = new EmailCodeStore(pool, outbox, config.rateKey), {email, account} = await codes.check(token, pairing);
     if (!account) {
       const made = await admitNewAccount(options, admit => signup.completeWithCode(token, password, pairing, admit)).catch((error: unknown) => {
         throw error instanceof SignupError && error.code === 'verification_unavailable' ? new EmailCodeError('email_code_ended') : error;

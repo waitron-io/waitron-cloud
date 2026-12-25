@@ -22,9 +22,9 @@ const spend = 'UPDATE cloud_email_codes SET consumed_at=clock_timestamp()';
 const kept = (page: Page) => page.evaluate(() => [location.href, JSON.stringify(history.state), ...Object.values(sessionStorage), ...Object.values(localStorage)].join(' '));
 
 /** The address a right emailed code leads to. The account in the fixture has only a password. */
-async function codeEntered(t: Parameters<typeof setup>[0], {account = false, locale = 'en' as Locale, enter = true} = {}) {
+async function codeEntered(t: Parameters<typeof setup>[0], {account = false, locale = 'en' as Locale, enter = true, address = 'ana@example.test'} = {}) {
   const kit = await setup(t, {locale}), {f} = kit, c = translations[locale];
-  const email = account ? kit.email : 'ana@example.test';
+  const email = account ? kit.email : address;
   async function link() {
     const {authorizationUrl, requestId} = await kit.start(), query = new URL(authorizationUrl).searchParams;
     const setupPairing = {requestId, state: query.get('state'), codeChallenge: query.get('code_challenge')};
@@ -37,7 +37,7 @@ async function codeEntered(t: Parameters<typeof setup>[0], {account = false, loc
     const {token} = await post('request', {email, locale}) as {token: string};
     const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1");
     if (enter) await post('check', {token, code: (f.db.outbox.open(rows[0]) as {code: string}).code});
-    return {token, requestId, url: `${authorizationUrl}#${new URLSearchParams({email_token: token, email})}`};
+    return {token, requestId, url: `${authorizationUrl}#${new URLSearchParams({email_token: token})}`};
   }
   const opened = await kit.open(), first = await link();
   return {...kit, ...opened, ...first, email, accountEmail: kit.email, c, link};
@@ -100,7 +100,7 @@ test('a request that ended before the check goes back to the box as expired', as
   assert.equal((await returned(page)).get('error'), 'expired');
 });
 
-test('the token and the email leave the address before the page sends anything, and only the calls about the code carry the token', async t => {
+test('the token leaves the address before the page sends anything, and only the calls about the code carry the token', async t => {
   const {page, url, token} = await codeEntered(t);
   const seen: {url: string; referer: string; page: string}[] = [], carrying: string[] = [], logged: string[] = [];
   page.on('console', message => { logged.push(message.text()); });
@@ -164,6 +164,24 @@ test('a reload on the new password shows the same page, and its password still m
   await page.getByText(email, {exact: true}).waitFor();
   await sendPassword(page, c);
   await heading(page, c.connectTitle);
+});
+
+test('an address in the link changes nothing: the page names the one that Cloud gives, and the new account is for that one', async t => {
+  const {f, page, url, token, email, c} = await atNewPassword(t), other = 'victim@example.test';
+  await page.goto('about:blank');
+  await page.goto(`${url}&email=${encodeURIComponent(other)}`);
+  await heading(page, c.connectCreateTitle);
+  await page.getByText(email, {exact: true}).waitFor();
+  assert.equal(await page.locator('input[name=username]').inputValue(), email);
+  assert.equal(await page.getByText(other, {exact: false}).count(), 0);
+  const left = await kept(page);
+  assert.deepEqual([left.includes(token), left.includes(email), left.includes(other)], [true, false, false]);
+  await sendPassword(page, c);
+  await heading(page, c.connectTitle);
+  await press(page, c.passkeyAdd);
+  assert.ok((await returned(page)).get('code'));
+  const {rows} = await f.db.pool.query('SELECT c.email FROM cloud_passkeys p JOIN cloud_credentials c USING(account_id)');
+  assert.deepEqual([rows, await count(f, 'cloud_credentials', `email='${other}'`)], [[{email}], 0]);
 });
 
 test('a password of 14 characters is refused under its field, and nothing is sent', async t => {
@@ -639,8 +657,8 @@ test('a browser that prefers passkeys is not asked for one until its button is p
 });
 
 test('a long address does not widen the page', async t => {
-  const {page, url, email, c} = await codeEntered(t), long = 'administracion@restaurantelacasadelabuela.es';
-  await page.goto(url.replace(encodeURIComponent(email), encodeURIComponent(long)));
+  const long = 'administracion@restaurantelacasadelabuela.es', {page, url, c} = await codeEntered(t, {address: long});
+  await page.goto(url);
   await heading(page, c.connectCreateTitle);
   for (const width of [320, 390]) {
     await page.setViewportSize({width, height: 640});
@@ -665,7 +683,7 @@ for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 
     await check('new password');
     await sendPassword(page, c, 'short');
     await check('new password refused');
-    let answer: object = {status: 200, json: {account: true, passkey: true}};
+    let answer: object = {status: 200, json: {email: 'ana@example.test', account: true, passkey: true}};
     await page.route('**/email-code/check', route => route.fulfill(answer));
     await page.reload();
     await heading(page, c.connectKnownTitle);
