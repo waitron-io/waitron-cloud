@@ -5,7 +5,7 @@ import axe from 'axe-core';
 import type {Page} from 'playwright';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {translations} from '../src/locale.ts';
-import {prepareBrowserActionWindow} from './fixtures.ts';
+import {addVirtualAuthenticator, prepareBrowserActionWindow} from './fixtures.ts';
 import {returned, setup} from './setup-request-fixture.ts';
 
 const line = {
@@ -30,6 +30,11 @@ async function look(page: Page, name: string) {
 for (const where of ['connect', 'account', 'required'] as const) for (const locale of ['en', 'es'] as const)
   test(`the ${where} page links to an authenticator app in both stores, and its key stays (${locale})`, async t => {
     const c = translations[locale], kit = await setup(t, {locale, requireEnrollment: where === 'required'}), {page, context} = await kit.open();
+    if (where === 'connect') {
+      // Without passkeys, as on a Linux runner, this page opens the app by itself and shows no button.
+      const authenticator = await addVirtualAuthenticator(context, page);
+      t.after(() => authenticator.close());
+    }
     const asked: string[] = [];
     await context.route(/^https:\/\/([^/]+\.)?(apple|google|gstatic|googleapis)\.com\//, route => {
       asked.push(route.request().url());
