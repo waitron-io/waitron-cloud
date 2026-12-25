@@ -280,6 +280,9 @@ A code lasts 30 minutes and allows ten tries. Asking again with its token:
 | `429 signup_rate_limited` | Five requests in an hour from this connection, counted with sign-up requests |
 | `429 email_code_limited` | Since midnight UTC, this connection has had three new codes or five emails for this address, or the address has had ten emails from anywhere |
 
+On the one-host deployment, the proxy answers `403` without a Cloud error code while sign-up is closed, even
+for an address that already has an account.
+
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
 

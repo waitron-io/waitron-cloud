@@ -398,7 +398,7 @@ PostgreSQL counters apply across all API instances and survive restarts:
 | Emailed codes, per connection and address | 3 new codes and 5 emails per UTC day |
 | Emailed codes, per address | 10 emails per UTC day |
 
-Both successful and failed requests count against request limits. Two limits are exceptions: the receipt limit counts only reports that were queued, and the daily emailed code limits do not count refused requests or a request within 60 seconds of the last email. Daily account limits count committed sign-ups. Login checks the
+Both successful and failed requests count against request limits. Two limits are exceptions: the receipt limit counts only reports that were queued, and the daily emailed code limits do not count refused requests, or asking again with a code's token within 60 seconds of its last email. Daily account limits count committed sign-ups. Login checks the
 IP limit first; requests it refuses do not consume the email allowance. This prevents
 an already-blocked IP from spending another person's address allowance. Requests
 admitted by IP limits can still exhaust that address allowance, so distributed

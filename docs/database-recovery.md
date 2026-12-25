@@ -258,7 +258,7 @@ name, and run it once by hand. Once the restore is accepted, delete the dump, it
 On 22 December 2026 a local rehearsal took 14 seconds from stopping the source to signing in with
 password and app code, with the commands run as one script on a Mac, a 16 MB database and a local
 folder in place of Amazon. It ran before the download commands were rewritten and before the passkey,
-sign-up and transfer statements were added. A script standing in for the paired box was accepted on the lease it held
+sign-up, emailed code and transfer statements were added. A script standing in for the paired box was accepted on the lease it held
 before the backup. Allow far longer for a real restore. A later rehearsal that day, with a real Waitron
 box and local stand-ins for Amazon, brought a guest menu back at its printed address within seconds of
 starting the menu, but only after the steps in [Open traffic](#open-traffic). It added 1000 to the
