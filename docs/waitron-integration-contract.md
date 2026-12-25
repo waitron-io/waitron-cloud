@@ -225,7 +225,9 @@ session ends before the return, cancelling the request sends the box `error=expi
 #### Connecting a box without the passkey
 
 An owner whose passkey is not at hand can connect a box with the password and what the account
-still has. The portal page adds `setupPairing` to the call that completes the password sign-in:
+still has. Here the password comes first, and Cloud emails its code after it. In
+[the other order](#asking-for-an-emailed-code) the code comes first, and its token goes to other calls. The
+portal page adds `setupPairing` to the call that completes the password sign-in:
 
 | Besides the passkey | Call after `POST /login` | What connects the box |
 | --- | --- | --- |
@@ -249,7 +251,8 @@ another box, still asks for it.
 #### Asking for an emailed code
 
 A page connecting a box can ask Cloud to email a six-digit code before anyone knows whether the address
-has an account. Cloud cannot check the code yet, and no page uses this call. The page sends
+has an account. The code comes before the password here; it is not the code that `POST /login` sends after
+one, and neither call accepts the other's token. No page uses these calls yet. The page sends
 `POST /api/account/email-code/request` from the portal's origin:
 
 | Field | Value |
@@ -280,8 +283,59 @@ A code lasts 30 minutes and allows ten tries. Asking again with its token:
 | `429 signup_rate_limited` | Five requests in an hour from this connection, counted with sign-up requests |
 | `429 email_code_limited` | Since midnight UTC, this connection has had three new codes or five emails for this address, or the address has had ten emails from anywhere |
 
-On the one-host deployment, the proxy answers `403` without a Cloud error code while sign-up is closed, even
-for an address that already has an account.
+#### Checking the emailed code
+
+The page sends `POST /api/account/email-code/check` with `token`, `code` and `setupPairing`. The right
+code gets `200` with `{"account": false}`, or `{"account": true, "passkey": true}` or `false`. Only this
+answer says whether the address has an account. Until then every address gets the same status, body and
+headers after the same 300 ms floor, one that `CLOUD_SIGNUP_EMAIL` leaves out included.
+
+The code works once. After it, the same call without `code` gives the answer again, for a page that was
+reloaded, until the password succeeds or the code's 30 minutes end.
+
+| Refusal | When |
+| --- | --- |
+| `400 email_code_invalid` | The code is wrong, or was never entered. The token still works |
+| `400 email_code_ended` | Ten wrong tries, whoever sent them and however often the code was emailed; 30 minutes; already used; or an unknown token. Ask for a new code |
+| `400 pairing_expired` or `pairing_unavailable` | As when asking |
+
+#### The password after the emailed code
+
+The page then sends `POST /api/account/email-code/password` with `token`, `password` and
+`setupPairing`. What comes back depends on the account:
+
+| Account | Reply |
+| --- | --- |
+| None | `201` with `accountId`, `setupTied: false` and session cookies: the account is made and signed in |
+| One without an app | As after `POST /login/email` [above](#connecting-a-box-without-the-passkey): `200` with `accountId`, `setupTied` and cookies, or `202` with `recoveryRequired: true`, `challengeToken` and `expiresAt`, finished with `POST /login/recovery` |
+| One with an app | `202` with `factorRequired: true`, `challengeToken` and `expiresAt`, and no cookies. Finish with `POST /login/factor` and `setupPairing` |
+
+No second email is sent. The emailed code also covers a first passkey or app, as the code of
+`POST /login/email` does. A reply of `200`, `201` or `202` uses the token up.
+
+| Refusal | When |
+| --- | --- |
+| `400 email_code_invalid` | The code was not entered. Nothing is made and nobody is signed in |
+| `400 email_code_ended` | As above, or an address that `CLOUD_SIGNUP_EMAIL` leaves out and that has no account, or another call made an account for the address at the same moment |
+| `400 invalid_input` | The body is malformed, or a new account's password is too short |
+| `400 password_compromised` | A new account's password is on the list of leaked passwords |
+| `401 credentials_invalid` | The password of an existing account is wrong |
+| `429 rate_limited` | Ten password calls in a minute from this connection; for an existing account, also 30 in 15 minutes for the address and the account's own sign-in limit. All are counted with `POST /login` |
+| `429 signup_rate_limited` | Five new accounts today from this connection, counted with sign-up links |
+| `429 signup_domain_limited` | Five new accounts today for this email domain, counted with sign-up links. Public email domains have no such limit |
+
+After a refusal other than `email_code_ended`, a token whose code was entered still works, within its 30 minutes.
+
+#### While sign-up is closed
+
+On the one-host deployment the proxy answers all three `email-code` calls with `403` and no Cloud error
+code while sign-up is closed. It does so for every address, so it does not say who has an account.
+
+- **With an account**, a person can still sign in at `/login`, with the password first and
+  [its own steps after it](#connecting-a-box-without-the-passkey), and connect the box.
+- **Without one**, a person cannot make an account or connect the box to Cloud.
+
+A code emailed before sign-up closed cannot be checked until it opens again.
 
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.

@@ -122,6 +122,8 @@ parameters remain rejected, so tokens belong only in completion bodies.
 | --- | --- | --- |
 | POST `/signup/request` | `{"email":"owner@example.test"}` | 202 `{"status":"accepted"}` |
 | POST `/email-code/request` | `{"email":"owner@example.test","setupPairing":{…}}`, and `token` when asking again | 202 with `token`, `expiresAt` and `resendInSeconds`; see [the contract](../../docs/waitron-integration-contract.md#asking-for-an-emailed-code) |
+| POST `/email-code/check` | `{"token":"<token>","code":"123456","setupPairing":{…}}`; leave out `code` once it was accepted | 200 `{"account":false}`, or `{"account":true,"passkey":true}` or `false`; see [the contract](../../docs/waitron-integration-contract.md#checking-the-emailed-code) |
+| POST `/email-code/password` | `{"token":"<token>","password":"a long unique password","setupPairing":{…}}` | 201 for a new account or 200 for an existing one, with cookies, or 202 app or recovery-code challenge without cookies; see [the contract](../../docs/waitron-integration-contract.md#the-password-after-the-emailed-code) |
 | POST `/signup/complete` | `{"token":"<emailed token>","password":"a long unique password"}` | 201 `{"accountId":"<uuid>"}` |
 | POST `/login` | `{"email":"owner@example.test","password":"a long unique password"}` | 200 `{"accountId":"<uuid>"}` with cookies, or 202 app or email challenge without cookies |
 | GET `/session` | No body; session cookie | 200 `{"accountId":"<uuid>","expiresAt":"<ISO timestamp>"}` |
@@ -364,14 +366,15 @@ All responses disable caching and referrer forwarding, and set `nosniff`. Errors
 | Status | Code | Meaning |
 | --- | --- | --- |
 | 400 | `invalid_input`, `link_unavailable`, `password_compromised`, `setup_unavailable`, `factor_not_active`, `password_too_long` | Invalid shape, ambiguous cookies, unusable completion token, a password present in the configured corpus, or a refused authenticator change as described in the [authenticator guide](../../docs/authenticator-app.md#call-the-api) |
+| 400 | `email_code_invalid`, `email_code_ended` | The emailed code is wrong or was not entered, or it is over and a new one is needed |
 | 401 | `credentials_invalid`, `unauthenticated`, `session_expired` | Login failed, no usable session, or a previously live session reached its deadline |
 | 403 | `forbidden`, `credentials_invalid`, `proof_required` | Wrong origin/host, missing/incorrect CSRF, refused authenticator management authority, or a missing fresh security proof |
 | 404 / 405 | `not_found` / `method_not_allowed` | Unknown path or wrong method |
 | 408 / 413 / 415 / 431 | `invalid_input` | Receive timeout, body too large, unsupported encoding/type or headers too large |
 | 429 | `rate_limited` | Shared request allowance exhausted; obey `Retry-After` |
-| 429 | `signup_rate_limited` | Connection limit reached. Hourly refusals include `Retry-After`. Daily refusals leave the verification link usable until it expires. |
+| 429 | `signup_rate_limited` | Connection limit reached. Hourly refusals include `Retry-After`. Daily refusals leave the verification link or emailed code's token usable until it expires. |
 | 429 | `email_code_limited` | Daily limit of emailed codes reached for this connection and address, or for the address |
-| 429 | `signup_domain_limited` | Daily private email domain limit reached. The verification link remains usable until it expires. |
+| 429 | `signup_domain_limited` | Daily private email domain limit reached. The verification link or emailed code's token remains usable until it expires. |
 | 503 | `temporarily_unavailable`, `password_screening_unavailable` (credential password change only) | Database or password-screening failure, admission limit or shutdown; retry after the advertised delay |
 
 Bodies are limited to 16 KiB, including streamed bodies, except for translation
@@ -385,7 +388,7 @@ PostgreSQL counters apply across all API instances and survive restarts:
 | Scope | Allowance |
 | --- | --- |
 | API routes except liveness, per client IP (verified box contact can continue below) | 120 per minute |
-| Login, per IP / normalised email | 10 per minute / 30 per 15 minutes |
+| Login and the password after an emailed code together, per IP / normalised email | 10 per minute / 30 per 15 minutes |
 | Credential changes, per IP / account | 10 per minute / 20 per 5 minutes |
 | Email-change delivery, per destination address | One per minute; wait before requesting another link to the same address |
 | Sign-up email and emailed code requests together, per connection | 5 per hour |
@@ -397,12 +400,13 @@ PostgreSQL counters apply across all API instances and survive restarts:
 | Receipts for reports, per mailbox | 10 per day |
 | Emailed codes, per connection and address | 3 new codes and 5 emails per UTC day |
 | Emailed codes, per address | 10 emails per UTC day |
+| Wrong tries, per emailed code | 10, from any connection |
 
 Both successful and failed requests count against request limits. Two limits are exceptions: the receipt limit counts only reports that were queued, and the daily emailed code limits do not count refused requests, or asking again with a code's token within 60 seconds of its last email. Daily account limits count committed sign-ups. Login checks the
 IP limit first; requests it refuses do not consume the email allowance. This prevents
 an already-blocked IP from spending another person's address allowance. Requests
 admitted by IP limits can still exhaust that address allowance, so distributed
-attacks also need the deployment's ingress controls. Login and email-request responses wait at
+attacks also need the deployment's ingress controls. Login, email-request and emailed code responses wait at
 least 300 ms after body reading. Busy database rows can still make replies slower. Load and timing checks under contention remain required.
 
 A connection is an IPv4 address or IPv6 /64. The private-domain cap exempts `gmail.com`, `googlemail.com`, `outlook.com`, `outlook.es`, `hotmail.com`,

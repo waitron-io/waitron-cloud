@@ -261,7 +261,9 @@ an error. A different installation cannot consume the request or its approval re
 `EmailCodeStore` emails a six-digit code to a page connecting a box, whether or not the address has an
 account. `cloud_email_codes` keeps hashes of the browser's token and of token and code together, and
 the address. The code is worked out from the server's secret and the token, so it can be sent again
-after the queue has wiped the email. A code cannot be checked yet. When you deploy it, run the
+after the queue has wiped the email. `check` allows ten wrong tries and marks the token proved. Then one
+password uses the token up, in the same transaction that makes the account (`SignupStore.completeWithCode`)
+or signs in (`PasswordLoginStore.connectAfterEmailCode`). When you deploy it, run the
 migration first, then update the email worker, then the web server: an older worker cancels these
 emails, or stops with `schema_incompatible` when it opens a new database connection. An older web
 server that is already running keeps working, but the older release's deployment will not start on
