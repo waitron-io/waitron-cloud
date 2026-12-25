@@ -30,6 +30,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.route('https://portal.test/**',route=>{
    const path=new URL(route.request().url()).pathname;
    if(path.endsWith('/session')||path.endsWith('/session/activity'))return route.fulfill({json:{accountId:'owner',expiresAt:expiry}});
+   if(path.endsWith('/action-proof'))return route.fulfill({json:{methods:['passkey'],freshUntil:null}});
    if(path.endsWith('/installations'))return route.fulfill({json:{installations:[installation]}});
    if(path.endsWith('/backups/list'))return route.fulfill({json:{venueId:venue,exportAvailable:true,points:[{id:request,capturedAt:stamp,verification:"pending",retention:"monthly",expiresAt:expiry,protection:null},{id:point,capturedAt:stamp.replace(":09.",":01."),verification:'verified',retention:'daily',expiresAt:expiry,protection:'fallback'}],nextCursor:null,defaultPointId:point,continuousRecovery:{recoverableAt:stamp,checkedAt:stamp,sourceNodeId:venue}}});
    if(path.startsWith('/api/'))return route.fulfill({status:503,json:{error:'unavailable'}});
@@ -60,6 +61,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.getByText(c.snapshotFallback,{exact:true}).waitFor();
   assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   if(process.env.DATES_RECEIPT_DIR){await mkdir(process.env.DATES_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.DATES_RECEIPT_DIR}/${locale}-${theme}-${width}-account.png`,fullPage:true});}
+  await newest.click();
+  const cancel=page.getByRole('button',{name:c.billingBackupCancel,exact:true});
+  const passkey=page.getByRole('button',{name:c.actionProofPasskey,exact:true});
+  await passkey.waitFor();
+  const left=await cancel.boundingBox(),right=await passkey.boundingBox();
+  assert.ok(left&&right&&left.x+left.width+8<=right.x&&left.y===right.y,JSON.stringify({left,right}));
+  await page.getByText(/10:05:09/, {exact:false}).filter({hasText:/Sales|ventas/}).first().waitFor();
+  await cancel.click();
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';
    app.recovery.view={requestId:request,state:'awaiting_owner',expiresAt:expiry,operationId:null,operation:null};app.draw();

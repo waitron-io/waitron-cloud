@@ -298,3 +298,5 @@ section > wt-form-actions.in-place { --wt-form-actions-surface: transparent; }
 @media (max-width: 40rem) {
  .backup-file .file-line > div { display: grid; justify-items: start; gap: .25rem; }
 }
+.backup-proof-actions { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; margin-block: .75rem; }
+.backup-file .action-proof > wt-button { margin-block: .5rem; }

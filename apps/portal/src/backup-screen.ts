@@ -31,6 +31,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
  const continuous=i.services.find(s=>s.service==='continuous_backup')?.state;
  const stream=page?.continuousRecovery;
  const recent=(value:string)=>html`<time datetime=${value}>${formatRecentMinute(value,app.locale)}</time>`;
+ const cancel=()=>{b.cancelDownload();app.draw();};
  const row=(p:BackupPointView)=>{
   const selected=p.id===b.selected,proof=selected&&b.downloadProof;
   const type=p.practiceUntil?c.snapshotPractice:p.retention==='daily'?c.dailyFile:c.monthlyFile;
@@ -54,8 +55,7 @@ export function backupScreen(app:PortalApp,i:AccountInstallation){
    ${failure&&failure!=='snapshotDownloadProof'?html`<wt-form-actions class="in-place" .error=${c[failure]}></wt-form-actions>`:nothing}
    ${selected&&b.exportManifest?html`<p role="status">${c.snapshotMasterKey} <span class="backup-key-name">${masterKeyName(b.exportManifest)}</span></p>`:nothing}
    ${proof?html`${p.practiceUntil||i.overview?.preparation?nothing:html`<p>${c.cutoff.replace('{time}',capture)}</p>`}
-    ${b.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a>`:accountActionProofScreen(app)}
-    <wt-button @click=${()=>{b.cancelDownload();app.draw();}}>${c.billingBackupCancel}</wt-button>`:nothing}
+    ${b.error==='pairEnrollment'?html`<a href="/account" @click=${(event:MouseEvent)=>app.openAccountSecurity(event)}>${c.accountSecurity}</a> <wt-button @click=${cancel}>${c.billingBackupCancel}</wt-button>`:accountActionProofScreen(app,3,cancel)}`:nothing}
    ${selected&&b.downloading&&!proof&&!b.exporting?html`<p role="status">${c.wait}</p>`:nothing}
   </div>`;
  };
