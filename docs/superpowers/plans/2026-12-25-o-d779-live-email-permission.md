@@ -91,6 +91,8 @@ Where this plan departs from the design:
 
 ## 4. Tasks
 
+**After the rebase of 25 December:** `main` took number 130 (`130_backup_cleanup.sql`), so this migration is `131_live_relay_grants.sql`. Every pinned number below is one higher, `billing-migration.test.ts` says 87, and the upgrade test starts from release 130.
+
 Commands are run from the repository root. In the steps, `REG` means:
 
 ```sh
@@ -368,7 +370,7 @@ SELECT configuration->>'staffHostname' AS hostname FROM installation_services
 | `registration/test/installations.test.ts:312`, first refusal | A live box's private address: `invalid_proof` | Accepted. A live permission through `approve` stays refused | Row 5 | 5 |
 | `account-http/test/installations.test.ts:79-81`: a replaced practice box states its private address after Go live | `401 invalid_proof` | `403 {error: 'revoked', wentLive: true}` | Row 5 makes that question valid for a live restaurant, so the box gets the answer it already gets without an address (`:83`). It is given nothing: its signature is checked first, and the forged request stays `401` (reader) | 5 |
 | `registration/test/installations.test.ts:77`, `:101`, `:121`; `deploy/test-cloud/free-services-relay.test.mjs:165`, `:227` | An enabled permission without `remoteLinks` | With `remoteLinks: true` | The announcement | 6 |
-| The pinned migration lists of Task 1 | 129 | 130 | One more migration | 1 |
+| The pinned migration lists of Task 1 | 130 | 131 | One more migration | 1 |
 | `apps/portal/test/staff-email-browser.test.ts:12`: live tick box words | I agree that Waitron Cloud sends this restaurant's emails. | I agree to Waitron Cloud sending this restaurant's emails, including messages to guests and invoices. | Change 3 (lane P's read, watcher 25 Dec 23:33) | 9 |
 | `apps/portal/test/staff-email-browser.test.ts:58`: the button | Live: "Send emails with Waitron Cloud"; practice: "Enable Cloud staff email" | Both: "Enable Cloud email" | Change 2 (lane P's read, watcher 25 Dec 23:33) | 9 |
 | `apps/portal/test/staff-email-browser.test.ts:73`: practice, done | Status line contains "Cloud staff email is on" | Status line is exactly "Cloud email is on. Go back to System → Email on your box." | Change 4 (lane P's read, watcher 25 Dec 23:33) | 9 |
@@ -419,7 +421,7 @@ Land-check:
 product: 150-270
 tests: 320-560
 files:
-- packages/registration/migrations/130_*.sql
+- packages/registration/migrations/131_*.sql
 - packages/registration/src/{relay-grants,relay-messages,relay-payload,relay-smtp,relay-worker,installations,test-relay-origin,migrate}.ts
 - packages/registration/src/billing-allowances.ts
 - packages/registration/test/*.test.ts

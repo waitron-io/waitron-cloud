@@ -34,6 +34,32 @@ on takes them ahead of a saved mail server. Waitron's backlog records that the o
 Cloud still has to keep its own list of blocked addresses and tell the venue, because Amazon
 judges Cloud's sending account by every bounce (see *Abuse limits* below).
 
+## One permission for every email of a live restaurant (D779)
+
+The owner said on 25 December 2026: "a site should either use their own mail server or our mail
+server, and it can be used for any emails that are being sent out". For a live restaurant this
+replaces the free and paid levels above. Its own mail server still comes first.
+
+**Built, and checked by package tests with local inboxes only.** The restaurant's owner agrees once.
+Cloud then accepts, records and sends every kind of email its box asks for, without a price plan.
+Emails can link to the box's own remote address.
+[Relay contract](../transactional-email-relay-contract.md#enable-staff-email-after-setup).
+
+**Everything stays off.** A production Cloud does not start the sending service or show the agreement,
+and Test Cloud's plan mode refuses live restaurants. Nothing opens before pull request 2 lands and the
+owner switches it on.
+
+- **Pull request 2:** the production switch, the sender's name and reply address, the pause after
+  returned mail, the "Couldn't deliver" list, ceilings and cleanup. Its command to stop one
+  restaurant must exist before anything is switched on, because a live permission has no end date.
+  Open pausing and resuming together: today a paused live box could not resume (`401 invalid_proof`).
+  The ceilings must allow for the two request limits already in place, 30 email calls a minute for
+  each box and 60 for each internet address. The same pull request lets practice restaurants on
+  production Cloud send every email by the live rule.
+- **Pull request 3:** the agreement given while a restaurant goes live, including for a replacement box.
+- **Waitron:** the box still refuses Cloud email when it is live. It must state its address, read
+  `remoteLinks`, and treat `enabled: false` and `grant: null` as off.
+
 ## Set up the sending domain
 
 In the Connected and Hosted test setup, open **Remote access** for your venue.

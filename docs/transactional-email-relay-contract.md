@@ -55,7 +55,8 @@ A local staff ID or matching recipient email never substitutes for Cloud identit
 All grants charged to one account share its allowance, across venues and
 installations. Re-pairing, a second installation or changing the request's account ID
 cannot reset that balance. A new owner needs fresh consent; historical charges keep
-their original account attribution. Reject owner removal, account disablement,
+their original account attribution. A live restaurant's emails are recorded by
+restaurant and use none of that shared allowance. Reject owner removal, account disablement,
 installation revocation/replacement, grant expiry and old grant revisions. Recheck
 these under the same database locks as admission and allowance reservation, and
 again before provider handoff. If authority cannot be read, defer within the message
@@ -63,13 +64,20 @@ expiry; do not assume permission. Never grant email because a paid service is ac
 
 A free email grant needs an independently verified management origin, including a
 customer-managed endpoint when the venue has no paid Cloud route. Domain control
-and an HTTPS endpoint check must be part of grant setup. Production has no private-LAN exception. On an explicitly test Cloud, the
-owner may instead approve the private origin stated by the paired box in its signed
-configuration request, under its current key-bound lease. Only RFC 1918 IPv4
+and an HTTPS endpoint check must be part of grant setup. The owner of a practice or live restaurant may instead
+approve the private origin stated by the paired box in its signed
+configuration request, under its current key-bound lease. A production Cloud
+offers no such approval to either kind yet. Only RFC 1918 IPv4
 addresses or names ending in `.local` qualify; loopback, link-local and public
 addresses do not. This statement proves the paired box made the claim, not domain
 control or public reachability. Remote access is not a prerequisite, and delivery does not prove the recipient
 can reach the venue. The setup screen must explain that local access may be needed.
+
+A live restaurant is a venue whose stored environment is `production`. One grant
+covers every email its box can send through Cloud, with no paid level. The grant has no end date:
+`expiresAt` is `9999-12-31T23:59:59.999Z`, because the field needs a date.
+Revoking it or accepting an ownership transfer ends it. The `test-free-paid` and
+`test-venue-levels` plan modes refuse live restaurants.
 
 ## Version 1 account actions
 
@@ -87,8 +95,8 @@ name when available. Clearing the address or accepting an ownership transfer
 restores the standard sender. The box supplies the template fields. Cloud reads the sender
 settings separately. For legacy invitation and password reset tokens, Cloud builds
 the `/manage/account` link on the grant's verified management origin, with the class
-as purpose and recipient in the fragment. The invitation code email shows the grant's
-verified Dashboard address as plain text. It labels the code as a temporary password and
+as purpose and recipient in the fragment. The invitation code email shows the
+[Dashboard address](#choose-the-address-a-link-opens) as plain text. It labels the code as a temporary password and
 tells you to enter the six digits on your till, or to sign in to the Dashboard with your
 email and the temporary password in the **Password** field. The Dashboard then asks you
 to choose your own password. You can ignore an unexpected invitation. The password reset
@@ -96,8 +104,8 @@ email also labels the six digits as a temporary password and names the Dashboard
 **Password** field. Code and link expiry times include the venue’s time zone. The PIN recovery
 email names **Forgot PIN?** on the till. Password reset and PIN recovery code emails
 contain no address. Email change carries a code and uses `/`
-on the same verified origin. Cloud refuses caller-provided
-action URLs. An optional privacy link must come from reviewed grant configuration.
+on the Dashboard address. Cloud refuses any other caller-provided
+action URL. An optional privacy link must come from reviewed grant configuration.
 Cloud must not fetch message-supplied links.
 
 Waitron checks the local actor, recipient and action before creating a request. It
@@ -114,7 +122,9 @@ Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with
 `id`, `revision`, `expiresAt`, `enabled`, optional `paid: true` and, only beside it,
 `collectionMail: true` ([collection emails](#collection-order-emails)),
 `dailyReportStuckOrders: true` ([daily reports](#daily-reports-and-invoices)) and
-`invoiceBranding: true` ([invoice emails](#daily-reports-and-invoices)).
+`invoiceBranding: true` ([invoice emails](#daily-reports-and-invoices)). An enabled
+grant also carries `remoteLinks: true`: this Cloud accepts
+[links to the box's own remote address](#choose-the-address-a-link-opens).
 The service array keeps its existing
 version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
 renewal keep their existing shapes.
@@ -132,10 +142,18 @@ unavailable, Cloud returns `sender: null`. The advertised sender reflects curren
 signing at configuration time. Cloud checks again when it hands off the
 email. If you have saved your own mail server, use it first.
 
-For test-only private-origin approval, the box signs the canonical body
+A live restaurant's enabled grant has `paid: true` without a paid level or a saved
+choice. Its reply leaves out `consent` and `sender`.
+
+For private-origin approval, the box signs the canonical body
 `{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
 (keys in that order) on the same endpoint. Configuration authenticates the signed
-statement and returns the same version-2 reply; it does not turn email on. The box-side helper must submit that request and hand the same current statement and operation
+statement and returns the same version-2 reply; it does not turn email on. A live
+box may also state a public HTTPS origin. It gets the ordinary reply, without
+`staffEmailApproval`. A practice box that states one gets `401 invalid_proof`.
+
+A live owner approves on the [Cloud page](#enable-staff-email-after-setup). The
+trusted owner tool below refuses a live restaurant. The box-side helper must submit that request and hand the same current statement and operation
 to the trusted owner tool through private standard input (for example over the
 owner’s SSH session); Cloud offers no endpoint to retrieve it. This handoff is
 part of the unbuilt box/tool integration. It must finish while the machine proof is fresh (within 60 seconds of signing);
@@ -149,9 +167,17 @@ may retain that operation identity. An unrecorded statement is refused. The exis
 no HTTPS challenge is claimed. No public approval route or normal-startup wiring
 is added. A box-side caller and the owner service command remain separate work.
 
-Read this hint before each submit. A live revoked grant or stopped relay returns
-`enabled: false`; a missing or expired grant or lost owner or account authority
-returns `grant: null`. A failed read is unavailable. Neither
+Read this hint before each submit. While the grant's date is in the future, Cloud returns
+`enabled: false` when:
+
+- the grant is revoked or the relay is stopped;
+- the person who agreed is no longer an owner, their Cloud account is disabled or
+  its email address is unverified;
+- they agreed to an older version of the agreement;
+- the restaurant is live and this Cloud has no sending service configured.
+
+`grant: null` means there is no grant, its date has passed, the box's lease has
+expired, or the box's key, venue or environment no longer matches it. A failed read is unavailable. Neither
 null nor a failed read means the owner explicitly switched email off. A hint-read
 failure fails the whole version-2 configuration reply and rolls back its
 acknowledgement. The configuration outcome is unknown; treat the relay as
@@ -234,9 +260,21 @@ response reports it in `emailRelay.grant`.
 
 The flag is present for an authenticated, completed test installation with a
 private HTTPS origin, a configured test relay and a pilot end date in the
-future. When the flag is absent, use your mail server. Cloud checks owner
-authority, the pilot end date and the relay stop switch when you preview and
+future. For a live restaurant the pilot end date does not matter. A production
+Cloud never sends the flag. When the flag is absent, use your mail server. Cloud checks owner
+authority, the relay stop switch and, for practice, the pilot end date when you preview and
 approve.
+
+A live restaurant uses the same page. It asks the owner to agree to every email
+of the restaurant, including messages to guests and invoices, and shows no end date.
+Live has its own agreement version, `liveConsentVersion` in
+`packages/registration/src/relay-grants.ts`. Change it whenever the live wording
+changes: each live restaurant then reads `enabled: false` until its owner agrees
+again. Practice grants keep the configured version.
+
+If a former owner gave the live grant, the current owner can agree in their
+place. This raises the grant's revision. For a practice restaurant, another
+account's unexpired grant still returns `409 grant_conflict`.
 
 ## Proposed wire exchange
 
@@ -281,9 +319,28 @@ Every code is a string of six ASCII digits, including any leading zero.
 
 | Class | Exact additional fields |
 | --- | --- |
-| `invitation` | `code`, or the legacy `token` (32 bytes in canonical 43-character base64url). |
+| `invitation` | `code` with optional `dashboardOrigin`, or the legacy `token` (32 bytes in canonical 43-character base64url). |
 | `password_reset` | `code`, `code` with `purpose: "pin_recovery"`, or the legacy `token` in the same format as an invitation. |
-| `email_change` | `code` and `codeExpiresAt`. The earlier code or action deadline controls delivery. |
+| `email_change` | `code`, `codeExpiresAt` and optional `dashboardOrigin`. The earlier code or action deadline controls delivery. |
+
+Cloud refuses `token` from a live restaurant with `400 invalid_message`, so no
+secret travels in its links.
+
+### Choose the address a link opens
+
+A link opens the grant's verified management origin unless the message asks for
+the box's own remote address. That address is `https://` followed by
+`configuration.staffHostname` from the `remote_access` service in the box's own
+configuration. Read `remoteLinks: true` on the grant before you use it.
+
+- For `invitation` and `email_change`, put the address in `dashboardOrigin`.
+- For `daily_report`, `monthly_hours_reminder`, `backup.overdue` and
+  `backup.resumed`, start `salesUrl`, `hoursUrl` or `backupsUrl` with it. The path stays the same.
+
+Cloud accepts those two addresses only. Any other address, a remote name
+the box was not given, or remote access in state `unconfigured` returns
+`400 invalid_message` and queues nothing. A queued email keeps the address it was
+accepted with.
 
 Waitron issues and redeems the codes. Put the recipient's name in `displayName`
 and the code's deadline in `expiresAt` for invitation, password reset and PIN
@@ -380,7 +437,8 @@ again. All three are days in the venue's time zone. Every class and code
 in this table is free.
 
 `backup.overdue` and `backup.resumed` carry `backupsUrl`: the grant's verified
-management origin followed by exactly `/backup`. Any other address returns
+management origin, or the box's [remote address](#choose-the-address-a-link-opens),
+followed by exactly `/backup`. Any other address returns
 `400 invalid_message`.
 The email then ends with “Open Backups” or “Abre Copias de seguridad” and the
 link. A box sends it whatever its address: a `.local` address opens only on the
@@ -425,7 +483,7 @@ the test allowance before sending paid mail.
 | Class or alert code | Facts |
 | --- | --- |
 | `attendance_question` | `businessDay` as YYYY-MM-DD and `missing` as `in`, `out` or `both`. Cloud uses the envelope’s `displayName` for the venue. |
-| `monthly_hours_reminder` | `periodStart` as YYYY-MM-DD, `scheduledCloseAt`, positive whole `count` and `hoursUrl`. Send the grant’s verified HTTPS origin followed by exactly `/hours`. |
+| `monthly_hours_reminder` | `periodStart` as YYYY-MM-DD, `scheduledCloseAt`, positive whole `count` and `hoursUrl`. Send the grant’s verified HTTPS origin, or the box's [remote address](#choose-the-address-a-link-opens), followed by exactly `/hours`. |
 | `box_alert` / `start.unplanned_stop` | `code`, `lastRunningAt` and `lastRunningOffsetMinutes`. |
 | `box_alert` / `start.shutdown_paused` | `code` and `errorCode`. |
 | `box_alert` / `start.shutdown_upload_stalled` or `start.selling_unconfirmed` | `code` alone. |
@@ -523,6 +581,11 @@ A successful resume omits the pause. Replaying a successful operation reads
 the current configuration and leaves any later pause in place. Address blocks
 remain and only sends admitted after resume count towards a new pause.
 
+Cloud cannot pause a live restaurant yet, because the pause policy reads practice
+venues only. A live restaurant also cannot resume: its signed resume request
+returns `401 invalid_proof`. Pull request 2 of D779 opens pausing and resuming
+for live restaurants together.
+
 When separately enabled for the Stockholm trial, the scoped `--test-venue`
 feedback reader saves the test venue’s pause in the same database transaction
 as the feedback, before it acknowledges the queue message.
@@ -548,7 +611,7 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 | Class | Signed body | Outer field |
 | --- | --- | --- |
 | `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
-| `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin followed by `/sales/daily-report/<businessDay>`. | None. |
+| `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin, or `https://` and the box's own `configuration.staffHostname`, followed by `/sales/daily-report/<businessDay>`. | None. |
 
 Upgrade the workers before the API. An older API refuses `stuckOrders` with
 `400 invalid_message` before charging. Drain reports containing it before rolling
@@ -654,7 +717,8 @@ nonzero value. Once it returns zero, run `test_cloud_compose stop email-worker`
 and switch both services to the same release before restarting. Before retiring
 report uploads, finish retries of old submissions and switch the box to signed
 totals. If an old upload is still eligible to send after the switch, the worker
-ends it as `payload_unavailable`. Keep a rollback build that accepts signed totals and matches the applied
+ends it as `payload_unavailable`. A worker from before migration 131 cannot open
+an email that carries `dashboardOrigin` or a link to the box's remote address, and ends it the same way. Keep a rollback build that accepts signed totals and matches the applied
 migration ledger.
 
 Use the disposable PostgreSQL and Mailpit check to exercise the daily report, the
@@ -859,8 +923,9 @@ For a disposable proof, you must supply `mode: 'local-proof'`, a consent version
 a trusted `verifyOrigin` adapter, and every allowance field. The allowance fields
 are `version`, positive `units`, `periodSeconds`, a canonical UTC `epoch`,
 `excess: 'refuse'` and `debit: 'retain'`. These choices are explicit test settings,
-not approved production policy. Only installations whose stored environment is
-`test` qualify. The approving Cloud session must pass CSRF validation and belong
+not approved production policy. For `approve`, only installations whose stored environment is
+`test` qualify. A live restaurant's owner uses
+[the Cloud page](#enable-staff-email-after-setup). The approving Cloud session must pass CSRF validation and belong
 to a currently enabled, email-verified organisation owner. A future browser route
 must also enforce the normal HTTP Origin check before calling this core.
 

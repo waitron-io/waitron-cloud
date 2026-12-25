@@ -430,6 +430,11 @@ checks still apply. Translation holds the requested items when queuing a job and
 spends them under its current worker lease before a provider call; its separate
 money safety cap remains in force. These adapters do not enable production billing.
 
+A live restaurant's emails are recorded without these options and without a price
+plan. The first live agreement publishes a version with no real email limit, unless
+a version exists. Live emails count by restaurant. They never use up the
+account's practice number.
+
 The full allowance guard set runs nightly. To check it directly, run:
 
 ```sh

@@ -372,7 +372,8 @@ usage with the same business.
 After setup, a paired test box can read `staffEmailApproval: true` from
 signed configuration and open the [Cloud consent page](transactional-email-relay-contract.md#enable-staff-email-after-setup)
 in the owner's browser. After consent, read `emailRelay.grant` with new
-signed configuration.
+signed configuration. A live box can do the same where that Cloud offers it; a
+production Cloud does not yet.
 
 If the request expires or you sign out during setup, start again from Waitron.
 Use the same Cloud account and box key to resume a placeholder. **Remove venue** hides an abandoned placeholder
@@ -496,8 +497,9 @@ replaced this one in Waitron Cloud."
 A box the owner stopped without replacing it gets `{"error":"revoked"}` from these
 four calls. Repeating a completed `revoke` still returns its saved result.
 
-After the switch, a configuration request with `managementOrigin`, or a renewal that
-names a spare, gets `401 {"error":"invalid_proof"}`, because Cloud accepts them only
+After the switch, a configuration request with `managementOrigin` gets the same
+`403` reply as one without it. A renewal that
+names a spare gets `401 {"error":"invalid_proof"}`, because Cloud accepts it only
 from a test venue. The box's next plain renewal, with the body `{}`, gets the field.
 
 Other endpoints never send the field, and several answer a replaced box with a plain
@@ -1802,7 +1804,7 @@ The signed version-2 configuration also carries the separate `emailRelay` hint
 specified by the [transactional-email relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request).
 It is read fresh on configuration replay and does not change the service revision.
 A box submits each mail claim once, then reconciles status without resubmission or
-direct-SMTP fallback; a lost reply can remain a final unknown result. The explicitly test-only private-origin approval core is described in the
+direct-SMTP fallback; a lost reply can remain a final unknown result. Approval of a box's private origin, for practice and live restaurants, is described in the
 [relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request).
 Owner command and startup composition remain separate work.
 
@@ -1814,7 +1816,7 @@ services: the three it receives today and this one:
 ```
 
 Services are matched by name; their order in the list is not significant. A `configuration` body
-of `{}` keeps receiving exactly three. The test relay may additionally state a private
+of `{}` keeps receiving exactly three. A practice or live box may additionally state its private
 management origin with canonical body `{"servicesVersion":2,"managementOrigin":"https://waitron.local:3000"}`
 on that same signed exchange, as the relay contract specifies; this alone grants no
 email authority. Every other `configuration` body is an invalid proof (401).

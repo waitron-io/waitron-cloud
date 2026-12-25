@@ -40,6 +40,8 @@ schedules and manual runs still need hand moves. [Everything open](backlog/dispo
   the free scope covers account emails, including PIN recovery codes, and staff notices,
   including a manager replacing a PIN. The paid scope covers every venue email, from its
   own domain or a Waitron address. The venue decides what to do about bounces. [Detail](backlog/venue-email.md).
+  The owner removed that split for live restaurants on 25 December 2026: the mail server a restaurant
+  uses, its own or Cloud's, sends every email. Test Cloud's practice restaurants still follow the split.
 - Email resend waits belong to each address and operation (owner, 2026-10-25).
   Correcting an address allows an immediate send; returning to it keeps its wait.
   A server Retry-After still blocks every address for that operation.
@@ -203,6 +205,10 @@ production certificate issuance. Live Let’s Encrypt, Route53, production keys 
 multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
+
+One agreement now lets a live restaurant send every email through Cloud, checked by package tests and
+local inboxes (D779). It stays off until pull request 2 lands and the owner switches it on.
+[What is built and what is left](backlog/venue-email.md#one-permission-for-every-email-of-a-live-restaurant-d779).
 
 [Check paired and live delivery](backlog/venue-email.md#paired-and-live-delivery-checks) for staff codes, reports,
 PDFs and collection orders. Decide production limits for the allowance shared by order notifications and receipts.
