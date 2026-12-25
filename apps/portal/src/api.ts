@@ -16,7 +16,7 @@ import {validAccountSessions} from './account-security-types.ts';
 import {validDiagnosticExport} from './diagnostic-types.ts';
 import {validBackupEndResult,validBillingView,validMethodPresentation,validMethodResult} from './billing-types.ts';
 export const enrollmentRequiredEvent = 'cloud-enrollment-required';
-export type StaffEmailPreview={venueName:string|null;pilotEndsAt:string;proofExpiresAt:string;consentVersion:string;revision:number;revoked:boolean};
+export type StaffEmailPreview={venueName:string|null;pilotEndsAt?:string;proofExpiresAt:string;consentVersion:string;revision:number;revoked:boolean};
 export type ApiResult<T> = {ok: true; value: T} | {ok: false; status: number; code: string; retryAfterMs: number; recoveryExpiresAt?: string};
 const operatorId=/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 type PaidPause={pauseId:string;operatorRequired:boolean};
@@ -58,7 +58,7 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/staff-email/preview'){
     const preview=value as Partial<StaffEmailPreview>|null;
     return status===200&&!!preview&&(preview.venueName===null||typeof preview.venueName==='string')
-      &&validRecoveryDate(preview.pilotEndsAt)&&validRecoveryDate(preview.proofExpiresAt)&&typeof preview.consentVersion==='string'
+      &&(preview.pilotEndsAt===undefined||validRecoveryDate(preview.pilotEndsAt))&&validRecoveryDate(preview.proofExpiresAt)&&typeof preview.consentVersion==='string'
       &&Number.isSafeInteger(preview.revision)&&Number(preview.revision)>=0&&typeof preview.revoked==='boolean';
   }
   if(path==='/staff-email/approve')return status===200&&(value as {enabled?:unknown}|null)?.enabled===true;

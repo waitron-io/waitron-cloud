@@ -7,8 +7,11 @@ const origin='https://portal.test',path='/account/staff-email';
 const proof={payload:'fixture_payload',signature:'A'.repeat(86)};
 const date=new Date(), at=(ms:number)=>new Date(+date+ms).toISOString();
 const preview={venueName:'Café Sol',pilotEndsAt:at(600_000),proofExpiresAt:at(60_000),consentVersion:'local-v1',revision:4,revoked:true};
+const {pilotEndsAt,...undated}=preview,livePreview={...undated,consentVersion:'live-v1'};
+const liveWords=['Waitron Cloud sends this restaurant’s emails, unless it has its own mail server. Cloud’s emails are in Spanish or English.',
+ 'I agree that Waitron Cloud sends this restaurant’s emails.'];
 
-for(const scenario of ['approve','expired','pilot-ended','sign-in','session-changed','account-changed'] as const) test('staff email consent: '+scenario,async()=>{
+for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign-in','session-changed','account-changed'] as const) test('staff email consent: '+scenario,async()=>{
  const assets=await loadPortalAssets(new URL('../dist',import.meta.url).pathname);
  const browser=await chromium.launch();
  try{
@@ -31,14 +34,14 @@ for(const scenario of ['approve','expired','pilot-ended','sign-in','session-chan
     previews++;
     assert.equal(req.headers()['x-csrf-token'],'synthetic-csrf');
     assert.deepEqual(req.postDataJSON(),proof);
-    return scenario==='pilot-ended'?route.fulfill({status:403,json:{error:'relay_disabled'}}):route.fulfill({json:preview});
+    return scenario==='pilot-ended'?route.fulfill({status:403,json:{error:'relay_disabled'}}):route.fulfill({json:scenario==='live'?livePreview:scenario==='bad-date'?{...preview,pilotEndsAt:null}:preview});
    }
    if(url.pathname==='/api/account/staff-email/approve'){
     approvals++;
     if(scenario==='session-changed')return req.headers()['x-csrf-token']==='synthetic-csrf'
       ?route.fulfill({status:403,json:{error:'forbidden'}}):route.fulfill({status:500,json:{error:'wrong_session'}});
-    assert.deepEqual(req.postDataJSON(),{...proof,consent:true,consentVersion:'local-v1',expectedRevision:4,expectedRevoked:true});
-    return route.fulfill({json:{id:'a11c2b43-7d13-44d1-ae83-8f968964f01b',revision:5,enabled:true,expiresAt:preview.pilotEndsAt}});
+    assert.deepEqual(req.postDataJSON(),{...proof,consent:true,consentVersion:scenario==='live'?'live-v1':'local-v1',expectedRevision:4,expectedRevoked:true});
+    return route.fulfill({json:{id:'a11c2b43-7d13-44d1-ae83-8f968964f01b',revision:5,enabled:true,expiresAt:scenario==='live'?'9999-12-31T23:59:59.999Z':preview.pilotEndsAt}});
    }
    return route.fulfill({status:404,json:{error:'not_found'}});
   });
@@ -52,17 +55,25 @@ for(const scenario of ['approve','expired','pilot-ended','sign-in','session-chan
    await page.waitForURL(origin+path);
    assert.equal(previews,0);
   }
-  const button=page.getByRole('button',{name:'Enable Cloud staff email',exact:true});
-  if(scenario==='approve'||scenario==='expired'||scenario==='session-changed'||scenario==='account-changed'){
+  const button=page.getByRole('button',{name:scenario==='live'?'Send emails with Waitron Cloud':'Enable Cloud staff email',exact:true});
+  if(scenario==='approve'||scenario==='live'||scenario==='expired'||scenario==='session-changed'||scenario==='account-changed'){
    await page.getByText('Café Sol',{exact:true}).waitFor();
    assert.equal(page.url(),origin+path);
    assert.equal(await page.evaluate(()=>JSON.stringify(history.state)), 'null');
    assert.equal(await button.isDisabled(),true);
+   if(scenario==='live'){
+    for(const words of liveWords)assert.equal(await page.getByText(words,{exact:true}).count(),1,words);
+    assert.equal(await page.locator('time').count(),0);
+    assert.doesNotMatch(await page.locator('main').innerText(),/\btest\b|9999|staff invitations/i);
+   }
    await page.getByRole('checkbox').check();
    if(scenario==='approve'){
     assert.equal(await page.getByRole('status').count(),1);
     await button.press('Enter');
     await page.getByRole('status').filter({hasText:'Cloud staff email is on'}).waitFor();
+   }else if(scenario==='live'){
+    await button.click();
+    await page.getByRole('status').getByText('Waitron Cloud now sends this restaurant’s emails.',{exact:true}).waitFor();
    }else if(scenario==='session-changed'){
     await page.context().addCookies([{name:'__Host-cloud_csrf',value:'other-csrf',url:origin,secure:true}]);
     const refused=page.waitForResponse(reply=>reply.url().endsWith('/staff-email/approve'));
@@ -82,6 +93,6 @@ for(const scenario of ['approve','expired','pilot-ended','sign-in','session-chan
    }
   }else if(scenario==='pilot-ended')await page.getByText(/Set up your mail server on the box/).waitFor();
   else await page.getByText(/Open this page again from your box/).waitFor();
-  assert.equal(approvals,scenario==='approve'||scenario==='session-changed'?1:0);
+  assert.equal(approvals,scenario==='approve'||scenario==='live'||scenario==='session-changed'?1:0);
  }finally{await browser.close();}
 });
