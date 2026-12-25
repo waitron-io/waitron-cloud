@@ -611,7 +611,17 @@ test('passwords count with sign-ins for the address, whatever the connection', a
   await says(await check({token}, {peer: '192.0.2.4'}), 200, {account: true, passkey: false});
 });
 
-test('passwords count with sign-ins for the account', async () => {
+test('passwords count with sign-ins for the account, also after its address changed', async () => {
+  await account();
+  const target = createApp({}, undefined, undefined, {factor: {keys: null, policy: {...emailLoginPolicy, loginAccount: {limit: 1, windowSeconds: 900}}}});
+  assert.equal((await post('/login', {email, password}, {target})).status, 202);
+  await db.pool.query("UPDATE cloud_credentials SET email='moved@example.test'");
+  const {token} = await proved('moved@example.test');
+  await refused(await finish({token}, {target, peer: '192.0.2.2'}), 429, 'rate_limited');
+  assert.equal((await finish({token}, {peer: '192.0.2.2'})).status, 200);
+});
+
+test('passwords count with sign-ins under the account limit for each address too', async () => {
   await account();
   const target = createApp({}, undefined, undefined, {factor: {keys: null, policy: {...emailLoginPolicy, loginAccount: {limit: 2, windowSeconds: 900}}}});
   const {token} = await proved();
