@@ -33,8 +33,8 @@ pair it with this Cloud. If you started pairing before the version switch, start
 again from the updated box.
 
 In Cloud, open **Venues** to see the name your box sent when it paired. When
-Cloud has no name, it shows **Venue** and a short identifier. Open **Details**
-for the full identifier, connection times, service health and snapshot status.
+Cloud has no name, it shows **Venue** and a short identifier. Open **More**, then
+**Venue details** for the full identifier, connection times, service health and backup status.
 To add a venue, start in Cloud services on that venue's Waitron box.
 
 ## Connect an installed test box with Cloud sign-in
@@ -167,10 +167,10 @@ and renews with ten minutes left. The screen separates configuration from observ
 health, and shows the last contact and expiry.
 
 Choose **Stop Cloud access** in Waitron to retire the installation's connection.
-As an organisation owner, you can also choose **Remove venue** under **Venues** in
-Cloud. This stops its Cloud connection and hides its card, even if you already
+As an organisation owner, you can also open the restaurant under **Venues** in Cloud and choose
+**More**, then **Remove venue**. This stops its Cloud connection and hides the restaurant, even if you already
 stopped the connection.
-If Cloud cannot take the menu down, you can retry removal from the same card.
+If Cloud cannot take the menu down, you can retry removal from the same page.
 
 Local trading continues and Cloud keeps your saved backups. You can still
 select a removed test venue in Recovery. The venue disappears from **Billing**

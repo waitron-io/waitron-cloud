@@ -1,3 +1,4 @@
+import {openVenueSection} from './open-venue-section.ts';
 import {openAccountMenu} from './open-account-menu.ts';
 import assert from 'node:assert/strict';
 import {createHash,generateKeyPairSync,randomUUID} from 'node:crypto';
@@ -23,12 +24,12 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   });
   await page.waitForURL(f.origin+'/account');await page.goto(f.origin+'/account/venues');
   await page.setViewportSize({width:390,height:900});
-  await page.locator('.venue-details summary').click();
+  await openVenueSection(page,'details');
   await page.getByText(locale==='en'?'There is no verified daily or monthly backup from the last 48 hours. Check the server’s backups.':'No hay una copia diaria o mensual verificada de las últimas 48 horas. Comprueba las copias de seguridad del servidor.',{exact:true}).waitFor();
   const picture=(state:string)=>page.screenshot({path:new URL(`../dist/backup-exit-${locale}-light-390-${state}.png`,import.meta.url).pathname,fullPage:true});
   await picture('alert');
   await page.unroute("**/api/account/installations");
-  await page.locator('.venue-details summary').click();
+  await page.locator('main a.tap-link').click();
   const browse=locale==='en'?'View backups':'Ver copias de seguridad',refresh=locale==='en'?'Latest backups':'Últimas copias',older=locale==='en'?'Older backups':'Copias anteriores',choose=locale==='en'?'Choose a backup':'Elige una copia de seguridad';
   await page.getByRole('button',{name:browse,exact:true}).click();await page.getByText(locale==='en'?'No daily or monthly backups have been stored for this venue.':'No se han guardado copias diarias ni mensuales de este local.',{exact:true}).waitFor();
   await page.getByRole('heading',{name:locale==='en'?'Backup history':'Historial de copias de seguridad',exact:true}).waitFor();
@@ -55,7 +56,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const ended=page.getByText(locale==='en'?'Downloads have ended.':'El plazo de descarga ha terminado.',{exact:true});
   const saveKey=page.getByRole('button',{name:locale==='en'?'Download recovery key':'Descargar clave de recuperación',exact:true});
   const saveManifest=page.getByRole('button',{name:locale==='en'?'Download backup manifest':'Descargar manifiesto de la copia',exact:true});
-  const warning=page.getByText(locale==='en'?'You are now responsible for keeping your fiscal records. Download and check your copies.':'Ahora debes conservar tus registros fiscales. Descarga y comprueba tus copias.',{exact:true});
+  const warning=page.getByText(locale==='en'?'You are now responsible for keeping your fiscal records. Download and check your backups.':'Ahora debes conservar tus registros fiscales. Descarga y comprueba tus copias.',{exact:true});
   assert.equal(await saveManifest.count(),0);
   let serviceEnded=false;
   let expired=false;
@@ -124,6 +125,7 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   assert.equal(await saveDatabase.count(),0);
   assert.equal(await saveArchive.count(),1);
   await warning.waitFor();
+  assert.equal(await page.locator('wt-banner[tone=warning]').filter({has:warning}).count(),1);
   await choices.selectOption(verifiedId);
   await page.getByText(locale==='en'?'Later changes may be missing.':'Puede que falten cambios posteriores.',{exact:true}).waitFor();
   await captureWindow('open');
@@ -160,9 +162,11 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await page.waitForTimeout(1200);
   assert.equal(await page.evaluate(stageIsPresent,true),true);
   const capturedAt=(await f.db.pool.query('SELECT captured_at FROM backup_points WHERE id=$1',[verifiedId])).rows[0].captured_at.toISOString();
-  await page.route('**/api/account/backups/export',route=>route.fulfill({
-   status:504,contentType:'text/html',body:'<h1>Gateway Timeout</h1>',
-  }),{times:1});
+  await page.route('**/api/account/backups/export',async route=>{
+    await openVenueSection(page,'details');await page.goBack();
+    assert.equal(await page.locator('[data-download="download"]').evaluate(el=>(el as HTMLElement & {loading:boolean}).loading),true);
+    await route.fulfill({status:504,contentType:'text/html',body:'<h1>Gateway Timeout</h1>'});
+  },{times:1});
   await saveArchive.click();
   await page.locator('wt-form-actions.in-place').getByText(c.requestFailed,{exact:true}).waitFor();
   assert.equal(await page.getByText('Gateway Timeout').count(),0);
@@ -179,6 +183,8 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   const saved=await readFile((await copy.path())!);
   assert.deepEqual(openBackupExport(saved),backupPayload(payload));
   await page.getByText('2026-11-23 · 227W',{exact:true}).waitFor();
+  await openVenueSection(page,'details');await page.goBack();
+  assert.equal(await saveManifest.isEnabled(),true);
   const [checksum]=await Promise.all([page.waitForEvent('download',{timeout:5000}),saveManifest.click()]);
   assert.equal(checksum.suggestedFilename(),`waitron-backup-${verifiedId}.manifest.json`);
   assert.deepEqual(JSON.parse(await readFile((await checksum.path())!,'utf8')),{
@@ -293,9 +299,9 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   await admitPointFixture(f.db.pool,failedId,'invalid','archive_invalid');
   await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[v.venueId]);
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
-  await page.locator('.venue-details summary').click();
+  await openVenueSection(page,'details');
   await page.locator('.venue-details').getByText(c.pairProduction,{exact:false}).waitFor();
-  await page.locator('.venue-details summary').click();
+  await page.locator('main a.tap-link').click();
   await f.db.pool.query("UPDATE backup_points SET deleting=true,keep_until=clock_timestamp()+interval '30 days' WHERE venue_id=$1",[v.venueId]);
   await page.getByRole('button',{name:refresh,exact:true}).click();
   await choices.locator('option[value=""]').waitFor({state:'attached'});

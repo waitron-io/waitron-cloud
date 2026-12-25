@@ -30,7 +30,7 @@ for(const locale of ['en','es'] as const)test(`${locale} Venues neither reads no
   const organisation=page.getByLabel(c.chooseOrganisation,{exact:true});
   for(const [id,venue] of [[owner.organisationId,sol.venueId],[otherOrganisation,luna.venueId]] as const){
    await organisation.selectOption(id);
-   await page.locator('article.installation').getByText(venue,{exact:true}).waitFor({state:'attached'});
+   await page.locator('main a[href$="/'+venue+'"]').waitFor({state:'attached'});
    await page.waitForLoadState('networkidle');
    assert.deepEqual(reads,[]);
    assert.equal(await page.getByRole('heading',{name:locale==='en'?'Measured Cloud usage':'Uso medido de Cloud',exact:true}).count(),0);

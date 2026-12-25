@@ -57,10 +57,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.waitForFunction(() => (window as any).app.installations.loaded);
       if (panel === 'translationConsent') {
         await page.waitForFunction(() => (window as any).app.translationConsent.loaded);
-        await page.locator('.venue-details summary').click();
+        await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/translation'),id);
       }
       const c = translations[locale]; armed = true;
       let retry = page.getByRole('button', {name: c.refreshStatus, exact: true});
+      if (panel === 'diagnostics') await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/diagnostics'),id);
       if (panel === 'diagnostics') retry = page.getByRole('button', {name: c.diagnosticDownload, exact: true});
       if (panel === 'translationConsent') retry = page.getByRole('button', {name: c.translationConsentAgree, exact: true});
       if (panel === 'recovery') {

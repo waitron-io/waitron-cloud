@@ -33,11 +33,18 @@ The local monitor checks configured services for preparation venues and engineer
 
 The first three checks use received control contact and the retained snapshot catalogue.
 The route checks use only the external probe evidence. None of them establishes
-continuous-server recoverability or permission to trade. When the venue monitor stops
-for five minutes, the portal shows its existing contact and snapshot view as unknown and
-keeps the last incident evidence visible. The portal also shows the latest public and
-staff checks separately. Missing or stale
-remote evidence appears as unknown. It never exposes hostnames, certificate fingerprints,
+continuous-server recoverability or permission to trade.
+
+Open **More** and choose **Venue details** for individual checks and dates.
+When monitoring is enabled and its report is missing or over five minutes old, this view shows
+monitoring as unknown and keeps the last incident evidence visible.
+
+On the restaurant page, you can still see an overdue backup warning when monitoring
+is off. If Cloud access is active, the page checks the date of the last verified backup.
+A date over 48 hours old triggers the warning. If no backup has passed verification,
+the warning appears when the newest file is over 48 hours old or the monitoring
+alert is still open. When the box is offline, remote access reads **Unknown**.
+The portal summary never exposes hostnames, certificate fingerprints,
 fixed failure codes or raw network errors.
 
 Stopping Cloud access or removing a service suppresses its incidents and queued notices.
@@ -54,11 +61,9 @@ Public website and staff access have separate check results and dates.
   status. The [remote setup guide](local-remote-access.md#set-up-your-venue-in-the-account-portal)
   explains how to review a custom name's DNS record. Do not change a working
   name merely because an external check failed; changing it can interrupt access.
-- If monitoring is unknown, use **Refresh status** below the venue list to look
-  for new observations. A missing recent check does not establish an outage, and
-  refreshing does not start a probe or repair the route.
+- A missing recent check does not establish an outage. The round refresh button
+  reads stored observations. It does not start a probe or repair the route.
 
-In Spanish, the controls are **Acceso remoto** and **Actualizar estado**.
 You must still own the organisation to open remote setup for an active venue.
 These checks show your configuration and the latest observations. On the local
 proof stack, use the [operator tools](local-remote-access.md#keep-a-local-gateway-configured)
@@ -110,6 +115,8 @@ local schedule needs a different bound:
 CLOUD_REMOTE_PROBE_STALE_SECONDS=300 \
 pnpm monitor:worker
 ```
+
+The portal shows checks five minutes old or older as unknown even if the worker allows longer.
 
 Probe freshness accepts 1 to 86,400 seconds. Invalid values stop the worker instead
 of silently changing incident behavior.

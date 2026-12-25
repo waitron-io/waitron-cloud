@@ -37,15 +37,18 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>{const app=(window as any).app;return app.installations.loaded&&app.translationConsent.error==='unavailable'&&!app.translationConsent.pending;});
-  const c=translations[locale],list=page.getByRole('region',{name:c.installations,exact:true}),venues=list.locator('article.installation');
+  const c=translations[locale],list=page.getByRole('region',{name:c.installations,exact:true}).or(page.getByRole('region',{name:c.translationConsent,exact:true})),venues=list.locator('article.installation');
   assert.equal(await list.getByRole('alert').filter({hasText:c.unavailable}).count(),1);
-  for (const index of [0,1]) await venues.nth(index).locator('.venue-details summary').click();
-  const group=(index:number)=>venues.nth(index).getByRole('group',{name:c.translationConsent,exact:true});
+  const visit=(index:number)=>page.evaluate(id=>{
+   const app=(window as any).app;
+   app.path='/account/venues/'+id+'/translation';app.draw();
+  },index?second:first);
+  const group=()=>venues.getByRole('group',{name:c.translationConsent,exact:true});
   const readAlerts=list.getByRole('alert').filter({hasText:c.unavailable});
   await t.test('one failed account-wide read produces one message for two venues',async()=>{
-   assert.equal(await venues.count(),2);assert.equal(await readAlerts.count(),1);
-   assert.equal(await group(0).getByRole('button',{name:c.translationConsentAgree,exact:true}).isEnabled(),false);
-   assert.equal(await group(1).getByRole('button',{name:c.translationConsentAgree,exact:true}).isEnabled(),false);
+   assert.equal(await list.locator('a.venue-link').count(),2);assert.equal(await readAlerts.count(),1);
+   await visit(0);assert.equal(await group().getByRole('button',{name:c.translationConsentAgree,exact:true}).isEnabled(),false);
+   await visit(1);assert.equal(await group().getByRole('button',{name:c.translationConsentAgree,exact:true}).isEnabled(),false);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(process.env.TRANSLATION_ALERT_RECEIPT_DIR){
     await mkdir(process.env.TRANSLATION_ALERT_RECEIPT_DIR,{recursive:true});
@@ -57,9 +60,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await page.evaluate(async()=>{await (window as any).app.installations.load();});
    try{
     assert.equal(await readAlerts.count(),1);
-    assert.equal(await group(0).count(),0);
-    await group(1).waitFor();
-    assert.equal(await group(1).getByRole('alert').count(),0);
+    await visit(0);assert.equal(await group().count(),0);
+    await visit(1);await group().waitFor();
+    assert.equal(await group().getByRole('alert').count(),0);
    }finally{
     installations=initial;
     await page.evaluate(async()=>{await (window as any).app.installations.load();});
@@ -67,14 +70,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await t.test('a successful retry clears the read error and a failed write names only its venue',async()=>{
    readStatus=200;
-   await group(1).getByRole('button',{name:c.translationConsentRefresh,exact:true}).click();
+   await group().getByRole('button',{name:c.translationConsentRefresh,exact:true}).click();
    await page.waitForFunction(()=>(window as any).app.translationConsent.loaded);
    assert.equal(await readAlerts.count(),0);
-   for(const index of [1,0]){
-    await group(index).getByRole('button',{name:index?c.translationConsentAgree:c.translationConsentWithdraw,exact:true}).click();
+   for(const index of [1,0]){await visit(index);
+    await group().getByRole('button',{name:index?c.translationConsentAgree:c.translationConsentWithdraw,exact:true}).click();
     await page.waitForFunction(()=>!(window as any).app.translationConsent.pending);
-    assert.equal(await group(index).getByRole('alert').textContent(),c.translationConsentUncertain);
-    assert.equal(await group(1-index).getByRole('alert').count(),0);
+    assert.equal(await group().getByRole('alert').textContent(),c.translationConsentUncertain);
+    await visit(1-index);assert.equal(await group().getByRole('alert').count(),0);await visit(index);
     assert.equal(await list.getByRole('alert').filter({hasText:c.translationConsentUncertain}).count(),1);
    }
    if(process.env.TRANSLATION_ALERT_RECEIPT_DIR)await page.screenshot({path:`${process.env.TRANSLATION_ALERT_RECEIPT_DIR}/${locale}-${theme}-${width}-write.png`,fullPage:true});
@@ -82,26 +85,27 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await t.test('a refused consent change offers a working status refresh only at the affected venue',async()=>{
    for(const [status,message] of [[408,c.translationConsentRequestInterrupted],[413,c.translationConsentRequestSize],[415,c.translationConsentRequestFormat]] as const){
     writeStatus=status;
-    for(const index of [1,0]){
-     await group(index).getByRole('button',{name:index?c.translationConsentAgree:c.translationConsentWithdraw,exact:true}).click();
-     await group(index).getByRole('alert').filter({hasText:message}).waitFor();
-     const refresh=group(index).getByRole('button',{name:c.translationConsentRefresh,exact:true});
+    for(const index of [1,0]){await visit(index);
+     await group().getByRole('button',{name:index?c.translationConsentAgree:c.translationConsentWithdraw,exact:true}).click();
+     await group().getByRole('alert').filter({hasText:message}).waitFor();
+     const refresh=group().getByRole('button',{name:c.translationConsentRefresh,exact:true});
      assert.equal(await refresh.count(),1,'the refused choice must offer the refresh named in its message');
-     assert.equal(await group(1-index).getByRole('button',{name:c.translationConsentRefresh,exact:true}).count(),0);
-     if(process.env.TRANSLATION_ALERT_RECEIPT_DIR&&status===408&&index===1)await group(index).screenshot({path:`${process.env.TRANSLATION_ALERT_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});
+     await visit(1-index);assert.equal(await group().getByRole('button',{name:c.translationConsentRefresh,exact:true}).count(),0);await visit(index);
+     if(process.env.TRANSLATION_ALERT_RECEIPT_DIR&&status===408&&index===1)await group().screenshot({path:`${process.env.TRANSLATION_ALERT_RECEIPT_DIR}/${locale}-${theme}-${width}-refused.png`});
      const reply=page.waitForResponse(response=>response.url().endsWith('/translation-consent')&&response.request().method()==='GET'&&response.status()===200);
      await Promise.all([reply,refresh.click()]);
      await page.waitForFunction(()=>{const t=(window as any).app.translationConsent;return t.loaded&&!t.pending&&!t.error;});
-     assert.equal(await group(index).getByRole('alert').count(),0);
+     assert.equal(await group().getByRole('alert').count(),0);
      assert.equal(await refresh.count(),0);
-     assert.equal(await group(index).getByRole('button',{name:index?c.translationConsentAgree:c.translationConsentWithdraw,exact:true}).isEnabled(),true);
+     assert.equal(await group().getByRole('button',{name:index?c.translationConsentAgree:c.translationConsentWithdraw,exact:true}).isEnabled(),true);
     }
    }
   });
   await t.test('a failed translation read adds no message when no translation controls are offered',async()=>{
    installations=initial.map(i=>({...i,canRevoke:false}));readStatus=503;
    await page.evaluate(async()=>{const app=(window as any).app;await app.installations.load();await app.translationConsent.load();});
-   assert.equal(await venues.count(),2);
+   await page.evaluate(()=>{const app=(window as any).app;app.path='/account/venues';app.draw();});
+   assert.equal(await list.locator('a.venue-link').count(),2);
    assert.equal(await list.getByRole('group',{name:c.translationConsent,exact:true}).count(),0);
    assert.equal(await readAlerts.count(),0);
   });

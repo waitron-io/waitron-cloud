@@ -198,7 +198,7 @@ when the legal business was created. Setup and billing can update its other
 details while keeping that country. A valid feature send outside that scope
 returns HTTP 403 `{"error":"feature_requests_unavailable"}`.
 
-In test venue levels, choose **Feature requests** on your venue card. You can
+In test venue levels, choose **Feature requests** under **More** on your venue page. You can
 vote once per organisation. Your other venues and a successor owner see the
 same vote. The list shows the newest 50 visible requests in your country.
 Choose **Comments** to read or post. The shared list shows the newest 50
@@ -234,7 +234,7 @@ node scripts/test-postgres.mjs exec pnpm --dir packages/account-http exec node -
 
 ## See what your venue sent
 
-Sign in to Cloud, open **Venues**, and choose **Sent reports** on your venue card.
+Sign in to Cloud, open **Venues**, and choose **Sent reports** under **More** on your venue page.
 Open a report to see what the box sent. A staff description sent separately
 appears below its report. Choose **Older reports** to continue through the list.
 

@@ -73,6 +73,9 @@ test('only the authenticated replaced box learns that its venue went live',async
  const testOnly=JSON.stringify({servicesVersion:2,managementOrigin:'https://192.168.1.10'});
  await refused('configuration',proof('configuration',lease,testOnly),{error:'revoked'});
  await db.pool.query(goProduction,[venueId]);
+ const live = (await (await browser('')).json()).installations[0];
+ assert.equal(live.environment, 'production');
+ assert.equal('preparation' in live.overview, false);
  const testOnlyReply=await request('/api/installations/configuration',proof('configuration',lease,testOnly));
  assert.equal(testOnlyReply.status,401);
  assert.deepEqual(await testOnlyReply.json(),{error:'invalid_proof'});
@@ -272,6 +275,17 @@ test('venue overview includes public business context and verified snapshot time
  assert.deepEqual(json.installations[0].overview,{organisationName:'Sol',businessName:'Sol SL',countryCode:'ES',latestSnapshotAt:dates[1],verifiedSnapshotAt:dates[0]});
  assert(!JSON.stringify(json).includes(secret));assert(!JSON.stringify(json).includes('snapshots/'));
  await db.pool.query('DELETE FROM organisation_memberships');assert.deepEqual(await venueOverview(db.pool,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!,json.installations),[]);assert.deepEqual(await (await browser('')).json(),{installations:[]});
+});
+
+test('only a preparation venue carries the preparation label', async () => {
+ const overview = async () => (await (await browser('')).json()).installations[0].overview;
+ await db.pool.query("UPDATE venues SET venue_kind='preparation'");
+ assert.equal((await overview()).preparation, true);
+ await db.pool.query("UPDATE venues SET venue_kind=NULL");
+ assert.equal('preparation' in await overview(), false);
+ await db.pool.query(`UPDATE venues SET venue_kind='demo',demo_expires_at=now()+interval '1 month',
+  demo_account_id=(SELECT account_id FROM organisation_memberships)`);
+ assert.equal('preparation' in await overview(), false);
 });
 
 test('overview normalises legacy names and falls back to identifiers for unnamed businesses',async()=>{

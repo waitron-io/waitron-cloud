@@ -14,6 +14,7 @@ import {AlertController} from './alert-controller.ts';
 import {BackupController} from './backup-controller.ts';
 import {clearAbandonedDatabaseDownload} from './backup-database-download.ts';
 import type {BackupDownload} from './backup-types.ts';
+import {venueSections,type AccountInstallation} from './installation-types.ts';
 import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
 import {PasskeyController} from './passkey-controller.ts';
@@ -29,6 +30,7 @@ import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairin
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
+import {sectionNames} from './installation-screen.ts';
 import { accountPages, screen } from './screens.ts';
 import { focusRedLine } from './page-parts.ts';
 import {SentReportsController} from './sent-reports-controller.ts';
@@ -176,6 +178,7 @@ export class PortalApp {
     this.sentReports = new SentReportsController(() => this.draw());
     this.countryFeatureRequests = new CountryFeatureRequestsController(() => this.draw());
     this.installations = new InstallationController(() => {
+      this.#resolveVenue();
       const removed = new Set(this.installations.installations.filter(i => i.portalRemovedAt).map(i => i.venueId));
       if (removed.size) this.billing.hideRemovedVenues(removed);
       if(this.remote.installationId&&!this.installations.visible.some(i=>i.installationId===this.remote.installationId
@@ -339,7 +342,12 @@ export class PortalApp {
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
   }
+  get venueRoute() {
+    return /^\/account\/(venues|remote-access)\/([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})(?:\/(details|translation|reports|requests|diagnostics|remove))?$/.exec(this.path);
+  }
   get accountPage() {
+    const route = this.venueRoute;
+    if (route) return route[1] === 'venues' ? 'venues' : 'remoteAccess';
     const path = this.path === '/' ? '/account' : this.path;
     return Object.hasOwn(accountPages, path) ? accountPages[path as keyof typeof accountPages] : undefined;
   }
@@ -412,16 +420,48 @@ export class PortalApp {
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
     return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
   }
+  get #soleVenue() {
+    const controller=this.installations;
+    const available=controller.installations.filter(i=>!i.portalRemovedAt);
+    return available.length===1&&!controller.error ? available[0] : undefined;
+  }
+  #resolveVenue() {
+    const route = this.venueRoute;
+    const controller = this.installations;
+    if ((!route && this.path !== '/account/venues') || !controller.loaded || controller.pending) return;
+    const target = controller.installations.find(i => !i.portalRemovedAt && i.venueId === route?.[2]);
+    if (target) {
+      if (route?.[3] && (route[1] !== 'venues' || !venueSections(target).includes(route[3]))) {
+        this.path = '/account/' + route[1] + '/' + target.venueId;
+        history.replaceState(null, '', this.path);
+      }
+      if (controller.selectedOrganisation !== target.organisationId) controller.selectOrganisation(target.organisationId);
+      return;
+    }
+    if(route&&(controller.error==='unavailable'||controller.error==='limited'))return;
+    const list = route ? '/account/' + route[1] : '/account/venues';
+    const sole = !route && this.#soleVenue;
+    const next = sole ? list + '/' + sole.venueId : list;
+    if (next !== this.path) {
+      this.path = next;
+      history.replaceState(null, '', next);
+    }
+  }
   draw() {
     this.remote.expireForward();
     // Account can inspect production backups; recovery accepts only its offered test venues.
     if(this.path==='/recover'&&this.backups.venueId&&!this.installations.visible.some(i=>i.venueId===this.backups.venueId&&i.canRevoke&&i.environment==='test')){this.backups.close();this.recovery.choose(undefined);}
     document.documentElement.lang = this.locale;
     const title = this.title(); document.title = `${title} · Waitron Cloud`;
+    const focusedTitle=document.activeElement?.matches('main h1')?document.activeElement:null;
     render(screen(this), this.root);
     if (this.connect.active) this.connect.settle();
+    if(focusedTitle&&!focusedTitle.isConnected)this.focusHeading();
     clearTimeout(this.#timer);
     if (this.waiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
+  }
+  venueTitle(i: AccountInstallation): string {
+    return i.overview?.venueName ?? `${this.copy.venueTitle} · ${i.venueId.slice(0,8)}`;
   }
   title(): string {
     const c = this.copy;
@@ -443,6 +483,11 @@ export class PortalApp {
     if (this.path === '/signup') return c[this.link.token ? 'completeSignup' : 'signup'];
     if (this.path === '/forgot-password') return c.forgot;
     if (this.path === '/reset-password') return this.ownerRecovery.stage==='idle'?c.reset:c.ownerRecoveryTitle;
+    const route = this.venueRoute;
+    if (route?.[1] === 'venues' && this.session.state.kind === 'authenticated') {
+      const venue = this.installations.visible.find(i => i.venueId === route[2]);
+      if (venue) return route[3]?sectionNames(this)[route[3]]+' · '+this.venueTitle(venue):this.venueTitle(venue);
+    }
     if (this.accountPage) return c[this.accountPage];
     return c.login;
   }
@@ -469,7 +514,10 @@ export class PortalApp {
     this.sentReports.close();
     this.staffHistory.account(undefined);
     this.countryFeatureRequests.close();
-    this.backups.cancelDownload();
+    const venue=this.venueRoute?.[2];
+    const base='/account/venues/'+venue;
+    if(!venue||this.venueRoute?.[1]!=='venues'||(path!==base&&!path.startsWith(base+'/')))this.backups.cancelDownload();
+    if(this.venueRoute?.[3]==='remove'&&path!==this.path)this.installations.leaveRemoval();
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
@@ -501,7 +549,13 @@ export class PortalApp {
     this.pending = false; this.reveal = false;
     // Keep the cooldown across in-page navigation. Full reloads rely on the server limit.
     this.installations.showRecovery(path==='/recover');
+    this.#resolveVenue();
     this.draw(); this.focusHeading();
+    // A newly mounted card projects its heading into the page on its first update.
+    const beforeProjection=document.activeElement;
+    if(!beforeProjection?.matches("main h1"))queueMicrotask(()=>{
+      if(route===this.#route&&document.activeElement===beforeProjection)this.focusHeading();
+    });
     if (this.routeEntrySessionPending) {
       void session.check().finally(() => {
         if (route !== this.#route || session !== this.session) return;
@@ -514,7 +568,9 @@ export class PortalApp {
   follow(event: MouseEvent, path: string, skipCurrent = false) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
-    if (!skipCurrent || path !== this.path) this.navigate(path);
+    const soleVenue=path==='/account/venues'&&this.venueRoute?.[1]==='venues'&&!this.venueRoute[3]
+      &&this.#soleVenue?.venueId===this.venueRoute[2];
+    if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
       this.focusHeading();

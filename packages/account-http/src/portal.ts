@@ -52,6 +52,10 @@ export async function loadPortalAssets(directory: string): Promise<PortalAssets>
   }
   return assets;
 }
+const venueId = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+const venueDocument = new RegExp(
+  '^/account/(?:venues/' + venueId + '(?:/(?:details|translation|reports|requests|diagnostics|remove))?|remote-access/' + venueId + ')$'
+);
 const documents = new Set(['/operator/actions', '/', '/signup', '/login', '/receive-business', '/forgot-password', '/reset-password', '/account', '/account/venues', '/account/remote-access', '/account/billing', '/account/staff-email', '/account/staff-history', '/connect', '/recover']);
 const errors = {
   en: {
@@ -101,7 +105,7 @@ export function portalResponse(request: Request, assets: PortalAssets, testBilli
   if (url.search && !pairingLink && !['/signup', '/reset-password'].includes(url.pathname)) return failure(400);
   if (!['GET', 'HEAD'].includes(request.method)) return failure(405);
   const form = forms?.get(url.pathname);
-  const document=documents.has(url.pathname)||operatorVenues&&url.pathname==='/operator/venues';
+  const document=documents.has(url.pathname)||venueDocument.test(url.pathname)||operatorVenues&&url.pathname==='/operator/venues';
   const worker = url.pathname === '/backup-download-worker.js';
   const key = document ? '/index.html' : worker || ['/app.js', '/app.css', '/venue-dns-pdf.js'].includes(url.pathname) ? url.pathname : '';
   const showTurnstile = !!turnstile && (!!form || url.pathname === '/forgot-password' ||

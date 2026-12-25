@@ -34,6 +34,10 @@ export class InstallationController {
   }
   if(!this.visible.some(i=>i.installationId===this.confirming&&i.canRevoke&&!i.portalRemovedAt))this.confirming=undefined;
  }
+ leaveRemoval(){
+  if(this.confirming)this.error=undefined;
+  this.confirming=undefined;
+ }
  choose(id?:string){if(this.pending)return;this.confirming=this.installations.some(i=>i.installationId===id&&i.canRevoke&&!i.portalRemovedAt)?id:undefined;this.error=undefined;this.#changed();}
  #failure(result:Extract<ApiResult<unknown>,{ok:false}>,write=false){this.#retryUntil=Math.max(this.#retryUntil,performance.now()+result.retryAfterMs);const cause=write&&bodyRefusal(result);this.error=cause?`installationsRequest${cause}`:result.status===429?'limited':result.status===401?'pairSession':result.status===403?(result.code==='permission_denied'?'permissionBusiness':'forbidden'):write?'removeUncertain':'unavailable';}
  async load(){
@@ -57,7 +61,11 @@ export class InstallationController {
     this.confirming=undefined;this.#reconcile();
    }
   }
-  else this.#failure(result,true);this.#changed();
+  else {
+   this.#failure(result,true);
+   if(this.confirming!==selected.installationId)this.error=undefined;
+  }
+  this.#changed();
  }
  async withdrawPaidMail(installationId:string){
   if(!this.#account||this.pending||this.waiting||!this.installations.some(i=>i.installationId===installationId

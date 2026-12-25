@@ -12,9 +12,13 @@ const installation={installationId:venue,venueId:venue,organisationId:venue,lega
  overview:{organisationName:'Test organisation',businessName:'Test venue',countryCode:'ES',latestSnapshotAt:null,verifiedSnapshotAt:null},
  services:['continuous_backup','remote_access','retained_snapshots'].map(service=>({service,state:'unconfigured',health:'unknown',failure:null,observedAt:null}))};
 
-// Opening the details as setup leaves the next user action responsible for session activity.
-async function showVenueDetails(page:Page) {
-  await page.locator('.venue-details').evaluate((details:HTMLDetailsElement)=>{details.open=true;});
+// Opening translation as setup leaves the next user action responsible for session activity.
+async function showTranslation(page:Page) {
+  await page.locator('article.installation').waitFor();
+  await page.evaluate(id=>{
+    const app=(window as any).translationActivityApp;
+    app.path='/account/venues/'+id+'/translation';history.replaceState(null,'',app.path);app.draw();
+  },venue);
 }
 
 const bundle = await build({stdin: {contents: `
@@ -59,7 +63,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
       await page.goto('https://portal.test/account/venues'); await page.addStyleTag({content: styles}); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      await showVenueDetails(page);
+      await showTranslation(page);
       const section = page.getByRole('group', {name: c.translationConsent, exact: true}), alert = page.locator('.translation-read-error');
       const retry = section.getByRole('button', {name: c.translationConsentRefresh, exact: true});
       await alert.getByText(c.unavailable, {exact: true}).waitFor();
@@ -98,7 +102,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await (await navigationCheck).finished();
       await openNavigation(page, c);
       await page.getByRole('navigation', {name: c.accountNav}).getByRole('link', {name: c.venues, exact: true}).click();
-      await showVenueDetails(page);
+      await showTranslation(page);
       await page.waitForFunction(() => (window as unknown as {translationActivityApp: {session: {state: {expiresAt?: string}}}}).translationActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
       await page.waitForFunction(() => !(window as unknown as {translationActivityApp: {translationConsent: {pending: boolean}}}).translationActivityApp.translationConsent.pending);
       await page.waitForFunction(() => (window as any).translationActivityApp.translationConsent.loaded);
@@ -132,7 +136,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup', 'failed na
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
       await page.goto('https://portal.test/account/venues'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      await showVenueDetails(page);
+      await showTranslation(page);
       const section = page.getByRole('group', {name: c.translationConsent, exact: true}), retry = section.getByRole('button', {name: c.translationConsentRefresh, exact: true});
       await page.locator('.translation-read-error').getByText(['new account', 'failed navigation'].includes(scenario) ? c.unavailable : c.limited, {exact: true}).waitFor();
       if (scenario === 'cooldown' || scenario === 'blocked startup') {
@@ -140,7 +144,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup', 'failed na
         await retry.evaluate(button => (button as HTMLElement).click());
         assert.equal(reads, 1, 'a programmatic retry cannot bypass the server wait');
         if (scenario === 'blocked startup') {
-          await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate('/account/venues'));
+          await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate(location.pathname));
           await page.waitForFunction(() => (window as unknown as {translationActivityApp: {session: {state: {expiresAt?: string}}}}).translationActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
           assert.equal(reads, 1, 'navigation cannot bypass the server wait');
         }
@@ -149,7 +153,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup', 'failed na
       }
       if (scenario === 'failed navigation') {
         const refreshed = page.waitForResponse('**/api/account/translation-consent');
-        await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate('/account/venues'));
+        await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate(location.pathname));
         await (await refreshed).finished();
       }
       const activity = page.waitForResponse('**/api/account/session/activity');
@@ -161,7 +165,7 @@ for (const scenario of ['cooldown', 'new account', 'blocked startup', 'failed na
         await retry.click();
       }
       await page.waitForFunction(() => (window as any).translationActivityApp.translationConsent.loaded);
-      if (scenario === 'new account') await showVenueDetails(page);
+      if (scenario === 'new account') await showTranslation(page);
       assert.equal(await section.getByRole('button', {name: c.translationConsentAgree, exact: true}).isEnabled(), true);
       assert.equal(reads, 2, scenario === 'blocked startup' ? 'a blocked startup can run when the server wait ends' : 'account changes, failed-read navigation and explicit retry start a fresh consent read');
       assert.equal(await page.locator('.translation-read-error').count(), 0);
@@ -191,10 +195,10 @@ test(`navigation during a translation-consent read preserves its attempt and lat
       return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
     });
     await page.goto('https://portal.test/account/venues'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-    await showVenueDetails(page);
+    await showTranslation(page);
     const section = page.getByRole('group', {name: translations.en.translationConsent, exact: true});
     await page.waitForFunction(() => (window as unknown as {translationActivityApp: {translationConsent: {pending: boolean}}}).translationActivityApp.translationConsent.pending);
-    await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate('/account/venues'));
+    await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate(location.pathname));
     await page.waitForFunction(() => (window as unknown as {translationActivityApp: {session: {state: {expiresAt?: string}}}}).translationActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
     assert.equal(reads, 1, 'navigation cannot duplicate a pending translation-consent read');
     releaseRead();
@@ -234,11 +238,11 @@ for (const status of [401, 403]) {
         return route.fulfill({status: 503, json: {error: 'temporarily_unavailable'}});
       });
       await page.goto('https://portal.test/account/venues'); await page.addScriptTag({content: bundle.outputFiles[0]!.text});
-      await showVenueDetails(page);
+      await showTranslation(page);
       const section = page.getByRole('group', {name: c.translationConsent, exact: true});
       const choice = section.getByRole('button', {name: c.translationConsentAgree, exact: true});
       await page.waitForFunction(() => (window as any).translationActivityApp.translationConsent.loaded);
-      await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate('/account/venues'));
+      await page.evaluate(() => (window as unknown as {translationActivityApp: {navigate(path: string): void}}).translationActivityApp.navigate(location.pathname));
       await page.waitForFunction(() => (window as unknown as {translationActivityApp: {session: {state: {expiresAt?: string}}}}).translationActivityApp.session.state.expiresAt === '2030-01-03T00:00:00.000Z');
       const activityRequest = page.waitForRequest('**/api/account/session/activity');
       await page.locator('h1').click(); await activityRequest;

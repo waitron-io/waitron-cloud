@@ -31,16 +31,16 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>{const app=(window as any).app;return app.installations.loaded&&!app.installations.pending&&app.translationConsent.error==='unavailable'&&!app.translationConsent.pending;});
-  await page.locator('.venue-details summary').click();
-  const c=translations[locale],list=page.getByRole('region',{name:c.installations,exact:true}),group=list.getByRole('group',{name:c.translationConsent,exact:true});
+  await page.evaluate(id=>{const app=(window as any).app;app.path='/account/venues/'+id+'/translation';app.draw();},venue);
+  const c=translations[locale],list=page.getByRole('region',{name:c.translationConsent,exact:true}),group=list.getByRole('group',{name:c.translationConsent,exact:true});
   const refresh=group.locator('wt-button').first().getByRole('button');
   await t.test('translation retry has a distinct accessible name from list refresh',async()=>{
    assert.equal(await group.getByRole('button',{name:locale==='en'?'Refresh translation status':'Actualizar estado de traducción',exact:true}).count(),1);
-   assert.equal(await list.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1);
+   assert.equal(await page.getByRole('button',{name:c.refreshStatus,exact:true}).count(),1);
   });
   await t.test(handler==='missing'?'missing installation handler signal refuses within the observation budget':'translation retry is disabled throughout a held installation refresh',async()=>{
    gate=new Promise<void>(resolve=>{release=resolve;});let handlerEntered=false;entered=()=>{handlerEntered=true;};
-   await list.locator(':scope > wt-button').getByRole('button',{name:c.refreshStatus,exact:true}).click();
+   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
    const waitForHandler=()=>t.waitFor(()=>{assert.equal(handlerEntered,true,'the installation refresh route handler must enter');},{timeout:4000});
    if(handler==='missing'){
     let timer:ReturnType<typeof setTimeout>|undefined;

@@ -23,7 +23,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
   test(`${locale} ${theme} ${width}${setupDelay ? ' with delayed clock setup' : ''}: monitoring guidance leads to read-only owner checks`, async t => {
     const browser = await chromium.launch({headless: true});
     try {
-      const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 1000}});
+      const page = await browser.newPage({locale, reducedMotion:'reduce', colorScheme: theme, viewport: {width, height: 1000}});
       page.setDefaultTimeout(4000);
       // The clock runs after installation; freeze before registering application timers.
       await page.clock.install({time: new Date('2026-10-23T12:01:01Z')});
@@ -66,6 +66,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.addStyleTag({content: styles});
       await page.addScriptTag({content: bundle.outputFiles[0]!.text});
       const venue = page.locator('article.installation'), monitoring = venue.getByRole('group', {name: c.monitoring, exact: true});
+      await page.locator('wt-disclosure').getByRole('button').click();
+      await page.locator('a[href$="/details"]').click();
       await monitoring.waitFor();
       for (const scenario of ['failed', 'stale'] as const) await t.test(scenario, async () => {
         condition = scenario;
@@ -78,8 +80,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           await message.waitFor();
           const text = await message.innerText();
           if (scenario === 'stale') {
-            assert.ok(text.includes(c.refreshStatus));
-            assert.match(text, locale === 'en' ? /Refresh status below the venue list/ : /Actualizar estado debajo de la lista de locales/);
+            assert.doesNotMatch(text, /Refresh status|Actualizar estado/);
+            assert.match(text, locale === 'en' ? /no recent external check/ : /no hay una comprobación externa reciente/);
             assert.match(text, locale === 'en' ? /does not confirm an outage/ : /no confirma una caída/);
             assert.equal(await group.getByText(c[`monitor${kind}Failed`], {exact: true}).count(), 0);
           } else {
@@ -118,6 +120,8 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         await openNavigation(page, c);
         await nav.getByRole('link', {name: c.venues, exact: true}).click();
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).last().click();
+        await page.locator('wt-disclosure').getByRole('button').click();
+        await page.locator('a[href$="/details"]').click();
         await monitoring.getByText(c.monitorNoAlerts, {exact: true}).waitFor();
         for (const kind of ['Public', 'Staff'] as const) {
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});

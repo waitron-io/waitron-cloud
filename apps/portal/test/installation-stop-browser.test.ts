@@ -62,7 +62,8 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   for(const change of ['permission','organisation','fallback','unchanged'] as const)await t.test(`${change}: only the still offered confirmation remains`,async()=>{
    installations=initialRows;
    await page.evaluate(async first=>{const controller=(window as any).app.installations;await controller.load();controller.selectOrganisation(first);},first);
-   await page.locator('article.installation').filter({has:page.getByRole('heading',{name:'First venue',exact:true})}).getByRole('button',{name:remove,exact:true}).click();
+   await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),first);
+   await page.getByRole('button',{name:remove,exact:true}).click();
    assert.equal(await prompt.count(),1);
    assert.match(await prompt.innerText(),locale==='en'?/Charges for this venue continue\b/:/Los cobros de este local continúan\b/);
    assert.match(await prompt.innerText(),locale==='en'?/Schedule any test backup dates in Billing first/:/Programa primero las fechas de las copias de prueba en Facturación/);
@@ -72,7 +73,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await page.screenshot({path:`${process.env.INSTALLATION_STOP_RECEIPT_DIR}/${locale}-${theme}-${width}-before.png`,fullPage:true});
    }
    installations=initialRows.map((i,index)=>change==='permission'&&!index?{...i,canRevoke:false}:change==='organisation'?{...i,organisationId:index?first:second}:change==='fallback'?{...i,organisationId:second}:i);
-   await page.getByRole('region',{name:c.installations,exact:true}).locator(':scope > wt-button').getByRole('button',{name:c.refreshStatus,exact:true}).click();await page.waitForFunction(()=>!(window as any).app.installations.pending);
+   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await page.waitForFunction(()=>!(window as any).app.installations.pending);
    assert.equal(await prompt.count(),change==='unchanged'?1:0);
    assert.equal(await page.evaluate(()=>(window as any).app.installations.confirming??null),change==='unchanged'?first:null);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
@@ -83,9 +84,9 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
     await page.waitForFunction(()=>!(window as any).app.installations.pending);
     assert.equal(await prompt.count(),0);
     assert.deepEqual(writes,[{installationId:first}]);
-    assert.equal(await page.getByRole('heading',{name:'First venue',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'First venue',exact:true}).count(),0);
     await page.evaluate(()=>(window as any).app.installations.load());
-    assert.equal(await page.getByRole('heading',{name:'First venue',exact:true}).count(),0);
+    assert.equal(await page.getByRole('link',{name:'First venue',exact:true}).count(),0);
    }
   });
   if(checkBilling){
@@ -96,12 +97,14 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
    await openNavigation(page, c);
    await nav.getByRole('link',{name:c.venues,exact:true}).click();
    loseRemovalReply=true;
-   await page.locator('article.installation').filter({has:page.getByRole('heading',{name:'Second venue',exact:true})}).getByRole('button',{name:remove,exact:true}).click();
+   await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),second);
+   await page.getByRole('button',{name:remove,exact:true}).click();
    await prompt.getByRole('button',{name:c.confirmRemove,exact:true}).click();
    await page.getByText(c.removeUncertain,{exact:true}).waitFor();
-   await page.getByRole('region',{name:c.installations,exact:true}).locator(':scope > wt-button').getByRole('button',{name:c.refreshStatus,exact:true}).click();
-   await page.getByRole('heading',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
-   assert.equal(await page.getByText(c.addVenue,{exact:true}).count(),1);
+   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+   await page.getByRole('link',{name:'Second venue',exact:true}).waitFor({state:'hidden'});
+   await page.getByText(c.removedVenuesElsewhere,{exact:true}).waitFor();
+   assert.equal(await page.locator('main .venue-link,main .help').count(),0);
    await openNavigation(page, c);
    await nav.getByRole('link',{name:c.billing,exact:true}).click();
    await page.getByText(c.billingEmpty,{exact:true}).waitFor();

@@ -4,7 +4,7 @@ export interface AccountInstallation {
  installationId:string;venueId:string;organisationId:string;legalBusinessId:string;environment:string;revision:number;
  revokedAt:string|null;lastContactAt:string|null;leaseExpiresAt:string|null;canRevoke?:boolean;portalRemovedAt?:string|null;
  countryFeatureRequestsAvailable?:true;paidMailConsent?:true;menuBlockedByWaitron?:true;
- overview?:{venueName?:string;organisationName:string;businessName:string;countryCode:string|null;latestSnapshotAt:string|null;verifiedSnapshotAt:string|null};
+ overview?:{preparation?:true;venueName?:string;organisationName:string;businessName:string;countryCode:string|null;latestSnapshotAt:string|null;verifiedSnapshotAt:string|null};
  monitoring?:{enabled:boolean;fresh:boolean;checkedAt:string|null;incidents:{kind:MonitoringIncidentKind;openedAt:string;changedAt:string}[];remoteChecks?:{public:RemoteCheck|null;staff:RemoteCheck|null}|null};
  services:{service:'continuous_backup'|'remote_access'|'retained_snapshots';state:'unconfigured'|'provisioning'|'ready'|'failed';health:'unknown'|'healthy'|'degraded'|'failed';failure:string|null;observedAt:string|null}[];
 }
@@ -25,7 +25,8 @@ function validOverview(value:unknown):boolean{
  if(!value||typeof value!=='object'||Array.isArray(value))return false;const v=value as Record<string,unknown>;
  const date=(s:unknown)=>s===null||(typeof s==='string'&&Number.isFinite(Date.parse(s)));
  const {venueName}=v;
- return (venueName===undefined||(typeof venueName==='string'&&venueName.trim().length>0&&[...venueName].length<=120))
+ return (v.preparation===undefined||v.preparation===true)
+  &&(venueName===undefined||(typeof venueName==='string'&&venueName.trim().length>0&&[...venueName].length<=120))
   &&['organisationName','businessName'].every(k=>typeof v[k]==='string'&&v[k].length>0&&[...v[k]].length<=200)&&(v.countryCode===null||(typeof v.countryCode==='string'&&/^[A-Z]{2}$/.test(v.countryCode)))&&date(v.latestSnapshotAt)&&date(v.verifiedSnapshotAt);
 }
 
@@ -39,4 +40,10 @@ function validMonitoring(value:unknown):boolean{
  };
  return typeof v.enabled==='boolean'&&typeof v.fresh==='boolean'&&(v.checkedAt===null||date(v.checkedAt))&&Array.isArray(v.incidents)&&v.incidents.length<=9&&new Set(v.incidents.map(i=>i?.kind)).size===v.incidents.length&&v.incidents.every(i=>i&&kinds.includes(i.kind)&&date(i.openedAt)&&date(i.changedAt))
   &&(checks===undefined||checks===null||!!checks&&typeof checks==='object'&&!Array.isArray(checks)&&Object.keys(checks).length===2&&['public','staff'].every(k=>k in checks&&((checks as Record<string,unknown>)[k]===null||check((checks as Record<string,unknown>)[k]))));
+}
+
+export function venueSections(i:AccountInstallation){
+ return ['details',...(i.canRevoke?['translation','reports',
+  ...(i.environment==='test'&&i.countryFeatureRequestsAvailable?['requests']:[]),
+  'diagnostics','remove']:[])];
 }

@@ -8,7 +8,7 @@ import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import {billingScreen} from './billing-screen.ts';
 import {authenticatorAccountScreen,authenticatorLoginScreen,authenticatorCodesScreen} from './authenticator-screen.ts';
 import {recoveryScreen} from './recovery-screen.ts';
-import {installationScreen} from './installation-screen.ts';
+import {installationScreen, restaurantHeader, restaurantRefresh} from './installation-screen.ts';
 import { pairingScreen } from './pairing-screen.ts';
 import {connectScreen} from './connect-screen.ts';
 import {passkeyAccountScreen,passkeySignInScreen} from './passkey-screen.ts';
@@ -71,6 +71,8 @@ export function screen(app: PortalApp) {
   const state = app.session.state;
   const receiveBusiness = app.path === '/receive-business' && !app.enrollmentPage;
   const signedIn = state.kind === 'authenticated' && !state.enrollmentRequired;
+  const restaurant = signedIn && accountPage === 'venues' && app.venueRoute
+    ? app.installations.visible.find(i => i.venueId === app.venueRoute?.[2]) : undefined;
   const logoutError = signedIn && accountPage && refusal === 'logoutFailed';
   const menuOpen = app.root.querySelector('#account-menu:popover-open');
   const banner = accountPage && (signedIn || (app.path !== '/' && (state.kind === 'checking' || state.kind === 'unavailable'))) ? {
@@ -140,21 +142,23 @@ export function screen(app: PortalApp) {
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
     ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
-  return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
-    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
-      ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
-        ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
-          : html`<p>${c.receiveBusinessSignup}</p>
-            <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
-      <form novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
+  const form = html`<form novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>
         ${app.setupPairing && app.path === '/login' && !app.enrollmentPage && !app.connect.active && !app.authenticator.challenge && !app.factorCodes.length ? html`<p class="help">${c.pairSetupMethods}</p>` : nothing}
         ${content}
-        ${refusalText && !refusalShown ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
+        ${refusalText && !refusalShown && !logoutError ? html`<wt-form-actions class="in-place" .error=${refusalText}></wt-form-actions>` : nothing}
         ${app.setupPairing && !app.connect.active ? html`<wt-form-actions class="in-place" .error=${returnRow === 'back' ? c.pairUnavailable : ''}><button type="button" slot="start" class="text-button" ?disabled=${app.pending || app.passkeys.pending || app.authenticator.pending}
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${cooldown(c, app.waiting, app.waitingForSignupEmail)}
-      </form>`}</wt-card></main>${footLinks(app)}`;
+      </form>`;
+  return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
+    ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}
+      ${restaurant ? form : signedIn&&accountPage==='venues'&&!app.venueRoute ? html`<div class="restaurant-title"><h1 tabindex="-1">${app.title()}</h1>${app.installations.loaded?restaurantRefresh(app):nothing}</div><wt-card>${form}</wt-card>` : html`<wt-card><h1 class=${app.path==='/operator/venues'?'venue-id operator-venue-title':nothing} tabindex="-1">${app.title()}</h1>
+      ${receiveBusiness ? html`<p>${c.receiveBusinessScope}</p>
+        ${state.kind === 'authenticated' ? html`<nav>${link('/account', c.accountLink)}</nav>`
+          : html`<p>${c.receiveBusinessSignup}</p>
+            <nav>${link('/login', c.login)} ${link('/signup', c.signup)}</nav>`}` : html`
+      ${form}`}</wt-card>`}</main>${footLinks(app)}`;
 }

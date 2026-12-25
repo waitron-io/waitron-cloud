@@ -590,7 +590,8 @@ time and a display name supplied at start. Send an empty string for the name on 
 and completion.
 
 After successful pairing, `GET /api/account/installations`
-includes the signed name as `overview.venueName` for that venue. A retry or a
+includes the signed name as `overview.venueName` for that venue. Only preparation venues
+include `overview.preparation`, set to `true`. A retry or a
 pairing without a name keeps the name already saved, and so does [replacing a box that is
 still registered, or connecting one that takes over a removed box's printed address](../../docs/waitron-integration-contract.md#pairing-version-3-and-managed-stream-version-2). Older pairings may omit it.
 The signature is accepted within 60 seconds; retry later with a fresh signature over
@@ -717,7 +718,7 @@ adapters must supply actual measurements and separately scoped authority.
 
 ## Browse backups
 
-Open **View backups** on a venue card to inspect your retained backup history. You
+Open **View backups** on the restaurant page to inspect your retained backup history. You
 must own the organisation. Choose a backup to see its capture time, verification
 result, retention class and ordinary expiry date. The list shows up to 50 backups;
 use **Older backups** for the next page or **Latest backups** to start again.

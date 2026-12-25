@@ -38,15 +38,20 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
   const c=translations[locale], expected=locale==='en'?/^10 Nov 2026 10:05$/:/^10 nov 2026 10:05$/, expectedExpiry=locale==='en'?/^10 Dec 2026 10:05$/:/^10 dic 2026 10:05$/;
-  const assertTimes=async(minimum:number)=>{
-   const times=await page.locator('time').evaluateAll(nodes=>nodes.map(node=>({value:node.getAttribute('datetime'),text:node.textContent})));
+  const assertTimes=async(minimum:number,selector='time')=>{
+   const times=await page.locator(selector).evaluateAll(nodes=>nodes.map(node=>({value:node.getAttribute('datetime'),text:node.textContent})));
    assert(times.length>=minimum);
    for(const time of times){assert([stamp,expiry].includes(time.value!));assert.match(time.text!,time.value===stamp?expected:expectedExpiry);}
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
   };
+  await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/details'),venue);
   await assertTimes(8);
+  await page.locator('main a.tap-link').click();
   await page.getByRole('button',{name:c.viewSnapshots,exact:true}).click();await page.getByLabel(c.chooseSnapshot,{exact:true}).waitFor();
-  await assertTimes(10);assert((await page.locator('option:checked').allTextContents()).some(text=>text.startsWith(locale==='en'?'10 Nov 2026 10:05':'10 nov 2026 10:05')));
+  const contact=page.locator('main [role=status] time');
+  assert.equal(await contact.getAttribute('datetime'),stamp);
+  assert.equal(await contact.innerText(),locale==='en'?'yesterday 10:05':'ayer 10:05');
+  await assertTimes(2,'wt-card time');assert.deepEqual(await page.locator('wt-card time').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('datetime')).filter(Boolean).slice(0,2)),[stamp,expiry]);assert((await page.locator('option:checked').allTextContents()).some(text=>text.startsWith(locale==='en'?'10 Nov 2026 10:05':'10 nov 2026 10:05')));
   if(process.env.DATES_RECEIPT_DIR){await mkdir(process.env.DATES_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.DATES_RECEIPT_DIR}/${locale}-${theme}-${width}-account.png`,fullPage:true});}
   await page.evaluate(({request,expiry})=>{
    const app=(window as any).app;app.path='/recover';app.recovery.open(request);app.recovery.code='12345678';

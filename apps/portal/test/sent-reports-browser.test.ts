@@ -1,3 +1,4 @@
+import {openVenueSection} from './open-venue-section.ts';
 import assert from 'node:assert/strict';
 import {createHash, createHmac, randomUUID} from 'node:crypto';
 import {test} from 'node:test';
@@ -58,12 +59,14 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await page.setViewportSize({width, height: 900});
    await page.emulateMedia({colorScheme});
    await page.goto(f.origin + '/account');
-   await page.goto(f.origin + '/account/venues#lang=' + locale);
+   await page.goto(f.origin + '/account/venues#lang=' + locale);await openVenueSection(page,'reports');
    const open = page.getByRole('button', {name: label, exact: true});
    await open.focus();
    await page.keyboard.press('Enter');
    const region = page.getByRole('region', {name: label, exact: true});
-   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H4');
+   const heading = page.getByRole('heading', {name: label, exact: true});
+   assert.equal(await heading.count(), 1);
+   assert.equal(await heading.evaluate(node => node.tagName === 'H1' && node === document.activeElement), true);
    if (!statusSaved) {
     await region.getByRole('button', {name: /1\.2\.3.*Open/}).waitFor();
     await f.db.pool.query("UPDATE installation_error_reports SET bug_status='fixed',fixed_version='1.2.4' WHERE installation_id=$1 AND operation_id=$2",
@@ -79,7 +82,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    await item.focus();
    await page.keyboard.press('Enter');
    await region.locator('pre').nth(1).waitFor();
-   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H5');
+   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H3');
    assert.deepEqual(await region.locator('pre').allTextContents(), [original, later]);
    assert.equal(await region.locator('pre em').count(), 0);
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -87,7 +90,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    const suggestionButton = region.getByRole('button', {name: locale === 'en' ? /Feature suggestion/ : /Sugerencia/});
    await suggestionButton.press('Enter');
    await region.getByRole('heading', {name: locale === 'en' ? 'Title' : 'Título', exact: true}).waitFor();
-   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H5');
+   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H3');
    assert.deepEqual(await region.locator('pre').allTextContents(), [suggestion.title, suggestion.description]);
    assert.equal(await region.locator('pre em').count(), 0);
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
@@ -97,11 +100,14 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
    });
    await automaticButton.press('Enter');
    await region.getByRole('heading', {name: locale === 'en' ? 'Report' : 'Informe', exact: true}).waitFor();
-   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H5');
+   assert.equal(await page.evaluate(() => document.activeElement?.tagName), 'H3');
    assert.deepEqual(await region.locator('pre').allTextContents(), [automaticBody]);
    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
    if (screenshots) await region.screenshot({path: `${screenshots}/automatic-${locale}-${colorScheme}-${width}.png`});
+   await region.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
+   await page.waitForFunction(name => document.activeElement?.tagName === 'WT-BUTTON' && document.activeElement.textContent?.trim() === name, label);
    if (!compared) {
+    await page.goBack();await openVenueSection(page,'requests');
     await page.getByRole('button', {name: 'Feature requests', exact: true}).press('Enter');
     const country = page.locator('.country-feature-requests');
     const item = country.getByRole('listitem');
@@ -110,8 +116,7 @@ test('an owner sees refreshed bug status and opens exact signed reports from the
     await country.getByRole('button', {name: 'Close', exact: true}).press('Enter');
     compared = true;
    }
-   await region.getByRole('button', {name: locale === 'en' ? 'Close' : 'Cerrar', exact: true}).press('Enter');
-   await page.waitForFunction(name => document.activeElement?.tagName === 'WT-BUTTON' && document.activeElement.textContent?.trim() === name, label);
+
   }
  } finally {
   await f.close();

@@ -33,28 +33,29 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
-  const c=translations[locale],list=page.getByRole('region',{name:c.installations,exact:true}),rows=list.locator('article.installation');
+  const c=translations[locale],list=page.getByRole('region',{name:c.diagnosticDownload,exact:true}),rows=list.locator('article.installation');
   const diagnosticAlerts=list.getByRole('alert').filter({hasText:c.diagnosticUnavailable});
-  const rowAlerts=(index:number)=>rows.nth(index).getByRole('alert').filter({hasText:c.diagnosticUnavailable});
+  const visit=(id:string)=>page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/diagnostics'),id);
+  const rowAlerts=()=>rows.getByRole('alert').filter({hasText:c.diagnosticUnavailable});
   await t.test('a failed second-venue download has one alert in that row and none at list level',async()=>{
-   await rows.nth(1).getByRole('button',{name:c.diagnosticDownload,exact:true}).click();
+   await visit(second);await rows.getByRole('button',{name:c.diagnosticDownload,exact:true}).click();
    await page.waitForFunction(()=>!(window as any).app.diagnostics.pending);
    assert.deepEqual(requests,[{installationId:second}]);
-   assert.equal(await diagnosticAlerts.count(),1);assert.equal(await rowAlerts(1).count(),1);assert.equal(await rowAlerts(0).count(),0);
+   assert.equal(await diagnosticAlerts.count(),1);assert.equal(await rowAlerts().count(),1);await visit(first);assert.equal(await rowAlerts().count(),0);await visit(second);
    assert.equal(await list.locator(':scope > [role="alert"]').filter({hasText:c.diagnosticUnavailable}).count(),0);
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true);
    if(process.env.DIAGNOSTIC_ERROR_RECEIPT_DIR){await mkdir(process.env.DIAGNOSTIC_ERROR_RECEIPT_DIR,{recursive:true});await page.screenshot({path:`${process.env.DIAGNOSTIC_ERROR_RECEIPT_DIR}/${locale}-${theme}-${width}-failed.png`,fullPage:true});}
   });
   await t.test('a new download clears the old alert and its failure belongs to the new venue',async()=>{
    gate=new Promise<void>(resolve=>{release=resolve;});const requested=new Promise<void>(resolve=>{entered=resolve;});
-   await rows.nth(0).getByRole('button',{name:c.diagnosticDownload,exact:true}).click();await requested;
+   await visit(first);await rows.getByRole('button',{name:c.diagnosticDownload,exact:true}).click();await requested;
    try{
     assert.equal(await diagnosticAlerts.count(),0);
-    for(const index of [0,1])assert.equal(await rows.nth(index).getByRole('button',{name:c.diagnosticDownload,exact:true}).isDisabled(),true);
+    for(const id of [second,first]){await visit(id);assert.equal(await rows.getByRole('button',{name:c.diagnosticDownload,exact:true}).isDisabled(),true);}
    }finally{release();gate=undefined;entered=undefined;}
    await page.waitForFunction(()=>!(window as any).app.diagnostics.pending);
    assert.deepEqual(requests,[{installationId:second},{installationId:first}]);
-   assert.equal(await diagnosticAlerts.count(),1);assert.equal(await rowAlerts(0).count(),1);assert.equal(await rowAlerts(1).count(),0);
+   assert.equal(await diagnosticAlerts.count(),1);assert.equal(await rowAlerts().count(),1);await visit(second);assert.equal(await rowAlerts().count(),0);await visit(first);
    assert.equal(await list.locator(':scope > [role="alert"]').filter({hasText:c.diagnosticUnavailable}).count(),0);
   });
  }finally{release();await browser.close();}

@@ -21,7 +21,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
   test(`${locale} ${theme} ${width}${setupDelay ? ' with delayed clock setup' : ''}: pass or fail follows the latest check status`, async t => {
     const browser = await chromium.launch({headless: true});
     try {
-      const page = await browser.newPage({locale, colorScheme: theme, viewport: {width, height: 900}});
+      const page = await browser.newPage({locale, reducedMotion:'reduce', colorScheme: theme, viewport: {width, height: 900}});
       page.setDefaultTimeout(4000);
       // The clock runs after installation; freeze before registering application timers.
       await page.clock.install({time: new Date('2026-10-23T12:01:01Z')});
@@ -29,6 +29,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       await page.clock.pauseAt(new Date('2026-10-24T12:01:01Z'));
       const c = translations[locale], writes: string[] = [];
       let fresh = true, monitorCheckedAt: string | null = checkedAt;
+      let staffCheckedAt = checkedAt;
       let staffStatus: 'healthy' | 'failed' = 'failed';
       let status: 'healthy' | 'failed' = 'failed', incident = false, stale = false, missing = false;
       const installations = (): AccountInstallation[] => [1].map(n => ({
@@ -47,7 +48,7 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           ...(stale ? [{kind: `${kind}_probe_stale` as const, openedAt, changedAt: checkedAt}] : []),
         ]), remoteChecks: {
           public: missing ? null : {status, checkedAt, certificateNotAfter: expiresAt},
-          staff: missing ? null : {status: staffStatus, checkedAt, certificateNotAfter: expiresAt},
+          staff: missing ? null : {status: staffStatus, checkedAt: staffCheckedAt, certificateNotAfter: expiresAt},
         }},
       }));
       await page.route('https://portal.test/account/venues', route => route.fulfill({contentType: 'text/html',
@@ -73,9 +74,10 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
         {name: 'failed before an incident opens', status: 'failed', incident: false, want: 'Failed'},
         {name: 'healthy before an incident closes', status: 'healthy', incident: true, want: 'Healthy'},
         {name: 'failed with an incident', status: 'failed', incident: true, want: 'Failed'},
-        {name: 'healthy without an incident', status: 'healthy', incident: false, want: 'Healthy'},
+        {name: 'healthy without an incident', status: 'healthy', incident: false, want: 'Healthy', working: true},
         {name: 'failed public with recovered staff', status: 'failed', incident: true, staffStatus: 'healthy', want: 'Failed', staffWant: 'Healthy'},
         {name: 'healthy public with failed staff', status: 'healthy', incident: false, staffStatus: 'failed', want: 'Healthy', staffWant: 'Failed'},
+        {name: 'staff pass expired before the next monitor report', status: 'healthy', incident: false, expiredStaff: true, want: 'Healthy', staffWant: 'Unknown'},
         {name: 'probe stale', status: 'failed', incident: false, stale: true, want: 'Unknown'},
         {name: 'missing check', status: 'failed', incident: true, missing: true, want: 'Unknown'},
         {name: 'monitor not fresh', status: 'healthy', incident: false, fresh: false, want: 'Unknown'},
@@ -84,12 +86,24 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
       ] as const;
       for (const scenario of cases) await t.test(scenario.name, async () => {
         status = scenario.status; incident = scenario.incident;
+        staffCheckedAt = 'expiredStaff' in scenario ? openedAt : checkedAt;
         staffStatus = 'staffStatus' in scenario ? scenario.staffStatus : status;
         stale = 'stale' in scenario; missing = 'missing' in scenario;
         fresh = !('fresh' in scenario); monitorCheckedAt = 'date' in scenario ? scenario.date : checkedAt;
         const response = page.waitForResponse('**/api/account/installations');
         await page.getByRole('button', {name: c.refreshStatus, exact: true}).click();
         await response;
+        assert.equal(await monitoring.locator('time').count(),0);
+        if('working' in scenario)assert.equal(await monitoring.count(),0);
+        else if(status==='failed'&&fresh&&monitorCheckedAt===checkedAt&&!missing&&!stale)
+          await monitoring.getByRole('group',{name:c.monitorPublic}).getByText(c.healthFailed,{exact:true}).waitFor();
+        const row = page.locator('main .venue-link');
+        assert.equal(await row.getByText(c.remoteAccess, {exact: true}).count(), 1);
+        assert.equal(await row.getByText(c.healthHealthy, {exact: true}).count(),
+          'working' in scenario ? 1 : 0);
+        assert.equal(await page.locator('main a[href^="/account/remote-access/"]').count(), 0);
+        await page.locator('wt-disclosure').getByRole('button').click();
+        await page.locator('a[href$="/details"]').click();
         for (const kind of ['Public', 'Staff'] as const) {
           const want = kind === 'Staff' && 'staffWant' in scenario ? scenario.staffWant : scenario.want;
           const group = monitoring.getByRole('group', {name: c[`monitor${kind}`], exact: true});
@@ -97,8 +111,11 @@ for (const locale of ['en', 'es'] as const) for (const theme of ['light', 'dark'
           for (const other of ['Healthy', 'Failed', 'Unknown'] as const) {
             assert.equal(await group.getByText(c[`monitor${kind}${other}`], {exact: true}).count(), other === want ? 1 : 0);
           }
-          assert.deepEqual(await group.locator('time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime'))), missing ? [] : [checkedAt]);
+          assert.deepEqual(await group.locator('time').evaluateAll(nodes => nodes.map(node => node.getAttribute('datetime'))), missing ? [] : [kind === 'Staff' ? staffCheckedAt : checkedAt]);
         }
+        assert.equal(await monitoring.getByText(c.monitorNoAlerts, {exact: true}).count(),
+          'working' in scenario ? 1 : 0);
+        await page.locator('main a.tap-link').click();
         assert.deepEqual(writes, []);
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
         if (process.env.MONITORING_CHECK_RECEIPT_DIR && scenario.name === 'failed before an incident opens') {

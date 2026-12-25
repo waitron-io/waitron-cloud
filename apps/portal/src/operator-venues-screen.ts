@@ -114,7 +114,7 @@ export function operatorVenuesScreen(app:PortalApp,countryNames:Intl.DisplayName
    app.root.querySelector<HTMLElement>('#operator-feature-requests')?.focus();
   }}>${c.countryFeatureRequests}</wt-button>`:html`<section class="country-feature-requests" aria-labelledby="operator-feature-requests">
   <h2 id="operator-feature-requests" tabindex="-1">${c.countryFeatureRequests}</h2>
-  ${controller.featureRequests.length?featureRequestItems(controller.featureRequests,true,entry=>{
+  ${controller.featureRequests.length?featureRequestItems(controller.featureRequests,entry=>{
    const panel=controller.comments?.requestId===entry.id?controller.comments:undefined;
    const busy=disabled||app.actionProof.pending;
    return html`${hideFeatureText(app,entry,busy)}
