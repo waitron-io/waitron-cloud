@@ -5,6 +5,7 @@ import {test} from 'node:test';
 import {hashSecret} from '@waitron-cloud/identity';
 import {completeBrowserEmail,addVirtualAuthenticator, startPortalFixture, mailFor} from './fixtures.ts';
 import {translations} from '../src/locale.ts';
+import {password as setupPassword, setup} from './setup-request-fixture.ts';
 
 const password = 'A real session race account password';
 const rule = {limit: 1000, windowSeconds: 60};
@@ -85,3 +86,35 @@ for (const mode of ['password after removal', 'passkey after lost regeneration']
     }
   });
 }
+for (const [moment, first] of [['while the password is on its way', 'session'], ['after the password was accepted', 'password']] as const)
+  test(`where passkeys are preferred, a first session check that ends ${moment} does not undo the press on Log in`, async t => {
+    const {f, email, open} = await setup(t), {context, page, calls} = await open(), c = translations.en;
+    const virtual = await addVirtualAuthenticator(context, page);
+    t.after(() => virtual.close());
+    await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
+    const session = latch(), password = latch();
+    await page.route('**/api/account/session', async route => { const response = await route.fetch(); await session.promise; await route.fulfill({response}); }, {times: 1});
+    await page.route('**/api/account/login', async route => { const response = await route.fetch(); await password.promise; await route.fulfill({response}); });
+    await page.goto(f.origin + '/login');
+    await page.locator('input[name=email]').fill(email);
+    await page.locator('input[name=password]').fill(setupPassword);
+    const pressed = page.waitForRequest('**/api/account/login');
+    await page.getByRole('button', {name: c.login, exact: true}).click();
+    await pressed;
+    const emailCode = page.getByRole('heading', {name: c.emailCheckTitle, exact: true});
+    if (first === 'session') {
+      const checked = page.waitForResponse('**/api/account/session');
+      session.resolve(); await checked;
+      await page.waitForTimeout(300);
+      password.resolve();
+    } else {
+      password.resolve(); await emailCode.waitFor();
+      const checked = page.waitForResponse('**/api/account/session');
+      session.resolve(); await checked;
+      await page.waitForTimeout(300);
+    }
+    await emailCode.waitFor();
+    assert.equal(calls.some(path => path.startsWith('/passkeys')), false);
+    await completeBrowserEmail(f, page, email);
+    await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  });

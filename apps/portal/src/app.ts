@@ -348,6 +348,8 @@ export class PortalApp {
   }
   #offerPasskeys() {
     if (this.path !== '/login' || this.session.state.kind !== 'anonymous' || !this.passkeys.preferred || this.#passkeyOffered || this.factorCodes.length || this.connect.stage) return;
+    // Offering one starts a new sign-in, which would drop the password one that somebody already sent.
+    if (this.authenticator.pending || this.authenticator.challenge) return;
     this.#passkeyOffered = true;
     void this.signInWithPasskey(true);
   }
