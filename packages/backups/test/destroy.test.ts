@@ -73,7 +73,7 @@ test('an uploaded original goes for good without asking about Paris',async()=>{
 });
 for(const minutes of [-6,6])test(`a clock ${minutes} minutes from Amazon’s stops everything`,async()=>{
  both();storage.put(spain,'incoming/one',7);storage.date=new Date(Date.now()+minutes*60000);
- for(const attempt of [open().look(copy),open().remove(copy),open().remove('incoming/one')])await assert.rejects(attempt,/clock_wrong/);
+ for(const attempt of [()=>open().look(copy),()=>open().remove(copy),()=>open().remove('incoming/one')])await assert.rejects(attempt,/clock_wrong/);
  assert.deepEqual(stored(),{spain:1,paris:1});assert.deepEqual(deletes(),[]);
 });
 test('four minutes apart is close enough',async()=>{

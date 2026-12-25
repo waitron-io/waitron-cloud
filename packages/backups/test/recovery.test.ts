@@ -310,6 +310,7 @@ test("owner-authorised replacement is durable, target-bound and does not activat
     modules: { core: 1 },
   });
   await verifyPointFixture(db.pool,catalogue,newer.id);
+  await db.pool.query('UPDATE backup_captures c SET created_at=p.captured_at FROM backup_points p WHERE p.id=c.id');
   assert.equal(await catalogue.cleanupOne(installed.venueId), null);
   await recovery.close(owner.token, owner.csrfToken, input.id);
   await assert.rejects(

@@ -1,4 +1,5 @@
-import {retentionExpirySql} from './retention.ts';
+import {keepOrderSql,maxDueDays,passedCheckSql,retentionExpirySql} from './retention.ts';
+import type {StoredCopy} from './destroy.ts';
 import {randomUUID} from 'node:crypto';
 import {exportBackup} from './backup-export.ts';
 import {createReadStream} from 'node:fs';
@@ -51,6 +52,8 @@ interface BufferedObjectStore {
 }
 export type ObjectStore = (StreamingObjectStore | BufferedObjectStore) & {
   remove(key: string, options?: StageOptions): Promise<void>;
+  /** What stands under one name in each place. Every real storage has it; only in-memory test storage may not. */
+  look?(key: string): Promise<StoredCopy>;
 };
 export type ObjectFactory = (location: StorageLocation) => ObjectStore;
 async function staged(objects:ObjectStore,key:string,options?:StageOptions){
@@ -826,80 +829,131 @@ export class BackupCatalogue {
     if(!reason&&signal.aborted)reason='cancelled';
     return transaction(this.#pool,client=>reason?recordVerificationUnavailable(client,attempt,reason):admitVerification(client,attempt,output!));
   }
-  async cleanupOne(venueId: string, now = new Date(), fence?: MutationFence): Promise<string | null> {
-    if (!uuid(venueId) || !Number.isFinite(now.getTime()))
-      backupFail("unavailable");
-    const selected = await transaction(this.#pool, async (client) => {
-      if (!await snapshotsAllowed(client,venueId,this.#planMode)) return null;
+  /** Destroys one copy that is due, for good. Copies in skip have already refused in this pass. */
+  async cleanupOne(venueId: string, now = new Date(), fence?: MutationFence, skip: string[] = []): Promise<string | null> {
+    if (!uuid(venueId) || !Number.isFinite(now.getTime())) backupFail("unavailable");
+    const admitted = async (client: PoolClient) => {
+      if (!await snapshotsAllowed(client, venueId, this.#planMode)) return null;
       await lockVerificationPolicy(client);
       const l = await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
       await fence?.(client);
       if (!await snapshotServiceActive(client, venueId, this.#planMode)) return null;
+      return l;
+    };
+    const selected = await transaction(this.#pool, async client => {
+      const l = await admitted(client);
+      if (!l) return null;
       await expireRecoveries(client, venueId);
-      const result = await client.query(
-        `SELECT p.id,p.object_key FROM backup_points p WHERE p.venue_id=$1 AND p.deleted_at IS NULL
-    AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
-    AND (p.keep_until IS NULL OR p.keep_until <= $2)
-    AND (p.deleting OR ((${retentionExpirySql})<=$2
-     AND p.id IS DISTINCT FROM (SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY EXISTS(SELECT 1 FROM backup_verifications v WHERE v.point_id=q.id AND v.outcome='verified') DESC,q.captured_at DESC,q.id DESC LIMIT 1)))
-    ORDER BY p.deleting DESC,p.captured_at,p.id LIMIT 1`,
-        [venueId, now],
-      );
-      if (!result.rowCount) return null;
-      const row = result.rows[0];
-      await client.query("UPDATE backup_points SET deleting=true WHERE id=$1", [
-        row.id,
-      ]);
-      return {
-        id: row.id as string,
-        key: row.object_key as string,
-        location: location(l),
-      };
+      // A mark or a past date alone passes nothing. An owner's order to delete (D780) will be read here, from its own record.
+      const {rows: due} = await client.query<{id: string; key: string; practice: boolean; day: string}>(
+        `SELECT p.id,p.object_key AS key,p.keep_until IS NOT NULL AS practice,(SELECT (c.created_at AT TIME ZONE 'UTC')::date::text FROM backup_captures c WHERE c.id=p.id) AS day
+          FROM backup_points p WHERE p.venue_id=$1 AND p.deleted_at IS NULL
+          AND NOT EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed')
+          AND CASE WHEN p.keep_until IS NOT NULL THEN p.practice AND p.deleting AND p.keep_until<=$2
+            ELSE (${retentionExpirySql})<=$2 AND p.id IS DISTINCT FROM (SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot'
+              AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY ${keepOrderSql('q')} LIMIT 1) END
+          ORDER BY p.keep_until IS NULL,p.deleting DESC,p.captured_at,p.id`, [venueId, now]);
+      if (due.every(p => p.practice)) await this.#withinCeiling(client, l, 0);
+      const first = due.find(p => !skip.includes(p.id));
+      if (!first) return null;
+      if (first.practice) return {...first, location: location(l), kept: null};
+      const kept = await this.#keptCopy(client, venueId, this.#objects(location(l)));
+      if (!kept) {
+        await this.#unmark(client, due.filter(p => !p.practice).map(p => p.id));
+        return 'no_checked_copy' as const;
+      }
+      const routine = due.filter(p => !p.practice && p.id !== kept), days = new Set(routine.map(p => p.day)).size;
+      if (!await this.#withinCeiling(client, l, days)) return 'too_many_due' as const;
+      const row = routine.find(p => !skip.includes(p.id));
+      if (!row) return null;
+      await client.query('UPDATE backup_points SET deleting=true WHERE id=$1', [row.id]);
+      return {...row, location: location(l), kept};
     });
     if (!selected) return null;
-    if(this.#planMode==='test-free-paid'||this.#planMode==='test-venue-levels') {
-      return transaction(this.#pool,async client=>{
-        if(!await snapshotsAllowed(client,venueId,this.#planMode))return null;
-        await lockVerificationPolicy(client);await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
-        if (!await snapshotServiceActive(client, venueId, this.#planMode)) return null;
-        // Hold the policy locks through removal so a cancellation cannot commit during it.
-        await this.#objects(selected.location).remove(selected.key);
-        await fence?.(client);
-        await client.query('UPDATE backup_points SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE id=$1 AND deleting',[selected.id]);
-        return selected.id;
-      });
-    }
-    await this.#objects(selected.location).remove(selected.key);
-    await transaction(this.#pool, async (client) => {
-      await lockVerificationPolicy(client);
-      await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
+    if (typeof selected === 'string') backupFail(selected);
+    // The second look: the service and the copy to keep, read again just before anything is destroyed.
+    const recheck = async (client: PoolClient) => {
+      if (!await admitted(client)) return 'stopped';
+      if (!selected.kept || (await client.query(`SELECT 1 FROM backup_points p WHERE p.id=$1 AND NOT p.deleting AND p.deleted_at IS NULL AND ${passedCheckSql('p')}`, [selected.kept])).rowCount) return;
+      await this.#unmark(client, [selected.id]);
+      return 'no_checked_copy';
+    };
+    const destroy = async () => {
+      try { await this.#objects(selected.location).remove(selected.key); }
+      catch (error) { throw Object.assign(error as Error, {copyId: selected.id}); }
+    };
+    const record = (client: PoolClient) => client.query('UPDATE backup_points SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE id=$1 AND deleting', [selected.id]);
+    let refused: string | undefined;
+    if (this.#planMode === 'existing') {
+      refused = await transaction(this.#pool, recheck);
+      if (!refused) {
+        await destroy();
+        await transaction(this.#pool, async client => {
+          await lockVerificationPolicy(client);
+          await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
+          await fence?.(client);
+          await record(client);
+        });
+      }
+    } else refused = await transaction(this.#pool, async client => {
+      const reason = await recheck(client);
+      if (reason) return reason;
+      // Hold the policy locks through removal so a cancellation cannot commit during it.
+      await destroy();
       await fence?.(client);
-      await client.query(
-        "UPDATE backup_points SET deleted_at=COALESCE(deleted_at,clock_timestamp()) WHERE id=$1 AND deleting",
-        [selected.id],
-      );
+      await record(client);
     });
-    return selected.id;
+    if (refused === 'no_checked_copy') backupFail(refused);
+    return refused ? null : selected.id;
   }
-  async cleanupCapture(venueId:string,fence?:MutationFence):Promise<string|null>{
+  /** Refuses more days at once than ordinary clean-up reaches, unless the operator allowed that number. It is spent as the copies go. */
+  async #withinCeiling(client: PoolClient, l: {venue_id: string; cleanup_due: number | null; cleanup_allowed: number | null}, days: number): Promise<boolean> {
+    const within = days <= Math.max(maxDueDays, l.cleanup_allowed ?? 0);
+    const due = within ? null : days, allowed = within && days > maxDueDays ? days : null;
+    if (due !== l.cleanup_due || allowed !== l.cleanup_allowed)
+      await client.query('UPDATE backup_locations SET cleanup_due=$2,cleanup_allowed=$3 WHERE venue_id=$1', [l.venue_id, due, allowed]);
+    return within;
+  }
+  /** A copy that stays goes back on the owner's page, and its weekly check starts again. */
+  async #unmark(client: PoolClient, ids: string[]) {
+    await client.query(`WITH back AS (UPDATE backup_points SET deleting=false WHERE id=ANY($1::uuid[]) AND deleting RETURNING id)
+      UPDATE backup_jobs SET status='pending',attempts=0,claim_id=NULL,lease_until=NULL,available_at=clock_timestamp() WHERE kind='verify' AND status='completed' AND target_id IN(SELECT id FROM back)`, [ids]);
+  }
+  /** The newest copy that passed its latest check and whose file stands in both places. */
+  async #keptCopy(client: PoolClient, venueId: string, objects: ObjectStore): Promise<string | null> {
+    const {rows} = await client.query<{id: string; key: string; size: string}>(`SELECT q.id,q.object_key AS key,q.size FROM backup_points q
+      WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL AND ${passedCheckSql('q')} ORDER BY ${keepOrderSql('q')}`, [venueId]);
+    for (const q of rows) {
+      if (!objects.look) return q.id;
+      const {main, second} = await objects.look(q.key);
+      if ([main, ...second ? [second] : []].every(v => v.some(x => x.latest && !x.marker && x.size === Number(q.size)))) return q.id;
+    }
+    return null;
+  }
+  async cleanupCapture(venueId:string,fence?:MutationFence,skip:string[]=[]):Promise<string|null>{
     if(!uuid(venueId))backupFail('unavailable');
     const selected=await transaction(this.#pool,async client=>{
       const l=await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
       const row=(await client.query(`SELECT c.id,EXISTS(SELECT 1 FROM backup_points p WHERE p.id=c.id) AS published
         FROM backup_captures c WHERE c.venue_id=$1 AND c.cleaned_at IS NULL
         AND(c.expired_at IS NOT NULL OR c.created_at+interval '24 hours 16 minutes'<=clock_timestamp())
-        ORDER BY c.created_at,c.id LIMIT 1`,[venueId])).rows[0];
+        AND(c.unrecorded_at IS NULL OR c.unrecorded_at<clock_timestamp()-interval '1 day') AND c.id<>ALL($2::uuid[])
+        ORDER BY c.created_at,c.id LIMIT 1`,[venueId,skip])).rows[0];
       if(!row)return null;
       // Tombstones block new publication before either object is removed; UUIDs cannot be reused.
       await client.query('UPDATE backup_captures SET expired_at=COALESCE(expired_at,clock_timestamp()) WHERE id=$1',[row.id]);
       return {id:row.id as string,published:row.published as boolean,location:location(l)};
     });
     if(!selected)return null;
-    const objects=this.#objects(selected.location);await objects.remove('incoming/'+selected.id);
-    if(!selected.published)await objects.remove('snapshots/'+selected.id);
+    const objects=this.#objects(selected.location);
+    try{await objects.remove('incoming/'+selected.id);}catch(error){throw Object.assign(error as Error,{copyId:selected.id});}
+    // A stored copy without a record may be a good one that a restored database forgot: report it, never destroy it.
+    const found=selected.published||!objects.look?undefined:await objects.look('snapshots/'+selected.id);
+    const unrecorded=!!found&&(found.main.length>0||(found.second?.length??0)>0);
     await transaction(this.#pool,async client=>{
       await lockBackupLocation(client,venueId,this.#customerSnapshotsOnly);await fence?.(client);
-      await client.query('UPDATE backup_captures SET cleaned_at=COALESCE(cleaned_at,clock_timestamp()) WHERE id=$1 AND expired_at IS NOT NULL',[selected.id]);
+      await client.query(unrecorded?'UPDATE backup_captures SET unrecorded_at=clock_timestamp() WHERE id=$1'
+        :'UPDATE backup_captures SET unrecorded_at=NULL,cleaned_at=COALESCE(cleaned_at,clock_timestamp()) WHERE id=$1 AND expired_at IS NOT NULL',[selected.id]);
     });
     return selected.id;
   }

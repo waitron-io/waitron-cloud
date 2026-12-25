@@ -2,7 +2,7 @@ import {createHash} from 'node:crypto';
 import {Readable} from 'node:stream';
 import {IdentityError,organisationScopeSql} from '@waitron-cloud/identity';
 import {keptPracticeSql,type BackupCatalogue} from '@waitron-cloud/backups/catalogue';
-import {retentionExpirySql} from '@waitron-cloud/backups/retention';
+import {keepOrderSql,retentionExpirySql} from '@waitron-cloud/backups/retention';
 import type {Context} from 'hono';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
@@ -131,7 +131,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
     ELSE COALESCE(qualification.current_verification,'pending') END AS verification,p.retention,
    ${retentionExpirySql} AS expires_at,
    CASE WHEN EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed' AND r.expires_at>clock_timestamp()) THEN 'recovery'
-    WHEN p.id=(SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY EXISTS(SELECT 1 FROM backup_verifications v WHERE v.point_id=q.id AND v.outcome='verified') DESC,q.captured_at DESC,q.id DESC LIMIT 1) THEN 'fallback' ELSE NULL END AS protection
+    WHEN p.id=(SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY ${keepOrderSql('q')} LIMIT 1) THEN 'fallback' ELSE NULL END AS protection
    FROM backup_points p LEFT JOIN backup_point_qualification qualification ON qualification.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND (NOT p.deleting OR (${keptPracticeSql})) AND p.deleted_at IS NULL
    AND ($2::uuid IS NULL OR (p.captured_at,p.id)<(SELECT captured_at,id FROM backup_points WHERE id=$2 AND venue_id=$1))
    ORDER BY p.captured_at DESC,p.id DESC LIMIT 51`,[venueId,after]);
