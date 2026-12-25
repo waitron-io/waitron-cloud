@@ -1,5 +1,5 @@
 import {organisationScopeSql} from '@waitron-cloud/identity';
-import {privateManagementOrigin,testRelayInstallationProof,testRelayOriginProof,type TestRelayOrigin} from './test-relay-origin.ts';
+import {canonicalOrigin,privateManagementOrigin,testRelayInstallationProof,testRelayOriginProof,type TestRelayOrigin} from './test-relay-origin.ts';
 import {readMachineClaims,type MachineClaims,type SignedEnvelope} from './installation-proof.ts';
 import {PairingError} from './pairing-proof.ts';
 import {readVenuePermissions,requireVenueService} from './venue-service-permissions.ts';
@@ -30,10 +30,6 @@ function fail(code:RelayError['code']):never{throw new RelayError(code);}
 function exact(value:unknown,keys:string[]):boolean{return !!value&&typeof value==='object'&&!Array.isArray(value)&&Object.keys(value).sort().join(',')===keys.sort().join(',');}
 function date(value:unknown):value is string{return typeof value==='string'&&Number.isFinite(Date.parse(value))&&new Date(value).toISOString()===value;}
 function id(value:unknown):value is string{return typeof value==='string'&&uuid.test(value);}
-function canonicalOrigin(value:unknown):value is string{
- if(typeof value!=='string'||value.length>253)return false;
- try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value&&!u.username&&!u.password;}catch{return false;}
-}
 export interface RelayPolicy {version:string;units:number;periodSeconds:number;epoch:string;excess:'refuse';debit:'retain'}
 export interface OriginChallenge {installationId:string;managementOrigin:string;challenge:string}
 export interface OriginEvidence extends OriginChallenge {domainControl:true;httpsEndpoint:true;expiresAt:string}
@@ -57,25 +53,30 @@ export function setupEmailConsentBody(requestId:string,consentVersion:string) {
 
 // Configuration holds the installation lock already. This projection takes no
 // policy or owner locks and is only a hint; submit rechecks sending authority.
-export async function readRelayConfiguration(client:PoolClient,installationId:string,paidRelay=false,paidLevel=false):Promise<RelayConfiguration>{
- const row=(await client.query(`SELECT g.id,g.revision,g.expires_at,
-   (g.enabled AND g.revoked_at IS NULL AND NOT c.stopped) AS enabled
-   ${paidRelay?`,CASE WHEN i.superseded_by IS NULL THEN v.waitron_mail_paid END AS consent,
-   g.origin_verified_until>clock_timestamp() AS origin_verified`:''}
+export async function readRelayConfiguration(client:PoolClient,installationId:string,paidRelay=false,paidLevel=false,consentVersion?:string):Promise<RelayConfiguration>{
+ const row=(await client.query(`SELECT g.id,g.revision,g.expires_at,g.consent_version,v.environment,
+   g.origin_verified_until>clock_timestamp() AS origin_verified,
+   (g.enabled AND g.revoked_at IS NULL AND NOT c.stopped AND EXISTS (
+    SELECT 1 FROM cloud_accounts a
+    JOIN cloud_credentials k ON k.account_id=a.id AND k.email_verified_at IS NOT NULL
+    JOIN organisation_memberships m ON m.account_id=a.id AND m.organisation_id=v.organisation_id AND m.is_owner
+    WHERE a.id=g.account_id AND a.disabled_at IS NULL)) AS enabled
+   ${paidRelay?',CASE WHEN i.superseded_by IS NULL THEN v.waitron_mail_paid END AS consent':''}
    FROM relay_grants g JOIN installations i ON i.id=g.installation_id
    JOIN venues v ON v.id=i.venue_id
-   JOIN cloud_accounts a ON a.id=g.account_id AND a.disabled_at IS NULL
-   JOIN cloud_credentials credentials ON credentials.account_id=a.id AND credentials.email_verified_at IS NOT NULL
-   JOIN organisation_memberships m ON m.account_id=a.id AND m.organisation_id=v.organisation_id AND m.is_owner
    CROSS JOIN relay_control c
-   WHERE i.id=$1 AND c.singleton AND v.environment='test'
+   WHERE i.id=$1 AND c.singleton
    AND i.revoked_at IS NULL AND i.lease_expires_at>clock_timestamp()
    AND g.public_key=i.public_key AND g.venue_id=v.id AND g.organisation_id=v.organisation_id AND g.environment=v.environment
    AND g.expires_at>clock_timestamp()`,[installationId])).rows[0];
  if(!row)return {version:1,grant:null};
- const paid=paidLevel&&row.enabled&&row.consent===true&&row.origin_verified&&await hasPaidAllowance(client);
- const grant:RelayGrantHint={id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled:row.enabled,...(paid?{paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true}:{})};
- if(typeof row.consent!=='boolean')return {version:1,grant};
+ const live=row.environment==='production';
+ // Without the sending service nothing live leaves, so its permission reads off.
+ const agreed=consentVersion===undefined?!live:row.consent_version===currentConsentVersion(row.environment,consentVersion);
+ const enabled=row.enabled&&agreed;
+ const paid=enabled&&(live||(paidLevel&&row.consent===true))&&row.origin_verified&&await hasPaidAllowance(client);
+ const grant:RelayGrantHint={id:row.id,revision:row.revision,expiresAt:row.expires_at.toISOString(),enabled,...(paid?{paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true}:{})};
+ if(live||typeof row.consent!=='boolean')return {version:1,grant};
  const saved=paid?await readLocalVenueMailSender(client,installationId):undefined;
  return {version:1,grant,consent:row.consent,sender:paid?localRelaySender(saved&&savedRelaySender(saved)):null};
 }

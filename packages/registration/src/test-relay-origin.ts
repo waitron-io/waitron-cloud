@@ -2,6 +2,10 @@ import {isIP} from 'node:net';
 import {verifyMachine,verifyLease,type SignedEnvelope} from './installation-proof.ts';
 
 export interface TestRelayOrigin {environment:string;origin:string;trusted:ReadonlyMap<string,string>}
+export function canonicalOrigin(value:unknown):value is string{
+ if(typeof value!=='string'||value.length>253)return false;
+ try{const u=new URL(value);return u.protocol==='https:'&&u.origin===value&&!u.username&&!u.password;}catch{return false;}
+}
 export function privateManagementOrigin(value:unknown):value is string {
   if(typeof value!=='string'||value.length>253)return false;
   try {

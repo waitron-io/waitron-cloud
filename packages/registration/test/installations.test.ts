@@ -8,7 +8,8 @@ import {login} from '@waitron-cloud/identity';
 import {database} from '../../account-http/test/fixtures.ts';
 import {AllowanceConfigStore,BillingStore,SignupStore,RegistrationStore,transaction} from '../src/index.ts';
 import {InstallationStore} from '../src/installations.ts';
-import {RelayGrantStore} from '../src/relay-grants.ts';
+import {publishLiveMailAllowance} from '../src/billing-allowances.ts';
+import {liveConsentVersion,RelayGrantStore} from '../src/relay-grants.ts';
 import {RelayControl} from '../src/relay-control.ts';
 import {createLeaseIssuer,encodeMachine,type MachineAction,type SignedEnvelope} from '../src/installation-proof.ts';
 const origin='https://cloud.example.test',password='a long enough local test password';
@@ -195,27 +196,32 @@ test('a signed paid failure read lists recent messages once for the current box 
   assert.deepEqual(await read(replacementProof),{entries:[latest,...extras.map(extra=>
     ({messageId:extra.message_id,class:'invoice',failedAt:extra.failed_at,reason:'hard_bounce'}))],olderCount:1});
 });
-test('unavailable grant authority is unknown rather than an explicit off hint',async()=>{
+// Losing any of these keeps the permission's row but takes away the owner's right to give it.
+function ownerLosses(){return [
+    ["UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1","UPDATE cloud_accounts SET disabled_at=NULL WHERE id=$1",owner.accountId],
+    ["UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1","UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1",owner.accountId],
+    ["UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1","UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1",owner.accountId],
+  ];}
+test('unavailable grant authority is unknown, but an owner or account that cannot agree reads off',async()=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   const {grant}=await relayGrant();
   const proof=request(a,'configuration',renewed.lease,{servicesVersion:2}),read=()=>store.execute('configuration',proof);
   const mutations=[
     ["UPDATE relay_grants SET created_at=clock_timestamp()-interval '1 day',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1","UPDATE relay_grants SET expires_at=$2 WHERE id=$1",grant.id,grant.expiresAt],
     ["UPDATE relay_grants SET public_key='wrong' WHERE id=$1","UPDATE relay_grants SET public_key=$2 WHERE id=$1",grant.id,a.publicKey],
-    ["UPDATE cloud_accounts SET disabled_at=clock_timestamp() WHERE id=$1","UPDATE cloud_accounts SET disabled_at=NULL WHERE id=$1",owner.accountId],
-    ["UPDATE cloud_credentials SET email_verified_at=NULL WHERE account_id=$1","UPDATE cloud_credentials SET email_verified_at=clock_timestamp() WHERE account_id=$1",owner.accountId],
-    ["UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1","UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1",owner.accountId],
     ["UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second' WHERE id=$1","UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1",a.installationId],
   ];
+  const losses=ownerLosses();
   assert.equal((await read()).emailRelay?.grant?.enabled,true);
   await db.pool.query("UPDATE relay_grants SET venue_id=$2 WHERE id=$1",[grant.id,b.venueId]);
   assert.deepEqual((await read()).emailRelay,{version:1,grant:null});
   await db.pool.query("UPDATE relay_grants SET venue_id=$2 WHERE id=$1",[grant.id,a.venueId]);
-  for(const [change,restore,...values] of mutations){
+  const off={version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:false}};
+  for(const [change,restore,...values] of [...mutations,...losses]){
     // Each change is committed so the independent machine transaction observes it.
     const count=(sql:string)=>Math.max(...[...sql.matchAll(/\$(\d+)/g)].map(m=>Number(m[1])));
     await db.pool.query(change as string,values.slice(0,count(change as string)));
-    try{assert.deepEqual((await read()).emailRelay,{version:1,grant:null},change as string);}
+    try{assert.deepEqual((await read()).emailRelay,losses.some(loss=>loss[0]===change)?off:{version:1,grant:null},change as string);}
     finally{await db.pool.query(restore as string,values.slice(0,count(restore as string)));}
     assert.equal((await read()).emailRelay?.grant?.enabled,true);
   }
@@ -314,9 +320,77 @@ test('production cannot enable the private-origin exception or approve a product
   await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[a.venueId]);
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   const managementOrigin='https://waitron.local:3000',proof=request(a,'configuration',renewed.lease,{servicesVersion:2,managementOrigin});
-  await assert.rejects(store.execute('configuration',proof),/invalid_proof/);
+  assert.equal((await store.execute('configuration',proof)).emailRelay?.grant,null);
   await assert.rejects(privateRelayStore().approve(session.token,session.csrfToken,privateApproval(managementOrigin),proof),/grant_unavailable/);
   assert.equal((await db.pool.query('SELECT count(*)::int AS n FROM relay_grants')).rows[0].n,0);
+});
+async function liveLease(){
+  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[a.venueId]);
+  const {lease}=await store.execute('renew',request());assert.ok(lease);return lease;
+}
+const withRelay=(consentVersion='fixture-v1',approval=true)=>
+  new InstallationStore(db.pool,issuer,origin,undefined,'existing',undefined,false,false,false,{consentVersion,approval});
+test('a live box states only a private address, and a public one reads as none stated',async()=>{
+  const lease=await liveLease(),reader=withRelay();
+  const state=(body:unknown)=>reader.execute('configuration',request(a,'configuration',lease,body));
+  for(const managementOrigin of ['https://waitron.local:3000','https://192.168.1.2:3000']){
+    const answer=await state({servicesVersion:2,managementOrigin});
+    assert.equal(answer.staffEmailApproval,true);assert.deepEqual(answer.emailRelay,{version:1,grant:null});
+    assert.equal((await withRelay('fixture-v1',false).execute('configuration',request(a,'configuration',lease,{servicesVersion:2,managementOrigin}))).staffEmailApproval,undefined);
+    assert.equal((await store.execute('configuration',request(a,'configuration',lease,{servicesVersion:2,managementOrigin}))).staffEmailApproval,undefined);
+  }
+  const stated=await state({servicesVersion:2,managementOrigin:'https://caja.example.com'});
+  assert.equal(stated.staffEmailApproval,undefined);assert.deepEqual(stated.emailRelay,{version:1,grant:null});
+  for(const managementOrigin of ['http://caja.local','https://caja.example.com/x','http://caja.example.com','https://user@caja.example.com','caja.example.com',null])
+    await assert.rejects(state({servicesVersion:2,managementOrigin}),/invalid_proof/,String(managementOrigin));
+  await assert.rejects(state({managementOrigin:'https://caja.example.com',servicesVersion:2}),/invalid_proof/);
+  await assert.rejects(state({servicesVersion:2,managementOrigin:'https://caja.example.com',more:1}),/invalid_proof/);
+  await db.pool.query("UPDATE venues SET environment='test' WHERE id=$1",[a.venueId]);
+  const practice=(await store.execute('renew',request())).lease!;
+  await assert.rejects(reader.execute('configuration',request(a,'configuration',practice,{servicesVersion:2,managementOrigin:'https://caja.example.com'})),/invalid_proof/);
+  // Practice follows its pilot date, never the live flag.
+  assert.equal((await reader.execute('configuration',request(a,'configuration',practice,{servicesVersion:2,managementOrigin:'https://waitron.local:3000'}))).staffEmailApproval,undefined);
+});
+test('a live permission reads off when it no longer holds',async()=>{
+  const lease=await liveLease(),reader=withRelay();
+  const proof=request(a,'configuration',lease,{servicesVersion:2,managementOrigin:'https://waitron.local:3000'});
+  await reader.execute('configuration',proof);
+  const {id}=await privateRelayStore().approveAfterSetup(session.token,session.csrfToken,proof,
+    {consent:true,consentVersion:liveConsentVersion,expectedRevision:0,expectedRevoked:false});
+  const hint={id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z'};
+  const on={version:1,grant:{...hint,enabled:true,paid:true,collectionMail:true}},off={version:1,grant:{...hint,enabled:false}};
+  const read=async(target=reader)=>(await target.execute('configuration',proof)).emailRelay;
+  assert.deepEqual(await read(),on);
+  assert.deepEqual(await read(withRelay('fixture-v2')),on);
+  assert.deepEqual(await read(store),off);
+  for(const [change,restore,...values] of [
+    ["UPDATE relay_grants SET consent_version='live-old' WHERE id=$1",`UPDATE relay_grants SET consent_version='${liveConsentVersion}' WHERE id=$1`,id],
+    // Practice's version never stands for the live agreement.
+    ["UPDATE relay_grants SET consent_version='fixture-v1' WHERE id=$1",`UPDATE relay_grants SET consent_version='${liveConsentVersion}' WHERE id=$1`,id],
+    ...ownerLosses()]){
+    await db.pool.query(change!,values);
+    try{assert.deepEqual(await read(),off,change);}
+    finally{await db.pool.query(restore!,values);}
+    assert.deepEqual(await read(),on);
+  }
+});
+test('a live permission offers customer mail only when it can be recorded',async()=>{
+  await store.execute('renew',request());
+  const {grant}=await relayGrant(),lease=await liveLease();
+  await db.pool.query("UPDATE relay_grants SET environment='production',consent_version=$2 WHERE id=$1",[grant.id,liveConsentVersion]);
+  const read=async()=>(await withRelay().execute('configuration',request(a,'configuration',lease,{servicesVersion:2}))).emailRelay;
+  const staffOnly={version:1,grant:{id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true}};
+  assert.deepEqual(await read(),staffOnly);
+  await transaction(db.pool,publishLiveMailAllowance);
+  assert.deepEqual(await read(),{version:1,grant:{...staffOnly.grant,paid:true,collectionMail:true}});
+});
+test('a newer practice agreement turns practice off',async()=>{
+  const lease=(await store.execute('renew',request())).lease!,{grant}=await relayGrant();
+  const read=async(target:InstallationStore)=>(await target.execute('configuration',request(a,'configuration',lease,{servicesVersion:2}))).emailRelay?.grant;
+  const hint={id:grant.id,revision:1,expiresAt:grant.expiresAt};
+  assert.deepEqual(await read(withRelay()),{...hint,enabled:true});
+  assert.deepEqual(await read(withRelay('fixture-v2')),{...hint,enabled:false});
+  assert.deepEqual(await read(store),{...hint,enabled:true});
 });
 test('durable renewal is scoped and replayed once across independent workers',async()=>{
   const operationId=randomUUID(),proof=request(a,'renew',undefined,{},operationId),[one,two]=await Promise.all([store.execute('renew',proof),other.execute('renew',proof)]);

@@ -202,6 +202,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const streams=options.captures?.managedStreams&&options.leaseIssuer?new ManagedStreamMachines(pool,options.leaseIssuer,config.portalOrigin,options.captures.vault,options.captures.managedStreams,options.leaseTrust,options.planMode):undefined;
   const paidRelay=!config.production&&options.planMode==='test-venue-levels'&&!!allowances&&options.relay?.testInbox===true;
   const relay=options.relay&&options.leaseIssuer?new RelayMessages(pool,options.leaseIssuer,config.portalOrigin,options.relay,options.leaseTrust,options.planMode,allowances,paidRelay):undefined;
+  const staffEmailApproval=!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin;
   const staffEmailGrants=!config.production&&options.relay?.grants?new RelayGrantStore(pool,options.relay.grants,options.planMode,allowances):undefined;
   const billingDisplay=createBillingDisplayMachine({pool,issuer:options.leaseIssuer,origin:config.portalOrigin,display:options.billingDisplay,trusted:options.leaseTrust});
   const featureCountry=!config.production&&options.planMode==='test-venue-levels'?config.countryCode:undefined;
@@ -313,7 +314,7 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
       return countryFeatureRequestsResponse(c,{pool,origin:config.portalOrigin,country:featureCountry,action:featureAction,consume});
     if(c.req.path.startsWith('/api/account/sent-reports/'))return sentReportsResponse(c,{pool,origin:config.portalOrigin,featureCountry,consume});
     if(options.billingDisplay&&c.req.path==='/api/installations/billing-display')return billingDisplayResponse(c,{machine:billingDisplay,ip,consume});
-    if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{addressRefusal,pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:!config.production&&options.relay?.grants?.testOrigin?.origin===config.portalOrigin?options.relay.grants.setupExpiresAt:undefined});
+    if(c.req.path.startsWith('/api/installations/')||c.req.path==='/api/account/installations'||c.req.path.startsWith('/api/account/installations/')) return installationResponse(c,{addressRefusal,pool,issuer:options.leaseIssuer,trusted:options.leaseTrust,planMode:options.planMode,featureCountry,origin:config.portalOrigin,ip,consume,paidRelay,emergencyHandover:options.emergencyHandover,typedRetry:paidRelay&&!!options.relay?.typedRetry,staffEmailPilot:staffEmailApproval?options.relay?.grants?.setupExpiresAt:undefined,relay:options.relay?.grants&&{consentVersion:options.relay.grants.consentVersion,approval:staffEmailApproval}});
     if(c.req.path.startsWith('/api/pairing/')||c.req.path.startsWith('/api/account/pairing/')) return pairingResponse(c,{pool,origin:config.portalOrigin,ip,consume,pairingCodeKeys,setupPairing,country:config.countryCode??'ES',relayGrants:options.relay?.grants,goLive,reconnect});
     const path = c.req.path.startsWith('/api/account/') ? c.req.path.slice('/api/account'.length) : '';
     const fields = paths[path];

@@ -1,5 +1,5 @@
 import {organisationScopeSql} from '@waitron-cloud/identity';
-import {privateManagementOrigin} from './test-relay-origin.ts';
+import {canonicalOrigin,privateManagementOrigin} from './test-relay-origin.ts';
 import {createHash,randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
@@ -47,8 +47,12 @@ function object(value:unknown,keys:string[]):value is Record<string,unknown> {
 }
 function readBody(action:MachineAction,text:string,now:number,environment:string,paidRelay:boolean):Report|{servicesVersion:2;managementOrigin?:string;paidMailFailures?:true;resumePaidMail?:string}|undefined {
   let v:unknown;try{v=JSON.parse(text);}catch{return fail('invalid_proof');}
-  if(action==='configuration'&&environment==='test'&&object(v,['servicesVersion','managementOrigin'])&&v.servicesVersion===2&&privateManagementOrigin(v.managementOrigin)
-    &&JSON.stringify({servicesVersion:2,managementOrigin:v.managementOrigin})===text)return {servicesVersion:2,managementOrigin:v.managementOrigin};
+  if(action==='configuration'&&object(v,['servicesVersion','managementOrigin'])&&v.servicesVersion===2
+    &&JSON.stringify({servicesVersion:2,managementOrigin:v.managementOrigin})===text){
+    if(privateManagementOrigin(v.managementOrigin))return {servicesVersion:2,managementOrigin:v.managementOrigin};
+    // A live box may sit at a public address; it reads as none stated.
+    if(environment==='production'&&canonicalOrigin(v.managementOrigin))return {servicesVersion:2};
+  }
   if(action==='configuration'&&text==='{"servicesVersion":2}')return {servicesVersion:2};
   if(action==='configuration'&&environment==='test'&&paidRelay&&text==='{"servicesVersion":2,"paidMailFailures":true}')return {servicesVersion:2,paidMailFailures:true};
   if(action==='configuration'&&environment==='test'&&paidRelay&&object(v,['servicesVersion','resumePaidMail'])&&v.servicesVersion===2
@@ -108,7 +112,9 @@ function maskPlan(result:InstallationView,plan:string,mode:PlanMode):Installatio
 export class InstallationStore {
   readonly #planMode:PlanMode;readonly #pool:Pool;readonly #issuer:LeaseIssuer;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;
   readonly #staffEmailPilot:string|undefined;readonly #paidRelay:boolean;readonly #typedRetry:boolean;readonly #emergencyHandover:boolean;
-  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false,typedRetry=false,emergencyHandover=false){
+  readonly #relay:{consentVersion:string;approval:boolean}|undefined;
+  constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),planMode:PlanMode='existing',staffEmailPilot?:string,paidRelay=false,typedRetry=false,emergencyHandover=false,relay?:{consentVersion:string;approval:boolean}){
+    this.#relay=relay;
     this.#planMode=planMode;this.#pool=pool;this.#issuer=issuer;this.#origin=origin;this.#trusted=trusted;this.#staffEmailPilot=staffEmailPilot;this.#paidRelay=paidRelay;this.#typedRetry=typedRetry;
     this.#emergencyHandover=emergencyHandover&&planMode==='test-venue-levels';
   }
@@ -143,7 +149,7 @@ export class InstallationStore {
         if(row.demo_expires_at)result={...result,demoExpiresAt:row.demo_expires_at.toISOString()};
         if(!body||!('servicesVersion' in body))return result;
         if(resume&&body.resumePaidMail)await lockPaidMailPause(client,row.venue_id);
-        const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode));
+        const emailRelay=await readRelayConfiguration(client,row.id,paidRelay,paidInstallationPlan(plan,this.#planMode),this.#relay?.consentVersion);
         const paidPause=emailRelay.grant?.paid?await readPaidMailPause(client,row.venue_id):undefined;
         if(resume&&body.resumePaidMail){
           if(!emailRelay.grant?.paid)fail('permission_denied');
@@ -158,8 +164,8 @@ export class InstallationStore {
           if(this.#typedRetry&&emailRelay.grant?.paid)emailRelay.paidFailures.typedRetry=true;
         }
         verifyMachine(envelope,row.public_key,this.#origin,action);
-        const staffEmailApproval=!!body.managementOrigin&&row.environment==='test'
-          &&row.setup_pairing_account_id===null&&Date.parse(this.#staffEmailPilot??'')>Date.now();
+        const staffEmailApproval=!!body.managementOrigin&&row.setup_pairing_account_id===null
+          &&((row.environment==='test'&&Date.parse(this.#staffEmailPilot??'')>Date.now())||(row.environment==='production'&&this.#relay?.approval===true));
         return {...result,emailRelay,...(staffEmailApproval?{staffEmailApproval:true as const}:{})};
       };
       const digest=createHash('sha256').update(JSON.stringify([action,c.body])).digest('hex');

@@ -18,14 +18,14 @@ let owner:Awaited<ReturnType<typeof createSession>>;
 let proof:SignedEnvelope;
 let app:ReturnType<typeof createAccountApp>;
 
-function accountApp(production=false, setupExpiresAt=pilotEndsAt, relayOrigin=origin) {
+function accountApp(production=false, setupExpiresAt:string|undefined=pilotEndsAt, relayOrigin=origin, live=false) {
  const keys={activeKeyId:'test',keys:{test:db.rateKey}};
  const relay:RelayAdmissionConfig={mode:'local-proof',payloadKeys:keys,replayKeys:keys,
   bounds:{version:'test-v1',epoch:'2026-01-01T00:00:00.000Z',windowSeconds:3600,recipientLimit:100,grantLimit:100,queuedPayloadBytes:100000,maxCounterRows:1000,recipientKeys:keys},
-  grants:{mode:'local-proof',setupExpiresAt,consentVersion:'local-v1',testOrigin:{environment:'test',origin:relayOrigin,trusted:createLeaseTrust(issuer)},
+  grants:{mode:'local-proof',...(live?{}:{setupExpiresAt}),consentVersion:'local-v1',testOrigin:{environment:'test',origin:relayOrigin,trusted:createLeaseTrust(issuer)},
    policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
    verifyOrigin:async()=>{throw new Error('box proof must not call a network verifier');}}};
- return createAccountApp({pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,relay,planMode:'test-venue-levels',
+ return createAccountApp({pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,relay,planMode:live?'existing':'test-venue-levels',
   config:{portalOrigin:origin,production,rateKey:db.rateKey,trustedProxyIps:[]}});
 }
 
@@ -87,13 +87,39 @@ test('staff email approval refuses production even with pilot settings',async()=
  assert.equal(await grantCount(),0);
 });
 
+async function configuration(envelope=proof,target=app){
+ const response=await target.request(origin+'/api/installations/configuration',{method:'POST',
+  headers:{'content-type':'application/json'},body:JSON.stringify(envelope)},bindings);
+ assert.equal(response.status,200,await response.clone().text());
+ return response.json();
+}
+
+test('a live owner approves on the page and the box learns it, but never in production',async()=>{
+ await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[box.venueId]);
+ const {lease}=await new InstallationStore(db.pool,issuer,origin).execute('renew',box.proof('renew'));
+ const stated=box.proof('configuration',{servicesVersion:2,managementOrigin:'https://box.local:3000'},randomUUID(),lease);
+ const live=accountApp(false,undefined,origin,true),production=accountApp(true,undefined,origin,true);
+ const first=await configuration(stated,live);
+ assert.equal(first.staffEmailApproval,true);assert.deepEqual(first.emailRelay,{version:1,grant:null});
+ assert.equal((await configuration(stated,production)).staffEmailApproval,undefined);
+ assert.equal((await configuration(stated,accountApp(false,undefined,'https://different-cloud.example.test',true))).staffEmailApproval,undefined);
+ const preview=await request('preview',stated,{},live);
+ assert.equal(preview.status,200,await preview.clone().text());
+ const view=await preview.json();assert.equal('pilotEndsAt' in view,false);
+ const agreed={...stated,...consent,consentVersion:view.consentVersion};
+ const refused=await request('approve',agreed,{},production);
+ assert.equal(refused.status,403);assert.deepEqual(await refused.json(),{error:'relay_disabled'});
+ assert.equal(await grantCount(),0);
+ const approved=await request('approve',agreed,{},live);
+ assert.equal(approved.status,200,await approved.clone().text());
+ const grant=await approved.json();
+ const next=box.proof('configuration',{servicesVersion:2},randomUUID(),lease);
+ assert.deepEqual((await configuration(next,live)).emailRelay,{version:1,grant:{...grant,paid:true,collectionMail:true}});
+ // Production still passes on the agreement it has settings for; it only takes no new one.
+ assert.equal((await configuration(next,production)).emailRelay.grant.enabled,true);
+});
+
 test('signed configuration advertises approval only for a completed test box with a private origin and a live pilot',async()=>{
- async function configuration(envelope=proof,target=app){
-  const response=await target.request(origin+'/api/installations/configuration',{method:'POST',
-   headers:{'content-type':'application/json'},body:JSON.stringify(envelope)},bindings);
-  assert.equal(response.status,200,await response.clone().text());
-  return response.json();
- }
  assert.equal((await configuration()).staffEmailApproval,true);
  assert.equal((await configuration(proof,accountApp(false,'2026-01-01T00:00:00.000Z'))).staffEmailApproval,undefined);
  assert.equal((await configuration(proof,accountApp(true))).staffEmailApproval,undefined);

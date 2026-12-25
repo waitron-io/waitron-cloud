@@ -76,9 +76,7 @@ test('only the authenticated replaced box learns that its venue went live',async
  const live = (await (await browser('')).json()).installations[0];
  assert.equal(live.environment, 'production');
  assert.equal('preparation' in live.overview, false);
- const testOnlyReply=await request('/api/installations/configuration',proof('configuration',lease,testOnly));
- assert.equal(testOnlyReply.status,401);
- assert.deepEqual(await testOnlyReply.json(),{error:'invalid_proof'});
+ await refused('configuration',proof('configuration',lease,testOnly),{error:'revoked',wentLive:true});
  await refused('renew',proof('renew'),{error:'revoked',wentLive:true});
  await refused('configuration',proof('configuration',lease),{error:'revoked',wentLive:true});
  await refused('revoke',proof('revoke'),{error:'revoked',wentLive:true});
