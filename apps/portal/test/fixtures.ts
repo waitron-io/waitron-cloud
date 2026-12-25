@@ -59,6 +59,8 @@ export async function startPortalFixture(captures?:CaptureOptions,remoteResolve?
       record('request');response.on('finish',()=>record('finish'));response.on('close',()=>record('close'));
     });
     browser = await chromium.launch({headless: true});
+    // With no listener, Playwright never reports that a request which already ended has finished.
+    browser.on('context', context => context.on('requestfinished', () => undefined));
     const mailCapture = createMailCapture({pool: db.pool, inbox: process.env.MAILPIT_TEST_URL!, mailer: createLocalAccountMailer({
       port: Number(process.env.MAILPIT_TEST_SMTP_PORT), portalOrigin: origin,
     })});
@@ -154,8 +156,16 @@ export async function contextSignIn(f:Awaited<ReturnType<typeof startPortalFixtu
 
 // Other journeys begin after the shared proof; account-action-proof-browser owns the real prompt.
 export async function prepareBrowserActionWindow(f:Awaited<ReturnType<typeof startPortalFixture>>,page:Page|BrowserContext,accountId?:string){
- const cookie=(await ('context' in page?page.context():page).cookies()).find(c=>c.name==='cloud_session'||c.name==='__Host-cloud_session');
+ const context='context' in page?page.context():page;
+ const cookie=(await context.cookies()).find(c=>c.name==='cloud_session'||c.name==='__Host-cloud_session');
  assert.ok(cookie,'the security journey needs a signed-in session');
  const {openProofWindow,prepareConnectionProof}=await import('../../../packages/registration/test/fixtures/action-proof.ts');
  if(accountId)await prepareConnectionProof(f.db.pool,accountId,cookie.value);else await openProofWindow(f.db.pool,cookie.value);
+ // The page shares a proof read already under way with the next press, and that read may predate this window.
+ // Playwright never settles a read that a navigation interrupted, so only the current document's reads count.
+ for(const open of context.pages()){
+  const requests=await open.requests(),document=requests.findLastIndex(r=>r.isNavigationRequest()&&r.frame()===open.mainFrame());
+  for(const request of requests.slice(document+1))
+   if(new URL(request.url()).pathname==='/api/account/action-proof')await(await request.response())?.finished();
+ }
 }

@@ -60,6 +60,27 @@ test('a second sign-in never ends the first one\'s request; once it has ended th
   assert.equal((await returned(second.page)).get('error'), 'access_denied');
 });
 
+test('a passkey is added when the page was still reading the identity check as the test opened its window', async t => {
+  const {f, open, signIn} = await setup(t);
+  const {context, page} = await open(), authenticator = await addVirtualAuthenticator(context, page);
+  t.after(() => authenticator.close());
+  let answered!: () => void;
+  const read = new Promise<void>(resolve => { answered = resolve; });
+  await page.route('**/api/account/action-proof', async route => {
+    const response = await route.fetch();
+    assert.equal((await response.json()).freshUntil, null);
+    answered();
+    await new Promise(resolve => setTimeout(resolve, 500));
+    await route.fulfill({response});
+  }, {times: 1});
+  await page.goto(f.origin + '/login');
+  await signIn(page);
+  await read;
+  await prepareBrowserActionWindow(f, page);
+  await page.getByRole('button', {name: c.passkeyAdd, exact: true}).click();
+  await page.getByText(c.passkeyAdded, {exact: true}).waitFor();
+});
+
 test('an open page returns to the box by itself after 60 minutes, and not before', async t => {
   const {f, start, expire, open} = await setup(t);
   const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
