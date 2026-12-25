@@ -48,7 +48,8 @@ You can use an existing passkey to sign in and verify security changes. To
 manage an authenticator app, the account service needs its app configuration.
 
 If a successful reply is lost, the portal checks your session and asks you to sign
-in or reload account status. It does not automatically resend a consumed code or
+in or reload account status. While you connect a Waitron box, it first asks Cloud
+whether that sign-in was tied to the box, and goes on to the box if it was. It does not automatically resend a consumed code or
 retrieve previously issued recovery codes. Regenerate codes with fresh authority
 if you need another set.
 
@@ -110,8 +111,9 @@ runtime configuration before enablement; preserve any keys needed by existing da
 
 Missing policy or unreadable secrets refuse factor operations. Password-only sign-in from an already recognised browser, passkeys and existing live sessions remain available, subject to the country enrollment requirement.
 Password fallback for a passkey account needs the configured challenge-attempt limit
-and the email outbox keys, even without an app. You can use the emailed code or a saved recovery code; an active
-app always takes priority. An enrolled
+and the email outbox keys, even without an app. You can use the emailed code or a saved recovery code, except that
+[connecting a box](waitron-integration-contract.md#connecting-a-box-without-the-passkey) needs the emailed code
+first; an active app always takes priority. An enrolled
 factor is never silently treated as absent. Cancellation of pending setup remains
 available with its exact live session and CSRF proof during a configuration outage.
 

@@ -200,7 +200,7 @@ ten-minute proof window described in the [authenticator guide](../../docs/authen
 An account's first passkey made for a waiting box can use that sign-in's emailed code instead.
 Registration completion rechecks its original session and security revision; it
 does not require that short window to remain fresh after authorisation. If you use a password
-while a passkey is enrolled, sign-in also requires an emailed six-digit code or a saved recovery code. With neither method enrolled, a new browser also needs the emailed code. Choose
+while a passkey is enrolled, sign-in also requires an emailed six-digit code or a saved recovery code; to connect a box, the emailed code comes first. With neither method enrolled, a new browser also needs the emailed code. Choose
 **Remember this browser (30 days)** only on a browser you control to use your password
 alone next time. The choice is unchecked by default; password reset forgets every
 recognised browser. An active

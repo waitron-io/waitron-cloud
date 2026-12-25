@@ -414,7 +414,8 @@ implementation or production evidence.
   services on a released Waitron box. A box's sign-in request lasts one hour, and the
   page returns to the box by itself when it ends (D773). An account's first passkey or app
   connects the box without a second sign-in. Without the passkey, the password and the
-  emailed code connect it, with a recovery code if any is unused. A first sign-in with one email
+  emailed code connect it, with a recovery code if any is unused; with an app, the password and
+  the app's code or a recovery code. A first sign-in with one email
   and one password is still to build.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
