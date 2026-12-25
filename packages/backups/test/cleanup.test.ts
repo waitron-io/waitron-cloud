@@ -226,10 +226,13 @@ test('while a copy is being deleted nobody can fail the kept copy, take over the
  };
  assert.equal((await v.pass()).last_error,null);assert.match(await takeover!,/^backup\./);assert.equal(await v.state(old),'0+0 gone');
 });
-test('the second look stops when the copy was released for a restore, is held by one, or is gone already',async()=>{
+test('the second look stops when the copy was released, is held by a restore, or is gone already',async()=>{
  const v=await venue(),old=await v.copy(40),kept=await v.copy(1);
  v.betweenLooks(async()=>{await v.failCheck(kept);assert.equal(await v.clean(),'0 backup.no_checked_copy');await v.restore(old);await v.recheck(kept);});
  assert.equal(await v.catalogue.cleanupOne(v.id),null);assert.equal(await v.state(old,kept),'1+1 listed, 1+1 listed');
+ const r=await venue(),released=await r.copy(40),good=await r.copy(1);
+ r.betweenLooks(async()=>{await r.failCheck(good);assert.equal(await r.clean(),'0 backup.no_checked_copy');await r.recheck(good);});
+ assert.equal(await r.catalogue.cleanupOne(r.id),null);assert.equal(await r.state(released),'1+1 listed');
  const w=await venue(),practice=await w.copy(5),mark=(deleting:boolean)=>sql("UPDATE backup_points SET deleting=$2,practice=true,keep_until=now()-interval '1 hour' WHERE id=$1",[practice,deleting]);
  await mark(true);w.betweenLooks(async()=>{await mark(false);await w.restore(practice);await mark(true);});
  assert.equal(await w.catalogue.cleanupOne(w.id),null);assert.equal(await w.state(practice),'1+1 marked');
