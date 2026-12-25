@@ -70,8 +70,8 @@ numbers and keeps the number as entered. For a new account, Cloud prepares an
 empty business in a new organisation, then names them and saves the tax number
 when you save the venue. A sole existing business with no tax number or venue
 can also qualify for setup services. If you registered your business on **Account**
-first, enter the setup details manually. Choose **Back to Waitron** to leave
-sign-in and try again from the box.
+first, enter the setup details manually. Choose **Cancel and return to
+Waitron** to leave sign-in and try again from the box.
 
 For **Connect** on an installed box, register a business on **Account** if
 needed, then start **Connect** again on your box.

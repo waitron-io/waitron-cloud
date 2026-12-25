@@ -32,7 +32,7 @@ export function factorQrCode(app:PortalApp){const f=app.authenticator;
     void QRCode.toCanvas(element,uri,{width:240,margin:4}).then(()=>{if(!element.isConnected||f.enrolment?.uri!==uri)element.width=0;}).catch(()=>{element.width=0;});
   })}></canvas>`;}
 export function confirmationField(app:PortalApp,label:string){const c=app.copy,f=app.authenticator;
-  return html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&f.error?c[f.error]:''} .label=${label} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending} .required=${app.connect.active}
+  return html`<wt-input name="factorConfirmation" .error=${f.requiredField==='confirmation'&&f.error?c[f.error]:''} .label=${label} .value=${f.confirmation} .autocomplete=${'one-time-code'} .disabled=${f.pending} .required=${app.connect.active} .inputMode=${app.connect.active?'numeric':''}
     @wt-change=${(e:CustomEvent<{value:string}>)=>{f.confirmation=e.detail.value;clearRequired(app,'confirmation',f.confirmation);}}></wt-input>`;}
 export function authenticatorAccountScreen(app:PortalApp){const c=app.copy,f=app.authenticator;
   const button=(label:string,action:'begin'|'activate'|'regenerate'|'remove'|'cancel')=>html`<wt-button id=${action==='begin'&&!f.status?.active?'factor-enable':nothing} .disabled=${f.pending||!!f.waiting} .loading=${f.pending}

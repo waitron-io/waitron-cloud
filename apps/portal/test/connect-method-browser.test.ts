@@ -26,6 +26,7 @@ async function device(t: {after(fn: () => Promise<void>): void}, {context, page}
 async function reachFirstMethod(kit: Awaited<ReturnType<typeof setup>>, {page}: Opened) {
   const request = await kit.start();
   await page.goto(request.authorizationUrl);
+  await page.getByRole('button', {name: c.connectCancel, exact: true}).waitFor();
   await kit.signIn(page);
   await heading(page, c.connectTitle);
   await page.getByRole('button', {name: c.connectUseApp, exact: true, disabled: false}).waitFor();
@@ -90,6 +91,7 @@ test('a cancelled passkey prompt leaves the page as it was, and the next one con
   await reachFirstMethod(kit, opened);
   await press(page, c.passkeyAdd);
   await page.getByText(c.passkeyCancelled, {exact: true}).waitFor();
+  await page.waitForFunction(() => document.activeElement?.id === 'passkey-add');
   await heading(page, c.connectTitle);
   assert.equal(calls.includes('/passkeys/registration/verify'), false);
   await press(page, c.passkeyAdd);
@@ -433,6 +435,26 @@ test('an account that already has a passkey adds another, then signs in with one
   assert.equal(await count(f, 'cloud_passkeys'), 2);
   await press(page, c.passkeySignIn);
   assert.ok((await returned(page)).get('code'));
+});
+
+test('the app button works while its key loads, and the key page names its font and says what copying did', async t => {
+  const {page} = await atFirstMethod(t);
+  let send!: () => void;
+  const held = new Promise<void>(resolve => { send = resolve; });
+  await page.route('**/api/account/authenticator/begin', async route => { await held; await route.continue(); });
+  await press(page, c.connectUseApp);
+  await page.waitForFunction(() => document.querySelector<HTMLElement & {loading: boolean}>('#factor-enable')?.loading);
+  assert.equal(await page.locator('#passkey-add').evaluate((button: HTMLElement & {loading: boolean}) => button.loading), false);
+  send();
+  await heading(page, c.connectAppTitle);
+  assert.match(await page.locator('.factor-secret').evaluate(key => getComputedStyle(key).fontFamily), /^ui-monospace/);
+  assert.equal(await page.locator('input[name=factorConfirmation]').getAttribute('inputmode'), 'numeric');
+  const line = page.locator('.connect-copied');
+  assert.deepEqual(await line.evaluate(p => [getComputedStyle(p).display, p.getBoundingClientRect().height]), ['block', 0]);
+  await page.evaluate(() => { navigator.clipboard.writeText = () => Promise.reject(new Error('No')); });
+  await press(page, c.connectAppCopy);
+  await line.filter({hasText: /\S/}).waitFor();
+  assert.equal(await line.textContent(), c.connectCopyFailed);
 });
 
 test('a wrong app code is said under its field, and the same key still connects', async t => {

@@ -185,8 +185,8 @@ summary { cursor: pointer; }
 .connect canvas { margin-inline: auto; }
 .connect h2 { font-size: 1.25rem; }
 .connect hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margin: .25rem 0 0; }
-.connect-copied:empty { display: none; }
-.factor-secret, .factor-codes code { overflow-wrap: anywhere; font-size: .9rem; }
+.connect-copied:empty { margin: 0; }
+.factor-secret, .factor-codes code { overflow-wrap: anywhere; font-family: var(--wt-font-family-mono); font-size: .9rem; }
 .factor-secret { display: block; }
 .factor-codes { padding-inline-start: 1.25rem; }
 .factor-codes li { margin-block: .5rem; }

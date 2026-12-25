@@ -64,6 +64,6 @@ function page(app: PortalApp, redLine: () => string) {
     ${keys.notice && keys.notice !== 'passkeyUnsupported' ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
     <wt-form-actions class="in-place" stacked .error=${refusal()}>
       ${canMakePasskey ? button(c.passkeyAdd, () => app.addPasskey(), {id: 'passkey-add', primary: true, loading: keys.actionPending}) : nothing}
-      ${f.status?.available === false ? nothing : button(c.connectUseApp, () => flow.openApp(), {id: 'factor-enable', primary: !canMakePasskey})}
+      ${f.status?.available === false ? nothing : button(c.connectUseApp, () => flow.openApp(), {id: 'factor-enable', primary: !canMakePasskey, loading: flow.opening})}
     </wt-form-actions>${cancel}`;
 }

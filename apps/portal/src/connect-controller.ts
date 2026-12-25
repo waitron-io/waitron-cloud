@@ -1,3 +1,4 @@
+import type {WtButton} from '@waitron-io/ui-core/components/wt-button';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import type {ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
@@ -18,6 +19,8 @@ export class ConnectController {
   prompted = false;
   /** Cloud refused the emailed code itself. */
   codeRefused = false;
+  /** The app's key is on its way. */
+  opening = false;
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
@@ -76,8 +79,19 @@ export class ConnectController {
     if (keys.notice === 'passkeyAdded') { this.tie(); await app.returnToSetup(); }
     else if (keys.error === 'actionProofUnavailable') await this.#prove(false, current);
     else if (keys.error) focusRedLine(app.root);
+    else if (keys.notice === 'passkeyCancelled') {
+      const button = app.root.querySelector<WtButton>('#passkey-add');
+      // It was switched off while the prompt was open.
+      await button?.updateComplete;
+      button?.focus();
+    }
   }
   async openApp() {
+    this.opening = true;
+    try { await this.#openApp(); }
+    finally { this.opening = false; this.#app.draw(); }
+  }
+  async #openApp() {
     const app = this.#app, f = app.authenticator, current = app.sameView();
     this.#offeredApp = true;
     this.copied = undefined;
@@ -184,7 +198,7 @@ export class ConnectController {
     const key = this.#app.authenticator.enrolment?.secret;
     if (!key) return;
     try { await navigator.clipboard.writeText(key); this.copied = 'venueDnsCopied'; }
-    catch { this.copied = 'venueDnsCopyFailed'; }
+    catch { this.copied = 'connectCopyFailed'; }
     this.#app.draw();
   }
   downloadCodes() {
