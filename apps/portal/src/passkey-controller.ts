@@ -190,7 +190,7 @@ export class PasskeyController {
     this.#failure(result, false, 'signIn'); this.#changed(); return false;
   }
 
-  async enrollAfterList() {
+  async enrollAfterList(setupPairing?: SetupPairingLink) {
     const generation = this.#generation, list = this.#listRead;
     // The list owns pending state until it finishes. Drop the click if the page or account changes while it waits.
     if (list) {
@@ -199,15 +199,17 @@ export class PasskeyController {
       try { await list; }
       finally { if (this.#enrollingAfter === list) this.#enrollingAfter = undefined; }
     }
-    if (generation === this.#generation) await this.enroll();
+    if (generation === this.#generation) await this.enroll(undefined, setupPairing);
   }
 
-  async enroll(_password?: string) {
+  /** With a box's request, the new passkey also connects the box. */
+  async enroll(_password?: string, setupPairing?: SetupPairingLink) {
     if (!this.#account || this.pending || this.waiting) return;
     const generation = this.#generation;
     const before = new Set(this.passkeys.map(passkey => passkey.id));
     this.pending = true; this.error = undefined; this.notice = undefined; this.#changed();
-    const options = await this.#request<RegistrationOptions>('/passkeys/registration/options', {});
+    const request = setupPairing ? {setupPairing} : {};
+    const options = await this.#request<RegistrationOptions>('/passkeys/registration/options', request);
     if (generation !== this.#generation) return;
     if (!options.ok) { this.pending = false; this.#failure(options, true, 'passkeyRegistrationRefused'); this.#changed(); return; }
     let response: RegistrationResponseJSON;
@@ -221,8 +223,9 @@ export class PasskeyController {
       this.#changed(); return;
     }
     if (generation !== this.#generation) return;
-    const result = await this.#request<PasskeySummary>('/passkeys/registration/verify', {ceremonyId: options.value.ceremonyId, response});
+    const result = await this.#request<PasskeySummary>('/passkeys/registration/verify', {ceremonyId: options.value.ceremonyId, response, ...request});
     if (generation !== this.#generation) return;
+    if (result.ok && setupPairing) { this.pending = false; this.notice = 'passkeyAdded'; this.#changed(); return; }
     if (!result.ok) this.#retryUntil = Math.max(this.#retryUntil, performance.now() + result.retryAfterMs);
     const listed = await this.#list(generation);
     if (generation !== this.#generation) return;

@@ -1,6 +1,7 @@
 import {createDemoOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
+import {hasSignInMethod} from './account-recovery-codes.ts';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
-import {resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
+import {IDLE_TIMEOUT_MS, resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
 import type {Pool, PoolClient} from 'pg';
 import {isPairingUuid, PairingError, type PairingV4Claims} from './pairing-proof.ts';
 import {BillingStore} from './billing-store.ts';
@@ -26,7 +27,9 @@ interface StartRow {
 }
 
 export interface SetupPairingContext { requestId: string; state: string; codeChallenge: string }
-export type SetupPairingSignIn = (client: PoolClient, session: SessionCredentials) => Promise<void>;
+type SetupSession = Pick<SessionCredentials, 'token' | 'accountId'>;
+export type SetupPairingSignIn = (client: PoolClient, session: SetupSession) => Promise<void>;
+export type SetupPairingFirstMethod = (client: PoolClient, session: SetupSession) => Promise<boolean>;
 
 interface Attempt {
   version: number;
@@ -98,6 +101,19 @@ function checkContext(row: Attempt, context: SetupPairingContext) {
 
 async function requireNotEnded(client: PoolClient, row: Attempt) {
   if (!row.redeemed_at && (row.cancelled_at || row.expires_at <= await now(client))) throw new SetupRequestEndedError();
+}
+
+/** Locks the request for a sign-in made after it started, while nobody has taken it. */
+async function openRequest(client: PoolClient, context: SetupPairingContext, setup: SetupPairingAccess, who: SetupSession) {
+  const row = await attempt(client, context.requestId, setup);
+  checkContext(row, context);
+  await requireNotEnded(client, row);
+  const session = (await client.query<SignIn>(`SELECT s.id,s.created_at,s.absolute_expires_at,
+    s.action_security_revision,c.password_hash FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
+    WHERE s.token_hash=$1 AND s.account_id=$2 AND s.ended_at IS NULL`,
+  [codeHash(who.token), who.accountId])).rows[0];
+  if (!session || row.cloud_session_id || session.created_at < row.started_at) throw unavailable();
+  return {row, session};
 }
 
 function statusView(requestId: string, row: Pick<Attempt, 'redeemed_at' | 'expires_at'>, accountEmail: string | null, provisional?: Registration | null) {
@@ -205,20 +221,22 @@ export class SetupPairingStore {
 
   signIn(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingSignIn {
     return async (client, credentials) => {
-      const row = await attempt(client, context.requestId, setup);
-      checkContext(row, context);
-      await requireNotEnded(client, row);
-      const session = (await client.query<SignIn>(`SELECT s.id,s.created_at,s.absolute_expires_at,
-        s.action_security_revision,c.password_hash FROM cloud_sessions s LEFT JOIN cloud_credentials c USING (account_id)
-        WHERE s.token_hash=$1 AND s.account_id=$2 AND s.ended_at IS NULL`,
-      [codeHash(credentials.token), credentials.accountId])).rows[0];
-      if (!session || row.cloud_session_id || session.created_at < row.started_at) throw unavailable();
+      const {row, session} = await openRequest(client, context, setup, credentials);
       if (row.intent !== null) await requireVerifiedAccount(client, credentials.accountId);
 
       // Pairing authority belongs to this request and gives the session no extra account permissions.
       await client.query(`UPDATE setup_pairing_attempts SET cloud_account_id=$2,cloud_session_id=$3,
         cloud_security_revision=$4,credential_hash=$5 WHERE id=$1`,
       [context.requestId, credentials.accountId, session.id, session.action_security_revision, credentialHash(session)]);
+    };
+  }
+
+  /** Whether this sign-in's emailed code also covers the account's first passkey or app. Lock the account first. */
+  firstMethod(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingFirstMethod {
+    return async (client, who) => {
+      if (await hasSignInMethod(client, who.accountId)) return false;
+      await openRequest(client, context, setup, who);
+      return true;
     };
   }
 
@@ -309,7 +327,11 @@ export class SetupPairingStore {
       if (onlyIfEnded && !expired && !row.cancelled_at) return {remainingMs};
       await client.query(`UPDATE setup_pairing_attempts SET cancelled_at=COALESCE(cancelled_at,clock_timestamp()),
         code_hash=NULL,code_expires_at=NULL WHERE id=$1`, [requestId]);
-      return returnToBox(row, requestId, {error: expired ? 'expired' : 'access_denied'});
+      // A request tied to a session that has ended could no longer connect, so nobody cancelled it.
+      const sessionEnded = !!row.cloud_session_id && !(await client.query(`SELECT 1 FROM cloud_sessions WHERE id=$1 AND ended_at IS NULL
+        AND absolute_expires_at>clock_timestamp() AND last_seen_at>clock_timestamp()-$2*interval '1 millisecond'`,
+      [row.cloud_session_id, IDLE_TIMEOUT_MS])).rowCount;
+      return returnToBox(row, requestId, {error: expired || sessionEnded ? 'expired' : 'access_denied'});
     });
   }
 

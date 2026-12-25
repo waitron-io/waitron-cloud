@@ -168,7 +168,7 @@ Use pairing version 4 for a configured, installed and unpaired test box with
 an existing Cloud account. The [setup pairing contract](superpowers/plans/2026-11-20-cloud-setup-pairing.md#1-connect-an-installed-test-box)
 sets the signed request formats and the same-tab sign-in round trip. The one-hour life and
 `pairing_expired` described [below](#test-box-sign-in-before-the-venue-form) replace that plan's
-ten minutes. Its redeem and status replies also carry `accountEmail` in the state `account_bound`. The box
+ten minutes. A first passkey or app made during the sign-in also counts as the proof that plan asks for. Its redeem and status replies also carry `accountEmail` in the state `account_bound`. The box
 sends its signed venue details after redeeming a short-lived Cloud code. Cloud
 files a new venue and preserves the matching business's billing address. If the
 account has one business in the venue's country with no tax number and no
@@ -198,6 +198,28 @@ To go back by itself, when its own hour is over or after `pairing_expired`, the 
 has ended. For a live one it changes nothing and answers `remainingMs`, the milliseconds left, because
 the device's clock may be wrong. A redeemed request gets `400 pairing_unavailable`. Without
 `onlyIfEnded`, the call cancels a live request.
+
+#### Connecting a box with a first passkey or app
+
+An account's first passkey or app connects the box as it is saved, without another sign-in. The
+portal page adds `setupPairing`, holding the request's `requestId`, `state` and `codeChallenge`, to
+these account calls:
+
+- `POST /login/email`: the code also counts as proof for a first method, and for nothing else,
+  while the request lives. `POST /action-proof/email` still offers a code to an account that signed
+  in without one, for example from a remembered browser.
+- `POST /passkeys/registration/options` and `POST /authenticator/begin`: Cloud accepts that proof
+  here.
+- `POST /passkeys/registration/verify` and `POST /authenticator/activate`: Cloud saves the method
+  and ties this session to the request in one transaction. Activating an app then keeps this session
+  and its cookies, and ends the others.
+
+Then ask `/api/account/pairing/authorize` for the return code. If Cloud cannot tie the request, it
+saves no method. It answers `400 pairing_expired` for an ended request and `400 pairing_unavailable`
+for one that another session holds or that started after this session, and when the account already
+has a passkey or app. For either app call, a session that
+has timed out gets `401 session_expired` and one that has ended gets `401 unauthenticated`. If the tied
+session ends before the return, cancelling the request sends the box `error=expired`.
 
 In every setup pairing format, signed redeem and status replies in the state `account_bound` carry
 `accountEmail`, the email address of the Cloud account that signed in.
@@ -248,7 +270,8 @@ optional port. Its host must be a `.local` name or a private IPv4 address
 path must be at most 253 characters. Cloud refuses any other address with
 `401 invalid_proof` and saves no request. Cloud
 binds the signed intent, request ID and box key to the same attempt. The account
-uses the existing signup and fresh sign-in flow. Redeem returns `account_bound`
+uses the existing signup and sign-in, and its first passkey or app
+[connects the box](#connecting-a-box-with-a-first-passkey-or-app). Redeem returns `account_bound`
 without a provisional venue. Complete sends `[countryCode, venueName, address,
 legalName]`, with the Spanish demo legal name `Waitron Demo S.L.`.
 

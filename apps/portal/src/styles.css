@@ -181,8 +181,12 @@ summary { cursor: pointer; }
 .authenticator { border-block-start: 1px solid var(--wt-color-border); margin-block-start: 1.25rem; padding-block-start: .5rem; }
 .factor-actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-block: 1rem; }
 .factor-proof-type { display: grid; gap: .3rem; }
-.authenticator canvas { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
-.factor-secret, .factor-codes code { overflow-wrap: anywhere; font-size: .9rem; }
+.authenticator canvas, .connect canvas { display: block; max-width: 100%; height: auto; margin-block: 1rem; }
+.connect canvas { margin-inline: auto; }
+.connect h2 { font-size: 1.25rem; }
+.connect hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margin: .25rem 0 0; }
+.connect-copied:empty { margin: 0; }
+.factor-secret, .factor-codes code { overflow-wrap: anywhere; font-family: var(--wt-font-family-mono); font-size: .9rem; }
 .factor-secret { display: block; }
 .factor-codes { padding-inline-start: 1.25rem; }
 .factor-codes li { margin-block: .5rem; }

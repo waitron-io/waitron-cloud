@@ -1,56 +1,15 @@
 import assert from 'node:assert/strict';
-import {createHash, generateKeyPairSync, randomBytes, randomUUID} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
 import {test} from 'node:test';
-import type {BrowserContext, Page} from 'playwright';
-import {SetupPairingStore, SignupStore} from '@waitron-cloud/registration';
-import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts';
+import type {Page} from 'playwright';
 import {actionTestTotp} from '../../../packages/registration/test/fixtures/action-proof.ts';
 import {translations} from '../src/locale.ts';
-import {addVirtualAuthenticator, completeBrowserEmail, prepareBrowserActionWindow, startPortalFixture} from './fixtures.ts';
+import {addVirtualAuthenticator, prepareBrowserActionWindow} from './fixtures.ts';
+import {returned, setup} from './setup-request-fixture.ts';
 
 const c = translations.en, password = 'A synthetic setup owner password';
-const redirectUri = 'https://box.example.test/cloud/pairing/callback';
 const minute = 60_000;
 
-async function setup(t: {after(fn: () => Promise<void>): void}) {
-  const publicKey = generateKeyPairSync('ed25519').publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
-  const f = await startPortalFixture(undefined, undefined,
-    {keys: {activeKeyId: 'browser', keys: {browser: 'ac'.repeat(32)}}, policy: emailLoginPolicy},
-    undefined, false, undefined, undefined, undefined, undefined, {publicKey, redirectUri});
-  t.after(() => f.close());
-  const email = `hour-${randomUUID()}@example.test`, signup = new SignupStore(f.db.pool, f.db.outbox);
-  await signup.request(email);
-  const mail = f.db.outbox.open((await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='verification'")).rows[0]);
-  assert.ok('token' in mail);
-  await signup.complete(mail.token, {password, organisationName: 'Café Sol', legalBusinessName: 'Sol SL', countryCode: 'ES'});
-  async function start() {
-    const requestId = randomUUID(), state = randomBytes(32).toString('base64url');
-    const {authorizationUrl} = await new SetupPairingStore(f.db.pool).start({origin: f.origin, requestId, publicKey,
-      issuedAt: Date.now(), action: 'start', args: [redirectUri, state, createHash('sha256').update(randomBytes(32)).digest('base64url')]});
-    return {requestId, authorizationUrl};
-  }
-  const expire = (requestId: string) => f.db.pool.query(`UPDATE setup_pairing_attempts
-    SET started_at=started_at-interval '1 hour',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1`, [requestId]);
-  async function open(context?: BrowserContext) {
-    context ??= await f.browser.newContext({locale: 'en'});
-    const page = await context.newPage(), calls: string[] = [];
-    page.setDefaultTimeout(8000);
-    page.on('request', request => { if (request.method() === 'POST') calls.push(new URL(request.url()).pathname.replace('/api/account', '')); });
-    await page.route('https://box.example.test/**', route => route.fulfill({contentType: 'text/plain', body: 'Waitron'}));
-    return {context, page, calls};
-  }
-  async function signIn(page: Page) {
-    await page.getByLabel(c.email).fill(email);
-    await page.locator('input[name=password]').fill(password);
-    await page.getByRole('button', {name: c.login, exact: true}).click();
-    await completeBrowserEmail(f, page, email);
-  }
-  return {f, start, expire, open, signIn};
-}
-async function returned(page: Page) {
-  await page.waitForURL(redirectUri + '?**');
-  return new URL(page.url()).searchParams;
-}
 const passkeyButton = (page: Page) => page.getByRole('button', {name: c.passkeySignIn, exact: true});
 
 test('a second sign-in never ends the first one\'s request; once it has ended the page returns to the box', async t => {
@@ -280,7 +239,7 @@ test('a return refused as unavailable is not tried again by itself', async t => 
   assert.equal(cancels(calls), 1);
 });
 
-test('pressing Back to Waitron still cancels a live request', async t => {
+test('pressing Cancel and return to Waitron still cancels a live request', async t => {
   const {start, open} = await setup(t);
   const {page} = await open(), {authorizationUrl} = await start();
   await page.goto(authorizationUrl);
@@ -288,23 +247,24 @@ test('pressing Back to Waitron still cancels a live request', async t => {
   assert.equal((await returned(page)).get('error'), 'access_denied');
 });
 
-async function fillAuthenticatorCode(f: Awaited<ReturnType<typeof startPortalFixture>>, page: Page) {
-  await page.getByRole('heading', {name: c.enrollmentRequiredTitle, exact: true}).waitFor();
-  await prepareBrowserActionWindow(f, page);
-  await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
+async function fillAuthenticatorCode(page: Page) {
+  await page.getByRole('heading', {name: c.connectTitle, exact: true}).waitFor();
+  await page.getByRole('button', {name: c.connectUseApp, exact: true}).click();
   const secret = await page.locator('.factor-secret').textContent();
   assert.ok(secret);
   await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(secret));
 }
 
 test('the recovery codes stay on screen after the hour until their button is pressed', async t => {
-  const {f, start, expire, open, signIn} = await setup(t);
-  const {page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  const {start, expire, open, signIn} = await setup(t);
+  const {context, page, calls} = await open(), {requestId, authorizationUrl} = await start();
+  const device = await addVirtualAuthenticator(context, page);
+  t.after(() => device.close());
   await page.clock.install();
   await page.goto(authorizationUrl);
   await signIn(page);
-  await fillAuthenticatorCode(f, page);
-  await page.getByRole('button', {name: c.factorActivate, exact: true}).click();
+  await fillAuthenticatorCode(page);
+  await page.getByRole('button', {name: c.continue, exact: true}).click();
   await page.locator('.factor-codes').waitFor();
   await expire(requestId);
   await page.clock.fastForward(61 * minute);
@@ -337,20 +297,22 @@ test('a request someone else used is forgotten after the hour, and signing in th
 
 for (const ending of ['restored', 'stopped'] as const)
   test(`a page leaving for a box that does not answer takes no presses until it is ${ending}`, async t => {
-    const {f, start, expire, open, signIn} = await setup(t);
+    const {start, expire, open, signIn} = await setup(t);
     const {context, page, calls} = await open(), {requestId, authorizationUrl} = await start();
+    const device = await addVirtualAuthenticator(context, page);
+    t.after(() => device.close());
     await page.route('https://box.example.test/**', () => { /* The box never answers. */ });
     let asked = 0;
     await page.route('**/api/account/pairing/cancel', route => asked++ ? route.abort() : route.continue());
     await page.clock.install();
     await page.goto(authorizationUrl);
     await signIn(page);
-    await fillAuthenticatorCode(f, page);
+    await fillAuthenticatorCode(page);
     const seen: string[] = [], both = new Promise<void>(resolve => page.on('console', message => {
       if (message.text().startsWith('reachable ') && seen.push(message.text()) === 2) resolve();
     }));
     // Playwright cannot run code in a page that is leaving, so the page presses and looks for itself.
-    await page.getByRole('button', {name: c.factorActivate, exact: true}).evaluate((button, restored) => {
+    await page.getByRole('button', {name: c.continue, exact: true}).evaluate((button, restored) => {
       (window as unknown as {navigation: EventTarget}).navigation.addEventListener('navigate', () => {
         const reachable = () => {
           const heading = document.querySelector('h1')!, box = heading.getBoundingClientRect();
@@ -373,7 +335,7 @@ for (const ending of ['restored', 'stopped'] as const)
     assert.deepEqual(seen, ['reachable false', `reachable ${ending === 'restored'}`]);
     const cdp = await context.newCDPSession(page);
     await cdp.send('Page.stopLoading');
-    await page.getByRole('button', {name: c.factorCancel, exact: true}).click({trial: true});
+    await page.getByRole('button', {name: c.connectAppBack, exact: true}).click({trial: true});
   });
 
 test('a signed-in page whose clock is wrong returns once Cloud says the request is live', async t => {
@@ -428,13 +390,18 @@ test('only a press that fails to return moves the focus', async t => {
 });
 
 test('a browser that prefers passkeys keeps the recovery codes on screen and offers a passkey afterwards', async t => {
-  const {f, start, open, signIn} = await setup(t);
+  const {f, open, signIn} = await setup(t);
   const {context, page, calls} = await open(), authenticator = await addVirtualAuthenticator(context, page);
   t.after(() => authenticator.close());
   await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
-  await page.goto((await start()).authorizationUrl);
+  await page.goto(f.origin + '/login');
   await signIn(page);
-  await fillAuthenticatorCode(f, page);
+  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await prepareBrowserActionWindow(f, page);
+  await page.getByRole('button', {name: c.factorEnable, exact: true}).click();
+  const secret = await page.locator('.factor-secret').textContent();
+  assert.ok(secret);
+  await page.locator('input[name=factorConfirmation]').fill(actionTestTotp(secret));
   calls.length = 0;
   const checked = page.waitForResponse(response => response.url().endsWith('/api/account/session') && response.status() === 401);
   await page.getByRole('button', {name: c.factorActivate, exact: true}).click();

@@ -7,7 +7,9 @@ import {consumeFactorProof, factorDigest, factorNow, FactorError,
   type ActiveFactor} from './password-login.ts';
 import {transaction} from './transaction.ts';
 import {requireAccountActionProof,invalidateAccountActionProof} from './account-action-proof.ts';
-import {createAccountRecoveryCodes,retireRecoveryCodesWithoutMethod} from './account-recovery-codes.ts';
+import type {SetupPairingFirstMethod,SetupPairingSignIn} from './setup-pairing.ts';
+import {PairingError} from './pairing-proof.ts';
+import {createAccountRecoveryCodes,hasSignInMethod,retireRecoveryCodesWithoutMethod} from './account-recovery-codes.ts';
 
 export interface FactorAuthority {token: string; csrfToken: string}
 export interface FactorManagementPolicy {pendingLifetimeMs: number; enrolmentAttempts: number}
@@ -83,11 +85,11 @@ export class AuthenticatorFactorStore {
     const id=(await client.query('SELECT id FROM cloud_sessions WHERE token_hash=$1 AND account_id=$2',[factorDigest(token),session.accountId])).rows[0].id;
     return {accountId:session.accountId,sessionId:id,deadline:new Date(session.expiresAt)};
   }
-  async #authority(client: PoolClient, a: FactorAuthority,completion:boolean): Promise<Context> {
+  async #authority(client: PoolClient, a: FactorAuthority,completion:boolean,firstMethod?:SetupPairingFirstMethod): Promise<Context> {
     if(typeof a.token!=='string' || !TOKEN.test(a.token)) throw new FactorManagementError();
     const candidate=(await client.query('SELECT account_id FROM cloud_sessions WHERE token_hash=$1',[factorDigest(a.token)])).rows[0];
     if(!candidate) throw new FactorManagementError();
-    const session=await requireAccountActionProof(client,a.token,a.csrfToken,!completion);
+    const session=await requireAccountActionProof(client,a.token,a.csrfToken,!completion,firstMethod);
     const password=(await client.query('SELECT password_hash,email FROM cloud_credentials WHERE account_id=$1',[session.accountId])).rows[0];
     const id=(await client.query('SELECT id FROM cloud_sessions WHERE token_hash=$1',[factorDigest(a.token)])).rows[0].id;
     const email=password.email;
@@ -97,10 +99,10 @@ export class AuthenticatorFactorStore {
     await resolveSession(client,a.token,{csrfToken:a.csrfToken,touch:false});
     return {client,...session,sessionId:id,deadline:new Date(session.expiresAt),email,fingerprint:factorDigest(password.password_hash),factor};
   }
-  async #run<T>(a: FactorAuthority, action:(context:Context)=>Promise<T>, pendingToken?:string):Promise<T> {
+  async #run<T>(a: FactorAuthority, action:(context:Context)=>Promise<T>, pendingToken?:string,firstMethod?:SetupPairingFirstMethod):Promise<T> {
     const result=await transaction(this.#pool,async client=>{
       let context:Context;
-      try {context=await this.#authority(client,a,pendingToken!==undefined);this.#policyReady();}
+      try {context=await this.#authority(client,a,pendingToken!==undefined,firstMethod);this.#policyReady();}
       catch(error) {const refusal=expected(error);if(refusal) return refusal;throw error;}
       let pending:Pending|undefined;
       if(pendingToken!==undefined) {
@@ -130,7 +132,7 @@ export class AuthenticatorFactorStore {
     if(result instanceof FactorManagementError) throw result;
     return result;
   }
-  async begin(a:FactorAuthority):Promise<{pendingToken:string;secret:string;uri:string;expiresAt:string}> {
+  async begin(a:FactorAuthority,firstMethod?:SetupPairingFirstMethod):Promise<{pendingToken:string;secret:string;uri:string;expiresAt:string}> {
     return this.#run(a,async c=>{
       const p=this.#policyReady(),secret=freshSecret(),id=randomUUID(),pendingToken=randomBytes(32).toString('base64url');
       const envelope=this.#encrypt(secret,c.accountId,c.factor.version+1,id),now=await factorNow(c.client);
@@ -143,19 +145,19 @@ export class AuthenticatorFactorStore {
       await resolveSession(c.client,a.token,{csrfToken:a.csrfToken,touch:false});
       const params=new URLSearchParams({secret,issuer:'Waitron Cloud',algorithm:'SHA1',digits:'6',period:'30'});
       return {pendingToken,secret,uri:`otpauth://totp/${encodeURIComponent(`Waitron Cloud:${c.email}`)}?${params}`,expiresAt:expiresAt.toISOString()};
-    });
+    },undefined,firstMethod);
   }
   async #lockSessions(c:Context,a:FactorAuthority):Promise<void> {
     await c.client.query('SELECT id FROM cloud_sessions WHERE account_id=$1 ORDER BY id FOR UPDATE',[c.accountId]);
     await resolveSession(c.client,a.token,{csrfToken:a.csrfToken,touch:false});
   }
-  async #changed(c:Context,initialEnrolment=false):Promise<void> {
-    await invalidateAccountActionProof(c.client,c.accountId,undefined,this.#outbox,initialEnrolment);
+  async #changed(c:Context,initialEnrolment=false,keptToken?:string):Promise<void> {
+    await invalidateAccountActionProof(c.client,c.accountId,keptToken,this.#outbox,initialEnrolment);
     await c.client.query('UPDATE cloud_factor_enrolments SET consumed_at=clock_timestamp() WHERE account_id=$1 AND consumed_at IS NULL',[c.accountId]);
     await c.client.query('UPDATE cloud_factor_login_challenges SET consumed_at=clock_timestamp() WHERE account_id=$1 AND consumed_at IS NULL',[c.accountId]);
-    await c.client.query('UPDATE cloud_sessions SET ended_at=clock_timestamp() WHERE account_id=$1 AND ended_at IS NULL',[c.accountId]);
+    await c.client.query('UPDATE cloud_sessions SET ended_at=clock_timestamp() WHERE account_id=$1 AND ended_at IS NULL AND token_hash IS DISTINCT FROM $2',[c.accountId,keptToken===undefined?null:factorDigest(keptToken)]);
   }
-  async activate(a:FactorAuthority,pendingToken:string,code:string):Promise<{status:'changed';active:true;recoveryCodes?:string[]}> {
+  async activate(a:FactorAuthority,pendingToken:string,code:string,setupSignIn?:SetupPairingSignIn):Promise<{status:'changed';active:true;recoveryCodes?:string[]}> {
     return this.#run(a,async c=>{
       const pending:Pending=(await c.client.query('SELECT * FROM cloud_factor_enrolments WHERE token_hash=$1',[factorDigest(pendingToken)])).rows[0];
       const version=c.factor.version+1;
@@ -166,11 +168,15 @@ export class AuthenticatorFactorStore {
         this.#keys,{kind:'totp',code},c.deadline);
       if(!deadline) throw new FactorManagementError(await factorNow(c.client)>=pending.expires_at?'setup_unavailable':'permission_denied');c.deadline=deadline;
       await this.#lockSessions(c,a);
-      const initialEnrolment=!c.factor.secret_envelope&&!(await c.client.query('SELECT 1 FROM cloud_passkeys WHERE account_id=$1',[c.accountId])).rowCount;
+      const initialEnrolment=!await hasSignInMethod(c.client,c.accountId);
+      if(setupSignIn&&!initialEnrolment)throw new PairingError('pairing_unavailable');
       await c.client.query('UPDATE cloud_authenticator_factors SET version=$2,secret_generation=$3,secret_envelope=$4 WHERE account_id=$1',[c.accountId,version,pending.id,envelope]);
       const previous=await c.client.query('SELECT 1 FROM cloud_factor_recovery_codes WHERE account_id=$1 AND consumed_at IS NULL LIMIT 1',[c.accountId]);
       const recoveryCodes=previous.rowCount?undefined:await createAccountRecoveryCodes(c.client,c.accountId);
-      await this.#changed(c,initialEnrolment);return {status:'changed',active:true,...(recoveryCodes?{recoveryCodes}:{})};
+      // The box is tied to the security number, so it has to go up first.
+      await this.#changed(c,initialEnrolment,setupSignIn&&a.token);
+      await setupSignIn?.(c.client,{token:a.token,accountId:c.accountId});
+      return {status:'changed',active:true,...(recoveryCodes?{recoveryCodes}:{})};
     },pendingToken);
   }
   async regenerate(a:FactorAuthority):Promise<{status:'changed';active:boolean;recoveryCodes:string[]}> {

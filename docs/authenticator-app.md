@@ -10,7 +10,8 @@ If your country service requires sign-in protection, you see **Set up sign-in
 protection** after signing in. Add a passkey or activate an authenticator app before
 opening your account. Starting or cancelling setup leaves access restricted. App
 activation still signs you out and shows new recovery codes once; save them and
-sign in again. A verified passkey opens your account immediately.
+sign in again. A verified passkey opens your account immediately. If you came from a
+Waitron box, your first passkey or app connects the box and you stay signed in.
 
 You can paste codes with spaces, such as `123 456`. The portal removes whitespace
 from authenticator and recovery codes, keeping recovery-code hyphens. Blank codes
@@ -25,13 +26,14 @@ its current code. The portal renders the QR locally. Save the ten recovery codes
 when they appear: each works once, and Cloud stores only their hashes. Setup secrets
 and recovery codes stay in the current tab; leaving or reloading clears them. Adding or replacing a method keeps your unused codes. If none remain when you activate an app, save the ten new codes shown. **New recovery codes** replaces an existing set. Removing your app keeps codes while a passkey remains. Removing your last method retires them.
 
-App activation, replacement, removal and code regeneration end every Cloud session.
+App activation, replacement, removal and code regeneration end every Cloud session,
+except that a first app that connects a box keeps the session that added it.
 Sign in again afterwards. Before changing security, verify once under **Verify it’s you**. Use an
 enrolled passkey, an app code or a saved recovery code. With no enrolled method,
 use the emailed code. The proof covers security changes for ten minutes in that
-signed-in session; ordinary sign-in does not count. A passkey change keeps this session’s original window and invalidates other
+signed-in session; ordinary sign-in does not count, except that its emailed code covers a first passkey or app that connects a box. A passkey change keeps this session’s original window and invalidates other
 windows and all pending proof requests. App activation, removal and code
-regeneration still sign you out. Starting app or passkey setup requires freshness;
+regeneration still sign you out, unless a first app connects a box. Starting any other app or passkey setup requires freshness;
 finishing the authorised setup rechecks your session and security changes, without
 requiring the ten-minute window to remain fresh.
 Starting replacement leaves the old factor active until you confirm the new one.
@@ -132,8 +134,8 @@ Recovery codes may also use four groups of eight characters separated by hyphens
 | POST `/action-proof/passkey/options` | Same session, CSRF and exact Origin | Browser authentication options bound to that session |
 | POST `/action-proof/passkey/verify` | Same session and CSRF, `ceremonyId` and authenticator `response` | 204; opens the window without another session |
 | GET `/authenticator` | Live session | `active`, `version`, `recoveryCodesRemaining`, `available` |
-| POST `/authenticator/begin` | Fresh proof window, live session and CSRF | Pending token, setup secret, URI and expiry |
-| POST `/authenticator/activate` | Pending token, new six-digit `code`, original live session and CSRF; unchanged security authority | Changed active status; ten codes only when none remain unused; clears cookies |
+| POST `/authenticator/begin` | Fresh proof window, or, for a first method, this session's emailed code while a box request lives; live session and CSRF | Pending token, setup secret, URI and expiry |
+| POST `/authenticator/activate` | Pending token, new six-digit `code`, original live session and CSRF; unchanged security authority | Changed active status; ten codes only when none remain unused; clears cookies unless it [connects a box](waitron-integration-contract.md#connecting-a-box-with-a-first-passkey-or-app) |
 | POST `/authenticator/regenerate` | Fresh proof window, live session and CSRF | Changed app status and ten new account codes; clears cookies |
 | POST `/authenticator/remove` | Fresh proof window, live session and CSRF | Changed inactive status; clears cookies |
 | POST `/authenticator/cancel` | Pending token, exact live session and CSRF | 204 |
@@ -145,7 +147,7 @@ login proof returns 401 `credentials_invalid`; invalid management authority retu
 be completed through a sign-in endpoint or moved to another session. Requests
 are limited to ten per IP per minute and twenty per account per five minutes;
 email guesses use the configured `challengeAttempts` limit. If setup has expired, been cancelled or been replaced,
-you receive 400 `setup_unavailable`: verify again if needed, then start setup again. A removal request for an inactive app, or code regeneration with no enrolled app or passkey, returns
+you receive 400 `setup_unavailable`: verify again if needed, then start setup again. On the pages that add your first passkey or app to connect a Waitron box, the page starts it again for you and shows a new key. A removal request for an inactive app, or code regeneration with no enrolled app or passkey, returns
 400 `factor_not_active`; use **Check authenticator settings** to refresh the status.
 Management requests refuse the obsolete `password` and `proof` fields with
 400 `invalid_input`; send the documented fields only. For example,

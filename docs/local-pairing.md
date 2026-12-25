@@ -59,8 +59,9 @@ Start sign-in again in the same tab, or wait until the first request ends, an ho
 after it started, before using another.
 Use a Cloud account with a passkey or authenticator app. If you need
 an account, choose **Create an account**. When the account is ready, sign in
-from the original setup tab and add a passkey or authenticator app. Sign in
-again with that method to return to Waitron. The request lasts one hour. When it
+from the original setup tab and add a passkey or authenticator app. Saving your first
+passkey returns you to Waitron. With an app, save the recovery codes and choose the button
+under them. You do not sign in again. The request lasts one hour. When it
 ends, the page returns to the box by itself, or after you confirm that you saved your
 recovery codes if they are on screen. Then start again from Waitron.
 The same tab returns to your box and Cloud files the saved venue under the
@@ -69,8 +70,8 @@ numbers and keeps the number as entered. For a new account, Cloud prepares an
 empty business in a new organisation, then names them and saves the tax number
 when you save the venue. A sole existing business with no tax number or venue
 can also qualify for setup services. If you registered your business on **Account**
-first, enter the setup details manually. Choose **Back to Waitron** to leave
-sign-in and try again from the box.
+first, enter the setup details manually. Choose **Cancel and return to
+Waitron** to leave sign-in and try again from the box.
 
 For **Connect** on an installed box, register a business on **Account** if
 needed, then start **Connect** again on your box.

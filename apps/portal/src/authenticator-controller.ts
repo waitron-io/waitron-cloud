@@ -53,7 +53,7 @@ export class AuthenticatorController {
     const recovery='emailRequired' in this.challenge&&!this.challenge.rememberBrowserAllowed&&this.proofKind==='recovery';
     if(!validCode(code,email&&!recovery?'totp':this.proofKind))return this.#required('factorCodeInvalid','proof');
     const generation=this.#start();if(generation===undefined)return false;
-    const body={challengeToken:this.challenge.challengeToken,...(email?{code,...(!recovery&&this.rememberBrowser?{rememberBrowser:true}:{})}:{proof:{kind:this.proofKind,code}}),...(setupPairing && (!email || recovery) ? {setupPairing} : {})};this.#clearInput();
+    const body={challengeToken:this.challenge.challengeToken,...(email?{code,...(!recovery&&this.rememberBrowser?{rememberBrowser:true}:{})}:{proof:{kind:this.proofKind,code}}),...(setupPairing ? {setupPairing} : {})};this.#clearInput();
     const result=await this.#request<{accountId:string}>(email?(recovery?'/login/recovery':'/login/email'):'/login/factor',body);
     if(generation!==this.#generation)return false;this.pending=false;
     if(result.ok){this.challenge=undefined;this.#changed();return 'authenticated';}
@@ -72,16 +72,16 @@ export class AuthenticatorController {
     this.enrolment=undefined;this.status=undefined;this.loaded=false;this.#clearInput();
     await this.load();
   }
-  #authority(){return {}; }
-  async begin(){if(!this.#account||this.loadAttempted&&!this.loaded)return;const body=this.#authority();if(!body)return;
+  #authority(setupPairing?:SetupPairingLink){return setupPairing?{setupPairing}:{};}
+  async begin(setupPairing?:SetupPairingLink){if(!this.#account||this.loadAttempted&&!this.loaded)return;const body=this.#authority(setupPairing);
     const generation=this.#start();if(generation===undefined)return;
     this.#clearInput();const result=await this.#request<FactorEnrolment>('/authenticator/begin',body);
     if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;
     if(result.ok)this.enrolment=result.value;else this.#managementFailure(result,true);this.#changed();}
-  async #change(action:'activate'|'remove'|'regenerate'):Promise<FactorChange|'reconcile'|false>{
+  async #change(action:'activate'|'remove'|'regenerate',setupPairing?:SetupPairingLink):Promise<FactorChange|'reconcile'|false>{
     const code=normaliseCode(this.confirmation);
     if(!this.#account||!this.status||this.loadAttempted&&!this.loaded||action==='activate'&&!this.enrolment)return false;
-    const authority=this.#authority();if(!authority)return false;
+    const authority=this.#authority(setupPairing);
     if(action==='activate'&&!code)return this.#required('factorCodeRequired','confirmation');
     if(action==='activate'&&!validCode(code,'totp'))return this.#required('factorConfirmationInvalid','confirmation');
     const generation=this.#start();if(generation===undefined)return false;
@@ -103,7 +103,7 @@ export class AuthenticatorController {
     if(result.status===0||result.status>=500){this.challenge=undefined;this.enrolment=undefined;this.loaded=false;this.loadAttempted=true;this.#changed();return 'reconcile';}
     this.#changed();return false;
   }
-  activate(){return this.#change('activate');}remove(){return this.#change('remove');}regenerate(){return this.#change('regenerate');}
+  activate(setupPairing?:SetupPairingLink){return this.#change('activate',setupPairing);}remove(){return this.#change('remove');}regenerate(){return this.#change('regenerate');}
   async cancel(){if(!this.#account||!this.enrolment)return;const generation=this.#start();if(generation===undefined)return;
     const pendingToken=this.enrolment.pendingToken;this.#clearInput();const result=await this.#request<void>('/authenticator/cancel',{pendingToken});
     if(generation!==this.#generation)return;this.pending=false;this.enrolment=undefined;if(!result.ok)this.#managementFailure(result);this.#changed();}

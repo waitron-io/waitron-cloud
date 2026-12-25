@@ -160,5 +160,6 @@ Cloud retains its own cookie names, random session tokens and PostgreSQL stores.
 The [authenticator guide](authenticator-app.md) defines the implemented password
 second step, account controls, separate key configuration and shared limits. Challenge
 tokens never grant session access. Password reset keeps the factor and saved codes;
-activation, replacement, removal and regeneration end all sessions. Passkeys remain
+activation, replacement, removal and regeneration end all sessions, except that a first app
+that connects a box keeps the session that added it. Passkeys remain
 independent. Production factor allowances and history retention require explicit policy.

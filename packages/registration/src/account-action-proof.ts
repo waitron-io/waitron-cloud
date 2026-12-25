@@ -6,6 +6,7 @@ import {transaction} from './transaction.ts';
 import {issueSignInCheck,signInCodeHash} from './sign-in-check.ts';
 import type {EmailOutbox} from './email-outbox.ts';
 import type {AccountLocale} from './account-input.ts';
+import type {SetupPairingFirstMethod} from './setup-pairing.ts';
 import {consumeFactorProof,factorNow,type FactorProof} from './password-login.ts';
 import {consumeAccountRecoveryCode} from './account-recovery-codes.ts';
 
@@ -23,11 +24,13 @@ export async function accountActionSession(client:PoolClient,token:string,csrfTo
   const row=(await client.query('SELECT action_security_revision FROM cloud_sessions WHERE token_hash=$1',[digest(token)])).rows[0];
   return {...session,securityRevision:row.action_security_revision as number};
 }
-export async function requireAccountActionProof(client:PoolClient,token:string,csrfToken:string,fresh=true){
+export async function requireAccountActionProof(client:PoolClient,token:string,csrfToken:string,fresh=true,firstMethod?:SetupPairingFirstMethod){
   const session=await accountActionSession(client,token,csrfToken);
+  // While a box's request lives, this session's emailed code still counts after the ten minutes, for a first method only.
+  const covered=await firstMethod?.(client,{token,accountId:session.accountId});
   const row=(await client.query(`SELECT action_proved_at>clock_timestamp()-interval '10 minutes'
-    AND action_proved_at<=clock_timestamp() AS fresh,action_credential_fingerprint,c.password_hash FROM cloud_sessions s JOIN cloud_credentials c ON c.account_id=s.account_id WHERE token_hash=$1`,[digest(token)])).rows[0];
-  if(!row?.action_credential_fingerprint||fresh&&!row.fresh)throw new AccountActionProofError();
+    AND action_proved_at<=clock_timestamp() AS fresh,action_credential_fingerprint,action_proof_method,c.password_hash FROM cloud_sessions s JOIN cloud_credentials c ON c.account_id=s.account_id WHERE token_hash=$1`,[digest(token)])).rows[0];
+  if(!row?.action_credential_fingerprint||fresh&&!row.fresh&&!(covered&&row.action_proof_method==='email'))throw new AccountActionProofError();
   if(!row.password_hash||row.action_credential_fingerprint!==digest(row.password_hash))throw new IdentityError('credentials_invalid');
   return session;
 }

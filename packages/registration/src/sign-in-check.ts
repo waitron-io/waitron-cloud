@@ -1,6 +1,6 @@
 import {createSession, IdentityError} from '@waitron-cloud/identity';
 import {PairingError} from './pairing-proof.ts';
-import type {SetupPairingSignIn} from './setup-pairing.ts';
+import type {SetupPairingFirstMethod,SetupPairingSignIn} from './setup-pairing.ts';
 import {transaction} from './transaction.ts';
 import {consumeAccountRecoveryCode} from './account-recovery-codes.ts';
 import {createHash, randomBytes, randomInt} from 'node:crypto';
@@ -49,7 +49,7 @@ export async function issueSignInCheck(client: PoolClient, outbox: EmailOutbox |
   return {kind:'email',challengeToken:token,expiresAt,...(input.rememberBrowserAllowed?{rememberBrowserAllowed:true as const}:{})};
 }
 
-export async function completeSignInCheck(pool: Pool, token: string, code: string, remember = false, method:'email'|'recovery' = 'email', setupSignIn?:SetupPairingSignIn): Promise<RememberedCredentials> {
+export async function completeSignInCheck(pool: Pool, token: string, code: string, remember = false, method:'email'|'recovery' = 'email', setupSignIn?:SetupPairingSignIn, firstMethod?:SetupPairingFirstMethod): Promise<RememberedCredentials> {
   if (typeof token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new SignInCheckError();
   const result = await transaction(pool,async client => {
     const tokenHash = digest(token);
@@ -73,6 +73,9 @@ export async function completeSignInCheck(pool: Pool, token: string, code: strin
       await client.query('UPDATE cloud_sign_in_checks SET consumed_at=clock_timestamp() WHERE token_hash=$1',[tokenHash]);
       const credentials = await createSession(client,candidate.account_id);
       if (method === 'recovery') await setupSignIn?.(client, credentials);
+      // Without a time this proves nothing else: other actions still ask for a fresh code.
+      if (method === 'email' && await firstMethod?.(client, credentials))
+        await client.query("UPDATE cloud_sessions SET action_proof_method='email',action_credential_fingerprint=$2 WHERE token_hash=$1",[digest(credentials.token),check.password_fingerprint]);
       const passkeys=remember?await client.query('SELECT 1 FROM cloud_passkeys WHERE account_id=$1 LIMIT 1',[candidate.account_id]):undefined;
       const browserToken=method==='email'&&remember&&!passkeys?.rowCount?await rememberBrowser(client,candidate.account_id):undefined;
       if ((await client.query('SELECT clock_timestamp() >= $1::timestamptz AS expired',[check.expires_at])).rows[0].expired) throw new SignInCheckError();

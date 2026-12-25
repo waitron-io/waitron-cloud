@@ -8,7 +8,7 @@ import {
   type AuthenticationResponseJSON,
   type RegistrationResponseJSON,
 } from '@waitron-cloud/registration';
-import {setupPairingSignIn,type SetupPairingAccess} from './pairing.ts';
+import {setupPairingRequest,type SetupPairingAccess} from './pairing.ts';
 import { AccountHttpError } from './errors.ts';
 import { readSessionCookie, writeSessionCookies } from './cookies.ts';
 import { readBoundedJsonObject } from './request.ts';
@@ -44,13 +44,13 @@ export async function passkeyResponse(c: Context, options: Options): Promise<Res
         {scope: 'passkey-auth-verify-ip', subject: options.ip, limit: 10, windowSeconds: 60},
         {scope: 'passkey-auth-verify-ceremony', subject: ceremonyId, limit: 5, windowSeconds: 300},
       ]);
-      const setupSignIn = setupPairingSignIn(options.pool, options.setupPairing, body.setupPairing);
+      const setupSignIn = setupPairingRequest(options.pool, options.setupPairing, body.setupPairing)?.signIn;
       const session = await options.store.authenticate(ceremonyId, response, setupSignIn);
       writeSessionCookies(c, options.secure, session);
       return c.json({accountId: session.accountId});
     }
     exact(body, path === '/registration/verify' ? ['ceremonyId', 'response']
-      : path === '/remove' ? ['id'] : []);
+      : path === '/remove' ? ['id'] : [], path !== '/remove' && options.setupPairing ? ['setupPairing'] : []);
     const registrationCeremony = path === '/registration/verify' ? uuid(body.ceremonyId) : undefined;
     const registrationResponse = path === '/registration/verify' ? registration(body.response) : undefined;
     const removalId = path === '/remove' ? uuid(body.id) : undefined;
@@ -58,10 +58,12 @@ export async function passkeyResponse(c: Context, options: Options): Promise<Res
     const live = await transaction(options.pool, client => resolveSession(client, token, {csrfToken, touch: false}));
     await options.consume([{scope: 'passkey-manage-account', subject: live.accountId, limit: 20, windowSeconds: 300}]);
     if (path === '/registration/options') {
-      return c.json(await options.store.registrationOptions(token, csrfToken));
+      return c.json(await options.store.registrationOptions(token, csrfToken,
+        setupPairingRequest(options.pool, options.setupPairing, body.setupPairing)?.firstMethod));
     }
     if (path === '/registration/verify') {
-      return c.json(await options.store.verifyRegistration(token, csrfToken, registrationCeremony!, registrationResponse!), 201);
+      return c.json(await options.store.verifyRegistration(token, csrfToken, registrationCeremony!, registrationResponse!,
+        setupPairingRequest(options.pool, options.setupPairing, body.setupPairing)?.signIn), 201);
     }
     await options.store.remove(token, csrfToken, removalId!);
     return c.body(null, 204);

@@ -77,6 +77,7 @@ test('email verification continues the Add request once', async () => {
     await input.press('Enter');
     await page.locator('.action-proof [role=alert]').waitFor();
     assert.equal((await f.db.pool.query('SELECT count(*) FROM cloud_passkeys WHERE account_id=$1', [id])).rows[0].count, '0');
+    await page.getByRole('button', {name: 'Email a code', exact: true}).waitFor();
     await input.fill(code);
     await input.press('Enter');
     await page.getByText('Your passkey was added.', {exact: true}).waitFor();

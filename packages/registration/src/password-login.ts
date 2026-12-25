@@ -6,7 +6,7 @@ import {issueSignInCheck, completeSignInCheck, recognisedBrowser, SignInCheckErr
 import type {EmailOutbox} from './email-outbox.ts';
 import type {AccountLocale} from './account-input.ts';
 import {PairingError} from './pairing-proof.ts';
-import type {SetupPairingSignIn} from './setup-pairing.ts';
+import type {SetupPairingFirstMethod,SetupPairingSignIn} from './setup-pairing.ts';
 import {transaction} from './transaction.ts';
 import {consumeAccountRecoveryCode} from './account-recovery-codes.ts';
 
@@ -117,7 +117,7 @@ export class PasswordLoginStore {
     if(result instanceof Error)throw result;
     return result;
   }
-  completeEmailCheck(token: string, code: string, remember = false) { return completeSignInCheck(this.#pool,token,code,remember); }
+  completeEmailCheck(token: string, code: string, remember = false, firstMethod?: SetupPairingFirstMethod) { return completeSignInCheck(this.#pool,token,code,remember,'email',undefined,firstMethod); }
   completeRecoveryCheck(token:string,code:string,setupSignIn?:SetupPairingSignIn) { return completeSignInCheck(this.#pool,token,code,false,'recovery',setupSignIn); }
   async complete(token: string, proof: FactorProof, setupSignIn?: SetupPairingSignIn): Promise<SessionCredentials> {
     if (typeof token !== 'string' || !TOKEN.test(token)) throw new FactorError();

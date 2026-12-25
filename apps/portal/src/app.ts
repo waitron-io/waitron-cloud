@@ -17,6 +17,7 @@ import type {BackupDownload} from './backup-types.ts';
 import {InstallationController} from './installation-controller.ts';
 import { PairingController } from './pairing-controller.ts';
 import {PasskeyController} from './passkey-controller.ts';
+import {ConnectController} from './connect-controller.ts';
 import {AccountSecurityController} from './account-security-controller.ts';
 import {BillingController} from './billing-controller.ts';
 import {DiagnosticController} from './diagnostic-controller.ts';
@@ -34,7 +35,7 @@ import {SentReportsController} from './sent-reports-controller.ts';
 import {StaffHistoryController} from './staff-history-controller.ts';
 import {CountryFeatureRequestsController} from './country-feature-requests-controller.ts';
 export type Fields = {email: string; password: string};
-type PasskeyAddRequest = {accountId: string};
+type PasskeyAddRequest = {accountId: string; app?: boolean};
 const emailRequestDocument = (path: string) => path === '/signup' || path === '/forgot-password';
 const operatorVenuesPath='/operator/venues';
 
@@ -80,6 +81,7 @@ export class PortalApp {
   authenticator: AuthenticatorController;
   actionProof:AccountActionProofController;
   factorCodes: string[] = [];
+  readonly connect = new ConnectController(this);
   billing: BillingController;
   diagnostics: DiagnosticController;
   cloudActions:CloudActionsController;
@@ -125,7 +127,7 @@ export class PortalApp {
         if(this.actionProof.status?.freshUntil&&(this.backups.downloadError==='actionProofUnavailable'||this.backups.downloadError==='snapshotDownloadProof'))this.backups.downloadError=undefined;
       }
       this.draw();
-    });
+    },this.#request);
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
     this.passkeyFirst = this.passkeys.preferred;
@@ -194,8 +196,8 @@ export class PortalApp {
       this.operatorVenues.account(undefined);
       this.draw();
     });
-    document.addEventListener('keydown', event => { if (this.sessionPage) void this.session.activity(event); }, true);
-    document.addEventListener('pointerdown', event => { if (this.sessionPage) void this.session.activity(event); });
+    document.addEventListener('keydown', event => { if (this.sessionPage || this.connect.active) void this.session.activity(event); }, true);
+    document.addEventListener('pointerdown', event => { if (this.sessionPage || this.connect.active) void this.session.activity(event); });
     if (this.turnstileSiteKey) window.addEventListener('pagehide', () => {
       this.#pageHidden = true;
       this.turnstileToken = '';
@@ -250,6 +252,7 @@ export class PortalApp {
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
     this.#resumeSetup(state);
+    const signInAgain = this.connect.signInAgain(state);
     if (state.kind !== 'authenticated' || this.#passkeyAddRequest?.accountId !== state.accountId) {
       this.#passkeyAddRequest = undefined;
     }
@@ -317,11 +320,12 @@ export class PortalApp {
       if (state.expired || signedOut) { this.notice = state.expired ? 'sessionExpired' : 'signedOut'; this.draw(); }
     }
     else this.draw();
+    if (signInAgain) this.focusHeading();
     this.#offerPasskeys();
   }
   #resumeSetup(state = this.session.state) {
     if (this.path !== '/login' || !this.setupPairing || this.#setupEnded || state.kind !== 'authenticated'
-      || state.enrollmentRequired || this.#setupEnrollment || this.#setupResumeAttempted) return;
+      || state.enrollmentRequired || this.connect.enrolling || this.connect.tied || this.#setupResumeAttempted) return;
     this.#setupResumeAttempted = true;
     void this.returnToSetup(false, true);
   }
@@ -343,11 +347,10 @@ export class PortalApp {
     return !!this.accountPage || ['/connect', '/recover', '/operator/actions',operatorVenuesPath].includes(this.path);
   }
   get copy() { return translations[this.locale]; }
-  get #setupEnrollment() { return this.path === '/login' && history.state?.setupEnrollment === true; }
   get enrollmentPage() {
     const state = this.session.state;
     if(this.ownerRecovery?.stage==='cancel'||this.ownerRecovery?.stage==='cancelled')return false;
-    return state.kind === 'authenticated' && (this.setupPairing ? this.#setupEnrollment : state.enrollmentRequired === true);
+    return state.kind === 'authenticated' && (this.setupPairing ? this.connect.enrolling : state.enrollmentRequired === true);
   }
   get completion() { return (this.path === '/signup' && !!this.link.token) || this.path === '/reset-password'; }
   get operation() {
@@ -407,7 +410,7 @@ export class PortalApp {
       case 'staffEmailTitle': return this.session.waiting;
     }
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
-    return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting) : 0);
+    return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
   }
   draw() {
     this.remote.expireForward();
@@ -416,11 +419,13 @@ export class PortalApp {
     document.documentElement.lang = this.locale;
     const title = this.title(); document.title = `${title} · Waitron Cloud`;
     render(screen(this), this.root);
+    if (this.connect.active) this.connect.settle();
     clearTimeout(this.#timer);
     if (this.waiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
   }
   title(): string {
     const c = this.copy;
+    if (this.connect.active) return this.connect.title();
     if (this.enrollmentPage) return c.enrollmentRequiredTitle;
     if (this.path === '/login' && this.factorCodes.length) return c.factorCodesTitle;
     if (this.path === '/login' && this.authenticator.challenge) return 'emailRequired' in this.authenticator.challenge?(this.authenticator.proofKind==='recovery'&&!this.authenticator.challenge.rememberBrowserAllowed?c.factorRecovery:c.emailCheckTitle):c.factorTitle;
@@ -481,7 +486,7 @@ export class PortalApp {
     const waitForSession = accountPage === 'venues' ? !this.installations.loaded
       : accountPage === 'account' || accountPage === 'billing' || accountPage === 'remoteAccess' || accountPage === 'staffHistory' || path === '/connect' || path === '/recover';
     this.#routeEntrySession = waitForSession ? session : undefined;
-    this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = [];
+    this.passkeys.fence(); this.security.fence(); this.authenticator.fence(); this.factorCodes = []; this.connect.reset();
     // Only failed preferences need a new navigation attempt; pending work keeps its attempt.
     if(!this.alerts.pending&&!this.alerts.loaded)this.alerts.loadAttempted=false;
     if(!this.translationConsent.pending&&!this.translationConsent.loaded)this.translationConsent.loadAttempted=false;
@@ -750,12 +755,12 @@ export class PortalApp {
     if (!this.#setupReturn && this.#setupReturnHeld()) return false;
     this.#setupReturn ??= this.#askEndedSetup(this.setupPairing!, press).finally(() => { this.#setupReturn = undefined; });
     const live = await this.#setupReturn;
-    if (press && !live && this.error === 'pairUnavailable') this.#focusRefusal();
+    if (press && !live && this.error) this.#focusRefusal();
     return live;
   }
   #setupReturnHeld() {
     // Recovery codes are shown once, so only their own button leaves the page.
-    if (this.factorCodes.length) return true;
+    if (this.factorCodes.length && !this.connect.codesSaved) return true;
     if (!this.pending && !this.authenticator.pending) return false;
     this.#watchSetup(1000);
     return true;
@@ -781,6 +786,7 @@ export class PortalApp {
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, true)) return false;
     this.error = 'pairUnavailable'; this.returnRow = 'back';
     if (!reply.ok && reply.code === 'pairing_unavailable') {
+      if (this.connect.active) this.error = 'connectTaken';
       // Someone else's sign-in used it, so this is now an ordinary sign-in page.
       forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;
     } else if (!reply.ok && (reply.status === 0 || reply.status === 429 || reply.status >= 500)) this.#watchSetup(30_000);
@@ -788,8 +794,9 @@ export class PortalApp {
     return false;
   }
   #request: typeof accountRequest = async <T>(...args: Parameters<typeof accountRequest>) => {
-    const reply = await accountRequest<T>(...args);
+    const reply = await accountRequest<T>(...args); this.connect.heard(args[0], reply);
     if (!reply.ok && reply.code === 'pairing_expired') { this.#setupEndsAt = 0; this.#watchSetup(); }
+    if (!reply.ok && reply.status === 401 && this.enrollmentPage && this.setupPairing) void this.session.check({fresh: true});
     return reply;
   };
   #goToBox({requestId, state}: SetupPairingLink, returnUrl: string, cancel: boolean) {
@@ -823,6 +830,8 @@ export class PortalApp {
     if (route !== this.#route) return;
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, cancel)) return;
     this.pending = false;
+    // The method is saved, but its session has ended: the box is told, and a new sign-in there uses the method.
+    if (!reply.ok && reply.status === 401 && !cancel && this.connect.tied) { await this.returnToSetup(true); return; }
     if (!resume) { this.error = 'pairUnavailable'; this.returnRow = cancel ? 'back' : passkey ? 'passkey' : undefined; }
     this.draw();
     if (!resume) this.#focusRefusal();
@@ -830,7 +839,7 @@ export class PortalApp {
   async #factorLoginResult(result:'authenticated'|'factor'|'reconcile'|false,route:number,previouslyAnonymous:boolean,bindsSetup=false) {
     if (this.setupPairing && (result === 'authenticated' || result === 'reconcile')) {
       if (bindsSetup) { await this.returnToSetup(); return; }
-      // An email or password-only session can enrol a stronger method. It cannot authorize the box.
+      // An email or password-only session can enrol a stronger method. It connects the box only by saving the account's first method.
       history.replaceState({...history.state, setupEnrollment: true}, '', location.pathname);
       this.#setupResumeAttempted = true;
       this.session.dispose(); this.session = this.#session();
@@ -957,14 +966,11 @@ export class PortalApp {
     await this.operatorVenues.set(venue);
     if(this.operatorVenues.error==='cloudActionsProofRequired')await this.#requireActionProof();
   }
-  #sameAccountRoute(route: number, accountId: string | undefined) {
-    return route === this.#route && this.session.state.kind === 'authenticated' && this.session.state.accountId === accountId;
-  }
   async #requireActionProof(add?: PasskeyAddRequest) {
-    const route = this.#route, account = this.session.state.kind === 'authenticated' ? this.session.state.accountId : undefined;
+    const current = this.sameView();
     this.#passkeyAddRequest = add;
     const proved = await this.actionProof.ensure();
-    if (!this.#sameAccountRoute(route, account) || (add && add !== this.#passkeyAddRequest)) return false;
+    if (!current() || (add && add !== this.#passkeyAddRequest)) return false;
     if (proved) {
       if (add) this.#passkeyAddRequest = undefined;
       return true;
@@ -973,7 +979,22 @@ export class PortalApp {
     this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
     return false;
   }
-  get verifyingToAddPasskey() { return !!this.#passkeyAddRequest; }
+  get verifyingToAddPasskey() { return !!this.#passkeyAddRequest && !this.#passkeyAddRequest.app; }
+  get provingFirstMethod() { return !!this.#passkeyAddRequest; }
+  /** Asks for the emailed code that this session has not given yet, then goes on with the passkey or the app. */
+  proveFirstMethod(app: boolean) {
+    if (this.session.state.kind !== 'authenticated') return;
+    this.passkeys.error = this.authenticator.error = undefined;
+    this.#passkeyAddRequest = {accountId: this.session.state.accountId, app};
+    this.draw();
+    this.root.querySelector<HTMLElement>('#action-proof-heading')?.focus();
+  }
+  stopProvingFirstMethod() { this.#passkeyAddRequest = undefined; }
+  /** Says later whether the page and the account are still the same. */
+  sameView() {
+    const route = this.#route, account = this.session.state.kind === 'authenticated' ? this.session.state.accountId : undefined;
+    return () => route === this.#route && this.session.state.kind === 'authenticated' && this.session.state.accountId === account;
+  }
   async proveWithCode(method: 'email' | 'app' | 'recovery') {
     const route=this.#route,add = this.#passkeyAddRequest;
     const proved = await this.actionProof.verify(method);
@@ -982,14 +1003,14 @@ export class PortalApp {
     await this.#continuePasskeyAdd(add, proved);
   }
   async proveWithPasskey() {
-    const route = this.#route, account = this.session.state.kind === 'authenticated' ? this.session.state.accountId : undefined;
+    const current = this.sameView();
     const add = this.#passkeyAddRequest;
     const result = await this.passkeys.signIn(false, true);
-    if (!this.#sameAccountRoute(route, account)) return;
+    if (!current()) return;
     this.passkeys.error = undefined;
     this.passkeys.notice = undefined;
     await this.actionProof.load();
-    if (!this.#sameAccountRoute(route, account)) return;
+    if (!current()) return;
     const proved = !!result && !!this.actionProof.status?.freshUntil;
     if(proved)this.backups.resumeDownloadProof();
     if (!proved) this.actionProof.error = 'actionProofUnavailable';
@@ -1000,7 +1021,9 @@ export class PortalApp {
   async #continuePasskeyAdd(add: PasskeyAddRequest | undefined, proved: boolean) {
     if (!proved || !add || add !== this.#passkeyAddRequest) return;
     this.#passkeyAddRequest = undefined;
-    await this.#enrollPasskey(true);
+    if (add.app) await this.connect.openApp();
+    else if (this.connect.active) await this.connect.addPasskey();
+    else await this.#enrollPasskey(true);
   }
   async refreshPasskeys() {
     const route = this.#route;
@@ -1010,22 +1033,20 @@ export class PortalApp {
   async addPasskey() {
     this.readFields();
     if (this.session.state.kind !== 'authenticated') return;
-    if (await this.#requireActionProof({accountId: this.session.state.accountId})) await this.#enrollPasskey();
+    if (this.connect.active) await this.connect.addPasskey();
+    else if (await this.#requireActionProof({accountId: this.session.state.accountId})) await this.#enrollPasskey();
   }
   async #enrollPasskey(continued = false) {
-    const route = this.#route, account = this.session.state.kind === 'authenticated' ? this.session.state.accountId : undefined;
+    const current = this.sameView();
     await this.passkeys.enrollAfterList();
-    if (!this.#sameAccountRoute(route, account)) return;
+    if (!current()) return;
     const retry = continued && this.passkeys.notice === 'passkeyCancelled';
     if (retry) { this.passkeys.notice = 'passkeyAddAgain'; this.draw(); }
     await this.actionProof.load();
-    if (!this.#sameAccountRoute(route, account)) return;
-    if (this.setupPairing && this.#setupEnrollment && this.passkeys.notice === 'passkeyAdded') {
-      this.navigate('/login');
-      return;
-    }
+    if (!current()) return;
+    if (this.setupPairing && this.connect.enrolling && this.passkeys.notice === 'passkeyAdded') { this.navigate('/login'); return; }
     if (this.session.state.kind === 'authenticated' && this.session.state.enrollmentRequired) await this.session.check({fresh: true});
-    if (!continued || !this.#sameAccountRoute(route, account)) return;
+    if (!continued || !current()) return;
     if (retry) this.root.querySelector<HTMLElement>('#passkey-add')?.focus();
     else if (this.passkeys.notice === 'passkeyAdded') this.root.querySelector<HTMLElement>('#passkey-feedback')?.focus();
   }

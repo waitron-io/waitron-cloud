@@ -88,6 +88,7 @@ export class LifecycleStore {
    const {organisation_id:organisationId,legal_business_id:businessId}=venue;
 
    // Pairing and recovery lock their requests before the organisation, venue or installation.
+   // A first passkey or app locks an organisation with a pending handover before the request it ties, which must be open; this deletes finished ones.
    await client.query(`DELETE FROM setup_pairing_attempts WHERE intent='waitron-cloud-pair-demo-v1'
     AND result->>'venueId'=$1`,[venueId]);
    await client.query('DELETE FROM connection_requests WHERE legal_business_id=$1',[businessId]);

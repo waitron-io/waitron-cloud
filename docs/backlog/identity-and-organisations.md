@@ -25,7 +25,7 @@ checked locally, in English and Spanish. The package guides and tests describe t
   backup's matching key set. Spain's sign-in policy is chosen
   ([operator guide](../authenticator-app.md)); no production key configuration is selected. Session cleanup keeps factor-referenced rows until
   a separate retention policy is approved. Password reset keeps the factor, and factor changes
-  end every session (approved policy).
+  end every session (approved policy), except that a first app that connects a box keeps its own.
 - **Recovery for legacy accounts.** Define it separately for unverified and passwordless
   accounts.
 - **Support and platform roles.** Define the platform role, eligibility and action catalogues,
