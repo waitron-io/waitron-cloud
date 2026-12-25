@@ -188,7 +188,7 @@ export class RelayWorker {
     paid=reserved.paid;
    }catch(e){if(e instanceof RelayError&&e.code==='grant_unavailable')authorised=false;else throw e;}
    // The message identity and grant locks cover the sealed recipient used to choose the provider lock.
-   const grant=authorised&&(await c.query('SELECT management_origin,venue_id FROM relay_grants WHERE id=$1',[candidate.grant_id])).rows[0];
+   const grant=authorised&&(await c.query('SELECT management_origin,venue_id,environment FROM relay_grants WHERE id=$1',[candidate.grant_id])).rows[0];
    let content:RelayContent|undefined;
    const payload=grant&&(await c.query<{payload:Buffer|null}>(`SELECT payload FROM relay_messages
     WHERE installation_id=$1 AND message_id=$2 AND state='queued' AND claim_id=$3
@@ -199,7 +199,7 @@ export class RelayWorker {
       opened.grantRevision===candidate.grant_revision&&opened.class===candidate.class&&paidRelayMessage(opened)===paid)content=opened;
    }catch{/* The queue row is checked again before settling unreadable payloads. */}
    const trial=this.#trial;
-   const ses=(!paid||this.#allowPaidSes)&&this.#ses&&(!trial||(grant&&grant.venue_id===trial.venueId&&candidate.installation_id===trial.installationId&&
+   const ses=(!paid||this.#allowPaidSes||grant?.environment==='production')&&this.#ses&&(!trial||(grant&&grant.venue_id===trial.venueId&&candidate.installation_id===trial.installationId&&
     content?.recipient===trial.recipient))?this.#ses:undefined;
    const usesSesSmtp=this.#usesSesSmtp&&!!ses;
    await c.query(legacySuppressionLock);

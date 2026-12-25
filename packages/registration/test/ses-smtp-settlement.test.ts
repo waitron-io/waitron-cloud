@@ -485,6 +485,40 @@ for(const [label,code,venueIdentity] of [['fresh',250,true],['other account',250
   }finally{await smtp?.close();await f.close();}
 });
 
+async function liveInvoice(){
+ const f=await relayFixture(),smtp=await tlsSmtp(),venue=await f.venue(undefined,true),recipient='guest@example.test';
+ const {body,detached}=invoice({version:1,messageId:randomUUID(),grantId:venue.grant.id,grantRevision:venue.grant.revision,
+  class:'password_reset',recipient,displayName:'Ana',locale:'es-ES',timeZone:'Europe/Madrid',
+  expiresAt:new Date(Date.now()+1800000).toISOString(),token:''});
+ assert.equal((await f.messages.execute('email-submit',venue.proof('email-submit',body),detached)).created,true);
+ const scope={venueId:venue.grant.venueId,installationId:venue.installation,recipient,from:smtpConfig.from};
+ return {f,smtp,scope,messageId:body.messageId,async run(trial?:typeof scope){
+  const w=new RelayWorker(f.pool,{...f.config,ses,sesSmtp:{smtp:{...smtpConfig,port:smtp.port},trust:{ca:smtp.cert},...(trial&&{scope:trial})}});
+  assert.equal(await w.runOnce(),true);assert.equal(await w.runOnce(),false);
+ },async close(){await smtp.close();await f.close();}};
+}
+
+test('a live invoice leaves through the Amazon sender',async()=>{
+ const c=await liveInvoice();try{
+  await c.run();
+  const {state,reason}=await c.f.row(c.messageId);assert.deepEqual({state,reason},{state:'accepted',reason:null});
+  assert.deepEqual(c.smtp.captured.map(mail=>[mail.from,mail.to]),[[smtpConfig.from,[c.scope.recipient]]]);
+  assert.match(c.smtp.captured[0]!.raw,/A-1\.pdf/);
+  assert.deepEqual((await c.f.pool.query('SELECT queue_id,provider_message_id FROM mail_attempts')).rows,
+   [{queue_id:c.messageId,provider_message_id:'ses-message-1'}]);
+ }finally{await c.close();}
+});
+
+for(const outside of ['venueId','installationId','recipient'] as const)
+ test('a live invoice outside the worker’s trial scope never reaches Amazon: '+outside,async()=>{
+  const c=await liveInvoice();try{
+   await c.run({...c.scope,[outside]:outside==='recipient'?'owner@example.test':randomUUID()});
+   assert.equal((await c.f.row(c.messageId)).state,'accepted');
+   assert.equal(c.smtp.connections,0);
+   assert.equal((await c.f.pool.query('SELECT count(*) FROM mail_attempts')).rows[0].count,'0');
+  }finally{await c.close();}
+ });
+
 test('relay receipt-write failure leaves acceptance terminal without a resend',async()=>{
  const f=await relayFixture();let smtp:Awaited<ReturnType<typeof tlsSmtp>>|undefined;
  try{
