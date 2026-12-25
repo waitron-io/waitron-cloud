@@ -33,7 +33,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
-  const c=translations[locale],list=page.getByRole('region',{name:c.installations,exact:true}),rows=list.locator('article.installation');
+  const c=translations[locale],list=page.getByRole('region',{name:c.diagnosticDownload,exact:true}),rows=list.locator('article.installation');
   const diagnosticAlerts=list.getByRole('alert').filter({hasText:c.diagnosticUnavailable});
   const visit=(id:string)=>page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/diagnostics'),id);
   const rowAlerts=()=>rows.getByRole('alert').filter({hasText:c.diagnosticUnavailable});

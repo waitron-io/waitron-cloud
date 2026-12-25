@@ -31,7 +31,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>(window as any).app.installations.loaded);
-  const c=translations[locale],region=page.getByRole('region',{name:c.installations,exact:true}).or(page.getByRole('region',{name:c.venueTitle+' · '+id.slice(0,8),exact:true})),rows=region.locator('article.installation'),prompt=region.getByRole('group',{name:c.removeVenue,exact:true});
+  const c=translations[locale],region=page.getByRole('region',{name:c.installations,exact:true}).or(page.getByRole('region',{name:c.removeVenue,exact:true})).or(page.getByRole('region',{name:c.venueTitle+' · '+id.slice(0,8),exact:true})),rows=region.locator('article.installation'),prompt=region.getByRole('group',{name:c.removeVenue,exact:true});
   const refresh=async()=>{await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();await page.waitForFunction(()=>!(window as any).app.installations.pending);};
   for(const refused of [401,403]){
    await page.evaluate(id=>(window as any).app.navigate('/account/venues/'+id+'/remove'),id);

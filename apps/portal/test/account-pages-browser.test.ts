@@ -189,6 +189,8 @@ test('a preparation restaurant links back to the business picker even when alone
   await main.getByRole('link', {name: 'Venues', exact: true}).click();
   await page.waitForURL(origin + '/account/venues');
   await page.locator('#venue-organisation').selectOption(first);
+  const inset=await main.locator('.business-choice').evaluate(e=>e.getBoundingClientRect().top-e.closest('wt-card')!.getBoundingClientRect().top);
+  assert.ok(inset>=16, 'Business picker inset '+inset);
   await main.getByRole('link', {name: /Alba/}).click();
   await main.getByRole('heading', {name: 'Alba', exact: true}).waitFor();
   assert.equal(await main.getByText('Preparation', {exact: true}).count(), 0);
@@ -981,7 +983,7 @@ test('after a failed Refresh, Venues stays on the list until a successful read',
 test('trading restaurants show overdue backups without monitoring and hide healthy reports while offline',async t=>{
   const now=new Date().toISOString(),old=new Date(Date.now()-49*3600000).toISOString();
   const base=installation('2','Olive');
-  const venue={...base,environment:'production',lastContactAt:old,leaseExpiresAt:'2099-01-01T00:00:00Z',
+  const venue={...base,environment:'production',lastContactAt:'2020-12-21T12:00:00Z',leaseExpiresAt:'2099-01-01T00:00:00Z',
     services:base.services.map(s=>({...s,state:'ready',health:'healthy',observedAt:now})),
     monitoring:{enabled:false,fresh:false,checkedAt:null,incidents:[],remoteChecks:null}};
   const {page}=await account(t,true,false,[{...venue,overview:{...base.overview,latestSnapshotAt:now,verifiedSnapshotAt:old}}]);
@@ -989,6 +991,7 @@ test('trading restaurants show overdue backups without monitoring and hide healt
   const remote=page.locator('article .venue-link').first();
   await remote.waitFor();
   assert.equal(await page.getByRole('region',{name:'Olive',exact:true}).count(),1);
+  assert.match(await page.locator('.contact time').innerText(),/21 Dec/);
   assert.match(await remote.innerText(),/Unknown/);
   await page.getByText('No verified backup in 48 hours',{exact:true}).waitFor();
 });

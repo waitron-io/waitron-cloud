@@ -236,7 +236,8 @@ footer a { display: flex; align-items: center; min-height: var(--wt-tap-min); co
   text-decoration: none;
   overflow-wrap: anywhere;
 }
-section:has(> .venue-link) { margin-block: calc(-1 * var(--wt-space-4)); }
+section:has(> .venue-link:first-child) { margin-block-start: calc(-1 * var(--wt-space-4)); }
+section:has(> .venue-link:last-child) { margin-block-end: calc(-1 * var(--wt-space-4)); }
 section > .venue-link { box-sizing: border-box; }
 .venue-link + .venue-link { border-block-start: 1px solid var(--wt-color-border); }
 .venue-link strong { margin-inline-end: auto; font-weight: 600; }

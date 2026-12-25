@@ -37,7 +37,7 @@ for(const locale of ['en','es'] as const)for(const theme of ['light','dark'] as 
   });
   await page.goto('https://portal.test/account/venues');await page.addStyleTag({content:styles});await page.addScriptTag({content:bundle.outputFiles[0]!.text});
   await page.waitForFunction(()=>{const app=(window as any).app;return app.installations.loaded&&app.translationConsent.error==='unavailable'&&!app.translationConsent.pending;});
-  const c=translations[locale],list=page.getByRole('region',{name:c.installations,exact:true}),venues=list.locator('article.installation');
+  const c=translations[locale],list=page.getByRole('region',{name:c.installations,exact:true}).or(page.getByRole('region',{name:c.translationConsent,exact:true})),venues=list.locator('article.installation');
   assert.equal(await list.getByRole('alert').filter({hasText:c.unavailable}).count(),1);
   const visit=(index:number)=>page.evaluate(id=>{
    const app=(window as any).app;
