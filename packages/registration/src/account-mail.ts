@@ -1,8 +1,8 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
-import {mailDateTime, mailDay, mailPeriod} from './mail-dates.ts';
+import {mailDateTime, mailDay, mailPeriod, mailZonedTime} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
 import { validBackupAlarmNotice, validBackupDownloadNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
-export type AccountMailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed';
+export type AccountMailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed' | 'email_code';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
     cloud_month:'Cloud monthly cap',cloud_day:'Cloud daily cap',free_month:'Shared monthly cap for free accounts',free_day:'Shared daily cap for free accounts'},
@@ -237,9 +237,18 @@ ${link.href}`};
     const expiry=mailDateTime(message.expiresAt,locale);
     return {subject,text:[subject,'',link.href,'',`${text.expiry} ${expiry}.`,locale==='en'?'Open this link in the browser where you requested the change.':'Abre este enlace en el navegador donde solicitaste el cambio.',text.ignore].join('\n')};
   }
-  if (kind==='sign_in_check') {
+  if (kind==='sign_in_check' || kind==='email_code') {
     if (!('code' in message) || typeof message.code!=='string' || !/^[0-9]{6}$/.test(message.code)
       || !('expiresAt' in message) || !Number.isFinite(Date.parse(message.expiresAt))) throw new Error('Invalid account email');
+    if (kind === 'email_code') {
+      const end = mailZonedTime(message.expiresAt, locale);
+      const lines = locale === 'es'
+        ? ['Código', message.code, `Caduca el ${end}.`, '', 'Introdúcelo en la página de Waitron Cloud donde lo has pedido.', '',
+          'Nadie de Waitron te pedirá este código.', '', 'Si no lo has pedido, ignora este correo.']
+        : ['Code', message.code, `Expires on ${end}.`, '', 'Enter it on the Waitron Cloud page where you asked for it.', '',
+          'Nobody from Waitron will ask you for this code.', '', 'If you did not ask for it, ignore this email.'];
+      return {subject: locale === 'es' ? 'Tu código de Waitron Cloud' : 'Your Waitron Cloud code', text: ['Waitron Cloud', '', ...lines].join('\n')};
+    }
     const subject=locale==='es'?'Tu código de verificación de Waitron Cloud':'Your Waitron Cloud verification code';
     const expiry=mailDateTime(message.expiresAt,locale);
     const reset=new URL('/forgot-password',origin);reset.hash=new URLSearchParams({lang:locale}).toString();

@@ -310,3 +310,14 @@ test('SMTP sends a download notice without a token and rejects a missing venue b
   assert.match(readable(smtp.data[0]!.raw),/A backup of Olive House was downloaded/);
  }finally{await smtp.close();}
 });
+
+test('SMTP sends an emailed code as plain text alone',async()=>{
+ const smtp=await server();
+ try{
+  const mailer=createSmtpAccountMailer({...base,port:smtp.port},{ca:cert}),mail={...message(),code:'081205'};
+  await mailer.sendEmailCode(mail,context());
+  assert.deepEqual(smtp.data[0]!.to,[mail.email]);
+  assert.match(readable(smtp.data[0]!.raw),/^081205\r?$/m);
+  assert.doesNotMatch(smtp.data[0]!.raw,/text\/html/);
+ }finally{await smtp.close();}
+});

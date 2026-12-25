@@ -96,3 +96,11 @@ test('backup download notices reach the owner through both loopback mailers',asy
   assert.match(mail,/33333333-4444-4555-8666-777777777777/);
  }
 });
+
+test('emailed codes reach the owner through both loopback mailers',async t=>{
+ const {createTestCaptureMailer}=await api(),{port,messages}=await sink(t);
+ for(const mailer of [createLocalAccountMailer({port}),createTestCaptureMailer({origin:'https://waitron.local:3000',port})])
+  await mailer.sendEmailCode({email:'owner@example.test',token:'a'.repeat(43),code:'081205',expiresAt:'2026-12-24T09:45:00Z'});
+ assert.equal(messages.length,2);
+ for(const mail of messages){assert.match(mail,/To: owner@example.test/);assert.match(mail,/^081205\r?$/m);}
+});

@@ -1,6 +1,7 @@
 import {createHash, createHmac, randomBytes} from 'node:crypto';
 import type {Pool, PoolClient} from 'pg';
-import type {AccountLocale} from './account-input.ts';
+import type {AccountLocale, AccountSignInCheck} from './account-input.ts';
+import type {EmailDeliveryContext, EmailDeliveryReceipt} from './email-delivery.ts';
 import type {EmailOutbox} from './email-outbox.ts';
 import {signInCodeHash} from './sign-in-check.ts';
 import {transaction} from './transaction.ts';
@@ -8,6 +9,12 @@ import {transaction} from './transaction.ts';
 const lifetimeMs = 30 * 60_000, resendMs = 60_000;
 const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 
+/** SQL for a code that still works, on a cloud_email_codes row. */
+export const emailCodeLive = 'proved_at IS NULL AND consumed_at IS NULL AND attempts<10 AND expires_at>clock_timestamp()';
+
+export interface EmailCodeMailer {
+  sendEmailCode(message: AccountSignInCheck, context?: EmailDeliveryContext): Promise<void | EmailDeliveryReceipt>;
+}
 export interface EmailCodeReply {token: string; expiresAt: string; resendInSeconds: number}
 export interface EmailCodeRequest {
   email: string;
@@ -38,7 +45,7 @@ export class EmailCodeStore {
     const {email, locale, deliver} = input;
     return transaction(this.#pool, async client => {
       const held = input.token === undefined ? undefined : (await client.query(`SELECT code_hash,sent_at,expires_at,
-        proved_at IS NULL AND consumed_at IS NULL AND attempts<10 AND expires_at>clock_timestamp() AS live
+        ${emailCodeLive} AS live
         FROM cloud_email_codes WHERE token_hash=$1 AND email=$2 FOR UPDATE`, [digest(input.token), email])).rows[0];
       const now: Date = (await client.query('SELECT clock_timestamp() AS now')).rows[0].now;
       const again = held?.live && signInCodeHash(input.token!, this.#code(input.token!)) === held.code_hash;
