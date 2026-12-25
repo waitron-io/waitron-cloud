@@ -30,6 +30,15 @@ late proof-status and passkey-list replies. The original CI jobs lacked passkey 
 so their exact cause remains open. The email case now records passkey responses on failure, and
 both cases record recovery completion responses.
 
+## Identity window opened behind the page
+
+[One job on #1763](https://github.com/waitron-io/waitron-cloud/actions/runs/51798736023/job/160136904089)
+timed out waiting for "Your passkey was added." The test helper marks the session as verified in the
+database, and a press made while the page's earlier `/action-proof` read is still under way uses the
+older "not verified" answer. Holding that answer back reproduces the wait; `prepareBrowserActionWindow`
+now waits for the read. The job recorded no calls, so its own cause is inferred. If it returns, capture
+the `/action-proof` answer and the page text.
+
 ## Changed-email sign-in wait
 
 Two CI jobs ([first](https://github.com/waitron-io/waitron-cloud/actions/runs/44204279476/job/134466278462),
