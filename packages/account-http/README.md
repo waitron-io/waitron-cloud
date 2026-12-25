@@ -182,7 +182,7 @@ Use the six requests in two pairs plus the account list:
 | POST `/passkeys/authentication/options` | Exact `Origin` | Ceremony ID and browser request options |
 | POST `/passkeys/authentication/verify` | Exact `Origin` and authenticator response | Account ID plus session and CSRF cookies |
 | GET `/passkeys` | Live session | Account-scoped passkey row IDs, enrolment dates, nullable last-use times and `providerName` (null when unknown) |
-| POST `/passkeys/registration/options` | Live session, CSRF and a fresh security-proof window | Ceremony ID and browser creation options |
+| POST `/passkeys/registration/options` | Live session, CSRF and a fresh security-proof window, or this session's emailed code while a box request [covers a first method](../../docs/waitron-integration-contract.md#connecting-a-box-with-a-first-passkey-or-app) | Ceremony ID and browser creation options |
 | POST `/passkeys/registration/verify` | Same live session and CSRF | New passkey row ID, enrolment date and `lastUsedAt: null` |
 | POST `/passkeys/remove` | Live session, CSRF and a fresh security-proof window | 204 after an account-scoped removal attempt |
 
@@ -197,6 +197,7 @@ An authenticated account can read `GET /passkeys`, begin enrolment with
 `POST /passkeys/remove {"id":"<row uuid>"}`.
 These mutations require the current session's CSRF header and the shared
 ten-minute proof window described in the [authenticator guide](../../docs/authenticator-app.md#call-the-api).
+An account's first passkey made for a waiting box can use that sign-in's emailed code instead.
 Registration completion rechecks its original session and security revision; it
 does not require that short window to remain fresh after authorisation. If you use a password
 while a passkey is enrolled, sign-in also requires an emailed six-digit code or a saved recovery code. With neither method enrolled, a new browser also needs the emailed code. Choose
@@ -916,7 +917,8 @@ See the [authenticator guide](../../docs/authenticator-app.md) for enrolment, se
 password sign-in, account controls, separate factor keys, explicit shared limits, rotation
 and recovery. A 202 password reply is a challenge rather than a session; only successful
 `POST /api/account/login/factor` sets cookies. Password reset keeps the factor and unused
-codes. Successful factor changes end all sessions; passkeys remain independent.
+codes. Successful factor changes end all sessions, except that a first app that connects a box
+keeps the session that added it; passkeys remain independent.
 
 
 When you enable translation, the account server also expires retained menus and results.

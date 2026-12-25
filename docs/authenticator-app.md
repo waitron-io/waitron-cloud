@@ -31,9 +31,9 @@ except that a first app that connects a box keeps the session that added it.
 Sign in again afterwards. Before changing security, verify once under **Verify it’s you**. Use an
 enrolled passkey, an app code or a saved recovery code. With no enrolled method,
 use the emailed code. The proof covers security changes for ten minutes in that
-signed-in session; ordinary sign-in does not count. A passkey change keeps this session’s original window and invalidates other
+signed-in session; ordinary sign-in does not count, except that its emailed code covers a first passkey or app that connects a box. A passkey change keeps this session’s original window and invalidates other
 windows and all pending proof requests. App activation, removal and code
-regeneration still sign you out. Starting app or passkey setup requires freshness;
+regeneration still sign you out, unless a first app connects a box. Starting any other app or passkey setup requires freshness;
 finishing the authorised setup rechecks your session and security changes, without
 requiring the ten-minute window to remain fresh.
 Starting replacement leaves the old factor active until you confirm the new one.
@@ -134,7 +134,7 @@ Recovery codes may also use four groups of eight characters separated by hyphens
 | POST `/action-proof/passkey/options` | Same session, CSRF and exact Origin | Browser authentication options bound to that session |
 | POST `/action-proof/passkey/verify` | Same session and CSRF, `ceremonyId` and authenticator `response` | 204; opens the window without another session |
 | GET `/authenticator` | Live session | `active`, `version`, `recoveryCodesRemaining`, `available` |
-| POST `/authenticator/begin` | Fresh proof window, live session and CSRF | Pending token, setup secret, URI and expiry |
+| POST `/authenticator/begin` | Fresh proof window, or, for a first method, this session's emailed code while a box request lives; live session and CSRF | Pending token, setup secret, URI and expiry |
 | POST `/authenticator/activate` | Pending token, new six-digit `code`, original live session and CSRF; unchanged security authority | Changed active status; ten codes only when none remain unused; clears cookies unless it [connects a box](waitron-integration-contract.md#connecting-a-box-with-a-first-passkey-or-app) |
 | POST `/authenticator/regenerate` | Fresh proof window, live session and CSRF | Changed app status and ten new account codes; clears cookies |
 | POST `/authenticator/remove` | Fresh proof window, live session and CSRF | Changed inactive status; clears cookies |

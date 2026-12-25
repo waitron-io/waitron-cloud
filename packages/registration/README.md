@@ -7,7 +7,9 @@ RP ID, and consumes every completion challenge once. Enrolment and removal also
 require the live session, its CSRF token and a fresh security-proof window.
 You verify with an enrolled passkey, app or recovery code; an account without an
 enrolled method uses an emailed code. The window lasts ten minutes in that session
-and security changes invalidate it. Ordinary sign-in does not open it. Password reset
+and security changes invalidate it. Ordinary sign-in does not open it. The one
+exception is an account's first passkey or app made while a box's request lives: see
+[State and completion](#state-and-completion). Password reset
 continues to end sessions but deliberately leaves passkeys enrolled.
 
 This internal package stores an installation's approved connection to an organisation
@@ -262,8 +264,9 @@ one hour from its first `start`. Redeeming it moves its end to the end of the Cl
 Saving an account's first passkey or app can tie the session to that request in the same
 transaction. The account is locked first, then the request. The account's security revision goes
 up before the tie, because redeeming checks the request against the new value. While the request
-lives, the emailed code from a sign-in that named it is enough proof for that first method only.
-A session older than the request cannot use it.
+lives, the emailed code from a sign-in that named it, or one asked for in that session, is enough
+proof for that first method only. A session older than the request cannot use it. The save itself
+refuses to tie a later method, and then saves nothing.
 
 `approveLocal` and `approveCloud` persist the approvals. For a new registration,
 `complete` locks the request, checks both approvals and current permission, and records it in the

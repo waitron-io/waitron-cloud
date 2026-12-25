@@ -28,20 +28,11 @@ function setupContext(input: unknown): SetupPairingContext {
   return {requestId, state, codeChallenge};
 }
 
-function setupRequest(pool: Pool, setup: Setup, value: unknown) {
+export function setupPairingRequest(pool: Pool, setup: Setup, value: unknown) {
   if (value === undefined) return;
   if (!setup) throw new AccountHttpError(400, 'invalid_input');
-  return {store: new SetupPairingStore(pool), context: setupContext(value), setup};
-}
-
-export function setupPairingSignIn(pool: Pool, access: Setup, value: unknown) {
-  const request = setupRequest(pool, access, value);
-  return request?.store.signIn(request.context, request.setup);
-}
-
-export function setupPairingFirstMethod(pool: Pool, access: Setup, value: unknown) {
-  const request = setupRequest(pool, access, value);
-  return request?.store.firstMethod(request.context, request.setup);
+  const store = new SetupPairingStore(pool), context = setupContext(value);
+  return {signIn: store.signIn(context, setup), firstMethod: store.firstMethod(context, setup)};
 }
 
 export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants'];reconnect?:PairingStore['reconnect'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {

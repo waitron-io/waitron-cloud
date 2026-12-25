@@ -1,4 +1,5 @@
 import {createDemoOrganisation, createFirstOrganisation, fillBlankBusinessTaxNumber, lockBlankBusiness, lockOwnedOrganisations, matchingTaxBusinesses} from './account-businesses.ts';
+import {hasSignInMethod} from './account-recovery-codes.ts';
 import {createHash, randomBytes, randomUUID} from 'node:crypto';
 import {IDLE_TIMEOUT_MS, resolveSession, type SessionCredentials} from '@waitron-cloud/identity';
 import type {Pool, PoolClient} from 'pg';
@@ -233,8 +234,7 @@ export class SetupPairingStore {
   /** Whether this sign-in's emailed code also covers the account's first passkey or app. Lock the account first. */
   firstMethod(context: SetupPairingContext, setup: SetupPairingAccess): SetupPairingFirstMethod {
     return async (client, who) => {
-      if ((await client.query(`SELECT 1 FROM cloud_passkeys WHERE account_id=$1 UNION ALL
-        SELECT 1 FROM cloud_authenticator_factors WHERE account_id=$1 AND secret_envelope IS NOT NULL`, [who.accountId])).rowCount) return false;
+      if (await hasSignInMethod(client, who.accountId)) return false;
       await openRequest(client, context, setup, who);
       return true;
     };

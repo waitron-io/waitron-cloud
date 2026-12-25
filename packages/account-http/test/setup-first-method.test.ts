@@ -34,18 +34,23 @@ const newPasskey = (): RegistrationResponseJSON => {
 
 before(async () => { db = await database(); });
 after(async () => db?.close());
-beforeEach(async () => {
-  await resetSchema(db.pool);
-  app = createAccountApp({pool: db.pool, outbox: db.outbox, leaseIssuer: issuer, planMode: 'existing', passkeyAdapter: device,
+const createApp = (requireEnrollment: boolean) => createAccountApp({pool: db.pool, outbox: db.outbox, leaseIssuer: issuer, planMode: 'existing', passkeyAdapter: device,
     factor: {keys: {activeKeyId: 'fixture', keys: {fixture: '13'.repeat(32)}}, policy: emailLoginPolicy},
     config: {...accountHttpConfig({NODE_ENV: 'production', CLOUD_PORTAL_ORIGIN: origin, CLOUD_HTTP_RATE_KEY: db.rateKey,
-      CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: 'true'}), requireEnrollment: true}});
+      CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: 'true'}), requireEnrollment}});
+async function signUp(address: string) {
   const signup = new SignupStore(db.pool, db.outbox);
-  await signup.request(email);
-  const mail = db.outbox.open((await db.pool.query('SELECT * FROM email_outbox')).rows[0]);
+  await signup.request(address);
+  const mail = db.outbox.open((await db.pool.query("SELECT * FROM email_outbox WHERE kind='verification' ORDER BY created_at DESC LIMIT 1")).rows[0]);
   assert.ok('token' in mail);
   await signup.complete(mail.token, {password, organisationName: 'Café Sol', legalBusinessName: 'Café Sol SL', countryCode: 'ES'});
-});
+}
+async function start() {
+  await resetSchema(db.pool);
+  app = createApp(true);
+  await signUp(email);
+}
+beforeEach(start);
 
 const request = (path: string, body: unknown, headers: Headers = {}) => app.request(origin + path,
   {method: 'POST', headers: {'content-type': 'application/json', ...headers}, body: JSON.stringify(body)},
@@ -74,14 +79,14 @@ async function openBox() {
 }
 type Box = Awaited<ReturnType<typeof openBox>>;
 
-const emailedSignIn = async (extra: Record<string, unknown> = {}) =>
-  completeEmailProof(db, await post('/login', {email, password}), body => post('/login/email', {...body, ...extra}));
+const emailedSignIn = async (extra: Record<string, unknown> = {}, address = email) =>
+  completeEmailProof(db, await post('/login', {email: address, password}), body => post('/login/email', {...body, ...extra}));
 function sessionOf(reply: Response): Headers {
   const cookie = reply.headers.getSetCookie().map(item => item.split(';')[0]!).join('; ');
   return {cookie, 'x-csrf-token': /__Host-cloud_csrf=([^;]+)/.exec(cookie)![1]!};
 }
-async function signIn(box?: Box) {
-  const reply = await emailedSignIn(box && {setupPairing: box.pairing});
+async function signIn(box?: Box, address = email) {
+  const reply = await emailedSignIn(box && {setupPairing: box.pairing}, address);
   assert.equal(reply.status, 200, await reply.clone().text());
   return sessionOf(reply);
 }
@@ -119,8 +124,8 @@ const tied = async (box: Box) => (await db.pool.query('SELECT cloud_session_id F
 const unused = (minutes: number) => db.pool.query("UPDATE cloud_sessions SET last_seen_at=clock_timestamp()-$1*interval '1 minute'", [minutes]);
 const endHour = () => db.pool.query("UPDATE setup_pairing_attempts SET started_at=started_at-interval '1 hour',expires_at=expires_at-interval '1 hour'");
 /** Every session has just proved itself, so only the request can refuse the next step. */
-const proveAgain = () => db.pool.query(`UPDATE cloud_sessions SET action_proved_at=clock_timestamp(),action_proof_method='passkey',
-  action_credential_fingerprint=(SELECT encode(sha256(convert_to(password_hash,'UTF8')),'hex') FROM cloud_credentials)`);
+const proveAgain = () => db.pool.query(`UPDATE cloud_sessions s SET action_proved_at=clock_timestamp(),action_proof_method='passkey',
+  action_credential_fingerprint=(SELECT encode(sha256(convert_to(password_hash,'UTF8')),'hex') FROM cloud_credentials c WHERE c.account_id=s.account_id)`);
 /** Moves the start of the request and of its sign-ins back, as if this much of the hour had gone, with the page in use. */
 async function later(minutes: number) {
   await db.pool.query(`UPDATE setup_pairing_attempts SET started_at=started_at-$1*interval '1 minute',expires_at=expires_at-$1*interval '1 minute'`, [minutes]);
@@ -236,6 +241,7 @@ test('the first app connects the box, keeps this session and ends the others', a
 
 test('an app switched on without the request still ends every session', async () => {
   const box = await openBox(), owner = await signIn(box);
+  await signIn();
   await proveByEmail(owner);
   const saved = await saveApp(owner);
   assert.equal(saved.status, 200);
@@ -302,4 +308,170 @@ test('a request cancelled while its session lives, or before anybody signed in, 
   assert.equal(await cancelled(await openBox()), 'access_denied');
   assert.equal((await savePasskey(owner, box.pairing)).status, 201);
   assert.equal(await cancelled(box), 'access_denied');
+});
+
+const methods = {passkey: {save: savePasskey, count: passkeys}, app: {save: saveApp, count: apps}};
+type Method = keyof typeof methods;
+const liveSessions = () => count('cloud_sessions', 'ended_at IS NULL');
+
+for (const existing of ['passkey', 'app'] as const) for (const added of ['passkey', 'app'] as const)
+  test(`with ${existing === 'app' ? 'an app' : 'a passkey'} already saved, a fresh proof cannot tie a box to a new ${added}`, async () => {
+    const box = await openBox(), owner = await signIn(box);
+    await proveByEmail(owner);
+    assert.ok((await methods[existing].save(owner)).ok);
+    // Saving an app has just ended this session.
+    await db.pool.query('UPDATE cloud_sessions SET ended_at=NULL');
+    await proveAgain();
+    const before = [await passkeys(), await apps(), await recoveryCodes(), await liveSessions()];
+    await answers(await methods[added].save(owner, box.pairing), 400, 'pairing_unavailable');
+    assert.deepEqual([await passkeys(), await apps(), await recoveryCodes(), await liveSessions()], before);
+    assert.equal(await tied(box), false);
+    assert.ok((await methods[added].save(owner)).ok);
+  });
+
+/** Everything up to the last step, which is left for the test to send. */
+async function prepare(method: Method, headers: Headers, setupPairing: unknown): Promise<() => Promise<Response>> {
+  const reply = await (method === 'passkey' ? passkeyOptions : beginApp)(headers, setupPairing);
+  assert.equal(reply.status, 200, await reply.clone().text());
+  const begun = await reply.json();
+  return async () => method === 'passkey'
+    ? post('/passkeys/registration/verify', {ceremonyId: begun.ceremonyId, response: newPasskey(), setupPairing}, headers)
+    : post('/authenticator/activate', {pendingToken: begun.pendingToken, code: actionTestTotp(begun.secret), setupPairing}, headers);
+}
+
+for (const method of ['passkey', 'app'] as const)
+  test(`the first ${method} is refused for another box's request`, async () => {
+    const theirs = await openBox(), mine = await openBox(), owner = await signIn(mine);
+    for (const mixed of [{...theirs.pairing, state: mine.pairing.state}, {...theirs.pairing, codeChallenge: mine.pairing.codeChallenge},
+      {...mine.pairing, requestId: randomUUID()}]) {
+      await answers(await methods[method].save(owner, mixed), 400, 'pairing_unavailable');
+      await answers(await methods[method].save(owner, mixed, mine.pairing), 400, 'pairing_unavailable');
+    }
+    assert.deepEqual([await passkeys(), await apps(), await recoveryCodes(), await tied(theirs), await tied(mine)], [0, 0, 0, false, false]);
+    assert.ok((await methods[method].save(owner, mine.pairing)).ok);
+  });
+
+/** Holds the request until both last steps are waiting for a lock, so that they really meet. */
+async function together(box: Box, first: () => Promise<Response>, second: () => Promise<Response>) {
+  const holder = await db.secondPool.connect();
+  let replies: Promise<Response[]> | undefined;
+  try {
+    await holder.query('BEGIN');
+    await holder.query('SELECT id FROM setup_pairing_attempts WHERE id=$1 FOR UPDATE', [box.requestId]);
+    replies = Promise.all([first(), second()]);
+    replies.catch(() => {});
+    const waiting = async () => (await db.pool.query(`SELECT count(*)::int AS n FROM pg_stat_activity
+      WHERE application_name=$1 AND wait_event_type='Lock'`, [db.schema])).rows[0].n;
+    const deadline = Date.now() + 10_000;
+    while (await waiting() < 2) {
+      assert.ok(Date.now() < deadline, 'both saves should be waiting');
+      await new Promise(resolve => setTimeout(resolve, 5));
+    }
+  } finally {
+    await holder.query('ROLLBACK');
+    holder.release();
+  }
+  return replies;
+}
+
+for (const [one, two] of [['passkey', 'passkey'], ['passkey', 'app'], ['app', 'passkey']] as const)
+  test(`two sessions of one account saving a ${one} and a ${two} at once: one is saved and tied`, async () => {
+    for (let round = 0; round < 3; round++) {
+      if (round) await start();
+      const box = await openBox(), sessions = [await signIn(box), await signIn(box)] as const;
+      const replies = await together(box, await prepare(one, sessions[0], box.pairing), await prepare(two, sessions[1], box.pairing));
+      const [won, lost] = replies[0]!.ok ? [0, 1] : [1, 0];
+      assert.ok(replies[won]!.ok, await replies[won]!.clone().text());
+      assert.ok([400, 401, 403].includes(replies[lost]!.status), await replies[lost]!.clone().text());
+      assert.equal(await passkeys() + await apps(), 1);
+      assert.equal(await box.connects(sessions[won]!), 'account_bound');
+    }
+  });
+
+for (const [one, two] of [['passkey', 'passkey'], ['app', 'app'], ['passkey', 'app']] as const)
+  test(`two accounts naming one request with a ${one} and a ${two} at once: one is saved and tied, the other can still save its own`, async () => {
+    for (let round = 0; round < 3; round++) {
+      if (round) await start();
+      await signUp('other@example.test');
+      const box = await openBox(), sessions = [await signIn(box), await signIn(box, 'other@example.test')] as const, kinds = [one, two];
+      const replies = await together(box, await prepare(one, sessions[0], box.pairing), await prepare(two, sessions[1], box.pairing));
+      const [won, lost] = replies[0]!.ok ? [0, 1] : [1, 0];
+      assert.ok(replies[won]!.ok, await replies[won]!.clone().text());
+      await answers(replies[lost]!, 400, 'pairing_unavailable');
+      assert.equal(await passkeys() + await apps(), 1);
+      assert.equal(await box.connects(sessions[won]!), 'account_bound');
+      await proveByEmail(sessions[lost]!);
+      assert.ok((await methods[kinds[lost]!].save(sessions[lost]!)).ok);
+      assert.equal(await passkeys() + await apps(), 2);
+    }
+  });
+
+async function snapshot() {
+  const rows = async (sql: string) => (await db.pool.query(sql)).rows;
+  return {
+    methods: [await rows('SELECT * FROM cloud_passkeys'), await rows('SELECT * FROM cloud_authenticator_factors'),
+      await rows('SELECT * FROM cloud_factor_recovery_codes'), await rows('SELECT * FROM cloud_factor_replays')],
+    sessions: await rows(`SELECT id,ended_at,action_security_revision,action_proved_at,action_proof_method,action_credential_fingerprint
+      FROM cloud_sessions ORDER BY id`),
+    handover: await rows('SELECT * FROM owner_transfers'), emails: await count('email_outbox'),
+  };
+}
+for (const method of ['passkey', 'app'] as const) for (const how of ['ended', 'taken', 'still open'] as const)
+  test(`the last step of the first ${method} with a request ${how} ${how === 'still open' ? 'changes' : 'keeps'} the methods, codes, sessions, handover and emails`, async () => {
+    const box = await openBox(), owner = await signIn(box);
+    await signIn();
+    // A pending handover makes the save send emails, which have to be undone too.
+    await db.pool.query(`INSERT INTO owner_transfers(id,organisation_id,sender_id,sender_email,recipient_email,recipient_needs_enrolment,locale)
+      SELECT $1,organisation_id,account_id,$2,'next@example.test',true,'en' FROM organisation_memberships`, [randomUUID(), email]);
+    const finish = await prepare(method, owner, box.pairing);
+    if (how === 'ended') await endHour();
+    if (how === 'taken') await db.pool.query(`UPDATE setup_pairing_attempts SET cloud_account_id=(SELECT id FROM cloud_accounts),
+      cloud_session_id=(SELECT id FROM cloud_sessions ORDER BY created_at DESC LIMIT 1),cloud_security_revision=0,credential_hash=repeat('a',64)`);
+    const before = await snapshot(), reply = await finish();
+    if (how === 'still open') {
+      assert.ok(reply.ok, await reply.clone().text());
+      const changed = await snapshot();
+      for (const part of ['methods', 'sessions', 'handover', 'emails'] as const) assert.notDeepEqual(changed[part], before[part], part);
+      return;
+    }
+    await answers(reply, 400, how === 'ended' ? 'pairing_expired' : 'pairing_unavailable');
+    assert.deepEqual(await snapshot(), before);
+  });
+
+for (const saved of [false, true])
+  test(`${saved ? 'after' : 'before'} the first passkey, the emailed code of a sign-in for a box opens no other protected action`, async () => {
+    // Without the enrolment rule, so that only the missing proof can refuse an account that has no method.
+    app = createApp(false);
+    const box = await openBox(), owner = await signIn(box);
+    if (saved) assert.equal((await savePasskey(owner, box.pairing)).status, 201);
+    assert.deepEqual((await db.pool.query('SELECT action_proved_at,action_proof_method FROM cloud_sessions')).rows,
+      [{action_proved_at: null, action_proof_method: 'email'}]);
+    const id = saved ? (await db.pool.query('SELECT id FROM cloud_passkeys')).rows[0].id : randomUUID();
+    const {organisation_id: organisationId, id: legalBusinessId} = (await db.pool.query('SELECT id,organisation_id FROM legal_businesses')).rows[0];
+    const approval = {requestId: randomUUID(), code: '12345678', organisationId, legalBusinessId};
+    const before = await snapshot();
+    for (const [path, body] of [
+      ['/passkeys/registration/options', {}], ['/passkeys/remove', {id}], ['/authenticator/begin', {}], ['/authenticator/remove', {}],
+      ['/authenticator/regenerate', {}], ['/security/password', {password: 'Another long café password'}], ['/security/email', {email: 'new@example.test'}],
+      ['/owner-transfers/create', {organisationId, email: 'next@example.test'}],
+    ] as const) {
+      const reply = await post(path, body, owner);
+      assert.deepEqual([path, reply.status, await reply.json()], [path, 403, {error: 'proof_required'}]);
+    }
+    await answers(await post('/pairing/approve', approval, owner), 403, saved ? 'proof_required' : 'enrollment_required');
+    assert.deepEqual(await snapshot(), before);
+    if (!saved) return;
+    await proveAgain();
+    await answers(await post('/pairing/approve', approval, owner), 400, 'pairing_unavailable');
+  });
+
+test('a session that was signed out saves nothing for a box', async () => {
+  const box = await openBox(), owner = await signIn(box);
+  const finish = [await prepare('passkey', owner, box.pairing), await prepare('app', owner, box.pairing)];
+  assert.equal((await post('/logout', {}, owner)).status, 204);
+  await answers(await passkeyOptions(owner, box.pairing), 401, 'unauthenticated');
+  await answers(await finish[0]!(), 401, 'unauthenticated');
+  await answers(await beginApp(owner, box.pairing), 401, 'unauthenticated');
+  await answers(await finish[1]!(), 401, 'unauthenticated');
+  assert.deepEqual([await passkeys(), await apps(), await tied(box)], [0, 0, false]);
 });

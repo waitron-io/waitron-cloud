@@ -3,7 +3,7 @@ import type {Pool} from 'pg';
 import {createHash} from 'node:crypto';
 import {IdentityError,resolveSession} from '@waitron-cloud/identity';
 import {AuthenticatorFactorStore,PasswordLoginStore,FactorError,SignInCheckError,FactorManagementError,transaction,type FactorProof} from '@waitron-cloud/registration';
-import {setupPairingFirstMethod,setupPairingSignIn,type SetupPairingAccess} from './pairing.ts';
+import {setupPairingRequest,type SetupPairingAccess} from './pairing.ts';
 import {AccountHttpError} from './errors.ts';
 import {readSessionCookie,writeSessionCookies,writeBrowserCookie} from './cookies.ts';
 import {readBoundedJsonObject} from './request.ts';
@@ -54,8 +54,8 @@ export async function authenticatorResponse(c:Context,options: Options):Promise<
       const candidate=(await options.pool.query(`SELECT account_id FROM ${email||recovery?'cloud_sign_in_checks':'cloud_factor_login_challenges'} WHERE token_hash=$1`,[digest(challengeToken)])).rows[0];
       await options.consume([{scope:'factor-complete-challenge',subject:challengeToken,...p.completeChallenge},
         {scope:'factor-complete-account',subject:candidate?.account_id??`unknown:${digest(challengeToken)}`,...p.completeAccount}]);
-      const setupSignIn = email ? undefined : setupPairingSignIn(options.pool, options.setupPairing, body.setupPairing);
-      const credentials=await (recovery?options.login.completeRecoveryCheck(challengeToken,parsed as string,setupSignIn):email?options.login.completeEmailCheck(challengeToken,parsed as string,body.rememberBrowser===true,setupPairingFirstMethod(options.pool,options.setupPairing,body.setupPairing)):options.login.complete(challengeToken,parsed as FactorProof,setupSignIn));writeSessionCookies(c,options.secure,credentials);if('browserToken' in credentials)writeBrowserCookie(c,options.secure,credentials.browserToken as string);return c.json({accountId:credentials.accountId});
+      const setup = setupPairingRequest(options.pool, options.setupPairing, body.setupPairing);
+      const credentials=await (recovery?options.login.completeRecoveryCheck(challengeToken,parsed as string,setup?.signIn):email?options.login.completeEmailCheck(challengeToken,parsed as string,body.rememberBrowser===true,setup?.firstMethod):options.login.complete(challengeToken,parsed as FactorProof,setup?.signIn));writeSessionCookies(c,options.secure,credentials);if('browserToken' in credentials)writeBrowserCookie(c,options.secure,credentials.browserToken as string);return c.json({accountId:credentials.accountId});
     }
     exact(body,action==='/cancel'?['pendingToken']:action==='/activate'?['pendingToken','code']:[],['/begin','/activate'].includes(action)&&options.setupPairing?['setupPairing']:[]);
     bindsSetup=body.setupPairing!==undefined;
@@ -69,8 +69,8 @@ export async function authenticatorResponse(c:Context,options: Options):Promise<
     if(p)await options.consume([{scope:'factor-manage-account',subject:session.accountId,...p.manageAccount}]);
     if(action==='/cancel'){await options.store.cancel(sessionToken,csrfToken,pendingToken!);return c.body(null,204);}
     const authority={token:sessionToken,csrfToken};
-    if(action==='/begin')return c.json(await options.store.begin(authority,setupPairingFirstMethod(options.pool,options.setupPairing,body.setupPairing)));
-    const changed=action==='/activate'?await options.store.activate(authority,pendingToken!,confirmation!,setupPairingSignIn(options.pool,options.setupPairing,body.setupPairing)):
+    if(action==='/begin')return c.json(await options.store.begin(authority,setupPairingRequest(options.pool,options.setupPairing,body.setupPairing)?.firstMethod));
+    const changed=action==='/activate'?await options.store.activate(authority,pendingToken!,confirmation!,setupPairingRequest(options.pool,options.setupPairing,body.setupPairing)?.signIn):
       action==='/remove'?await options.store.remove(authority):await options.store.regenerate(authority);
     // The session tied to a box lives on; every other change has just ended this one.
     if(!bindsSetup)writeSessionCookies(c,options.secure);return c.json(changed);
@@ -78,7 +78,7 @@ export async function authenticatorResponse(c:Context,options: Options):Promise<
     if(error instanceof FactorError||error instanceof SignInCheckError)throw new AccountHttpError(error.code==='temporarily_unavailable'?503:401,error.code,error.code==='temporarily_unavailable'?1:undefined);
     if(error instanceof FactorManagementError)throw new AccountHttpError(error.code==='temporarily_unavailable'?503:error.code==='permission_denied'?403:400,
       error.code==='permission_denied'?'credentials_invalid':error.code,error.code==='temporarily_unavailable'?1:undefined);
-    if(!completion&&action!==''&&error instanceof IdentityError&&error.code!=='enrollment_required'&&!(bindsSetup&&error.code==='session_expired'))throw new AccountHttpError(403,'credentials_invalid');
+    if(!completion&&action!==''&&error instanceof IdentityError&&error.code!=='enrollment_required'&&!(bindsSetup&&['session_expired','session_unavailable'].includes(error.code)))throw new AccountHttpError(403,'credentials_invalid');
     throw error;
   }
 }

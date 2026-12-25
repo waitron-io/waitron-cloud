@@ -6,9 +6,10 @@ import {decryptFactorSecret, encryptFactorSecret, IdentityError, resolveSession,
 import {consumeFactorProof, factorDigest, factorNow, FactorError,
   type ActiveFactor} from './password-login.ts';
 import {transaction} from './transaction.ts';
-import {requireAccountActionProof,requireFirstMethodProof,invalidateAccountActionProof} from './account-action-proof.ts';
+import {requireAccountActionProof,invalidateAccountActionProof} from './account-action-proof.ts';
 import type {SetupPairingFirstMethod,SetupPairingSignIn} from './setup-pairing.ts';
-import {createAccountRecoveryCodes,retireRecoveryCodesWithoutMethod} from './account-recovery-codes.ts';
+import {PairingError} from './pairing-proof.ts';
+import {createAccountRecoveryCodes,hasSignInMethod,retireRecoveryCodesWithoutMethod} from './account-recovery-codes.ts';
 
 export interface FactorAuthority {token: string; csrfToken: string}
 export interface FactorManagementPolicy {pendingLifetimeMs: number; enrolmentAttempts: number}
@@ -88,7 +89,7 @@ export class AuthenticatorFactorStore {
     if(typeof a.token!=='string' || !TOKEN.test(a.token)) throw new FactorManagementError();
     const candidate=(await client.query('SELECT account_id FROM cloud_sessions WHERE token_hash=$1',[factorDigest(a.token)])).rows[0];
     if(!candidate) throw new FactorManagementError();
-    const session=completion?await requireAccountActionProof(client,a.token,a.csrfToken,false):await requireFirstMethodProof(client,a.token,a.csrfToken,firstMethod);
+    const session=await requireAccountActionProof(client,a.token,a.csrfToken,!completion,firstMethod);
     const password=(await client.query('SELECT password_hash,email FROM cloud_credentials WHERE account_id=$1',[session.accountId])).rows[0];
     const id=(await client.query('SELECT id FROM cloud_sessions WHERE token_hash=$1',[factorDigest(a.token)])).rows[0].id;
     const email=password.email;
@@ -167,7 +168,8 @@ export class AuthenticatorFactorStore {
         this.#keys,{kind:'totp',code},c.deadline);
       if(!deadline) throw new FactorManagementError(await factorNow(c.client)>=pending.expires_at?'setup_unavailable':'permission_denied');c.deadline=deadline;
       await this.#lockSessions(c,a);
-      const initialEnrolment=!c.factor.secret_envelope&&!(await c.client.query('SELECT 1 FROM cloud_passkeys WHERE account_id=$1',[c.accountId])).rowCount;
+      const initialEnrolment=!await hasSignInMethod(c.client,c.accountId);
+      if(setupSignIn&&!initialEnrolment)throw new PairingError('pairing_unavailable');
       await c.client.query('UPDATE cloud_authenticator_factors SET version=$2,secret_generation=$3,secret_envelope=$4 WHERE account_id=$1',[c.accountId,version,pending.id,envelope]);
       const previous=await c.client.query('SELECT 1 FROM cloud_factor_recovery_codes WHERE account_id=$1 AND consumed_at IS NULL LIMIT 1',[c.accountId]);
       const recoveryCodes=previous.rowCount?undefined:await createAccountRecoveryCodes(c.client,c.accountId);
