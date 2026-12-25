@@ -89,7 +89,7 @@ test('shutdown does not turn an unexpected exception into a corruption verdict',
  assert.deepEqual((await db.pool.query('SELECT outcome FROM backup_verifications WHERE point_id=$1',[point.id])).rows.map(row=>row.outcome),[]);
  assert.equal((await db.pool.query('SELECT verification FROM backup_points WHERE id=$1',[point.id])).rows[0].verification,'pending');
 });
-test('abandoned captures expire, cannot be reused and clean orphan objects after restart',async()=>{
+test('abandoned captures expire, cannot be reused and lose only their upload after restart',async()=>{
  const capture=await catalogue.reserveCapture(venue.installationId,randomUUID());objects.set(capture.incomingKey,Buffer.from('abandoned'));objects.set('snapshots/'+capture.id,Buffer.from('uncommitted'));
  await db.pool.query("UPDATE backup_captures SET created_at=clock_timestamp()-interval '25 hours' WHERE id=$1",[capture.id]);
  await assert.rejects(catalogue.reserveCapture(venue.installationId,capture.id),/expired/);await only('incoming');failDelete=true;assert.equal(await worker.runOnce(),true);assert(objects.has(capture.incomingKey));

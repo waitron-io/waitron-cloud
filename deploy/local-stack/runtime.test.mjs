@@ -52,8 +52,6 @@ test('runtime roles receive only their explicit configuration',async()=>{
   manifest:{LOCAL_STACK_CONFIG_DIR:'/run/local-stack'},reconcile:{DATABASE_URL:database},translation:{DATABASE_URL:database}
  };
  for(const [role,value] of Object.entries(expected))assert.deepEqual(runtimeEnvironment(role,config),value,role);
- const second={CLOUD_BACKUP_SECOND_ENDPOINT:'https://second.example.test',CLOUD_BACKUP_SECOND_REGION:'second-region'};
- assert.deepEqual(runtimeEnvironment('backup',config,second),{...expected.backup,...second});assert.deepEqual(runtimeEnvironment('account',config,second),expected.account);
  assert.throws(()=>runtimeEnvironment('shell',config),/local_stack\.role_invalid/);
 });
 

@@ -6,6 +6,7 @@ import {createServer} from 'node:https';
 import type {AddressInfo} from 'node:net';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
+import {setTimeout} from 'node:timers/promises';
 interface Version {id:string;key:string;marker:boolean;size:number;state?:string}
 /** Imitation Amazon storage in two regions, with versions kept and a copy rule. It listens on this machine only. */
 export async function twoPlaces(){
@@ -14,7 +15,7 @@ export async function twoPlaces(){
  const ca=readFileSync(join(directory,'cert.pem'),'utf8'),key=readFileSync(join(directory,'key.pem'));rmSync(directory,{recursive:true});
  const buckets=new Map<string,Version[]>(),rules=new Map<string,string>(),log:string[]=[];
  const versions=(bucket:string)=>{if(!buckets.has(bucket))buckets.set(bucket,[]);return buckets.get(bucket)!;};
- const storage={ca,endpoint:'',log,pageSize:1000,date:undefined as Date|undefined,
+ const storage={ca,endpoint:'',log,pageSize:1000,delay:0,date:undefined as Date|undefined,
   /** Answers instead of the storage: an Amazon error, or silence. */
   refuse:undefined as ((request:string)=>{status:number;code:string}|'silent'|undefined)|undefined,
   onHead:undefined as (()=>void)|undefined,
@@ -29,8 +30,9 @@ export async function twoPlaces(){
   },
   async close(){server.closeAllConnections();server.close();await once(server,'close');},
  };
- const server=createServer({key,cert:ca},(req,res)=>{
+ const server=createServer({key,cert:ca},async(req,res)=>{
   const url=new URL(req.url!,'https://localhost'),[,bucket='',...rest]=url.pathname.split('/'),name=rest.join('/'),request=`${req.method} ${req.url}`;log.push(request);
+  if(storage.delay)await setTimeout(storage.delay);
   if(storage.date)res.setHeader('date',storage.date.toUTCString());
   const refused=storage.refuse?.(request);
   if(refused==='silent')return;

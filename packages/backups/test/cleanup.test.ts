@@ -2,15 +2,16 @@ import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {after,afterEach,before,test} from 'node:test';
+import {setTimeout} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
 import {database} from '../../account-http/test/fixtures.ts';
 import {BackupCatalogue} from '../src/catalogue.ts';
 import {allowCleanup,BackupWorker} from '../src/worker.ts';
 import {cleanupObjects} from '../src/worker-config.ts';
-import {recoveryFixture} from './fixtures/recovery-v2.ts';
+import {machineTarget,recoveryFixture} from './fixtures/recovery-v2.ts';
 import {twoPlaces} from './fixtures/two-places.ts';
-import {verifyPointFixture} from './fixtures/verification.ts';
+import {verificationOutput,verifyPointFixture} from './fixtures/verification.ts';
 const day=86400000,ago=(days:number)=>new Date(Date.now()-days*day).toISOString();
 let db:Awaited<ReturnType<typeof database>>,storage:Awaited<ReturnType<typeof twoPlaces>>;
 before(async()=>{storage=await twoPlaces();db=await database();});
@@ -23,9 +24,16 @@ async function venue(){
  await sql('UPDATE backup_points SET deleting=true,deleted_at=now() WHERE id=$1',[f.point.id]);await sql('UPDATE backup_captures SET expired_at=now(),cleaned_at=now() WHERE id=$1',[f.point.id]);
  await sql("UPDATE backup_locations SET endpoint=$2,region='eu-south-2' WHERE venue_id=$1",[id,storage.endpoint]);storage.rule(spain,paris);
  const factory=cleanupObjects({CLOUD_BACKUP_ENDPOINT:storage.endpoint,CLOUD_BACKUP_REGION:'eu-south-2',CLOUD_BACKUP_ACCESS_KEY:'a',CLOUD_BACKUP_SECRET_KEY:'b',CLOUD_BACKUP_SECOND_ENDPOINT:storage.endpoint,CLOUD_BACKUP_SECOND_REGION:'eu-west-3'},storage.ca);
- const catalogue=new BackupCatalogue(db.pool,f.vault,factory.objects),name=(copy:string)=>'snapshots/'+copy;
+ const name=(copy:string)=>'snapshots/'+copy,hooks:{connect?:()=>Promise<unknown>;look?:()=>void;remove?:()=>Promise<unknown>}={};
+ // The hooks run before each of the clean-up's transactions, and before it looks at or removes a file.
+ const pool=new Proxy(db.pool,{get:(target,key)=>key==='connect'?async()=>{await hooks.connect?.();return target.connect();}:Reflect.get(target,key,target)});
+ const catalogue=new BackupCatalogue(pool,f.vault,location=>{
+  const objects=factory.objects(location),look=objects.look.bind(objects),remove=objects.remove.bind(objects);
+  objects.look=async key=>{hooks.look?.();return look(key);};objects.remove=async key=>{await hooks.remove?.();await remove(key);};
+  return objects;
+ });
  const arrive=(copy:string)=>{storage.put(paris,name(copy),9);storage.setState(spain,name(copy),'COMPLETED');};
- return {id,spain,paris,catalogue,arrive,installation:f.installed.installationId,
+ return {id,spain,paris,catalogue,arrive,hooks,installation:f.installed.installationId,
   async copy(age:number,{checked=true,arrived=true,received=age}:Copy={}){
    const capture=await f.catalogue.reserveCapture(f.installed.installationId,randomUUID()),bytes=Buffer.from('encrypted');f.objects.set(capture.incomingKey,bytes);
    const {id:copy}=await f.catalogue.publish(f.installed.installationId,capture.id,{...await f.store.put(capture.incomingKey,bytes),capturedAt:ago(age),retention:'daily',sourceNodeId:randomUUID(),modules:{core:1}});
@@ -35,6 +43,12 @@ async function venue(){
    return copy;
   },
   recheck:(copy:string)=>verifyPointFixture(db.pool,f.catalogue,copy),
+  failCheck:(copy:string)=>verifyPointFixture(db.pool,f.catalogue,copy,async(_source,_keys,request)=>verificationOutput(request,'invalid','archive_invalid')),
+  failAll:()=>sql("UPDATE backup_points SET verification='failed' WHERE venue_id=$1",[id]),
+  async restore(pointId:string){const target=machineTarget();await f.requests.machine('start',target.envelope('start'));return f.requests.approve(target.id,target.code,f.session.token,f.session.csrfToken,{...f.input,pointId});},
+  /** Runs once, between the first look and the second. */
+  betweenLooks(action:()=>Promise<unknown>){let connects=0;hooks.connect=async()=>{if(++connects===2){hooks.connect=undefined;await action();}};},
+  ceiling:async()=>(await sql('SELECT cleanup_due AS due,cleanup_allowed AS allowed FROM backup_locations WHERE venue_id=$1',[id])).rows[0],
   /** Where the file stands, and what Cloud's records say. */
   async state(...copies:string[]){
    const all=await Promise.all(copies.map(async copy=>{
@@ -48,7 +62,7 @@ async function venue(){
    const worker=new BackupWorker(db.pool,catalogue,async()=>assert.fail('unexpected check'),'cleanup');await worker.schedule();
    await sql("UPDATE backup_jobs SET available_at=CASE WHEN kind=$2 AND venue_id=$1 THEN clock_timestamp() ELSE clock_timestamp()+interval '9 days' END WHERE kind<>'verify'",[id,kind]);
    const held=(await sql("UPDATE backup_jobs SET status='completed' WHERE kind='verify' AND status='pending' RETURNING id")).rows.map(r=>r.id);
-   await worker.runOnce();await sql("UPDATE backup_jobs SET status='pending' WHERE id=ANY($1::uuid[])",[held]);
+   await worker.runOnce();await sql("UPDATE backup_jobs SET status='pending' WHERE status='completed' AND id=ANY($1::uuid[])",[held]);
    return this.job(kind);
   },
   job:async(kind='retention')=>(await sql('SELECT status,attempts,failures::int,last_error,round(extract(epoch FROM available_at-clock_timestamp())/60)::int AS minutes FROM backup_jobs WHERE kind=$2 AND venue_id=$1',[id,kind])).rows[0],
@@ -132,13 +146,12 @@ test('a file without a record stays, is noted each day, and is closed once someb
 });
 test('copies of ten different days may go at once, and more wait for the operator to allow that number once',async()=>{
  const v=await venue(),copies:string[]=[];for(let i=0;i<11;i++)copies.push(await v.copy(31+i));await v.copy(1);
- const ceiling=async()=>(await sql('SELECT cleanup_due AS due,cleanup_allowed AS allowed FROM backup_locations WHERE venue_id=$1',[v.id])).rows[0];
- assert.equal((await v.pass()).last_error,'too_many_due');assert.deepEqual(await ceiling(),{due:11,allowed:null});
+ assert.equal((await v.pass()).last_error,'too_many_due');assert.deepEqual(await v.ceiling(),{due:11,allowed:null});
  assert(!(await v.state(...copies)).match(/gone|marked/));
  for(const wrong of [10,12])assert.equal(await allowCleanup(db.pool,v.id,wrong),false);assert.equal(await allowCleanup(db.pool,randomUUID(),11),false);
  assert.equal(await allowCleanup(db.pool,v.id,11),true);assert(( await v.job()).minutes<=0,'the job starts at once');
- copies.push(await v.copy(43));assert.equal(await v.clean(),'0 backup.too_many_due','a twelfth day needs its own answer');assert.deepEqual(await ceiling(),{due:12,allowed:null});
- assert.equal(await allowCleanup(db.pool,v.id,12),true);assert.equal(await v.clean(),12);assert.deepEqual(await ceiling(),{due:null,allowed:null});
+ copies.push(await v.copy(43));assert.equal(await v.clean(),'0 backup.too_many_due','a twelfth day needs its own answer');assert.deepEqual(await v.ceiling(),{due:12,allowed:null});
+ assert.equal(await allowCleanup(db.pool,v.id,12),true);assert.equal(await v.clean(),12);assert.deepEqual(await v.ceiling(),{due:null,allowed:null});
  const w=await venue();for(let i=0;i<10;i++)await w.copy(31+i);await w.copy(1);assert.equal(await w.clean(),10);
  const x=await venue();for(let i=0;i<12;i++)await x.copy(33);await x.copy(1);assert.equal(await x.clean(),12,'twelve copies of one day');
 });
@@ -196,4 +209,72 @@ test('a clean-up job an older worker gave up on starts again',async()=>{
  const v=await venue(),old=await v.copy(40);await v.copy(1);await v.pass();const again=await v.copy(40);
  await sql("UPDATE backup_jobs SET status='failed',attempts=8,last_error='attempts_exhausted' WHERE kind='retention' AND venue_id=$1",[v.id]);
  assert.deepEqual([(await v.pass()).status,await v.state(old,again)],['pending','0+0 gone, 0+0 gone']);
+});
+test('while a copy is being deleted nobody can fail the kept copy, take over the job and restore the copy',async()=>{
+ const v=await venue(),old=await v.copy(40),kept=await v.copy(1);let takeover:Promise<string>|undefined,settled=false;
+ v.hooks.remove=async()=>{
+  v.hooks.remove=undefined;
+  takeover=(async()=>{
+   await v.failCheck(kept);await sql("UPDATE backup_jobs SET lease_until=now()-interval '1 second' WHERE venue_id=$1 AND kind='retention' AND status='running'",[v.id]);
+   await new BackupWorker(db.pool,v.catalogue,async()=>assert.fail('unexpected check'),'cleanup').runOnce();await v.restore(old);return 'restoring';
+  })().catch((error:Error)=>error.message).finally(()=>{settled=true;});
+  for(let i=0;i<500&&!settled;i++){
+   if((await sql("SELECT 1 FROM pg_stat_activity WHERE cardinality(pg_blocking_pids(pid))>0 AND query LIKE '%backup_locations%'")).rowCount)break;
+   await setTimeout(10);
+  }
+  assert.equal(settled,false,'the kept copy was failed while the other was being deleted');
+ };
+ assert.equal((await v.pass()).last_error,null);assert.match(await takeover!,/^backup\./);assert.equal(await v.state(old),'0+0 gone');
+});
+test('the second look stops when the copy was released for a restore, is held by one, or is gone already',async()=>{
+ const v=await venue(),old=await v.copy(40),kept=await v.copy(1);
+ v.betweenLooks(async()=>{await v.failCheck(kept);assert.equal(await v.clean(),'0 backup.no_checked_copy');await v.restore(old);await v.recheck(kept);});
+ assert.equal(await v.catalogue.cleanupOne(v.id),null);assert.equal(await v.state(old,kept),'1+1 listed, 1+1 listed');
+ const w=await venue(),practice=await w.copy(5),mark=(deleting:boolean)=>sql("UPDATE backup_points SET deleting=$2,practice=true,keep_until=now()-interval '1 hour' WHERE id=$1",[practice,deleting]);
+ await mark(true);w.betweenLooks(async()=>{await mark(false);await w.restore(practice);await mark(true);});
+ assert.equal(await w.catalogue.cleanupOne(w.id),null);assert.equal(await w.state(practice),'1+1 marked');
+ const x=await venue(),twice=await x.copy(40);await x.copy(1);x.betweenLooks(()=>x.clean());
+ assert.equal(await x.catalogue.cleanupOne(x.id),null);assert.equal(await x.state(twice),'0+0 gone');
+});
+test('the second look asks both places for the kept file again',async()=>{
+ for(const place of ['spain','paris'] as const){
+  const v=await venue(),old=await v.copy(40),kept=await v.copy(1);v.betweenLooks(async()=>storage.clear(v[place],'snapshots/'+kept));
+  await assert.rejects(v.catalogue.cleanupOne(v.id),/no_checked_copy/);assert.equal(await v.state(old),'1+1 listed');
+ }
+});
+test('a marked copy goes back on the page only when its file stands',async()=>{
+ const v=await venue(),done=await v.copy(43),half=await v.copy(42),short=await v.copy(41),whole=await v.copy(40),plain=await v.copy(39);await v.copy(1);let looks=0;
+ await assert.rejects(v.catalogue.cleanupOne(v.id,new Date(),async()=>{if(++looks===3)throw Error('stopped');}),/stopped/);assert.equal(await v.state(done),'0+0 marked');
+ await sql('UPDATE backup_points SET deleting=true WHERE id=ANY($1::uuid[])',[[half,short,whole]]);
+ storage.clear(v.spain,'snapshots/'+half);storage.clear(v.spain,'snapshots/'+short);storage.put(v.spain,'snapshots/'+short,8);await v.failAll();
+ storage.refuse=request=>request.includes(short)?{status:503,code:'SlowDown'}:undefined;
+ assert.equal((await v.pass()).last_error,'operation_failed');assert.equal(await v.state(done,half,short,whole),'0+0 marked, 0+1 marked, 1+1 marked, 1+1 marked');
+ storage.refuse=undefined;storage.log.length=0;assert.equal((await v.pass()).last_error,'no_checked_copy');
+ assert.equal(await v.state(done,half,short,whole,plain),'0+0 gone, 0+1 marked, 1+1 marked, 1+1 listed, 1+1 listed');assert(!storage.log.some(x=>x.includes(plain)));
+});
+test('the allowance falls as days go, so a new day needs its own answer',async()=>{
+ const v=await venue();await v.copy(50);for(let i=0;i<11;i++)await v.copy(40+i);const later=await v.copy(29),kept=await v.copy(1);
+ assert.equal(await v.clean(),'0 backup.too_many_due');assert.equal(await allowCleanup(db.pool,v.id,11),true);
+ storage.refuse=request=>request.startsWith('DELETE')?{status:503,code:'SlowDown'}:undefined;await v.pass();assert.deepEqual(await v.ceiling(),{due:null,allowed:11},'a failed deletion spends nothing');
+ storage.refuse=undefined;let looks=0;const stopped=async()=>{if(++looks===3)throw Error('stopped');};
+ await assert.rejects(v.catalogue.cleanupOne(v.id,new Date(),stopped),/stopped/);assert.deepEqual(await v.ceiling(),{due:null,allowed:11},'nor does a stopped one');
+ await v.catalogue.cleanupOne(v.id);assert.deepEqual(await v.ceiling(),{due:null,allowed:11},'the oldest day has another copy');
+ looks=0;await assert.rejects(v.catalogue.cleanupOne(v.id,new Date(),stopped),/stopped/);
+ await v.failAll();assert.equal(await v.clean(),'0 backup.no_checked_copy');assert.deepEqual(await v.ceiling(),{due:null,allowed:null},'a copy found gone spends it too');
+ await v.recheck(kept);await sql('UPDATE backup_points SET captured_at=$2 WHERE id=$1',[later,ago(31)]);await sql('UPDATE backup_captures SET created_at=$2 WHERE id=$1',[later,ago(31)]);
+ assert.equal(await v.clean(),'0 backup.too_many_due');assert.equal(await v.state(later),'1+1 listed');
+ const w=await venue();for(let i=0;i<12;i++)await w.copy(40+i);await w.copy(1);await w.clean();await allowCleanup(db.pool,w.id,12);
+ await w.catalogue.cleanupOne(w.id);assert.deepEqual(await w.ceiling(),{due:null,allowed:11});
+});
+test('the search for a kept copy stops after twenty seconds, with nothing marked',async t=>{
+ const v=await venue(),old=await v.copy(40);for(let i=1;i<=8;i++)await v.copy(i,{arrived:false});
+ const now=Date.now.bind(Date);let waited=0,looks=0;t.mock.method(Date,'now',()=>now()+waited);v.hooks.look=()=>{looks++;waited+=6000;};
+ assert.equal((await v.pass()).last_error,'operation_failed');assert.equal(looks,4);assert.equal(await v.state(old),'1+1 listed');
+ const w=await venue(),marked:string[]=[];for(let i=0;i<6;i++)marked.push(await w.copy(40+i,{checked:false}));await w.copy(1,{checked:false});await sql('UPDATE backup_points SET deleting=true WHERE id=ANY($1::uuid[])',[marked]);
+ w.hooks.look=v.hooks.look;for(const left of [2,0]){assert.equal(await w.clean(),'0 backup.no_checked_copy');assert.equal((await w.state(...marked)).match(/marked/g)?.length??0,left,'copies go back a few at a time');}
+});
+test('a version that goes while its copying state is asked holds up only its own copy',async()=>{
+ const v=await venue(),old=await v.copy(50),next=await v.copy(40);await v.copy(1);
+ storage.refuse=request=>request.startsWith('HEAD ')&&request.includes(old)?{status:404,code:'NoSuchVersion'}:undefined;
+ assert.equal((await v.pass()).last_error,'copy_state_unknown');assert.equal(await v.state(old,next),'1+1 marked, 0+0 gone');
 });

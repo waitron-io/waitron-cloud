@@ -22,10 +22,10 @@ const backupProblems={
     copy_on_its_way:'An expired backup is being kept: Amazon is still copying it to the second storage place.',
     copy_state_unknown:'An expired backup is being kept: Amazon does not say whether it reached the second storage place.',
     copy_still_stored:'An expired backup is still stored after its deletion.',
-    storage_refused:'Expired backups are being kept: the storage refused the worker access.',
+    storage_refused:'Expired backups are not being deleted: the storage refused the worker access.',
     operation_failed:'Expired backups or uploads have not been deleted for over 24 hours.',
     cleanup_not_run:'The deletion of expired backups has not run for over 24 hours.',
-    unrecorded:'Cloud has no record of a stored backup and never deletes one by itself. Remove it by hand from both storage places:'},
+    unrecorded:'Cloud has no record of a stored backup and never deletes one by itself. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:'},
   es:{refused:'Se rechazó la copia más reciente con resultado de comprobación.',
     unchecked:'Una copia de más de 24 horas está pendiente de comprobar y ninguna más reciente tiene una comprobación vigente.',
     large:'La copia más reciente supera los 256 MB. El límite es de 512 MB.',
@@ -38,10 +38,10 @@ const backupProblems={
     copy_on_its_way:'Se conserva una copia caducada: Amazon aún la está copiando al segundo almacenamiento.',
     copy_state_unknown:'Se conserva una copia caducada: Amazon no indica si llegó al segundo almacenamiento.',
     copy_still_stored:'Una copia caducada sigue almacenada después de borrarla.',
-    storage_refused:'Se conservan copias caducadas: el almacenamiento denegó el acceso al proceso.',
+    storage_refused:'No se borran copias caducadas: el almacenamiento denegó el acceso al proceso.',
     operation_failed:'Hace más de 24 horas que no se borran las copias o cargas caducadas.',
     cleanup_not_run:'El borrado de copias caducadas no se ejecuta desde hace más de 24 horas.',
-    unrecorded:'Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Elimínala a mano de los dos almacenamientos:'},
+    unrecorded:'Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:'},
 };
 const copy = {
   en: {

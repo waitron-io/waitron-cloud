@@ -173,6 +173,23 @@ test('the daily email says why clean-up has not finished for a day, also after t
   assert.equal((await emails()).length, 3, 'a job a venue has just been given is not late');
 });
 
+test('a clean-up job that is missing or never finished is named only when it has something to look after', async () => {
+  const [missing, never, uploads, empty] = [await venueWithPlace(), await venueWithPlace(), await venueWithPlace(), await venueWithPlace()];
+  for (const venue of [missing, never, uploads]) await copy(venue, {result: 'verified'});
+  const cleaned = (venue: Venue) => db.pool.query('UPDATE backup_captures SET cleaned_at=clock_timestamp() WHERE venue_id=$1', [venue.venueId]);
+  await cleaned(missing);
+  await cleaned(never);
+  await db.pool.query('UPDATE backup_points SET deleting=true,deleted_at=clock_timestamp() WHERE venue_id=$1', [uploads.venueId]);
+  for (const venue of [never, empty]) await cleanupJob(venue, 25, 'storage_refused');
+  await db.pool.query('UPDATE backup_jobs SET last_success_at=NULL');
+  await pass();
+  assert.deepEqual(await emails(), [], 'new venues');
+  await db.pool.query("UPDATE backup_key_versions SET created_at=clock_timestamp()-interval '25 hours'");
+  await pass();
+  assert.deepEqual(new Map((await emails())[0]!.map(venue => [venue.venueId, venue.reasons])),
+    new Map([[missing.venueId, ['cleanup_not_run']], [never.venueId, ['storage_refused']], [uploads.venueId, ['cleanup_not_run']]]));
+});
+
 test('too many days due and files without a record are named at once, and each day until settled', async () => {
   const venue = await venueWithPlace(), files: string[] = [];
   await db.pool.query('UPDATE backup_locations SET cleanup_due=11 WHERE venue_id=$1', [venue.venueId]);
@@ -363,6 +380,7 @@ for (const [reason, newest] of [
   const venue = await connectedPlace();
   await copy(venue, {hours: 100, result: 'verified'});
   await copy(venue, newest);
+  for (const kind of ['retention', 'incoming']) await cleanupJob(venue, 1, null, kind);
   await renewed(venue, 30);
   await stoppedPass();
   await pass();

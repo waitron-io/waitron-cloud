@@ -25,7 +25,10 @@ const problems = `SELECT * FROM (
     -- A venue whose box was removed still has copies to clean up.
     || CASE WHEN l.cleanup_due IS NOT NULL THEN 'too_many_due' END
     || ARRAY(SELECT DISTINCT CASE COALESCE(j.last_error,'') WHEN '' THEN 'cleanup_not_run' WHEN 'attempts_exhausted' THEN 'operation_failed' ELSE j.last_error END
-      FROM backup_jobs j WHERE j.venue_id=l.venue_id AND j.kind IN ('retention','incoming') AND j.last_error IS DISTINCT FROM 'too_many_due'
+      -- A job counts, even a missing one, only while it has something to look after.
+      FROM (SELECT 'retention' AS kind WHERE EXISTS(SELECT 1 FROM backup_points p WHERE p.venue_id=l.venue_id AND p.kind='snapshot' AND p.deleted_at IS NULL)
+        UNION ALL SELECT 'incoming' WHERE EXISTS(SELECT 1 FROM backup_captures c WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL)) work
+      LEFT JOIN backup_jobs j ON j.venue_id=l.venue_id AND j.kind=work.kind WHERE j.last_error IS DISTINCT FROM 'too_many_due'
         AND COALESCE(j.last_success_at,(SELECT min(k.created_at) FROM backup_key_versions k WHERE k.venue_id=l.venue_id))<clock_timestamp()-interval '24 hours' ORDER BY 1)
     || CASE WHEN EXISTS(SELECT 1 FROM backup_captures c WHERE c.venue_id=l.venue_id AND c.cleaned_at IS NULL AND c.unrecorded_at IS NOT NULL) THEN 'unrecorded' END,NULL) AS reasons
   FROM backup_locations l

@@ -70,7 +70,7 @@ test('bounded cursor pages preserve equal timestamp ordering and never return an
  assert.deepEqual(Object.keys(page.points[0]).sort(),['id','capturedAt','verification','retention','expiresAt','protection'].sort());
  assert(!JSON.stringify(page).includes('snapshots/'));assert(!JSON.stringify(page).includes('private-'));
 });
-test('retention protection is distinct from current verification and active recovery',async()=>{
+test('retention protection follows the latest check, apart from active recovery',async()=>{
  const old=await point(undefined,'2025-01-01T12:00:00.000Z','failed'),latest=await point(undefined,'2026-01-31T12:00:00.000Z','verified','monthly'),recovering=await point(undefined,'2026-01-01T12:00:00.000Z');
  await db.pool.query("INSERT INTO backup_verifications(id,point_id,digest,verifier,outcome) VALUES($1,$2,$3,'fixture','verified')",[randomUUID(),old,'a'.repeat(64)]);
  await db.pool.query("UPDATE backup_points SET modules='{\"core\":1}' WHERE id=$1",[old]);
@@ -111,6 +111,8 @@ test('published retention dates match cleanup across database time zones and day
    assert.equal(await cleanup.cleanupOne(venues[0]!.venueId,new Date(Date.parse(shown)-1)),null,retention+' must not delete before the displayed expiry');
    assert.equal(await cleanup.cleanupOne(venues[0]!.venueId,new Date(shown)),id);
   }
+  const late=await point(undefined,'2026-03-01T12:00:00.000Z');await db.pool.query("UPDATE backup_captures SET created_at='2026-03-05T12:00:00.000Z' WHERE id=$1",[late]);
+  assert.equal((await (await request({venueId:venues[0]!.venueId})).json()).points.find((p:{id:string})=>p.id===late).expiresAt,'2026-04-04T12:00:00.000Z','the end follows the day Cloud received the copy');
  }finally{await madrid.end();}
 });
 

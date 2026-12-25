@@ -7,7 +7,7 @@ const spain='venue-spain',paris='venue-paris',other='venue-other',copy='snapshot
 before(async()=>{storage=await twoPlaces();});
 after(async()=>{await storage?.close();});
 beforeEach(()=>{for(const b of [spain,paris,other])for(const k of [copy,'snapshots/one-more','incoming/one'])storage.clear(b,k);storage.rule(spain,paris);storage.log.length=0;});
-afterEach(()=>{storage.refuse=storage.onHead=storage.date=undefined;storage.pageSize=1000;for(const x of opened.splice(0))x.close();});
+afterEach(()=>{storage.refuse=storage.onHead=storage.date=undefined;storage.pageSize=1000;storage.delay=0;for(const x of opened.splice(0))x.close();});
 const settings=()=>({CLOUD_BACKUP_ENDPOINT:storage.endpoint,CLOUD_BACKUP_REGION:'eu-south-2',CLOUD_BACKUP_ACCESS_KEY:'a',CLOUD_BACKUP_SECRET_KEY:'b',
  CLOUD_BACKUP_SECOND_ENDPOINT:storage.endpoint,CLOUD_BACKUP_SECOND_REGION:'eu-west-3'});
 function open(changed:Record<string,string|undefined>={}){
@@ -30,6 +30,19 @@ for(const [state,reason] of [['PENDING',/copy_on_its_way/],['REPLICA',/copy_stat
   both();storage.put(spain,copy,7,state);
   await assert.rejects(open().remove(copy),reason);assert.deepEqual(stored(),{spain:2,paris:1});assert.deepEqual(deletes(),[]);
  });
+test('a version gone when its copying state is asked is unknown, and any other refusal stays itself',async()=>{
+ both();for(const [status,reason] of [[404,/copy_state_unknown/],[403,(e:{$metadata:{httpStatusCode:number}})=>e.$metadata.httpStatusCode===403]] as const){
+  storage.refuse=request=>request.startsWith('HEAD')?{status,code:'Refused'}:undefined;await assert.rejects(open().remove(copy),reason);
+ }
+ assert.deepEqual(stored(),{spain:1,paris:1});assert.deepEqual(deletes(),[]);
+});
+test('one look and one removal each end after their own limit, however many requests answer in time',async t=>{
+ // A tenth of the real limits: 1 second a request, 2 seconds in all.
+ const real=AbortSignal.timeout.bind(AbortSignal);t.mock.method(AbortSignal,'timeout',(ms:number)=>real(ms/10));
+ for(let i=0;i<12;i++)both();storage.pageSize=1;storage.delay=300;
+ for(const work of [()=>open().look(copy),()=>open().remove(copy)]){const started=Date.now();await assert.rejects(work,{name:'AbortError'});assert(Date.now()-started<4000);}
+ assert.deepEqual(stored(),{spain:12,paris:12});
+});
 test('a version stored in Spain after the question is left there, and the copy is not gone',async()=>{
  both();storage.onHead=()=>{storage.put(spain,copy,9,'PENDING');};
  await assert.rejects(open().remove(copy),/copy_still_stored/);assert.deepEqual(stored(),{spain:1,paris:0});

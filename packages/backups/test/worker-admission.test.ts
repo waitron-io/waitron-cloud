@@ -219,12 +219,14 @@ for(const phase of ['selection','completion'])test('retention '+phase+' waits fo
  const {Pool}=await import('pg'),pool=new Pool({connectionString:process.env.TEST_DATABASE_URL,options:'-c search_path='+db.schema,max:1,statement_timeout:5000});
  const holder=await db.pool.connect(),probe=await pool.connect(),pid=(await probe.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;probe.release();
  await holder.query('BEGIN');if(phase==='selection')await holder.query('SELECT * FROM backup_verification_policy FOR UPDATE');const holderPid=(await holder.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
- let removed=0;const store:ObjectFactory=()=>({async read(){throw Error('unused');},async put(){throw Error('unused');},async remove(){removed++;if(phase==='completion')await holder.query('SELECT * FROM backup_verification_policy FOR UPDATE');}});
+ let removed=0;const store:ObjectFactory=()=>({async read(){throw Error('unused');},async put(){throw Error('unused');},async remove(){removed++;}});
+ // Completion is one transaction: the second look, the removal and the record. The policy is taken just before it.
+ if(phase==='completion'){const connect=pool.connect.bind(pool);let connects=0;pool.connect=(async()=>{if(++connects===2)await holder.query('SELECT * FROM backup_verification_policy FOR UPDATE');return connect();}) as typeof pool.connect;}
  const running=new BackupCatalogue(pool,vault,store).cleanupOne(f.claim.venueId);let settled=false;void running.then(()=>{settled=true;},()=>{settled=true;});
  try{
   const deadline=Date.now()+2000;let blocked=false;
   while(Date.now()<deadline&&!settled){if((await db.secondPool.query('SELECT $2=ANY(pg_blocking_pids($1)) AS blocked',[pid,holderPid])).rows[0].blocked){blocked=true;break;}await new Promise(resolve=>setImmediate(resolve));}
-  assert.equal(blocked,true,'retention did not wait for the policy lock');assert.equal(removed,phase==='selection'?0:1);
+  assert.equal(blocked,true,'retention did not wait for the policy lock');assert.equal(removed,0);
   const observer=await db.secondPool.connect();try{await observer.query('BEGIN');await observer.query('SELECT * FROM backup_locations WHERE venue_id=$1 FOR UPDATE NOWAIT',[f.claim.venueId]);await observer.query('ROLLBACK');}finally{observer.release();}
  }finally{await holder.query('ROLLBACK');holder.release();await running;await pool.end();}
  assert.equal(removed,1);
