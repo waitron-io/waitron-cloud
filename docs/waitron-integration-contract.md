@@ -470,7 +470,7 @@ If a test box, or a second go-live request, asks for a venue that is already liv
 `403 venue_went_live` when the account is an owner and chose the business that holds the venue.
 For a test box, the account must also be allowed to add venues to that business.
 Anybody else, another business, a wrong code, an unknown venue, or a go-live request that names
-another venue's box gets the usual refusal.
+a box this venue never had gets the usual refusal.
 Inspection, the box's status reply and its completion call do not carry this reason. Once the venue
 is live, inspecting a second go-live request gets `403 permission_denied`, so the portal can show its
 owner the reason only if the request was inspected before the venue went live.
@@ -2696,7 +2696,7 @@ app's 120/IP/minute general budget plus 60/IP/minute machine and
 | 401 | `invalid_proof` | Unknown installation, bad key/action/origin/time, lease or binding. | `cloud.unavailable` |
 | 403 | `forbidden` / `revoked` | Browser Origin/wrong host / revoked or superseded installation. | `cloud.unavailable` |
 | 404 | `not_found` | This Cloud does not offer the billing display. The answer is the same as for an unknown address. | None: the box shows no plan card. Without this code in the body, `cloud.unavailable`. |
-| 405 | `method_not_allowed` | Anything except POST. | `cloud.request_invalid` |
+| 405 | `method_not_allowed` | Anything except POST, when this Cloud offers the display. | `cloud.request_invalid` |
 | 408 | `invalid_input` | Request time bound. | `cloud.unavailable` |
 | 413 / 415 | `invalid_input` | Request byte / media or encoding bound. | `cloud.request_invalid` |
 | 429 | `rate_limited` | Shared budget exhausted; observe `Retry-After`. | `cloud.unavailable` |
@@ -2720,7 +2720,7 @@ registration and request generation; ignore a slower older response. Persist
 no billing snapshot. On an error, partial unavailability, disconnect or
 revocation, show the affected section unavailable and clear its old values;
 retain independent connection/service health. A `404 not_found` is the exception:
-leave the section out. Do not turn an error into
+leave the section out, and keep it out if a later read fails. Do not turn an error into
 `registered`, `lapsed`, zero prices or an entitlement decision. Retry 429 only
 after its hint and do not renew a lease just because prices are unpublished.
 
@@ -2765,10 +2765,10 @@ fields, invalid combinations, an incorrect membership flag or a different
 
 ### Implementation and release gates
 
-This accepted wire section is the target for Slice J. The endpoint, provider
-adapter, omission checks, fixed signing vector and Waitron consumer remain
-unbuilt. Contract agreement is not runtime qualification. Record actual Cloud
-and Waitron implementation pins and results when those adapters land.
+Cloud's endpoint and adapter (#745), the fixed signing vector and Waitron's
+consumer (Waitron #2261) are built. Contract agreement is not
+runtime qualification. Record actual Cloud and Waitron implementation pins and
+results when they are qualified.
 
 The production billing calendar and the pre-connection public price read remain
 owner decisions raised by Lane B. Version 1 requires an explicit configured

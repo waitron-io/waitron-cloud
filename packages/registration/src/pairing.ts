@@ -243,7 +243,7 @@ export class PairingStore {
           await permission(client,session.accountId,choice.org,choice.business);
           const mismatch=await noteOtherBusiness(client,row,session.accountId,choice.org,choice.business);
           await client.query('SAVEPOINT noted');noted=true;
-          if(mismatch)throw new OtherBusinessError();
+          if(mismatch){await requireConnectionProof(client,token,csrf);throw new OtherBusinessError();}
           await refuseLiveVenue(client,row,session.accountId,choice.org,choice.business,token,csrf);
           await requestedVenue(client,row,choice.org,choice.business);
         }

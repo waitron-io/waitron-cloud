@@ -119,7 +119,8 @@ the [table of local checks and limits](backlog/deployment-qualification.md) has 
   with an isolated restart/refresh diagnostic. Local Chromium checks cover changing the
   business on the same request after the owner sees a mismatch (D764). Going live has its
   own business check and still gives the general refusal for a wrong business. An owner who
-  chose the right business for a test box is told when the venue is already live (D773).
+  chose the right business is told when the venue is already live, for a test box or a second
+  go-live request (D773).
 - **Alert preferences:** server authority, deployed browser integration and production mail delivery.
 - **Translation consent:** server authority, deployed browser integration and
   [translation release checks](backlog/translation.md#translation-consent-deployment-qualification).

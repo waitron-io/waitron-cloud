@@ -989,23 +989,27 @@ test('only an owner who chose its business is told that a second go-live request
   await answer(await second.account('inspect'), 403, 'permission_denied');
   await answer(await second.account('approve', {legalBusinessId: await otherBusiness()}), 403, 'permission_denied');
   await answer(await second.account('approve', {legalBusinessId: 'not-an-id'}), 403, 'permission_denied');
-  const unrelated = goLive({...source, sourceInstallationId: randomUUID()});
-  assert.equal((await unrelated.call('start')).status, 200);
-  await answer(await unrelated.account('approve'), 403, 'permission_denied');
+  for (const sourceInstallationId of [randomUUID(), (await preparationInstallation()).sourceInstallationId]) {
+    const unrelated = goLive({...source, sourceInstallationId});
+    assert.equal((await unrelated.call('start')).status, 200);
+    await answer(await unrelated.account('approve'), 403, 'permission_denied');
+  }
   await db.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1', [owner.accountId]);
   await answer(await second.account('approve'), 403, 'permission_denied');
 });
 
-test('an owner whose session ends while the approval waits is not told that the venue is live', async t => {
+test('an owner whose session ends while the approval waits is not told why the venue is refused', async t => {
   const source = await preparationInstallation(), first = goLive(source), second = goLive(source);
   assert.equal((await first.call('start')).status, 200);
   assert.equal((await first.account('approve')).status, 200);
   assert.equal((await second.call('start')).status, 200);
   assert.equal((await first.call('complete')).status, 200);
   const box = await testBox(source.venueId);
+  const elsewhere = await testBox((await preparationInstallation()).venueId), legalBusinessId = await otherBusiness();
   for (const [requestId, approve] of [
     [box.c.requestId, () => browser('approve', choice(box))],
     [second.requestId, () => second.account('approve')],
+    [elsewhere.c.requestId, () => browser('approve', {...choice(elsewhere), legalBusinessId})],
   ] as const) {
     const locker = await db.secondPool.connect();
     let approval: Promise<Response> | undefined;
@@ -1031,6 +1035,7 @@ test('an owner whose session ends while the approval waits is not told that the 
       await approval?.catch(() => undefined);
     }
   }
+  assert.equal((await (await elsewhere.call('status')).json()).refusal, 'venue_in_other_business');
 });
 
 test('machine and browser authority, action, origin, method and shape stay separate',async()=>{
