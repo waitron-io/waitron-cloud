@@ -237,6 +237,13 @@ function relayBoxNotice(body: BoxNotice) {
         ? render('No se hizo la copia por falta de espacio', `La copia necesita ${needed} libres y el disco tiene ${available}.`)
         : render('Backup skipped due to low disk space', `The backup needs ${needed} free and the disk has ${available}.`);
     }
+    case 'backup.downloaded': {
+      const {editorName, downloadedAt, downloadedAtOffset} = body.facts;
+      const at = observedTime(body.locale, downloadedAt, downloadedAtOffset);
+      return spanish
+        ? render(`${body.displayName}: se ha descargado una copia de seguridad`, `${editorName} ha descargado una copia de seguridad el ${at}. Contiene los datos de ventas y personal.`)
+        : render(`${body.displayName}: a backup was downloaded`, `${editorName} downloaded a backup on ${at}. It holds your sales and staff data.`);
+    }
     case 'backup.overdue':
     case 'backup.resumed':
       return render(...backupNotice(spanish, body.facts, day));

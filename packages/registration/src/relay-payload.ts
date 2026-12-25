@@ -52,6 +52,7 @@ type BoxAlertFacts =
   | {code: 'storage.space_low' | 'storage.disk_full'}
   | {code: 'backup.archives_deleted'; count: number; date: string; lastDate: string}
   | {code: 'backup.run_stopped'; neededBytes: number; availableBytes: number}
+  | {code: 'backup.downloaded'; editorName: string; downloadedAt: string; downloadedAtOffset: number}
   | {code: 'upgrade.rolled_back'; fromVersion: string; toVersion: string}
   | ClockFacts
   | {code: 'start.unplanned_stop'; lastRunningAt: string; lastRunningOffsetMinutes: number}
@@ -204,6 +205,9 @@ function validBoxAlert(facts: unknown): boolean {
     case 'backup.run_stopped':
       return exact(facts, ['code', 'neededBytes', 'availableBytes'])
         && whole(facts.neededBytes, 0) && whole(facts.availableBytes, 0);
+    case 'backup.downloaded':
+      return exact(facts, ['code', 'editorName', 'downloadedAt', 'downloadedAtOffset'])
+        && noticeLabel(facts.editorName) && date(facts.downloadedAt) && whole(facts.downloadedAtOffset, -840, 840);
     case 'backup.overdue': {
       const seen = new Set<string>();
       return exact(facts, ['code', 'backupsUrl', 'failing', 'others']) && plainUrl(facts.backupsUrl, 260)

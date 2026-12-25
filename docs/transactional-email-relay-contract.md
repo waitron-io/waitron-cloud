@@ -356,6 +356,7 @@ can use the remaining allowance and delay a password reset until the next hour.
 | `box_alert`, `storage.space_low` or `storage.disk_full` | `code` alone. |
 | `box_alert`, `backup.archives_deleted` | `code`, positive safe integer `count`, `date` (oldest backup), `lastDate` (newest backup). |
 | `box_alert`, `backup.run_stopped` | `code`, nonnegative safe integers `neededBytes` and `availableBytes`. |
+| `box_alert`, `backup.downloaded` | `code`, `editorName` (who downloaded it, within the account notice label bounds), UTC ISO `downloadedAt` with milliseconds, `downloadedAtOffset` (whole minutes from -840 to 840). Cloud displays the time in that offset. This code is free. |
 | `box_alert`, `backup.overdue` | `code`, `backupsUrl`, `failing` (at least one entry) and `others` (can be empty). Each `failing` entry has `place` and exactly one of `lastGood` or `failingSince`, and can add `refused: true` when the storage refused the box access. Each `others` entry has `lastGood` and a `place` other than `spare` or `stream`, or is `{place: "spare", upToDate: true}` or `{place: "stream", upToDate: true}`. |
 | `box_alert`, `backup.resumed` | `code`, `backupsUrl`, `working` (at least one entry, each with `place` and `day`) and `failing` (can be empty, each with `place` alone). |
 | `box_alert`, `upgrade.rolled_back` | `code`, `fromVersion` (restored version), `toVersion` (attempted version). Waitron release versions use `major.minor.patch` and may have an `-alpha.n`, `-beta.n` or `-rc.n` suffix, up to 50 characters. |
