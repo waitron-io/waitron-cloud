@@ -29,8 +29,8 @@ export class BackupController {
  get downloading(){return !!this.#download;}
  get exportManifest(){return this.#exportManifest;}
  get error(){return this.downloadError??this.#listError;}
- canDownload(action:BackupDownload){
-  const point=this.page?.points.find(p=>p.id===this.selected);
+ canDownload(action:BackupDownload,id=this.selected){
+  const point=this.page?.points.find(p=>p.id===id);
   return !!point&&(action==='download'?this.page?.exportAvailable===true:
    !point.practiceUntil&&this.page?.exitDownloadAvailable===true&&point.verification==='verified'&&
    (action!=='download-manifest'||this.page.exportAvailable===true));
@@ -95,6 +95,7 @@ export class BackupController {
  async load(next=false){
   if(!this.#account||!this.venueId||this.pending||this.waiting||(next&&!this.page?.nextCursor))return;
   this.cancelDownload();
+  if(this.#restaurant&&!next){this.page=undefined;this.selected=undefined;this.selectedSource=undefined;}
   const generation=this.#generation,venueId=this.venueId;this.pending=true;this.#listError=undefined;this.#changed();
   const result=await this.#request<BackupPage>('/backups/list',{venueId,...(next?{cursor:this.page!.nextCursor!}:{})});
   if(generation!==this.#generation)return;this.pending=false;
