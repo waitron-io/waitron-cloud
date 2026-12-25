@@ -466,42 +466,97 @@ test('an app set-up that lapsed shows its sentence with a new key', async t => {
   await heading(page, c.factorCodesTitle);
 });
 
-for (const method of ['passkey', 'app'] as const)
-  test(`a remembered browser is asked for one emailed code before the first ${method}`, async t => {
-    const kit = await setup(t), opened = await kit.open(), {f, email} = kit, {context, page} = opened;
-    await device(t, opened);
-    await page.goto(f.origin + '/login');
+/** The same page in a browser that Cloud remembers, so this sign-in gave no emailed code. */
+async function rememberedAtFirstMethod(t: Parameters<typeof setup>[0]) {
+  const kit = await setup(t), opened = await kit.open(), {f, email} = kit, {context, page} = opened;
+  await device(t, opened);
+  const enter = async (field: string) => {
+    await f.drainMail();
+    const code = (await mailFor(email, 'Your Waitron Cloud verification code', f.mailEvidence)).match(/^([0-9]{6})$/m)?.[1];
+    assert.ok(code);
+    await page.locator(`input[name=${field}]`).fill(code);
+    return code;
+  };
+  const password = async () => {
     await page.getByLabel(c.email).fill(email);
     await page.locator('input[name=password]').fill('A synthetic setup owner password');
     await press(page, c.login);
-    await page.locator('input[name=rememberBrowser]').check();
-    const enter = async (field: string) => {
-      await f.drainMail();
-      const code = (await mailFor(email, 'Your Waitron Cloud verification code', f.mailEvidence)).match(/^([0-9]{6})$/m)?.[1];
-      assert.ok(code);
-      await page.locator(`input[name=${field}]`).fill(code);
-    };
-    await enter('factorProof');
-    await page.locator('#submit').click();
-    await page.getByText(c.accountIntro, {exact: true}).waitFor();
-    await context.clearCookies({name: 'cloud_session'});
-    await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
+  };
+  await page.goto(f.origin + '/login');
+  await password();
+  await page.locator('input[name=rememberBrowser]').check();
+  await enter('factorProof');
+  await page.locator('#submit').click();
+  await page.getByText(c.accountIntro, {exact: true}).waitFor();
+  await context.clearCookies({name: 'cloud_session'});
+  await fetch(process.env.MAILPIT_TEST_URL! + '/api/v1/messages', {method: 'DELETE'});
+  await page.goto((await kit.start()).authorizationUrl);
+  await password();
+  await heading(page, c.connectTitle);
+  assert.equal(await emails(f), 1);
+  return {...kit, ...opened, enter};
+}
+const buttons = async (page: Page) => (await page.locator('.connect wt-button, .connect .text-button').allTextContents()).map(text => text.trim());
 
-    await page.goto((await kit.start()).authorizationUrl);
-    await page.getByLabel(c.email).fill(email);
-    await page.locator('input[name=password]').fill('A synthetic setup owner password');
-    await press(page, c.login);
-    await heading(page, c.connectTitle);
-    assert.equal(await emails(f), 1);
-    await press(page, method === 'app' ? c.connectUseApp : c.passkeyAdd);
+for (const [first, then] of [['passkey', 'passkey'], ['app', 'app'], ['app', 'passkey']] as const)
+  test(`a remembered browser that presses the ${first} is asked only for one emailed code, then connects with the ${then}`, async t => {
+    const {f, page, enter} = await rememberedAtFirstMethod(t);
+    await press(page, first === 'app' ? c.connectUseApp : c.passkeyAdd);
+    await heading(page, c.actionProofTitle);
+    assert.deepEqual([await buttons(page), (await page.locator('.connect p').allTextContents()).filter(Boolean)], [[c.actionProofEmail, c.connectCancel], []]);
+    assert.equal(await page.getByRole('heading', {name: c.actionProofTitle}).evaluate(title => getComputedStyle(title).fontSize), '20px');
+    assert.equal(await page.locator('wt-button', {hasText: c.actionProofEmail}).getAttribute('variant'), 'primary');
     await press(page, c.actionProofEmail);
-    await page.locator('input[name=actionProofCode]').waitFor();
+    await page.waitForFunction(() => document.activeElement?.getAttribute('name') === 'actionProofCode');
+    assert.deepEqual(await buttons(page), [c.factorVerify, c.connectCancel]);
+    await press(page, c.factorVerify);
+    await field(page, 'actionProofCode').getByText(c.factorCodeRequired, {exact: true}).waitFor();
+    const code = await enter('actionProofCode');
+    await page.locator('input[name=actionProofCode]').fill(code.replace(/^./, digit => String((Number(digit) + 1) % 10)));
+    await page.locator('input[name=actionProofCode]').press('Enter');
+    await field(page, 'actionProofCode').getByText(c.connectCodeWrong, {exact: true}).waitFor();
+    assert.deepEqual([await redLines(page), await focused(page, 'actionProofCode')], [[], true]);
     await enter('actionProofCode');
     await press(page, c.factorVerify);
-    if (method === 'app') { await fillAppCode(page); await press(page, c.continue); await press(page, c.factorCodesSaved); }
+    if (first === 'app') {
+      await fillAppCode(page);
+      if (then === 'app') { await press(page, c.continue); await press(page, c.factorCodesSaved); }
+      else { await press(page, c.connectAppBack); await press(page, c.passkeyAdd); }
+    }
     assert.ok((await returned(page)).get('code'));
     assert.equal(await emails(f), 2);
   });
+
+test('a limit on the emailed code keeps its sentence and its wait, and a reload offers both methods again', async t => {
+  const {page, enter} = await rememberedAtFirstMethod(t);
+  await press(page, c.connectUseApp);
+  await page.route('**/api/account/action-proof/email', route =>
+    route.fulfill({status: 429, headers: {'retry-after': '2'}, json: {error: 'rate_limited'}}), {times: 1});
+  await press(page, c.actionProofEmail);
+  await page.locator('.form-message').filter({hasText: c.limited}).waitFor();
+  await page.getByText(c.cooldown).waitFor();
+  await page.route('**/api/account/action-proof/email', route => route.abort(), {times: 1});
+  await press(page, c.actionProofEmail);
+  await page.locator('.form-message').filter({hasText: c.requestFailed}).waitFor();
+  await page.reload();
+  await press(page, c.passkeyAdd);
+  await press(page, c.actionProofEmail);
+  await page.locator('input[name=actionProofCode]').waitFor();
+  await enter('actionProofCode');
+  await press(page, c.factorVerify);
+  assert.ok((await returned(page)).get('code'));
+});
+
+test('a session that ended before the emailed code was checked asks for a new sign-in, not another code', async t => {
+  const {f, page, enter} = await rememberedAtFirstMethod(t);
+  await press(page, c.passkeyAdd);
+  await press(page, c.actionProofEmail);
+  await page.locator('input[name=actionProofCode]').waitFor();
+  await enter('actionProofCode');
+  await f.db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp()');
+  await press(page, c.factorVerify);
+  await heading(page, c.pairSetupSignIn);
+});
 
 test('a request someone else took leaves the page as it is, with nothing saved', async t => {
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page, calls} = opened;

@@ -127,7 +127,7 @@ export class PortalApp {
         if(this.actionProof.status?.freshUntil&&(this.backups.downloadError==='actionProofUnavailable'||this.backups.downloadError==='snapshotDownloadProof'))this.backups.downloadError=undefined;
       }
       this.draw();
-    });
+    },this.#request);
     this.authenticator = new AuthenticatorController(() => this.draw(), this.#request);
     this.passkeys = new PasskeyController(() => this.draw(), this.#request);
     this.passkeyFirst = this.passkeys.preferred;
@@ -410,7 +410,7 @@ export class PortalApp {
       case 'staffEmailTitle': return this.session.waiting;
     }
     const deadline = Math.max(this.#emailCooldown, this.#serverCooldowns.get(this.operation) ?? 0);
-    return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting) : 0);
+    return Math.max(0, Math.ceil((deadline - performance.now()) / 1000), this.path === '/login' ? Math.max(this.authenticator.waiting, this.passkeys.waiting, this.connect.waiting) : 0);
   }
   draw() {
     this.remote.expireForward();

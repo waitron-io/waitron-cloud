@@ -3,7 +3,6 @@ import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-input';
 import '@waitron-io/ui-core/components/wt-spinner';
-import {accountActionProofScreen} from './account-action-proof-screen.ts';
 import type {PortalApp} from './app.ts';
 import type {Copy} from './locale.ts';
 import {confirmationField, factorQrCode} from './authenticator-screen.ts';
@@ -18,8 +17,8 @@ function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined):
   return error === 'limited' || error === 'connectNewKey' || error === 'passkeyUnavailable' && connect.prompted ? c[error] : c.requestFailed;
 }
 function page(app: PortalApp, redLine: () => string) {
-  const c = app.copy, f = app.authenticator, keys = app.passkeys, flow = app.connect;
-  const busy = app.pending || f.pending || keys.actionPending || !!f.waiting || !!keys.waiting;
+  const c = app.copy, f = app.authenticator, keys = app.passkeys, flow = app.connect, proof = app.actionProof;
+  const busy = app.pending || f.pending || keys.actionPending || proof.pending || !!f.waiting || !!keys.waiting || !!proof.waiting;
   const refusal = () => {
     if (redLine()) return c[flow.returnError];
     const error = keys.error ?? (f.requiredField ? undefined : f.error);
@@ -50,14 +49,19 @@ function page(app: PortalApp, redLine: () => string) {
       : keys.notice ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
       <wt-form-actions class="in-place" stacked .error=${refusal()}>${button(appOn ? c.continue : c.retry, () => app.returnToSetup(), {primary: true, loading: app.pending})}</wt-form-actions>${cancel}`;
   }
-  const proof = app.actionProof;
   if (!proof.status) return html`${proof.error
     ? html`<wt-form-actions class="in-place" stacked .error=${sentence(app, proof.error)}>${button(c.retry, () => proof.load(), {primary: true})}</wt-form-actions>`
     : html`<wt-spinner .label=${c.checking}></wt-spinner>`}${cancel}`;
+  if (app.provingFirstMethod) return html`<h2 id="action-proof-heading" tabindex="-1">${c.actionProofTitle}</h2>
+    ${proof.challengeToken ? html`<wt-input name="actionProofCode" .label=${c.factorProof} .value=${proof.code} .error=${flow.codeError ? c[flow.codeError] : ''}
+      .autocomplete=${'one-time-code'} .disabled=${proof.pending} .required=${true}
+      @wt-change=${(event: CustomEvent<{value: string}>) => { proof.code = event.detail.value; if (flow.codeError) proof.error = undefined; app.draw(); }}></wt-input>` : nothing}
+    <wt-form-actions class="in-place" stacked .error=${flow.codeError ? '' : sentence(app, proof.error)}>${proof.challengeToken
+      ? button(c.factorVerify, () => flow.verifyCode(), {id: 'submit', primary: true, loading: proof.pending})
+      : button(c.actionProofEmail, () => flow.emailCode(), {primary: true, loading: proof.pending})}</wt-form-actions>${cancel}`;
   const canMakePasskey = keys.supported !== false;
   return html`${canMakePasskey ? html`<p>${c.connectPasskeyHelp}</p><p>${c.connectPasskeyShared}</p>` : html`<p role="status">${c.connectNoPasskeys}</p>`}
     ${keys.notice && keys.notice !== 'passkeyUnsupported' ? html`<p role="status">${c[keys.notice]}</p>` : nothing}
-    ${app.provingFirstMethod ? accountActionProofScreen(app, 2) : nothing}
     <wt-form-actions class="in-place" stacked .error=${refusal()}>
       ${canMakePasskey ? button(c.passkeyAdd, () => app.addPasskey(), {id: 'passkey-add', primary: true, loading: keys.actionPending}) : nothing}
       ${f.status?.available === false ? nothing : button(c.connectUseApp, () => flow.openApp(), {id: 'factor-enable', primary: !canMakePasskey})}

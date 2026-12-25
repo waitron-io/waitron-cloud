@@ -1,3 +1,4 @@
+import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import type {ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
@@ -15,6 +16,8 @@ export class ConnectController {
   returnError: 'connectTaken' | 'limited' | 'requestFailed' = 'requestFailed';
   /** Cloud has sent what the passkey prompt needs and refused nothing since, so a failure is the device's own. */
   prompted = false;
+  /** Cloud refused the emailed code itself. */
+  codeRefused = false;
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
@@ -24,6 +27,7 @@ export class ConnectController {
   /** The shared controllers use one sentence for several of Cloud's answers, which these pages tell apart. */
   heard(path: string, reply: ApiResult<unknown>) {
     if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path === '/passkeys/registration/options' || this.prompted);
+    if (path === '/action-proof/email/verify') this.codeRefused = !reply.ok && reply.code === 'proof_required';
     if (path.startsWith('/pairing/')) this.returnError = reply.ok ? 'requestFailed' : reply.status === 429 ? 'limited'
       : reply.code === 'pairing_unavailable' || reply.code === 'permission_denied' ? 'connectTaken' : 'requestFailed';
   }
@@ -35,6 +39,8 @@ export class ConnectController {
     return app.path === '/login' && !!app.setupPairing && (this.tied
       || app.enrollmentPage && !app.actionProof?.status?.methods.some(method => method !== 'email'));
   }
+  /** The limit on the emailed code counts here only; the sign-in page has its own. */
+  get waiting() { return this.active ? this.#app.actionProof.waiting : 0; }
   /** The session ended before a method was saved, so the sign-in shows again and starts afresh. */
   signInAgain(state: SessionState) {
     const app = this.#app;
@@ -142,6 +148,30 @@ export class ConnectController {
     // The list brings the link to that sign-in.
     await app.passkeys.load();
     if (current()) app.focusHeading();
+  }
+  async emailCode() {
+    const app = this.#app, current = app.sameView();
+    await app.actionProof.email(app.locale);
+    if (current()) await this.#focusCode();
+  }
+  async verifyCode() {
+    const app = this.#app, p = app.actionProof, current = app.sameView();
+    if (p.code.trim()) await app.proveWithCode('email');
+    else { p.error = 'factorCodeRequired'; app.draw(); }
+    if (current() && app.provingFirstMethod) await this.#focusCode();
+  }
+  async #focusCode() {
+    const {root, actionProof: p} = this.#app;
+    if (!p.challengeToken || p.error && !this.codeError) { focusRedLine(root); return; }
+    const input = root.querySelector<WtInput>('wt-input[name=actionProofCode]');
+    await input?.updateComplete;
+    input?.focus();
+  }
+  /** What the field of the emailed code says. */
+  get codeError() {
+    const {error} = this.#app.actionProof;
+    return error === 'factorCodeRequired' ? error
+      : error === 'factorCodeInvalid' || error === 'actionProofUnavailable' && this.codeRefused ? 'connectCodeWrong' : undefined;
   }
   async back() {
     const app = this.#app, current = app.sameView();
