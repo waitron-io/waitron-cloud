@@ -150,9 +150,14 @@ test('a refused setup sign-in keeps the spent recovery attempt', async () => {
  const [code] = await codes(); assert.ok(code);
  const bind = new registration.SetupPairingStore(pool).signIn(
    {requestId: randomUUID(), state: '', codeChallenge: ''}, {publicKey: '', redirectUri: ''});
- await assert.rejects(login().completeRecoveryCheck(await challenge(), code, bind), /pairing_unavailable/);
- assert.deepEqual((await pool.query('SELECT attempts, consumed_at FROM cloud_sign_in_checks')).rows,
-   [{attempts: 1, consumed_at: null}]);
+ const store = login(), token = await challenge(store);
+ const mail = outbox.open((await pool.query("SELECT * FROM email_outbox WHERE kind='sign_in_check'")).rows[0]); assert.ok('code' in mail);
+ const step = await store.connectWithEmailCheck(token, mail.code, false, {signIn: bind, firstMethod: async () => false, live: async () => {}});
+ assert.ok('kind' in step);
+ await assert.rejects(store.completeRecoveryCheck(step.challengeToken, code, bind), /pairing_unavailable/);
+ assert.deepEqual((await pool.query('SELECT attempts, consumed_at FROM cloud_sign_in_checks WHERE token_hash=$1',
+   [createHash('sha256').update(step.challengeToken).digest('hex')])).rows, [{attempts: 1, consumed_at: null}]);
+ assert.equal((await pool.query('SELECT count(*) FROM cloud_factor_recovery_codes WHERE consumed_at IS NULL')).rows[0].count, '10');
 });
 
 test('expiry during session insertion rolls back recovery-code consumption while keeping its attempt',async t=>{

@@ -2,11 +2,11 @@ import {createHash, randomBytes} from 'node:crypto';
 import type {Pool, PoolClient} from 'pg';
 import {createSession, decryptFactorSecret, IdentityError, matchedTotpSteps, requirePasswordAuthority,
   type FactorKeys, type SessionCredentials} from '@waitron-cloud/identity';
-import {issueSignInCheck, completeSignInCheck, recognisedBrowser, SignInCheckError, type EmailSignInChallenge} from './sign-in-check.ts';
+import {issueSignInCheck, completeSignInCheck, connectWithSignInCheck, recognisedBrowser, SignInCheckError, type EmailSignInChallenge} from './sign-in-check.ts';
 import type {EmailOutbox} from './email-outbox.ts';
 import type {AccountLocale} from './account-input.ts';
 import {PairingError} from './pairing-proof.ts';
-import type {SetupPairingFirstMethod,SetupPairingSignIn} from './setup-pairing.ts';
+import type {SetupPairingRequest,SetupPairingSignIn} from './setup-pairing.ts';
 import {transaction} from './transaction.ts';
 import {consumeAccountRecoveryCode} from './account-recovery-codes.ts';
 
@@ -117,7 +117,8 @@ export class PasswordLoginStore {
     if(result instanceof Error)throw result;
     return result;
   }
-  completeEmailCheck(token: string, code: string, remember = false, firstMethod?: SetupPairingFirstMethod) { return completeSignInCheck(this.#pool,token,code,remember,'email',undefined,firstMethod); }
+  completeEmailCheck(token: string, code: string, remember = false) { return completeSignInCheck(this.#pool,token,code,remember); }
+  connectWithEmailCheck(token: string, code: string, remember: boolean, setup: SetupPairingRequest) { return connectWithSignInCheck(this.#pool,token,code,remember,setup); }
   completeRecoveryCheck(token:string,code:string,setupSignIn?:SetupPairingSignIn) { return completeSignInCheck(this.#pool,token,code,false,'recovery',setupSignIn); }
   async complete(token: string, proof: FactorProof, setupSignIn?: SetupPairingSignIn): Promise<SessionCredentials> {
     if (typeof token !== 'string' || !TOKEN.test(token)) throw new FactorError();

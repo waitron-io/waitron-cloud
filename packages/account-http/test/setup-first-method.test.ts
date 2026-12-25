@@ -475,3 +475,192 @@ test('a session that was signed out saves nothing for a box', async () => {
   await answers(await finish[1]!(), 401, 'unauthenticated');
   assert.deepEqual([await passkeys(), await apps(), await tied(box)], [0, 0, false]);
 });
+
+// A lost passkey: what connects a box when the passkey itself is not used.
+const wrongSecret = (box: Box) => ({...box.pairing, state: randomBytes(32).toString('base64url')});
+const newestCode = async () => {
+  const mail = db.outbox.open((await db.pool.query("SELECT * FROM email_outbox WHERE kind='sign_in_check' ORDER BY created_at DESC LIMIT 1")).rows[0]);
+  assert.ok('code' in mail);
+  return mail.code;
+};
+/** The account after an earlier, ordinary visit that left it with these ways to sign in. */
+async function accountWith(...has: ('passkey' | 'app' | 'codes' | 'used codes')[]) {
+  let secret = '', codes: string[] = [];
+  if (has.includes('passkey')) {
+    const owner = await signIn();
+    await proveByEmail(owner);
+    assert.equal((await savePasskey(owner)).status, 201);
+  }
+  if (has.includes('app')) {
+    const owner = await signIn();
+    await proveAgain();
+    const begun = await (await beginApp(owner)).json();
+    secret = begun.secret;
+    const saved = await post('/authenticator/activate', {pendingToken: begun.pendingToken, code: actionTestTotp(secret)}, owner);
+    assert.equal(saved.status, 200, await saved.clone().text());
+    codes = (await saved.json()).recoveryCodes;
+  } else if (has.includes('codes') || has.includes('used codes')) {
+    const owner = await signIn();
+    await proveAgain();
+    const made = await post('/authenticator/regenerate', {}, owner);
+    assert.equal(made.status, 200, await made.clone().text());
+    codes = (await made.json()).recoveryCodes;
+  }
+  if (!has.includes('codes')) await db.pool.query('UPDATE cloud_factor_recovery_codes SET consumed_at=clock_timestamp()');
+  // Whatever signs in below is the only live session.
+  await db.pool.query('UPDATE cloud_sessions SET ended_at=clock_timestamp() WHERE ended_at IS NULL');
+  return {codes, appCode: () => actionTestTotp(secret, 1)};
+}
+type Step = {challengeToken: string};
+/** The step that the emailed code opens for an account with unused recovery codes. */
+async function recoveryStep(box: Box): Promise<Step> {
+  const reply = await emailedSignIn({setupPairing: box.pairing});
+  assert.equal(reply.status, 202, await reply.clone().text());
+  assert.deepEqual(reply.headers.getSetCookie(), []);
+  const {expiresAt, ...step} = await reply.json();
+  assert.deepEqual(step, {recoveryRequired: true, challengeToken: step.challengeToken});
+  assert.ok(Date.parse(expiresAt) > Date.now());
+  return step;
+}
+const recover = ({challengeToken}: Step, code: string, setupPairing?: unknown) => post('/login/recovery', {challengeToken, code, ...naming(setupPairing)});
+const passwordStep = async () => (await post('/login', {email, password})).json();
+async function connected(reply: Response, box: Box) {
+  assert.equal(reply.status, 200, await reply.clone().text());
+  assert.equal((await reply.clone().json()).setupTied, true);
+  assert.equal(await box.connects(sessionOf(reply)), 'account_bound');
+}
+
+for (const has of [['passkey'], ['passkey', 'used codes']] as const)
+  test(`with ${has.join(' and ')}, the password and the emailed code connect the box`, async () => {
+    await accountWith(...has);
+    const box = await openBox();
+    await connected(await emailedSignIn({setupPairing: box.pairing}), box);
+  });
+
+test('with an app and no unused codes, the app code connects the box and no email is sent', async () => {
+  const {appCode} = await accountWith('passkey', 'app'), box = await openBox(), sent = await emails();
+  const {challengeToken, ...step} = await passwordStep();
+  assert.equal(step.factorRequired, true);
+  await answers(await post('/login/factor', {challengeToken, proof: {kind: 'totp', code: '000000'}, setupPairing: box.pairing}), 401, 'credentials_invalid');
+  assert.equal(await tied(box), false);
+  await connected(await post('/login/factor', {challengeToken, proof: {kind: 'totp', code: appCode()}, setupPairing: box.pairing}), box);
+  assert.equal(await emails(), sent);
+});
+
+test('with codes and no app, the emailed code opens no session, and one recovery code then connects the box', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), box = await openBox(), step = await recoveryStep(box);
+  assert.deepEqual([await liveSessions(), await tied(box)], [0, false]);
+  await answers(await post('/login/email', {challengeToken: step.challengeToken, code: await newestCode(), setupPairing: box.pairing}), 401, 'credentials_invalid');
+  await answers(await recover(step, 'AB'.repeat(16), box.pairing), 401, 'credentials_invalid');
+  assert.deepEqual([await liveSessions(), await recoveryCodes()], [0, 10]);
+  await connected(await recover(step, codes[0]!, box.pairing), box);
+  assert.equal(await recoveryCodes(), 9);
+});
+
+test('codes only: leaving out the emailed code fails and spends no code', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), box = await openBox();
+  await answers(await recover(await passwordStep(), codes[0]!, box.pairing), 401, 'credentials_invalid');
+  assert.deepEqual([await liveSessions(), await recoveryCodes(), await tied(box)], [0, 10, false]);
+});
+
+for (const kind of ['totp', 'recovery'] as const)
+  test(`with an app and unused codes, ${kind === 'totp' ? 'the app code' : 'a recovery code'} connects the box and no email is sent`, async () => {
+    const {codes, appCode} = await accountWith('passkey', 'app', 'codes'), box = await openBox(), sent = await emails();
+    const {challengeToken} = await passwordStep();
+    await connected(await post('/login/factor', {challengeToken, proof: {kind, code: kind === 'totp' ? appCode() : codes[0]}, setupPairing: box.pairing}), box);
+    assert.equal(await emails(), sent);
+  });
+
+test('with neither passkey nor app, the emailed code ties nothing until the first method is saved', async () => {
+  const box = await openBox(), reply = await emailedSignIn({setupPairing: box.pairing}), owner = sessionOf(reply);
+  assert.equal((await reply.json()).setupTied, false);
+  assert.equal(await tied(box), false);
+  assert.equal(await box.connects(owner), 403);
+  assert.equal((await savePasskey(owner, box.pairing)).status, 201);
+  assert.equal(await box.connects(owner), 'account_bound');
+});
+
+test('without a request the emailed code opens the account and connects nothing', async () => {
+  await accountWith('passkey', 'codes');
+  const box = await openBox(), reply = await emailedSignIn();
+  assert.equal(reply.status, 200);
+  assert.deepEqual(Object.keys(await reply.json()), ['accountId']);
+  assert.equal(await box.connects(sessionOf(reply)), 403);
+});
+
+test('without a request password and a recovery code still sign in, and connect nothing', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), box = await openBox();
+  const reply = await recover(await passwordStep(), codes[0]!);
+  assert.equal(reply.status, 200);
+  assert.deepEqual(Object.keys(await reply.json()), ['accountId']);
+  assert.equal(await box.connects(sessionOf(reply)), 403);
+});
+
+for (const has of [['passkey'], ['passkey', 'codes']] as const)
+  test(`with ${has.join(' and ')}, a wrong, ended or taken request opens no session and no further step`, async () => {
+    await accountWith(...has);
+    const box = await openBox(), steps = () => count('cloud_sign_in_checks', 'consumed_at IS NULL');
+    const refused = async (setupPairing: unknown, error: string) => {
+      await db.pool.query('UPDATE cloud_sign_in_checks SET consumed_at=clock_timestamp()');
+      const reply = await emailedSignIn({setupPairing});
+      assert.deepEqual(reply.headers.getSetCookie(), []);
+      await answers(reply, 400, error);
+      assert.deepEqual([await liveSessions(), await steps()], [0, 1]);
+    };
+    await refused(wrongSecret(box), 'pairing_unavailable');
+    await db.pool.query(`UPDATE setup_pairing_attempts SET cloud_account_id=(SELECT id FROM cloud_accounts),
+      cloud_session_id=(SELECT id FROM cloud_sessions LIMIT 1),cloud_security_revision=0`);
+    await refused(box.pairing, 'pairing_unavailable');
+    await db.pool.query('UPDATE setup_pairing_attempts SET cloud_account_id=NULL,cloud_session_id=NULL,cloud_security_revision=NULL');
+    await endHour();
+    await refused(box.pairing, 'pairing_expired');
+  });
+
+test('a wrong or ended request on the recovery step opens no session and spends no code', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), box = await openBox(), step = await recoveryStep(box);
+  await answers(await recover(step, codes[0]!, wrongSecret(box)), 400, 'pairing_unavailable');
+  await endHour();
+  await answers(await recover(step, codes[0]!, box.pairing), 400, 'pairing_expired');
+  assert.deepEqual([await liveSessions(), await recoveryCodes()], [0, 10]);
+});
+
+test('the recovery step ends after five minutes, after too many tries, and with the password it was opened with', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), box = await openBox();
+  const refused = async (step: Step) => {
+    await answers(await recover(step, codes[0]!, box.pairing), 401, 'credentials_invalid');
+    assert.deepEqual([await liveSessions(), await recoveryCodes()], [0, 10]);
+  };
+  const late = await recoveryStep(box);
+  await db.pool.query("UPDATE cloud_sign_in_checks SET created_at=created_at-interval '5 minutes',expires_at=expires_at-interval '5 minutes'");
+  await refused(late);
+  const tried = await recoveryStep(box);
+  for (let i = 0; i < emailLoginPolicy.challengeAttempts; i++) await answers(await recover(tried, 'AB'.repeat(16), box.pairing), 401, 'credentials_invalid');
+  await refused(tried);
+  const changed = await recoveryStep(box);
+  await db.pool.query("UPDATE cloud_credentials SET password_hash='changed'");
+  await refused(changed);
+});
+
+test('two sign-ins at once with the same recovery code: one connects', async () => {
+  const {codes} = await accountWith('passkey', 'codes'), boxes = [await openBox(), await openBox()];
+  const steps = [await recoveryStep(boxes[0]!), await recoveryStep(boxes[1]!)];
+  const replies = await Promise.all(steps.map((step, i) => recover(step, codes[0]!, boxes[i]!.pairing)));
+  const winner = replies.findIndex(reply => reply.status === 200);
+  assert.ok(winner >= 0);
+  await answers(replies[1 - winner]!, 401, 'credentials_invalid');
+  assert.deepEqual([await liveSessions(), await recoveryCodes(), await tied(boxes[1 - winner]!)], [1, 9, false]);
+  await connected(replies[winner]!, boxes[winner]!);
+});
+
+test('connecting with the emailed code gives no right to change how the owner signs in, or to approve a real box', async () => {
+  await accountWith('passkey');
+  const box = await openBox(), owner = await signIn(box);
+  assert.equal(await box.connects(owner), 'account_bound');
+  const id = (await db.pool.query('SELECT id FROM cloud_passkeys')).rows[0].id, before = await snapshot();
+  for (const [path, body] of [['/passkeys/registration/options', {}], ['/passkeys/remove', {id}], ['/authenticator/begin', {}],
+    ['/authenticator/regenerate', {}]] as const) await answers(await post(path, body, owner), 403, 'proof_required');
+  await answers(await passkeyOptions(owner, box.pairing), 403, 'proof_required');
+  const {organisation_id: organisationId, id: legalBusinessId} = (await db.pool.query('SELECT id,organisation_id FROM legal_businesses')).rows[0];
+  await answers(await post('/pairing/approve', {requestId: randomUUID(), code: '12345678', organisationId, legalBusinessId}, owner), 403, 'proof_required');
+  assert.deepEqual(await snapshot(), before);
+});
