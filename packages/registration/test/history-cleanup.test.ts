@@ -14,7 +14,7 @@ import {HistoryCleanup, parseHistoryCleanupPolicy} from '../src/history-cleanup.
 import {UsageReconciler} from '../src/usage-metering.ts';
 import {migrate} from '../src/migrate.ts';
 import {bindProviderId} from '../src/mail-attempts.ts';
-import {readPaidRelayFailures} from '../src/relay-grants.ts';
+import {readPaidRelayFailures} from '../src/relay-connection.ts';
 import {lockMailScope} from '../src/recipient-suppression.ts';
 import {applySesFeedback} from '../src/ses-feedback-store.ts';
 import {lockPaidMailPause,resumePaidMail} from '../src/paid-mail-pause.ts';

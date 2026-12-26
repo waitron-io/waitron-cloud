@@ -6,9 +6,12 @@ ALTER TABLE venues ADD COLUMN relay_stopped_at timestamptz;
 ALTER TABLE relay_messages DROP CONSTRAINT relay_messages_grant_id_fkey;
 ALTER TABLE relay_reservations
  DROP CONSTRAINT relay_reservations_grant_id_fkey,
- ALTER COLUMN policy_version DROP NOT NULL,
- ALTER COLUMN period_start DROP NOT NULL,
- ALTER COLUMN period_end DROP NOT NULL;
+ DROP COLUMN policy_version,
+ DROP COLUMN period_start,
+ DROP COLUMN period_end;
+DROP TABLE relay_account_policies;
+DROP TABLE relay_policies;
+DROP TABLE relay_grants;
 -- No revision means that no published limit applied to the email.
 ALTER TABLE billing_allowance_reservations
  ALTER COLUMN revision DROP NOT NULL,

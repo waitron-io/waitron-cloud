@@ -3,8 +3,7 @@ import {RelayBounds,RelayBoundsError,type RelayBoundsConfig} from './relay-bound
 import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
-import {relayConnected,reserveRelay} from './relay-connection.ts';
-import {RelayError} from './relay-grants.ts';
+import {RelayError,relayConnected,reserveRelay} from './relay-connection.ts';
 import {RelayKeys,relayBody,relayLinkOrigin,relayNoticeLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';

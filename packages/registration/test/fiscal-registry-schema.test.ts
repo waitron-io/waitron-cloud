@@ -120,7 +120,16 @@ test('populated release37 upgrades concurrently preserving retained rows and dig
     const expectedRelayMessages = (before.relay_messages as { value: Record<string, unknown> }[])
       .map(({ value }) => ({ value: { ...value, use_waitron_sender: false, expired_claims: 0, cancel_requested: false } }));
     const expectedRelayReservations = (before.relay_reservations as { value: Record<string, unknown> }[])
-      .map(({ value }) => ({ value: { ...value, paid: false } }));
+      .map(({ value }) => {
+        const { policy_version, period_start, period_end, ...kept } = value;
+        return { value: { ...kept, paid: false } };
+      });
+    // Migration 131 drops the agreement; the email admitted under it stays.
+    for (const name of ['relay_account_policies', 'relay_grants', 'relay_policies']) {
+      assert.equal((before[name] as unknown[]).length, 1, name);
+      delete before[name];
+      assert.equal(name in after, false, name);
+    }
     assert.deepEqual({ ...retained, schema_migrations: before.schema_migrations }, {...before,cloud_accounts:(before.cloud_accounts as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,recovery_organisation_id:null,recovery_enrollment_required:false}})),legal_businesses:(before.legal_businesses as {value:Record<string,unknown>}[]).map(({value})=>({value:{...value,billing_address:null,tax_number:null}})),venues:expectedVenues,installations:expectedInstallations,cloud_sessions:expectedSessions,
       pairing_requests:connectionDefaults(before.pairing_requests as typeof expectedSessions),relay_messages:expectedRelayMessages,relay_reservations:expectedRelayReservations});
     assert.deepEqual(backup_verification_attempts, []);

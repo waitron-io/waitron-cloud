@@ -47,6 +47,11 @@ test('044 upgrades preserve retained rows and digests while v2 invalidates old r
   const migrationStart = (await f.pool.query('SELECT clock_timestamp() AS at')).rows[0].at.getTime();
   await Promise.all([migrate(f.pool),migrate(f.pool)]);await migrate(f.pool);
   const migrationEnd = (await f.pool.query('SELECT clock_timestamp() AS at')).rows[0].at.getTime();
+  // Migration 131 drops these; every other prior table stays.
+  for(const name of ['relay_account_policies','relay_grants','relay_policies']){
+   assert.deepEqual(before[name],[],name);delete before[name];
+   assert.equal((await f.pool.query('SELECT to_regclass($1) AS relation',[name])).rows[0].relation,null,name);
+  }
   const expected={...before,
    email_outbox:(before.email_outbox as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,operator_alert_at:null}})),
    cloud_accounts:(before.cloud_accounts as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,recovery_organisation_id:null,recovery_enrollment_required:false}})),legal_businesses:(before.legal_businesses as {row:Record<string,unknown>}[]).map(({row})=>({row:{...row,billing_address:null,tax_number:null}})),connection_requests:[],pairing_requests:[],venues:(before.venues as {row:Record<string,unknown>}[]).map(({row})=>{

@@ -2,7 +2,12 @@ import type {PoolClient} from 'pg';
 import {AllowanceError} from './billing-allowance-rules.ts';
 import {recordMail} from './billing-allowances.ts';
 import type {PaidMailPause} from './paid-mail-pause.ts';
-import {RelayError,type PaidRelayFailures} from './relay-grants.ts';
+import type {RelayClass} from './relay-payload.ts';
+
+export class RelayError extends Error {
+ readonly code:'relay_disabled'|'grant_unavailable'|'message_conflict'|'transaction_required';
+ constructor(code:RelayError['code']){super(code);this.name='RelayError';this.code=code;}
+}
 
 /** A connected box may send. No row means that it may not. */
 const connected=`FROM installations i JOIN venues v ON v.id=i.venue_id
@@ -14,6 +19,12 @@ const connected=`FROM installations i JOIN venues v ON v.id=i.venue_id
 interface Connection {account_id:string;organisation_id:string;legal_business_id:string;venue_id:string;management_origin:string|null}
 
 export interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true}
+type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
+export interface PaidRelayFailures {
+ entries:{messageId:string;class:RelayClass;failedAt:string;reason:RelayFailureReason}[];
+ olderCount:number;
+ typedRetry?:true;
+}
 export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;paidFailures?:PaidRelayFailures;paidPause?:PaidMailPause}
 export interface RelayReservationInput {installationId:string;grantId:string;grantRevision:number;messageId:string;binding:string}
 export type RelayIntent='free-submit'|'paid-submit'|'status'|'handoff';
@@ -26,6 +37,26 @@ export async function readRelayConfiguration(client:PoolClient,installationId:st
  const enabled=row.stopped===false;
  return {version:1,grant:{id:row.id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z',enabled,
   ...(enabled&&{paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true,remoteLinks:true})}};
+}
+
+export async function readPaidRelayFailures(client:PoolClient,venueId:string):Promise<PaidRelayFailures>{
+ const {rows}=await client.query<{message_id:string;class:RelayClass;event_time:Date;kind:RelayFailureReason;total:string}>(`
+  WITH latest AS (
+   SELECT DISTINCT ON (m.message_id) m.message_id,m.class,e.event_time,e.kind
+   FROM installations i
+   JOIN relay_messages m ON m.installation_id=i.id
+   JOIN relay_reservations r USING (installation_id,message_id)
+   JOIN mail_attempts a ON a.purpose='venue-email' AND a.installation_id=m.installation_id AND a.queue_id=m.message_id
+   JOIN mail_feedback_events e ON e.attempt_tag=a.attempt_tag
+   WHERE i.venue_id=$1 AND r.paid
+    AND e.kind IN ('hard_bounce','complaint','provider_suppressed')
+    AND e.event_time>=statement_timestamp()-interval '31 days'
+   ORDER BY m.message_id,e.event_time DESC,a.attempt DESC,e.id DESC
+  )
+  SELECT *,count(*) OVER () AS total FROM latest
+  ORDER BY event_time DESC,message_id LIMIT 100`,[venueId]);
+ return {entries:rows.map(row=>({messageId:row.message_id,class:row.class,failedAt:row.event_time.toISOString(),reason:row.kind})),
+  olderCount:rows.length?Number(rows[0]!.total)-rows.length:0};
 }
 
 /** Checks again after a wait under reserveRelay's locks, where only the box's pass can have ended. */

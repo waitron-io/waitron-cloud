@@ -4,7 +4,6 @@ import {Pool} from 'pg';
 import {createSession} from '@waitron-cloud/identity';
 import {migrate} from './setup-waits.ts';
 import {transaction} from '../../src/transaction.ts';
-import type {RelayConfig} from '../../src/relay-grants.ts';
 import {RelayMessages,type RelayAdmissionConfig} from '../../src/relay-messages.ts';
 import {createLeaseIssuer,encodeMachine} from '../../src/installation-proof.ts';
 import type {Release} from './migration-release.ts';
@@ -27,19 +26,19 @@ export async function fixture(initialise: typeof migrate | Release=migrate){
  if(typeof initialise==='function')await initialise(pool);else await initialise.migrate(pool);
  stage='issuer-create';
  const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
- const grants:RelayConfig={mode:'local-proof',consentVersion:'local-v1',policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},verifyOrigin:async r=>({...r,domainControl:true,httpsEndpoint:true,expiresAt:new Date(Date.now()+7200000).toISOString()})};
  // Worker tests exercise handoff and stop, so their counters start with the database fixture.
  stage='bounds-clock';
  const boundsEpoch=(await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.toISOString();
  stage='relay-config';
- const relay:RelayAdmissionConfig&{grants:RelayConfig}={mode:'local-proof',grants,payloadKeys:{activeKeyId:'p1',keys:{p1:randomBytes(32).toString('hex')}},replayKeys:{activeKeyId:'r1',keys:{r1:randomBytes(32).toString('hex')}},bounds:{version:'ample-local-v1',epoch:boundsEpoch,windowSeconds:3600,recipientLimit:1000,grantLimit:1000,queuedPayloadBytes:10000000,maxCounterRows:10000,recipientKeys:{activeKeyId:'b1',keys:{b1:randomBytes(32).toString('hex')}}}};
- const config={mode:'local-proof' as const,grants,payloadKeys:relay.payloadKeys,suppressionKeys:{activeKeyId:'s1',keys:{s1:randomBytes(32).toString('hex')}},smtpPort:Number(process.env.MAILPIT_TEST_SMTP_PORT)};
+ const relay:RelayAdmissionConfig={mode:'local-proof',payloadKeys:{activeKeyId:'p1',keys:{p1:randomBytes(32).toString('hex')}},replayKeys:{activeKeyId:'r1',keys:{r1:randomBytes(32).toString('hex')}},bounds:{version:'ample-local-v1',epoch:boundsEpoch,windowSeconds:3600,recipientLimit:1000,grantLimit:1000,queuedPayloadBytes:10000000,maxCounterRows:10000,recipientKeys:{activeKeyId:'b1',keys:{b1:randomBytes(32).toString('hex')}}}};
+ const config={mode:'local-proof' as const,payloadKeys:relay.payloadKeys,suppressionKeys:{activeKeyId:'s1',keys:{s1:randomBytes(32).toString('hex')}},smtpPort:Number(process.env.MAILPIT_TEST_SMTP_PORT)};
  const admission=typeof initialise==='function'?{RelayMessages}:
   await initialise.registrationModule<typeof import('../../src/relay-messages.ts')>('relay-messages.ts');
  // An older release still asked the owner to approve each box, and put a secret in the link.
  const approval=typeof initialise==='function'?undefined:
-  await initialise.registrationModule<typeof import('../../src/relay-grants.ts')>('relay-grants.ts');
- const messages=new admission.RelayMessages(pool,issuer,'http://localhost',relay);
+  await initialise.registrationModule<{RelayGrantStore:new(pool:Pool,config:unknown)=>{approve(token:string,csrfToken:string,approval:unknown):Promise<{id:string;revision:number;venueId:string}>}}>('relay-grants.ts');
+ const grants={mode:'local-proof',consentVersion:'local-v1',policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},verifyOrigin:async(r:object)=>({...r,domainControl:true,httpsEndpoint:true,expiresAt:new Date(Date.now()+7200000).toISOString()})};
+ const messages=new admission.RelayMessages(pool,issuer,'http://localhost',approval?{...relay,grants} as RelayAdmissionConfig:relay);
  async function venue(previous?:{account:string;organisation:string;installation:string;grant:{venueId:string}},live=false){
   let stage='venue-prepare';
   try{

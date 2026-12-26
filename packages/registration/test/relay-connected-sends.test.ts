@@ -37,7 +37,6 @@ const inbox=(body:{recipient:string},title=subject)=>captured(process.env.MAILPI
 
 for(const live of [false,true])test(`a connected ${live?'live':'practice'} box sends with nothing agreed, once it has stated its address`,async t=>{
  const f=await setup(t),a=asks(f),box=await f.venue(undefined,live);
- assert.equal((await f.pool.query('SELECT 1 FROM relay_grants')).rowCount,0);
  await f.pool.query('UPDATE installations SET management_origin=NULL WHERE id=$1',[box.installation]);
  const early=a.mail(box);
  await assert.rejects(a.submit(box,early),refused);
@@ -139,7 +138,18 @@ test('a replaced box gets no new hourly allowance, and another restaurant keeps 
 test('an email waiting in release 130 answers and is sent under its old number, with no monthly record',async t=>{
  const release=await migrationRelease(130);t.after(()=>release.close());
  const f=await setup(t,release),box=await f.venue(),waiting=await box.submit();
+ await box.cancel((await box.submit()).messageId);
+ // The upgrade drops the agreement and its hourly period, and nothing else.
+ const emails=async()=>(await f.pool.query(`SELECT to_jsonb(m) AS email,to_jsonb(r)-ARRAY['policy_version','period_start','period_end'] AS admitted
+  FROM relay_messages m JOIN relay_reservations r USING(installation_id,message_id) ORDER BY m.created_at`)).rows;
+ const before=await emails();
+ assert.deepEqual(before.map(row=>row.email.state),['queued','cancelled']);
  await migrate(f.pool);
+ assert.deepEqual(await emails(),before);
+ assert.deepEqual((await f.pool.query(`SELECT table_name AS name FROM information_schema.tables WHERE table_schema=current_schema()
+   AND table_name IN ('relay_grants','relay_policies','relay_account_policies')
+  UNION ALL SELECT column_name FROM information_schema.columns WHERE table_schema=current_schema() AND table_name='relay_reservations'
+   AND column_name IN ('policy_version','period_start','period_end')`)).rows,[]);
  const a=asks(f);
  assert.notEqual(waiting.grantId,box.installation);
  assert.equal((await f.pool.query('SELECT 1 FROM billing_allowance_reservations')).rowCount,0);

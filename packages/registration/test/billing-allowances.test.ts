@@ -34,7 +34,7 @@ async function fixture(){
   }
   const config=new methods.AllowanceConfigStore(f.pool);
   const installation=async(venueId:string)=>(await f.pool.query('SELECT id FROM installations WHERE venue_id=$1 AND revoked_at IS NULL',[venueId])).rows[0].id as string;
-  const input:Input={accountId,venueId:f.venues[0]!,installationId:await installation(f.venues[0]!),service:'transactional_email',operationId:randomUUID(),binding:'fixed-request-body',units:1n};
+  const input:Input={accountId,venueId:f.venues[0]!,installationId:await installation(f.venues[0]!),service:'address_lookup',operationId:randomUUID(),binding:'fixed-request-body',units:1n};
   return {...f,methods,config,accountId,otherAccount,foreignAccount,input,installation,
    reserve(value:Partial<Input>={},pool=f.pool){return transaction(pool,client=>methods.reserveAllowance(client,{...input,...value}));},
    spend(id:string){return transaction(f.pool,client=>methods.spendAllowance(client,id));},
@@ -118,7 +118,7 @@ test('reservation replay retains its original receipt and refuses changed immuta
    if('accountId' in changed){await f.pool.query('UPDATE organisation_memberships SET is_owner=false WHERE account_id=$1',[f.otherAccount]);await f.pool.query('UPDATE organisation_memberships SET is_owner=true WHERE account_id=$1',[f.accountId]);}
   }
   assert.deepEqual(await f.reserve({},f.peer),saved);assert.equal(await f.total(),1n);
-  const separate=await f.reserve({service:'address_lookup'});assert.notEqual(separate.id,saved.id);assert.equal(await f.total('service=$1',['address_lookup']),1n);
+  await set(f,'connected');const separate=await f.reserve({service:'content_translation'});assert.notEqual(separate.id,saved.id);assert.equal(await f.total('service=$1',['content_translation']),1n);
  }finally{await f.close();}
 });
 
@@ -170,7 +170,7 @@ test('reservation insertion failure rolls back service effects and its monthly d
 test('allowance admission rejects malformed units and production scope before writing',async()=>{
  const f=await fixture();try{
   await f.config.publish(TEST_ALLOWANCES);
-  for(const changed of [{units:0n},{units:-1n},{units:9223372036854775808n},{service:'transactional_email' as const,units:2n},{operationId:'bad-id'},{binding:''}])await assert.rejects(f.reserve(changed),{code:'invalid_allowance_input'});
+  for(const changed of [{units:0n},{units:-1n},{units:9223372036854775808n},{operationId:'bad-id'},{binding:''}])await assert.rejects(f.reserve(changed),{code:'invalid_allowance_input'});
   await assert.rejects(f.reserve({venueId:f.production,installationId:await f.installation(f.production)}),{code:'allowance_scope_not_found'});
   assert.equal(await f.total(),0n);
  }finally{await f.close();}
@@ -180,7 +180,7 @@ test('a saved older month replays without debiting the current month',async()=>{
  const f=await fixture();try{
   await f.config.publish(TEST_ALLOWANCES);const id=randomUUID();
   await f.pool.query(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,revision,state)
-   VALUES($1,$2,$3,$4,$5,$6,'transactional_email',$7,$8,1,'2020-01-01',1,'spent')`,[id,f.accountId,f.scope.organisationId,f.scope.legalBusinessId,f.input.venueId,f.input.installationId,f.input.operationId,f.input.binding]);
+   VALUES($1,$2,$3,$4,$5,$6,'address_lookup',$7,$8,1,'2020-01-01',1,'spent')`,[id,f.accountId,f.scope.organisationId,f.scope.legalBusinessId,f.input.venueId,f.input.installationId,f.input.operationId,f.input.binding]);
   assert.deepEqual(await f.reserve(),{id,month:'2020-01-01',revision:1,units:'1',state:'spent'});
   assert.equal((await f.reserve({operationId:randomUUID()})).month,f.today.slice(0,7)+'-01');
   assert.equal(await f.total("month='2020-01-01'"),1n);assert.equal(await f.total('month=$1',[f.today.slice(0,7)+'-01']),1n);
@@ -270,7 +270,8 @@ test('SQL preserves reservation identity ownership whole units and monotone stat
   const insert='INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,revision,state) ';
   const select='SELECT gen_random_uuid(),account_id,organisation_id,legal_business_id,venue_id,installation_id,service,gen_random_uuid(),binding,units,month,revision,state FROM billing_allowance_reservations WHERE id=$1';
   await assert.rejects(f.pool.query(insert+select.replace('gen_random_uuid(),binding','operation_id,binding'),[held.id]),{code:'23505'});
-  for(const quantity of ['0','-1','1.5','2','9223372036854775808'])await assert.rejects(f.pool.query(insert+select.replace('binding,units,month',`binding,${quantity},month`),[held.id]),{code:'23514'});
+  const email=select.replace('service,gen_random_uuid()',"'transactional_email',gen_random_uuid()");
+  for(const quantity of ['0','-1','1.5','2','9223372036854775808'])await assert.rejects(f.pool.query(insert+email.replace('binding,units,month',`binding,${quantity},month`),[held.id]),{code:'23514'});
   const translation=select.replace('service,gen_random_uuid()',"'content_translation',gen_random_uuid()");
   for(const quantity of ['1.5','9223372036854775808'])await assert.rejects(f.pool.query(insert+translation.replace('binding,units,month',`binding,${quantity},month`),[held.id]),{code:'23514'});
   const client=await f.pool.connect();try{
@@ -304,13 +305,13 @@ test('a month-end bucket wait uses the new database month and configuration with
  const query=client.query.bind(client);let pending:Promise<Reservation>|undefined;
  try{
   await f.config.publish(TEST_ALLOWANCES);
-  await f.config.publish({...TEST_ALLOWANCES,revision:2,effectiveFrom:'2026-12-01',limits:{...TEST_ALLOWANCES.limits,registered:{...TEST_ALLOWANCES.limits.registered,transactional_email:'1'}}});
+  await f.config.publish({...TEST_ALLOWANCES,revision:2,effectiveFrom:'2026-12-01',limits:{...TEST_ALLOWANCES.limits,registered:{...TEST_ALLOWANCES.limits.registered,address_lookup:'1'}}});
   await f.pool.query('CREATE TABLE allowance_fixture_clock(day date NOT NULL)');await f.pool.query("INSERT INTO allowance_fixture_clock VALUES('2026-11-30')");
   for(let n=0;n<2;n++)await f.pool.query(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,revision,state)
-   VALUES($1,$2,$3,$4,$5,$6,'transactional_email',$7,'retained-november',1,'2026-11-01',1,'spent')`,[randomUUID(),f.accountId,f.scope.organisationId,f.scope.legalBusinessId,f.input.venueId,f.input.installationId,randomUUID()]);
+   VALUES($1,$2,$3,$4,$5,$6,'address_lookup',$7,'retained-november',1,'2026-11-01',1,'spent')`,[randomUUID(),f.accountId,f.scope.organisationId,f.scope.legalBusinessId,f.input.venueId,f.input.installationId,randomUUID()]);
   // Replace only the clock boundary; every transaction, ownership read and lock still uses PostgreSQL.
   client.query=(async(text:any,args:any)=>text==="SELECT (clock_timestamp() AT TIME ZONE 'UTC')::date::text AS day"?query('SELECT day::text AS day FROM allowance_fixture_clock'):query(text,args)) as typeof client.query;
-  await holder.query('BEGIN');await holder.query('SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext($1))',['allowance-account:'+f.accountId+':transactional_email:2026-11-01']);
+  await holder.query('BEGIN');await holder.query('SELECT pg_advisory_xact_lock(hashtext(current_schema()),hashtext($1))',['allowance-account:'+f.accountId+':address_lookup:2026-11-01']);
   const pid=Number((await holder.query('SELECT pg_backend_pid() AS pid')).rows[0].pid);
   await client.query('BEGIN');pending=f.methods.reserveAllowance(client,f.input);void pending.catch(()=>{});
   let waiting=false;const until=performance.now()+5000;

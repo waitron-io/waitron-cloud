@@ -188,7 +188,7 @@ test('without a billing business only address lookup gets the free admission pat
   const box=await ownerScope(f,organisationId,venueId),call=request();
   await registration.transaction(f.pool,client=>registration.admitAddressLookup(client,box,call,policy));
   assert.equal((await f.pool.query('SELECT class FROM address_lookup_calls WHERE operation_id=$1',[call.operationId])).rows[0].class,'free');
-  for(const service of ['transactional_email','content_translation'] as const)
+  for(const service of ['sms','content_translation'] as const)
    await assert.rejects(registration.transaction(f.pool,client=>registration.reserveAllowance(client,
     {...box,service,operationId:randomUUID(),binding:'synthetic',units:1n})),{code:'allowance_scope_not_found'});
  }finally{await f.close();}

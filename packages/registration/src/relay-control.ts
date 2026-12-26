@@ -1,5 +1,5 @@
 import type {Pool, PoolClient} from 'pg';
-import {RelayError} from './relay-grants.ts';
+import {RelayError} from './relay-connection.ts';
 import {messageError} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 

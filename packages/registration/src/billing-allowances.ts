@@ -77,7 +77,7 @@ export async function lockAllowanceInstallation(client:PoolClient,input:Pick<Inp
  if(!(await client.query('SELECT id FROM installations WHERE id=$1 AND venue_id=$2 AND revoked_at IS NULL FOR SHARE',[input.installationId,input.venueId])).rowCount)fail('allowance_scope_not_found');
 }
 
-export async function reserveAllowance(client:PoolClient,input:Input):Promise<AllowanceReservation>{
+export async function reserveAllowance(client:PoolClient,input:Input&{service:Exclude<AllowanceService,'transactional_email'>}):Promise<AllowanceReservation>{
  validateInput(input);await requireAllowanceTransaction(client);
  const {scope,business}=await lockAllowanceScope(client,input);
  const original=(await client.query('SELECT venue_id FROM billing_allowance_reservations WHERE service=$1 AND installation_id=$2 AND operation_id=$3',[input.service,input.installationId,input.operationId])).rows[0];
@@ -89,7 +89,6 @@ export async function reserveAllowance(client:PoolClient,input:Input):Promise<Al
   if(saved.account_id!==input.accountId||saved.venue_id!==input.venueId||saved.binding!==input.binding||BigInt(saved.units)!==input.units)fail('allowance_conflict');
   return receipt(saved);
  }
- if(input.service==='transactional_email'&&input.units!==1n)fail('invalid_allowance_input');
  const context={client,scope};
  const base=(await readBillingVenue(context,input.venueId)).level,trials=(await readVenueHistory(context,input.venueId)).trials;
  let today=await day(client),month=allowanceMonth(today).from;
@@ -101,15 +100,9 @@ export async function reserveAllowance(client:PoolClient,input:Input):Promise<Al
  }
  const version=await readAllowanceVersion(client,month);
  const limit=allowanceLimit(version,{base,trials,day:today,hasPaymentMethod:business?.current_method_id!=null,service:input.service});
- const accountScope=effectiveVenueLevel(base,trials,today)==='registered'&&['transactional_email','sms','address_lookup'].includes(input.service);
- // Paid mail history keeps the cancellation for at least 31 days, beyond the end of its UTC allowance month.
- // Keep the debit itself so the original message ID still binds replays.
- const pauseExclusion=input.service==='transactional_email'?`AND NOT EXISTS (
-  SELECT 1 FROM relay_messages m WHERE m.installation_id=r.installation_id AND m.message_id=r.operation_id
-  AND m.reason='paid_mail_paused')`:'';
+ const accountScope=effectiveVenueLevel(base,trials,today)==='registered'&&['sms','address_lookup'].includes(input.service);
  const used=BigInt((await client.query(`SELECT coalesce(sum(units),0)::text AS used FROM billing_allowance_reservations r
-  WHERE r.service=$1 AND r.month=$2::date AND r.state IN ('held','spent') AND r.${accountScope?'account_id':'venue_id'}=$3
-  ${pauseExclusion}`,[input.service,month,accountScope?input.accountId:input.venueId])).rows[0].used);
+  WHERE r.service=$1 AND r.month=$2::date AND r.state IN ('held','spent') AND r.${accountScope?'account_id':'venue_id'}=$3`,[input.service,month,accountScope?input.accountId:input.venueId])).rows[0].used);
  if(used+input.units>limit)throw new AllowanceError('allowance_exhausted',limit>used?limit-used:0n);
  const row=(await client.query<AllowanceReservation>(`INSERT INTO billing_allowance_reservations(id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,binding,units,month,revision,state)
   VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,'held') RETURNING id,month::text,revision,units,state`,[randomUUID(),input.accountId,scope.organisationId,scope.legalBusinessId,input.venueId,input.installationId,input.service,input.operationId,input.binding,input.units.toString(),month,version.revision])).rows[0]!;
