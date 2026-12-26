@@ -24,7 +24,7 @@ async function fixture() {
     await pool.query('INSERT INTO organisations(id,name) VALUES($1,$2)',[randomUUID(),'preserved organisation']);
     await pool.query(`INSERT INTO email_outbox(id,kind,key_id,payload,expires_at) VALUES($1,'password_changed','old-key',decode('1234','hex'),clock_timestamp()+interval '1 hour')`,[randomUUID()]);
     const names=(await pool.query('SELECT tablename FROM pg_tables WHERE schemaname=current_schema()')).rows;
-    const before:Record<string,unknown>={};
+    const before:Record<string,{row:Record<string,unknown>}[]>={};
     for(const {tablename} of names)before[tablename]=(await pool.query(`SELECT to_jsonb(t) AS row FROM "${tablename}" t ORDER BY to_jsonb(t)::text`)).rows;
     return {schema,admin,pool,before,async close(){await pool.end();await admin.query(`DROP SCHEMA ${schema} CASCADE`);await admin.end();}};
   } catch(error){await pool.end();await admin.query(`DROP SCHEMA IF EXISTS ${schema} CASCADE`);await admin.end();throw error;}
@@ -38,7 +38,8 @@ test('SES upgrade appends empty feedback records and preserves every old row and
     assert.equal(ledger[48].row.name,'049_ses_feedback.sql');
     assert.deepEqual(ledger.slice(0,48),f.before.schema_migrations);
     for(const [name,rows] of Object.entries(f.before))if(name!=='schema_migrations')
-      assert.deepEqual((await f.pool.query(`SELECT to_jsonb(t) AS row FROM "${name}" t ORDER BY to_jsonb(t)::text`)).rows,rows,name);
+      assert.deepEqual((await f.pool.query(`SELECT to_jsonb(t) AS row FROM "${name}" t ORDER BY to_jsonb(t)::text`)).rows,
+        name==='email_outbox'?rows.map(({row})=>({row:{...row,operator_alert_at:null}})):rows,name);
     for(const name of tables)assert.equal((await f.pool.query(`SELECT count(*) FROM ${name}`)).rows[0].count,'0',name);
     const {checkConsumerSchema}=await import(new URL('../../../deploy/local-stack/runtime.mjs',import.meta.url).href);
     await checkConsumerSchema(f.pool,new URL('../../../',import.meta.url).pathname);

@@ -18,7 +18,7 @@ test('monitoring upgrade fixture preserves legacy payloads and restored deadline
   await symlink(new URL('../node_modules',import.meta.url),join(release.root,'packages/registration/node_modules'));
   const state=await seed(release.root,f.pool,email,pairing);await seedMonitoring(root,f.pool,state,email);
   const old=await monitoringState(f.pool);await migrate(f.pool);
-  assert.deepEqual((await monitoringState(f.pool)).mail,old.mail,'migration never rewrites delivery payloads or receipts');
+  assert.deepEqual((await monitoringState(f.pool)).mail,old.mail.map((row:object)=>({...row,operator_alert_at:null})),'migration never rewrites delivery payloads or receipts');
   await f.pool.query('UPDATE installations SET last_contact_at=clock_timestamp() WHERE id=$1',[state.installations[0].installationId]);
   await legacyMonitoring(root,f.pool,email);
   const {EmailOutbox}=await import('../src/email-outbox.ts');
