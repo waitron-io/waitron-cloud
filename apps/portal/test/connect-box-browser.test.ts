@@ -2,39 +2,14 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import axe from 'axe-core';
-import type {Page} from 'playwright';
-import {translations, type Locale} from '../src/locale.ts';
+import {translations} from '../src/locale.ts';
+import {ana, asks, atBox, button, emailField, openBox} from './connect-box-fixture.ts';
 import {atKnownAccount, count, heading, holdPasskeys, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
 import {outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import {password, returned, setup} from './setup-request-fixture.ts';
-import {interceptTurnstile} from './turnstile-fixture.ts';
 
-const minute = 60_000, ana = 'ana@example.test';
-const button = (page: Page, name: string) => page.getByRole('button', {name, exact: true});
-const emailField = (page: Page) => page.locator('input[name=email]');
-/** The box's link, and then the page that nothing leads to yet. */
-async function openBox(page: Page, link: string, shown: Record<string, string> = {box: 'box-cfac', email: ana}) {
-  await writeRecord(page, new URL(link).origin, undefined);
-  await page.goto(link + '#' + new URLSearchParams(shown));
-  await page.locator('h1').waitFor();
-  await page.goto(new URL(link).origin + '/connect-box');
-  await emailField(page).waitFor();
-}
-/** `02` for a waiting box, on a device that can use passkeys. */
-async function atBox(t: Parameters<typeof setup>[0], {locale = 'en' as Locale, browserCheck = false} = {}) {
-  const kit = await setup(t, {locale, browserCheck}), opened = await kit.open(), request = await kit.start();
-  await holdPasskeys(t, opened.context, opened.page);
-  if (browserCheck) await interceptTurnstile(opened.page);
-  await openBox(opened.page, request.authorizationUrl);
-  opened.calls.length = 0;
-  return {...kit, ...opened, ...request, c: translations[locale]};
-}
-const asks = (page: Page) => {
-  const sent: Record<string, unknown>[] = [];
-  page.on('request', request => { if (request.url().endsWith('/email-code/request')) sent.push(request.postDataJSON()); });
-  return sent;
-};
+const minute = 60_000;
 
 test("the box's link pressed again keeps the end, the address and the language picked meanwhile, and another box's link replaces them", async t => {
   const {f, open, start} = await setup(t), {page} = await open(), {en, es} = translations;

@@ -120,7 +120,7 @@ const enBase = {
 
   rememberBrowser:'Remember this browser (30 days)', rememberBrowserHelp:'Only on a browser you control.',
   emailCode:'Email code', emailOrRecoveryHelp:'Enter the email code, or choose a saved recovery code.', accountRecoveryHelp:'Save recovery codes in case you lose access to your passkeys. New codes replace the old ones and sign you out everywhere.', recoveryCodesChanged:'Your recovery codes changed. Sign in again.',
-  emailCheckTitle:'Check your email', emailCheckHelp:'Enter the six-digit code we emailed you. It expires in five minutes.', emailCheckInvalid:'The code is incorrect or expired.',
+  emailCheckTitle:'Check your email', emailCheckHelp:'Enter the six-digit code we emailed you. It expires in five minutes.',
   factorTitle:'Authenticator', factorIntro:'Add a code to password sign-in. Passkeys still work.',
   factorOn:'Authenticator is on.', factorOff:'Authenticator is off.', factorEnable:'Set up authenticator', factorReplace:'Replace authenticator', factorRemove:'Remove authenticator', factorRegenerate:'New recovery codes',
   actionProofPasskey:'Use a passkey', actionProofTitle:'Verify it’s you', actionProofAddPasskey:'Verify it’s you to add a passkey.', actionProofHelp:'Verify once for sensitive actions during the next 10 minutes.', actionProofReady:'Identity verified.', actionProofEmail:'Email a code', actionProofUnavailable:'We could not confirm your proof. Check the code or verify again.',
@@ -490,6 +490,7 @@ const enBase = {
   pairSetupEmail:'Once your account is ready, return to this tab to sign in.',
   connectCreateTitle:'Create your Waitron\u00a0Cloud password', connectKnownTitle:'You already have a Waitron\u00a0Cloud account', connectUsePassword:'Use your password',
   connectBox:'You are connecting box {value}.', connectHaveAccount:'Already have a Waitron Cloud account?', connectCodeSent:'We sent a code to {value}.',
+  connectResend:'Send another code', connectResendIn:'Send another code in {value} s', connectCheckSpam:'Check your spam folder too.',
   connectCodesLimited:'No more codes can be sent to this address today.', connectCodesUnavailable:'Codes cannot be sent right now.',
   connectTitle:'Protect your account', connectPasskeyHelp:'With a passkey, next time you will sign in with your face, your fingerprint or the device PIN.',
   connectPasskeyShared:'Anyone who can unlock this device will be able to open your account.', connectUseApp:'Use an authenticator app',
@@ -620,7 +621,7 @@ const esBase: typeof enBase = {
 
   rememberBrowser:'Recordar este navegador (30 días)', rememberBrowserHelp:'Solo en un navegador que controles.',
   emailCode:'Código del correo', emailOrRecoveryHelp:'Introduce el código del correo o elige un código de recuperación guardado.', accountRecoveryHelp:'Guarda códigos de recuperación por si pierdes tus llaves de acceso. Los nuevos sustituyen a los anteriores y cierran todas tus sesiones.', recoveryCodesChanged:'Tus códigos de recuperación han cambiado. Vuelve a iniciar sesión.',
-  emailCheckTitle:'Revisa tu correo', emailCheckHelp:'Introduce el código de seis dígitos que te enviamos. Caduca en cinco minutos.', emailCheckInvalid:'El código es incorrecto o ha caducado.',
+  emailCheckTitle:'Revisa tu correo', emailCheckHelp:'Introduce el código de seis dígitos que te enviamos. Caduca en cinco minutos.',
   factorTitle:'Autenticador', factorIntro:'Añade un código al acceso con contraseña. Las llaves de acceso siguen funcionando.',
   factorOn:'El autenticador está activo.', factorOff:'El autenticador está desactivado.', factorEnable:'Configurar autenticador', factorReplace:'Cambiar autenticador', factorRemove:'Quitar autenticador', factorRegenerate:'Nuevos códigos de recuperación',
   actionProofPasskey:'Usar una llave de acceso', actionProofTitle:'Verifica que eres tú', actionProofAddPasskey:'Verifica que eres tú para añadir una llave de acceso.', actionProofHelp:'Verifica una vez para acciones sensibles durante los próximos 10 minutos.', actionProofReady:'Identidad verificada.', actionProofEmail:'Enviar código por correo', actionProofUnavailable:'No hemos podido confirmar la verificación. Revisa el código o verifica de nuevo.',
@@ -990,6 +991,7 @@ const esBase: typeof enBase = {
   pairSetupEmail:'Crea tu cuenta y vuelve a esta pestaña para iniciar sesión.',
   connectCreateTitle:'Crea tu contraseña de Waitron\u00a0Cloud', connectKnownTitle:'Ya tienes cuenta en Waitron\u00a0Cloud', connectUsePassword:'Usar tu contraseña',
   connectBox:'Vas a conectar el servidor {value}.', connectHaveAccount:'¿Ya tienes cuenta en Waitron Cloud?', connectCodeSent:'Hemos enviado un código a {value}.',
+  connectResend:'Enviar otro código', connectResendIn:'Enviar otro código en {value} s', connectCheckSpam:'Revisa también la carpeta de spam.',
   connectCodesLimited:'Hoy no se pueden enviar más códigos a esta dirección.', connectCodesUnavailable:'Ahora no se pueden enviar códigos.',
   connectTitle:'Protege tu cuenta', connectPasskeyHelp:'Con una llave de acceso, la próxima vez entrarás con tu cara, tu huella o el PIN del dispositivo.',
   connectPasskeyShared:'Quien pueda desbloquear el dispositivo podrá entrar en tu cuenta.', connectUseApp:'Usar una aplicación de autenticación',

@@ -4,8 +4,8 @@ import {accountRequest,type ApiResult} from './api.ts';
 import type {Copy} from './locale.ts';
 import type {EmailChallenge,FactorChallenge,FactorChange,FactorEnrolment,FactorProof,FactorStatus,LoginCompletion,PasswordLogin,RecoveryChallenge} from './authenticator-types.ts';
 type Request=<T>(path:string,body?:Record<string,unknown>)=>Promise<ApiResult<T>>;
-const normaliseCode=(code:string)=>code.replace(/\s/g,'');
-const validCode=(code:string,kind:FactorProof['kind'])=>kind==='totp'?/^\d{6}$/.test(code):/^(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{8}){3})$/.test(code);
+export const normaliseCode=(code:string)=>code.replace(/\s/g,'');
+export const validCode=(code:string,kind:FactorProof['kind'])=>kind==='totp'?/^\d{6}$/.test(code):/^(?:[A-Fa-f0-9]{32}|[A-Fa-f0-9]{8}(?:-[A-Fa-f0-9]{8}){3})$/.test(code);
 const stepMs=5*60_000;
 export class AuthenticatorController {
   challenge:FactorChallenge|EmailChallenge|RecoveryChallenge|undefined;
@@ -85,7 +85,7 @@ export class AuthenticatorController {
       if(app&&lapsed)this.error='connectSignInExpired';else{this.error='connectCodeWrong';this.requiredField='proof';}
       this.#changed();return false;
     }
-    if(result.status===401&&email){this.error='emailCheckInvalid';this.#changed();return false;}
+    if(result.status===401&&email){this.error='connectCodeWrong';this.#changed();return false;}
     if(result.status===401){this.challenge=undefined;this.#changed();return 'reconcile';}this.#changed();return false;
   }
   async load(){if(!this.#account)return;const generation=this.#start();if(generation===undefined)return;

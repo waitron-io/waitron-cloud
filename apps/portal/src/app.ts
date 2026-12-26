@@ -28,7 +28,7 @@ import { render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
@@ -121,6 +121,7 @@ export class PortalApp {
     });
     const returned = takeEmailRequestReturn(this.path);
     if (returned?.pairingId) this.pairing.open(returned.pairingId);
+    if (this.path === '/login' && takeSetupTaken()) this.error = 'connectTaken';
     this.link = this.#capture();
     this.fields.email = this.#setupEmail;
     let saved: string | null = null;
@@ -401,7 +402,7 @@ export class PortalApp {
     return this.path;
   }
   get requiresTurnstile() {
-    return this.#turnstileEnabled && emailRequestDocument(this.path) && !this.completion && !this.link.invalid && !this.notice && !this.connect.active && !this.connectEmail.sentTo;
+    return this.#turnstileEnabled && emailRequestDocument(this.path) && !this.completion && !this.link.invalid && !this.notice && !this.connect.active && (!this.connectEmail.sentTo || this.connectEmail.resending);
   }
   get showTurnstile() {
     return this.requiresTurnstile && !this.waiting && !this.pending && !this.#pageHidden;
@@ -417,6 +418,7 @@ export class PortalApp {
     }
     this.draw();
     if (focusWasInCheck) this.#focusRefusal();
+    if (token && this.connectEmail.resending) void this.connectEmail.ask();
   }
   retryTurnstile() {
     if (!this.turnstileSiteKey) {
@@ -500,7 +502,7 @@ export class PortalApp {
     if (this.connect.active) this.connect.settle();
     if(focusedTitle&&!focusedTitle.isConnected)this.focusHeading();
     clearTimeout(this.#timer);
-    if (this.waiting || this.tieWaiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
+    if (this.waiting || this.tieWaiting || this.connectEmail.resendWaiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
   }
   venueTitle(i: AccountInstallation): string {
     return i.overview?.venueName ?? `${this.copy.venueTitle} · ${i.venueId.slice(0,8)}`;
@@ -543,6 +545,7 @@ export class PortalApp {
   cross(path: string) {
     this.readFields();
     this.connectEmail.keepAddress();
+    this.#leaving(true);
     location.assign(path);
   }
   navigate(path: string, push = true) {
@@ -646,6 +649,7 @@ export class PortalApp {
       if(value!==undefined)this.authenticator[key]=value;
     }
     const actionCode=this.root.querySelector('wt-input[name=actionProofCode]')?.shadowRoot?.querySelector('input')?.value;if(actionCode!==undefined)this.actionProof.code=actionCode;
+    const emailedCode=this.root.querySelector('wt-input[name=emailedCode]')?.shadowRoot?.querySelector('input')?.value;if(emailedCode!==undefined)this.connectEmail.code=emailedCode;
     const passkeyPassword=this.root.querySelector('wt-input[name="passkeyPassword"]')?.shadowRoot?.querySelector('input')?.value;
     if(passkeyPassword!==undefined)this.passkeys.password=passkeyPassword;
     const recoveryCode=this.root.querySelector('wt-input[name="recoveryCode"]')?.shadowRoot?.querySelector('input')?.value;if(recoveryCode!==undefined)this.recovery.code=recoveryCode;
@@ -800,6 +804,7 @@ export class PortalApp {
     if (this.pending || this.waiting || (this.signInPage && this.passkeys.pending)) return;
     this.readFields(); this.errors = {}; this.error = undefined;
     if (this.signInPage) this.passkeys.fence();
+    if (this.connectEmail.sentTo) { await this.connectEmail.check(); return; }
     const f = this.fields;
     const emailNeeded = this.path === '/login' ? !this.connect.stage : !this.completion;
     const passwordNeeded = this.path === '/login' || this.completion;
@@ -875,6 +880,7 @@ export class PortalApp {
     if (this.setupPairing) this.#setupTimer = setTimeout(() => { this.#setupEndsAt = 0; void this.#returnEndedSetup(); }, Math.max(0, delay ?? this.#setupEndsAt - Date.now()));
   }
   /** True when the request is still live, so a press can go on. */
+  setupLive() { return this.#returnEndedSetup(true); }
   async #returnEndedSetup(press = false): Promise<boolean> {
     if (!this.#setupEnded) { this.#watchSetup(); return true; }
     if (!this.#setupReturn && this.#setupReturnHeld()) return false;
@@ -911,7 +917,7 @@ export class PortalApp {
     if (reply.ok && this.#goToBox(link, reply.value.returnUrl, true)) return false;
     this.error = 'pairUnavailable'; this.returnRow = 'back';
     if (!reply.ok && reply.code === 'pairing_unavailable') {
-      if (this.path === '/connect-box') { forgetSetupPairingLink(); this.#leaving(true); location.replace('/login'); return false; }
+      if (this.path === '/connect-box') { markSetupTaken(); this.#leaving(true); location.replace('/login'); return false; }
       if (this.connect.active || this.connect.stage) this.error = 'connectTaken';
       // Someone else's sign-in used it, so this is now an ordinary sign-in page.
       forgetSetupPairingLink(); this.setupPairing = this.returnRow = undefined;

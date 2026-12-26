@@ -130,6 +130,17 @@ export function forgetSetupPairingLink() {
   try { sessionStorage.removeItem(setupStorageKey); } catch { /* The current page can still sign in. */ }
 }
 
+/** All that is left of a box whose request somebody else took, until the ordinary sign-in says so. */
+const takenMark = JSON.stringify({taken: true});
+export function markSetupTaken() {
+  try { sessionStorage.setItem(setupStorageKey, takenMark); } catch { /* The ordinary sign-in still opens. */ }
+}
+export function takeSetupTaken(): boolean {
+  try { if (sessionStorage.getItem(setupStorageKey) !== takenMark) return false; } catch { return false; }
+  forgetSetupPairingLink();
+  return true;
+}
+
 const sameRequest = (a: SetupPairingLink, b: SetupPairingLink) => a.requestId === b.requestId && a.state === b.state && a.codeChallenge === b.codeChallenge;
 
 /** Changes the end alone. The record is not judged by its age, which the wrong clock may have set. */
