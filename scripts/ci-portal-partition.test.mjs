@@ -4,6 +4,7 @@ import {cpSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, write
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import test from 'node:test';
+import {portalFiles} from './ci-run-portal-shard.mjs';
 import {loadWorkspace, workPlan} from './ci-scope.mjs';
 
 function prepareRunner(root) {
@@ -69,6 +70,15 @@ test('the portal duration table contains sorted, finite nonnegative millisecond 
     assert.match(file, /^[^/]+\.test\.ts$/);
     assert.ok(Number.isFinite(duration) && duration >= 0, file);
   }
+});
+
+test('portal packs for three workers instead of balancing total weights', () => {
+  const durations = {a: 2, b: 7, c: 5, d: 8, e: 6, f: 5, g: 8, h: 2, i: 100, j: 100, k: 100, l: 100};
+  const files = Object.keys(durations);
+  // The four longest files occupy their own jobs. In filename order the other two
+  // finish at 8 and 8, versus 8 and 10 when only total weights are balanced.
+  assert.deepEqual(portalFiles(5, files, durations), ['a', 'b', 'd', 'f']);
+  assert.deepEqual(portalFiles(6, files, durations), ['c', 'e', 'g', 'h']);
 });
 
 for (const empty of [true, false]) test(empty ? 'an empty portal job refuses unrelated discovery' : 'a selected portal failure fails the runner', () => {

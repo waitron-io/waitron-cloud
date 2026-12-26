@@ -5,10 +5,11 @@ import {dirname, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const measuredDurations = JSON.parse(readFileSync(new URL('./ci-portal-durations.json', import.meta.url), 'utf8'));
+const workerCount = 3;
 
 export function portalFiles(shard, files, durations = measuredDurations) {
   assert.ok(Number.isSafeInteger(shard) && shard >= 1 && shard <= 6, 'Invalid portal shard');
-  return measuredShards(files, durations, 6, 'portal')[shard - 1];
+  return measuredShards(files, durations, 6, 'portal', workerCount)[shard - 1];
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
