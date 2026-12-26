@@ -1,3 +1,4 @@
+import {validEmail} from './email.ts';
 import type { Locale } from './locale.ts';
 export const staffEmailPath='/account/staff-email';
 export function captureStaffEmailProof(url:URL) {
@@ -74,87 +75,98 @@ function validSetupPairingLink(value: Partial<SetupPairingLink>): value is Setup
     && typeof value.codeChallenge === 'string' && pairingToken.test(value.codeChallenge);
 }
 
-const setupLocaleKey = 'cloud.setupLocale';
-/** The language the box asked for, until the person picks one. */
-export function keepSetupLocale(locale?: Locale) {
-  try { if (locale) sessionStorage.setItem(setupLocaleKey, locale); else sessionStorage.removeItem(setupLocaleKey); }
-  catch { /* The current page still shows it. */ }
-}
-export function setupLocale(): Locale | undefined {
-  try {
-    const locale = sessionStorage.getItem(setupLocaleKey);
-    if (locale === 'en' || locale === 'es') return locale;
-  } catch { /* The browser's language applies. */ }
+/** What this tab keeps while a box's request waits. Anybody can have sent the link, so its name and email are only shown until a press. */
+export interface SetupRecord extends SetupPairingLink {
+  /** The end by this device's clock. */
+  expiresAt: number;
+  box?: string;
+  email?: string;
+  /** The language the box asked for, until the person picks one. */
+  locale?: Locale;
+  /** The emailed code's token. */
+  token?: string;
+  /** A code was asked for, or the right one was entered. */
+  step?: 'code' | 'proved';
+  /** The end of the wait before another code can be asked for. */
+  resendAt?: number;
 }
 
+/** A bad optional field is dropped alone. */
+function validSetupRecord(value: {[Key in keyof SetupRecord]?: unknown} | null): SetupRecord | undefined {
+  const {requestId, state, codeChallenge, expiresAt, box, email, locale, token, step, resendAt} = value ?? {};
+  const link = {requestId, state, codeChallenge} as Partial<SetupPairingLink>;
+  if (!validSetupPairingLink(link) || typeof expiresAt !== 'number') return;
+  return {...link, expiresAt,
+    ...(typeof box === 'string' && /^box-[0-9a-f]{4}$/.test(box) && {box}),
+    ...(typeof email === 'string' && validEmail(email) && {email: email.trim()}),
+    ...((locale === 'en' || locale === 'es') && {locale}),
+    ...(typeof token === 'string' && pairingToken.test(token) && {token}),
+    ...((step === 'code' || step === 'proved') && {step}),
+    // The clock may have gone back since.
+    ...(typeof resendAt === 'number' && {resendAt: Math.min(resendAt, Date.now() + 60_000)})};
+}
+export function setupRecord(): SetupRecord | undefined {
+  try { return validSetupRecord(JSON.parse(sessionStorage.getItem(setupStorageKey) ?? 'null')); }
+  catch { /* Unavailable or invalid tab storage carries no authority. */ }
+}
+function saveSetupRecord(record: SetupRecord) {
+  try { sessionStorage.setItem(setupStorageKey, JSON.stringify(record)); }
+  catch { /* The current page can still sign in. */ }
+}
+/** An undefined field is removed. Without a waiting box nothing is kept. */
+export function changeSetupRecord(changes: {[Key in Exclude<keyof SetupRecord, keyof SetupPairingLink>]?: SetupRecord[Key] | undefined}) {
+  const record = setupRecord(), changed = record && validSetupRecord({...record, ...changes});
+  if (changed) saveSetupRecord(changed);
+}
+export function keepSetupLocale(locale?: Locale) { changeSetupRecord({locale}); }
+export function setupLocale() { return setupRecord()?.locale; }
+export function forgetEmailProof() { changeSetupRecord({token: undefined, step: undefined, resendAt: undefined}); }
+/** The token of an emailed code that was already entered. */
+export function provedToken() {
+  const record = setupRecord();
+  return record?.step === 'proved' ? record.token : undefined;
+}
 export function forgetSetupPairingLink() {
-  forgetEmailProof();
-  keepSetupLocale();
   try { sessionStorage.removeItem(setupStorageKey); } catch { /* The current page can still sign in. */ }
 }
 
-const emailProofKey = 'cloud.emailProof';
-export function forgetEmailProof() {
-  try { sessionStorage.removeItem(emailProofKey); } catch { /* It was never kept. */ }
-}
+const sameRequest = (a: SetupPairingLink, b: SetupPairingLink) => a.requestId === b.requestId && a.state === b.state && a.codeChallenge === b.codeChallenge;
 
-/** Reads the token of an emailed code that was already entered from after the #, and keeps it for a reload, only while a box's request waits. captureLink has already wiped the address bar. */
-export function captureEmailProof(url: URL, waiting: boolean): string | undefined {
-  if (url.pathname === '/login' && waiting) {
-    try {
-      const opened = new URLSearchParams(url.hash.slice(1)).getAll('email_token');
-      const token = opened.length ? opened[0] : sessionStorage.getItem(emailProofKey);
-      if (token && pairingToken.test(token) && opened.length < 2) {
-        try { sessionStorage.setItem(emailProofKey, token); } catch { /* Only a reload needs it. */ }
-        return token;
-      }
-    } catch { /* Unavailable tab storage opens nothing. */ }
-  }
-  forgetEmailProof();
-}
-
+/** Changes the end alone. The record is not judged by its age, which the wrong clock may have set. */
 export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {
-  try { sessionStorage.setItem(setupStorageKey, JSON.stringify({...link, expiresAt: endsAt})); }
-  catch { /* The current page can still sign in. */ }
+  const record = setupRecord();
+  saveSetupRecord({...(record && sameRequest(record, link) ? record : link), expiresAt: endsAt});
 }
 
-/** endsAt is this device's estimate. Only Cloud knows whether the request has ended. */
-export function captureSetupPairingLink(url: URL): {link: SetupPairingLink; endsAt: number} | undefined {
-  if (url.pathname === '/reset-password') return;
-  if (!['/login', '/signup', '/forgot-password'].includes(url.pathname)) { forgetSetupPairingLink(); return; }
-  if (url.pathname === '/login' && url.search) {
-    forgetSetupPairingLink();
-    const query = url.searchParams;
-    const link = {requestId: query.get('request_id') ?? '', state: query.get('state') ?? '',
-      codeChallenge: query.get('code_challenge') ?? ''};
-    if (query.size !== 4 || query.get('code_challenge_method') !== 'S256' || !validSetupPairingLink(link)) return;
-    const endsAt = Date.now() + setupLifetimeMs;
-    storeSetupPairingLink(link, endsAt);
-    return {link, endsAt};
-  }
-  try {
-    const stored = JSON.parse(sessionStorage.getItem(setupStorageKey) ?? 'null');
-    const endsAt: unknown = stored?.expiresAt;
-    if (typeof endsAt === 'number' && endsAt + setupReturnMs > Date.now() && validSetupPairingLink(stored)) {
-      const {requestId, state, codeChallenge} = stored;
-      return {link: {requestId, state, codeChallenge}, endsAt};
+/** The box's own link: the request in the query, and its name, the owner's email and the language after the #. */
+function linkedSetupRecord({searchParams: query, hash}: URL): SetupRecord | undefined {
+  if (query.size !== 4 || query.get('code_challenge_method') !== 'S256') return;
+  const shown = new URLSearchParams(hash.slice(1));
+  const once = (name: string) => { const values = shown.getAll(name); return values.length === 1 ? values[0] : undefined; };
+  return validSetupRecord({requestId: query.get('request_id'), state: query.get('state'), codeChallenge: query.get('code_challenge'),
+    expiresAt: Date.now() + setupLifetimeMs, box: once('box'), email: once('email'), locale: once('lang')});
+}
+
+/** endsAt is this device's estimate. Only Cloud knows whether the request has ended. The language comes only from the box's own link. */
+export function captureSetupPairingLink(url: URL): {link: SetupPairingLink; endsAt: number; locale?: Locale} | undefined {
+  const {pathname} = url, passing = ['/signup', '/forgot-password', '/reset-password'].includes(pathname);
+  if (!passing && pathname !== '/login' && pathname !== '/connect-box') { forgetSetupPairingLink(); return; }
+  const opened = ({requestId, state, codeChallenge, expiresAt}: SetupRecord) => ({link: {requestId, state, codeChallenge}, endsAt: expiresAt});
+  let kept = setupRecord();
+  if (kept && kept.expiresAt + setupReturnMs <= Date.now()) kept = undefined;
+  if (pathname === '/login' && url.search) {
+    const linked = linkedSetupRecord(url);
+    // The box sends the same link again within the hour, and the owner may be further on by then.
+    if (!linked || !kept || !sameRequest(kept, linked)) {
+      forgetSetupPairingLink();
+      if (!linked) return;
+      saveSetupRecord(kept = linked);
     }
-  } catch { /* Unavailable or invalid tab storage carries no authority. */ }
-  forgetSetupPairingLink();
-}
-
-const carriedEmailKey = 'cloud.email';
-/** Carries the address to a page that loads afresh, never in the page's own address, which the server sees. */
-export function carryEmail(email: string) {
-  try { sessionStorage.setItem(carriedEmailKey, email); } catch { /* The person types it again. */ }
-}
-export function takeEmail(path: string): string {
-  try {
-    const email = sessionStorage.getItem(carriedEmailKey);
-    sessionStorage.removeItem(carriedEmailKey);
-    if (email && path === '/forgot-password') return email;
-  } catch { /* The person types it. */ }
-  return '';
+    return {...opened(kept), ...(kept.locale && {locale: kept.locale})};
+  }
+  if (!kept) { forgetSetupPairingLink(); return; }
+  if (passing) forgetEmailProof();
+  return pathname === '/reset-password' ? undefined : opened(kept);
 }
 
 const pageReturnKey = 'cloud.emailRequestReturn';

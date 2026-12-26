@@ -8,7 +8,13 @@ import {actionTestTotp} from '../../../packages/registration/test/fixtures/actio
 import {translations, type Copy} from '../src/locale.ts';
 import {completeBrowserEmail, contextSignIn, mailFor} from './fixtures.ts';
 import {password as fixturePassword, returned, setup} from './setup-request-fixture.ts';
-import {atKnownAccount, atNewPassword, buttons, chosen, codeEntered, count, heading, holdPasskeys, kept, loseAnswer, losses, passwordField, passwordFocused, press, redLines, sendPassword, spend, usePassword} from './connect-password-fixture.ts';
+import {outsideRecord, readRecord} from './setup-record-fixture.ts';
+import {atKnownAccount, atNewPassword, buttons, chosen, codeEntered, count, forgotten, heading, holdPasskeys, kept, loseAnswer, losses, passwordField, passwordFocused, press, redLines, sendPassword, spend, usePassword} from './connect-password-fixture.ts';
+
+/** The token is gone, and the address is in the record alone. */
+async function onlyInRecord(page: Page, token: string, email: string) {
+  assert.deepEqual([(await kept(page)).includes(token), (await readRecord(page))?.email, (await outsideRecord(page)).includes(email)], [false, email, false]);
+}
 
 declare global { interface Window {axe: typeof axe;} }
 
@@ -17,40 +23,41 @@ for (const [name, change] of [
   ['30 minutes old', "UPDATE cloud_email_codes SET created_at=created_at-interval '31 minutes',expires_at=expires_at-interval '31 minutes'"],
 ] as const)
   test(`a token ${name} says that the emailed code is no longer valid, and its button leads to today's sign-in`, async t => {
-    const {f, page, url, token, email, c} = await codeEntered(t);
+    const {f, page, openProved, token, email, c} = await codeEntered(t);
     await f.db.pool.query(change);
-    await page.goto(url);
+    await openProved(page);
     await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();
     assert.deepEqual(await redLines(page), [c.connectCodeEnded]);
-    const left = await kept(page);
-    assert.deepEqual([left.includes(token), left.includes(email)], [false, false]);
+    await onlyInRecord(page, token, email);
     await press(page, c.factorRestart);
     await page.getByLabel(c.email, {exact: false}).waitFor();
     assert.equal(await page.locator('input[name=email]').inputValue(), '');
     assert.equal(await page.getByRole('link', {name: c.signup, exact: true}).count(), 1);
     await press(page, c.pairSetupBack);
     assert.equal((await returned(page)).get('error'), 'access_denied');
+    await forgotten(page, f.origin, email);
   });
 
-test('a token whose code was never entered opens no password page', async t => {
-  const {page, url, c} = await codeEntered(t, {enter: false});
-  await page.goto(url);
-  await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();
-  assert.equal(await page.locator('input').count(), 0);
+test('a token whose code was never entered opens the ordinary form, and no page of an entered code', async t => {
+  const {page, calls, openProved, c} = await codeEntered(t, {enter: false});
+  await openProved(page);
+  await heading(page, c.pairSetupSignIn);
+  assert.deepEqual([await page.locator('input[name=email]').count(), await page.locator('input[name=password]').count()], [1, 1]);
+  assert.deepEqual([await page.locator('.connect-email').count(), calls.filter(path => path.startsWith('/email-code'))], [0, []]);
 });
 
 test('without the token the sign-in page of a waiting box is as before', async t => {
   const {page, url, calls, c} = await codeEntered(t);
-  await page.goto(url.split('#')[0]!);
+  await page.goto(url);
   await page.locator('input[name=password]').waitFor();
   assert.deepEqual([await page.locator('h1').textContent(), await page.locator('input[name=email]').count()], [c.pairSetupSignIn, 1]);
   assert.equal(calls.some(path => path.startsWith('/email-code')), false);
 });
 
 test('without a connection the check can be tried again', async t => {
-  const {page, url, c} = await codeEntered(t);
+  const {page, openProved, c} = await codeEntered(t);
   await page.route('**/email-code/check', route => route.abort(), {times: 1});
-  await page.goto(url);
+  await openProved(page);
   await page.getByText(c.requestFailed, {exact: true}).waitFor();
   let send!: () => void;
   const held = new Promise<void>(resolve => { send = resolve; });
@@ -63,14 +70,14 @@ test('without a connection the check can be tried again', async t => {
 });
 
 test('a request that ended before the check goes back to the box as expired', async t => {
-  const {page, url, requestId, expire} = await codeEntered(t);
+  const {page, openProved, requestId, expire} = await codeEntered(t);
   await expire(requestId);
-  await page.goto(url);
+  await openProved(page);
   assert.equal((await returned(page)).get('error'), 'expired');
 });
 
-test('the token leaves the address before the page sends anything, and only the calls about the code carry the token', async t => {
-  const {page, url, token} = await codeEntered(t);
+test('no address holds the token, and only the calls about the code carry it', async t => {
+  const {page, openProved, token} = await codeEntered(t);
   const seen: {url: string; referer: string; page: string}[] = [], carrying: string[] = [], logged: string[] = [];
   page.on('console', message => { logged.push(message.text()); });
   await page.route('**/api/account/**', async route => {
@@ -79,7 +86,7 @@ test('the token leaves the address before the page sends anything, and only the 
     if (request.postData()?.includes(token)) carrying.push(new URL(request.url()).pathname);
     await route.continue();
   });
-  await Promise.all([page.waitForResponse('**/email-code/check'), page.goto(url)]);
+  await Promise.all([page.waitForResponse('**/email-code/check'), openProved(page)]);
   assert.ok(seen.length);
   for (const call of seen) {
     assert.equal(call.page.endsWith('/login'), true, call.page);
@@ -87,7 +94,6 @@ test('the token leaves the address before the page sends anything, and only the 
   }
   assert.deepEqual([...new Set(carrying)], ['/api/account/email-code/check']);
   assert.equal(logged.join().includes(token), false);
-  // The address stays wiped after the check.
   assert.equal(await page.evaluate(() => location.hash + location.search), '');
 });
 
@@ -101,10 +107,10 @@ for (const locale of ['en', 'es'] as const)
     await page.locator('input[name=password]').fill(chosen);
     await page.keyboard.press('Enter');
     await heading(page, c.connectTitle);
-    const left = await kept(page);
-    assert.deepEqual([left.includes(token), left.includes(email)], [false, false]);
+    await onlyInRecord(page, token, email);
     await press(page, c.passkeyAdd);
     assert.ok((await returned(page)).get('code'));
+    await forgotten(page, f.origin, email);
     assert.deepEqual([await count(f, 'cloud_credentials', "email='ana@example.test'"), await count(f, 'email_outbox', "kind<>'verification'")], [1, 1]);
     assert.deepEqual(calls.filter(path => /login|email-code/.test(path)), ['/email-code/check', '/email-code/password']);
   });
@@ -118,16 +124,16 @@ test('a reload on the new password shows the same page, and its password still m
   await heading(page, c.connectTitle);
 });
 
-test('an address in the link changes nothing: the page names the one that Cloud gives, and the new account is for that one', async t => {
-  const {f, page, url, token, email, c} = await atNewPassword(t), other = 'victim@example.test';
-  await page.goto('about:blank');
-  await page.goto(`${url}&email=${encodeURIComponent(other)}`);
+test('another address in the record changes nothing: the page names the one that Cloud gives, and the new account is for that one', async t => {
+  const {f, page, openProved, token, email, c} = await atNewPassword(t), other = 'victim@example.test';
+  await openProved(page, {email: other});
   await heading(page, c.connectCreateTitle);
   await page.getByText(email, {exact: true}).waitFor();
   assert.equal(await page.locator('input[name=username]').inputValue(), email);
   assert.equal(await page.getByText(other, {exact: false}).count(), 0);
-  const left = await kept(page);
-  assert.deepEqual([left.includes(token), left.includes(email), left.includes(other)], [true, false, false]);
+  const left = await kept(page), outside = await outsideRecord(page);
+  assert.deepEqual([(await readRecord(page))?.token, (await readRecord(page))?.email], [token, email]);
+  assert.deepEqual([outside.includes(token), outside.includes(email), left.includes(other)], [false, false, false]);
   await sendPassword(page, c);
   await heading(page, c.connectTitle);
   await press(page, c.passkeyAdd);
@@ -209,10 +215,10 @@ for (const lost of losses)
   });
 
 test('an account of somebody else that is signed in here is never taken for the new one', async t => {
-  const {f, context, page, url, email, accountEmail, c} = await codeEntered(t);
+  const {f, context, page, openProved, email, accountEmail, c} = await codeEntered(t);
   await holdPasskeys(t, context, page);
   assert.equal((await contextSignIn(f, context, accountEmail, fixturePassword)).status(), 200);
-  await page.goto(url);
+  await openProved(page);
   await heading(page, c.connectCreateTitle);
   await page.route('**/email-code/password', route => route.abort('internetdisconnected'), {times: 1});
   await sendPassword(page, c);
@@ -226,14 +232,14 @@ test('an account of somebody else that is signed in here is never taken for the 
 
 for (const first of ['held back', 'failed once', 'failed twice'] as const)
   test(`with the first session check ${first}, an account of somebody else is never taken for the new one, and two presses send one password`, async t => {
-    const {f, context, page, calls, url, email, accountEmail, c} = await codeEntered(t);
+    const {f, context, page, calls, openProved, email, accountEmail, c} = await codeEntered(t);
     await holdPasskeys(t, context, page);
     assert.equal((await contextSignIn(f, context, accountEmail, fixturePassword)).status(), 200);
     let release!: () => void;
     const held = new Promise<void>(resolve => { release = resolve; });
     if (first === 'held back') await page.route('**/api/account/session', async route => { await held; await route.continue(); }, {times: 1});
     else await page.route('**/api/account/session', route => route.abort('internetdisconnected'), {times: first === 'failed once' ? 1 : 2});
-    await page.goto(url);
+    await openProved(page);
     await heading(page, c.connectCreateTitle);
     let send!: () => void;
     const sent = new Promise<void>(resolve => { send = resolve; });
@@ -279,7 +285,7 @@ test('the new password page returns to the box when its hour ends, and when it i
   await press(page, c.pairSetupBack);
   assert.equal((await returned(page)).get('error'), 'access_denied');
   const next = await link();
-  await page.goto(next.url);
+  await next.openProved(page);
   await heading(page, c.connectCreateTitle);
   await expire(next.requestId);
   await sendPassword(page, c);
@@ -297,10 +303,10 @@ for (const locale of ['en', 'es'] as const)
     assert.deepEqual(await buttons(page), [[c.continue, 'primary'], ['', 'ghost']]);
     await sendPassword(page, c, fixturePassword);
     await heading(page, c.connectTitle);
-    const left = await kept(page);
-    assert.deepEqual([left.includes(token), left.includes(email)], [false, false]);
+    await onlyInRecord(page, token, email);
     await press(page, c.passkeyAdd);
     assert.ok((await returned(page)).get('code'));
+    await forgotten(page, f.origin, email);
     assert.equal(await count(f, 'email_outbox'), mails);
     assert.deepEqual(calls.filter(path => /login|email-code/.test(path)), ['/email-code/check', '/email-code/password']);
   });
@@ -364,7 +370,7 @@ test('a new owner who chose the app, and connects a second box later, has typed 
   await press(page, c.factorCodesSaved);
   assert.ok((await returned(page)).get('code'));
   await context.clearCookies();
-  await page.goto((await link()).url);
+  await (await link()).openProved(page);
   await heading(page, c.connectKnownTitle);
   await type();
   await page.locator('input[name=factorProof]').fill(actionTestTotp(secret, 1));
@@ -430,10 +436,10 @@ test('a passkey accepted without a way back to the box says so, forgets the toke
 });
 
 test('a device without passkeys asks at once for the password of an account that has one', async t => {
-  const {page, url, c} = await atKnownAccount(t, {passkey: true});
+  const {page, openProved, c} = await atKnownAccount(t, {passkey: true});
   await page.addInitScript(() => { Reflect.deleteProperty(window, 'PublicKeyCredential'); });
   await page.goto('about:blank');
-  await page.goto(url);
+  await openProved(page);
   await page.getByText(c.connectNoPasskeys, {exact: true}).waitFor();
   await passwordFocused(page);
   assert.deepEqual(await buttons(page), [[c.continue, 'primary'], ['', 'ghost']]);
@@ -457,11 +463,11 @@ const answerSupport = (page: Page) => page.evaluate(() => (window as unknown as 
 
 for (const passkeys of [true, false])
   test(`the page of an account with a passkey waits for the browser to say that it has ${passkeys ? '' : 'no '}passkeys`, async t => {
-    const {page, url, c} = await atKnownAccount(t, {passkey: true});
+    const {page, openProved, c} = await atKnownAccount(t, {passkey: true});
     await holdSupport(page, passkeys);
     await page.goto('about:blank');
     const checked = page.waitForResponse('**/email-code/check');
-    await page.goto(url);
+    await openProved(page);
     await (await checked).finished();
     await page.waitForTimeout(300);
     assert.deepEqual([await page.locator('wt-spinner').count(), await buttons(page), await page.locator('main input').count()], [1, [], 0]);
@@ -472,11 +478,11 @@ for (const passkeys of [true, false])
   });
 
 test('a browser that never says whether it has passkeys still offers the passkey and the password', async t => {
-  const {page, url, c} = await atKnownAccount(t, {passkey: true});
+  const {page, openProved, c} = await atKnownAccount(t, {passkey: true});
   await holdSupport(page, true);
   await page.goto('about:blank');
   const checked = page.waitForResponse('**/email-code/check');
-  await page.goto(url);
+  await openProved(page);
   await (await checked).finished();
   await page.locator('wt-spinner').waitFor();
   await page.clock.fastForward(2000);
@@ -487,12 +493,12 @@ test('a browser that never says whether it has passkeys still offers the passkey
 });
 
 test('a cancellation that failed while the browser was asked about passkeys stays on the page after its answer', async t => {
-  const {page, url, c} = await atKnownAccount(t, {passkey: true});
+  const {page, openProved, c} = await atKnownAccount(t, {passkey: true});
   await holdSupport(page, true);
   await page.route('**/pairing/cancel', route => route.abort(), {times: 1});
   await page.goto('about:blank');
   const checked = page.waitForResponse('**/email-code/check');
-  await page.goto(url);
+  await openProved(page);
   await (await checked).finished();
   await press(page, c.pairSetupBack);
   await page.getByText(c.requestFailed, {exact: true}).waitFor();
@@ -556,14 +562,17 @@ for (const [name, leave, field] of [
   ['another address', (page: Page, c: Copy) => press(page, c.changeEmail), 'password'],
   ['a forgotten password', forgot, 'email'],
 ] as const)
-  test(`${name} leads to today's page, and the token is forgotten and the email not kept`, async t => {
+  test(`${name} leads to today's page, and the token is forgotten and the address stays in the record alone`, async t => {
     const {f, page, token, email, c} = await atKnownAccount(t, {passkey: true});
     await leave(page, c);
     await page.locator(`input[name=${field}]`).waitFor();
-    const left = await kept(page);
-    assert.deepEqual([left.includes(token), left.includes(email), await page.locator('input[name=email]').inputValue()], [false, false, field === 'email' ? email : '']);
+    await onlyInRecord(page, token, email);
+    assert.equal(await page.locator('input[name=email]').inputValue(), field === 'email' ? email : '');
     await page.goto(f.origin + '/login');
     await page.locator('input[name=password]').waitFor();
+    await press(page, c.pairSetupBack);
+    await returned(page);
+    await forgotten(page, f.origin, email);
   });
 
 for (const locale of ['en', 'es'] as const)
@@ -741,8 +750,8 @@ test('a browser that prefers passkeys is not asked for one until its button is p
 
 for (const locale of ['en', 'es'] as const)
   test(`${locale}: the heading of a new password keeps "Waitron Cloud" on one line`, async t => {
-    const {page, url, c} = await codeEntered(t, {locale});
-    await page.goto(url);
+    const {page, openProved, c} = await codeEntered(t, {locale});
+    await openProved(page);
     await heading(page, c.connectCreateTitle);
     for (const width of [320, 390, 1280]) {
       await page.setViewportSize({width, height: 812});
@@ -757,8 +766,8 @@ for (const locale of ['en', 'es'] as const)
   });
 
 test('a long address does not widen the page', async t => {
-  const long = 'administracion@restaurantelacasadelabuela.es', {page, url, c} = await codeEntered(t, {address: long});
-  await page.goto(url);
+  const long = 'administracion@restaurantelacasadelabuela.es', {page, openProved, c} = await codeEntered(t, {address: long});
+  await openProved(page);
   await heading(page, c.connectCreateTitle);
   for (const width of [320, 390]) {
     await page.setViewportSize({width, height: 640});
@@ -769,7 +778,7 @@ test('a long address does not widen the page', async t => {
 
 for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 'dark'] as const)
   test(`${locale} ${colorScheme}: the pages after the code fit a phone and pass accessibility checks`, async t => {
-    const {context, page, url, c} = await codeEntered(t, {locale});
+    const {context, page, openProved, c} = await codeEntered(t, {locale});
     await holdPasskeys(t, context, page);
     await page.setViewportSize({width: 375, height: 812});
     await page.emulateMedia({colorScheme});
@@ -779,7 +788,7 @@ for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 
       assert.deepEqual(problems, [], name);
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), name);
     };
-    await page.goto(url);
+    await openProved(page);
     await heading(page, c.connectCreateTitle);
     await check('new password');
     await sendPassword(page, c, 'short');

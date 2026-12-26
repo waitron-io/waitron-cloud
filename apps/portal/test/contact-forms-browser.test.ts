@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import {after, before, test} from 'node:test';
 import {chromium, type Browser, type Page, type Route} from 'playwright';
 import {contactPortalAssets, loadPortalAssets, portalResponse, turnstilePortalAssets} from '../../../packages/account-http/src/portal.ts';
+import {readRecord} from './setup-record-fixture.ts';
 import {interceptTurnstile, startTurnstilePortalFixture} from './turnstile-fixture.ts';
 
 const site = 'https://portal.test', contactEmail = 'legal@example.test', address = 'https://menu.example.test/bar/lunch?a=1&b=ñ';
@@ -74,13 +75,15 @@ test('a menu link fills in the address and the language, leaves the address bar,
   } finally { await page.close(); }
 });
 
-test('a language picked on the contact page replaces the one that a waiting box sent', async () => {
+test('a language picked on the contact page replaces the one that a waiting box sent, and leaves the rest of its record', async () => {
+  const {locale, ...rest} = {requestId: '11111111-1111-4111-8111-111111111111', state: 's'.repeat(43), codeChallenge: 'c'.repeat(43), expiresAt: Date.now() + 3_600_000,
+    box: 'box-cfac', email: 'ana@example.test', locale: 'es'};
   const {page} = await open('/contact', {locale: 'es-ES'});
   try {
-    await page.evaluate(() => sessionStorage.setItem('cloud.setupLocale', 'es'));
+    await page.evaluate(record => sessionStorage.setItem('cloud.setupPairing', record), JSON.stringify({...rest, locale}));
     await page.getByRole('combobox', {name: 'Idioma'}).selectOption('en');
     await page.getByRole('heading', {level: 1, name: 'Contact Waitron', exact: true}).waitFor();
-    assert.deepEqual(await page.evaluate(() => [localStorage.getItem('cloud.locale'), sessionStorage.getItem('cloud.setupLocale')]), ['en', null]);
+    assert.deepEqual([await page.evaluate(() => localStorage.getItem('cloud.locale')), await readRecord(page)], ['en', rest]);
   } finally { await page.close(); }
 });
 

@@ -5,6 +5,8 @@ import {actionTestTotp} from '../../../packages/registration/test/fixtures/actio
 import {translations, type Copy, type Locale} from '../src/locale.ts';
 import {addVirtualAuthenticator, contextSignIn, prepareBrowserActionWindow} from './fixtures.ts';
 import {password as fixturePassword, setup, type SetupFixture} from './setup-request-fixture.ts';
+import {readRecord, writeRecord} from './setup-record-fixture.ts';
+import type {SetupRecord} from '../src/links.ts';
 
 export const chosen = 'A password chosen after the code';
 export const heading = (page: Page, name: string) => page.getByRole('heading', {name, exact: true}).waitFor();
@@ -16,13 +18,19 @@ export const spend = 'UPDATE cloud_email_codes SET consumed_at=clock_timestamp()
 /** Every place in the tab that could still hold the token or the email. */
 export const kept = (page: Page) => page.evaluate(() => [location.href, JSON.stringify(history.state), ...Object.values(sessionStorage), ...Object.values(localStorage)].join(' '));
 
-/** The address a right emailed code leads to. The account in the fixture has only a password. */
+/** The address is in the record alone while the box waits, and nowhere once the box is forgotten. */
+export async function forgotten(page: Page, origin: string, email: string) {
+  await page.goto(origin + '/app.css');
+  assert.equal((await kept(page)).includes(email), false);
+}
+
+/** The box's link, and openProved, which opens the page that a right emailed code leads to. The account in the fixture has only a password. */
 export async function codeEntered(t: Parameters<typeof setup>[0], {account = false, locale = 'en' as Locale, enter = true, address = 'ana@example.test'} = {}) {
   const kit = await setup(t, {locale}), {f} = kit, c = translations[locale];
   const email = account ? kit.email : address;
   async function link() {
     const {authorizationUrl, requestId} = await kit.start(), query = new URL(authorizationUrl).searchParams;
-    const setupPairing = {requestId, state: query.get('state'), codeChallenge: query.get('code_challenge')};
+    const setupPairing = {requestId, state: query.get('state')!, codeChallenge: query.get('code_challenge')!};
     const post = async (path: string, body: object) => {
       const reply = await fetch(`${f.origin}/api/account/email-code/${path}`, {method: 'POST',
         headers: {origin: f.origin, 'content-type': 'application/json'}, body: JSON.stringify({...body, setupPairing})});
@@ -32,7 +40,17 @@ export async function codeEntered(t: Parameters<typeof setup>[0], {account = fal
     const {token} = await post('request', {email, locale}) as {token: string};
     const {rows} = await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='email_code' ORDER BY created_at DESC LIMIT 1");
     if (enter) await post('check', {token, code: (f.db.outbox.open(rows[0]) as {code: string}).code});
-    return {token, requestId, url: `${authorizationUrl}#${new URLSearchParams({email_token: token})}`};
+    const openProved = async (page: Page, more: Partial<SetupRecord> = {}) => {
+      await writeRecord(page, f.origin, {...setupPairing, expiresAt: Date.now() + 3_600_000, email, token, step: enter ? 'proved' : 'code', ...more});
+      await page.goto(f.origin + '/login');
+    };
+    /** As in a new tab: the link of a request that this tab already holds changes nothing. */
+    const openLink = async (page: Page) => {
+      await writeRecord(page, f.origin, undefined);
+      await page.goto(authorizationUrl);
+      assert.equal((await readRecord(page))?.token, undefined);
+    };
+    return {token, requestId, url: authorizationUrl, openProved, openLink};
   }
   const opened = await kit.open(), first = await link();
   return {...kit, ...opened, ...first, email, accountEmail: kit.email, c, link};
@@ -54,9 +72,9 @@ export async function holdPasskeys(t: Parameters<typeof setup>[0], context: Brow
 }
 /** `04`: the address has no account yet. */
 export async function atNewPassword(t: Parameters<typeof setup>[0], locale: Locale = 'en') {
-  const kit = await codeEntered(t, {locale}), {context, page, url, c} = kit;
+  const kit = await codeEntered(t, {locale}), {context, page, openProved, c} = kit;
   await holdPasskeys(t, context, page);
-  await page.goto(url);
+  await openProved(page);
   await heading(page, c.connectCreateTitle);
   return kit;
 }
@@ -105,7 +123,7 @@ export async function atKnownAccount(t: Parameters<typeof setup>[0], {passkey = 
   }
   const mails = await count(f, 'email_outbox');
   kit.calls.length = 0;
-  await page.goto(kit.url);
+  await kit.openProved(page);
   await heading(page, c.connectKnownTitle);
   return {...kit, codes: saved, secret, mails};
 }

@@ -4,10 +4,18 @@ import {test} from 'node:test';
 import {chromium, type Page} from 'playwright';
 import {loadPortalAssets, portalResponse, turnstilePortalAssets} from '../../../packages/account-http/src/portal.ts';
 import {translations} from '../src/locale.ts';
+import {outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import {interceptTurnstile} from './turnstile-fixture.ts';
 
 const pairingRequestId = '11111111-1111-4111-8111-111111111111';
 const turnstilePrivacyUrl = 'https://www.cloudflare.com/turnstile-privacy-policy/';
+
+/** The page that a right emailed code leads to, with a box waiting. */
+async function openProved(page: Page) {
+  await writeRecord(page, 'https://portal.test', {requestId: pairingRequestId, state: 's'.repeat(43), codeChallenge: 'c'.repeat(43), expiresAt: Date.now() + 3_600_000,
+    token: 't'.repeat(43), step: 'proved'});
+  await page.goto('https://portal.test/login');
+}
 
 async function servePortal(page: Page, enabled: () => boolean = () => true, setupPairing = false) {
   const assets = await loadPortalAssets(new URL('../dist', import.meta.url).pathname);
@@ -196,17 +204,18 @@ test('a forgotten password after the emailed code loads its page with the browse
   await servePortal(page, () => true, true);
   await interceptTurnstile(page);
   await page.route('**/api/account/email-code/check', route => route.fulfill({json: {email, account: true, passkey: false}}));
-  await page.goto('https://portal.test/login?' + new URLSearchParams({request_id: pairingRequestId, state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'})
-    + '#email_token=' + 't'.repeat(43));
+  await openProved(page);
   await page.getByRole('link', {name: c.forgot, exact: true}).click();
   await page.getByRole('button', {name: 'Verify (stand-in)'}).waitFor();
   assert.equal(await page.getByLabel(c.email).inputValue(), email);
   await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
   assert.deepEqual(sent.filter(request => request.includes(email)), []);
-  assert.equal((await page.evaluate(() => [location.href, JSON.stringify(history.state), ...Object.values(sessionStorage), ...Object.values(localStorage)].join(' '))).includes(email), false,
-    'the address is read once and not kept');
+  assert.deepEqual([(await readRecord(page))?.email, (await outsideRecord(page)).includes(email)], [email, false], 'the address is in the record alone');
   await page.getByRole('link', {name: c.login, exact: true}).click();
   await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
+  await page.goto('https://portal.test/account');
+  await page.getByRole('heading', {name: c.login, exact: true}).waitFor();
+  assert.deepEqual([await readRecord(page), (await outsideRecord(page)).includes(email)], [null, false], 'it goes with the box');
 });
 
 for (const [locale, question, signIn] of [['en', 'Already have an account?', 'Sign in'], ['es', '¿Ya tienes una cuenta?', 'Inicia sesión']] as const)
@@ -225,14 +234,13 @@ for (const [locale, question, signIn] of [['en', 'Already have an account?', 'Si
     assert.equal(await line(c.forgot), signIn);
     await page.goto('https://portal.test/signup');
     assert.equal(await line(c.signup), `${question} ${signIn}`);
-    await page.goto('https://portal.test/login?' + new URLSearchParams({request_id: pairingRequestId, state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'})
-      + '#email_token=' + 't'.repeat(43));
+    await openProved(page);
     await page.getByRole('link', {name: c.forgot, exact: true}).click();
     await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
     assert.equal(await line(c.forgot), signIn);
   });
 
-test('an address whose page for a forgotten password never loaded is not filled in on a later visit', async t => {
+for (const waiting of [true, false]) test(`an address whose page for a forgotten password never loaded is ${waiting ? 'filled in on a later visit while the box waits' : 'not filled in once the box is forgotten'}`, async t => {
   const browser = await chromium.launch();
   t.after(() => browser.close());
   const page = await browser.newPage({locale: 'en'}), c = translations.en, email = 'ana@example.test';
@@ -240,8 +248,7 @@ test('an address whose page for a forgotten password never loaded is not filled 
   await servePortal(page, () => true, true);
   await interceptTurnstile(page);
   await page.route('**/api/account/email-code/check', route => route.fulfill({json: {email, account: true, passkey: false}}));
-  await page.goto('https://portal.test/login?' + new URLSearchParams({request_id: pairingRequestId, state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'})
-    + '#email_token=' + 't'.repeat(43));
+  await openProved(page);
   await page.getByRole('heading', {name: c.connectKnownTitle, exact: true}).waitFor();
   await page.route('https://portal.test/forgot-password', route => route.fulfill({status: 204}), {times: 1});
   const unanswered = page.waitForResponse(response => response.url().endsWith('/forgot-password') && response.status() === 204);
@@ -249,9 +256,13 @@ test('an address whose page for a forgotten password never loaded is not filled 
   await unanswered;
   await page.getByRole('button', {name: c.changeEmail, exact: true}).click();
   await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
+  if (!waiting) {
+    await page.goto('https://portal.test/account');
+    await page.getByRole('heading', {name: c.login, exact: true}).waitFor();
+  }
   await page.getByRole('link', {name: c.forgot, exact: true}).click();
   await page.getByRole('heading', {name: c.forgot, exact: true}).waitFor();
-  assert.equal(await page.getByLabel(c.email).inputValue(), '');
+  assert.equal(await page.getByLabel(c.email).inputValue(), waiting ? email : '');
 });
 
 test('an emailed completion link never loads the Turnstile script', async t => {

@@ -4,7 +4,7 @@ import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
 import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
-import {forgetEmailProof} from './links.ts';
+import {changeSetupRecord, forgetEmailProof} from './links.ts';
 import type {Copy} from './locale.ts';
 import {focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
@@ -95,6 +95,7 @@ export class ConnectController {
     if (proof !== this.#proof) return;
     if (reply.ok) {
       this.email = reply.value.email;
+      changeSetupRecord({email: this.email});
       this.hasPasskey = hasPasskey;
       this.#stage = !reply.value.account ? 'create' : this.offersPasskey ? 'choose' : 'password';
     }

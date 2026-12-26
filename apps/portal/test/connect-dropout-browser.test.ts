@@ -33,8 +33,8 @@ test('an accepted passkey, two failed returns with a reload between them: the ne
 });
 
 test('on the ordinary sign-in of a waiting box, an accepted passkey whose return failed reaches the box on the next press', async t => {
-  const {page, url, c} = await atKnownAccount(t, {passkey: true});
-  await page.goto(url.split('#')[0]!);
+  const {page, openLink, c} = await atKnownAccount(t, {passkey: true});
+  await openLink(page);
   await page.locator('input[name=email]').waitFor();
   await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
   const failed = page.waitForEvent('requestfailed', request => request.url().endsWith('/pairing/authorize'));
@@ -50,8 +50,8 @@ const losePasskeyAnswer = (page: Page) =>
   page.route('**/passkeys/authentication/verify', async route => { await route.fetch(); await route.abort(); }, {times: 1});
 /** The ordinary sign-in of a waiting box, after a passkey that Cloud accepted and a return that failed. */
 async function atFailedReturn(t: Parameters<typeof setup>[0]) {
-  const kit = await atKnownAccount(t, {passkey: true}), {page, url, calls, c} = kit;
-  await page.goto(url.split('#')[0]!);
+  const kit = await atKnownAccount(t, {passkey: true}), {page, openLink, calls, c} = kit;
+  await openLink(page);
   await page.locator('input[name=email]').waitFor();
   await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
   const failed = failedReturn(page);
@@ -251,8 +251,8 @@ test('on the ordinary sign-in, another account\'s code is not stopped by the lim
 });
 
 test('on the ordinary sign-in, a new visitor whose session was not read and whose accepted code lost its answer goes on to the first method', async t => {
-  const {f, page, url, calls, email, c} = await atKnownAccount(t);
-  await page.goto(url.split('#')[0]!);
+  const {f, page, openLink, calls, email, c} = await atKnownAccount(t);
+  await openLink(page);
   await page.locator('input[name=email]').waitFor();
   await reloadWithoutSession(page, 1);
   calls.length = 0;
@@ -279,8 +279,8 @@ test('on the ordinary sign-in, after a wrong password the passkey says its own d
 
 for (const [name, status, first, next] of [['a limit', 429, 'limited', 'limited'], ['a busy service', 503, 'pairUnavailable', 'requestFailed']] as const)
   test(`on the ordinary sign-in, ${name} on the first return, and on the one after a reload, is said by the passkey`, async t => {
-    const {page, url, c} = await atKnownAccount(t, {passkey: true});
-    await page.goto(url.split('#')[0]!);
+    const {page, openLink, c} = await atKnownAccount(t, {passkey: true});
+    await openLink(page);
     await page.locator('input[name=email]').waitFor();
     await page.route('**/pairing/authorize', route => route.fulfill({...tooMany(3), status}), {times: 2});
     const pressed = c[first], reloaded = c[next];
@@ -388,7 +388,7 @@ test('on the ordinary sign-in, a failed return is never tried for the next box',
   page.on('request', request => { if (request.url().endsWith('/pairing/authorize')) asked.push(request.postDataJSON().requestId); });
   // The page first tries the session it finds, and a press made before that is dropped.
   const tried = page.waitForResponse('**/pairing/authorize');
-  await page.goto(next.url.split('#')[0]!);
+  await page.goto(next.url);
   assert.equal((await tried).status(), 403);
   await press(page, c.passkeySignIn);
   assert.equal((await returned(page)).get('request_id'), next.requestId);
@@ -426,8 +426,8 @@ for (const way of ['passkey', 'password'] as const)
 
 for (const where of ['ordinary sign-in', 'password page'] as const)
   test(`on the ${where}, a new visitor whose session cannot be read signs in once, with what was typed`, async t => {
-    const ordinary = where === 'ordinary sign-in', {page, url, calls, email, c} = await atKnownAccount(t);
-    if (ordinary) await page.goto(url.split('#')[0]!);
+    const ordinary = where === 'ordinary sign-in', {page, openLink, calls, email, c} = await atKnownAccount(t);
+    if (ordinary) await openLink(page);
     await page.locator(ordinary ? 'input[name=email]' : '.connect-email').waitFor();
     await reloadWithoutSession(page);
     if (ordinary) await page.getByLabel(c.email).fill(email);

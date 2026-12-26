@@ -27,7 +27,7 @@ import { render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureStaffEmailProof, staffEmailPath, captureEmailProof, captureSetupPairingLink, forgetSetupPairingLink, keepSetupLocale, setupLocale, setupLifetimeMs, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, carryEmail, takeEmail, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
@@ -119,8 +119,8 @@ export class PortalApp {
     });
     const returned = takeEmailRequestReturn(this.path);
     if (returned?.pairingId) this.pairing.open(returned.pairingId);
-    this.fields.email = takeEmail(this.path);
     this.link = this.#capture();
+    this.fields.email = this.#setupEmail;
     let saved: string | null = null;
     try { saved = localStorage.getItem('cloud.locale'); } catch { /* Storage is optional. */ }
     const preferred = returned?.forwarded ? returned.locale : setupLocale() ?? saved ?? returned?.locale ?? null;
@@ -249,11 +249,14 @@ export class PortalApp {
     this.staffEmail.open(captureStaffEmailProof(url));
     const {pairingCode, ...link} = captureLink(url, path => history.replaceState(history.state, '', path),
       {...history.state,pairingRequestId:this.pairing.requestId?undefined:history.state?.pairingRequestId});
-    if (setup && url.pathname === '/login' && link.locale) keepSetupLocale(link.locale);
+    if (setup && url.pathname === '/login') {
+      // The record speaks for the box's own link, which may arrive again after the person picked a language.
+      if (url.search) link.locale = setup.locale;
+      else if (link.locale) keepSetupLocale(link.locale);
+    }
     if(url.pathname===operatorVenuesPath&&url.hash)
       history.replaceState({...history.state,operatorVenueId:link.operatorVenueId,operatorVenueLocale:link.locale},'');
-    // The address is wiped by now, so nothing below can send it on.
-    this.connect.open(captureEmailProof(url, !!setup));
+    this.connect.open(setup && url.pathname === '/login' ? provedToken() : undefined);
     if (link.requestId || link.invalid) this.pairing.open(link.requestId, pairingCode);
     if (url.pathname === '/connect' || url.pathname === '/login') {
       // Browsers may persist history state. The code stays in memory.
@@ -265,6 +268,8 @@ export class PortalApp {
     }
     return link;
   }
+  /** The address to fill in while a box waits. */
+  get #setupEmail() { return this.setupPairing && ['/forgot-password', '/connect-box'].includes(this.path) ? setupRecord()?.email ?? '' : ''; }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
     // Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step.
@@ -523,7 +528,7 @@ export class PortalApp {
     // This carries only the operation IDs and language, never a code or a link's secret.
     saveEmailRequestReturn({path, pairingId: this.pairing.requestId, recoveryId: this.recovery.requestId, locale: this.locale});
   }
-  navigate(path: string, push = true, email = '') {
+  navigate(path: string, push = true) {
     this.root.querySelector<HTMLElement>('#account-menu:popover-open, #account-nav:popover-open')?.hidePopover();
     if (!push && this.turnstileSiteKey && path === '/signup' && new URLSearchParams(location.hash.slice(1)).has('token')) {
       // An email link can arrive as a fragment change in the tab where the widget already ran.
@@ -534,7 +539,6 @@ export class PortalApp {
     if (this.#turnstileEnabled && push && (path !== this.path && (emailRequestDocument(path) || !!this.turnstileSiteKey)
       || emailRequestDocument(path) && !this.turnstileSiteKey)) {
       this.#carryEmailRequest(path);
-      carryEmail(email);
       location.assign(path);
       return;
     }
@@ -574,7 +578,7 @@ export class PortalApp {
     this.locale = this.link.locale ?? this.locale;
     if(path===operatorVenuesPath)history.replaceState({...history.state,operatorVenueLocale:this.locale},'');
     this.root.querySelector<WtInput>('wt-input[name=password], wt-input[name=ownerRecoveryPassword]')?.maskPassword();
-    this.fields = {email, password: ''};
+    this.fields = {email: this.#setupEmail, password: ''};
     this.errors = {}; this.error = undefined; this.notice = undefined; this.requested = false;
     this.pending = false;
     // Keep the cooldown across in-page navigation. Full reloads rely on the server limit.
@@ -596,12 +600,12 @@ export class PortalApp {
     if (path === '/login' && this.#tieUnsure) void this.returnToSetup(false, true);
     this.#offerPasskeys();
   }
-  follow(event: MouseEvent, path: string, skipCurrent = false, email = '') {
+  follow(event: MouseEvent, path: string, skipCurrent = false) {
     if (event.button || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const soleVenue=path==='/account/venues'&&this.venueRoute?.[1]==='venues'&&!this.venueRoute[3]
       &&this.#soleVenue?.venueId===this.venueRoute[2];
-    if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path, true, email);
+    if (!skipCurrent || (path !== this.path&&!soleVenue)) this.navigate(path);
     else {
       this.root.querySelector<HTMLElement>('#account-nav:popover-open')?.hidePopover();
       this.focusHeading();
