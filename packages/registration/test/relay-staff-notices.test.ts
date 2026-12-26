@@ -737,3 +737,17 @@ test('Ready highlights the pickup number in the guest language', () => {
   assert.match(ready.html!, />42<\/strong>/);
  }
 });
+
+test('negative corrections and takings use a minus sign kept with the amount', () => {
+ const managementOrigin = 'https://manage.example.test';
+ const {body, detached} = invoice({...common, locale: 'es-ES', token: ''});
+ const correction = relayTemplate({...body, detached, managementOrigin,
+  facts: {...body.facts, invoiceType: 'R1', total: '-12.34'}});
+ assert.ok(correction.text.includes('−12,34 €'));
+ assert.ok(correction.html!.includes('>−12,34 €</strong>'));
+ const report = dailyReportTotals({...common, locale: 'en-GB', token: ''});
+ report.facts.totals.received = '-10.00';
+ const takings = relayTemplate({...report, managementOrigin});
+ assert.ok(takings.text.includes('Payments received  −\u2060€10.00'));
+ assert.ok(takings.html!.includes('>−\u2060€10.00</td>'));
+});

@@ -3,6 +3,12 @@ import {WAITRON_DEFAULTS} from '@waitron-io/ui-core/theme/waitron';
 import {mailDay} from './mail-dates.ts';
 import type {RelayCollectionReady, RelayDailyReport, RelayInvoice} from './relay-payload.ts';
 
+function emailMoney(locale: string) {
+ const format = new Intl.NumberFormat(locale, {style: 'currency', currency: 'EUR'});
+ return (value: string) => format.format(value as `${number}`)
+  .replace('-€', '−\u2060€').replace('-', '−').replaceAll('\u00a0', ' ');
+}
+
 const reportCopy = {
  en: {
   title: 'Sales & takings', received: 'Payments received', deferred: 'Deferred payments',
@@ -17,8 +23,7 @@ const reportCopy = {
 export function relayDailyReport(body: RelayDailyReport, salesUrl: string) {
  const copy = body.locale.startsWith('es') ? reportCopy.es : reportCopy.en;
  const {businessDay, totals} = body.facts;
- const format = new Intl.NumberFormat(body.locale, {style: 'currency', currency: 'EUR'});
- const money = (value: string) => format.format(value as `${number}`).replaceAll('\u00a0', ' ');
+ const money = emailMoney(body.locale);
  const day = mailDay(businessDay, body.locale, 'UTC');
  const venue = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
  return {
@@ -58,7 +63,6 @@ export function relayInvoice(body: RelayInvoice, orderUrl?: string) {
  const copy = body.locale.startsWith('es') ? invoiceCopy.es : invoiceCopy.en;
  const {invoiceNumber, invoiceType, total, duplicate, privacy} = body.facts;
  const title = invoiceType === 'F1' ? copy.full : invoiceType === 'F2' ? copy.simplified : copy.corrective;
- const amount = new Intl.NumberFormat(body.locale, {style: 'currency', currency: 'EUR'}).format(total as `${number}`);
  const caption = title + ' ' + invoiceNumber;
  const notice: (string | {label: string; url: string})[] = [];
  if (privacy && invoiceType !== 'F2' && invoiceType !== 'R5') {
@@ -75,7 +79,7 @@ export function relayInvoice(body: RelayInvoice, orderUrl?: string) {
   subject: duplicate ? caption + ' · ' + copy.duplicate : caption,
   ...renderEmail(WAITRON_DEFAULTS, {
    sender: body.displayName, title: caption, language: body.locale,
-   highlight: {label: 'Total', value: amount.replaceAll('\u00a0', ' ')},
+   highlight: {label: 'Total', value: emailMoney(body.locale)(total)},
    ...(duplicate && {badge: copy.duplicate}),
    ...(orderUrl && {action: {label: copy.order, url: orderUrl}}),
    ...(notice.length && {notice}),
