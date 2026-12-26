@@ -77,7 +77,7 @@ interface ReportTotals {received: string; deferredPayments: string; billsClosed:
 const invoiceTypes = ['F1', 'F2', 'R1', 'R4', 'R5'] as const;
 export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
   facts: {invoiceNumber: string; invoiceType: typeof invoiceTypes[number]; total: string; duplicate: boolean; orderUrl?: unknown;
-    privacy?: {privacyNoticeUrl: string | null; privacyEmail: string | null; taxRecord: boolean}};
+    privacy?: {issuerName?: string; privacyNoticeUrl: string | null; privacyEmail: string | null; taxRecord: boolean}};
   attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
 };
 export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report';
@@ -322,11 +322,16 @@ function invoiceFacts(value: unknown): boolean {
   // No link makes a receipt invalid; admission and the worker drop one they do not accept.
   if (Object.hasOwn(value, 'orderUrl')) fields.push('orderUrl');
   const privacy = value.privacy;
+  const privacyFields = ['privacyNoticeUrl', 'privacyEmail', 'taxRecord'];
+  if (object(privacy) && Object.hasOwn(privacy, 'issuerName')) {
+    if (!validRelayDisplayName(privacy.issuerName) || !privacy.issuerName.trim()) return false;
+    privacyFields.push('issuerName');
+  }
   return exact(value, privacy === undefined ? fields : [...fields, 'privacy'])
     && typeof value.invoiceNumber === 'string' && value.invoiceNumber.trim().length > 0
     && !/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value.invoiceNumber)
     && invoiceTypes.some(type => type === value.invoiceType) && decimal(value.total) && typeof value.duplicate === 'boolean'
-    && (privacy === undefined || exact(privacy, ['privacyNoticeUrl', 'privacyEmail', 'taxRecord'])
+    && (privacy === undefined || exact(privacy, privacyFields)
       && (privacy.privacyNoticeUrl === null || plainUrl(privacy.privacyNoticeUrl, 500))
       && (privacy.privacyEmail === null || typeof privacy.privacyEmail === 'string'
         && privacy.privacyEmail.trim() === privacy.privacyEmail && normaliseEmail(privacy.privacyEmail) !== undefined)

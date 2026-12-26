@@ -320,4 +320,9 @@ test('paid invoice binds detached bytes before reserving and before replay', asy
  assert.equal(replay.status, 200, replay.text);
  assert.deepEqual(replay.body, accepted.body);
  await expectNoExtraDebit(1);
+
+ const privacy = {...body.facts.privacy, issuerName: 'Charcutería La Buena SL'};
+ const named = {...body, messageId: randomUUID(), facts: {...body.facts, privacy}};
+ const result = await paid.request('submit', {...venue.proof('email-submit', named), ...detached});
+ assert.equal(result.status, 202, result.text);
 });
