@@ -23,10 +23,11 @@ async function device(t: {after(fn: () => Promise<void>): void}, {context, page}
   t.after(() => authenticator.close());
 }
 /** Signs in with the password and the emailed code, which leads to the first method. */
-async function reachFirstMethod(kit: Awaited<ReturnType<typeof setup>>, {page}: Opened) {
+async function reachFirstMethod(kit: Awaited<ReturnType<typeof setup>>, {page}: Opened, beforeSignIn?: Promise<unknown>) {
   const request = await kit.start();
   await page.goto(request.authorizationUrl);
   await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
+  await beforeSignIn;
   await kit.signIn(page);
   await heading(page, c.connectTitle);
   await page.getByRole('button', {name: c.connectUseApp, exact: true, disabled: false}).waitFor();
@@ -347,7 +348,8 @@ test('a session that ended on the recovery codes goes to the box as expired, and
   const kit = await setup(t), opened = await kit.open(), {f} = kit, {page, calls} = opened;
   await device(t, opened);
   await page.addInitScript(() => localStorage.setItem('cloud.passkeyFirst', 'true'));
-  await reachFirstMethod(kit, opened);
+  // A press on Log in before the first session check ends would skip the offer.
+  await reachFirstMethod(kit, opened, page.waitForRequest('**/passkeys/authentication/options'));
   assert.ok(calls.includes('/passkeys/authentication/options'), 'the sign-in page asks this browser for a passkey');
   await press(page, c.connectUseApp);
   await fillAppCode(page);

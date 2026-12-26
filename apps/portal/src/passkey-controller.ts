@@ -51,6 +51,7 @@ export class PasskeyController {
   notice: keyof Copy | undefined;
   #account: string | undefined;
   #generation = 0;
+  #asking?: Promise<void>;
   #listRead?: Promise<void>;
   #enrollingAfter?: Promise<void>;
   #changed: () => void;
@@ -89,10 +90,16 @@ export class PasskeyController {
     this.listLoaded = false;
   }
 
-  async checkSupport() {
+  /** One question at a time, so everybody who waits goes on together. */
+  checkSupport() { return this.#asking ??= this.#askSupport().finally(() => { this.#asking = undefined; }); }
+  async #askSupport() {
     const generation = this.#generation;
-    try { this.supported = await this.#browser.supported(); }
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // A browser without WebAuthn answers at once, so one that stays silent has it, and its prompt decides.
+    const silent = new Promise<boolean>(resolve => { timer = setTimeout(resolve, 2000, true); });
+    try { this.supported = await Promise.race([this.#browser.supported(), silent]); }
     catch { this.supported = false; }
+    finally { clearTimeout(timer); }
     if (generation === this.#generation) this.#changed();
   }
 
@@ -158,7 +165,7 @@ export class PasskeyController {
       if (!available) return false;
     }
     if (this.supported === undefined) await this.checkSupport();
-    if (generation !== this.#generation) return false;
+    if (generation !== this.#generation || this.pending) return false;
     if (!this.supported) { this.notice = 'passkeyUnsupported'; this.#changed(); return false; }
     this.#autofill = autofill;
     this.pending = !autofill; this.error = undefined; this.notice = undefined; this.#changed();

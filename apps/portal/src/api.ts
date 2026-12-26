@@ -2,7 +2,7 @@ import {validAccountBusinesses} from './account-businesses-controller.ts';
 import {validOwnerRecoveryResult} from './owner-recovery-controller.ts';
 import {validOwnerTransfer,validOwnerTransferList} from './owner-transfer-types.ts';
 import {translations} from './locale.ts';
-import {validPasswordLogin,validLoginCompletion,validFactorStatus,validFactorEnrolment,validFactorChange} from './authenticator-types.ts';
+import {validPasswordLogin,validLoginCompletion,validCodeSignIn,validFactorStatus,validFactorEnrolment,validFactorChange} from './authenticator-types.ts';
 import {validRecoveryDate,validRecoveryView} from './recovery-types.ts';
 import {validRemoteView,validRemoteDns,validGuestMenuView,validVenueEmail} from './remote-types.ts';
 import {validBackupPage,validBackupRangeStage} from './backup-types.ts';
@@ -99,6 +99,12 @@ function validResult(path: string, value: unknown, status: number, body?: Record
   if(path==='/action-proof/passkey/options')return status===200&&validAuthenticationOptions(value);
   if(path==='/login')return validPasswordLogin(value,status);
   if((path==='/login/factor'||path==='/login/email'||path==='/login/recovery'))return validLoginCompletion(value,status,path,body?.setupPairing!==undefined);
+  if(path==='/email-code/check'){
+    const answer=value as {email?:unknown;account?:unknown;passkey?:unknown}|null;
+    return status===200&&typeof answer?.email==='string'&&validEmail(answer.email)
+      &&(answer.account===false&&answer.passkey===undefined||answer.account===true&&typeof answer.passkey==='boolean');
+  }
+  if(path==='/email-code/password')return validCodeSignIn(value,status);
   if(path==='/authenticator')return status===200&&validFactorStatus(value);
   if(path==='/authenticator/begin')return status===200&&validFactorEnrolment(value);
   if(path==='/authenticator/activate'||path==='/authenticator/regenerate')return status===200&&validFactorChange(value,path==='/authenticator/activate'?'activate':'regenerate');
@@ -189,7 +195,7 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
       }
       return {ok: false, status: 503, code: 'unexpected_response', retryAfterMs: 0};
     }
-    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/alerts' || path === '/backups/list' || download || reportProof || auditRead || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
+    const elapsedRetry = businessPath || path.startsWith('/owner-recovery/') || path.startsWith('/owner-transfers') || path.startsWith('/operator/actions') || operatorVenue || venueEmail || path.startsWith('/security/') || path.startsWith('/action-proof') || path.startsWith('/billing/') || path === '/alerts' || path === '/backups/list' || download || reportProof || auditRead || path.startsWith('/pairing/') || path === '/installations' || installationWrite || path === '/diagnostics/read' || path.startsWith('/remote-access/') || path.startsWith('/guest-menu/') || path.startsWith('/recovery/') || path === '/translation-consent' || path.startsWith('/passkeys') || path.startsWith('/authenticator') || path.startsWith('/email-code/') || ['/login', '/login/factor', '/login/email', '/login/recovery', '/sessions', '/sessions/revoke', '/session', '/session/activity', '/logout', '/signup/request', '/signup/complete', '/password-reset/request', '/password-reset/complete'].includes(path), receivedAt = elapsedRetry ? performance.now() : 0;
     const retry = response.headers.get('retry-after') ?? '';
     const serverDate = elapsedRetry ? Date.parse(response.headers.get('date') ?? '') : NaN;
     const retryAfterMs = Math.max(0, /^\d+$/.test(retry) ? Number(retry) * 1000 : Date.parse(retry) - (Number.isFinite(serverDate) ? serverDate : Date.now())) || 0;
@@ -199,8 +205,9 @@ export async function accountRequest<T>(path: string, body?: Record<string, unkn
     const codes = ['proof_required','enrollment_required','dns_not_verified','hostname_conflict','revision_conflict','remote_not_placed','invalid_hostname','pairing_unavailable', 'pairing_expired', 'permission_denied', 'binding_conflict', 'invalid_input', 'credentials_invalid', 'unauthenticated', 'session_expired', 'forbidden', 'link_unavailable', 'password_compromised', 'rate_limited', 'temporarily_unavailable'];
     if(path==='/pairing/approve'&&response.status===403)codes.push('venue_in_other_business','venue_went_live');
     if ([400, 503].includes(response.status) && ['/signup/request', '/password-reset/request'].includes(path)) codes.push('browser_check_failed');
-    if (response.status === 429 && ['/signup/request', '/signup/complete'].includes(path)) codes.push('signup_rate_limited');
-    if (response.status === 429 && path === '/signup/complete') codes.push('signup_domain_limited');
+    if (response.status === 429 && ['/signup/request', '/signup/complete', '/email-code/password'].includes(path)) codes.push('signup_rate_limited');
+    if (response.status === 429 && ['/signup/complete', '/email-code/password'].includes(path)) codes.push('signup_domain_limited');
+    if (response.status === 400 && path.startsWith('/email-code/')) codes.push('email_code_invalid', 'email_code_ended');
     if(exporting&&response.status===400)codes.push('restore_key_unavailable');
     if(download&&response.status===413)codes.push('download_too_large');
     if(businessPath&&response.status===400)codes.push('country_unavailable');

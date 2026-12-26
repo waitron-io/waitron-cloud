@@ -14,7 +14,7 @@ export function passkeySignInScreen(app: PortalApp, refusal: string) {
         app.readFields(); app.passkeys.fence(); app.passkeys.setRemember((event.target as HTMLInputElement).checked); app.draw();
       }}> ${c.passkeyRemember}</label>
     ${app.passkeys.supported === false ? html`<p class="help" role="status">${c.passkeyUnsupported}</p>` : nothing}
-    <wt-form-actions class="in-place" stacked .error=${refusal}><wt-button .disabled=${app.pending || app.passkeys.pending || !!app.passkeys.waiting} .loading=${app.passkeys.pending}
+    <wt-form-actions class="in-place" stacked .error=${refusal}><wt-button .disabled=${app.pending || app.passkeys.pending || !!app.passkeys.waiting || !!app.tieWaiting} .loading=${app.passkeys.pending}
       @click=${() => {void app.signInWithPasskey();}}>${app.passkeys.pending ? c.wait : c.passkeySignIn}</wt-button></wt-form-actions>
   </div>`;
 }

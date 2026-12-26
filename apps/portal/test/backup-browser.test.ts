@@ -331,7 +331,10 @@ for(const locale of ['en','es'] as const)test(`${locale} owner browses snapshot 
   expired=false;
   await admitPointFixture(f.db.pool,failedId,'invalid','archive_invalid');
   await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[v.venueId]);
+  // A press on refresh is dropped while the list is still on its way.
+  const listed=page.waitForResponse('**/api/account/backups/list');
   await page.getByRole('button',{name:c.refreshStatus,exact:true}).click();
+  await (await listed).finished();
   await openVenueSection(page,'details');
   await page.locator('.venue-details').getByText(c.pairProduction,{exact:false}).waitFor();
   await page.locator('main a.tap-link').click();

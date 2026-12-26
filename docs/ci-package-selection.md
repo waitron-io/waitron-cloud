@@ -64,8 +64,8 @@ five-partition counts.
 Filename order can put several slow files in one job. Portal uses six groups,
 registration uses nine and account HTTP uses four. They use
 [`ci-measured-shards.mjs`](../scripts/ci-measured-shards.mjs) to assign the heaviest
-remaining file first and run the current files explicitly. Portal and account
-HTTP pick the lightest group. Registration picks the group estimated to finish
+remaining file first and run the current files explicitly. Account HTTP picks
+the lightest group. Portal and registration pick the group estimated to finish
 first with three workers running files in filename order.
 New files use the mean weight of current measured files. Removed files drop out of that mean.
 File durations omit module loading and overlap when files run concurrently.
@@ -78,6 +78,10 @@ To refresh portal’s table, take the basename and `durationMs` from each
 The portal table uses [the #1764 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51773538441)
 and [the #1759 PR run](https://github.com/waitron-io/waitron-cloud/actions/runs/51774629638),
 because neither ran every file; it keeps the higher value per file.
+The times of the five `connect-` files are newer: the higher value of
+[two](https://github.com/waitron-io/waitron-cloud/actions/runs/51865249956)
+[#1773 PR runs](https://github.com/waitron-io/waitron-cloud/actions/runs/51868086896),
+except `connect-password-browser` and `connect-dropout-browser`, which gained tests since and have estimates.
 The [account HTTP table](../scripts/ci-account-http-durations.json) holds the rounded
 `durationMs` of every file in the four account HTTP jobs of
 [run 51754041834, attempt 1](https://github.com/waitron-io/waitron-cloud/actions/runs/51754041834/attempts/1).

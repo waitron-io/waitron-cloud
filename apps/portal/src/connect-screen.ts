@@ -1,4 +1,4 @@
-import {html, nothing} from 'lit';
+import {html, nothing, type TemplateResult} from 'lit';
 import '@waitron-io/ui-core/components/wt-button';
 import '@waitron-io/ui-core/components/wt-form-actions';
 import '@waitron-io/ui-core/components/wt-input';
@@ -10,11 +10,39 @@ import {appStoreLinks, confirmationField, factorQrCode} from './authenticator-sc
 export function connectScreen(app: PortalApp, redLine: () => string) {
   return html`<div class="connect">${page(app, redLine)}</div>`;
 }
+/** The emailed code was entered before the password. */
+export function codeFirstScreen(app: PortalApp, redLine: () => string, password: () => TemplateResult) {
+  const c = app.copy, flow = app.connect, keys = app.passkeys, busy = app.pending || keys.pending;
+  // A limit stops only the button that would repeat the refused call.
+  const limited = busy || !!app.waiting;
+  const only = (label: string, action: () => void, disabled = busy) => html`<wt-form-actions class="in-place" stacked .error=${redLine()}>
+    <wt-button variant="primary" .disabled=${disabled} @click=${action}>${label}</wt-button></wt-form-actions>`;
+  if (flow.stage === 'checking') return html`<wt-spinner .label=${c.checking}></wt-spinner>`;
+  if (flow.stage === 'unchecked') return only(c.retry, () => { void flow.recheck(); }, limited);
+  if (flow.stage === 'ended') return only(c.factorRestart, () => flow.signInAfresh());
+  const known = flow.stage !== 'create';
+  const email = html`<p class="connect-email"><strong>${flow.email}</strong></p>`;
+  const ways = known ? html`<nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${c.ownerRecoveryLost}</a>
+    <button type="button" class="text-button" ?disabled=${busy} @click=${() => flow.signInAfresh()}>${c.changeEmail}</button></nav>` : nothing;
+  if (flow.stage === 'choose') {
+    const refusal = redLine() || (app.error === 'pairUnavailable' && app.returnRow === 'passkey' ? c[flow.returnError] : sentence(app, keys.error));
+    return html`${email}${keys.notice === 'passkeyCancelled' ? html`<p role="status">${c.passkeyCancelled}</p>` : nothing}
+      <wt-form-actions class="in-place" stacked .error=${refusal}>
+        <wt-button id="connect-passkey" variant="primary" .disabled=${limited} .loading=${keys.pending} @click=${() => { void flow.usePasskey(); }}>${c.passkeySignIn}</wt-button>
+        <wt-button variant="secondary" .disabled=${busy} @click=${() => { void flow.usePassword(); }}>${c.connectUsePassword}</wt-button>
+      </wt-form-actions>${ways}`;
+  }
+  // The hidden field lets the browser save the password with its address.
+  return html`${email}${flow.hasPasskey && !flow.offersPasskey ? html`<p role="status">${c.connectNoPasskeys}</p>` : nothing}<input type="text" name="username" autocomplete="username" .value=${flow.email} hidden readonly>
+    ${password()}${known || app.errors.password === 'passwordHelp' ? nothing : html`<p class="help">${c.passwordHelp}</p>`}
+    <wt-form-actions class="in-place" .error=${redLine()}>${flow.offersPasskey ? html`<wt-button variant="secondary" .disabled=${busy} @click=${() => { void flow.usePassword(false); }}>${c.connectAppBack}</wt-button>` : nothing}<wt-button id="submit" variant="primary" .disabled=${limited} .loading=${app.pending && !app.cancelling}
+      @click=${() => { void app.submit(); }}>${c.continue}</wt-button></wt-form-actions>${ways}`;
+}
 /** The account page's sentences send people to a list or settings that these pages lack, so a failure here says only what happened. */
 function sentence({copy: c, connect}: PortalApp, error: keyof Copy | undefined): string {
   if (!error) return '';
   if (error === 'pairUnavailable') return c.connectTaken;
-  return error === 'limited' || error === 'connectNewKey' || error === 'passkeyUnavailable' && connect.prompted ? c[error] : c.requestFailed;
+  return error === 'limited' || error === 'passkeyNotAccepted' || error === 'connectNewKey' || error === 'passkeyUnavailable' && connect.prompted ? c[error] : c.requestFailed;
 }
 function page(app: PortalApp, redLine: () => string) {
   const c = app.copy, f = app.authenticator, keys = app.passkeys, flow = app.connect, proof = app.actionProof;

@@ -75,7 +75,28 @@ function validSetupPairingLink(value: Partial<SetupPairingLink>): value is Setup
 }
 
 export function forgetSetupPairingLink() {
+  forgetEmailProof();
   try { sessionStorage.removeItem(setupStorageKey); } catch { /* The current page can still sign in. */ }
+}
+
+const emailProofKey = 'cloud.emailProof';
+export function forgetEmailProof() {
+  try { sessionStorage.removeItem(emailProofKey); } catch { /* It was never kept. */ }
+}
+
+/** Reads the token of an emailed code that was already entered from after the #, and keeps it for a reload, only while a box's request waits. captureLink has already wiped the address bar. */
+export function captureEmailProof(url: URL, waiting: boolean): string | undefined {
+  if (url.pathname === '/login' && waiting) {
+    try {
+      const opened = new URLSearchParams(url.hash.slice(1)).getAll('email_token');
+      const token = opened.length ? opened[0] : sessionStorage.getItem(emailProofKey);
+      if (token && pairingToken.test(token) && opened.length < 2) {
+        try { sessionStorage.setItem(emailProofKey, token); } catch { /* Only a reload needs it. */ }
+        return token;
+      }
+    } catch { /* Unavailable tab storage opens nothing. */ }
+  }
+  forgetEmailProof();
 }
 
 export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {

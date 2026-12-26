@@ -252,7 +252,7 @@ another box, still asks for it.
 
 A page connecting a box can ask Cloud to email a six-digit code before anyone knows whether the address
 has an account. The code comes before the password here; it is not the code that `POST /login` sends after
-one, and neither call accepts the other's token. No page uses these calls yet. The page sends
+one, and neither call accepts the other's token. No page asks for a code yet. The page sends
 `POST /api/account/email-code/request` from the portal's origin:
 
 | Field | Value |
@@ -287,7 +287,8 @@ A code lasts 30 minutes and allows ten tries. Asking again with its token:
 #### Checking the emailed code
 
 The page sends `POST /api/account/email-code/check` with `token`, `code` and `setupPairing`. The right
-code gets `200` with `{"account": false}`, or `{"account": true, "passkey": true}` or `false`. Only this
+code gets `200` with `{"email": "owner@example.test", "account": false}`, or with `"account": true` and
+`"passkey": true` or `false`. `email` is the address that the code went to; no refusal carries it. Only this
 answer says whether the address has an account. Until then every address gets the same status, body and
 headers after the same 300 ms floor, one that `CLOUD_SIGNUP_EMAIL` leaves out included.
 
@@ -330,6 +331,26 @@ No second email is sent. The emailed code also covers a first passkey or app, as
 | `503 temporarily_unavailable` | The leaked-password check or the database is unavailable; or, for an existing account, `CLOUD_FACTOR_POLICY` is missing or invalid, or Cloud cannot read its app's secret |
 
 After a refusal other than `email_code_ended`, a token whose code was entered still works, within its 30 minutes.
+
+#### The pages for the password
+
+The portal shows the password or passkey page at `/login` when the address holds the box's request in
+its query, as in the box's own link, and one `email_token` after the `#`. When the tab
+already holds a box's request, the part after the `#` is enough. The page wipes the address before it
+calls Cloud. It keeps the token in the tab for a reload until the password or a passkey is accepted, Cloud
+says that the token has ended, the person chooses another address, another page opens or the request is
+forgotten. Without a request, or with a malformed token, it opens the ordinary sign-in. No page leads
+there yet.
+
+The email address on the page is the one in Cloud's answer to the check; one in the link is ignored. A
+passkey belongs to whichever account the device offers, so the box can be connected to another account
+than the address shown.
+
+If the answer to the password is lost, the page looks for a new session. It goes on with one only if Cloud had
+said, before the password was sent, who was signed in here. Otherwise it checks the token. A token that
+still works can be sent again. A used one says that the emailed code is no longer valid, and the page offers the ordinary sign-in, where a password that did make an account signs in.
+If the lost sign-in had already connected the request, the page says that the request is no longer available,
+and the person cancels and starts again from the box.
 
 #### While sign-up is closed
 

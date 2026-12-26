@@ -1,13 +1,15 @@
 import type {WtButton} from '@waitron-io/ui-core/components/wt-button';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
-import type {ApiResult} from './api.ts';
+import type {accountRequest, ApiResult} from './api.ts';
 import type {PortalApp} from './app.ts';
+import type {CodeSignIn} from './authenticator-types.ts';
 import {saveBackupBlob} from './backup-database-download.ts';
+import {forgetEmailProof} from './links.ts';
 import type {Copy} from './locale.ts';
 import {focusRedLine} from './page-parts.ts';
 import type {SessionState} from './session.ts';
 
-/** Gives an account its first passkey or app while a box waits, and goes back to the box with it, or retries that return after a confirmed sign-in. */
+/** The pages of a waiting box: the password or passkey after an emailed code, the account's first passkey or app, and the return to the box. */
 export class ConnectController {
   /** This session may connect the box, so only the return is left. */
   tied = false;
@@ -22,17 +24,31 @@ export class ConnectController {
   /** The app's key is on its way. */
   opening = false;
   #returnUntil = 0;
+  /** The part of #returnUntil that a new sign-in would meet: Cloud limits the cancellation separately. */
+  #authorizeUntil = 0;
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
   #unsure = false;
+  #stage: 'checking' | 'unchecked' | 'ended' | 'create' | 'choose' | 'password' | undefined;
+  /** The account has a passkey, which only a right emailed code may say. */
+  hasPasskey = false;
+  /** The passkey is a choice beside the password only where this browser can use one. */
+  get offersPasskey() { return this.hasPasskey && this.#app.passkeys.supported !== false; }
+  /** The address that the emailed code went to, as Cloud names it with the account. */
+  email = '';
+  /** The token of the emailed code. */
+  #proof: string | undefined;
+  #proofWaitUntil = 0;
   readonly #app: PortalApp;
-  constructor(app: PortalApp) { this.#app = app; }
-  reset() { this.tied = this.#bySignIn = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
+  readonly #request: typeof accountRequest;
+  constructor(app: PortalApp, request: typeof accountRequest) { this.#app = app; this.#request = request; }
+  reset() { this.#stage = this.#proof = undefined; this.tied = this.#bySignIn = this.codesSaved = this.#offeredApp = this.#unsure = false; this.copied = undefined; }
   /** The shared controllers use one sentence for several of Cloud's answers, which these pages tell apart. */
   heard(path: string, reply: ApiResult<unknown>) {
-    if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path === '/passkeys/registration/options' || this.prompted);
+    if (path.startsWith('/passkeys')) this.prompted = reply.ok && (path.endsWith('/options') || this.prompted);
     if (!path.startsWith('/pairing/')) return;
     this.#returnUntil = reply.ok ? 0 : performance.now() + reply.retryAfterMs;
+    if (path === '/pairing/authorize') this.#authorizeUntil = this.#returnUntil;
     this.returnError = reply.ok ? 'requestFailed' : reply.status === 429 ? 'limited'
       : reply.code === 'pairing_unavailable' || reply.code === 'permission_denied' ? 'connectTaken' : 'requestFailed';
   }
@@ -46,8 +62,134 @@ export class ConnectController {
   }
   /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
   get returnWaiting() { return this.active ? Math.max(0, Math.ceil((this.#returnUntil - performance.now()) / 1000)) : 0; }
-  /** On /login these limits count only while these pages show; the sign-in form has its own. */
-  get waiting() { return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting) : 0; }
+  /** The wait after a refused return alone. */
+  get authorizeWaiting() { return Math.max(0, Math.ceil((this.#authorizeUntil - performance.now()) / 1000)); }
+  /** On /login these limits count only while these pages show; the sign-in form has its own. After an emailed code, only the limits on what the page's own button sends count, which may start with the return to the box. */
+  get waiting() {
+    return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting)
+      : !this.stage || this.stage === 'ended' ? 0
+      : Math.max(this.authorizeWaiting, this.stage === 'choose' ? this.#app.passkeys.waiting : Math.ceil((this.#proofWaitUntil - performance.now()) / 1000));
+  }
+  /** The page for somebody whose emailed code came before the password, until that password or a passkey is accepted. */
+  get stage() {
+    const app = this.#app;
+    return app.path === '/login' && app.setupPairing && !this.active && !app.authenticator?.challenge ? this.#stage : undefined;
+  }
+  open(proof: string | undefined) {
+    this.#proof = proof;
+    if (proof) void this.checkProof();
+  }
+  #check(token: string) {
+    return this.#request<{email: string; account: boolean; passkey?: boolean}>('/email-code/check', {token, setupPairing: this.#app.setupPairing});
+  }
+  /** Asks what the address has, which Cloud says only once its code was entered. */
+  async checkProof() {
+    const app = this.#app, proof = this.#proof;
+    if (!proof) return;
+    // Not after the waits: a cancellation can fail meanwhile, and its refusal stays.
+    app.error = undefined;
+    this.#stage = 'checking';
+    const reply = await this.#check(proof);
+    const hasPasskey = reply.ok && reply.value.passkey === true;
+    if (hasPasskey && app.passkeys.supported === undefined) await app.passkeys.checkSupport();
+    if (proof !== this.#proof) return;
+    if (reply.ok) {
+      this.email = reply.value.email;
+      this.hasPasskey = hasPasskey;
+      this.#stage = !reply.value.account ? 'create' : this.offersPasskey ? 'choose' : 'password';
+    }
+    // An ended request already takes the page back to the box.
+    else if (reply.code !== 'pairing_expired' && !this.#proofEnded(reply)) { this.#stage = 'unchecked'; this.#refuse(reply); }
+    app.draw();
+    if (app.error) focusRedLine(app.root); else if (this.stage === 'create' || this.stage === 'password') await this.#focusPassword(); else app.focusHeading();
+  }
+  /** The request may be refused because an earlier sign-in here holds it, so that one goes first. */
+  async recheck() {
+    if (!await this.#app.settleTie()) return;
+    void this.checkProof();
+    this.#app.draw();
+  }
+  async #focusPassword() {
+    const input = this.#app.root.querySelector<WtInput>('wt-input[name=password]');
+    await input?.updateComplete;
+    input?.focus();
+  }
+  #refuse(reply: Extract<ApiResult<unknown>, {ok: false}>) {
+    this.#app.error = reply.code === 'pairing_unavailable' ? 'connectTaken' : reply.code === 'signup_rate_limited' ? 'signupConnectionLimited'
+      : reply.code === 'signup_domain_limited' ? 'signupDomainLimited' : reply.status === 429 ? 'limited' : 'requestFailed';
+    if (this.#app.error === 'limited') this.#proofWaitUntil = performance.now() + reply.retryAfterMs;
+  }
+  #proofEnded(reply: ApiResult<unknown>) {
+    if (reply.ok || reply.code !== 'email_code_ended' && reply.code !== 'email_code_invalid') return false;
+    this.#forgetProof();
+    this.#stage = 'ended';
+    this.#app.error = 'connectCodeEnded';
+    return true;
+  }
+  /** Makes the account, or signs in to it. Cloud uses the token up when the password is accepted. */
+  async sendPassword() {
+    const app = this.#app, proof = this.#proof, password = app.fields.password;
+    // Nothing while Cloud has not said who is signed in here.
+    const session = () => { const {state} = app.session; return state.kind === 'authenticated' ? {accountId: state.accountId} : state.kind === 'anonymous' ? {accountId: undefined} : undefined; };
+    if (!proof) return;
+    app.pending = true;
+    app.draw();
+    if (!session()) await app.session.check();
+    if (proof !== this.#proof) return;
+    const before = session();
+    const reply = await this.#request<CodeSignIn>('/email-code/password', {token: proof, password, setupPairing: app.setupPairing});
+    if (proof !== this.#proof) return;
+    if (reply.ok) { await this.#accepted(reply.value); return; }
+    const lost = reply.status === 0 || reply.status >= 500;
+    if (lost || reply.code === 'email_code_ended') {
+      // The lost reply may have signed this browser in. A browser can also repeat the call by itself, and then the used token is refused.
+      await app.session.check({fresh: true});
+      if (proof !== this.#proof) return;
+      const now = session()?.accountId;
+      if (before && now && now !== before.accountId) { await this.#accepted(); return; }
+    }
+    const checked = lost ? await this.#check(proof) : reply;
+    if (proof !== this.#proof) return;
+    app.pending = false;
+    const refused = checked.ok ? reply : checked;
+    if (refused.code === 'credentials_invalid') {
+      app.error = 'connectPasswordRefused'; app.fields.password = '';
+      // The address had no account when the page opened, so somebody has made one since.
+      if (this.#stage === 'create') this.#stage = 'password';
+    }
+    else if (refused.code === 'password_compromised') app.errors.password = 'passwordCompromised';
+    else if (refused.code !== 'pairing_expired' && !this.#proofEnded(refused)) this.#refuse(refused);
+  }
+  async #accepted(answer?: CodeSignIn) {
+    const app = this.#app;
+    this.#forgetProof();
+    app.fields.password = '';
+    await app.passwordAccepted(answer);
+    this.#stage = undefined;
+  }
+  #forgetProof() { forgetEmailProof(); this.#proof = undefined; }
+  async usePasskey() {
+    const app = this.#app;
+    await app.signInWithPasskey();
+    if (this.stage !== 'choose' || app.passkeys.notice !== 'passkeyCancelled') return;
+    const button = app.root.querySelector<WtButton>('#connect-passkey');
+    await button?.updateComplete;
+    button?.focus();
+  }
+  async usePassword(use = true) {
+    const app = this.#app;
+    this.#stage = use ? 'password' : 'choose';
+    app.error = app.passkeys.error = app.passkeys.notice = undefined;
+    app.errors = {};
+    app.fields.password = '';
+    app.draw();
+    if (use) await this.#focusPassword(); else app.focusHeading();
+  }
+  /** Leaves for the ordinary sign-in of a waiting box, where any address can be used. */
+  signInAfresh() {
+    this.#forgetProof();
+    this.#app.navigate('/login');
+  }
   /** The session ended before a method was saved, so the sign-in shows again and starts afresh. */
   signInAgain(state: SessionState) {
     const app = this.#app;
@@ -58,10 +200,12 @@ export class ConnectController {
     return true;
   }
   title(): string {
+    if (this.stage) return this.#app.copy[this.stage === 'create' ? 'connectCreateTitle' : this.stage === 'choose' || this.stage === 'password' ? 'connectKnownTitle' : 'pairSetupSignIn'];
     const {copy: c, factorCodes, authenticator} = this.#app;
     return factorCodes.length ? c.factorCodesTitle : authenticator.enrolment ? c.connectAppTitle : this.#bySignIn ? c.pairSetupSignIn : c.connectTitle;
   }
   tie(bySignIn = false) {
+    this.#forgetProof();
     this.tied = true;
     this.#bySignIn = bySignIn;
     // A reload from here carries on to the box instead of offering a first method again.

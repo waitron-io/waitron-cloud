@@ -6,7 +6,7 @@ import {emailLoginPolicy} from '../../../packages/account-http/test/fixtures.ts'
 import {translations, type Locale} from '../src/locale.ts';
 import {completeBrowserEmail, startPortalFixture} from './fixtures.ts';
 
-const password = 'A synthetic setup owner password';
+export const password = 'A synthetic setup owner password';
 export const redirectUri = 'https://box.example.test/cloud/pairing/callback';
 
 /** An account with only a password, and a box that can ask to be connected. */
