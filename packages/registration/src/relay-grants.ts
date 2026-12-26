@@ -253,7 +253,7 @@ export class RelayGrantStore {
   const live=installation.environment==='production',expiresAt=live?liveExpiresAt:setupExpiresAt;
   if(!expiresAt||Date.parse(expiresAt)<=time)fail('relay_disabled');
   liveInstallation(installation,time);
-  // The link counts from Cloud's own record of the box asking, and not once a later withdrawal or a later link's agreement stands.
+  // The link counts from Cloud's own record of the box asking, not while a later withdrawal stands, and never after a later link agreed.
   const asked:number=operation?.created_at.getTime();
   if(operation?.digest!==digest||operation.overtaken||time-asked>afterSetupLinkMs||(prior?.revoked_at&&asked<=prior.revoked_at.getTime()))fail('origin_unverified');
   let managementOrigin:string;

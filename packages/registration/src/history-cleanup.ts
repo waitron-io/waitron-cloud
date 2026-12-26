@@ -201,7 +201,7 @@ export class HistoryCleanup {
     const requestBase = `COALESCE(r.completed_at,r.expires_at)<$1 AND (r.completed_at IS NOT NULL OR r.expires_at<=clock_timestamp())`;
     const metered = `EXISTS(SELECT 1 FROM usage_events u WHERE u.event_type='operation.installation_completed'
       AND u.source_kind='installation_operation' AND u.source_reference=o.installation_id::text||':'||o.operation_id::text)`;
-    // Without its record, a fresh approval link stops working and a used one works again.
+    // Without its record, a fresh approval link stops working and a used one can work again if its message is repeated.
     const agedOperation = `o.created_at<LEAST($1::timestamptz,now()-interval '${afterSetupLinkMs} milliseconds')`;
     const eligibleRequests = await count(client, `SELECT count(*)::integer AS count FROM connection_requests r WHERE ${requestBase}`, [cutoff]);
     const eligibleOperations = await count(client, `SELECT count(*)::integer AS count FROM installation_operations o WHERE ${agedOperation} AND ${metered}`, [cutoff]);

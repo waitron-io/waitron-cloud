@@ -152,9 +152,9 @@ statement and returns the same version-2 reply; it does not turn email on. A liv
 box may also state a public HTTPS origin. It gets the ordinary reply, without
 `staffEmailApproval`. A practice box that states one gets `401 invalid_proof`.
 
-Cloud answers a message that states a private address once. The same operation ID
-again gets `400 conflict`, also when the box signed it afresh, so whoever copies the
-message reads nothing with it. Use a fresh operation ID for each such request.
+Cloud answers a message that states a private address once. While Cloud keeps its
+record, the same operation ID again gets `400 conflict`, also when the box signed it
+afresh, so whoever copies the message reads nothing with it. Use a fresh operation ID for each such request.
 
 A live owner approves on the [Cloud page](#enable-staff-email-after-setup). The
 trusted owner tool below refuses a live restaurant. The box-side helper must submit that request and hand the same current statement and operation
