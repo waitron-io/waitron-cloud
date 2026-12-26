@@ -28,13 +28,17 @@ test('a live restaurant sends its invoices, reports and Ready without a price pl
  const receipt=invoice({...c.message({}),token:c.token}),report=dailyReportTotals({...c.message({}),token:c.token});
  const ready=c.message({version:2,class:'collection_ready',facts:{orderNumber:42}});
  assert.deepEqual(await c.submit(receipt.body,receipt.detached),[202,'queued']);
- for(const body of [report,ready])assert.deepEqual(await c.submit(body),[202,'queued']);
+ const stuck={...report,messageId:randomUUID(),facts:{...report.facts,stuckOrders:{numbers:[2,4,6,8],more:3}}};
+ for(const body of [report,stuck,ready])assert.deepEqual(await c.submit(body),[202,'queued']);
  const mail=await c.f.deliver();
  const sent=await mail(receipt.body);
  assert.match(sent.text,/^Invoice A\/1 · DUPLICATE$/m);assert.deepEqual(sent.files,['A-1.pdf']);
  assert.ok((await mail(report)).text.includes('https://manage.example.test/sales/daily-report/2026-11-29'));
+ const missing='The box could not close orders 2, 4, 6, 8 and 3 more at the end of the day.',named=await mail(stuck);
+ for(const part of [named.text,named.html])assert.ok(part.includes(missing),part);
+ assert.equal((await mail(report)).text.includes('could not close'),false);
  assert.equal((await mail(ready)).subject,'Your order 42 is ready');
- for(const {messageId} of [receipt.body,report,ready])assert.deepEqual(await c.rows(messageId),once);
+ for(const {messageId} of [receipt.body,report,stuck,ready])assert.deepEqual(await c.rows(messageId),once);
 });
 
 test('a live invitation opens the address the box asks for',async t=>{
