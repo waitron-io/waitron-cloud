@@ -43,7 +43,7 @@ async function start(t:TestContext,front=false,staff=false,metered=false){
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+[hostname,withdrawn,unknown,route.staffHostname,second.staffHostname].join(',DNS:'),'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const ca=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,await readFile(join(root,'key.pem'))]));
- await writeFile(join(root,'haproxy.cfg'),renderHaproxy(staff?[route,second]:[route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,...(metered?{traffic:{socket:join(root,'proxy.sock'),operationalSources:['127.0.0.2']}}:{}),retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replaceAll(route.address+':443','127.0.0.1:9443').replaceAll(second.address+':443','127.0.0.1:9443'));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy(staff?[route,second]:[route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,...(metered?{traffic:{socket:join(root,'proxy.sock'),operationalSources:['127.0.0.3']}}:{}),retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replaceAll(route.address+':443','127.0.0.1:9443').replaceAll(second.address+':443','127.0.0.1:9443'));
  if(staff){
   const venue=createTlsServer({key:await readFile(join(root,'key.pem')),cert:ca},socket=>{
    socket.on('error',()=>{});
@@ -173,9 +173,15 @@ test('staff connections are shared by '+(front?'IPv6 /64 behind the front':meter
  if(!front&&!metered){
   for(let i=1;i<12;i++)assert.equal(await accepted(3,i),true);
   for(let i=0;i<8;i++)assert.equal(await accepted(4,i),true);
-  const next=accepted(4,8);
+  const last=sockets.at(-1)!;
+  const started=Date.now();
+  assert.equal(await accepted(4,8),false,'a full venue cannot keep a caller waiting indefinitely');
+  const elapsed=Date.now()-started;
+  t.diagnostic('full venue wait in milliseconds: '+elapsed);
+  assert.ok(elapsed>=2800&&elapsed<5000);
+  const next=accepted(4,9);
   assert.equal(await Promise.race([next,delay(1500,'waiting')]),'waiting');
-  sockets.at(-2)!.destroy();
+  last.destroy();
   assert.equal(await next,true,'a free place admits the waiting connection');
  }
  assert.ok(sockets.slice(0,12).every(socket=>!socket.destroyed));
