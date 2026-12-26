@@ -4069,7 +4069,8 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
 - **A first order that comes too late**, because another phone or staff seated the party first: the box refuses it with `409 table.seated` and the
   `TableView` as `params`, so that the guest chooses a bill or starts one. It never makes a second bill by itself. The box compares its own
   times only, never the phone's: a `newBill` order is late if its visit was opened before the party came to the visit's table, and the guest's own
-  choice if after. With `knownSeated: true` it is never late, or a phone that scanned first could never start a bill of its own (watcher, 24 December 2026). It
+  choice if after. With `knownSeated: true` it is never late, or a phone that scanned first could never start a bill of its own (watcher, 24 December 2026). A
+  `newBill` with no `name` gets the same refusal, `knownSeated` or not, while the visit's party has an unpaid bill: a second bill needs a name. The phone
   keeps its visit, so the order can reach only that party, and gets `410 visit.ended` once that party is finished.
 - **A card payment staff started, waiting on the bill**: the box refuses the order, or a change to a dish, with `409 bill.payment_in_progress` and writes nothing. The
   page keeps the order, shows "A card payment is in progress on this bill." and leaves the send button to press again. A payment started on a phone
@@ -4095,7 +4096,7 @@ the `Quote` and places nothing, even when `differences` is empty. A warning that
 | 409 | `table.waiting` | From `orders`, never from `check`: another order from this table [waits for staff](#an-order-that-waits-for-staff) |
 | 409 | `table.declined` | From `orders`, never from `check`: staff declined an order from this table and have not reopened ordering there |
 | 409 | `table.guests_needed` | An order without `party`, or with `guests: null`, while `askGuests` is true |
-| 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order) |
+| 409 | `table.seated`, a `TableView` | A `newBill` order without `knownSeated`, whose visit was opened before the party came: a [first order that comes too late](#sending-an-order). Or one with no `name` while the visit's party has an unpaid bill |
 | 409 | `bill.closed` `{billId}`, or `{billId, reason}` | That bill is paid, merged away or cancelled. From `orders`, never from `check`, also when staff have presented it for payment: only then is there a `reason`, `"bill.presented"` (watcher, 24 December 2026). On a presented bill, a waiting card payment or refund is answered first, with the next two codes |
 | 409 | `bill.payment_in_progress` | A card payment that staff started waits on that bill |
 | 409 | `bill.refund_in_progress` | A refund waits on that bill |
