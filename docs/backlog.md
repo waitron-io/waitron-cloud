@@ -173,7 +173,10 @@ until release qualification. Recheck active migration reservations before new da
 Keep the production pilot guest-only. The [gateway](../packages/remote-access/src/gateway-cli.ts)
 forwards assigned staff addresses in production only with `GATEWAY_PRODUCTION_STAFF=1`.
 Before enabling it, check the box’s access switch, outside sign-in and interrupted backup
-downloads through the paired gateway. Several sources can still fill a venue’s 32 staff connections.
+downloads through the paired gateway. Each outside address shares 12 staff connections per venue
+(an IPv6 network shares them across its /64). Three addresses can still fill all 32 places.
+In the local unmetered proxy test, the next connection waited and got a place when one
+opened after 1.5 seconds. Check longer waits before enabling access.
 
 ## Public customer menus (D643)
 

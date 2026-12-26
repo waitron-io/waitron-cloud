@@ -70,10 +70,10 @@ backend ${name(r,kind,'public')}
  const staffRoutes=o.guestOnly?[]:routes;
  const staffTable=(r:GatewayRoute)=>'staff_sources_'+r.installationId.replaceAll('-','');
  const staffLimits=staffRoutes.map(r=>`  tcp-request content track-sc2 src,ipmask(32,64) table ${staffTable(r)} if { req.ssl_sni -m str ${r.staffHostname} }
-  tcp-request content reject if { sc2_conn_cur gt 8 } { req.ssl_sni -m str ${r.staffHostname} }
+  tcp-request content reject if { sc2_conn_cur gt 12 } { req.ssl_sni -m str ${r.staffHostname} }
 `).join('');
  const staffTables=staffRoutes.map(r=>`backend ${staffTable(r)}
-  stick-table type ipv6 size 2048 store conn_cur
+  stick-table type ipv6 size 2048 expire 1m store conn_cur
 `).join('');
  // Split counters share the original destination ceilings across user and operational backends.
  const limits=o.traffic?routes.map(r=>`  tcp-request content track-sc1 str(staff_${r.installationId.replaceAll('-','')}) table traffic_connection_limits if { req.ssl_sni -m str ${r.staffHostname} }

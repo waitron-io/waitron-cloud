@@ -61,6 +61,14 @@ for(const enabled of [false,true])test('production menu gateway '+(enabled?'forw
  }else assert.doesNotMatch(config,/staff\.sol\.example\.test|server venue 10\.77\.0\.2/);
 });
 
+test('a mistyped staff switch stops the gateway before starting a proxy',async t=>{
+ const f=await fixture(t);
+ const gateway=f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_STAFF:'true'},false);
+ await waitFor(async()=>assert.equal(gateway.exitCode,1));
+ assert.match(f.output(),/invalid_staff_switch/);
+ assert.deepEqual(await f.children(),[]);
+});
+
 test('production gateway restores a saved route without staff passthrough',async t=>{
  const f=await fixture(t);
  const gateway=f.launch({NODE_ENV:'production',GATEWAY_PRODUCTION_GUEST_MENU:'1'},false);

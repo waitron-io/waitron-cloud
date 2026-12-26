@@ -5,7 +5,7 @@ import {fileURLToPath} from 'node:url';
 import {test} from 'node:test';
 
 // Every phone on a venue's Wi-Fi shares one address, and so does an attacker. A missing image or proxy is a failure.
-test('the rendered proxy keeps one address from taking every guest’s place',{timeout:240000},t=>{
+test('the rendered proxy keeps one address from taking every guest’s place',{timeout:320000},t=>{
  const root=fileURLToPath(new URL('../../../',import.meta.url)),tag='cloud-one-address-'+randomUUID(),fixture='test/fixtures/one-address-haproxy.ts';
  const docker=(args:string[],timeout=30000)=>execFileSync('docker',args,{cwd:root,timeout,maxBuffer:8*1024*1024,stdio:['ignore','pipe','pipe']}).toString().trim();
  let image=false,container=false;
@@ -14,11 +14,11 @@ test('the rendered proxy keeps one address from taking every guest’s place',{t
   // The traffic fixtures check that no other container changes, except those with this label.
   docker(['create','--name',tag,'--label','io.waitron.traffic-owner='+tag,'--network','none','--memory=768m','--cpus=1',tag,'node','--test','--test-reporter=tap','--test-timeout=45000',fixture]);container=true;
   docker(['cp','packages/remote-access/test',tag+':/app/test']);
-  const result=spawnSync('docker',['start','--attach',tag],{cwd:root,timeout:80000,maxBuffer:8*1024*1024,encoding:'utf8'});
+  const result=spawnSync('docker',['start','--attach',tag],{cwd:root,timeout:155000,maxBuffer:8*1024*1024,encoding:'utf8'});
   const output=result.stdout+result.stderr;for(const line of output.split('\n'))t.diagnostic(line);
   if(result.error)throw result.error;
   assert.equal(result.status,0,'the attack and the honest burst must pass');
-  assert.match(output,/^# pass 11$/m);assert.match(output,/^# fail 0$/m);assert.match(output,/^# skipped 0$/m);
+  assert.match(output,/^# pass 13$/m);assert.match(output,/^# fail 0$/m);assert.match(output,/^# skipped 0$/m);
  }finally{
   try{if(container)docker(['rm','--force',tag]);}finally{if(image)docker(['image','rm',tag]);}
  }

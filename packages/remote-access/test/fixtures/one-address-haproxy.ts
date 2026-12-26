@@ -27,7 +27,7 @@ function throughFront(address:string){
 }
 
 /** The rendered proxy in front of a stand-in gate, which answers once it has the whole request. */
-async function start(t:TestContext,front=false,staff=false){
+async function start(t:TestContext,front=false,staff=false,metered=false){
  const root=await mkdtemp(join(tmpdir(),'one-address-')),sessions:ClientHttp2Session[]=[],streams:ClientHttp2Stream[]=[];
  let proxy:ChildProcess|undefined;
  const gate:Server=createServer((req,res)=>{req.resume();req.once('end',()=>setTimeout(()=>res.end(req.url==='/photo'?photo:'ok'),20));});
@@ -43,9 +43,15 @@ async function start(t:TestContext,front=false,staff=false){
  execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+[hostname,withdrawn,unknown,route.staffHostname,second.staffHostname].join(',DNS:'),'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const ca=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,await readFile(join(root,'key.pem'))]));
- await writeFile(join(root,'haproxy.cfg'),renderHaproxy(staff?[route,second]:[route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replace(route.address+':443','127.0.0.1:9443').replace(second.address+':443','127.0.0.1:9443'));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy(staff?[route,second]:[route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,...(metered?{traffic:{socket:join(root,'proxy.sock'),operationalSources:['127.0.0.2']}}:{}),retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replaceAll(route.address+':443','127.0.0.1:9443').replaceAll(second.address+':443','127.0.0.1:9443'));
  if(staff){
-  const venue=createTlsServer({key:await readFile(join(root,'key.pem')),cert:ca});
+  const venue=createTlsServer({key:await readFile(join(root,'key.pem')),cert:ca},socket=>{
+   socket.on('error',()=>{});
+   socket.once('data',async()=>{
+    for(let i=0;i<14&&!socket.destroyed;i++){socket.write(Buffer.alloc(65536,i));await delay(5000);}
+    socket.end();
+   });
+  });
   await new Promise<void>(resolve=>venue.listen(9443,'127.0.0.1',resolve));
   t.after(()=>{venue.close();});
  }
@@ -147,8 +153,9 @@ for(const staff of [false,true])test('the withdrawn printed name reaches the gat
  assert.equal(await accepted(unknown),false);
 });
 
-for(const front of [false,true])test('staff connections are shared by '+(front?'IPv6 /64 behind the front':'IPv4 address'),async t=>{
- const {ca}=await start(t,front,true);
+for(const [front,metered] of [[false,false],[true,false],[false,true]] as const)
+test('staff connections are shared by '+(front?'IPv6 /64 behind the front':metered?'metered IPv4 address':'IPv4 address'),async t=>{
+ const {ca}=await start(t,front,true,metered);
  const sockets:ReturnType<typeof connectTls>[]=[];
  t.after(()=>{for(const socket of sockets)socket.destroy();});
  const accepted=(source:number,index:number,servername=route.staffHostname)=>new Promise<boolean>(resolve=>{
@@ -159,9 +166,41 @@ for(const front of [false,true])test('staff connections are shared by '+(front?'
   socket.once('secureConnect',()=>resolve(true));
   socket.once('error',()=>resolve(false));
  });
- for(let i=0;i<8;i++)assert.equal(await accepted(2,i),true);
- assert.equal(await accepted(2,8),false,'a ninth connection must not reach the venue');
- assert.equal(await accepted(2,9,second.staffHostname),true,'another venue has its own allowance');
+ for(let i=0;i<12;i++)assert.equal(await accepted(2,i),true);
+ assert.equal(await accepted(2,12),false,'a thirteenth connection must not reach the venue');
+ assert.equal(await accepted(2,13,second.staffHostname),true,'another venue has its own allowance');
  assert.equal(await accepted(3,0),true);
- assert.ok(sockets.slice(0,8).every(socket=>!socket.destroyed));
+ if(!front&&!metered){
+  for(let i=1;i<12;i++)assert.equal(await accepted(3,i),true);
+  for(let i=0;i<8;i++)assert.equal(await accepted(4,i),true);
+  const next=accepted(4,8);
+  assert.equal(await Promise.race([next,delay(1500,'waiting')]),'waiting');
+  sockets.at(-2)!.destroy();
+  assert.equal(await next,true,'a free place admits the waiting connection');
+ }
+ assert.ok(sockets.slice(0,12).every(socket=>!socket.destroyed));
+});
+
+test('the proxy closes incomplete openings and idle sessions while a longer transfer finishes',{timeout:90000},async t=>{
+ const {ca}=await start(t,false,true);
+ const closed=(socket:ReturnType<typeof connectTcp>)=>new Promise<number>(resolve=>{
+  const started=Date.now();
+  socket.on('error',()=>{});
+  socket.once('close',()=>resolve(Date.now()-started));
+  socket.resume();t.after(()=>{socket.destroy();});
+ });
+ const slow=connectTcp(8443,'127.0.0.1');
+ const openings=[closed(slow),closed(connectTcp(8443,'127.0.0.1'))];
+ const hello=Buffer.from([22,3,3,4,0,1,0,3,252]);
+ let offset=0;
+ const timer=setInterval(()=>slow.write(hello.subarray(offset,++offset)),900);
+ slow.once('close',()=>clearInterval(timer));
+ const open=()=>connectTls({ca,servername:route.staffHostname,host:'127.0.0.1',port:8443});
+ const idle=closed(open()),active=open(),blocks:Buffer[]=[];
+ active.on('data',data=>blocks.push(data));
+ const transfer=closed(active);active.write('backup');
+ for(const elapsed of await Promise.all(openings))assert.ok(elapsed>=4700&&elapsed<7000,String(elapsed));
+ const elapsed=await idle;assert.ok(elapsed>=59000&&elapsed<66000,String(elapsed));
+ assert.ok(await transfer>60000);
+ assert.deepEqual(Buffer.concat(blocks),Buffer.concat(Array.from({length:14},(_,i)=>Buffer.alloc(65536,i))));
 });

@@ -25,7 +25,9 @@ if(statusDirectory!==undefined&&(!isAbsolute(statusDirectory)||
  throw new Error('Invalid gateway status directory');
 const trafficOptions=gatewayTrafficOptions(process.env);
 const gateOptions=gatewayPublicGateOptions(process.env,trafficOptions!==undefined);
-const guestOnly=gateOptions.production&&process.env.GATEWAY_PRODUCTION_STAFF!=='1';
+const staff=process.env.GATEWAY_PRODUCTION_STAFF??'0';
+if(staff!=='0'&&staff!=='1')throw new Error('invalid_staff_switch');
+const guestOnly=gateOptions.production&&staff!=='1';
 const allowHostedStaff=process.env.GATEWAY_TEST_CLOUD_HOSTED_TILL==='1';
 if(allowHostedStaff&&(trafficOptions||process.env.NODE_ENV==='production'||process.env.CLOUD_VENUE_SERVICE_LEVELS!=='test'||(process.env.CLOUD_TEST_SERVICE_PLANS??'0')!=='0'))
  throw new Error('invalid_hosted_staff_gateway');
