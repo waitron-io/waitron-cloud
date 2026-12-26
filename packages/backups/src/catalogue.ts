@@ -341,6 +341,9 @@ const stands = (versions: StoredVersion[], size: string) => versions.some(v => v
 const searchLimitMs = 20000;
 // The proxy and the page give up at 15 seconds: an order must not go through after they have.
 const orderLimitMs = 12000;
+/** A pass already running keeps its own time. */
+export const startRetention = (client: PoolClient, venueId: string) =>
+  client.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention' AND venue_id=$1 AND status='pending'", [venueId]);
 /** Trusted local control-plane API. There is no unauthenticated customer provisioning endpoint. */
 export class BackupCatalogue {
   readonly #planMode: PlanMode;
@@ -860,7 +863,7 @@ export class BackupCatalogue {
       if (!listed.length && fresh.some(p => p.passed)) await client.query(`UPDATE backup_points SET ordered_at=statement_timestamp()
         WHERE venue_id=$1 AND kind='snapshot' AND deleting AND deleted_at IS NULL AND ordered_at IS NULL`, [venueId]);
       await ordered(client, {ids: added, noneLeft: !listed.some(p => p.verified)});
-      await client.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention' AND venue_id=$1 AND status='pending'", [venueId]);
+      await startRetention(client, venueId);
     });
   }
   /** Destroys one copy its owner ordered, with the box's original upload. It asks for no plan, date, ceiling or good copy left. */

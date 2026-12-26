@@ -1,5 +1,9 @@
 -- When the owner ordered this copy's deletion. A mark (deleting) alone is not an order.
 ALTER TABLE backup_points ADD COLUMN ordered_at timestamptz;
+-- The alarms still look at a copy after its owner ordered it deleted.
+DROP INDEX backup_points_catalogue;
+CREATE INDEX backup_points_catalogue ON backup_points(venue_id,captured_at DESC,id DESC)
+  WHERE NOT deleting AND deleted_at IS NULL OR ordered_at IS NOT NULL;
 ALTER TABLE email_outbox
   DROP CONSTRAINT email_outbox_kind_check,
   ADD CONSTRAINT email_outbox_kind_check CHECK (kind IN

@@ -1,7 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import type {Pool,PoolClient} from 'pg';
 import {transaction} from '@waitron-cloud/registration';
-import {snapshotVenueSql,type BackupCatalogue} from './catalogue.ts';
+import {snapshotVenueSql,startRetention,type BackupCatalogue} from './catalogue.ts';
 import {isBackupCancellation} from './cancellation.ts';
 import type {DataRestoreVerifier} from './container-verifier.ts';
 import {lockVerificationPolicy} from './verification-admission.ts';
@@ -115,7 +115,7 @@ function cleanupReason(error:unknown){
 export async function allowCleanup(pool:Pool,venueId:string,days:number){
  return transaction(pool,async client=>{
   const allowed=await client.query('UPDATE backup_locations SET cleanup_allowed=$2,cleanup_due=NULL WHERE venue_id=$1 AND cleanup_due=$2',[venueId,days]);
-  if(allowed.rowCount)await client.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention' AND venue_id=$1 AND status='pending'",[venueId]);
+  if(allowed.rowCount)await startRetention(client,venueId);
   return !!allowed.rowCount;
  });
 }

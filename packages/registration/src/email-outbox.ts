@@ -100,16 +100,20 @@ export class EmailOutbox {
     return rows;
   }
 
-  async enqueueBackupDownload(client:PoolClient,organisationId:string,accountId:string,venueId:string,venueName:string|null){
+  async #venueOwner(client:PoolClient,organisationId:string,accountId:string){
     const owner=(await this.#venueOwners(client,organisationId)).find(o=>o.accountId===accountId);
     if(!owner)throw Error('backup.unavailable');
-    return this.enqueue(client,'backup_downloaded',{email:owner.email,locale:owner.locale,venueId,venueName,downloadedAt:new Date().toISOString()});
+    return {email:owner.email,locale:owner.locale};
+  }
+
+  async enqueueBackupDownload(client:PoolClient,organisationId:string,accountId:string,venueId:string,venueName:string|null){
+    const owner=await this.#venueOwner(client,organisationId,accountId);
+    return this.enqueue(client,'backup_downloaded',{...owner,venueId,venueName,downloadedAt:new Date().toISOString()});
   }
 
   async enqueueBackupsDeleted(client:PoolClient,organisationId:string,accountId:string,notice:{venueId:string;venueName:string|null;count:number;noneLeft:boolean}){
-    const owner=(await this.#venueOwners(client,organisationId)).find(o=>o.accountId===accountId);
-    if(!owner)throw Error('backup.unavailable');
-    return this.enqueue(client,'backups_deleted',{...notice,email:owner.email,locale:owner.locale,deletedAt:new Date().toISOString()});
+    const owner=await this.#venueOwner(client,organisationId,accountId);
+    return this.enqueue(client,'backups_deleted',{...notice,...owner,deletedAt:new Date().toISOString()});
   }
 
   async enqueueVenueSigningLoss(client:PoolClient,venueId:string,organisationId:string,domain:string){

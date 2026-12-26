@@ -37,6 +37,8 @@ test('release 130 upgrades with no copy ordered, and keeps every earlier email a
 
   assert.deepEqual(await point(), kept);
   assert.deepEqual((await pool.query('SELECT ordered_at FROM backup_points')).rows, [{ordered_at: null}], 'a mark is not an order');
+  assert.match((await pool.query("SELECT indexdef AS rule FROM pg_indexes WHERE schemaname=$1 AND indexname='backup_points_catalogue'", [schema])).rows[0].rule,
+    /\(venue_id, captured_at DESC, id DESC\) WHERE \(\(\(NOT deleting\) AND \(deleted_at IS NULL\)\) OR \(ordered_at IS NOT NULL\)\)$/);
   const added = {email_outbox_kind_check: 'backups_deleted', email_outbox_notice_token_check: 'backups_deleted',
     security_audit_events_event_type_check: 'backup.deleted', security_audit_events_subject_kind_check: 'backup'};
   assert.deepEqual(await checks(), Object.fromEntries(Object.entries(added).map(([name, kind]) => [name, [...before[name], kind].sort()])));

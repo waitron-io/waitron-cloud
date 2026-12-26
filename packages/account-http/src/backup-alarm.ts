@@ -5,12 +5,14 @@ import type {AccountRateLimiter} from './rate-limit.ts';
 import {operatorNoticeRecipient} from './signup-limits.ts';
 
 const warnAboveBytes = 256 * 1024 * 1024;
+// backup_points_catalogue covers these conditions, so each venue reads only its kept and ordered copies.
 const kept = (alias: string) =>
   `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot' AND NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL`;
 // An ordered copy counts by its stored result: unlike monitoring's rule, a new checker must not alarm at once.
 const counted = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot'
   AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL AND ${alias}.verification='verified')`;
-const sent = (alias: string) => `(${kept(alias)} OR ${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot' AND ${alias}.ordered_at IS NOT NULL)`;
+const sent = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot'
+  AND (NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL OR ${alias}.ordered_at IS NOT NULL)`;
 const newestIsLarge = (which: (alias: string) => string) =>
   `(SELECT p.size FROM backup_points p WHERE ${which('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1`;
 // Age uses Cloud's own clock: captured_at comes from the box.
