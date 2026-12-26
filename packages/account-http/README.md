@@ -751,8 +751,9 @@ in UTC and an `expired` boolean. The deadline is fixed at 90 days after service 
 Ordinary cleanup stops starting daily and monthly backup deletions at recorded service end in
 both test plan modes. An available verified backup can outlast its `expiresAt`.
 The dates remain visible after expiry. While a venue is being purged or has been purged,
-the response omits the dates and download flags. Each point includes only `id`, `capturedAt`,
-`verification`, `retention`, `expiresAt` and `protection`. Protection is `fallback`,
+the response omits the dates and download flags. Each point includes `id`, `capturedAt`,
+`verification`, `retention`, `expiresAt` and `protection`, plus `practiceUntil` for a kept preparation backup
+and `deleting:true` for one being deleted. Protection is `fallback`,
 `recovery` or null; `recovery` takes precedence when both protections apply. It describes retention. `fallback` follows the backup's latest check; `verification` can also return to `pending` when the checker changes.
 The catalogue omits archive locations and keys.
 Only undeleted daily and monthly backups appear. An unprovisioned venue has an empty list.
@@ -786,7 +787,8 @@ A refusal deletes nothing: `backup_in_use` (409) means a restore is using one of
 An ordered backup stays in the list with `deleting:true` until the backup worker has
 emptied both storage places. You cannot download or restore it, and it is never the `defaultPointId`.
 Its `verification` returns to `pending`, unless a kept preparation backup failed its check. Deleting the last listed backup also
-orders any backup the list was hiding because its cleanup stopped half way; those then appear with `deleting:true`.
+orders any backup the list was hiding because its cleanup had not finished, if one of the backups just ordered had passed
+its check; those then appear with `deleting:true`.
 See the [deletion checks](test/backup-deletion.test.ts).
 
 On test Cloud, POST to `/api/account/backups/download` to save a currently verified

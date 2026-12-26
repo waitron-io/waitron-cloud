@@ -70,7 +70,7 @@ An applied deletion cannot be rolled back after the transaction commits. Restore
 - `emailDeliveries` removes terminal outbox metadata and its service-alert delivery link. For a report or contact message, the record of its form goes too, so it leaves the `reports` list. It retains pending or processing mail, delivery links for open incidents, the outcome of a recorded menu block's email and sent warnings for live account recovery attempts.
 - `backupJobs` removes completed jobs. Pending, running and failed jobs remain available to workers or explicit retry.
 - `recoveryHistory` removes closed, expired recovery operations after their approved request and completed replacement reference. An incomplete replacement blocks deletion.
-- `backupTombstones` removes database metadata for objects that the backup worker already deleted. Any recovery or backup-job reference blocks deletion, so include `backupJobs` with a suitable cutoff when old completed jobs should be removed first. Current backup points are outside this category.
+- `backupTombstones` removes database metadata for objects that the backup worker already deleted. Any recovery or backup-job reference blocks deletion, so include `backupJobs` with a suitable cutoff when old completed jobs should be removed first. Current backup points are outside this category. Use a cutoff at least eight days old: a copy its owner deleted can still count in the [backup alarms](authenticated-captures.md#delete-the-copies-an-owner-orders) for that long.
 
 - `relayAdmissionCounters` removes only expired recipient/grant counters and their
   empty windows, using PostgreSQL time and the admission lock. The chunk size counts

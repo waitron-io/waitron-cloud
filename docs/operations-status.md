@@ -78,7 +78,7 @@ Each component includes a stable `code` and bounded counts or timestamps:
 | `backups` | Due work and checks that have been parked. Clean-up is never parked: [the daily email](authenticated-captures.md#get-told-about-backup-problems) says when it is stuck |
 | `remoteConfiguration` | Enabled targets and due, running or failed reconciliation jobs |
 | `gateways` | Expected public and staff probes, including missing, stale and failed evidence |
-| `storage` | Latest snapshot evidence for installations using retained snapshots. A copy that [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts if it had passed its check. If it had not and it was the only one, the code is `snapshot_missing` |
+| `storage` | Latest snapshot evidence for installations using retained snapshots. A copy that [its owner deleted](authenticated-captures.md#delete-the-copies-an-owner-orders) still counts while its passed check would under the current checker. If it does not count and it was the only one, the code is `snapshot_missing` |
 | `usage` | Whether every durable usage source has a current reconciliation receipt |
 
 An empty configured service is ready and uses `no_targets`, `no_jobs` or `empty` as

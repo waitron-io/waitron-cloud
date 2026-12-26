@@ -228,7 +228,8 @@ SQL
 
 If it fails, nothing is changed: do not start the worker. Afterwards no earlier pass counts for the clean-up, even if
 you [switch the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release) later. A
-venue's expired copies stay until one of its copies passes a new check. Practice copies still go on their date.
+venue's expired copies stay until one of its copies passes a new check. Practice copies still go on their date,
+and copies that the restored database holds as ordered (`ordered_at`) go as soon as the worker runs.
 
 Until its newest copy passes, a venue with a copy over 24 hours old is in the daily email as needing a check. Expect
 one email that names nearly every venue. A venue with an older refused copy is also named as refused until a newer copy
@@ -271,7 +272,9 @@ SQL
 ```
 
 **If a command fails, or either `snapshots/` list says `None` or holds none of the venue's copies, stop and mark
-nothing:** the bucket is probably wrong. A copy marked by mistake disappears from the venue's page, and no email says so.
+nothing:** the bucket is probably wrong. The one exception, for an empty list only, is an owner who says they deleted
+every backup that Cloud's list shows. Then check both bucket names again, against `backup_locations` and the copy rule, and go on only if they are
+right. A copy marked by mistake disappears from the venue's page, and no email says so.
 A venue with no copies in Cloud's list has nothing to mark.
 
 1. **Find the files that Cloud forgot:** the file is there, and `recorded` is false or its `id` is not in the list.
@@ -288,7 +291,8 @@ A venue with no copies in Cloud's list has nothing to mark.
 
 2. **Mark as deleted the copies whose file is gone.** `recorded` is true, `deleted_at` is empty and neither
    place holds the file. Otherwise Cloud can offer a destroyed copy as the venue's newest. If one place still holds the file,
-   leave the record as it is.
+   leave the record as it is. If both are empty but Spain still lists `incoming/<id>`, a deletion stopped before its last
+   file: run the statement of step 3 instead of this one, and the backup worker removes that file too.
 
    ```bash
    target_cloud exec -T postgres psql -U cloud -d cloud -c "UPDATE backup_points SET deleting = true, deleted_at = clock_timestamp() WHERE id = '<id>' AND venue_id = '<venue id>' AND deleted_at IS NULL"

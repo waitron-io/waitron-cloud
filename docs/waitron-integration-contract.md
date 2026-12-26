@@ -1577,7 +1577,9 @@ fiscal activation authority remains unchanged.
 Automatic expiry keeps the last verified snapshot while the backup subscription is
 active. Cleanup must recheck protection when deleting and tolerate concurrent new
 snapshots or verification failures. Key deletion must respect the same retained
-dependencies. Explicit deletion and cancellation policies remain open.
+dependencies. An owner's deletion of chosen backups is
+[built on Cloud's server](authenticated-captures.md#delete-the-copies-an-owner-orders), with no page yet.
+Cancellation policies remain open.
 
 ## First implementation slice and acceptance checks
 

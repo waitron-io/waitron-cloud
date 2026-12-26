@@ -122,7 +122,7 @@ These rules do not catch every mistake. A wrong date that makes up to ten days' 
 checker wrongly refuses every new copy for 30 days, those copies go and an older one stays. Files that an older
 worker deleted remain as old versions; this worker does not go back to them.
 
-The last good copy can still go in three rare cases:
+Without an owner's order, the last good copy can still go in three rare cases:
 
 - **The database was put back to before the kept copy failed its check.** Cloud counts the old pass again. After a
   database restore, before the worker starts,
@@ -186,20 +186,22 @@ A venue's owner can order copies deleted, the last good one too. Cloud's server 
 [order](../packages/account-http/README.md), but no page sends one yet. Each ordered copy gets a date in
 `backup_points.ordered_at`. `deleting` alone hides a copy and is not an order: the clean-up can put such a copy back.
 
-The backup worker carries out orders before the clean-up above, and none of that clean-up's rules hold them back: not the plan,
-the copy's age, the ten-day limit or the need for another good copy. For each copy it destroys every version of three
-files, in this order: `snapshots/<id>` in Paris, `snapshots/<id>` in Spain, then `incoming/<id>` in Spain, the box's
-original upload. Only then does it record the copy as gone. Until then the owner's list shows it as being deleted, and
+The backup worker carries out orders before the clean-up above. The plan, the copy's age, the ten-day limit and the need
+for another good copy do not hold them back. A wrong clock, or missing or wrong settings for the second place, still
+does. For each copy it destroys every version of three files, in this order: `snapshots/<id>` in Paris,
+`snapshots/<id>` in Spain, then `incoming/<id>` in Spain, the box's original upload. Only then does it record the copy as gone. Until then the owner's list shows it as being deleted, and
 nobody can download or restore it.
 
-- A copy that is not yet in Paris waits, and the others go. So does a copy that storage refuses to delete.
+- A copy that is not yet in Paris waits, and the others go. So does a copy that storage refuses or fails to delete.
 - A copy that a restore is using cannot be ordered. The whole order is refused.
-- An order that leaves the venue no listed copy also takes the hidden ones.
+- An order that leaves the venue no listed copy also takes the hidden ones, if one of the copies just ordered had passed
+  its check. If none had, a hidden one may be the last good copy: the clean-up puts it back on the page.
 - An order that has not finished after 24 hours is in the daily email, with the reasons in the table above.
 - After a database restore, [ask the owners](database-recovery.md#check-the-venues-stored-backups) what they deleted since.
 
 An order must not look like a box that stopped or a bad backup. So an ordered copy still counts as sent, and still
-counts for the checks if it had passed its own.
+counts for the checks while its own pass would. In the owner's alerts and in `pnpm operations:status` that pass ends
+when the checker changes.
 
 These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`), never on Amazon.
 
@@ -237,13 +239,13 @@ has a backup location, a box that has not been removed and any of these problems
 - the newest copy is over 256 MB. The limit is 512 MB. If the owner deleted a newer copy, that one must be over
   256 MB too.
 
-The same email says when expired copies are not being deleted, also for a venue whose box was removed:
+The same email says when copies due for deletion are not being deleted, also for a venue whose box was removed:
 
 - copies from more than ten different days are due at once, with their number;
 - the clean-up, or a deletion that an owner ordered, has not finished without a problem for 24 hours, with the reason;
 - the storage holds a file that Cloud has no record of, with the names of up to five.
 
-[Deleting expired copies](#delete-expired-copies-for-good) explains each one.
+[Deleting expired copies](#delete-expired-copies-for-good) and [an owner's order](#delete-the-copies-an-owner-orders) explain them.
 
 The email lists every such venue by ID, practice venues included. A problem that starts after that
 day's email waits for the next one. If copies are refused, or still unchecked a day later, soon after
