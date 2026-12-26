@@ -1,5 +1,6 @@
 import {Agent} from 'node:https';
 import {S3Client,ListObjectVersionsCommand,HeadObjectCommand,DeleteObjectCommand,GetBucketReplicationCommand} from '@aws-sdk/client-s3';
+import type {StageOptions} from './object-transfer.ts';
 import {BackupObjects,type StorageCredentials,type StorageLocation} from './storage.ts';
 export interface StoredVersion {id:string;marker:boolean;latest:boolean;size:number}
 export interface StoredCopy {main:StoredVersion[];second:StoredVersion[]|null}
@@ -22,7 +23,8 @@ export class CleanupObjects extends BackupObjects {
   const second=await this.#secondPlace(limit);
   return {main,second:second&&await this.#list(second,key,limit)};
  }
- override async remove(key:string):Promise<void>{
+ /** Asks `held` before every single deletion. If it fails, or answers after the limit, nothing more goes. */
+ override async remove(key:string,_options?:StageOptions,held?:()=>Promise<unknown>):Promise<void>{
   const limit=overall(),main=await this.#list(this.#main,key,limit);this.#checkClock();
   const second=key.startsWith('snapshots/')?await this.#secondPlace(limit):null;
   if(second){
@@ -34,10 +36,10 @@ export class CleanupObjects extends BackupObjects {
     if(state!=='COMPLETED'&&state!=='FAILED')throw Error('backup.copy_state_unknown');
    }
    // The second place goes first: until it is empty, the main file still stands.
-   await this.#empty(second,key,await this.#list(second,key,limit),limit);
+   await this.#empty(second,key,await this.#list(second,key,limit),limit,held);
   }
   // Only what was asked about: a version stored since then is left for the next pass.
-  await this.#empty(this.#main,key,main,limit);
+  await this.#empty(this.#main,key,main,limit,held);
  }
  override close(){super.close();this.#main.client.destroy();this.#secondClient?.destroy();}
  // The SDK corrects a wrong clock from Amazon's own date, so a large correction means the two disagree.
@@ -55,8 +57,11 @@ export class CleanupObjects extends BackupObjects {
   }
   return this.#second;
  }
- async #empty(place:Place,key:string,versions:StoredVersion[],limit:AbortSignal){
-  for(const v of versions)await place.client.send(new DeleteObjectCommand({Bucket:place.bucket,Key:key,VersionId:v.id}),within(limit));
+ async #empty(place:Place,key:string,versions:StoredVersion[],limit:AbortSignal,held?:()=>Promise<unknown>){
+  for(const v of versions){
+   await held?.();
+   await place.client.send(new DeleteObjectCommand({Bucket:place.bucket,Key:key,VersionId:v.id}),within(limit));
+  }
   if((await this.#list(place,key,limit)).length)throw Error('backup.copy_still_stored');
  }
  async #list(place:Place,key:string,limit:AbortSignal):Promise<StoredVersion[]>{

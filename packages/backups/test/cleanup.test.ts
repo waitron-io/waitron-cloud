@@ -31,7 +31,7 @@ async function venue(){
  const pool=new Proxy(db.pool,{get:(target,key)=>key==='connect'?async()=>{await hooks.connect?.();return target.connect();}:Reflect.get(target,key,target)});
  const catalogue=new BackupCatalogue(pool,f.vault,location=>{
   const objects=factory.objects(location),look=objects.look.bind(objects),remove=objects.remove.bind(objects);
-  objects.look=async key=>{hooks.look?.();return look(key);};objects.remove=async key=>{await hooks.remove?.();await remove(key);};
+  objects.look=async key=>{hooks.look?.();return look(key);};objects.remove=async(key,...rest)=>{await hooks.remove?.();await remove(key,...rest);};
   return objects;
  });
  const arrive=(copy:string)=>{storage.put(paris,name(copy),9);storage.setState(spain,name(copy),'COMPLETED');};
@@ -256,6 +256,20 @@ test('while a copy is being deleted nobody can fail the kept copy, take over the
   assert.equal(settled,false,'the kept copy was failed while the other was being deleted');
  };
  assert.equal((await v.pass()).last_error,null);assert.match(await takeover!,/^backup\./);assert.equal(await v.state(old),'0+0 gone');
+});
+test('a deletion whose database connection drops destroys nothing, and the copy put back meanwhile is really there',async()=>{
+ const v=await venue(),old=await v.copy(40),kept=await v.copy(1);let meanwhile='';
+ v.hooks.remove=async()=>{
+  v.hooks.remove=undefined;
+  assert.equal((await sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state='idle in transaction' AND application_name=current_setting('application_name') AND pid<>pg_backend_pid()")).rowCount,1);
+  await v.failCheck(kept);assert.equal(await v.clean(),'0 backup.no_checked_copy');meanwhile=await v.state(old);
+ };
+ await assert.rejects(v.catalogue.cleanupOne(v.id));assert.equal(meanwhile,'1+1 listed');assert.equal(await v.state(old),'1+1 listed');
+});
+test('a copy left only in the first place goes back on the page when the kept one fails',async()=>{
+ const v=await venue(),old=await v.copy(40),kept=await v.copy(1);storage.refuse=request=>request.startsWith('DELETE /'+v.spain+'/')?{status:403,code:'AccessDenied'}:undefined;
+ assert.equal((await v.pass()).last_error,'storage_refused');assert.equal(await v.state(old),'1+0 marked');
+ await v.failCheck(kept);assert.equal(await v.clean(),'0 backup.no_checked_copy');assert.equal(await v.state(old),'1+0 listed');
 });
 test('the second look stops when the copy was released, is held by a restore, or is gone already',async()=>{
  const v=await venue(),old=await v.copy(40),kept=await v.copy(1);

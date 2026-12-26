@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import {after,afterEach,before,beforeEach,test} from 'node:test';
+import {setTimeout} from 'node:timers/promises';
 import {cleanupObjects,workerObjects} from '../src/worker-config.ts';
 import {twoPlaces} from './fixtures/two-places.ts';
 let storage:Awaited<ReturnType<typeof twoPlaces>>,opened:{close():void}[]=[];
@@ -24,6 +25,15 @@ test('every version of one copy is destroyed in Paris first and then in Spain',a
  assert.deepEqual(stored(),{spain:0,paris:0});
  assert.deepEqual(deletes().map(x=>x.split('/')[1]),[paris,paris,paris,spain,spain,spain]);
  assert.equal(storage.count(spain,'snapshots/one-more')+storage.count(paris,'snapshots/one-more'),2,'a longer name is another copy');
+});
+test('each single deletion asks first whether the copies are still held, and a no or a late answer stops the rest',async t=>{
+ for(const [no,left] of [[1,{spain:2,paris:2}],[2,{spain:2,paris:1}],[3,{spain:2,paris:0}],[4,{spain:1,paris:0}]] as const){
+  for(const place of [spain,paris])storage.clear(place,copy);both();both();let asked=0;
+  await assert.rejects(open().remove(copy,undefined,async()=>{if(++asked===no)throw Error('lost');}),/lost/);assert.deepEqual(stored(),left);
+ }
+ for(const place of [spain,paris])storage.clear(place,copy);both();
+ const real=AbortSignal.timeout.bind(AbortSignal);t.mock.method(AbortSignal,'timeout',(ms:number)=>real(ms/100));
+ await assert.rejects(open().remove(copy,undefined,()=>setTimeout(400)),{name:'AbortError'});assert.deepEqual(stored(),{spain:1,paris:1});
 });
 for(const [state,reason] of [['PENDING',/copy_on_its_way/],['REPLICA',/copy_state_unknown/],['NEW-WORD',/copy_state_unknown/],[undefined,/copy_state_unknown/]] as const)
  test(`a version whose copying state is ${state??'missing'} waits, with the rest of its copy`,async()=>{
