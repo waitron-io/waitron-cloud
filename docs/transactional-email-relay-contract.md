@@ -548,6 +548,12 @@ Use version 2 for `invoice` and `daily_report`. Keep the signed JSON body within
 | `invoice` | Put `invoiceNumber`, `invoiceType`, decimal-string `total`, `duplicate` and optional `privacy` in `facts`. Privacy carries nullable `privacyNoticeUrl` and `privacyEmail`, and boolean `taxRecord`. Put `filename`, `contentType: "application/pdf"`, `length` and lowercase hex `sha256` in the signed `attachment` object. | Put the PDF in `attachment` as standard base64. Use a single ASCII PDF filename and send at most 1,048,576 decoded bytes. |
 | `daily_report` | Put `businessDay`, `salesUrl` and `totals` in `facts`. Totals carry `received`, `deferredPayments`, `billsClosed` with count and total, `tips` and `gross`. Use decimal strings for money. The signed `salesUrl` must equal the grant’s verified management origin followed by `/sales/daily-report/<businessDay>`. | None. |
 
+When `emailRelay.grant.dailyReportStuckOrders` is true and the box could not close
+orders for that day, include `facts.stuckOrders`. Send the lowest four order numbers
+(or all if fewer) as `numbers` in strictly increasing order and the remaining count
+as `more`. Use positive safe integers for numbers and a nonnegative safe integer
+for the count. Otherwise omit the field. Keep the same facts when retrying a message.
+
 Keep invoices within 1,572,864 bytes, including the envelope. Daily reports,
 other submits, status and cancel keep the 16,384-byte limit. The request reader
 has five seconds. A 1 MiB invoice needs roughly 2.3 Mbit/s of sustained upload
@@ -556,7 +562,7 @@ just for the request body. If the deadline expires, the reader returns
 hash on submit, replay and before handoff. The queue clears ciphertext when
 delivery reaches a terminal state.
 
-The daily email shows gross sales first, then bills closed (count and total),
+The daily email shows gross sales first, then the missing orders if any, bills closed (count and total),
 payments received, tips and deferred payments. It always includes the verified dated link.
 The link carries no token and has no separate expiry. The box serves the
 current report for that date and checks sign-in and `report.view` each time

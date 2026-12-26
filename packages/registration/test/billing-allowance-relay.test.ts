@@ -213,7 +213,7 @@ test('test venue owners can give and withdraw paid mail consent without DNS',asy
  const free=await discover();assert.equal(free.version,1);assert.equal(free.grant.enabled,true);assert.equal(free.grant.paid,undefined);
  assert.equal((await request(v.session,'true')).status,200);
  assert.equal((await request(other.session,'false')).status,403);
- assert.deepEqual(await discover(),{version:1,grant:{...free.grant,paid:true,collectionMail:true},consent:true,
+ assert.deepEqual(await discover(),{version:1,grant:{...free.grant,paid:true,collectionMail:true,dailyReportStuckOrders:true},consent:true,
   sender:{address:'relay@example.test',name:'Waitron',replyTo:null}});
  const separate=await discover(other.proof('configuration',{servicesVersion:2}));
  assert.equal(separate.grant.id,other.grant.id);
