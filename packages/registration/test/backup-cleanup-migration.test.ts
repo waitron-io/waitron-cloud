@@ -39,7 +39,7 @@ test('release 129 keeps its copies in every state, and only a dated one becomes 
     await pool.query('INSERT INTO backup_jobs(kind,venue_id,target_id,status,last_error) VALUES($1,$2,$2,$3,$4)', [kind, venue, status, error]);
   const tables = ['backup_locations', 'backup_captures', 'backup_points', 'backup_jobs'];
   const rows = async () => Object.fromEntries(await Promise.all(tables.map(async table =>
-    [table, (await pool.query(`SELECT to_jsonb(r)-ARRAY['cleanup_due','cleanup_allowed','unrecorded_at','practice'] AS kept FROM ${table} r ORDER BY to_jsonb(r)->>'id'`)).rows])));
+    [table, (await pool.query(`SELECT to_jsonb(r)-ARRAY['cleanup_due','cleanup_allowed','unrecorded_at','practice','ordered_at'] AS kept FROM ${table} r ORDER BY to_jsonb(r)->>'id'`)).rows])));
   const before = await rows();
 
   await migrate(pool);

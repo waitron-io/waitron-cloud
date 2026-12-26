@@ -47,6 +47,13 @@ export function validBackupDownloadNotice(message:AccountNotification):message i
     && (venueName===null || typeof venueName==='string' && venueName.length<=320);
 }
 
+export type BackupsDeletedNotice = AccountNotification & {deletedAt:string;venueId:string;venueName:string|null;count:number;noneLeft:boolean};
+export function validBackupsDeletedNotice(message:AccountNotification):message is BackupsDeletedNotice {
+  const {venueId,venueName,deletedAt,count,noneLeft}=message as Partial<BackupsDeletedNotice>;
+  return validBackupDownloadNotice({email:message.email,venueId,venueName,downloadedAt:deletedAt} as AccountNotification)
+    && Number.isSafeInteger(count) && count!>0 && typeof noneLeft==='boolean';
+}
+
 export interface BillingTrialReminder extends AccountNotification {
   accountId: string;
   organisationId: string;

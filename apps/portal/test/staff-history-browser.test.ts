@@ -35,6 +35,7 @@ const examples = [
  ['feature_request_comment.hide_refused', 'platform_account', 'feature_request_comment', 'Refused to hide a feature request comment'],
  ['venue.view_refused', 'platform_account', 'venue', 'Venue view refused'],
  ['backup.downloaded', 'account', 'venue', 'Backup downloaded'],
+ ['backup.deleted', 'account', 'backup', 'Backup deleted'],
 ] as const satisfies readonly [
  SecurityAuditInput['type'], SecurityAuditInput['actorKind'], SecurityAuditInput['subjectKind'], string,
  SecurityAuditInput['bugStatusChange']?,
@@ -56,14 +57,15 @@ test('an owner reads staff history without a connected box', async () => {
    const rows = [];
    for (const [type, actorKind, subjectKind, label, bugStatusChange] of examples) {
     const actorId = actorKind === 'local_authority' ? receipt : randomUUID();
+    const subjectId = subjectKind === 'venue' ? venueId : subjectKind === 'account' ? owner.accountId : randomUUID();
     const row = await recordSecurityAuditEvent(client, {
      organisationId: owner.organisationId, venueId: type === 'pairing.cloud_approved' ? null : venueId,
      type, actorKind, actorId,
-     subjectKind, subjectId: subjectKind === 'venue' ? venueId : subjectKind === 'account' ? owner.accountId : randomUUID(),
+     subjectKind, subjectId,
      sourceId: randomUUID(),
      ...(bugStatusChange ? {bugStatusChange} : {}),
     });
-    rows.push({...row, type, actorId, label});
+    rows.push({...row, type, actorId, subjectId, label});
    }
    const ordered = await client.query<{id: string}>(
     'SELECT id FROM security_audit_events WHERE organisation_id=$1 ORDER BY occurred_at DESC, id DESC', [owner.organisationId]);
@@ -105,6 +107,7 @@ test('an owner reads staff history without a connected box', async () => {
   assert.equal(await changedEn.getByText('Report 1.2.3 · Fixed in version 1.2.4', {exact: true}).count(), 1);
   assert.equal(await changedEn.getByText('Report 1.2.2 · Open', {exact: true}).count(), 1);
   assert.doesNotMatch(await rows.filter({hasText: 'Sent report status change refused'}).innerText(), /Report 1\.2\.|Fixed in version/);
+ assert.match(await rows.filter({hasText: 'Backup deleted'}).innerText(), new RegExp('Backup ' + recorded.find(row => row.type === 'backup.deleted')!.subjectId.slice(0, 8)));
  const emailEvent = await rows.filter({hasText: 'Account email shown'}).innerText();
  assert.ok(emailEvent.includes('Cloud account ' + owner.accountId.slice(0, 8)));
  assert.ok(!emailEvent.includes(email));
@@ -112,12 +115,13 @@ test('an owner reads staff history without a connected box', async () => {
   await page.goto(f.origin + '/account');
   await open('es');
   for (const label of ['Consulta del local rechazada', 'Informes y diagnósticos consultados', 'Cambio de sugerencias de direcciones rechazado',
-   'Copia de seguridad descargada', 'Informes enviados listados', 'Correo de la cuenta mostrado',
+   'Copia de seguridad descargada', 'Copia de seguridad eliminada', 'Informes enviados listados', 'Correo de la cuenta mostrado',
    'Cambio de estado del informe enviado rechazado',
    'Reanudación de correo de pago rechazada', 'Solicitud de ocultar una sugerencia rechazada',
    'Solicitud de ocultar un comentario rechazada']) {
    assert.equal(await rows.getByText(label, {exact: true}).count(), 1);
   }
+  assert.match(await rows.filter({hasText: 'Copia de seguridad eliminada'}).innerText(), /Copia de seguridad [0-9a-f]{8}/);
   const changedEs = rows.filter({hasText: 'Estado del informe enviado cambiado'});
   assert.equal(await changedEs.getByText('Informe 1.2.3 · Corregido en la versión 1.2.4', {exact: true}).count(), 1);
   assert.equal(await changedEs.getByText('Informe 1.2.2 · Abierto', {exact: true}).count(), 1);

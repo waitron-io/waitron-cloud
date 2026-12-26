@@ -64,6 +64,15 @@ test('support lifecycle and access events export fixed redacted shapes',async()=
  for(const event of page.events)assert.deepEqual(Object.keys(event).sort(),['actorId','actorKind','id','occurredAt','organisationId','subjectId','subjectKind','type','venueId']);
 });
 
+test('a deleted backup names the copy, only by an account and only at a venue',async()=>{
+ const copy=randomUUID(),event={organisationId:organisation,venueId:venue,type:'backup.deleted',actorKind:'account',actorId:owner,subjectKind:'backup',subjectId:copy,sourceId:copy} as const;
+ await transaction(pool,client=>recordSecurityAuditEvent(client,event));
+ const {events}=await store.page(token,{organisationId:organisation,limit:10});
+ assert.deepEqual(events.map(e=>[e.type,e.subjectKind,e.subjectId,e.venueId]),[['backup.deleted','backup',copy,venue]]);
+ for(const wrong of [{venueId:null},{subjectKind:'venue'},{actorKind:'installation'}])
+  await assert.rejects(transaction(pool,client=>recordSecurityAuditEvent(client,{...event,...wrong} as typeof event)),/invalid_input/);
+});
+
 test('audit insert rolls back with its protected action and rows reject mutation',async()=>{
  const rolled=input();
  await assert.rejects(transaction(pool,async client=>{await recordSecurityAuditEvent(client,rolled);throw new Error('action failed');}),/action failed/);

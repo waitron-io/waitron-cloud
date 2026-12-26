@@ -1,8 +1,8 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod, mailZonedTime} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import { validAutomaticNotice, validBackupAlarmNotice, validBackupDownloadNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
-export type AccountMailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed' | 'email_code';
+import { validAutomaticNotice, validBackupAlarmNotice, validBackupDownloadNotice, validBackupsDeletedNotice, type BackupsDeletedNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
+export type AccountMailKind = 'backups_deleted' | 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed' | 'email_code';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
     cloud_month:'Cloud monthly cap',cloud_day:'Cloud daily cap',free_month:'Shared monthly cap for free accounts',free_day:'Shared daily cap for free accounts'},
@@ -17,14 +17,14 @@ const backupProblems={
     arrived:'A new backup has arrived.',
     no_checked_copy:'Expired backups are being kept: no other backup has passed its latest check and reached both storage places.',
     too_many_due:'Expired backups are being kept: too many days’ backups are due at once.',
-    clock_wrong:'Expired backups are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.',
-    second_place_unknown:'Expired backups are being kept: the worker’s second storage settings or Amazon’s copy rule are missing or wrong.',
-    copy_on_its_way:'An expired backup is being kept: Amazon is still copying it to the second storage place.',
-    copy_state_unknown:'An expired backup is being kept: Amazon does not say whether it reached the second storage place.',
-    copy_still_stored:'An expired backup is still stored after its deletion.',
-    storage_refused:'Expired backups or uploads are not being deleted: the storage refused the worker access.',
-    operation_failed:'Expired backups or uploads have not been deleted for over 24 hours.',
-    cleanup_not_run:'The deletion of expired backups and uploads has not run for over 24 hours.',
+    clock_wrong:'Backups due for deletion are being kept: the worker’s clock differs from Amazon’s or the database’s by over five minutes.',
+    second_place_unknown:'Backups due for deletion are being kept: the worker’s second storage settings or Amazon’s copy rule are missing or wrong.',
+    copy_on_its_way:'A backup due for deletion is being kept: Amazon is still copying it to the second storage place.',
+    copy_state_unknown:'A backup due for deletion is being kept: Amazon does not say whether it reached the second storage place.',
+    copy_still_stored:'A backup due for deletion is still stored after its deletion.',
+    storage_refused:'Backups or uploads due for deletion are not being deleted: the storage refused the worker access.',
+    operation_failed:'Backups or uploads due for deletion have not been deleted for over 24 hours.',
+    cleanup_not_run:'The clean-up of backups and uploads due for deletion has not run for over 24 hours.',
     unrecorded:'Cloud has no record of a stored backup and never deletes one by itself. After a database restore it can be the newest good one. Check first; if it is not needed, remove it by hand from both storage places:'},
   es:{refused:'Se rechazó la copia más reciente con resultado de comprobación.',
     unchecked:'Una copia de más de 24 horas está pendiente de comprobar y ninguna más reciente tiene una comprobación vigente.',
@@ -33,14 +33,14 @@ const backupProblems={
     arrived:'Ha llegado una copia nueva.',
     no_checked_copy:'Se conservan copias caducadas: ninguna otra ha superado su última comprobación y llegado a los dos almacenamientos.',
     too_many_due:'Se conservan copias caducadas: caducan a la vez las de demasiados días.',
-    clock_wrong:'Se conservan copias caducadas: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.',
-    second_place_unknown:'Se conservan copias caducadas: la configuración del segundo almacenamiento o la regla de copia de Amazon falta o es incorrecta.',
-    copy_on_its_way:'Se conserva una copia caducada: Amazon aún la está copiando al segundo almacenamiento.',
-    copy_state_unknown:'Se conserva una copia caducada: Amazon no indica si llegó al segundo almacenamiento.',
-    copy_still_stored:'Una copia caducada sigue almacenada después de borrarla.',
-    storage_refused:'No se borran copias o cargas caducadas: el almacenamiento denegó el acceso al proceso.',
-    operation_failed:'Hace más de 24 horas que no se borran las copias o cargas caducadas.',
-    cleanup_not_run:'El borrado de copias y cargas caducadas no se ejecuta desde hace más de 24 horas.',
+    clock_wrong:'Se conservan copias pendientes de borrar: el reloj del proceso difiere del de Amazon o del de la base de datos en más de cinco minutos.',
+    second_place_unknown:'Se conservan copias pendientes de borrar: la configuración del segundo almacenamiento o la regla de copia de Amazon falta o es incorrecta.',
+    copy_on_its_way:'Se conserva una copia pendiente de borrar: Amazon aún la está copiando al segundo almacenamiento.',
+    copy_state_unknown:'Se conserva una copia pendiente de borrar: Amazon no indica si llegó al segundo almacenamiento.',
+    copy_still_stored:'Una copia pendiente de borrar sigue almacenada después de borrarla.',
+    storage_refused:'No se borran copias o cargas pendientes de borrar: el almacenamiento denegó el acceso al proceso.',
+    operation_failed:'Hace más de 24 horas que no se borran las copias o cargas pendientes de borrar.',
+    cleanup_not_run:'La limpieza de copias y cargas pendientes de borrar no se ejecuta desde hace más de 24 horas.',
     unrecorded:'Cloud no tiene registro de una copia almacenada y nunca la borra por sí solo. Tras restaurar la base de datos puede ser la copia buena más reciente. Compruébalo antes; si no hace falta, elimínala a mano de los dos almacenamientos:'},
 };
 const copy = {
@@ -116,13 +116,22 @@ function contactMessageMail({form,text,from,name,address,childAbuse,sentAt}:Cont
     :[`${subject}, sent on ${when}.`,'',`Web address: ${address}`,`Sexual abuse of children: ${childAbuse?'Yes':'No'}`,
     `Name: ${name??'Not given'}`,`Email: ${from??'Not given'}`,'','What is illegal, and why?',text]).join('\n')};
 }
-export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | EmailChangedNotice | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder): {subject: string; text: string; replyTo?: string} {
+export function accountMail(origin: URL, kind: AccountMailKind, message: AccountEmail | AccountNotification | EmailChangedNotice | AccountSignInCheck | ServiceAlert | OwnerTransferMail | BillingTrialReminder | BackupsDeletedNotice): {subject: string; text: string; replyTo?: string} {
   if (message.locale !== undefined && !validLocale(message.locale)) throw new Error('Invalid account email');
   const locale = message.locale ?? 'en';
   const text = copy[locale];
+  const venueLabel = ({venueId, venueName}: {venueId: string; venueName: string | null}) => venueName?.trim().replace(/[\r\n]+/g,' ') || (locale==='es'?'ID del local: ':'Venue ID: ')+venueId;
+  if (kind === 'backups_deleted') {
+    if (!validBackupsDeletedNotice(message)) throw new Error('Invalid account email');
+    const venue=venueLabel(message),{count,email,noneLeft}=message,one=count===1,time=mailDateTime(message.deletedAt,locale);
+    if(locale==='es')return {subject:`${one?'Se está eliminando una copia':`Se están eliminando ${count} copias`} de seguridad de ${venue}`,
+      text:`${one?'Eliminada':'Eliminadas'} por ${email} el ${time}${noneLeft?'\nNo quedará ninguna copia verificada en Waitron Cloud.':''}`};
+    return {subject:one?`A backup of ${venue} is being deleted`:`${count} backups of ${venue} are being deleted`,
+      text:`Deleted by ${email} on ${time}${noneLeft?'\nNo verified backup will be left in Waitron Cloud.':''}`};
+  }
   if (kind === 'backup_downloaded') {
     if (!validBackupDownloadNotice(message)) throw new Error('Invalid account email');
-    const venue = message.venueName?.trim().replace(/[\r\n]+/g,' ') || (locale==='es'?'ID del local: ':'Venue ID: ')+message.venueId;
+    const venue = venueLabel(message);
     const subject=locale==='es'?`Se ha descargado una copia de seguridad de ${venue}`:`A backup of ${venue} was downloaded`;
     const time=mailDateTime(message.downloadedAt,locale);
     return {subject,text:locale==='es'?`Descargada por ${message.email} el ${time}`:`Downloaded by ${message.email} on ${time}`};
