@@ -53,7 +53,7 @@ export async function operationsStatus(pool:Pool,options:OperationsStatusOptions
     WHERE v.environment='test' AND i.revoked_at IS NULL AND EXISTS(SELECT 1 FROM installation_services s WHERE s.installation_id=i.id AND s.state<>'unconfigured' AND s.service<>'content_translation'))targets
    LEFT JOIN venue_monitors m ON m.venue_id=targets.venue_id`,[evidenceStale]),
   pool.query(`SELECT status,count(*)::integer AS count,
-   count(*) FILTER(WHERE status='pending' AND created_at<=clock_timestamp()-$1*interval '1 second'
+   count(*) FILTER(WHERE status='pending' AND greatest(created_at,operator_alert_at)<=clock_timestamp()-$1*interval '1 second'
     OR status='processing' AND lease_until<=clock_timestamp())::integer AS backlogged,
    min(created_at) FILTER(WHERE status IN('pending','processing')) AS oldest FROM email_outbox GROUP BY status`,[queueWarning]),
   pool.query(`SELECT status,count(*)::integer AS count,

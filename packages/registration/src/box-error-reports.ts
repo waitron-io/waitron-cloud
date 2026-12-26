@@ -180,12 +180,14 @@ export class BoxErrorReports{
      try{
       const {rows:[business]}=await client.query(`SELECT b.country_code FROM venues v LEFT JOIN legal_businesses b ON b.id=v.legal_business_id WHERE v.id=$1`,[initial.venue_id]);
       const item={country:business.country_code,environment:venue.environment,code:report.code};
-      await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify(item)]);
-      const known=await client.query(`SELECT 1 FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id
+      const known=()=>client.query(`SELECT 1 FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id
        JOIN venues v ON v.id=i.venue_id LEFT JOIN legal_businesses b ON b.id=v.legal_business_id
        WHERE r.kind='automatic' AND r.environment=$1 AND r.code=$2 AND b.country_code IS NOT DISTINCT FROM $3 LIMIT 1`,
        [item.environment,item.code,item.country]);
-      if(!known.rowCount)await this.#notify(client,item);
+      if(!(await known()).rowCount){
+       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify(item)]);
+       if(!(await known()).rowCount)await this.#notify(client,item);
+      }
      }catch{
       await client.query('ROLLBACK TO automatic_notice');
       console.warn('Cloud automatic error notice failed');

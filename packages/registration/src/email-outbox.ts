@@ -227,7 +227,11 @@ export class EmailOutbox {
       FROM email_outbox WHERE operator_alert_at IS NOT NULL ORDER BY operator_alert_at DESC LIMIT 1 FOR UPDATE`);
     if(last?.future){
       const message=this.open(last);
-      if(!validAutomaticNotice(message)||message.accountId!==recipient.accountId)throw Error('Invalid automatic notice');
+      if(!validAutomaticNotice(message)||normaliseEmail(recipient.email)!==recipient.email||
+        (recipient.locale!==undefined&&!validLocale(recipient.locale)))throw Error('Invalid automatic notice');
+      message.email=recipient.email;
+      message.accountId=recipient.accountId;
+      message.locale=recipient.locale??'en';
       message.codes.push(item);
       if(!validAutomaticNotice(message))throw Error('Invalid automatic code');
       await client.query('UPDATE email_outbox SET key_id=$2,payload=$3 WHERE id=$1',

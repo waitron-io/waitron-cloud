@@ -293,9 +293,12 @@ test('automatic notices queue once across boxes and versions and group later cod
    locale:'en',accountId:f.box.accountId,event:'automatic_codes',codes:[{country:'ES',environment:'test',code:first.code}],
   });
   await f.db.pool.query("UPDATE email_outbox SET status='sent',finished_at=now(),payload=NULL,key_id=NULL WHERE id=$1",[rows[0].id]);
-  for(const code of ['network.failed','storage.failed'])assert.equal((await f.send(report('2.0.0',code))).status,200);
+  assert.equal((await f.send(report('2.0.0','network.failed'))).status,200);
+  await f.db.pool.query("UPDATE cloud_credentials SET email='updated@example.test' WHERE account_id=$1",[f.box.accountId]);
+  assert.equal((await f.send(report('2.0.0','storage.failed'))).status,200);
   const grouped=await notices();assert.equal(grouped.length,2);
   assert.equal(grouped[1].available_at-rows[0].available_at,3600000);
+  assert.equal(f.db.outbox.open(grouped[1]).email,'updated@example.test');
   assert.deepEqual(Reflect.get(f.db.outbox.open(grouped[1]),'codes'),['network.failed','storage.failed'].map(code=>({country:'ES',environment:'test',code})));
  }finally{await f.db.close();}
 });
@@ -308,4 +311,18 @@ test('automatic notices keep the report when mail cannot be queued',async()=>{
   assert.equal((await f.send(report())).status,200);
   assert.equal((await f.db.pool.query("SELECT code FROM installation_error_reports WHERE code='storage.disk_full'")).rows[0].code,'storage.disk_full');
  }finally{await f.db.close();}
+});
+
+test('a known code can be reported while another box holds the first notice lock',async()=>{
+ const f=await fixture(true),holder=await f.db.secondPool.connect();try{
+  const other=await connectedVenue(f.db,f.issuer,origin);
+  assert.equal((await f.send(report())).status,200);
+  await holder.query('BEGIN');
+  await holder.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify({country:'ES',environment:'test',code:report().code})]);
+  const pending=f.send(report(),other);
+  try{
+   const deadline=new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('known code waited for first notice')),2500).unref());
+   assert.equal((await Promise.race([pending,deadline])).status,200);
+  }finally{await holder.query('ROLLBACK');await pending;}
+ }finally{holder.release();await f.db.close();}
 });

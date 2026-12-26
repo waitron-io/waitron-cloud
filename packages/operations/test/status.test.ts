@@ -161,3 +161,16 @@ test('legacy_rows_never_drive_default_or_healthy: operations storage requires cu
   assert.equal(storage.healthy,0);assert.equal(storage.pending,1);
  }finally{await server.close();}
 });
+
+test('scheduled operator mail becomes backlogged only after its scheduled time and warning period',async()=>{
+ const id=randomUUID(),server=await healthy();
+ try{
+  await db.pool.query(`INSERT INTO email_outbox(id,kind,key_id,payload,created_at,expires_at,available_at,operator_alert_at)
+   VALUES($1,'operator_notice','test',$2,now()-interval '1 hour',now()+interval '1 day',now()+interval '10 minutes',now()+interval '10 minutes')`,
+   [id,Buffer.from('synthetic')]);
+  const backlog=async()=>(await operationsStatus(db.pool,{controlApiUrl:server.url})).components.email.backlogged;
+  assert.equal(await backlog(),0);
+  await db.pool.query("UPDATE email_outbox SET available_at=now()-interval '6 minutes',operator_alert_at=now()-interval '6 minutes' WHERE id=$1",[id]);
+  assert.equal(await backlog(),1);
+ }finally{await server.close();}
+});
