@@ -35,12 +35,13 @@ beforeEach(async()=>{
  await resetSchema(db.pool);
  box=await connectedVenue(db,issuer,origin);
  await db.pool.query("UPDATE venues SET display_name='Café Sol' WHERE id=$1",[box.venueId]);
- proof=box.proof('configuration',{servicesVersion:2,managementOrigin:'https://box.local:3000'},randomUUID(),box.lease);
+ proof=link();
  await new InstallationStore(db.pool,issuer,origin).execute('configuration',proof);
  owner=await transaction(db.pool,client=>createSession(client,box.accountId));
  app=accountApp();
 });
 
+const link=(lease=box.lease)=>box.proof('configuration',{servicesVersion:2,managementOrigin:'https://box.local:3000'},randomUUID(),lease);
 function request(action:'preview'|'approve',body:object=proof,headers:Record<string,string>={},target=app) {
  return target.request(`${origin}/api/account/staff-email/${action}`,{method:'POST',headers:{origin,cookie:`__Host-cloud_session=${owner.token}`,
   'x-csrf-token':owner.csrfToken,'content-type':'application/json',...headers},body:JSON.stringify(body)},bindings);
@@ -69,7 +70,12 @@ test('staff email preview is private and only explicit approval writes a grant',
  assert.equal(approval.status,200,await approval.clone().text());
  assert.equal((await approval.json()).revision,1);
  assert.equal(await grantCount(),1);
- const staleApproval=await request('approve',{...proof,...consent});
+ const usedLink=await request('approve',{...proof,...consent,expectedRevision:1});
+ assert.equal(usedLink.status,400);
+ assert.deepEqual(await usedLink.json(),{error:'origin_unverified'});
+ const next=link();
+ await configuration(next);
+ const staleApproval=await request('approve',{...next,...consent});
  assert.equal(staleApproval.status,409);
  assert.deepEqual(await staleApproval.json(),{error:'grant_conflict'});
 });

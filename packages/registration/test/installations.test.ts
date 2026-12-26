@@ -352,13 +352,13 @@ test('a live box states only a private address, and a public one reads as none s
 });
 test('a live permission reads off when it no longer holds',async()=>{
   const lease=await liveLease(),reader=withRelay();
-  const proof=request(a,'configuration',lease,{servicesVersion:2,managementOrigin:'https://waitron.local:3000'});
+  const link=()=>request(a,'configuration',lease,{servicesVersion:2,managementOrigin:'https://waitron.local:3000'}),proof=link();
   await reader.execute('configuration',proof);
   const {id}=await privateRelayStore().approveAfterSetup(session.token,session.csrfToken,proof,
     {consent:true,consentVersion:liveConsentVersion,expectedRevision:0,expectedRevoked:false});
   const hint={id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z'};
   const on={version:1,grant:{...hint,enabled:true,remoteLinks:true,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true}},off={version:1,grant:{...hint,enabled:false}};
-  const read=async(target=reader)=>(await target.execute('configuration',proof)).emailRelay;
+  const read=async(target=reader)=>(await target.execute('configuration',link())).emailRelay;
   assert.deepEqual(await read(),on);
   assert.deepEqual(await read(withRelay('fixture-v2')),on);
   assert.deepEqual(await read(store),off);

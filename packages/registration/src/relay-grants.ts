@@ -153,6 +153,9 @@ async function hasPaidAllowance(client:PoolClient):Promise<boolean>{
  catch(error){if(error instanceof AllowanceError&&error.code==='allowance_unavailable')return false;throw error;}
 }
 function liveInstallation(row:InstallationRow,time:number){if(!row.lease_expires_at||row.lease_expires_at.getTime()<=time)fail('grant_unavailable');}
+/** How long the box's link to the approval page counts. */
+const afterSetupLinkMs=900_000;
+
 async function lockGrant(client:PoolClient,installationId:string){
  // Serialize first approval too; there is no grant row to lock until it is created.
  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-grant:'||$1,0))",[installationId]);
@@ -242,27 +245,29 @@ export class RelayGrantStore {
   if(installation.setup_pairing_account_id!==null)fail('grant_unavailable');
   const prior=approving?await lockGrant(client,installation.id):
    (await client.query<GrantRow>('SELECT * FROM relay_grants WHERE installation_id=$1',[installation.id])).rows[0];
-  const operation=(await client.query('SELECT digest FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[installation.id,claims.operationId])).rows[0];
+  const operation=(await client.query('SELECT digest,created_at FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[installation.id,claims.operationId])).rows[0];
   const digest=createHash('sha256').update(JSON.stringify(['configuration',claims.body])).digest('hex');
   await session(client,token,csrfToken);
   const time=await now(client);
   const live=installation.environment==='production',expiresAt=live?liveExpiresAt:setupExpiresAt;
   if(!expiresAt||Date.parse(expiresAt)<=time)fail('relay_disabled');
   liveInstallation(installation,time);
-  if(operation?.digest!==digest)fail('origin_unverified');
+  // The link counts from Cloud's own record of the box asking, and not after a later withdrawal.
+  const asked:number=operation?.created_at.getTime();
+  if(operation?.digest!==digest||time-asked>afterSetupLinkMs||(prior?.revoked_at&&asked<=prior.revoked_at.getTime()))fail('origin_unverified');
   let managementOrigin:string;
   try{
    managementOrigin=JSON.parse(claims.body).managementOrigin;
-   testRelayOriginProof(testOrigin,installation,managementOrigin,proof,time);
+   testRelayOriginProof(testOrigin,installation,managementOrigin,proof,asked);
   }catch{fail('origin_unverified');}
-  return {actor,installation,prior,time,live,expiresAt,consentVersion:currentConsentVersion(installation.environment,consentVersion),managementOrigin,issuedAt:claims.issuedAt};
+  return {actor,installation,prior,time,live,expiresAt,consentVersion:currentConsentVersion(installation.environment,consentVersion),managementOrigin,asked,operationId:claims.operationId,digest};
  }
  async previewAfterSetup(token:string,csrfToken:string,proof:SignedEnvelope){
   return transaction(this.#pool,async client=>{
-   const {installation,prior,live,expiresAt,consentVersion,issuedAt}=await this.#afterSetupAuthority(client,token,csrfToken,proof,false);
+   const {installation,prior,live,expiresAt,consentVersion,asked}=await this.#afterSetupAuthority(client,token,csrfToken,proof,false);
    // Read the name only here so grant authority also works against older upgrade schemas.
    const venue=(await client.query<{display_name:string|null}>('SELECT display_name FROM venues WHERE id=$1',[installation.venue_id])).rows[0]!;
-   return {venueName:venue.display_name,...(live?{}:{pilotEndsAt:expiresAt}),proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
+   return {venueName:venue.display_name,...(live?{}:{pilotEndsAt:expiresAt}),proofExpiresAt:new Date(asked+afterSetupLinkMs).toISOString(),
     consentVersion,revision:prior?.revision??0,revoked:!!prior?.revoked_at};
   });
  }
@@ -271,10 +276,12 @@ export class RelayGrantStore {
   if(!exact(consent,['consent','consentVersion','expectedRevision','expectedRevoked'])||consent.consent!==true||![config.consentVersion,liveConsentVersion].includes(consent.consentVersion)
    ||!Number.isSafeInteger(consent.expectedRevision)||consent.expectedRevision<0||consent.expectedRevision>=2147483647||typeof consent.expectedRevoked!=='boolean')fail('invalid_input');
   return transaction(this.#pool,async client=>{
-   const {actor,installation,prior,time,live,expiresAt,consentVersion,managementOrigin}=await this.#afterSetupAuthority(client,token,csrfToken,proof,true);
+   const {actor,installation,prior,time,live,expiresAt,consentVersion,managementOrigin,operationId,digest}=await this.#afterSetupAuthority(client,token,csrfToken,proof,true);
    if(consent.consentVersion!==consentVersion)fail('invalid_input');
    // Revocation leaves the revision unchanged, so consent binds both fields.
    if((prior?.revision??0)!==consent.expectedRevision||!!prior?.revoked_at!==consent.expectedRevoked)fail('grant_conflict');
+   // No message has this digest, so the link is used and its message cannot be recorded again.
+   if(!(await client.query("UPDATE installation_operations SET digest='approved' WHERE installation_id=$1 AND operation_id=$2 AND digest=$3",[installation.id,operationId,digest])).rowCount)fail('origin_unverified');
    if(prior?.enabled&&!prior.revoked_at&&prior.expires_at.getTime()>time){
     // One owner per organisation: a live permission from another account is a former owner's, which the current owner replaces.
     const sameAccount=prior.account_id===actor.accountId;

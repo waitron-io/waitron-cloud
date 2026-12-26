@@ -321,30 +321,39 @@ async function completedBox(environment:'test'|'production'='test') {
  const cloudOrigin='https://cloud.example.test',issuedAt=Date.now();
  const setupExpiresAt=new Date(issuedAt+600_000).toISOString();
  const testOrigin={environment:'test',origin:cloudOrigin,trusted:createLeaseTrust(issuer)};
- const lease=issuer.issue({origin:cloudOrigin,leaseId:randomUUID(),installationId:installation,venueId,publicKey,environment,issuedAt,expiresAt:issuedAt+3600_000});
- async function configuration(body='{"servicesVersion":2,"managementOrigin":"https://box.local:3000"}',recorded=true,time=issuedAt) {
-  const operationId=randomUUID();
+ const leaseFrom=(time:number,lasts=3600_000)=>issuer.issue({origin:cloudOrigin,leaseId:randomUUID(),installationId:installation,venueId,publicKey,environment,issuedAt:time,expiresAt:time+lasts});
+ const currentLease=leaseFrom(issuedAt);
+ async function configuration(body='{"servicesVersion":2,"managementOrigin":"https://box.local:3000"}',recorded=true,time=issuedAt,operationId=randomUUID(),lease=currentLease) {
   const payload=encodeMachine({origin:cloudOrigin,action:'configuration',installationId:installation,operationId,issuedAt:time,lease:JSON.stringify(lease),body});
   if(recorded)await pool.query("INSERT INTO installation_operations(installation_id,operation_id,digest,result) VALUES($1,$2,$3,'{}')",
    [installation,operationId,createHash('sha256').update(JSON.stringify(['configuration',body])).digest('hex')]);
   return {payload:payload.toString('base64url'),signature:sign(null,payload,keys.privateKey).toString('base64url')};
  }
+ /** A link the box asked for `age` ago, whose lease lasted `leaseLasts` from then. */
+ async function askedAgo(age:number,leaseLasts?:number,operationId=randomUUID()){
+  const time=Date.now()-age,link=await configuration(undefined,true,time,operationId,leaseFrom(time,leaseLasts));
+  const {rows:[row]}=await pool.query("UPDATE installation_operations SET created_at=clock_timestamp()-$2*interval '1 millisecond' WHERE operation_id=$1 RETURNING created_at",[operationId,age]);
+  return {link,askedAt:row.created_at as Date};
+ }
  const s=store(configured({testOrigin,...(environment==='test'?{setupExpiresAt}:{})}));
- const proof=await configuration();
- return {s,proof,configuration,setupExpiresAt,issuedAt,testOrigin};
+ const {link:proof,askedAt}=await askedAgo(0);
+ const proofExpiresAt=new Date(askedAt.getTime()+900_000).toISOString();
+ return {s,proof,proofExpiresAt,configuration,askedAgo,issuedAt,setupExpiresAt,testOrigin};
 }
 
 test('post-setup owner can preview without writing and approve a classic pairing once',async()=>{
- const {s,proof,setupExpiresAt,issuedAt}=await completedBox();
+ const {s,proof,proofExpiresAt,configuration,setupExpiresAt}=await completedBox();
  const preview=await s.previewAfterSetup(session.token,session.csrfToken,proof);
- assert.deepEqual(preview,{venueName:'Café de prueba',pilotEndsAt:setupExpiresAt,proofExpiresAt:new Date(issuedAt+60_000).toISOString(),
+ assert.deepEqual(preview,{venueName:'Café de prueba',pilotEndsAt:setupExpiresAt,proofExpiresAt,
   consentVersion:'local-owner-v1',revision:0,revoked:false});
  assert.equal((await pool.query('SELECT count(*) FROM relay_grants')).rows[0].count,'0');
  const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
  assert.deepEqual(first,{id:first.id,revision:1,enabled:true,expiresAt:setupExpiresAt});
- const refreshed=await s.previewAfterSetup(session.token,session.csrfToken,proof);
+ await code(s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision:1}),'origin_unverified');
+ const next=await configuration();
+ const refreshed=await s.previewAfterSetup(session.token,session.csrfToken,next);
  assert.equal(refreshed.revision,1);
- assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision:1}),first);
+ assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,next,{...afterSetupConsent,expectedRevision:1}),first);
  assert.deepEqual((await pool.query('SELECT account_id,management_origin FROM relay_grants')).rows,
   [{account_id:account,management_origin:afterSetupOrigin}]);
 });
@@ -372,6 +381,60 @@ test('post-setup approval requires the recorded private configuration proof whil
  await code(s.previewAfterSetup(session.token,session.csrfToken,proof),'grant_unavailable');
 });
 
+test('a link counts for 15 minutes from the box asking, also when its lease ended meanwhile',async()=>{
+ const {s,askedAgo}=await completedBox();
+ const late=await askedAgo(901_000);
+ await code(s.previewAfterSetup(session.token,session.csrfToken,late.link),'origin_unverified');
+ await code(s.approveAfterSetup(session.token,session.csrfToken,late.link,afterSetupConsent),'origin_unverified');
+ const good=await askedAgo(840_000,120_000);
+ assert.equal((await s.previewAfterSetup(session.token,session.csrfToken,good.link)).proofExpiresAt,new Date(good.askedAt.getTime()+900_000).toISOString());
+ assert.equal((await s.approveAfterSetup(session.token,session.csrfToken,good.link,afterSetupConsent)).revision,1);
+});
+
+test('the same number signed again does not start the 15 minutes again',async()=>{
+ const {s,configuration,askedAgo}=await completedBox(),operationId=randomUUID();
+ await askedAgo(1200_000,undefined,operationId);
+ const again=await configuration(undefined,false,Date.now(),operationId);
+ await code(s.previewAfterSetup(session.token,session.csrfToken,again),'origin_unverified');
+ await code(s.approveAfterSetup(session.token,session.csrfToken,again,afterSetupConsent),'origin_unverified');
+});
+
+test('a link agrees once and never after a withdrawal',async()=>{
+ const {s,proof,configuration}=await completedBox(),second=await configuration(),unused=await configuration();
+ const agree=(link:typeof proof,expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,link,{...afterSetupConsent,expectedRevision,expectedRevoked});
+ const refused=async(link:typeof proof,revoked:boolean)=>{
+  await code(s.previewAfterSetup(session.token,session.csrfToken,link),'origin_unverified');
+  await code(agree(link,1,revoked),'origin_unverified');
+ };
+ const first=await agree(proof,0);
+ await refused(proof,false);
+ // The permission is already on, so nothing changes, but this link is used too.
+ assert.deepEqual(await agree(second,1),first);
+ await refused(second,false);
+ await s.revoke(session.token,session.csrfToken,first.id);
+ for(const link of [proof,second,unused])await refused(link,true);
+ const fresh=await configuration();
+ assert.equal((await s.previewAfterSetup(session.token,session.csrfToken,fresh)).revoked,true);
+ assert.deepEqual(await agree(fresh,1,true),{...first,revision:2});
+});
+
+test('two presses of one link agree once',async()=>{
+ const {s,proof}=await completedBox();
+ const presses=await Promise.allSettled([0,1].map(()=>s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent)));
+ assert.deepEqual(presses.map(press=>press.status==='fulfilled'?press.value.revision:press.reason.code).sort(),[1,'origin_unverified']);
+ assert.deepEqual((await pool.query('SELECT revision FROM relay_grants')).rows,[{revision:1}]);
+});
+
+test('a refused press leaves the link usable',async()=>{
+ const {s,proof,setupExpiresAt}=await completedBox(),existing=await approve();
+ const agree=(expectedRevision:number)=>s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision});
+ await code(agree(0),'grant_conflict');
+ await pool.query("UPDATE relay_grants SET public_key='different-key'");
+ await code(agree(1),'grant_conflict');
+ await pool.query('UPDATE relay_grants SET public_key=(SELECT public_key FROM installations WHERE id=$1)',[installation]);
+ assert.deepEqual(await agree(1),{id:existing.id,revision:2,enabled:true,expiresAt:setupExpiresAt});
+});
+
 test('post-setup approval refuses a stopped relay and a missing or ended pilot',async()=>{
  const {s,proof,testOrigin}=await completedBox();
  for(const setupExpiresAt of [undefined,'2000-01-01T00:00:00.000Z']){
@@ -388,10 +451,10 @@ test('post-setup approval refuses a stopped relay and a missing or ended pilot',
 });
 
 test('post-setup approval preserves a revocation after preview and accepts fresh consent',async()=>{
- const {s,proof}=await completedBox();
- const approveBoxes=(expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,expectedRevision,expectedRevoked});
+ const {s,configuration}=await completedBox();
+ const approveBoxes=async(expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,await configuration(),{...afterSetupConsent,expectedRevision,expectedRevoked});
  const first=await approveBoxes(0);
- const preview=await s.previewAfterSetup(session.token,session.csrfToken,proof);
+ const preview=await s.previewAfterSetup(session.token,session.csrfToken,await configuration());
  const blocker=await pool.connect();
  let pending:ReturnType<typeof approveBoxes>|undefined;
  try {
@@ -409,7 +472,7 @@ test('post-setup approval preserves a revocation after preview and accepts fresh
   await Promise.allSettled([pending]);
  }
  assert.equal((await pool.query('SELECT revision FROM relay_grants WHERE id=$1',[first.id])).rows[0].revision,1);
- const revoked=await s.previewAfterSetup(session.token,session.csrfToken,proof);
+ const revoked=await s.previewAfterSetup(session.token,session.csrfToken,await configuration());
  assert.equal(revoked.revoked,true);
  assert.deepEqual(await approveBoxes(revoked.revision,revoked.revoked),{...first,revision:2});
  await pool.query("UPDATE relay_grants SET created_at=clock_timestamp()-interval '2 seconds',expires_at=clock_timestamp()-interval '1 second' WHERE id=$1",[first.id]);
@@ -428,12 +491,13 @@ test('post-setup approval replaces an old signed box address with fresh consent'
 });
 
 test('post-setup approval replaces an old consent version with fresh consent',async()=>{
- const {s,proof,testOrigin,setupExpiresAt}=await completedBox();
+ const {s,proof,configuration,testOrigin,setupExpiresAt}=await completedBox();
  const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
  const consentVersion='local-owner-v2';
  const updatedStore=store(configured({testOrigin,setupExpiresAt,consentVersion}));
- const preview=await updatedStore.previewAfterSetup(session.token,session.csrfToken,proof);
- const updated=await updatedStore.approveAfterSetup(session.token,session.csrfToken,proof,{...afterSetupConsent,consentVersion,expectedRevision:preview.revision});
+ const next=await configuration();
+ const preview=await updatedStore.previewAfterSetup(session.token,session.csrfToken,next);
+ const updated=await updatedStore.approveAfterSetup(session.token,session.csrfToken,next,{...afterSetupConsent,consentVersion,expectedRevision:preview.revision});
  assert.deepEqual(updated,{...first,revision:2});
  assert.equal((await pool.query('SELECT consent_version FROM relay_grants WHERE id=$1',[first.id])).rows[0].consent_version,consentVersion);
 });
@@ -463,15 +527,16 @@ async function changeOwner(){
 }
 
 test('a live owner approves once, without an end date',async()=>{
- const {s,proof,issuedAt,testOrigin}=await completedBox('production');
- const expected={venueName:'Café de prueba',proofExpiresAt:new Date(issuedAt+60_000).toISOString(),consentVersion:'live-2026-12-25',revision:0,revoked:false};
+ const {s,proof,proofExpiresAt,configuration,testOrigin}=await completedBox('production');
+ const expected={venueName:'Café de prueba',proofExpiresAt,consentVersion:'live-2026-12-25',revision:0,revoked:false};
  assert.deepEqual(await s.previewAfterSetup(session.token,session.csrfToken,proof),expected);
  const ended=store(configured({testOrigin,setupExpiresAt:'2000-01-01T00:00:00.000Z'}));
  assert.deepEqual(await ended.previewAfterSetup(session.token,session.csrfToken,proof),expected);
  assert.equal((await pool.query('SELECT 1 FROM relay_grants')).rowCount,0);
  const first=await ended.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
  assert.deepEqual(first,{id:first.id,revision:1,enabled:true,expiresAt:liveEnd});
- assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),first);
+ await code(s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),'origin_unverified');
+ assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,await configuration(),liveConsent(1)),first);
  assert.deepEqual((await pool.query('SELECT account_id,environment,management_origin,consent_version,origin_verified_until FROM relay_grants')).rows,
   [{account_id:account,environment:'production',management_origin:afterSetupOrigin,consent_version:'live-2026-12-25',origin_verified_until:new Date(liveEnd)}]);
 });
@@ -487,20 +552,21 @@ test('live and practice agree to their own version',async()=>{
 });
 
 test('a newer agreement replaces a live one',async()=>{
- const {s,proof}=await completedBox('production');
+ const {s,proof,configuration}=await completedBox('production');
  const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
  await pool.query("UPDATE relay_grants SET consent_version='live-old'");
- assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),{...first,revision:2});
+ assert.deepEqual(await s.approveAfterSetup(session.token,session.csrfToken,await configuration(),liveConsent(1)),{...first,revision:2});
  assert.equal((await pool.query('SELECT consent_version FROM relay_grants')).rows[0].consent_version,liveConsentVersion);
 });
 
 test('a new owner replaces the permission of a former live owner',async()=>{
- const {s,proof}=await completedBox('production');
+ const {s,proof,configuration}=await completedBox('production');
  const first=await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
  await changeOwner();
- await code(s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),'grant_unavailable');
- await code(s.approveAfterSetup(otherSession.token,otherSession.csrfToken,proof,liveConsent()),'grant_conflict');
- assert.deepEqual(await s.approveAfterSetup(otherSession.token,otherSession.csrfToken,proof,liveConsent(1)),{...first,revision:2});
+ const next=await configuration();
+ await code(s.approveAfterSetup(session.token,session.csrfToken,next,liveConsent(1)),'grant_unavailable');
+ await code(s.approveAfterSetup(otherSession.token,otherSession.csrfToken,next,liveConsent()),'grant_conflict');
+ assert.deepEqual(await s.approveAfterSetup(otherSession.token,otherSession.csrfToken,next,liveConsent(1)),{...first,revision:2});
  assert.deepEqual((await pool.query('SELECT account_id,revision FROM relay_grants')).rows,[{account_id:otherAccount,revision:2}]);
 });
 
@@ -511,8 +577,9 @@ test('a live restaurant cannot have a second owner',async()=>{
 });
 
 test('a live permission for another key, restaurant or organisation stays',async()=>{
- const {s,proof}=await completedBox('production');
+ const {s,proof,configuration}=await completedBox('production');
  await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
+ const next=await configuration();
  const {rows:[{venue_id:otherVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[secondInstallation]);
  const {rows:[{venue_id:foreignVenue}]}=await pool.query('SELECT venue_id FROM installations WHERE id=$1',[foreignInstallation]);
  const {rows:[saved]}=await pool.query('SELECT * FROM relay_grants');
@@ -520,7 +587,7 @@ test('a live permission for another key, restaurant or organisation stays',async
   'foreign venue and organisation':{venue_id:foreignVenue,organisation_id:otherOrg}})){
   const grant={...saved,...change};
   await pool.query('UPDATE relay_grants SET public_key=$2,venue_id=$3,organisation_id=$4 WHERE id=$1',[grant.id,grant.public_key,grant.venue_id,grant.organisation_id]);
-  await assert.rejects(s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent(1)),{code:'grant_conflict'},field);
+  await assert.rejects(s.approveAfterSetup(session.token,session.csrfToken,next,liveConsent(1)),{code:'grant_conflict'},field);
   assert.deepEqual((await pool.query('SELECT * FROM relay_grants')).rows,[grant],field);
  }
 });
@@ -577,12 +644,12 @@ async function monthlyPractice(){
  return ()=>reserve(s,grant);
 }
 async function liveBox(){
- const {s,proof}=await completedBox('production');
+ const {s,proof,configuration}=await completedBox('production');
  const grant=await s.approveAfterSetup(session.token,session.csrfToken,proof,liveConsent());
  const {rows:[{public_key:publicKey}]}=await pool.query('SELECT public_key FROM installations WHERE id=$1',[installation]);
  const send=(intent:'free-submit'|'paid-submit'|'status'|'handoff'='free-submit',messageId=randomUUID(),permission:{id:string;revision:number}=grant)=>
   transaction(pool,c=>s.reserve(c,{installationId:installation,publicKey},reservation(permission,messageId),intent));
- return {s,proof,grant,send};
+ return {s,configuration,grant,send};
 }
 
 test('every kind of a live restaurant is accepted and recorded',async()=>{
@@ -647,13 +714,13 @@ test("live staff emails and practice's number are apart",async()=>{
 });
 
 test('an old agreement or a replaced permission sends nothing',async()=>{
- const {s,proof,grant,send}=await liveBox();
+ const {s,configuration,grant,send}=await liveBox();
  await pool.query("UPDATE relay_grants SET consent_version='live-old'");
  for(const intent of ['free-submit','paid-submit'] as const)await code(send(intent),'grant_unavailable');
  await pool.query('UPDATE relay_grants SET consent_version=$1',[liveConsentVersion]);
  await changeOwner();
  await code(send(),'grant_unavailable');
- const next=await s.approveAfterSetup(otherSession.token,otherSession.csrfToken,proof,liveConsent(1));
+ const next=await s.approveAfterSetup(otherSession.token,otherSession.csrfToken,await configuration(),liveConsent(1));
  await code(send('free-submit',randomUUID(),grant),'grant_unavailable');
  assert.equal((await pool.query('SELECT 1 FROM relay_reservations')).rowCount,0);
  assert.equal((await send('paid-submit',randomUUID(),next)).accountId,otherAccount);
