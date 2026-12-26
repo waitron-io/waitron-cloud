@@ -112,8 +112,9 @@ Send the existing signed `configuration` action to
 `POST /api/installations/configuration` with the exact body `{"servicesVersion":2}`.
 Its reply includes `emailRelay: {version: 1, grant: null}` or a grant with
 `id`, `revision`, `expiresAt`, `enabled`, optional `paid: true` and, only beside it,
-`collectionMail: true` ([collection emails](#collection-order-emails)) and
-`dailyReportStuckOrders: true` ([daily reports](#daily-reports-and-invoices)).
+`collectionMail: true` ([collection emails](#collection-order-emails)),
+`dailyReportStuckOrders: true` ([daily reports](#daily-reports-and-invoices)) and
+`invoiceBranding: true` ([invoice emails](#daily-reports-and-invoices)).
 The service array keeps its existing
 version-2 meaning; `emailRelay` is outside that array. A body of `{}` and ordinary
 renewal keep their existing shapes.
@@ -570,6 +571,21 @@ just for the request body. If the deadline expires, the reader returns
 `408 invalid_input`. Cloud checks the detached PDF against the signed length and
 hash on submit, replay and before handoff. The queue clears ciphertext when
 delivery reaches a terminal state.
+
+When `emailRelay.grant.invoiceBranding` is true, you can send either or both of these fields.
+
+- Set `facts.privacy.issuerName` to the company printed on the invoice. The privacy
+  notice uses that name. Omit it to use the sender’s display name.
+- Put `length` and lowercase hex `sha256` in the signed `logo` object and send
+  the PNG as standard base64 in a separate `logo` field alongside `attachment`.
+  Cloud checks the length and hash at the same points as the PDF. It checks the PNG
+  signature and header dimensions (2–448 pixels wide and 2–72 high) without decoding
+  the image. Send at most 98,304 bytes before encoding. The inline image displays at
+  half size, rounded down. The sender’s name stays in the text.
+
+At both limits the two base64 strings together take 1,529,176 bytes in the queue
+before message metadata and encryption overhead. Omit the logo first when space is tight.
+If the grant lacks this flag, omit both fields and send the PDF as usual.
 
 The daily email shows gross sales first, then the missing orders if any, bills closed (count and total),
 payments received, tips and deferred payments. It always includes the verified dated link.

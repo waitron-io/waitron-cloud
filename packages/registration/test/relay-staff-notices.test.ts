@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {paidRelayMessage, relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
 import {securityChanges} from '../src/relay-staff-notices.ts';
 import {relayTemplate} from '../src/relay-smtp.ts';
-import {dailyReportTotals, invoice} from './fixtures/paid-relay.ts';
+import {dailyReportTotals, invoice, invoiceLogo} from './fixtures/paid-relay.ts';
 
 const at = '2026-01-02T00:15:00.000Z';
 const common = {
@@ -791,4 +791,16 @@ test('negative corrections and takings use a minus sign kept with the amount', (
  const takings = relayTemplate({...report, managementOrigin});
  assert.ok(takings.text.includes('Payments received  −\u2060€10.00'));
  assert.ok(takings.html!.includes('>−\u2060€10.00</td>'));
+});
+
+test('invoice handoff verifies the inline logo and halves its dimensions', () => {
+ const {body, detached} = invoice({...common, locale: 'en', token: ''});
+ const {proof, logo} = invoiceLogo();
+ const mail = {...body, logo: proof, detached: {...detached, logo}, managementOrigin: 'https://manage.example.test'};
+ const rendered = relayTemplate(mail);
+ assert.match(rendered.html!, /src="cid:logo@waitron" alt="" width="223" height="35"/);
+ assert.match(rendered.text, /^Cafe Norte\n/);
+ assert.equal(rendered.attachments![1]!.cid, 'logo@waitron');
+ assert.deepEqual(rendered.attachments![1]!.content, Buffer.from(logo, 'base64'));
+ assert.throws(() => relayTemplate({...mail, detached: {...detached, logo: invoiceLogo(446).logo}}), RelayMessageError);
 });

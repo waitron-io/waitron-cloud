@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import {randomBytes,randomUUID,createHash} from 'node:crypto';
 import {after,before,beforeEach,test} from 'node:test';
 import {RelayGrantStore} from '../../registration/src/relay-grants.ts';
-import {invoice} from '../../registration/test/fixtures/paid-relay.ts';
+import {invoice, invoiceLogo} from '../../registration/test/fixtures/paid-relay.ts';
 import {relayFixture} from './fixtures/relay.ts';
 let f:Awaited<ReturnType<typeof relayFixture>>;
 before(async()=>{f=await relayFixture();});after(async()=>f?.close());
@@ -325,4 +325,23 @@ test('paid invoice binds detached bytes before reserving and before replay', asy
  const named = {...body, messageId: randomUUID(), facts: {...body.facts, privacy}};
  const result = await paid.request('submit', {...venue.proof('email-submit', named), ...detached});
  assert.equal(result.status, 202, result.text);
+ const bill = invoice({...venue.body, messageId: randomUUID()}, Buffer.alloc(1048576));
+ const {proof, logo} = invoiceLogo(448, 72);
+ const signed = venue.proof('email-submit', {...bill.body, logo: proof});
+ const changed = invoiceLogo().logo;
+ for (const invalid of [{...signed, ...bill.detached}, {...envelope, ...detached, logo},
+  {...signed, ...bill.detached, logo: changed},
+  ...[invoiceLogo(2, 2, 33, 0), invoiceLogo(449), invoiceLogo(2, 1), invoiceLogo(2, 2, 98305)].map(image => ({
+   ...venue.proof('email-submit', {...body, messageId: randomUUID(), logo: image.proof}),
+   ...detached, logo: image.logo,
+  }))]) {
+  const refused = await paid.request('submit', invalid);
+  assert.equal(refused.status, 400, refused.text);
+ }
+ await expectNoExtraDebit(2);
+ const branded = await paid.request('submit', {...signed, logo, ...bill.detached});
+ assert.equal(branded.status, 202, branded.text);
+ assert.equal((await paid.request('submit', {...signed, ...bill.detached, logo: changed})).status, 400);
+ assert.equal((await paid.request('submit', {...signed, ...bill.detached, logo})).status, 200);
+ await expectNoExtraDebit(3);
 });
