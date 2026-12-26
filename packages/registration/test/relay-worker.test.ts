@@ -34,13 +34,13 @@ test('two workers deliver two accounts exactly once and retain one debit and tom
  const status=await one.status();assert.equal(status.counts.accepted,2);assert.equal(status.attempts,2);
  for(const secret of [aa.recipient,aa.code,aa.messageId,a.account,bb.recipient])assert.ok(!JSON.stringify(status).includes(secret));
 });
-test('all three templates use the verified origin, fixed sender and bounded structured fields',async t=>{
+test('all three templates use the box’s address, fixed sender and bounded structured fields',async t=>{
  const f=await setup(t),s=await smtp(t),v=await f.venue(),worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
  for(const kind of ['invitation','password_reset','email_change']){
   const body=await v.submit({class:kind,locale:kind==='invitation'?'en':'es'});await worker.runOnce();const raw=readable(s.captured.at(-1)!);
   assert.match(raw,/From: Waitron <relay@example.test>/);assert.ok(raw.includes(body.recipient));
-  if(kind==='email_change'){assert.ok(raw.includes('123456'));assert.ok(raw.includes('https://manage.example.test/'));}
-  else {assert.ok(raw.includes('https://manage.example.test/manage/account?'));assert.ok(raw.includes(body.token));assert.ok(raw.includes(`purpose=${kind}`));}
+  assert.ok(raw.includes(body.code));
+  assert.deepEqual(raw.match(/https?:\/\/[^\s]+/g),{invitation:['https://manage.example.test'],password_reset:null,email_change:['https://manage.example.test/']}[kind]);
   assert.ok(!raw.includes('Content-Type: text/html'));
  }
 });
@@ -65,22 +65,18 @@ test('the relay delivers signed PIN recovery mail within the box deadline', asyn
  assert.doesNotMatch(mail, /https?:\/\//);
 });
 for(const [name,sql] of [
- ['revoked grant','UPDATE relay_grants SET enabled=false'],
  ['disabled account','UPDATE cloud_accounts SET disabled_at=clock_timestamp()'],
  ['owner removal','DELETE FROM organisation_memberships'],
  ['unverified account','UPDATE cloud_credentials SET email_verified_at=NULL'],
  ['revoked installation','UPDATE installations SET revoked_at=clock_timestamp()'],
- ['stale key',"UPDATE installations SET public_key='changed'"],
- ['stale grant revision','UPDATE relay_grants SET revision=revision+1'],
  ['expired lease',"UPDATE installations SET lease_expires_at=clock_timestamp()-interval '1 second'"],
- ['changed origin',"UPDATE relay_grants SET management_origin='https://changed.example.test',revision=revision+1"],
 ] as const)test(`${name} prevents handoff and clears terminal ciphertext`,async t=>{
  const f=await setup(t),s=await smtp(t),v=await f.venue(),b=await v.submit();await f.pool.query(sql);
  await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();const row=await f.row(b.messageId);assert.equal(row.state,'cancelled');assert.equal(row.payload,null);assert.equal(s.captured.length,0);
 });
 test('revocation committed while handoff waits wins before SMTP',async t=>{
  const f=await setup(t),s=await smtp(t),v=await f.venue(),b=await v.submit(),lock=await f.pool.connect();
- await lock.query('BEGIN');await lock.query('UPDATE relay_grants SET enabled=false WHERE id=$1',[v.grant.id]);
+ await lock.query('BEGIN');await lock.query('UPDATE installations SET revoked_at=clock_timestamp() WHERE id=$1',[v.installation]);
  const run=new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();void run.catch(()=>{});
  try{await delay(100);await lock.query('COMMIT');await run;}finally{await lock.query('ROLLBACK');lock.release();}
  assert.equal((await f.row(b.messageId)).state,'cancelled');assert.equal(s.captured.length,0);
@@ -211,14 +207,6 @@ test('database rejects inconsistent state/reason pairs',async t=>{
  await assert.rejects(f.pool.query("UPDATE relay_messages SET reason='uncertain' WHERE message_id=$1",[b.messageId]),(e:any)=>e.code==='23514');
 });
 
-test('handoff rechecks grant expiry after a suppression lock wait',async t=>{
- const f=await setup(t),s=await smtp(t),v=await f.venue(),b=await v.submit(),lock=await f.pool.connect();
- await f.pool.query("UPDATE relay_grants SET expires_at=clock_timestamp()+interval '250 milliseconds'");
- await lock.query('BEGIN');await lock.query("SELECT pg_advisory_xact_lock(hashtextextended(current_schema()||':relay-suppression',0))");
- const run=new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce();void run.catch(()=>{});
- try{await delay(400);await lock.query('COMMIT');await run;}finally{await lock.query('ROLLBACK');lock.release();}
- assert.equal((await f.row(b.messageId)).state,'cancelled');assert.equal(s.captured.length,0);
-});
 test('eight confirmed temporary failures exhaust attempts with bounded backoff',async t=>{
  const f=await setup(t),v=await f.venue(),b=await v.submit({class:'invitation',expiresAt:new Date(Date.now()+7200000).toISOString()});
  const s=await smtp(t,{onRcptTo(_a,_s,done){done(Object.assign(new Error('temporary'),{responseCode:451}));}}),worker=new Worker(f.pool,{...f.config,smtpPort:s.port});
@@ -389,7 +377,8 @@ test('migrations 081 and 082 preserve and deliver a version 1 message already qu
  assert.equal(await new Worker(f.pool,{...f.config,smtpPort:s.port}).runOnce(),true);
  assert.equal((await f.row(body.messageId)).state,'accepted');
  assert.equal(s.captured.length,1);
- assert.match(readable(s.captured[0]!),new RegExp(body.token));
+ const raw=readable(s.captured[0]!);
+ for(const part of ['https://manage.example.test/manage/account?',body.token,'purpose=password_reset'])assert.ok(raw.includes(part),part);
 });
 
 test('the paid relay migration reserves invoice and report kinds while signed submit refuses incomplete facts',async t=>{

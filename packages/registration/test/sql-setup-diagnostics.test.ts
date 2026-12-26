@@ -2,7 +2,6 @@ import assert from 'node:assert/strict';
 import {EventEmitter} from 'node:events';
 import crypto, {createHash} from 'node:crypto';
 import {syncBuiltinESMExports} from 'node:module';
-import {RelayGrantStore} from '../src/relay-grants.ts';
 import {readFile, mkdtemp, copyFile, rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -183,11 +182,10 @@ test('venue key preparation failure is distinct from account insertion',async t=
   assert.equal(db.queries.length,2);
  }finally{patched.mock.restore();syncBuiltinESMExports();await f.close();}
 });
-test('lease construction failure is distinct from the successfully approved grant',async t=>{
+test('lease construction failure is distinct from the successfully connected box',async t=>{
  const lines=capture(t);const error=new Error('private lease');relayDatabase(t,-1,null);const f=await fixture(async()=>{});
  const client=Object.assign(new EventEmitter(),{async query(){return {rows:[],rowCount:1,command:'SELECT',oid:0,fields:[]};},release(){}});
  t.mock.method(Pool.prototype,'connect',async()=>client);
- t.mock.method(RelayGrantStore.prototype,'approve',async()=>({id:'controlled-grant'} as any));
  t.mock.method(f.issuer,'issue',()=>{throw error;});
  try{
   assert.equal((await thrown(()=>f.venue())).error,error);

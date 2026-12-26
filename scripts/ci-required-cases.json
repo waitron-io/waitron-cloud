@@ -202,25 +202,16 @@
     "^unenrolled registration replay preserves the legacy organisation wait boundary$"
   ],
   "packages/registration/test/venue-service-relay.test.ts": [
-    "^venue relay HTTP takes policy authority before installation locks$",
-    "^venue relay approval takes policy authority before installation locks$",
-    "^venue relay handoff takes policy authority before installation locks$",
-    "^venue relay keeps explicit consent and canonical origin validation for consent$",
-    "^venue relay keeps explicit consent and canonical origin validation for consentVersion$",
-    "^venue relay keeps explicit consent and canonical origin validation for managementOrigin$",
-    "^venue relay messages takes policy authority before installation locks$",
-    "^venue relay new mode preserves its account allowance at registered level$",
-    "^venue relay preserves changed allowance policy refusal after level transition$",
-    "^venue relay preserves changed origin refusal after level transition$",
-    "^venue relay preserves expired grant refusal after level transition$",
+    "^venue relay HTTP waits for the venue before locking its box$",
+    "^venue relay handoff waits for the venue before locking its box$",
+    "^venue relay messages waits for the venue before locking its box$",
+    "^venue relay preserves ended pass refusal after level transition$",
     "^venue relay preserves owner removed refusal after level transition$",
-    "^venue relay preserves revoked grant refusal after level transition$",
-    "^venue relay preserves stale revision refusal after level transition$",
+    "^venue relay preserves removed box refusal after level transition$",
     "^venue relay preserves stop refusal after level transition$",
-    "^venue relay reserve takes policy authority before installation locks$",
-    "^venue relay stays basic at connected with one grant reservation and SMTP handoff$",
-    "^venue relay stays basic at hosted with one grant reservation and SMTP handoff$",
-    "^venue relay stays basic at registered with one grant reservation and SMTP handoff$"
+    "^venue relay stays basic at connected with one reservation and SMTP handoff$",
+    "^venue relay stays basic at hosted with one reservation and SMTP handoff$",
+    "^venue relay stays basic at registered with one reservation and SMTP handoff$"
   ],
   "packages/registration/test/venue-service-rules.test.ts": [
     "^trial dates grant only the stored half open interval$",

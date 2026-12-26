@@ -53,7 +53,7 @@ test('the second paid complaint commits the venue pause before queue acknowledge
   await f.pool.query('INSERT INTO cloud_accounts(id) VALUES($1)',[accountId]);
   const seed=await seedRelayProviderHistory(f.pool,{
    accountId,venueId,installationId,organisationId:f.scope.organisationId,businessId:f.scope.legalBusinessId,
-  },'2020-01-01','2099-01-01');
+  },'2099-01-01');
   const {rows:[{now}]}=await f.pool.query('SELECT clock_timestamp() AS now');
   const timestamp=now.toISOString(),observed:unknown[]=[];
   const options={pool:f.pool,config:config(),recipientKeys:keys,queue:queue(''),paidPause:{paidMailComplaintMinimum:2}};

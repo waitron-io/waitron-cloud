@@ -7,7 +7,7 @@ import {readRelayConfiguration,relayConnected,reserveRelay,type RelayIntent,type
 import {RelayControl} from '../src/relay-control.ts';
 import {transaction} from '../src/transaction.ts';
 import {migrationRelease} from './fixtures/migration-release.ts';
-import {handOver,losses,whileOwnerLocked,type Box,type Fixture} from './fixtures/relay-connection.ts';
+import {emailOff,emailOn,handOver,losses,whileOwnerLocked,type Box,type Fixture} from './fixtures/relay-connection.ts';
 import {fixture} from './fixtures/relay-worker.ts';
 
 const address='https://caja.local';
@@ -35,13 +35,11 @@ function calls(f:Fixture){
 }
 const once={admitted:1,monthly:1},none={admitted:0,monthly:0};
 const unavailable={name:'RelayError',code:'grant_unavailable'},off={version:1,grant:null};
-const hint=(id:string)=>({id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z'});
-const everything={enabled:true,paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true,remoteLinks:true};
 
 test('a connected practice box and a live box send with nothing agreed',async t=>{
  const c=await connection(t);
  for(const box of [await c.box(),await c.box(null,'production')]){
-  assert.deepEqual(await c.answer(box),{version:1,grant:{...hint(box.installation),...everything}});
+  assert.deepEqual(await c.answer(box),emailOn(box.installation));
   assert.equal(await c.connected(box),true);
   for(const [intent,paid] of [['free-submit',false],['paid-submit',true]] as const){
    const message=c.input(box),known={accountId:box.account,venueId:box.grant.venueId,paid};
@@ -75,7 +73,7 @@ test('a new email needs the box’s own number, revision 1 and a known address',
   assert.deepEqual(await c.records(message.messageId),none);
  }
  await c.f.pool.query('UPDATE installations SET management_origin=NULL WHERE id=$1',[box.installation]);
- assert.deepEqual(await c.answer(box),{version:1,grant:{...hint(box.installation),...everything}});
+ assert.deepEqual(await c.answer(box),emailOn(box.installation));
  await assert.rejects(c.reserve(c.input(box),'free-submit'),unavailable);
 });
 
@@ -166,7 +164,7 @@ test('the answer is off while the switch is stopped, and empty where nothing is 
  const c=await connection(t),box=await c.box(),control=new RelayControl(c.f.pool);
  assert.deepEqual(await c.answer(box,false),off);
  await control.stop();
- assert.deepEqual(await c.answer(box),{version:1,grant:{...hint(box.installation),enabled:false}});
+ assert.deepEqual(await c.answer(box),emailOff(box.installation));
  assert.deepEqual(await c.answer(box,false),off);
  await control.resume();
  assert.equal((await c.answer(box)).grant?.enabled,true);

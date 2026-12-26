@@ -9,6 +9,11 @@ import type {fixture} from './relay-worker.ts';
 export type Fixture=Awaited<ReturnType<typeof fixture>>;
 export type Box=Awaited<ReturnType<Fixture['venue']>>;
 
+/** What a connected box hears about email. */
+export const emailOff=(id:string)=>({version:1,grant:{id,revision:1,expiresAt:'9999-12-31T23:59:59.999Z',enabled:false}});
+export const emailOn=(id:string)=>({version:1,grant:{...emailOff(id).grant,enabled:true,
+ paid:true,collectionMail:true,dailyReportStuckOrders:true,invoiceBranding:true,remoteLinks:true}});
+
 export const losses:Record<string,(f:Fixture,box:Box)=>Promise<unknown>>={
  'going live':(f,box)=>transaction(f.pool,client=>switchPreparationVenue(client,{accountId:box.account,venueId:box.grant.venueId,
   sourceInstallationId:box.installation,publicKey:newKey()},async()=>{})),

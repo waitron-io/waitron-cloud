@@ -8,26 +8,19 @@ import {feedbackEnvelope, feedbackEvent} from './ses-feedback.ts';
 
 export async function seedRelayProviderHistory(pool: Pool, ids: {
   accountId: string; organisationId: string; businessId: string; venueId: string; installationId: string;
-}, old: string, future: string) {
+}, future: string) {
   const {accountId, organisationId, businessId, venueId, installationId} = ids;
-  const grantId = randomUUID();
-  await pool.query(`INSERT INTO relay_policies (version,definition) VALUES ('history','{}') ON CONFLICT DO NOTHING;
-    INSERT INTO billing_allowance_versions VALUES (1,'2020-01-01',
+  await pool.query(`INSERT INTO billing_allowance_versions VALUES (1,'2020-01-01',
       10,0,0,0,0,10,0,0,0,0,10,0,0,0,0,0,0) ON CONFLICT DO NOTHING`);
-  await pool.query(`INSERT INTO relay_grants
-    (id,installation_id,account_id,organisation_id,venue_id,environment,public_key,management_origin,
-     consent_version,revision,created_at,expires_at,origin_verified_until)
-    VALUES ($1,$2,$3,$4,$5,'test','public','https://manage.example.test','v1',1,$6,$7,$7)`,
-  [grantId, installationId, accountId, organisationId, venueId, old, future]);
   const config = feedbackConfig();
   const recipient = 'owner@example.test';
   return async (paid: boolean, admittedAt: string, tag = (paid ? 'A' : 'B').repeat(42) + 'A',
     allowanceMonth = admittedAt.slice(0, 7) + '-01') => {
     const message = randomUUID();
     await pool.query(`INSERT INTO relay_reservations
-      (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
-      VALUES ($1,$2,$3,1,$4,'history',$5,$6,'binding',$7)`,
-    [installationId, message, grantId, accountId, old, future, paid]);
+      (installation_id,message_id,grant_id,grant_revision,account_id,binding,paid)
+      VALUES ($1,$2,$1,1,$3,'binding',$4)`,
+    [installationId, message, accountId, paid]);
     await pool.query(`INSERT INTO billing_allowance_reservations
       (id,account_id,organisation_id,legal_business_id,venue_id,installation_id,service,operation_id,
        binding,units,month,revision,state,attempted_at)
@@ -50,7 +43,7 @@ export async function seedRelayProviderHistory(pool: Pool, ids: {
     return {tag, message, feedback: {config, event: {...event, recipient: null, attemptTag: tag, providerMessageId: message}},
       queue: (deadline = future) => pool.query(`INSERT INTO relay_messages
         (installation_id,message_id,grant_id,grant_revision,class,binding,replay_key_id,key_id,state,expires_at)
-        VALUES ($1,$2,$3,1,'invoice','binding','replay','payload','accepted',$4)`,
-        [installationId, message, grantId, deadline])};
+        VALUES ($1,$2,$1,1,'invoice','binding','replay','payload','accepted',$3)`,
+        [installationId, message, deadline])};
   };
 }

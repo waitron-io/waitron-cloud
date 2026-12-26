@@ -438,7 +438,7 @@ for(const acknowledgement of ['silent','accepted'])test(`the email command stops
 test('the continuous email command removes old paid history and leaves locked work for the next pass',async t=>{
  const {db,context}=await setup(t),config=await prepareAccount(t,context);
  const box=await connectedVenue(db,createLeaseIssuer(config.installation.issuerKey),origin);
- const seed=await seedRelayProviderHistory(db.pool,{...box,businessId:box.legalBusinessId},'2020-01-01','2099-01-01');
+ const seed=await seedRelayProviderHistory(db.pool,{...box,businessId:box.legalBusinessId},'2099-01-01');
  const {tag}=await seed(true,'2025-01-01T10:00:00.000Z');
  const locked=await seed(true,'2025-01-01T10:00:00.000Z',randomBytes(32).toString('base64url'));
  await locked.queue();

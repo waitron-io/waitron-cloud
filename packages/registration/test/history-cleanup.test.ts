@@ -628,7 +628,7 @@ test('emailed code cleanup deletes expired and used rows but keeps a pending ema
 
 
 const seedRelayProviderHistory = (scope = {venueId, installationId}) =>
-  seedPaidHistory(pool, {accountId, organisationId, businessId, ...scope}, old, future);
+  seedPaidHistory(pool, {accountId, organisationId, businessId, ...scope}, future);
 
 const runPaidCleanup = (asOf: string, apply: boolean) => cleanup.run(
   parseHistoryCleanupPolicy({cutoffs: {paidRelayDeliveries: asOf}, chunkSize: 1}), {apply});
@@ -832,8 +832,8 @@ test('paid cleanup uses each feedback record’s own arrival and retains its liv
   }), /mail_binding_immutable/);
   const retryMessage = randomUUID();
   await pool.query(`INSERT INTO relay_reservations
-    (installation_id,message_id,grant_id,grant_revision,account_id,policy_version,period_start,period_end,binding,paid)
-    SELECT installation_id,$2,grant_id,grant_revision,account_id,policy_version,period_start,period_end,'retry',true
+    (installation_id,message_id,grant_id,grant_revision,account_id,binding,paid)
+    SELECT installation_id,$2,grant_id,grant_revision,account_id,'retry',true
     FROM relay_reservations WHERE message_id=$1`, [message, retryMessage]);
   await pool.query(`INSERT INTO paid_mail_retry_lifts
     SELECT $1,country,provider_account_id,region,key_id,digest,$2,$3,'2024-01-03T12:00:00Z'::timestamptz

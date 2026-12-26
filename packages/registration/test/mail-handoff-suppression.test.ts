@@ -251,14 +251,13 @@ for(const deadline of ['lease_until','expires_at'])test(`account admission refus
 
 for(const [table,column,state] of [
  ['relay_messages','expires_at','expired'],['relay_messages','lease_until','queued'],
- ['relay_grants','expires_at','cancelled'],['relay_grants','origin_verified_until','cancelled'],['installations','lease_expires_at','cancelled'],
+ ['installations','lease_expires_at','cancelled'],
 ] as const)test(`scoped relay refuses ${table}.${column} expiring during a shared lock wait`,async t=>{
  const f=await relayFixture(),held=await f.pool.connect();let run:Promise<unknown>|undefined;
  try{
   const v=await f.venue(),body=await v.submit(),s=await smtp(t);
   // The claim writer sets its own lease, so that case expires it after observing the blocker.
-  if(column==='origin_verified_until')await f.pool.query("UPDATE relay_grants SET expires_at=clock_timestamp()+interval '2 seconds',origin_verified_until=clock_timestamp()+interval '2 seconds'");
-  else if(column!=='lease_until')await f.pool.query(`UPDATE ${table} SET ${column}=clock_timestamp()+interval '2 seconds'`);
+  if(column!=='lease_until')await f.pool.query(`UPDATE ${table} SET ${column}=clock_timestamp()+interval '2 seconds'`);
   await held.query('BEGIN');await lockMailScope(held,ses.config.scope);const pid=(await held.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
   run=new RelayWorker(f.pool,{...f.config,smtpPort:s.port,ses}).runOnce();void run.catch(()=>{});await waitBlocked(f.pool,pid);
   if(column==='lease_until')await f.pool.query("UPDATE relay_messages SET lease_until=clock_timestamp()-interval '1 second'");
@@ -352,19 +351,18 @@ for(const target of ['account','membership','installation','incident','preferenc
 });
 
 // A retained-key writer can delay admission after the worker's first authority check.
-for(const purpose of ['account','relay','relay installation'])test(`${purpose} authority expiring during a retained-key wait cancels admission`,async t=>{
+for(const purpose of ['account','relay'])test(`${purpose} authority expiring during a retained-key wait cancels admission`,async t=>{
  const f=await relayFixture(),held=await f.pool.connect();let run:Promise<unknown>|undefined;
  try{
   await originalAttempt(f,'seed@example.test');const v=await f.venue(),s=await smtp(t);let sends=0;
   const id=purpose==='account'?await enqueue(f.pool):(await v.submit()).messageId;
   if(purpose==='account')await f.pool.query("UPDATE signup_requests SET expires_at=clock_timestamp()+interval '2 seconds'");
-  else if(purpose==='relay')await f.pool.query("UPDATE relay_grants SET expires_at=clock_timestamp()+interval '2 seconds'");
   else await f.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '2 seconds'");
   await held.query('BEGIN');await held.query('SELECT key_id FROM mail_recipient_key_versions FOR UPDATE');
   const pid=(await held.query('SELECT pg_backend_pid() AS pid')).rows[0].pid;
   run=purpose==='account'?accountWorker(f.pool,async()=>{sends++;}).runOnce():new RelayWorker(f.pool,{...f.config,smtpPort:s.port,ses}).runOnce();void run.catch(()=>{});
   await waitBlocked(f.pool,pid);
-  const table=purpose==='account'?'signup_requests':purpose==='relay'?'relay_grants':'installations',column=purpose==='relay installation'?'lease_expires_at':'expires_at';
+  const table=purpose==='account'?'signup_requests':'installations',column=purpose==='relay'?'lease_expires_at':'expires_at';
   await held.query(`SELECT pg_sleep(GREATEST(0,EXTRACT(EPOCH FROM (${column}-clock_timestamp())))+0.02) FROM ${table}`);
   await held.query('ROLLBACK');await run;
   assert.equal(sends,0);assert.equal(s.captured.length,0);
