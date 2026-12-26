@@ -331,7 +331,9 @@ test('paid invoice binds detached bytes before reserving and before replay', asy
  const changed = invoiceLogo().logo;
  for (const invalid of [{...signed, ...bill.detached}, {...envelope, ...detached, logo},
   {...signed, ...bill.detached, logo: changed},
-  ...[invoiceLogo(2, 2, 33, 0), invoiceLogo(449), invoiceLogo(2, 1), invoiceLogo(2, 2, 98305)].map(image => ({
+  {...venue.proof('email-submit', {...body, messageId: randomUUID(), logo: {...proof, extra: true}}), ...detached, logo},
+  ...[invoiceLogo(1, 2), invoiceLogo(2, 73), invoiceLogo(2, 2, 32),
+   invoiceLogo(2, 2, 33, 0), invoiceLogo(449), invoiceLogo(2, 1), invoiceLogo(2, 2, 98305)].map(image => ({
    ...venue.proof('email-submit', {...body, messageId: randomUUID(), logo: image.proof}),
    ...detached, logo: image.logo,
   }))]) {

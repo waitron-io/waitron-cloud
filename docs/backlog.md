@@ -206,6 +206,8 @@ multi-gateway coordination remain production gates.
 
 [Check paired and live delivery](backlog/venue-email.md#paired-and-live-delivery-checks) for staff codes, reports,
 PDFs and collection orders. Decide production limits for the allowance shared by order notifications and receipts.
+Cloud accepts the invoice issuer and logo in paid mail. The Waitron box still needs to send
+them when the grant includes `invoiceBranding`. See the [relay contract](transactional-email-relay-contract.md).
 Add invoice emails in Catalan, Valencian, Galician and Basque, then switch the box to the matching template.
 
 ## Launch platform work, in priority order

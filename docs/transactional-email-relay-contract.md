@@ -586,6 +586,9 @@ When `emailRelay.grant.invoiceBranding` is true, you can send either or both of 
 At both limits the two base64 strings together take 1,529,176 bytes in the queue
 before message metadata and encryption overhead. Omit the logo first when space is tight.
 If the grant lacks this flag, omit both fields and send the PDF as usual.
+When you retry the same message ID, repeat the original signed body and attachment
+bytes, including any issuer name and logo. Changing the body returns
+`409 message_conflict` even if the venue has since changed its logo.
 
 The daily email shows gross sales first, then the missing orders if any, bills closed (count and total),
 payments received, tips and deferred payments. It always includes the verified dated link.
