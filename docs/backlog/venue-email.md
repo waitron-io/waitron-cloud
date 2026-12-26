@@ -42,7 +42,8 @@ replaces the free and paid levels above. Its own mail server still comes first.
 
 **Built, and checked by package tests with local inboxes only.** The restaurant's owner agrees once.
 Cloud then accepts, records and sends every kind of email its box asks for, without a price plan.
-Emails can link to the box's own remote address.
+Emails can link to the box's own remote address. An owner who has to sign in first arrives at the
+agreement afterwards. The box's link to it counts for 15 minutes and for one agreement.
 [Relay contract](../transactional-email-relay-contract.md#enable-staff-email-after-setup).
 
 **Everything stays off.** A production Cloud does not start the sending service or show the agreement,

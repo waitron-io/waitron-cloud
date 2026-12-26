@@ -152,6 +152,10 @@ statement and returns the same version-2 reply; it does not turn email on. A liv
 box may also state a public HTTPS origin. It gets the ordinary reply, without
 `staffEmailApproval`. A practice box that states one gets `401 invalid_proof`.
 
+Cloud answers a message that states a private address once. The same operation ID
+again gets `400 conflict`, also when the box signed it afresh, so whoever copies the
+message reads nothing with it. Use a fresh operation ID for each such request.
+
 A live owner approves on the [Cloud page](#enable-staff-email-after-setup). The
 trusted owner tool below refuses a live restaurant. The box-side helper must submit that request and hand the same current statement and operation
 to the trusted owner tool through private standard input (for example over the
@@ -161,9 +165,10 @@ otherwise obtain a fresh proof. The trusted owner tool supplies the envelope as
 the fourth argument to `RelayGrantStore.approve`, with `testOrigin` configured
 with environment `test`, the Cloud origin and its trusted lease keys. The normal
 owner session, consent, installation authority, grant revision and expiry checks
-still apply. Approval requires the matching existing configuration operation digest and
+still apply. Approval requires the matching existing configuration operation digest, refuses
+a statement the owner already agreed to on the Cloud page, and
 checks the current signature and lease again after lock waits. The action, body and operation ID must match; lease renewal and re-signing
-may retain that operation identity. An unrecorded statement is refused. The existing grant expiry is the owner-selected end of this test exception;
+may retain that operation identity for this tool. An unrecorded statement is refused. The existing grant expiry is the owner-selected end of this test exception;
 no HTTPS challenge is claimed. No public approval route or normal-startup wiring
 is added. A box-side caller and the owner service command remain separate work.
 
@@ -183,7 +188,7 @@ failure fails the whole version-2 configuration reply and rolls back its
 acknowledgement. The configuration outcome is unknown; treat the relay as
 unavailable and do not submit until a fresh hint read succeeds. An enabled hint is not
 sending authority: consent, policy, allowance and queue checks still happen at submit.
-Configuration replay reads the current hint without changing the service revision
+Except for a message that states a private address, configuration replay reads the current hint without changing the service revision
 or storing the hint in its durable operation result. These local capabilities do
 not install owner commands or SES startup.
 
@@ -237,8 +242,8 @@ revoke it. Changing the box's mail choice later does not revoke a grant in Cloud
 
 The box controls for this flow are part of Waitron A1652. Once your paired
 test box has them, open **System → Email → Enable Cloud staff email**.
-Sign in to Cloud as the venue owner, then reopen the page from the box if
-Cloud says it is no longer valid. Check the venue, read what Cloud will send and approve.
+Sign in to Cloud as the venue owner. If Cloud says the page is no longer valid,
+reopen it from the box. Check the venue, read what Cloud will send and approve.
 Back on the box, choose **Check Cloud staff email**. If you leave your mail
 server settings blank, Waitron uses Cloud for the covered staff messages.
 
@@ -253,8 +258,16 @@ If the reply has top-level `"staffEmailApproval": true`, open
 `/account/staff-email#payload=<payload>&signature=<signature>` at the paired
 Cloud origin in a tab without an opener. Use the two base64url values from
 the configuration request. Cloud clears the fragment and holds the proof in
-memory. The proof expires after 60 seconds. After sign-in or expiry, reopen
-from the box for a fresh proof. After you approve or lose the approval reply,
+memory while the owner signs in. Reloading the page, opening another page, signing
+out or signing in with another account drops it.
+
+The proof counts for 15 minutes from the moment Cloud recorded the box's request,
+by Cloud's clock. Signing the same operation ID again does not extend it. Cloud
+checks the signature and the lease as of that moment, and checks now that the box
+is still connected. Agreeing uses the proof up; a refused agreement does not. While
+the permission is withdrawn, Cloud refuses a proof requested before the withdrawal.
+A late, used or older proof returns `400 origin_unverified`. Reopen the page from
+the box for a fresh one. After you approve or lose the approval reply,
 check the grant with fresh signed `{"servicesVersion":2}` configuration. The
 response reports it in `emailRelay.grant`.
 
