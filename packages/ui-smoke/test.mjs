@@ -15,7 +15,9 @@ test('the pinned registry package renders and responds in a real browser', { tim
   const version = consumer.dependencies['@waitron-io/ui-core'];
   assert.match(version, /^\d+\.\d+\.\d+$/, 'consumer must pin an exact registry version');
   const portal = JSON.parse(await readFile(join(root, '../../apps/portal/package.json'), 'utf8'));
-  assert.equal(portal.dependencies['@waitron-io/ui-core'], version, 'both consumers must pin the same release');
+  const registration = JSON.parse(await readFile(join(root, '../registration/package.json'), 'utf8'));
+  assert.equal(portal.dependencies['@waitron-io/ui-core'], version, 'portal must pin the tested release');
+  assert.equal(registration.dependencies['@waitron-io/ui-core'], version, 'email must pin the tested release');
   const manifestPath = join(dirname(fileURLToPath(import.meta.resolve('@waitron-io/ui-core'))), '../package.json');
   const manifest = JSON.parse(await readFile(manifestPath, 'utf8'));
   assert.equal(manifest.name, '@waitron-io/ui-core');

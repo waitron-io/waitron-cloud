@@ -26,19 +26,15 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  if(origin.protocol!=='https:'||origin.origin!==managementOrigin)throw new Error('relay_unavailable');
  const escape=(value:string)=>value.replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;').replaceAll('"','&quot;');
  if(body.class==='invoice'&&parts?.attachment){
-  const {subject,text,linkLabel}=relayInvoice(body),attachments=[parts.attachment],link=body.facts.orderUrl;
-  if(typeof link!=='string'||!relayOrderHost(link))return {subject,text,attachments};
-  return {subject,text:text+'\n\n'+linkLabel+': '+link,attachments,
-   html:'<p style="white-space:pre-wrap">'+escape(text)+'</p><p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
+  const link=body.facts.orderUrl;
+  const orderUrl=typeof link==='string'&&relayOrderHost(link)?link:undefined;
+  return {...relayInvoice(body,orderUrl),attachments:[parts.attachment]};
  }
  if(body.class==='collection_ready')return relayCollectionReady(body);
  if(body.class==='daily_report'){
-  const {subject,text,linkLabel}=relayDailyReport(body);
-  const html='<p style="white-space:pre-wrap">'+escape(text)+'</p>';
   const link=relayDailyReportLink(body,origin);
   if(!link)throw new Error('relay_unavailable');
-  return {subject,text:text+'\n\n'+linkLabel+' '+link+'\n',
-   html:html+'<p><a href="'+escape(link)+'">'+linkLabel+'</a></p>'};
+  return relayDailyReport(body,link);
  }
  if(body.version===2&&body.class!=='invoice'){
   const {subject,text}=relayStaffNotice(body);
