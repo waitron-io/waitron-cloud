@@ -14,6 +14,7 @@ import {guestConnections,renderHaproxy} from '../../src/config.ts';
 
 const hostname='sol.example.test',photo=Buffer.alloc(200*1024,1);
 const route={installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.sol.example.test',publicHostname:hostname,address:'10.77.0.2',port:443,peerPublicKey:Buffer.alloc(32,1).toString('base64')};
+const second={...route,installationId:randomUUID(),venueId:randomUUID(),staffHostname:'staff.moon.example.test',publicHostname:'moon.example.test',address:'10.77.0.3'};
 const withdrawn='v-'+route.venueId+'.example.test',unknown='v-'+randomUUID()+'.example.test';
 interface Sent {method?:'GET'|'POST';finish?:boolean}
 interface Answer {status:number;type?:string;retryAfter?:string;cache?:string;body:string}
@@ -39,10 +40,10 @@ async function start(t:TestContext,front=false,staff=false){
  });
  await new Promise<void>(resolve=>gate.listen(8080,'127.0.0.1',resolve));
  const certs=join(root,'certs');await mkdir(certs);
- execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+[hostname,withdrawn,unknown,route.staffHostname].join(',DNS:'),'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
+ execFileSync('openssl',['req','-x509','-newkey','rsa:2048','-nodes','-days','1','-subj','/CN='+hostname,'-addext','subjectAltName=DNS:'+[hostname,withdrawn,unknown,route.staffHostname,second.staffHostname].join(',DNS:'),'-keyout',join(root,'key.pem'),'-out',join(root,'cert.pem')],{stdio:'ignore'});
  const ca=await readFile(join(root,'cert.pem'));
  await writeFile(join(certs,'sol.pem'),Buffer.concat([ca,await readFile(join(root,'key.pem'))]));
- await writeFile(join(root,'haproxy.cfg'),renderHaproxy([route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replace(route.address+':443','127.0.0.1:9443'));
+ await writeFile(join(root,'haproxy.cfg'),renderHaproxy(staff?[route,second]:[route],{port:8443,publicTlsPort:8444,gatePort:8080,certificateDirectory:certs,guestOnly:!staff,retryNames:[withdrawn],...(front?{proxySource:'127.0.0.1'}:{})}).replace(route.address+':443','127.0.0.1:9443').replace(second.address+':443','127.0.0.1:9443'));
  if(staff){
   const venue=createTlsServer({key:await readFile(join(root,'key.pem')),cert:ca});
   await new Promise<void>(resolve=>venue.listen(9443,'127.0.0.1',resolve));
@@ -150,8 +151,8 @@ for(const front of [false,true])test('staff connections are shared by '+(front?'
  const {ca}=await start(t,front,true);
  const sockets:ReturnType<typeof connectTls>[]=[];
  t.after(()=>{for(const socket of sockets)socket.destroy();});
- const accepted=(source:number,index:number)=>new Promise<boolean>(resolve=>{
-  const socket=connectTls({ca,servername:route.staffHostname,...(front?
+ const accepted=(source:number,index:number,servername=route.staffHostname)=>new Promise<boolean>(resolve=>{
+  const socket=connectTls({ca,servername,...(front?
    {socket:throughFront('20010db80000000'+source+index.toString(16).padStart(16,'0'))}:
    {host:'127.0.0.1',port:8443,localAddress:'127.0.0.'+source})});
   sockets.push(socket);
@@ -160,6 +161,7 @@ for(const front of [false,true])test('staff connections are shared by '+(front?'
  });
  for(let i=0;i<8;i++)assert.equal(await accepted(2,i),true);
  assert.equal(await accepted(2,8),false,'a ninth connection must not reach the venue');
+ assert.equal(await accepted(2,9,second.staffHostname),true,'another venue has its own allowance');
  assert.equal(await accepted(3,0),true);
  assert.ok(sockets.slice(0,8).every(socket=>!socket.destroyed));
 });
