@@ -20,11 +20,11 @@ let app:ReturnType<typeof createAccountApp>;
 
 function accountApp(production=false, setupExpiresAt=pilotEndsAt, relayOrigin=origin) {
  const keys={activeKeyId:'test',keys:{test:db.rateKey}};
- const relay:RelayAdmissionConfig={mode:'local-proof',payloadKeys:keys,replayKeys:keys,
+ const relay={mode:'local-proof',payloadKeys:keys,replayKeys:keys,
   bounds:{version:'test-v1',epoch:'2026-01-01T00:00:00.000Z',windowSeconds:3600,recipientLimit:100,grantLimit:100,queuedPayloadBytes:100000,maxCounterRows:1000,recipientKeys:keys},
   grants:{mode:'local-proof',setupExpiresAt,consentVersion:'local-v1',testOrigin:{environment:'test',origin:relayOrigin,trusted:createLeaseTrust(issuer)},
    policy:{version:'local-v1',units:100,periodSeconds:3600,epoch:'2026-01-01T00:00:00.000Z',excess:'refuse',debit:'retain'},
-   verifyOrigin:async()=>{throw new Error('box proof must not call a network verifier');}}};
+   verifyOrigin:async()=>{throw new Error('box proof must not call a network verifier');}}} as RelayAdmissionConfig;
  return createAccountApp({pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,relay,planMode:'test-venue-levels',
   config:{portalOrigin:origin,production,rateKey:db.rateKey,trustedProxyIps:[]}});
 }

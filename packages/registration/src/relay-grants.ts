@@ -33,7 +33,7 @@ export interface RelayApproval {installationId:string;expectedRevision:number;co
 export interface RelayGrant {id:string;installationId:string;accountId:string;organisationId:string;venueId:string;environment:string;managementOrigin:string;revision:number;expiresAt:string;enabled:boolean}
 export type RelayGrantHint=Pick<RelayGrant,'id'|'revision'|'expiresAt'|'enabled'>&{paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true};
 type RelayFailureReason='hard_bounce'|'complaint'|'provider_suppressed';
-interface PaidRelayFailures {
+export interface PaidRelayFailures {
  entries:{messageId:string;class:RelayClass;failedAt:string;reason:RelayFailureReason}[];
  olderCount:number;
  typedRetry?:true;

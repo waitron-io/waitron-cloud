@@ -1,7 +1,8 @@
 import type {PoolClient} from 'pg';
 import {AllowanceError} from './billing-allowance-rules.ts';
 import {recordMail} from './billing-allowances.ts';
-import {RelayError} from './relay-grants.ts';
+import type {PaidMailPause} from './paid-mail-pause.ts';
+import {RelayError,type PaidRelayFailures} from './relay-grants.ts';
 
 /** A connected box may send. No row means that it may not. */
 const connected=`FROM installations i JOIN venues v ON v.id=i.venue_id
@@ -13,7 +14,7 @@ const connected=`FROM installations i JOIN venues v ON v.id=i.venue_id
 interface Connection {account_id:string;organisation_id:string;legal_business_id:string;venue_id:string;management_origin:string|null}
 
 export interface RelayGrantHint {id:string;revision:1;expiresAt:string;enabled:boolean;paid?:true;collectionMail?:true;dailyReportStuckOrders?:true;invoiceBranding?:true;remoteLinks?:true}
-export interface RelayConfiguration {version:1;grant:RelayGrantHint|null}
+export interface RelayConfiguration {version:1;grant:RelayGrantHint|null;paidFailures?:PaidRelayFailures;paidPause?:PaidMailPause}
 export interface RelayReservationInput {installationId:string;grantId:string;grantRevision:number;messageId:string;binding:string}
 export type RelayIntent='free-submit'|'paid-submit'|'status'|'handoff';
 export type RelayReservation={accountId:string;venueId:string;paid:boolean}&({replay:true}|{replay:false;managementOrigin:string});

@@ -6,7 +6,7 @@ import {createHmac,createHash,generateKeyPairSync,randomBytes,randomUUID,sign} f
 import {after,before,beforeEach,test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {encryptFactorSecret} from '@waitron-cloud/identity';
-import {SignupStore,createLeaseIssuer,encodeMachine,transaction} from '@waitron-cloud/registration';
+import {SignupStore,createLeaseIssuer,encodeMachine,insertVenueInstallation,transaction,type RelayAdmissionConfig} from '@waitron-cloud/registration';
 import {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import type {CaptureOptions} from '@waitron-cloud/backups/captures';
 import {BackupKeyVault} from '@waitron-cloud/backups/keys';
@@ -40,7 +40,7 @@ beforeEach(async()=>{
   cookie=logged.headers.getSetCookie().map(c=>c.split(';')[0]).join('; ');csrf=/__Host-cloud_csrf=([^;]+)/.exec(cookie)![1]!;
   await prepareConnectionProof(db.pool,owner.accountId,/__Host-cloud_session=([^;]+)/.exec(cookie)![1]!);
 });
-function setupBox(version: 4 | 5 | 'demo' | 'preparation' = 4) {
+function setupBox(version: 4 | 5 | 'demo' | 'preparation' = 4, relay?: RelayAdmissionConfig) {
   const keys = generateKeyPairSync('ed25519');
   const publicKey = keys.publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
   const customerSetup = typeof version === 'string';
@@ -59,7 +59,7 @@ function setupBox(version: 4 | 5 | 'demo' | 'preparation' = 4) {
     return {payload: bytes.toString('base64url'), signature: sign(null, bytes, privateKey).toString('base64url')};
   }
   const target = createAccountApp({
-    pool: db.pool, outbox: db.outbox, leaseIssuer: issuer, planMode: customerSetup ? 'existing' : 'test-venue-levels',
+    pool: db.pool, outbox: db.outbox, leaseIssuer: issuer, planMode: customerSetup ? 'existing' : 'test-venue-levels', relay,
     factor: {keys: keysForAuthenticator, policy: emailLoginPolicy},
     config: customerSetup ? accountHttpConfig({NODE_ENV: 'production', CLOUD_PORTAL_ORIGIN: origin, CLOUD_HTTP_RATE_KEY: db.rateKey,
       CLOUD_DEMO_PAIRING: 'true', CLOUD_PREPARATION_PAIRING: String(version === 'preparation')})
@@ -448,6 +448,47 @@ test('early setup pairing returns the provisional registration from redeem and s
   assert.equal(saved.state, 'complete');
   assert.deepEqual(saved.registration, bound.provisionalRegistration);
   assert.equal(Object.hasOwn(saved, 'provisionalRegistration'), false);
+});
+
+test('setup’s email question is answered from the connection and stores nothing', async () => {
+  const ring = {activeKeyId: 'test', keys: {test: randomBytes(32).toString('hex')}};
+  const box = setupBox(5, {mode: 'local-proof', payloadKeys: ring, replayKeys: ring, bounds: {version: 'local-v1',
+    epoch: '2026-01-01T00:00:00.000Z', windowSeconds: 3600, recipientLimit: 100, grantLimit: 100,
+    queuedPayloadBytes: 1_000_000, maxCounterRows: 1000, recipientKeys: ring}});
+  const post = (path: string, body: unknown) => request('/api/' + path, body, {}, box.target);
+  assert.equal((await post('pairing/start', box.start)).status, 200);
+  const pairing = {requestId: box.requestId, state: box.state, codeChallenge: box.challenge};
+  const headers = await signInForSetup(box.target, box.keysForAuthenticator, pairing);
+  const authorized = await request('/api/account/pairing/authorize', pairing, {origin, ...headers}, box.target);
+  const code = new URL((await authorized.json()).returnUrl).searchParams.get('code')!;
+  const redeemed = await (await post('pairing/redeem', box.signed('redeem', [code, box.verifier]))).json();
+  const {installationId} = redeemed.provisionalRegistration;
+  const renewed = await post('installations/renew', box.renewal(installationId));
+  const lease = JSON.stringify((await renewed.json()).lease);
+  const question = (id = installationId) => box.control(id, 'configuration', lease, JSON.stringify(
+    {purpose: 'waitron-cloud-setup-email-consent-v1', requestId: box.requestId, consent: true, consentVersion: 'local-v1'}));
+  const ask = async (proof: unknown) => {
+    const response = await post('pairing/email-grant', proof);
+    return {status: response.status, body: await response.json()};
+  };
+  const saved = async () => (await db.pool.query(`SELECT i.*,(SELECT count(*) FROM installation_operations) AS operations
+    FROM installations i ORDER BY i.id`)).rows;
+
+  const other = randomUUID();
+  await db.pool.query("INSERT INTO venues(id,organisation_id,legal_business_id,environment) VALUES($1,$2,$3,'test')",
+    [other, owner.organisationId, owner.legalBusinessId]);
+  const foreignKey = generateKeyPairSync('ed25519').publicKey.export({type: 'spki', format: 'der'}).toString('base64url');
+  const {id: foreign} = await transaction(db.pool, client => insertVenueInstallation(client, other, foreignKey));
+  await db.pool.query("UPDATE installations SET lease_expires_at=clock_timestamp()+interval '1 hour' WHERE id=$1", [foreign]);
+
+  const before = await saved();
+  const grant = {id: installationId, revision: 1, expiresAt: '9999-12-31T23:59:59.999Z', enabled: true, paid: true,
+    collectionMail: true, dailyReportStuckOrders: true, invoiceBranding: true, remoteLinks: true};
+  assert.deepEqual(await ask(question()), {status: 200, body: {emailRelay: {version: 1, grant}}});
+  for (const named of [foreign, randomUUID()])
+    assert.deepEqual(await ask(question(named)), {status: 400, body: {error: 'pairing_unavailable'}});
+  assert.deepEqual(await ask({...question(), signature: question(foreign).signature}), {status: 401, body: {error: 'invalid_proof'}});
+  assert.deepEqual(await saved(), before);
 });
 
 test('setup pairing accepts the maximum Unicode venue details in a signed body', async () => {

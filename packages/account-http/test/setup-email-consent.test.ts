@@ -3,7 +3,7 @@ import {createHash, generateKeyPairSync, randomBytes, randomUUID, sign} from 'no
 import {after, before, test} from 'node:test';
 import type {HttpBindings} from '@hono/node-server';
 import {createSession, endSession} from '@waitron-cloud/identity';
-import {createLeaseIssuer, createLeaseTrust, encodeMachine, InstallationStore, SetupPairingStore, SignupStore, transaction} from '@waitron-cloud/registration';
+import {createLeaseIssuer, createLeaseTrust, encodeMachine, InstallationStore, SetupPairingStore, SignupStore, transaction, type RelayAdmissionConfig} from '@waitron-cloud/registration';
 import {waitLock} from '../../registration/test/fixtures/relay-stop-barrier.ts';
 import {createAccountApp} from '../src/app.ts';
 import {database, signupVerification} from './fixtures.ts';
@@ -63,7 +63,7 @@ async function boundBox(redirectUri = 'https://box.local:3000/cloud/pairing/call
         policy: {version: 'local-v1', units: 50, periodSeconds: 3600, epoch: '2026-01-01T00:00:00.000Z', excess: 'refuse', debit: 'retain'},
         testOrigin: {environment: 'test', origin, trusted: createLeaseTrust(issuer)},
         verifyOrigin: async () => {throw Error('origin_unverified');}, setupExpiresAt: expiresAt},
-    }});
+    } as RelayAdmissionConfig});
   const consent = {purpose: 'waitron-cloud-setup-email-consent-v1', requestId, consent: true, consentVersion: 'local-v1'};
   async function post(path = route, body: unknown = consent, headers: Record<string, string> = {}, privateKey = keys.privateKey) {
     const envelope = proof('configuration', body, JSON.stringify(renewed.lease), privateKey);

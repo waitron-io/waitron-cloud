@@ -1,7 +1,7 @@
 import type {Context} from 'hono';
 import type {Pool} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
-import {OtherBusinessError,PairingError,PairingStore,RelayError,SetupPairingStore,VenueWentLiveError,privateManagementOrigin,readGoLivePairing,setupEmailConsentBody,type PairingCodeKeys,type PairingV4Claims,type RelayAdmissionConfig,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
+import {OtherBusinessError,PairingError,PairingStore,SetupPairingStore,VenueWentLiveError,privateManagementOrigin,readGoLivePairing,type PairingCodeKeys,type PairingV4Claims,type SetupPairingAccess,type SetupPairingContext,transaction,verifyMachine,verifyPairingDemoProof,verifyPairingProof,verifyPairingV4Proof,verifyPairingV5Proof} from '@waitron-cloud/registration';
 import type {BackupCatalogue} from '@waitron-cloud/backups/catalogue';
 import {RemoteAccessStore} from '@waitron-cloud/remote-access/placement';
 import type {CustomerMenuCells} from '@waitron-cloud/remote-access/guest-menu';
@@ -35,7 +35,7 @@ export function setupPairingRequest(pool: Pool, setup: Setup, value: unknown) {
   return {...store.request(context, setup), requireOpen: () => store.requireOpen(context, setup)};
 }
 
-export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;relayGrants?:RelayAdmissionConfig['grants'];reconnect?:PairingStore['reconnect'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {
+export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKeys:PairingCodeKeys|null;origin:string;ip:string;consume:(rules:RateRule[])=>Promise<void>;setupPairing:Setup;country:string;sending:boolean;reconnect?:PairingStore['reconnect'];goLive?:{backups?:BackupCatalogue;cells?:CustomerMenuCells}}):Promise<Response> {
   const {pool,origin,ip,consume,goLive}=options;
   const store=new PairingStore(pool,options.pairingCodeKeys,goLive && {
     reclaimBackup(client,id,location) {
@@ -71,24 +71,7 @@ export async function pairingResponse(c:Context,options:{pool:Pool;pairingCodeKe
       const proof = {payload: body.payload!, signature: body.signature!};
       const claims = verifyMachine(proof, setup.publicKey, origin, 'configuration');
       await consumeKey(setup.publicKey);
-      if (!options.relayGrants) throw new AccountHttpError(403, 'relay_disabled');
-      let choice;
-      try { choice = JSON.parse(claims.body); }
-      catch { throw new AccountHttpError(400, 'invalid_input'); }
-      if (typeof choice?.requestId !== 'string'
-        || claims.body !== setupEmailConsentBody(choice.requestId, options.relayGrants.consentVersion))
-        throw new AccountHttpError(400, 'invalid_input');
-      try {
-        const grant = await new SetupPairingStore(pool).emailGrant(choice.requestId, claims.installationId, setup, proof, options.relayGrants);
-        return c.json({emailRelay: {version: 1, grant}});
-      } catch (error) {
-        if (error instanceof RelayError) {
-          if (error.code === 'grant_conflict') throw new AccountHttpError(409, error.code);
-          if (error.code === 'relay_disabled' || error.code === 'grant_unavailable') throw new AccountHttpError(403, error.code);
-          if (error.code === 'invalid_input') throw new AccountHttpError(400, error.code);
-        }
-        throw error;
-      }
+      return c.json({emailRelay: await new SetupPairingStore(pool).emailGrant(claims.installationId, setup.publicKey, options.sending)});
     }
     if (setup) {
       const formats = 'publicKey' in setup

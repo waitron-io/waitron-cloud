@@ -44,7 +44,7 @@ beforeEach(async()=>{
   session=await transaction(db.pool,c=>login(c,{email:'owner@example.test',password}));a=await installation();b=await installation();
 });
 test('only a fresh naming renewal extends the spare permission and omission withdraws it',async t=>{
-  const enabled=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,false,false,true);
+  const enabled=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',false,false,true);
   const spare={sourceNodeId:randomUUID(),nodeId:randomUUID(),
     localPublicKey:b.key.publicKey.export({type:'spki',format:'der'}).toString('base64'),
     cloudPublicKey:b.publicKey,tunnelPublicKey:randomBytes(32).toString('base64')};
@@ -114,7 +114,7 @@ test('a stopped paid relay hides its sender and preserves saved consent on repla
   await new AllowanceConfigStore(db.pool).publish({revision:1,effectiveFrom:'2020-01-01',
     limits:{registered:limits,connected:limits,hosted:limits},unpaidTrial:{content_translation:'0',rota_solver:'0'}});
   await db.pool.query('UPDATE venues SET waitron_mail_paid=true WHERE id=$1',[a.venueId]);
-  const paid=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,true);
+  const paid=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',true);
   const proof=request(a,'configuration',renewed.lease,{servicesVersion:2});
   const read=async()=>(await paid.execute('configuration',proof)).emailRelay;
   const live={id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true};
@@ -126,7 +126,7 @@ test('a stopped paid relay hides its sender and preserves saved consent on repla
   assert.deepEqual(await read(),enabled);
 });
 test('a signed paid failure read lists recent messages once for the current box of the venue',async()=>{
-  const reader=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',undefined,true);
+  const reader=new InstallationStore(db.pool,issuer,origin,undefined,'test-venue-levels',true);
   const leaseFor=async(target:typeof a)=>(await reader.execute('renew',request(target))).lease!;
   const paidFailures=(target:typeof a,lease:SignedEnvelope)=>request(target,'configuration',lease,{servicesVersion:2,paidMailFailures:true});
   const proof=paidFailures(a,await leaseFor(a));
@@ -510,9 +510,9 @@ test('proof expiry during the final configuration read rolls back all writes',as
 test('proof expiry during the relay hint read rolls back configuration acknowledgement',async t=>{
   const renewed=await store.execute('renew',request());assert.ok(renewed.lease);
   let now=Date.now();t.mock.method(Date,'now',()=>now);
-  const blocker=await db.secondPool.connect();await blocker.query('BEGIN');await blocker.query('LOCK TABLE relay_grants IN ACCESS EXCLUSIVE MODE');
+  const blocker=await db.secondPool.connect();await blocker.query('BEGIN');await blocker.query('LOCK TABLE relay_control IN ACCESS EXCLUSIVE MODE');
   const before=(await db.pool.query('SELECT count(*)::int AS n FROM installation_operations')).rows[0].n;
-  const pending=store.execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
+  const pending=new InstallationStore(db.pool,issuer,origin,undefined,'existing',true).execute('configuration',request(a,'configuration',renewed.lease,{servicesVersion:2}));
   const expired=assert.rejects(pending,/invalid_proof/);void expired.catch(()=>{});
   try{await waitForLock();now+=61000;}finally{await blocker.query('COMMIT');blocker.release();}
   await expired;

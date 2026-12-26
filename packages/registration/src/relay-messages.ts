@@ -4,7 +4,7 @@ import type {Pool} from 'pg';
 import {InstallationStore} from './installations.ts';
 import {createLeaseTrust,InstallationError,verifyLease,verifyMachine,type LeaseIssuer} from './installation-proof.ts';
 import {relayConnected,reserveRelay} from './relay-connection.ts';
-import {RelayError,type RelayConfig} from './relay-grants.ts';
+import {RelayError} from './relay-grants.ts';
 import {RelayKeys,relayBody,relayLinkOrigin,relayNoticeLink,relayDailyReportLink,relayOrderHost,relayDetachedContent,paidRelayMessage,messageError,type RelayBody,type RelayDetached,type RelayKeyConfig,type RelayPayloadBinding} from './relay-payload.ts';
 import {transaction} from './transaction.ts';
 import {RelayControl} from './relay-control.ts';
@@ -15,7 +15,7 @@ import {mailRecipientRefs} from './mail-attempts.ts';
 import {lockPaidMailPause,readPaidMailPause} from './paid-mail-pause.ts';
 interface TypedRetryConfig {scope:MailScope;recipientKeys:RelayKeyConfig;legacyKeys:RelayKeyConfig}
 export type RelayAction='email-submit'|'email-status'|'email-cancel';
-export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;grants:RelayConfig;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
+export interface RelayAdmissionConfig {mode:'local-proof';testInbox?:true;payloadKeys:RelayKeyConfig;replayKeys:RelayKeyConfig;bounds:RelayBoundsConfig;typedRetry?:TypedRetryConfig}
 interface MessageRow extends RelayPayloadBinding {binding:string;replay_key_id:string;payload:Buffer|null;state:string;status_revision:number;reason:string|null;expires_at:Date}
 function view(row:MessageRow){return {version:1,messageId:row.message_id,state:row.state,statusRevision:row.status_revision,expiresAt:row.expires_at.toISOString(),reason:row.reason};}
 /** Admission stays separately configured from the local capture worker. */
