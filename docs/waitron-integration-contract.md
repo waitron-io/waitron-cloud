@@ -3660,8 +3660,10 @@ order (A2360), phone payment at a table is the restaurant's choice (A2359), and 
 open. This section replaces the older [public access proposal](#public-access-and-a951-proposed)
 for ordering only.
 
-Today the gateway forwards ordering reads and sends, and the box accepts only reads, with no ordering. In Waitron, A2275 and A2276 build the
-page and table orders, A2278 the payment, and A2277 paying at a table.
+Today the gateway forwards ordering reads and sends. Waitron's main has the box's side of both, for collection and for tables, with payment by phone,
+but none of it is released, and **no ordinary box offers ordering yet**: only Waitron's development test host switches it on, and any other
+box answers these addresses with a 404 that is not JSON. Not built in the box yet: splitting a bill equally (`split` is always `null`), paying before
+sending (`payFirst`) and [bill links](#bill-link).
 
 ### Rules for every ordering request
 
@@ -3845,6 +3847,9 @@ interface DishView {
   cancelledQuantity: number;        // how many of `quantity` those are, in the same `unit`; 0 for none
   price: string;                    // charged now for the whole row, extras included; inside a set
                                     // menu, only its surcharge and extras
+  unitPriceGross?: string;          // the price of `priceQuantity` of `unit`, tax and choices included, before a
+  priceQuantity?: string;           // discount on the whole bill: "42.00" for "1.000". Both only on a row with a
+                                    // `unit` and `canChange` true
   discounted?: true;                // a discount of its own, of its extras, of its set menu or of the whole
                                     // bill applies to it; left out: none
   state: "unpaid" | "held" | "not_started" | "preparing" | "ready" | "served" | "sent";
@@ -3876,7 +3881,8 @@ or once paid, as the spec says.
 - **Sold by weight or another measure**: `quantity` is the amount, with up to three decimals, and `unit` the short form of its unit.
   With a `hardwareUnit` the page shows grams or millilitres below one kilogram or litre: 0.35 with `"kg"` is **350 g**. With `unit` alone
   it shows both as sent, in the guest's number format, and without `unit` the number alone. `price` is for the whole row, never for one
-  `unit`. A phone can [order such a dish](#sending-an-order), and can pay for such a row only whole.
+  `unit`. While the guest can change the row, it also has `unitPriceGross` and `priceQuantity` (A2356, not released), so that the page can show the price of a smaller amount:
+  `unitPriceGross` × amount ÷ `priceQuantity`, rounded to the cent. A phone can [order such a dish](#sending-an-order), and can pay for such a row only whole.
 - **Cancelled**: a cancelled dish that is still charged stays in `quantity`, `cancelledQuantity` and `price`. One that is not charged is in none
   of them, and a row with nothing left is not sent. In a row of three with two cancelled and one of those still charged,
   `quantity` is 2, `cancelledQuantity` 1 and `price` that of two. The page says how many, **1 cancelled, charged**, and `state` is that of the rest. When all are, it says
@@ -4210,6 +4216,8 @@ interface PaymentView {
   payUrl: string | null;            // SumUp's page, while waiting
   amount: string; toBill: string; tip: string;    // amount = toBill + tip
   stopsAt: string | null;           // when the box will ask SumUp to cancel it
+  emailQueued?: true;               // only when `paid`, at a table: the receipt is waiting to be emailed, or was, to the
+                                    // address this guest typed; no proof that it arrived. Left out otherwise
 }
 ```
 
@@ -4374,8 +4382,8 @@ SumUp sends nobody back: the button on its last page opens our `redirect_url`. T
 `https://<public host>/_order/back/<paymentId>`, so that no table code or order link is given to SumUp (**Proposed**).
 The phone remembers which order or table the payment belongs to and goes there. SumUp may add a query to the address;
 the page opens all the same. In another browser, which remembers nothing, the page only says whether it was paid, from
-**`GET /_order/api/payments/<paymentId>`**: public, `{ "version": 1, "state": "…", "declined": false }`, no amount, name or
-bill. An unknown id is `404 payment.unknown`. The return proves nothing about the money.
+**`GET /_order/api/payments/<paymentId>`**: public, `{ "version": 1, "state": "…", "declined": false }`, with `"emailQueued": true` as in
+`PaymentView` (A2277, not released), but no address, amount, name or bill. An unknown id is `404 payment.unknown`. The return proves nothing about the money.
 
 #### SumUp's notification
 
@@ -4631,7 +4639,7 @@ Cloud answers a path that is not here, or not built yet, with today's 404, and i
 | `GET /_order/api/order` | Key | – | `OrderView` | Passes on |
 | `GET /_order/api/table` | Visit | – | `TableView` | Passes on |
 | `GET /_order/api/table/<billId>` | Visit | – | `TableView` with `bill` | Passes on |
-| `GET /_order/api/payments/<paymentId>` | Anyone with the id | – | `{version, state, declined}` | Passes on |
+| `GET /_order/api/payments/<paymentId>` | Anyone with the id | – | `{version, state, declined, emailQueued?}` | Passes on |
 | `POST /_order/api/visits` | Anyone with a code, or (not built in the box yet) a [bill link](#bill-link) | `{tableCode}` for a code, `{billLink}` for a bill link | `{pass, endsAt, table}` | Passes on |
 | `POST /_order/api/check` | Anyone, or Visit | `OrderBody` | `Quote` | Passes on |
 | `POST /_order/api/orders` | Anyone, or Visit | `OrderBody` | `OrderSent`, or `OrderWaiting` at a table | Passes on |
