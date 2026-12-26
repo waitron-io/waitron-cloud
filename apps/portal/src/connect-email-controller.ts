@@ -111,10 +111,10 @@ export class ConnectEmailController {
     if (code === 'pairing_expired') return;
     this.#app.error = code === 'browser_check_failed' ? 'browserCheckFailed' : code === 'signup_rate_limited' ? 'signupConnectionLimited'
       : code === 'email_code_limited' ? 'connectCodesLimited' : code === 'pairing_unavailable' ? 'connectTaken'
-      : code === 'rate_limited' ? 'limited'
+      : status === 429 ? 'limited'
       // Something in front of Cloud refused it.
       : asking && status === 403 && code === 'unexpected_response' ? 'connectCodesUnavailable' : 'requestFailed';
-    if (code !== 'rate_limited') return;
+    if (this.#app.error !== 'limited') return;
     const from = performance.now() + retryAfterMs;
     if (asking) this.#askFrom = from; else this.#checkFrom = from;
   }

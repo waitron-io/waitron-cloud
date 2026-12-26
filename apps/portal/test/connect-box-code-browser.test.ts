@@ -7,7 +7,7 @@ import {translations} from '../src/locale.ts';
 import {ana, asks, atBox, button, emailField, openBox} from './connect-box-fixture.ts';
 import {count, heading, holdPasskeys, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
-import {outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
+import {changeRecord, outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import {password, returned, setup, type SetupFixture} from './setup-request-fixture.ts';
 import {interceptTurnstile} from './turnstile-fixture.ts';
 
@@ -141,10 +141,7 @@ test('a new code replaces an ended one and empties the field', async t => {
   await codeField(page).fill(await mailed(f));
   await press(page, c.continue);
   await fieldSays(page, c.connectCodeWrong);
-  await page.evaluate(() => {
-    const key = 'cloud.setupPairing';
-    sessionStorage.setItem(key, JSON.stringify({...JSON.parse(sessionStorage.getItem(key)!), resendAt: Date.now()}));
-  });
+  await changeRecord(page, {resendAt: Date.now()});
   await page.reload();
   await codeField(page).fill('418');
   const before = (await readRecord(page))!.token;
@@ -185,6 +182,24 @@ test('the browser check starts only once another code is asked for, and the code
   assert.deepEqual([sent.length, await page.locator('turnstile-widget').count(), await redLines(page), await mails(f)], [2, 0, [], 2]);
 });
 
+test('while checking a code is limited, another one can still be asked for, with its browser check', async t => {
+  const {page, c, sent} = await atCode(t, {browserCheck: true});
+  await page.clock.install();
+  await page.reload();
+  await heading(page, c.checkEmail);
+  await page.clock.fastForward(minute);
+  await page.route('**/email-code/check', route => route.fulfill({status: 429, json: {error: 'rate_limited'}, headers: {'retry-after': '30'}}), {times: 1});
+  await codeField(page).fill('418205');
+  await press(page, c.continue);
+  await page.getByText(/^You can try again in \d+ seconds\.$/).waitFor();
+  await press(page, c.connectResend);
+  // The stand-in counts afresh on every page, and Cloud takes each proof once.
+  await page.route('**/email-code/request', route => route.fulfill({status: 202, json: {token: 'a'.repeat(43), expiresAt: new Date(Date.now() + minute).toISOString(), resendInSeconds: 60}}), {times: 1});
+  await button(page, 'Verify (stand-in)').click();
+  await page.getByText(c.connectCheckSpam, {exact: true}).waitFor();
+  assert.deepEqual([sent.length, await button(page, c.continue).isDisabled()], [2, true]);
+});
+
 test('a refusal of another code stands on the red line, and the code already sent still works', async t => {
   const {page, f, c} = await atCode(t, {locale: 'es'}), resend = page.getByRole('button', {name: /^Enviar otro código/}), code = await mailed(f);
   await page.clock.install();
@@ -192,14 +207,15 @@ test('a refusal of another code stands on the red line, and the code already sen
   await heading(page, c.checkEmail);
   await page.clock.fastForward(minute);
   await codeField(page).fill(code);
-  for (const [status, body, sentence] of [
+  for (const [status, body, sentence, wait] of [
     [429, {error: 'email_code_limited'}, 'Hoy no se pueden enviar más códigos a esta dirección.'],
     [429, {error: 'signup_rate_limited'}, 'Demasiados registros desde esta conexión a internet.'],
     [403, {}, 'Ahora no se pueden enviar códigos.'], [502, {}, c.requestFailed],
     [400, {error: 'pairing_unavailable'}, 'Esta solicitud ya no está disponible.'],
-    [429, {error: 'rate_limited'}, 'Demasiadas solicitudes.'],
+    [429, {}, 'Demasiadas solicitudes.', 2],
+    [429, {error: 'rate_limited'}, 'Demasiadas solicitudes.', 30],
   ] as const) {
-    await page.route('**/email-code/request', route => route.fulfill({status, json: body, headers: status === 429 && body.error === 'rate_limited' ? {'retry-after': '30'} : {}}), {times: 1});
+    await page.route('**/email-code/request', route => route.fulfill({status, json: body, headers: wait ? {'retry-after': String(wait)} : {}}), {times: 1});
     await resend.click();
     await page.locator('.form-message').filter({hasText: sentence}).waitFor();
     assert.deepEqual([await redLines(page), await codeField(page).inputValue(), await button(page, 'Continuar').isEnabled()], [[sentence], code, true]);
@@ -215,7 +231,7 @@ test('a code that cannot be checked stays in its field with the reason on the re
   const {page, f, c} = await atCode(t), code = await mailed(f);
   await codeField(page).fill(code);
   for (const [status, body, sentence] of [[400, {error: 'pairing_unavailable'}, c.connectTaken], [403, {}, c.requestFailed], [502, {}, c.requestFailed], [0, {}, c.requestFailed],
-    [429, {error: 'rate_limited'}, c.limited]] as const) {
+    [429, {}, c.limited], [429, {error: 'rate_limited'}, c.limited]] as const) {
     await page.route('**/email-code/check', route => status ? route.fulfill({status, json: body, headers: status === 429 ? {'retry-after': '2'} : {}}) : route.abort(), {times: 1});
     await Promise.all([page.waitForRequest('**/email-code/check'), press(page, c.continue)]);
     await button(page, c.pairSetupBack).and(page.locator(':enabled')).waitFor();
@@ -240,6 +256,48 @@ test('a sign-in still open in the browser leaves the page and the typed code alo
   await Promise.all([page.waitForResponse('**/api/account/session'), answerSession()]);
   await page.waitForTimeout(500);
   assert.deepEqual([await codeField(page).inputValue(), await page.locator('h1').textContent(), calls.includes('/pairing/authorize')], ['418', c.checkEmail, false]);
+});
+
+/** Moves this device's clock past the hour, and Cloud says that the request is still live. */
+async function correctClock(page: Page) {
+  const corrected = page.waitForResponse('**/pairing/cancel');
+  await page.clock.fastForward(61 * minute);
+  assert.ok((await (await corrected).json()).remainingMs > 0);
+  await page.waitForTimeout(500);
+}
+
+test('a corrected clock leaves the page and the typed code alone, also with a sign-in still open in the browser', async t => {
+  const {page, context, f, email, calls, c} = await atCode(t);
+  await page.clock.install();
+  assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
+  await Promise.all([page.waitForResponse('**/api/account/session'), page.reload()]);
+  await codeField(page).fill('418');
+  calls.length = 0;
+  await correctClock(page);
+  assert.deepEqual([await codeField(page).inputValue(), await page.locator('h1').textContent(), calls.includes('/pairing/authorize')], ['418', c.checkEmail, false]);
+  // That sign-in may hold the request, so it goes first once somebody signs in.
+  await press(page, c.changeEmail);
+  await Promise.all([page.waitForRequest('**/passkeys/authentication/options'), press(page, c.passkeySignIn)]);
+  assert.deepEqual(calls.filter(path => /authorize|options/.test(path)), ['/pairing/authorize', '/passkeys/authentication/options']);
+});
+
+test('a corrected clock leaves the emailed code of the ordinary sign-in alone too', async t => {
+  const {page, context, f, email, calls, c} = await atBox(t);
+  await page.clock.install();
+  assert.equal((await contextSignIn(f, context, email, password)).status(), 200);
+  let answerSession!: () => void;
+  const session = new Promise<void>(resolve => { answerSession = resolve; });
+  await page.route('**/api/account/session', async route => { await session; await route.continue(); }, {times: 1});
+  await page.goto(f.origin + '/login');
+  await emailField(page).fill(email);
+  await page.locator('input[name=password]').fill(password);
+  await press(page, c.login);
+  await heading(page, c.emailCheckTitle);
+  await Promise.all([page.waitForResponse('**/api/account/session'), answerSession()]);
+  await page.locator('input[name=factorProof]').fill('418');
+  calls.length = 0;
+  await correctClock(page);
+  assert.deepEqual([await page.locator('input[name=factorProof]').inputValue(), await page.locator('h1').textContent(), calls.includes('/pairing/authorize')], ['418', c.emailCheckTitle, false]);
 });
 
 test("the box's link pressed again keeps the code's page and its end, and another box's link starts afresh", async t => {

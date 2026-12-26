@@ -194,6 +194,19 @@ test('a corrected end changes the end alone, even where the clock had made the r
   assert.deepEqual(setupRecord(), {...link, expiresAt: Date.now() + 60_000, box: more.box, email: more.email, token: more.token, step: 'code'});
 });
 
+test('a corrected end of a request that the tab has replaced or forgotten changes nothing', t => {
+  tab(t);
+  captureSetupPairingLink(opened);
+  captureSetupPairingLink(after({box: more.box}, other));
+  const before = setupRecord();
+  assert.equal(before?.requestId, other.searchParams.get('request_id'));
+  storeSetupPairingLink(link, Date.now() + 60_000);
+  assert.deepEqual(setupRecord(), before);
+  captureSetupPairingLink(new URL('https://cloud.example/account'));
+  storeSetupPairingLink(link, Date.now() + 60_000);
+  assert.equal(sessionStorage.getItem('cloud.setupPairing'), null);
+});
+
 test('nothing is kept without a request, and only an entered code opens its pages', t => {
   tab(t);
   changeSetupRecord({email: more.email});

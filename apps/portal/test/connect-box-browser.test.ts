@@ -2,11 +2,12 @@ import {test} from 'node:test';
 import assert from 'node:assert/strict';
 import {mkdir} from 'node:fs/promises';
 import axe from 'axe-core';
+import type {Page} from 'playwright';
 import {translations} from '../src/locale.ts';
 import {ana, asks, atBox, button, emailField, openBox} from './connect-box-fixture.ts';
 import {atKnownAccount, count, heading, holdPasskeys, press, redLines} from './connect-password-fixture.ts';
 import {contextSignIn} from './fixtures.ts';
-import {outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
+import {changeRecord, outsideRecord, readRecord, writeRecord} from './setup-record-fixture.ts';
 import {password, returned, setup} from './setup-request-fixture.ts';
 
 const minute = 60_000;
@@ -147,14 +148,15 @@ test('Continue emails one code, also after the other pages of the box, and the e
 
 test('a refused code is said above Continue, and the other two ways stay open', async t => {
   const {page, c} = await atBox(t, {locale: 'es'});
-  for (const [status, body, sentence] of [
+  for (const [status, body, sentence, wait] of [
     [429, {error: 'email_code_limited'}, 'Hoy no se pueden enviar más códigos a esta dirección.'],
     [429, {error: 'signup_rate_limited'}, 'Demasiados registros desde esta conexión a internet.'],
     [403, {}, 'Ahora no se pueden enviar códigos.'], [403, {error: 'forbidden'}, c.requestFailed],
     [400, {error: 'pairing_unavailable'}, 'Esta solicitud ya no está disponible.'], [502, {}, c.requestFailed], [202, {}, c.requestFailed],
-    [429, {error: 'rate_limited'}, 'Demasiadas solicitudes.'],
+    [429, {}, 'Demasiadas solicitudes.', 2],
+    [429, {error: 'rate_limited'}, 'Demasiadas solicitudes.', 30],
   ] as const) {
-    await page.route('**/email-code/request', route => route.fulfill({status, json: body, headers: status === 429 && body.error === 'rate_limited' ? {'retry-after': '30'} : {}}), {times: 1});
+    await page.route('**/email-code/request', route => route.fulfill({status, json: body, headers: wait ? {'retry-after': String(wait)} : {}}), {times: 1});
     await press(page, c.continue);
     await page.locator('.form-message').filter({hasText: sentence}).waitFor();
     assert.deepEqual(await redLines(page), [sentence]);
@@ -293,15 +295,14 @@ test('a press after the hour goes back to the box, and a request that was taken 
   assert.equal(await readRecord(page), null);
 });
 
+const broughtBack = () => { dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true})); };
+
 test('leaving by the logo is a full load, and a page the browser brings back reads the record again', async t => {
   const {page, f, c} = await atBox(t);
   await emailField(page).fill('eva@example.test');
   await page.evaluate(() => { (window as unknown as {same: boolean}).same = true; });
-  await page.evaluate(() => {
-    const key = 'cloud.setupPairing';
-    sessionStorage.setItem(key, JSON.stringify({...JSON.parse(sessionStorage.getItem(key)!), email: 'ada@example.test'}));
-    dispatchEvent(new PageTransitionEvent('pageshow', {persisted: true}));
-  });
+  await changeRecord(page, {email: 'ada@example.test'});
+  await page.evaluate(broughtBack);
   await page.waitForFunction(() => !('same' in window) && !!document.querySelector('wt-input[name=email]'));
   assert.equal(await emailField(page).inputValue(), 'ada@example.test');
   await page.evaluate(() => { (window as unknown as {same: boolean}).same = true; });
@@ -312,6 +313,42 @@ test('leaving by the logo is a full load, and a page the browser brings back rea
   await page.goBack();
   await heading(page, c.login);
   assert.equal(page.url(), f.origin + '/login', 'the box is forgotten, so its page is not shown again');
+});
+
+test('the ordinary sign-in that the browser brings back shows only the box that the tab still holds', async t => {
+  const {page, f, start, open, c} = await atBox(t), next = await start();
+  const mark = (on: Page) => on.evaluate(() => { (window as unknown as {same: boolean}).same = true; }), marked = (on: Page) => on.evaluate(() => 'same' in window);
+  const restore = async (on: Page) => { await Promise.all([on.waitForResponse('**/api/account/session'), on.evaluate(broughtBack)]); await on.locator('input[name=password]').waitFor(); };
+  const usePassword = async () => { await press(page, c.connectUsePassword); await page.waitForURL(f.origin + '/login'); await page.locator('input[name=password]').waitFor(); };
+  await usePassword();
+  await mark(page);
+  await restore(page);
+  assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.pairSetupSignIn]);
+
+  const query = new URL(next.authorizationUrl).searchParams;
+  await changeRecord(page, {requestId: next.requestId, state: query.get('state')!, codeChallenge: query.get('code_challenge')!});
+  await restore(page);
+  assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [false, c.pairSetupSignIn]);
+  const cancel = page.waitForRequest('**/pairing/cancel');
+  await press(page, c.pairSetupBack);
+  assert.equal((await cancel).postDataJSON().requestId, next.requestId);
+  await returned(page);
+
+  await openBox(page, (await start()).authorizationUrl);
+  await usePassword();
+  await page.evaluate(() => sessionStorage.clear());
+  await restore(page);
+  await heading(page, c.login);
+  assert.equal(await button(page, c.pairSetupBack).count(), 0);
+
+  // Where the tab can keep nothing, only the open page knows the box.
+  const blocked = (await open()).page;
+  await blocked.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('Blocked', 'QuotaExceededError'); }; });
+  await blocked.goto((await start()).authorizationUrl);
+  await heading(blocked, c.pairSetupSignIn);
+  await mark(blocked);
+  await restore(blocked);
+  assert.deepEqual([await marked(blocked), await blocked.locator('h1').textContent()], [true, c.pairSetupSignIn]);
 });
 
 test('the page passes accessibility checks in both languages and themes, at both widths', async t => {

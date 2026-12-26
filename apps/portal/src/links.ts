@@ -143,10 +143,14 @@ export function takeSetupTaken(): boolean {
 
 const sameRequest = (a: SetupPairingLink, b: SetupPairingLink) => a.requestId === b.requestId && a.state === b.state && a.codeChallenge === b.codeChallenge;
 
-/** Changes the end alone. The record is not judged by its age, which the wrong clock may have set. */
-export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {
+/** The tab's record is about this very request. */
+export function recordHolds(link: SetupPairingLink) {
   const record = setupRecord();
-  saveSetupRecord({...(record && sameRequest(record, link) ? record : link), expiresAt: endsAt});
+  return !!record && sameRequest(record, link);
+}
+/** Changes the end alone, and only of this request. The record is not judged by its age, which the wrong clock may have set. */
+export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {
+  if (recordHolds(link)) changeSetupRecord({expiresAt: endsAt});
 }
 
 /** The box's own link: the request in the query, and its name, the owner's email and the language after the #. */

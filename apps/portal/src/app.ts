@@ -28,7 +28,7 @@ import { render } from 'lit';
 import type {WtInput} from '@waitron-io/ui-core/components/wt-input';
 import { accountRequest,type OperatorVenue } from './api.ts';
 import {OperatorVenuesController} from './operator-venues-controller.ts';
-import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
+import { captureLink, captureStaffEmailProof, staffEmailPath, captureSetupPairingLink, forgetSetupPairingLink, markSetupTaken, takeSetupTaken, keepSetupLocale, setupLocale, setupLifetimeMs, setupRecord, provedToken, recordHolds, storeSetupPairingLink, saveEmailRequestReturn, takeEmailRequestReturn, type CapturedLink, type SetupPairingLink } from './links.ts';
 import { chooseLocale, translations, type Copy, type Locale } from './locale.ts';
 import { PortalSession, type SessionState } from './session.ts';
 import {StaffEmailConsent} from './staff-email-screen.ts';
@@ -48,6 +48,8 @@ export class PortalApp {
   path = location.pathname;
   link: Omit<CapturedLink, 'pairingCode'>;
   setupPairing: SetupPairingLink | undefined;
+  /** The tab's record held this page's box when the page took it, so a record without it means that the box is gone. */
+  #setupRecorded = false;
   locale: Locale;
   fields: Fields = {email: '', password: ''};
   errors: Partial<Record<keyof Fields, keyof Copy>> = {};
@@ -232,7 +234,7 @@ export class PortalApp {
     (window as {navigation?: EventTarget}).navigation?.addEventListener('navigateerror', () => this.#leaving(false));
     window.addEventListener('pageshow', event => {
       // The record may have changed on the box's other pages.
-      if (event.persisted && this.path === '/connect-box') { location.reload(); return; }
+      if (event.persisted && (this.path === '/connect-box' || this.setupPairing && this.#setupRecorded && !recordHolds(this.setupPairing))) { location.reload(); return; }
       if (event.persisted) this.#leaving(false);
       void this.#returnEndedSetup();
       if (event.persisted) {
@@ -251,6 +253,7 @@ export class PortalApp {
     const url = new URL(location.href);
     const setup = captureSetupPairingLink(url);
     this.setupPairing = setup?.link;
+    this.#setupRecorded = !!setup && recordHolds(setup.link);
     this.#setupEndsAt = setup?.endsAt ?? 0;
     this.#watchSetup();
     this.staffEmail.open(captureStaffEmailProof(url));
@@ -280,10 +283,8 @@ export class PortalApp {
   get #setupEmail() { return this.setupPairing && ['/forgot-password', '/connect-box'].includes(this.path) ? setupRecord()?.email ?? '' : ''; }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
-    // Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step.
-    const typed = !!this.setupPairing && (this.path === '/login' ? !this.connect.enrolling && (this.authenticator.pending || !!this.authenticator.challenge) : this.connectEmail.busy);
-    if (!typed) this.#resumeSetup(state);
-    else if (state.kind === 'authenticated' && !this.#setupResumeAttempted) this.#tieUnsure = true;
+    const typed = this.#typing;
+    this.#resumeSetup(state);
     const signInAgain = this.connect.signInAgain(state);
     if (state.kind !== 'authenticated' || this.#passkeyAddRequest?.accountId !== state.accountId) {
       this.#passkeyAddRequest = undefined;
@@ -356,7 +357,15 @@ export class PortalApp {
     if (signInAgain) this.focusHeading();
     this.#offerPasskeys();
   }
+  /** Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step. */
+  get #typing() {
+    return !!this.setupPairing && (this.path === '/login' ? !this.connect.enrolling && (this.authenticator.pending || !!this.authenticator.challenge) : this.connectEmail.busy);
+  }
   #resumeSetup(state = this.session.state) {
+    if (this.#typing) {
+      if (state.kind === 'authenticated' && !this.#setupResumeAttempted) this.#tieUnsure = true;
+      return;
+    }
     if (!this.signInPage || !this.setupPairing || this.#setupEnded || state.kind !== 'authenticated'
       || state.enrollmentRequired || this.connect.enrolling || this.connect.tied || this.#setupResumeAttempted) return;
     this.#setupResumeAttempted = true;
@@ -405,7 +414,8 @@ export class PortalApp {
     return this.#turnstileEnabled && emailRequestDocument(this.path) && !this.completion && !this.link.invalid && !this.notice && !this.connect.active && (!this.connectEmail.sentTo || this.connectEmail.resending);
   }
   get showTurnstile() {
-    return this.requiresTurnstile && !this.waiting && !this.pending && !this.#pageHidden;
+    const {resending, resendWaiting} = this.connectEmail;
+    return this.requiresTurnstile && !(resending ? resendWaiting : this.waiting) && !this.pending && !this.#pageHidden;
   }
   checkResult(token: string | null) {
     const focusWasInCheck = token === null
@@ -939,6 +949,7 @@ export class PortalApp {
       || !(cancel ? ['access_denied', 'expired'].includes(url.searchParams.get('error') ?? '')
         : /^[A-Za-z0-9_-]{43}$/.test(url.searchParams.get('code') ?? ''))) return false;
     forgetSetupPairingLink();
+    this.#setupRecorded = false;
     this.#leaving(true);
     location.replace(url.href);
     return true;
