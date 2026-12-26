@@ -27,7 +27,7 @@ export function rememberBrowserChoice(app:PortalApp){const c=app.copy,f=app.auth
 }
 export function authenticatorLoginScreen(app:PortalApp,refusal:string){const c=app.copy,f=app.authenticator;
   return html`<p>${askedForRecovery(app)?c.connectRecoveryHelp:f.challenge&&'emailRequired' in f.challenge?(emailOnly(app)?c.emailCheckHelp:c.emailOrRecoveryHelp):c.factorLoginHelp}</p>${proof(app)}${f.challenge&&'emailRequired' in f.challenge&&f.challenge.rememberBrowserAllowed?rememberBrowserChoice(app):nothing}<wt-form-actions .error=${refusal}>
-    <wt-button id="submit" variant="primary" .disabled=${f.pending||!!f.waiting} .loading=${f.pending} @click=${()=>{void app.completeFactorLogin();}}>${c.factorVerify}</wt-button>
+    <wt-button id="submit" variant="primary" .disabled=${f.pending||!!f.waiting||!!app.tieWaiting} .loading=${f.pending} @click=${()=>{void app.completeFactorLogin();}}>${c.factorVerify}</wt-button>
     <wt-button .disabled=${f.pending} @click=${()=>{app.navigate('/login');}}>${c.factorRestart}</wt-button></wt-form-actions>`;}
 export function authenticatorCodesScreen(app:PortalApp){const c=app.copy;
   return html`<p>${c.factorCodesHelp}</p><ul class="factor-codes">${app.factorCodes.map(code=>html`<li><code>${code}</code></li>`)}</ul>

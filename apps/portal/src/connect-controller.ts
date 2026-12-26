@@ -24,7 +24,7 @@ export class ConnectController {
   /** The app's key is on its way. */
   opening = false;
   #returnUntil = 0;
-  /** The part of #returnUntil that a passkey press would meet: Cloud limits the cancellation separately. */
+  /** The part of #returnUntil that a new sign-in would meet: Cloud limits the cancellation separately. */
   #authorizeUntil = 0;
   #offeredApp = false;
   /** The reply to a save was lost, so the account may have the method although no read has shown it yet. */
@@ -60,11 +60,13 @@ export class ConnectController {
   }
   /** The wait after a refused return or cancellation, which the limit on the emailed code does not lengthen. */
   get returnWaiting() { return this.active ? Math.max(0, Math.ceil((this.#returnUntil - performance.now()) / 1000)) : 0; }
-  /** On /login these limits count only while these pages show; the sign-in form has its own. After an emailed code, only the limits on what the page's own button sends count: for a passkey, that includes the return to the box. */
+  /** The wait after a refused return alone. */
+  get authorizeWaiting() { return Math.max(0, Math.ceil((this.#authorizeUntil - performance.now()) / 1000)); }
+  /** On /login these limits count only while these pages show; the sign-in form has its own. After an emailed code, only the limits on what the page's own button sends count, which may start with the return to the box. */
   get waiting() {
     return this.active ? Math.max(this.#app.actionProof.waiting, this.returnWaiting)
-      : this.stage === 'choose' ? Math.max(this.#app.passkeys.waiting, Math.ceil((this.#authorizeUntil - performance.now()) / 1000))
-      : this.stage ? Math.max(0, Math.ceil((this.#proofWaitUntil - performance.now()) / 1000)) : 0;
+      : !this.stage || this.stage === 'ended' ? 0
+      : Math.max(this.authorizeWaiting, this.stage === 'choose' ? this.#app.passkeys.waiting : Math.ceil((this.#proofWaitUntil - performance.now()) / 1000));
   }
   /** The page for somebody whose emailed code came before the password, until that password or a passkey is accepted. */
   get stage() {

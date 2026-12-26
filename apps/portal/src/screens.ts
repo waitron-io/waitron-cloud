@@ -153,7 +153,7 @@ export function screen(app: PortalApp) {
           @click=${() => {void app.returnToSetup(true);}}>${c.pairSetupBack}</button></wt-form-actions>` : nothing}
         ${signupRefusal && app.link.token ? html`<nav>${link(retryLink, c.requestLink)}</nav>` : nothing}
         ${app.error === 'uncertain' || app.error === 'linkUnavailable' ? html`<nav>${link('/login', c.login)} ${link(retryLink, c.requestLink)}</nav>` : nothing}
-        ${cooldown(c, app.waiting, app.waitingForSignupEmail)}
+        ${cooldown(c, Math.max(app.waiting, app.tieWaiting), app.waitingForSignupEmail)}
       </form>`;
   return html`${pageHeader(app, event => app.follow(event, '/'), banner)}
     ${accountNav}<main>${logoutError && !menuOpen ? html`<wt-form-actions .error=${redLine()}></wt-form-actions>` : nothing}${restaurant ? restaurantHeader(app, restaurant) : nothing}

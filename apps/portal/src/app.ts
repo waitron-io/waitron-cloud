@@ -99,6 +99,8 @@ export class PortalApp {
   #setupResumeAttempted = false;
   /** Cloud has not yet said whether the last sign-in is tied to the request. */
   #tieUnsure = false;
+  /** The step after the password whose own lost answer left #tieUnsure. */
+  #tieStep: AuthenticatorController['challenge'];
   #setupEndsAt = 0;
   #setupTimer: ReturnType<typeof setTimeout> | undefined;
   #setupReturn: Promise<boolean> | undefined;
@@ -477,7 +479,7 @@ export class PortalApp {
     if (this.connect.active) this.connect.settle();
     if(focusedTitle&&!focusedTitle.isConnected)this.focusHeading();
     clearTimeout(this.#timer);
-    if (this.waiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
+    if (this.waiting || this.tieWaiting || ((this.accountPage || this.path === '/recover') && this.session.state.kind === 'authenticated')) this.#timer = setTimeout(() => this.draw(), 1000);
   }
   venueTitle(i: AccountInstallation): string {
     return i.overview?.venueName ?? `${this.copy.venueTitle} · ${i.venueId.slice(0,8)}`;
@@ -772,8 +774,8 @@ export class PortalApp {
       this.errors.password = new TextEncoder().encode(f.password).length > 1024 ? 'passwordLong' : this.completion ? 'passwordHelp' : 'requiredPassword';
     if (Object.keys(this.errors).length) { this.draw(); this.#focusErrors(); return; }
     if (this.link.invalid || (this.path === '/reset-password' && !this.link.token)) return;
-    if (this.path === '/login' && this.#mayBeTied && !await this.settleTie()) return;
     if (this.connect.stage) {
+      if (this.#mayBeTied && !await this.settleTie()) return;
       const route = this.#route;
       await this.connect.sendPassword();
       if (route !== this.#route) return;
@@ -905,14 +907,25 @@ export class PortalApp {
     this.draw();
   }
   /** A reload forgets a failed return, and without the session nothing else says that an earlier sign-in is there. */
-  get #mayBeTied() { return this.#tieUnsure || !!this.setupPairing && this.session.state.kind === 'unavailable'; }
-  /** An earlier sign-in may still hold the request when the return to the box failed, and Cloud then refuses every new one. True when a new one may go ahead.
+  get #mayBeTied() { return !!this.setupPairing && (this.#tieUnsure || this.session.state.kind === 'unavailable'); }
+  /** The wait of today's passkey button, and of a step after the password that would first repeat the return. */
+  get tieWaiting() {
+    const {challenge} = this.authenticator;
+    return this.path === '/login' && this.setupPairing && !this.connect.stage && (!challenge || challenge === this.#tieStep) ? this.connect.authorizeWaiting : 0;
+  }
+  /** An earlier sign-in may still hold the request when the return to the box failed, and Cloud then refuses every new one. True when a new one may go ahead; a return refused only for the moment is said in the caller's row instead.
    * Awaited only when the request may be held: any other wait before the caller is pending lets a second press through. */
-  async settleTie() {
+  async settleTie(row: {error: keyof Copy | undefined} = this) {
     if (!this.#mayBeTied) return true;
     const route = this.#route;
+    row.error = undefined;
     await this.returnToSetup(false, true);
-    return route === this.#route && !this.pending;
+    if (route !== this.#route || this.pending) return false;
+    if (!this.#tieUnsure) return true;
+    row.error = this.connect.returnError;
+    this.draw();
+    this.#focusRefusal();
+    return false;
   }
   async returnToSetup(cancel = false, resume = false, passkey = false) {
     const link = this.setupPairing;
@@ -940,6 +953,7 @@ export class PortalApp {
       // The lost reply may have tied the sign-in, and only Cloud knows.
       await this.returnToSetup(false, true);
       if (route !== this.#route || this.pending) return;
+      this.#tieStep = challenge;
       if (!('emailRequired' in challenge)) result = false;
     }
     if (this.setupPairing && (result === 'authenticated' || result === 'reconcile')) {
@@ -990,7 +1004,8 @@ export class PortalApp {
     if (this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     this.readFields();
     this.error = undefined;
-    if (this.#mayBeTied && !await this.settleTie()) return;
+    // An older doubt is another sign-in's, which must not replace the code typed here.
+    if (this.#tieUnsure && this.#tieStep === this.authenticator.challenge && !await this.settleTie()) return;
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
     const challenge = this.authenticator.challenge;
     const result = await this.authenticator.completeLogin(this.setupPairing);
@@ -1021,7 +1036,7 @@ export class PortalApp {
     if (this.#setupEnded && !await this.#returnEndedSetup(!autofill)) return;
     if (!autofill) {
       this.error = undefined;
-      if (this.#mayBeTied && !await this.settleTie()) return;
+      if (this.#mayBeTied && !await this.settleTie(this.passkeys)) return;
     }
     const route = this.#route;
     this.authenticator.fence();this.factorCodes=[];
