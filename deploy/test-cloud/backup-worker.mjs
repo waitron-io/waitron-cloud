@@ -27,7 +27,7 @@ export async function runTestBackupWorker(env=process.env,args=process.argv.slic
   if(scratchVolume!==undefined&&(planMode!=='test-venue-levels'||!isAbsolute(env.CLOUD_BACKUP_STAGE_ROOT??'')))throw Error('test_cloud.backup_configuration');
  }
  const stop=new AbortController(),shutdown=()=>stop.abort();process.once('SIGINT',shutdown);process.once('SIGTERM',shutdown);
- const pool=new Pool({connectionString:env.DATABASE_URL,max:3,connectionTimeoutMillis:5000,statement_timeout:10000});
+ const pool=new Pool({connectionString:env.DATABASE_URL,max:3,connectionTimeoutMillis:5000,statement_timeout:10000,query_timeout:11000});
  let storage,ownership;pool.on('error',()=>{process.exitCode=1;stop.abort();});
  try{
   await pool.query('SELECT claim_id,lease_until FROM backup_jobs LIMIT 0');

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {execFile} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
+import {connect,createServer,type AddressInfo} from 'node:net';
 import {after,afterEach,before,test} from 'node:test';
 import {setTimeout} from 'node:timers/promises';
 import {fileURLToPath} from 'node:url';
@@ -18,7 +19,7 @@ const day=86400000,ago=(days:number)=>new Date(Date.now()-days*day).toISOString(
 let db:Awaited<ReturnType<typeof database>>,storage:Awaited<ReturnType<typeof twoPlaces>>;
 before(async()=>{storage=await twoPlaces();db=await database();});
 after(async()=>{await db?.close();await storage?.close();});
-afterEach(()=>{storage.refuse=storage.onHead=storage.date=undefined;});
+afterEach(()=>{storage.refuse=storage.hold=storage.onHead=storage.date=undefined;});
 const sql=(query:string,values:unknown[]=[])=>db.pool.query(query,values);
 type Copy={checked?:boolean;arrived?:boolean;received?:number};
 async function venue(){
@@ -186,6 +187,17 @@ test('the operator allows the number with the worker command',async()=>{
  await assert.rejects(run(v.id));await assert.rejects(run(v.id,'11','more'));
  assert.deepEqual((await sql('SELECT cleanup_due AS due,cleanup_allowed AS allowed FROM backup_locations WHERE venue_id=$1',[v.id])).rows,[{due:null,allowed:11}]);
 });
+test('the worker gives up on a database that says nothing',async t=>{
+ const url=new URL(process.env.TEST_DATABASE_URL!),target={host:url.hostname,port:Number(url.port)};let asked=false;
+ const relay=createServer(socket=>{
+  const real=connect(target);for(const end of [socket,real])end.on('error',()=>{}).on('close',()=>{socket.destroy();real.destroy();});
+  socket.on('data',data=>{asked||=data.includes('FROM backup_jobs');real.write(data);});real.on('data',data=>{if(!asked)socket.write(data);});
+ });
+ await new Promise<void>(done=>relay.listen(0,'127.0.0.1',done));t.after(()=>relay.close());
+ url.hostname='127.0.0.1';url.port=String((relay.address() as AddressInfo).port);url.searchParams.set('options','-c search_path='+db.schema);
+ const error=await promisify(execFile)(process.execPath,[fileURLToPath(new URL('../src/worker-cli.ts',import.meta.url)),'--status'],{timeout:25000,killSignal:'SIGKILL',env:{PATH:process.env.PATH,DATABASE_URL:url.href}}).then(()=>undefined,e=>e);
+ assert.equal(asked,true);assert.deepEqual([error?.code,error?.killed],[1,false]);
+});
 test('our own date a month ahead destroys nothing',async()=>{
  const v=await venue();for(let i=0;i<14;i++)await v.copy(i);
  assert.equal(await v.clean(new Date(Date.now()+29*day)),'0 backup.too_many_due');
@@ -266,9 +278,21 @@ test('a deletion whose database connection drops destroys nothing, and the copy 
  };
  await assert.rejects(v.catalogue.cleanupOne(v.id));assert.equal(meanwhile,'1+1 listed');assert.equal(await v.state(old),'1+1 listed');
 });
+for(const [last,left] of [['paris','1+1'],['spain','1+0']] as const)
+ test(`a connection that drops after its answer, before storage carries out the deletion in ${last}, stops that deletion too`,async()=>{
+  const v=await venue(),old=await v.copy(40),kept=await v.copy(1);let asked!:()=>void,free!:()=>void;
+  const reached=new Promise<void>(done=>{asked=done;}),freed=new Promise<void>(done=>{free=done;});
+  storage.hold=request=>{if(!request.startsWith('DELETE /'+v[last]+'/'))return undefined;storage.hold=undefined;asked();return freed;};
+  const pass=v.pass();await reached;
+  assert.equal((await sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state='idle in transaction' AND application_name=current_setting('application_name') AND pid<>pg_backend_pid()")).rowCount,1);
+  await v.failCheck(kept);assert.equal(await v.clean(),'0 backup.no_checked_copy');assert.equal(await v.state(old),left+' listed');
+  free();const {status,last_error}=await pass;
+  assert.equal(await v.state(old),left+' listed');assert.deepEqual([status,last_error],['pending','operation_failed']);
+ });
 test('a copy left only in the first place goes back on the page when the kept one fails',async()=>{
  const v=await venue(),old=await v.copy(40),kept=await v.copy(1);storage.refuse=request=>request.startsWith('DELETE /'+v.spain+'/')?{status:403,code:'AccessDenied'}:undefined;
  assert.equal((await v.pass()).last_error,'storage_refused');assert.equal(await v.state(old),'1+0 marked');
+ const client=await db.pool.connect();client.release();assert.equal(client.listenerCount('error'),1,'only the pool still listens');
  await v.failCheck(kept);assert.equal(await v.clean(),'0 backup.no_checked_copy');assert.equal(await v.state(old),'1+0 listed');
 });
 test('the second look stops when the copy was released, is held by a restore, or is gone already',async()=>{

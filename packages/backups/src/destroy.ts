@@ -8,7 +8,7 @@ export interface StoredCopy {main:StoredVersion[];second:StoredVersion[]|null}
 export type SecondPlace={endpoint:string;region:string}|'none'|undefined;
 interface Place {client:S3Client;bucket:string}
 const maxClockGapMs=5*60*1000;
-/** One look or removal takes at most 20 seconds in all, and each of its requests 10. */
+/** One look or removal sends storage nothing after 20 seconds, and each of its requests ends within 10. Waiting for `held` has no limit of its own. */
 const overall=()=>AbortSignal.timeout(20000),within=(limit:AbortSignal)=>({abortSignal:AbortSignal.any([limit,AbortSignal.timeout(10000)])});
 /** The clean-up worker's storage. Its remove destroys every version of one name in both places, for good. */
 export class CleanupObjects extends BackupObjects {
@@ -23,9 +23,9 @@ export class CleanupObjects extends BackupObjects {
   const second=await this.#secondPlace(limit);
   return {main,second:second&&await this.#list(second,key,limit)};
  }
- /** Asks `held` before every single deletion. If it fails, or answers after the limit, nothing more goes. */
- override async remove(key:string,_options?:StageOptions,held?:()=>Promise<unknown>):Promise<void>{
-  const limit=overall(),main=await this.#list(this.#main,key,limit);this.#checkClock();
+ /** Asks `held` before every single deletion. If it fails or answers after the limit, or the signal in `options` aborts, nothing more goes. */
+ override async remove(key:string,options?:StageOptions,held?:()=>Promise<unknown>):Promise<void>{
+  const limit=AbortSignal.any([overall(),...options?.signal?[options.signal]:[]]),main=await this.#list(this.#main,key,limit);this.#checkClock();
   const second=key.startsWith('snapshots/')?await this.#secondPlace(limit):null;
   if(second){
    for(const v of main)if(!v.marker){

@@ -35,6 +35,10 @@ test('each single deletion asks first whether the copies are still held, and a n
  const real=AbortSignal.timeout.bind(AbortSignal);t.mock.method(AbortSignal,'timeout',(ms:number)=>real(ms/100));
  await assert.rejects(open().remove(copy,undefined,()=>setTimeout(400)),{name:'AbortError'});assert.deepEqual(stored(),{spain:1,paris:1});
 });
+test('a signal that aborts after a good answer stops that deletion and the rest',async()=>{
+ both();both();const stop=new AbortController();let asked=0;
+ await assert.rejects(open().remove(copy,{signal:stop.signal},async()=>{if(++asked===2)stop.abort();}),{name:'AbortError'});assert.deepEqual(stored(),{spain:2,paris:1});
+});
 for(const [state,reason] of [['PENDING',/copy_on_its_way/],['REPLICA',/copy_state_unknown/],['NEW-WORD',/copy_state_unknown/],[undefined,/copy_state_unknown/]] as const)
  test(`a version whose copying state is ${state??'missing'} waits, with the rest of its copy`,async()=>{
   both();storage.put(spain,copy,7,state);

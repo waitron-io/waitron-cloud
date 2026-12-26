@@ -788,7 +788,7 @@ with `Cache-Control: no-store`. Test mode and test venue ownership are required 
 Daily backups have 30-day ordinary retention and monthly backups have 12 calendar
 months, calculated in UTC for both display and cleanup, from the later of the box's date and the day Cloud received
 the backup. Cleanup deletes no expired backup unless another one stays that passed its latest check and is stored in
-both places; until then every one is kept. Preparation backups go 30 days after go-live regardless. `protection: "fallback"` marks the backup this screen and cleanup put first. Active,
+both places. Preparation backups go 30 days after go-live regardless. `protection: "fallback"` marks the backup this screen and cleanup put first. Active,
 unexpired recovery operations also prevent deletion. Expiry dates do not guarantee
 when deletion occurs. There is no customer deletion action in this screen.
 

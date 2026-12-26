@@ -18,6 +18,8 @@ export async function twoPlaces(){
  const storage={ca,endpoint:'',log,pageSize:1000,delay:0,date:undefined as Date|undefined,
   /** Answers instead of the storage: an Amazon error, or silence. */
   refuse:undefined as ((request:string)=>{status:number;code:string}|'silent'|undefined)|undefined,
+  /** Keeps a request waiting. It is carried out afterwards only if whoever sent it is still there. */
+  hold:undefined as ((request:string)=>Promise<void>|undefined)|undefined,
   onHead:undefined as (()=>void)|undefined,
   put(bucket:string,name:string,size:number,state?:string){const id=randomUUID();versions(bucket).unshift({id,key:name,marker:false,size,state});return id;},
   mark(bucket:string,name:string){versions(bucket).unshift({id:randomUUID(),key:name,marker:true,size:0});},
@@ -37,6 +39,7 @@ export async function twoPlaces(){
   const refused=storage.refuse?.(request);
   if(refused==='silent')return;
   if(refused){res.writeHead(refused.status).end(`<Error><Code>${refused.code}</Code></Error>`);return;}
+  if(storage.hold){await storage.hold(request);if(req.socket.destroyed)return;}
   const all=versions(bucket);
   if(req.method==='HEAD'){
    storage.onHead?.();storage.onHead=undefined;

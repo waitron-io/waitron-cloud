@@ -97,13 +97,14 @@ These rules do not catch every mistake. A wrong date that makes up to ten days' 
 checker wrongly refuses every new copy for 30 days, those copies go and an older one stays. Files that an older
 worker deleted remain as old versions; this worker does not go back to them.
 
-The last good copy can still go in three rare cases, each seen in a local test:
+The last good copy can still go in three rare cases:
 
 - **The database was put back to before the kept copy failed its check.** Cloud counts the old pass again. After a
-  database restore, have every copy checked again before the worker starts.
+  database restore, set every copy's next check to more than a day ago before the worker starts. A copy that is only
+  just due still counts as checked.
 - **The kept copy's file was damaged since its last check and is still the same size.** The clean-up compares only
   the size; the next check reads the contents.
-- **A deletion was already sent when the database connection dropped or the worker gave up waiting.** Storage can
+- **A deletion was already under way when the database connection dropped or the worker gave up waiting.** Storage can
   still carry it out. If the kept copy then fails its check, no good copy is left. The worker sends no further
   deletion once it has lost the connection that holds the venue's locks.
 
@@ -111,14 +112,14 @@ The daily email gives the reason when copies wait:
 
 | Reason in `backup_jobs.last_error` | What to do |
 | --- | --- |
-| `no_checked_copy` | Find out why no copy passes its check or reaches the second place. No further copy is deleted until one does, except practice copies. A copy already half deleted has only its file in the first place. |
+| `no_checked_copy` | Find out why no copy passes its check or reaches the second place. No further copy is deleted until one does, except practice copies. A copy already half deleted may have only its file in the first place. |
 | `too_many_due` | Copies from more than ten days are due. Check the clock and the copies' dates first. If the number is right, allow it once with the command below. |
 | `clock_wrong` | The worker's clock differs from Amazon's or the database's by over five minutes. Correct the wrong one. |
 | `second_place_unknown` | Check the two settings and the copy rule. |
 | `copy_on_its_way` | Amazon is still copying the file. Its own guide says 24 to 48 hours, without a promise. |
 | `copy_state_unknown`, `copy_still_stored` | One copy is stuck; the others still go. If it lasts, Cloud's owner removes every version of that file by hand, in both places. The next pass then records it as deleted. |
 | `storage_refused` | The worker's key lacks a right: listing versions in both places, reading the copy rule and each version's copying state in the first, or `s3:DeleteObjectVersion` on `snapshots/` in both and on `incoming/` in the first. |
-| `operation_failed` | A place did not answer, or failed. |
+| `operation_failed` | A storage place or the database did not answer, or failed. |
 | empty, or no such job | No clean-up has finished for a day. Check that the worker is running. |
 
 ```sh
