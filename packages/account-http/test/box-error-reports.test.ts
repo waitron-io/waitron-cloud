@@ -295,9 +295,11 @@ test('automatic notices queue once across boxes and versions and group later cod
   await f.db.pool.query("UPDATE email_outbox SET status='sent',finished_at=now(),payload=NULL,key_id=NULL WHERE id=$1",[rows[0].id]);
   assert.equal((await f.send(report('2.0.0','network.failed'))).status,200);
   await f.db.pool.query("UPDATE cloud_credentials SET email='updated@example.test' WHERE account_id=$1",[f.box.accountId]);
+  await f.db.pool.query("INSERT INTO account_alert_preferences(account_id,enabled,locale) VALUES($1,true,'es') ON CONFLICT(account_id) DO UPDATE SET locale='es'",[f.box.accountId]);
   assert.equal((await f.send(report('2.0.0','storage.failed'))).status,200);
   const grouped=await notices();assert.equal(grouped.length,2);
   assert.equal(grouped[1].available_at-rows[0].available_at,3600000);
+  assert.equal(f.db.outbox.open(grouped[1]).locale,'es');
   assert.equal(f.db.outbox.open(grouped[1]).email,'updated@example.test');
   assert.deepEqual(Reflect.get(f.db.outbox.open(grouped[1]),'codes'),['network.failed','storage.failed'].map(code=>({country:'ES',environment:'test',code})));
  }finally{await f.db.close();}
