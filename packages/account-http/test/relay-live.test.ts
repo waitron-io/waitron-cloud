@@ -31,7 +31,7 @@ test('a live restaurant sends its invoices, reports and Ready without a price pl
  for(const body of [report,ready])assert.deepEqual(await c.submit(body),[202,'queued']);
  const mail=await c.f.deliver();
  const sent=await mail(receipt.body);
- assert.match(sent.text,/invoice A\/1/);assert.deepEqual(sent.files,['A-1.pdf']);
+ assert.match(sent.text,/^Invoice A\/1 · DUPLICATE$/m);assert.deepEqual(sent.files,['A-1.pdf']);
  assert.ok((await mail(report)).text.includes('https://manage.example.test/sales/daily-report/2026-11-29'));
  assert.equal((await mail(ready)).subject,'Your order 42 is ready');
  for(const {messageId} of [receipt.body,report,ready])assert.deepEqual(await c.rows(messageId),once);

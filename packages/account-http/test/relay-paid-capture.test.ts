@@ -510,12 +510,15 @@ const reportPath = '/sales/daily-report/2026-11-29';
 const linkLines = {
  invitation: (origin: string) => `\nDashboard: ${origin}\n`,
  email_change: (origin: string) => `\n${origin}/\n`,
- daily_report: (origin: string) => ` ${origin}${reportPath}\n`,
+ daily_report: (origin: string) => `\n\nView full report:\n${origin}${reportPath}`,
  monthly_hours_reminder: (origin: string) => `: ${origin}/hours\n`,
  box_alert: (origin: string) => `: ${origin}/backup\n`,
 };
 type LinkKind = keyof typeof linkLines;
 const linkKinds = Object.keys(linkLines) as LinkKind[];
+// The report's link is the last thing in its text.
+const opens = (text: string, kind: LinkKind, origin: string) =>
+ kind === 'daily_report' ? text.endsWith(linkLines[kind](origin)) : text.includes(linkLines[kind](origin));
 
 async function collection(t: test.TestContext, bounds = {}) {
  const f = await relayFixture();
@@ -680,7 +683,7 @@ test('a link opens the remote Dashboard only when the box asks', async t => {
  const mail = await c.deliver();
  for (const {kind, asked, message} of sent) {
   const {text, html} = await mail(message), other = asked ? ownAddress : remoteAddress;
-  assert.ok(text.includes(linkLines[kind](asked ?? ownAddress)), kind + ' ' + text);
+  assert.ok(opens(text, kind, asked ?? ownAddress), kind + ' ' + text);
   assert.equal((text + html).includes(other), false, kind);
  }
 });
@@ -737,5 +740,5 @@ test('a queued email keeps the link it was accepted with', async t => {
  await c.f.db.pool.query('UPDATE installation_services SET configuration=$2 WHERE installation_id=$1',
   [c.venue.installationId, {staffHostname: 'panel.example.test'}]);
  const mail = await c.deliver();
- for (const {kind, message} of sent) assert.ok((await mail(message)).text.includes(linkLines[kind](remoteAddress)), kind);
+ for (const {kind, message} of sent) assert.ok(opens((await mail(message)).text, kind, remoteAddress), kind);
 });
