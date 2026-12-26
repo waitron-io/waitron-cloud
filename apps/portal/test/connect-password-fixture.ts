@@ -41,11 +41,13 @@ export async function codeEntered(t: Parameters<typeof setup>[0], {account = fal
 export const count = async (f: SetupFixture, table: string, where = 'true') =>
   (await f.db.pool.query(`SELECT count(*)::int AS n FROM ${table} WHERE ${where}`)).rows[0].n;
 export const passwordField = (page: Page) => page.locator('wt-input[name=password]');
+export const passwordFocused = (page: Page) =>
+  page.waitForFunction(() => document.querySelector('wt-input[name=password]')?.shadowRoot?.activeElement?.matches('input'));
 export async function sendPassword(page: Page, c: Copy, value = chosen) {
   await page.locator('input[name=password]').fill(value);
   await press(page, c.continue);
 }
-/** A browser without passkeys, such as CI's, starts the first method with the app. */
+/** A browser without passkeys, such as CI's, starts the first method with the app and never offers a passkey to sign in with. */
 export async function holdPasskeys(t: Parameters<typeof setup>[0], context: BrowserContext, page: Page) {
   const device = await addVirtualAuthenticator(context, page);
   t.after(() => device.close());
@@ -108,6 +110,7 @@ export async function atKnownAccount(t: Parameters<typeof setup>[0], {passkey = 
   return {...kit, codes: saved, secret, mails};
 }
 export const buttons = (page: Page) => page.locator('main wt-button').evaluateAll(all => all.map(button => [button.textContent!.trim(), button.getAttribute('variant')]));
+/** For an account with a passkey: any other shows the password field at once. */
 export async function usePassword(page: Page, c: Copy, value = fixturePassword) {
   await press(page, c.connectUsePassword);
   await sendPassword(page, c, value);

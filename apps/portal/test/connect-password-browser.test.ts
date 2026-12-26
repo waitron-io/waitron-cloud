@@ -8,7 +8,7 @@ import {actionTestTotp} from '../../../packages/registration/test/fixtures/actio
 import type {Copy} from '../src/locale.ts';
 import {completeBrowserEmail, contextSignIn} from './fixtures.ts';
 import {password as fixturePassword, returned} from './setup-request-fixture.ts';
-import {atKnownAccount, atNewPassword, buttons, chosen, codeEntered, count, heading, holdPasskeys, kept, loseAnswer, losses, passwordField, press, redLines, sendPassword, spend, usePassword} from './connect-password-fixture.ts';
+import {atKnownAccount, atNewPassword, buttons, chosen, codeEntered, count, heading, holdPasskeys, kept, loseAnswer, losses, passwordField, passwordFocused, press, redLines, sendPassword, spend, usePassword} from './connect-password-fixture.ts';
 
 declare global { interface Window {axe: typeof axe;} }
 
@@ -16,12 +16,12 @@ for (const [name, change] of [
   ['already used', spend],
   ['30 minutes old', "UPDATE cloud_email_codes SET created_at=created_at-interval '31 minutes',expires_at=expires_at-interval '31 minutes'"],
 ] as const)
-  test(`a token ${name} says that the code is no longer valid, and its button leads to today's sign-in`, async t => {
+  test(`a token ${name} says that the emailed code is no longer valid, and its button leads to today's sign-in`, async t => {
     const {f, page, url, token, email, c} = await codeEntered(t);
     await f.db.pool.query(change);
     await page.goto(url);
-    await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
-    assert.deepEqual(await redLines(page), [c.connectCodeWrong]);
+    await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();
+    assert.deepEqual(await redLines(page), [c.connectCodeEnded]);
     const left = await kept(page);
     assert.deepEqual([left.includes(token), left.includes(email)], [false, false]);
     await press(page, c.factorRestart);
@@ -35,7 +35,7 @@ for (const [name, change] of [
 test('a token whose code was never entered opens no password page', async t => {
   const {page, url, c} = await codeEntered(t, {enter: false});
   await page.goto(url);
-  await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();
   assert.equal(await page.locator('input').count(), 0);
 });
 
@@ -94,7 +94,7 @@ test('the token leaves the address before the page sends anything, and only the 
 for (const locale of ['en', 'es'] as const)
   test(`${locale}: a new owner chooses one password, adds a passkey and is back at the box, with one email`, async t => {
     const {f, page, calls, token, email, c} = await atNewPassword(t, locale);
-    await page.waitForFunction(() => document.querySelector('wt-input[name=password]')?.shadowRoot?.activeElement?.matches('input'));
+    await passwordFocused(page);
     assert.deepEqual(await page.locator('main p').filter({hasText: /\S/}).allTextContents(), [email, c.passwordHelp]);
     assert.deepEqual(await page.locator('main input').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).autocomplete)), ['username', 'new-password']);
     assert.equal(await passwordField(page).getByText(c.password, {exact: true}).count(), 1);
@@ -195,7 +195,7 @@ for (const lost of losses)
     const {f, page, token, email, c} = await atNewPassword(t);
     await loseAnswer(f, page, lost, 201);
     await sendPassword(page, c);
-    await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+    await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();
     assert.equal(await count(f, 'cloud_credentials', "email='ana@example.test'"), 1);
     assert.equal((await kept(page)).includes(token), false);
     await press(page, c.factorRestart);
@@ -258,10 +258,10 @@ test('an account made for the address meanwhile asks for its own password', asyn
   await signup.request(email);
   await signup.completeAccount((await signupVerification(f.db, email)).token, {password: fixturePassword});
   await sendPassword(page, c);
-  await page.getByText(c.credentials, {exact: true}).waitFor();
+  await page.getByText(c.connectPasswordRefused, {exact: true}).waitFor();
   await heading(page, c.connectKnownTitle);
   const field = page.locator('input[name=password]');
-  assert.deepEqual([await redLines(page), await field.inputValue(), await field.getAttribute('autocomplete')], [[c.credentials], '', 'current-password']);
+  assert.deepEqual([await redLines(page), await field.inputValue(), await field.getAttribute('autocomplete')], [[c.connectPasswordRefused], '', 'current-password']);
   await sendPassword(page, c, fixturePassword);
   await heading(page, c.connectTitle);
 });
@@ -291,10 +291,8 @@ test('the new password page returns to the box when its hour ends, and when it i
 for (const locale of ['en', 'es'] as const)
   test(`${locale}: an account with only a password adds its first passkey after it, without a second email`, async t => {
     const {f, page, calls, token, email, mails, c} = await atKnownAccount(t, {}, locale);
-    assert.deepEqual(await buttons(page), [[c.connectUsePassword, 'primary']]);
     assert.deepEqual((await page.locator('main').getByRole('link').allTextContents()), [c.ownerRecoveryLost]);
-    await press(page, c.connectUsePassword);
-    await page.waitForFunction(() => document.querySelector('wt-input[name=password]')?.shadowRoot?.activeElement?.matches('input'));
+    await passwordFocused(page);
     assert.deepEqual(await page.locator('main input').evaluateAll(inputs => inputs.map(input => (input as HTMLInputElement).autocomplete)), ['username', 'current-password']);
     assert.deepEqual(await buttons(page), [[c.continue, 'primary']]);
     await sendPassword(page, c, fixturePassword);
@@ -333,14 +331,14 @@ for (const [name, methods, next] of [
     };
     await silent();
     const first = await page.locator('main').innerText();
-    await press(page, c.connectUsePassword);
+    if (passkey) await press(page, c.connectUsePassword);
     await silent();
     await sendPassword(page, c, 'A wrong password entirely');
-    await page.getByText(c.credentials, {exact: true}).waitFor();
+    await page.getByText(c.connectPasswordRefused, {exact: true}).waitFor();
     await silent();
     // Without a passkey the page is the one of an account that has only a password.
     if (!passkey) assert.deepEqual(first.split('\n').map(line => line.trim()).filter(Boolean),
-      [c.connectKnownTitle, 'EMAIL', c.connectUsePassword, c.ownerRecoveryLost, c.changeEmail, c.pairSetupBack].map(line => line === 'EMAIL' ? first.split('\n').map(l => l.trim()).filter(Boolean)[1] : line));
+      [c.connectKnownTitle, 'EMAIL', c.show, c.continue, c.ownerRecoveryLost, c.changeEmail, c.pairSetupBack].map(line => line === 'EMAIL' ? first.split('\n').map(l => l.trim()).filter(Boolean)[1] : line));
     await sendPassword(page, c, fixturePassword);
     if (next !== 'box') {
       await heading(page, next === 'app' ? c.factorTitle : c.factorRecovery);
@@ -366,7 +364,7 @@ test('a new owner who chose the app, and connects a second box later, has typed 
   assert.ok((await returned(page)).get('code'));
   await context.clearCookies();
   await page.goto((await link()).url);
-  await press(page, c.connectUsePassword);
+  await heading(page, c.connectKnownTitle);
   await type();
   await page.locator('input[name=factorProof]').fill(actionTestTotp(secret, 1));
   await press(page, c.factorVerify);
@@ -387,13 +385,13 @@ test('a reload on a known account shows the same page, and Back returns from the
 
 test('a wrong or missing password is refused, and the right one then goes on', async t => {
   const {page, calls, c} = await atKnownAccount(t);
-  await press(page, c.connectUsePassword);
   await press(page, c.continue);
   await passwordField(page).getByText(c.requiredPassword, {exact: true}).waitFor();
   assert.equal(calls.includes('/email-code/password'), false);
   await sendPassword(page, c, 'A wrong password entirely');
-  await page.getByText(c.credentials, {exact: true}).waitFor();
-  assert.deepEqual([await redLines(page), await page.locator('input[name=password]').inputValue()], [[c.credentials], '']);
+  await page.getByText(c.connectPasswordRefused, {exact: true}).waitFor();
+  const field = page.locator('input[name=password]');
+  assert.deepEqual([await redLines(page), await field.inputValue(), await field.getAttribute('aria-invalid') === 'true'], [[c.connectPasswordRefused], '', false]);
   await sendPassword(page, c, fixturePassword);
   await heading(page, c.connectTitle);
 });
@@ -430,14 +428,60 @@ test('a passkey accepted without a way back to the box says so, forgets the toke
   assert.equal(calls.filter(path => path === '/passkeys/authentication/verify').length, 1);
 });
 
-test('a device without passkeys offers the password of an account that has one', async t => {
+test('a device without passkeys asks at once for the password of an account that has one', async t => {
   const {page, url, c} = await atKnownAccount(t, {passkey: true});
   await page.addInitScript(() => { Reflect.deleteProperty(window, 'PublicKeyCredential'); });
   await page.goto('about:blank');
   await page.goto(url);
   await page.getByText(c.connectNoPasskeys, {exact: true}).waitFor();
-  assert.deepEqual(await buttons(page), [[c.connectUsePassword, 'primary']]);
+  await passwordFocused(page);
+  assert.deepEqual(await buttons(page), [[c.continue, 'primary']]);
+  const [email, line, field] = await page.locator('main :is(.connect-email, p[role=status], wt-input[name=password])').evaluateAll(all => all.map(part => part.getBoundingClientRect().top));
+  assert.ok(email! < line! && line! < field!, [email, line, field].join());
+  await sendPassword(page, c, fixturePassword);
+  assert.ok((await returned(page)).get('code'));
 });
+
+for (const passkeys of [true, false])
+  test(`the page of an account with a passkey waits for the browser to say that it has ${passkeys ? '' : 'no '}passkeys`, async t => {
+    const {page, url, c} = await atKnownAccount(t, {passkey: true});
+    await page.addInitScript(supported => {
+      const answer = new Promise(resolve => { Object.assign(window, {answer: () => resolve(Object.fromEntries(['userVerifyingPlatformAuthenticator', 'passkeyPlatformAuthenticator', 'hybridTransport', 'conditionalGet'].map(name => [name, supported])))}); });
+      Object.defineProperty(PublicKeyCredential, 'getClientCapabilities', {value: () => answer});
+    }, passkeys);
+    await page.goto('about:blank');
+    const checked = page.waitForResponse('**/email-code/check');
+    await page.goto(url);
+    await (await checked).finished();
+    await page.waitForTimeout(300);
+    assert.deepEqual([await page.locator('wt-spinner').count(), await buttons(page), await page.locator('main input').count()], [1, [], 0]);
+    await page.evaluate(() => (window as unknown as {answer(): void}).answer());
+    await heading(page, c.connectKnownTitle);
+    assert.deepEqual([await buttons(page), await page.getByText(c.connectNoPasskeys, {exact: true}).count()],
+      passkeys ? [[[c.passkeySignIn, 'primary'], [c.connectUsePassword, 'secondary']], 0] : [[[c.continue, 'primary']], 1]);
+  });
+
+for (const name of ['new', 'known'] as const)
+  test(`cancelling on the ${name} account's password page only dims Continue, and Continue then shows its own progress`, async t => {
+    const {page, c} = await (name === 'new' ? atNewPassword(t) : atKnownAccount(t));
+    const state = () => page.locator('#submit').evaluate(button => { const {disabled, loading} = button as HTMLElement & {disabled: boolean; loading: boolean}; return {disabled, loading}; });
+    let answer!: () => void, send!: () => void;
+    const held = new Promise<void>(resolve => { answer = resolve; }), sent = new Promise<void>(resolve => { send = resolve; });
+    await page.route('**/pairing/cancel', async route => { await held; await route.abort(); }, {times: 1});
+    const asked = page.waitForRequest('**/pairing/cancel');
+    await press(page, c.pairSetupBack);
+    await asked;
+    assert.deepEqual(await state(), {disabled: true, loading: false});
+    answer();
+    await page.locator('.form-message').filter({hasText: /\S/}).waitFor();
+    await page.route('**/email-code/password', async route => { await sent; await route.continue(); }, {times: 1});
+    const tried = page.waitForRequest('**/email-code/password');
+    await sendPassword(page, c, name === 'new' ? chosen : fixturePassword);
+    await tried;
+    assert.deepEqual(await state(), {disabled: true, loading: true});
+    send();
+    await heading(page, c.connectTitle);
+  });
 
 test('a sign-in whose reply is cut short still goes to the box', async t => {
   const {f, page, c} = await atKnownAccount(t, {passkey: true});
@@ -449,8 +493,8 @@ test('a sign-in whose reply is cut short still goes to the box', async t => {
 test('a sign-in whose reply is lost whole says that the code is no longer valid, and leaves the way to start again', async t => {
   const {f, page, c} = await atKnownAccount(t, {app: true});
   f.loseAccountReply('/email-code/password');
-  await usePassword(page, c);
-  await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+  await sendPassword(page, c, fixturePassword);
+  await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();
   await press(page, c.factorRestart);
   await page.locator('input[name=email]').waitFor();
 });
@@ -490,6 +534,23 @@ test('a browser that prefers passkeys is not asked for one until its button is p
   assert.equal(calls.some(path => path.startsWith('/passkeys')), false);
 });
 
+for (const locale of ['en', 'es'] as const)
+  test(`${locale}: the heading of a new password keeps "Waitron Cloud" on one line`, async t => {
+    const {page, url, c} = await codeEntered(t, {locale});
+    await page.goto(url);
+    await heading(page, c.connectCreateTitle);
+    for (const width of [320, 390, 1280]) {
+      await page.setViewportSize({width, height: 812});
+      const name = await page.locator('h1').evaluate(title => {
+        const text = [...title.childNodes].find(node => node.textContent!.includes('Waitron'))!, from = text.textContent!.indexOf('Waitron');
+        const range = document.createRange();
+        range.setStart(text, from); range.setEnd(text, from + 'Waitron Cloud'.length);
+        return [range.toString().replace(/\s/g, ' '), new Set([...range.getClientRects()].map(part => part.top)).size];
+      });
+      assert.deepEqual(name, ['Waitron Cloud', 1], String(width));
+    }
+  });
+
 test('a long address does not widen the page', async t => {
   const long = 'administracion@restaurantelacasadelabuela.es', {page, url, c} = await codeEntered(t, {address: long});
   await page.goto(url);
@@ -503,7 +564,8 @@ test('a long address does not widen the page', async t => {
 
 for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 'dark'] as const)
   test(`${locale} ${colorScheme}: the pages after the code fit a phone and pass accessibility checks`, async t => {
-    const kit = await codeEntered(t, {locale}), {page, url, c} = kit;
+    const {context, page, url, c} = await codeEntered(t, {locale});
+    await holdPasskeys(t, context, page);
     await page.setViewportSize({width: 375, height: 812});
     await page.emulateMedia({colorScheme});
     const check = async (name: string) => {
@@ -522,12 +584,18 @@ for (const locale of ['en', 'es'] as const) for (const colorScheme of ['light', 
     await page.reload();
     await heading(page, c.connectKnownTitle);
     await check('known account');
+    answer = {status: 200, json: {email: 'ana@example.test', account: true, passkey: false}};
+    await page.reload();
+    await passwordFocused(page);
+    await check('known account with only a password');
+    answer = {status: 200, json: {email: 'ana@example.test', account: true, passkey: true}};
+    await page.reload();
     await page.route('**/email-code/password', route => route.fulfill({status: 401, json: {error: 'credentials_invalid'}}));
     await usePassword(page, c);
-    await page.getByText(c.credentials, {exact: true}).waitFor();
+    await page.getByText(c.connectPasswordRefused, {exact: true}).waitFor();
     await check('password refused');
     answer = {status: 400, json: {error: 'email_code_ended'}};
     await page.reload();
-    await page.getByText(c.connectCodeWrong, {exact: true}).waitFor();
+    await page.getByText(c.connectCodeEnded, {exact: true}).waitFor();
     await check('ended');
   });

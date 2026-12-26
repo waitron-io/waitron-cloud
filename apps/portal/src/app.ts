@@ -57,6 +57,8 @@ export class PortalApp {
   requested = false;
   reveal = false;
   pending = false;
+  /** The box's request is being cancelled, so the page's main button only dims. */
+  cancelling = false;
   readonly #turnstileEnabled = !!document.querySelector('meta[name="turnstile-enabled"]');
   readonly turnstileSiteKey = document.querySelector<HTMLMetaElement>('meta[name="turnstile-site-key"]')?.content;
   turnstileToken = '';
@@ -757,6 +759,7 @@ export class PortalApp {
     this.link.cancelRecoveryToken=undefined;
   }
   async submit() {
+    if (!this.pending) this.cancelling = false;
     if (this.path === '/login' && this.#setupEnded && !await this.#returnEndedSetup(true)) return;
     if(this.path==='/reset-password'&&this.ownerRecovery.stage!=='idle'){const route=this.#route;this.readFields();await this.ownerRecovery.submit(this.locale);this.#showOwnerRecovery(route);return;}
     if(this.path==='/operator/actions'){await this.proposeCloudAction();return;}
@@ -935,7 +938,7 @@ export class PortalApp {
     if (!link || this.pending) return;
     const route = this.#route;
     if (!resume) this.#clearRefusal();
-    this.pending = true;
+    this.pending = true; this.cancelling = cancel;
     this.draw();
     const {requestId, state} = link;
     const reply = await this.#request<{returnUrl: string}>(cancel ? '/pairing/cancel' : '/pairing/authorize',

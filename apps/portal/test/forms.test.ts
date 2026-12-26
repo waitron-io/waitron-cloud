@@ -57,7 +57,7 @@ test('compromised password responses identify the password field in both languag
     for(const locale of ['en','es'] as const)for(const colorScheme of ['light','dark'] as const){
       const page=await f.browser.newPage({locale,colorScheme,viewport:{width:390,height:812}});page.setDefaultTimeout(3000);
       try {
-        const copy=locale==='en'?'This password is known to be compromised. Choose a different password.':'Esta contraseña está comprometida. Elige una contraseña diferente.';
+        const copy=locale==='en'?'This password is known to be compromised.':'Esta contraseña está comprometida.';
         await page.route('**/api/account/signup/complete',route=>route.fulfill({status:400,json:{error:'password_compromised'}}));
         await page.goto(`${f.origin}/signup#token=${'a'.repeat(43)}&lang=${locale}`);
         await page.locator('input[name=password]').fill('a compromised café password');

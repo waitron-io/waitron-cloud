@@ -430,7 +430,7 @@ for (const where of ['ordinary sign-in', 'password page'] as const)
     if (ordinary) await page.goto(url.split('#')[0]!);
     await page.locator(ordinary ? 'input[name=email]' : '.connect-email').waitFor();
     await reloadWithoutSession(page);
-    if (ordinary) await page.getByLabel(c.email).fill(email); else await press(page, c.connectUsePassword);
+    if (ordinary) await page.getByLabel(c.email).fill(email);
     const password = page.locator('input[name=password]');
     await password.fill(fixturePassword);
     let send!: () => void;

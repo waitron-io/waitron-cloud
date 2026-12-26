@@ -32,6 +32,8 @@ export class ConnectController {
   #stage: 'checking' | 'unchecked' | 'ended' | 'create' | 'choose' | 'password' | undefined;
   /** The account has a passkey, which only a right emailed code may say. */
   hasPasskey = false;
+  /** The passkey is a choice beside the password only where this browser can use one. */
+  get offersPasskey() { return this.hasPasskey && this.#app.passkeys.supported !== false; }
   /** The address that the emailed code went to, as Cloud names it with the account. */
   email = '';
   /** The token of the emailed code. */
@@ -86,17 +88,19 @@ export class ConnectController {
     if (!proof) return;
     this.#stage = 'checking';
     const reply = await this.#check(proof);
+    const hasPasskey = reply.ok && reply.value.passkey === true;
+    if (hasPasskey && app.passkeys.supported === undefined) await app.passkeys.checkSupport();
     if (proof !== this.#proof) return;
     app.error = undefined;
     if (reply.ok) {
-      this.#stage = reply.value.account ? 'choose' : 'create';
       this.email = reply.value.email;
-      this.hasPasskey = reply.value.passkey === true;
+      this.hasPasskey = hasPasskey;
+      this.#stage = !reply.value.account ? 'create' : this.offersPasskey ? 'choose' : 'password';
     }
     // An ended request already takes the page back to the box.
     else if (reply.code !== 'pairing_expired' && !this.#proofEnded(reply)) { this.#stage = 'unchecked'; this.#refuse(reply); }
     app.draw();
-    if (app.error) focusRedLine(app.root); else if (this.stage === 'create') await this.#focusPassword(); else app.focusHeading();
+    if (app.error) focusRedLine(app.root); else if (this.stage === 'create' || this.stage === 'password') await this.#focusPassword(); else app.focusHeading();
   }
   /** The request may be refused because an earlier sign-in here holds it, so that one goes first. */
   async recheck() {
@@ -120,7 +124,7 @@ export class ConnectController {
     if (reply.ok || reply.code !== 'email_code_ended' && reply.code !== 'email_code_invalid') return false;
     this.#forgetProof();
     this.#stage = 'ended';
-    this.#app.error = 'connectCodeWrong';
+    this.#app.error = 'connectCodeEnded';
     return true;
   }
   /** Makes the account, or signs in to it. Cloud uses the token up when the password is accepted. */
@@ -150,7 +154,7 @@ export class ConnectController {
     app.pending = false;
     const refused = checked.ok ? reply : checked;
     if (refused.code === 'credentials_invalid') {
-      app.error = 'credentials'; app.fields.password = '';
+      app.error = 'connectPasswordRefused'; app.fields.password = '';
       // The address had no account when the page opened, so somebody has made one since.
       if (this.#stage === 'create') this.#stage = 'password';
     }

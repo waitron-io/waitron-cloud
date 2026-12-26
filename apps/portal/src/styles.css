@@ -192,7 +192,7 @@ summary { cursor: pointer; }
 form hr { border: 0; border-block-start: 1px solid var(--wt-color-border); margin: .25rem 0 0; }
 .connect-copied:empty { margin: 0; }
 .connect-email { overflow-wrap: anywhere; }
-.connect-ways { gap: 0; justify-items: start; margin-top: .5rem; }
+.connect-ways { gap: 0; justify-items: start; margin-block: 0 .5rem; }
 .connect-ways > .text-button { min-block-size: var(--wt-tap-min); padding-block: 0; }
 .factor-secret, .factor-codes code { overflow-wrap: anywhere; font-family: var(--wt-font-family-mono); font-size: .9rem; }
 .factor-secret { display: block; }
