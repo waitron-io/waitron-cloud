@@ -11,10 +11,10 @@ locals {
     { for name in var.resources.cell_names : "eks/${name}" => "/aws/eks/${name}/cluster" },
   { for name in var.resources.cell_names : "metrics/${name}" => "/aws/containerinsights/${name}/performance" })
   alarms = merge({
-    database-storage     = { namespace = "AWS/RDS", metric = "FreeStorageSpace", statistic = "Minimum", operator = "LessThanThreshold", threshold = 1073741824, dimensions = { DBInstanceIdentifier = var.resources.database_identifier } },
-    database-connections = { namespace = "AWS/RDS", metric = "DatabaseConnections", statistic = "Maximum", operator = "GreaterThanOrEqualToThreshold", threshold = 80, dimensions = { DBInstanceIdentifier = var.resources.database_identifier } }
-    }, { for name in var.resources.cell_names : "nodes-${name}" => { namespace = "ContainerInsights", metric = "cluster_failed_node_count", statistic = "Maximum", operator = "GreaterThanOrEqualToThreshold", threshold = 1, dimensions = { ClusterName = name } } },
-  { for kind, rule in var.resources.replication : "replication-${kind}" => { namespace = "AWS/S3", metric = "OperationsFailedReplication", statistic = "Sum", operator = "GreaterThanOrEqualToThreshold", threshold = 1, dimensions = { SourceBucket = rule.source_bucket, DestinationBucket = rule.destination_bucket, RuleId = rule.rule_id } } })
+    database-storage     = { namespace = "AWS/RDS", metric = "FreeStorageSpace", statistic = "Minimum", operator = "LessThanThreshold", threshold = 1073741824, periods = 2, dimensions = { DBInstanceIdentifier = var.resources.database_identifier } },
+    database-connections = { namespace = "AWS/RDS", metric = "DatabaseConnections", statistic = "Maximum", operator = "GreaterThanOrEqualToThreshold", threshold = 80, periods = 2, dimensions = { DBInstanceIdentifier = var.resources.database_identifier } }
+    }, { for name in var.resources.cell_names : "nodes-${name}" => { namespace = "ContainerInsights", metric = "cluster_failed_node_count", statistic = "Maximum", operator = "GreaterThanOrEqualToThreshold", threshold = 1, periods = 2, dimensions = { ClusterName = name } } },
+  { for kind, rule in var.resources.replication : "replication-${kind}" => { namespace = "AWS/S3", metric = "OperationsFailedReplication", statistic = "Sum", operator = "GreaterThanOrEqualToThreshold", threshold = 1, periods = 1, dimensions = { SourceBucket = rule.source_bucket, DestinationBucket = rule.destination_bucket, RuleId = rule.rule_id } } })
   alarm_arns = [for name in sort(keys(local.alarms)) : "arn:aws:cloudwatch:${local.region}:${local.account}:alarm:waitron-${var.scope}-${name}"]
 }
 resource "aws_cloudwatch_log_group" "operational" {
@@ -152,7 +152,7 @@ resource "aws_cloudwatch_metric_alarm" "infrastructure" {
   namespace                 = each.value.namespace
   metric_name               = each.value.metric
   comparison_operator       = each.value.operator
-  evaluation_periods        = 2
+  evaluation_periods        = each.value.periods
   period                    = 60
   statistic                 = each.value.statistic
   threshold                 = each.value.threshold

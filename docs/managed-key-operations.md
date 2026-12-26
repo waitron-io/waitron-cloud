@@ -105,7 +105,8 @@ or a module's `needs_authority` outcome. Neither provisions a live key service o
 proves a paid vault provider.
 
 After restoring an older Cloud database, restore its retained key set into an isolated
-environment and run `pnpm keys:check` before starting workers. If the check reports an
+environment and run `pnpm keys:check` before starting workers. Before the backup worker, also
+[check the venues' stored backups](database-recovery.md#check-the-venues-stored-backups). If the check reports an
 unavailable backup version or email key, recover that version from the separately held
 key backup. Do not rotate again in an attempt to repair old ciphertext: rotation changes
 which key protects new work and cannot recreate a missing old key.

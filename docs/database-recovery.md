@@ -204,6 +204,99 @@ open traffic on a restore if any customer's data was deleted since the backup:**
 say those deletions must be repeated first, and the list of deletions kept outside the database that
 this needs is not built.
 
+#### Check the venues' stored backups
+
+Do all of this **before opening traffic**, and before you start the
+[backup worker](authenticated-captures.md#enable-the-local-adapter) on the restored database. That worker
+[destroys copies for good](authenticated-captures.md#delete-expired-copies-for-good). The statements were run on a test
+database with several venues, never beside real storage.
+
+**First, once for all venues, have every copy checked again.** A copy may have failed its check after the backup was
+made. The restored database still says that it passed, so the worker could keep that bad copy and destroy the good one.
+
+```bash
+target_cloud exec -T postgres psql -U cloud -d cloud -v ON_ERROR_STOP=1 --single-transaction <<'SQL'
+UPDATE backup_jobs SET status = 'pending', attempts = 0, claim_id = NULL, lease_until = NULL,
+  available_at = clock_timestamp() - interval '25 hours'
+WHERE kind = 'verify' AND target_id IN (SELECT id FROM backup_points WHERE deleted_at IS NULL);
+UPDATE backup_points SET verification = 'pending', current_evidence_id = NULL
+WHERE verification = 'verified' AND deleted_at IS NULL AND keep_until IS NULL;
+SQL
+```
+
+If it fails, nothing is changed: do not start the worker. Afterwards no earlier pass counts for the clean-up, even if
+you [switch the checker](backup-verifier-containment.md#switch-to-the-checker-from-another-waitron-release) later. A
+venue's expired copies stay until one of its copies passes a new check. Practice copies still go on their date.
+
+Until its newest copy passes, a venue with a copy over 24 hours old is in the daily email as needing a check. Expect
+one email that names nearly every venue. A venue with an older refused copy is also named as refused until a newer copy
+passes. A venue still named the next day needs a look.
+
+Cloud offers no copy until it has passed its new check, so a restaurant that needs one meanwhile finds none. Its owner
+can also get the email that says there is no checked copy from the last 48 hours.
+
+**Then do three things for each venue with a backup location.** Run the `target_cloud` commands on
+the new machine, and the `aws` commands on a computer signed in to the Amazon account that holds the backups. List the venues and their buckets in Spain:
+
+```bash
+target_cloud exec -T postgres psql -U cloud -d cloud -c 'SELECT venue_id, bucket FROM backup_locations'
+```
+
+Set the venue's bucket, and ask Amazon's copy rule for the one in Paris. The name is what follows `arn:aws:s3:::`.
+
+```sh
+venue_spain='<bucket from the list>'
+aws s3api get-bucket-replication --region eu-south-2 --bucket "$venue_spain" --query 'ReplicationConfiguration.Rules[].Destination.Bucket' --output text
+venue_paris='<bucket from the rule>'
+```
+
+List what both hold:
+
+```sh
+aws s3api list-object-versions --region eu-south-2 --bucket "$venue_spain" --prefix snapshots/ --query 'Versions[].[Key]' --output text
+aws s3api list-object-versions --region eu-west-3 --bucket "$venue_paris" --prefix snapshots/ --query 'Versions[].[Key]' --output text
+aws s3api list-object-versions --region eu-south-2 --bucket "$venue_spain" --prefix incoming/ --query 'Versions[].[Key]' --output text
+```
+
+Compare the names with Cloud's list, where the last part of each name is the `id`:
+
+```bash
+target_cloud exec -T postgres psql -U cloud -d cloud <<'SQL'
+SELECT c.id, p.id IS NOT NULL AS recorded, p.deleting, p.deleted_at
+FROM backup_captures c LEFT JOIN backup_points p ON p.id = c.id
+WHERE c.venue_id = '<venue id>' ORDER BY c.created_at;
+SQL
+```
+
+**If a command fails, or either `snapshots/` list says `None` or holds none of the venue's copies, stop and mark
+nothing:** the bucket is probably wrong. A copy marked by mistake disappears from the venue's page, and no email says so.
+A venue with no copies in Cloud's list has nothing to mark.
+
+1. **Find the files that Cloud forgot:** the file is there, and `recorded` is false or its `id` is not in the list.
+   One may be the venue's newest good copy. Cloud never deletes these files and never offers them. Its daily email
+   names only those whose `id` is in the list, so write the others down now. Once the box has saved a newer copy that
+   passed its check, remove them by hand: every version of `snapshots/<id>` in both places, and, when the `id` is not
+   in the list, every version of `incoming/<id>` in Spain. An ordinary delete only hides a file. For each name and
+   place, list the versions and deletion markers, then delete each one by its version, for good:
+
+   ```sh
+   aws s3api list-object-versions --region '<region>' --bucket '<bucket>' --prefix '<name>' --query '[Versions,DeleteMarkers][] | [?Key].[Key,VersionId]' --output text
+   aws s3api delete-object --region '<region>' --bucket '<bucket>' --key '<name>' --version-id '<version>'
+   ```
+
+2. **Mark as deleted the copies whose file is gone.** `recorded` is true, `deleted_at` is empty and neither
+   place holds the file. Otherwise Cloud can offer a destroyed copy as the venue's newest. If one place still holds the file,
+   leave the record as it is.
+
+   ```bash
+   target_cloud exec -T postgres psql -U cloud -d cloud -c "UPDATE backup_points SET deleting = true, deleted_at = clock_timestamp() WHERE id = '<id>' AND venue_id = '<venue id>' AND deleted_at IS NULL"
+   ```
+
+   It must answer `UPDATE 1`. With any other answer, stop: the `id` or the venue is wrong, or the record is already marked.
+3. **Repeat every deletion that a restaurant ordered** and that the restored database has forgotten or shows as
+   unfinished. Restaurants cannot order one yet, so today there is nothing to repeat. Whoever builds that must also
+   keep the orders outside this database, or a restore loses them.
+
 #### Open traffic
 
 First finish every "before opening traffic" step above, whichever copy you restored. Raising the settings
