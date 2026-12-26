@@ -264,7 +264,10 @@ export class PortalApp {
   }
   #session() { return new PortalSession(state => this.#sessionChanged(state)); }
   #sessionChanged(state: SessionState) {
-    this.#resumeSetup(state);
+    // Somebody is signing in with what they typed. A session found meanwhile must not take the box, or clear their step.
+    const typed = this.path === '/login' && !!this.setupPairing && !this.connect.enrolling && (this.authenticator.pending || !!this.authenticator.challenge);
+    if (!typed) this.#resumeSetup(state);
+    else if (state.kind === 'authenticated' && !this.#setupResumeAttempted) this.#tieUnsure = true;
     const signInAgain = this.connect.signInAgain(state);
     if (state.kind !== 'authenticated' || this.#passkeyAddRequest?.accountId !== state.accountId) {
       this.#passkeyAddRequest = undefined;
@@ -290,7 +293,7 @@ export class PortalApp {
     const verificationPage = page === 'account' || page === 'remoteAccess' || page === 'billing';
     this.actionProof.account(state.kind==='authenticated'?state.accountId:undefined);
     if(state.kind==='authenticated'&&(verificationPage || enrolling)&&!this.actionProof.loaded&&!this.actionProof.pending)void this.actionProof.load();
-    this.authenticator.account(state.kind === 'authenticated' ? state.accountId : undefined);
+    if (!typed) this.authenticator.account(state.kind === 'authenticated' ? state.accountId : undefined);
     if (state.kind === 'authenticated' && (page === 'account' || enrolling) && !this.authenticator.loadAttempted) void this.authenticator.load();
     this.cloudActions.account(ordinary?state.accountId:undefined);
     this.operatorVenues.account(ordinary&&this.path===operatorVenuesPath?state.accountId:undefined);
@@ -1007,8 +1010,13 @@ export class PortalApp {
     // An older doubt is another sign-in's, which must not replace the code typed here.
     if (this.#tieUnsure && this.#tieStep === this.authenticator.challenge && !await this.settleTie()) return;
     const route = this.#route, previouslyAnonymous = this.session.state.kind === 'anonymous';
-    const challenge = this.authenticator.challenge;
-    const result = await this.authenticator.completeLogin(this.setupPairing);
+    const {challenge, proofCode} = this.authenticator, older = !!this.setupPairing && this.#tieUnsure;
+    let result = await this.authenticator.completeLogin(this.setupPairing);
+    if (older && result === 'reconcile') {
+      // Repeating the return would connect the older sign-in, so the code stays for the next press.
+      Object.assign(this.authenticator, {challenge, proofCode, error: 'requestFailed'});
+      result = false;
+    }
     if (route === this.#route) await this.#factorLoginResult(result, route, previouslyAnonymous, challenge);
   }
   async manageFactor(action:'begin'|'activate'|'regenerate'|'remove'|'cancel'|'refresh',passkeyRecovery=false){
@@ -1035,7 +1043,7 @@ export class PortalApp {
   async signInWithPasskey(autofill = false) {
     if (this.#setupEnded && !await this.#returnEndedSetup(!autofill)) return;
     if (!autofill) {
-      this.error = undefined;
+      this.#clearRefusal();
       if (this.#mayBeTied && !await this.settleTie(this.passkeys)) return;
     }
     const route = this.#route;

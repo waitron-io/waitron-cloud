@@ -178,6 +178,121 @@ test('on the ordinary sign-in, a limit on the repeated return shows its wait and
   assert.deepEqual(calls, ['/pairing/authorize', '/pairing/authorize']);
 });
 
+const passkeyRow = async (page: Page) => (await page.locator('.passkey-signin .form-message').allTextContents()).map(text => text.trim()).filter(Boolean);
+/** The person comes back to this tab, and the page asks again who is signed in. */
+const comeBack = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event('visibilitychange')));
+
+for (const [name, reload] of [['', false], [' and a reload whose return fails too', true]] as const)
+  test(`on the ordinary sign-in, after a failed return${name}, another account's code step survives reading the email in another tab`, async t => {
+    const {f, page, requestId, calls, c} = await atFailedReturn(t), other = await otherAccount(f), first = await holder(f, requestId);
+    if (reload) {
+      await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+      const failed = failedReturn(page);
+      await page.reload();
+      await failed;
+      calls.length = 0;
+    }
+    await logIn(page, c, other.email);
+    await heading(page, c.emailCheckTitle);
+    const code = page.locator('input[name=factorProof]');
+    await code.fill('123');
+    await page.route('**/api/account/session', route => route.abort(), {times: 1});
+    const dropped = page.waitForEvent('requestfailed', request => request.url().endsWith('/api/account/session'));
+    await comeBack(page);
+    await dropped;
+    const read = page.waitForResponse('**/api/account/session');
+    await comeBack(page);
+    assert.equal((await read).status(), 200);
+    assert.equal(await code.inputValue(), '123');
+    await completeBrowserEmail(f, page, other.email);
+    await page.getByText(c.connectTaken, {exact: true}).waitFor();
+    assert.deepEqual([calls, await holder(f, requestId)], [['/login', '/login/email'], first]);
+  });
+
+test('on the ordinary sign-in, a session read while another password is being sent does not go back to the box, and the passkey still does', async t => {
+  const {f, page, calls, c} = await atFailedReturn(t), other = await otherAccount(f);
+  await reloadWithoutSession(page, 1);
+  calls.length = 0;
+  let send!: () => void;
+  const held = new Promise<void>(resolve => { send = resolve; });
+  await page.route('**/api/account/login', async route => { await held; await route.continue(); }, {times: 1});
+  const sent = page.waitForRequest('**/api/account/login');
+  await logIn(page, c, other.email, 'A wrong synthetic password');
+  await sent;
+  const read = page.waitForResponse('**/api/account/session');
+  await comeBack(page);
+  assert.equal((await read).status(), 200);
+  send();
+  await page.getByText(c.credentials, {exact: true}).waitFor();
+  assert.deepEqual(calls, ['/login']);
+  await press(page, c.passkeySignIn);
+  assert.ok((await returned(page)).get('code'));
+  assert.deepEqual(calls, ['/login', '/pairing/authorize']);
+});
+
+test('on the ordinary sign-in, another account\'s code is not stopped by the limit on the earlier return, and once lost is sent again', async t => {
+  const {f, page, requestId, calls, c} = await atFailedReturn(t), other = await otherAccount(f), first = await holder(f, requestId);
+  await page.route('**/pairing/authorize', route => route.fulfill(tooMany(40)), {times: 1});
+  await press(page, c.passkeySignIn);
+  await page.getByText(c.limited, {exact: true}).waitFor();
+  calls.length = 0;
+  await logIn(page, c, other.email);
+  await heading(page, c.emailCheckTitle);
+  assert.deepEqual([await page.getByRole('button', {name: c.factorVerify, exact: true}).isDisabled(), await page.getByText(c.cooldown, {exact: false}).count()], [false, 0]);
+  await page.route('**/login/email', route => route.abort(), {times: 1});
+  await completeBrowserEmail(f, page, other.email);
+  await page.getByText(c.requestFailed, {exact: true}).waitFor();
+  await redLineFocused(page);
+  assert.match(await page.locator('input[name=factorProof]').inputValue(), /^\d{6}$/);
+  assert.deepEqual([calls, await redLines(page)], [['/login', '/login/email'], [c.requestFailed]]);
+  await press(page, c.factorVerify);
+  await page.getByText(c.connectTaken, {exact: true}).waitFor();
+  assert.deepEqual([calls, await holder(f, requestId)], [['/login', '/login/email', '/login/email'], first]);
+});
+
+test('on the ordinary sign-in, a new visitor whose session was not read and whose accepted code lost its answer goes on to the first method', async t => {
+  const {f, page, url, calls, email, c} = await atKnownAccount(t);
+  await page.goto(url.split('#')[0]!);
+  await page.locator('input[name=email]').waitFor();
+  await reloadWithoutSession(page, 1);
+  calls.length = 0;
+  await logIn(page, c, email);
+  await page.route('**/login/email', async route => { await route.fetch(); await route.abort(); }, {times: 1});
+  await completeBrowserEmail(f, page, email);
+  await heading(page, c.connectTitle);
+  assert.deepEqual(calls.slice(0, 3), ['/login', '/login/email', '/pairing/authorize']);
+});
+
+test('on the ordinary sign-in, after a wrong password the passkey says its own dropout or limit, in its own row', async t => {
+  const {page, calls, email, c} = await atFailedReturn(t);
+  await logIn(page, c, email, 'A wrong synthetic password');
+  await page.getByText(c.credentials, {exact: true}).waitFor();
+  await page.route('**/pairing/authorize', route => route.fulfill(tooMany(2)), {times: 1});
+  await page.route('**/pairing/authorize', route => route.abort(), {times: 1});
+  for (const said of [c.requestFailed, c.limited]) {
+    await press(page, c.passkeySignIn);
+    await page.locator('.passkey-signin').getByText(said, {exact: true}).waitFor();
+    assert.deepEqual([await passkeyRow(page), await redLines(page), await page.locator('input[name=email]').inputValue()], [[said], [said], email]);
+  }
+  assert.deepEqual(calls, ['/login', '/pairing/authorize', '/pairing/authorize']);
+});
+
+test('on the ordinary sign-in, a limit on the first return, and on the one after a reload, is said by the passkey', async t => {
+  const {page, url, c} = await atKnownAccount(t, {passkey: true});
+  await page.goto(url.split('#')[0]!);
+  await page.locator('input[name=email]').waitFor();
+  await page.route('**/pairing/authorize', route => route.fulfill(tooMany(3)), {times: 2});
+  await press(page, c.passkeySignIn);
+  await page.getByText(c.cooldown, {exact: false}).waitFor();
+  assert.deepEqual([await passkeyRow(page), await redLines(page)], [[c.limited], [c.limited]]);
+  await redLineFocused(page);
+  await page.reload();
+  await page.getByText(c.cooldown, {exact: false}).waitFor();
+  assert.deepEqual([await passkeyRow(page), await redLines(page), await page.evaluate(() => !!document.activeElement?.shadowRoot?.activeElement?.hasAttribute('data-error'))], [[c.limited], [c.limited], false]);
+  await press(page, c.passkeySignIn);
+  assert.ok((await returned(page)).get('code'));
+});
+
 for (const [name, seconds] of [['a limit', 4], ['a dropout', 0], ['a service that is down', 0]] as const)
   test(`on the password page, ${name} on the repeated return says so and keeps the password, and the next press reaches the box`, async t => {
     const {page, calls, c} = await atPasswordAfterLostPasskey(t);

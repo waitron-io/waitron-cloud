@@ -61,7 +61,7 @@
   "cloud-actions-browser.test.ts": 38916,
   "cloud-actions-journey.test.ts": 70410,
   "code-error-clearing-browser.test.ts": 28460,
-  "connect-dropout-browser.test.ts": 205000,
+  "connect-dropout-browser.test.ts": 245000,
   "connect-lost-passkey-browser.test.ts": 159473,
   "connect-method-browser.test.ts": 324428,
   "connect-password-browser.test.ts": 254893,
