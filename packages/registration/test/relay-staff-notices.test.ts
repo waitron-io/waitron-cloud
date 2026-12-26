@@ -622,6 +622,27 @@ test('paid report renders only the five signed totals and the verified dated lin
  assert.match(rendered.html!, /href="https:\/\/manage\.example\.test\/sales\/daily-report\/2026-11-29"/);
 });
 
+test('daily report names missing orders between gross and closed bills in both formats', () => {
+ const managementOrigin = 'https://manage.example.test';
+ for (const [locale, gross, closed, single, multiple, seven] of [
+  ['en-GB', '€12.10', 'Bills closed', 'order 42', 'orders 2 and 4', 'orders 2, 4, 6, 8 and 3 more'],
+  ['es-ES', '12,10 €', 'Cuentas cerradas', 'el pedido 42', 'los pedidos 2 y 4', 'los pedidos 2, 4, 6, 8 y 3 más'],
+ ] as const) {
+  const body = dailyReportTotals({...common, locale, token: ''});
+  for (const [numbers, more, orders] of [[[42], 0, single], [[2, 4], 0, multiple], [[2, 4, 6, 8], 3, seven]] as const) {
+   const facts = {...body.facts, stuckOrders: {numbers: [...numbers], more}};
+   const rendered = relayTemplate({...body, facts, managementOrigin});
+   const line = locale === 'en-GB'
+    ? `The box could not close ${orders} at the end of the day. These totals may leave out some or all of ${more || numbers.length > 1 ? 'them' : 'it'}.`
+    : `El servidor no pudo cerrar ${orders} al final del día. Puede que estos totales no incluyan una parte ${numbers.length === 1 ? 'del pedido o el pedido entero' : 'de los pedidos o los pedidos enteros'}.`;
+   for (const output of [rendered.text, rendered.html!]) {
+    assert.ok(output.includes(gross) && output.indexOf(gross) < output.indexOf(line), line);
+    assert.ok(output.indexOf(line) < output.indexOf(closed));
+   }
+  }
+ }
+});
+
 test('Spanish report requires the verified origin and business day', () => {
  const body = dailyReportTotals({...common, locale: 'es-ES', token: ''});
  const managementOrigin = 'https://manage.example.test';

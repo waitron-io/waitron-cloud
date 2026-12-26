@@ -11,10 +11,20 @@ function emailMoney(locale: string) {
 
 const reportCopy = {
  en: {
+  stuckOrder: (n: number) =>
+    `The box could not close order ${n} at the end of the day. These totals may leave out some or all of it.`,
+  stuckOrders: (list: string) =>
+    `The box could not close orders ${list} at the end of the day. These totals may leave out some or all of them.`,
+  more: (n: number) => `${n} more`,
   title: 'Sales & takings', received: 'Payments received', deferred: 'Deferred payments',
   tips: 'Tips', billsClosed: 'Bills closed', gross: 'Total including VAT', fullReport: 'View full report',
  },
  es: {
+  stuckOrder: (n: number) =>
+    `El servidor no pudo cerrar el pedido ${n} al final del día. Puede que estos totales no incluyan una parte del pedido o el pedido entero.`,
+  stuckOrders: (list: string) =>
+    `El servidor no pudo cerrar los pedidos ${list} al final del día. Puede que estos totales no incluyan una parte de los pedidos o los pedidos enteros.`,
+  more: (n: number) => `${n} más`,
   title: 'Ventas y recaudación', received: 'Pagos recibidos', deferred: 'Pagos aplazados',
   tips: 'Propinas', billsClosed: 'Cuentas cerradas', gross: 'Total con IVA', fullReport: 'Ver informe completo',
  },
@@ -22,7 +32,15 @@ const reportCopy = {
 
 export function relayDailyReport(body: RelayDailyReport, salesUrl: string) {
  const copy = body.locale.startsWith('es') ? reportCopy.es : reportCopy.en;
- const {businessDay, totals} = body.facts;
+ const {businessDay, totals, stuckOrders} = body.facts;
+ let paragraph = '';
+ if (stuckOrders) {
+  const {numbers, more} = stuckOrders;
+  const names = numbers.map(String);
+  if (more) names.push(copy.more(more));
+  paragraph = numbers.length === 1 ? copy.stuckOrder(numbers[0]!)
+   : copy.stuckOrders(new Intl.ListFormat(body.locale.startsWith('es') ? 'es' : 'en-GB').format(names));
+ }
  const money = emailMoney(body.locale);
  const day = mailDay(businessDay, body.locale, 'UTC');
  const venue = body.displayName.replace(/[\p{Cc}\p{Zl}\p{Zp}]+/gu, ' ');
@@ -31,6 +49,7 @@ export function relayDailyReport(body: RelayDailyReport, salesUrl: string) {
   ...renderEmail(WAITRON_DEFAULTS, {
    sender: venue, language: body.locale, title: copy.title, subtitle: day,
    highlight: {label: copy.gross, value: money(totals.gross)},
+   body: paragraph,
    rows: [
     [copy.billsClosed, totals.billsClosed.count + ' · ' + money(totals.billsClosed.total)],
     [copy.received, money(totals.received)],

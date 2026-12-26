@@ -81,7 +81,7 @@ export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
   attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
 };
 export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report';
-  facts: {businessDay: string; salesUrl: string; totals: ReportTotals};
+  facts: {businessDay: string; salesUrl: string; totals: ReportTotals; stuckOrders?: {numbers: number[]; more: number}};
 };
 export type RelayCollectionReady = RelayRequest & {version: 2; class: 'collection_ready'; facts: {orderNumber: number}};
 export type RelayDetached = {attachment: string};
@@ -333,7 +333,16 @@ function invoiceFacts(value: unknown): boolean {
       && typeof privacy.taxRecord === 'boolean');
 }
 function reportFacts(value: unknown): boolean {
-  return exact(value, ['businessDay', 'salesUrl', 'totals']) && calendarDate(value.businessDay)
+  const fields = ['businessDay', 'salesUrl', 'totals'];
+  if (object(value) && Object.hasOwn(value, 'stuckOrders')) {
+    const orders = value.stuckOrders;
+    if (!exact(orders, ['numbers', 'more']) || !whole(orders.more, 0)) return false;
+    const numbers = orders.numbers;
+    if (!Array.isArray(numbers) || !whole(numbers.length, orders.more ? 4 : 1, 4)
+      || !numbers.every((n, i) => whole(n, 1) && (i === 0 || n > numbers[i - 1]))) return false;
+    fields.push('stuckOrders');
+  }
+  return exact(value, fields) && calendarDate(value.businessDay)
     && plainUrl(value.salesUrl, 283) && exact(value.totals, ['received', 'deferredPayments', 'billsClosed', 'tips', 'gross'])
     && decimal(value.totals.received) && decimal(value.totals.deferredPayments) && decimal(value.totals.tips)
     && decimal(value.totals.gross) && closedBills(value.totals.billsClosed);

@@ -118,7 +118,7 @@ test('a stopped paid relay hides its sender and preserves saved consent on repla
   const proof=request(a,'configuration',renewed.lease,{servicesVersion:2});
   const read=async()=>(await paid.execute('configuration',proof)).emailRelay;
   const live={id:grant.id,revision:1,expiresAt:grant.expiresAt,enabled:true};
-  const enabled={version:1,grant:{...live,paid:true,collectionMail:true},consent:true,sender:{address:'relay@example.test',name:'Waitron',replyTo:null}};
+  const enabled={version:1,grant:{...live,paid:true,collectionMail:true,dailyReportStuckOrders:true},consent:true,sender:{address:'relay@example.test',name:'Waitron',replyTo:null}};
   assert.deepEqual(await read(),enabled);
   await control.stop();
   assert.deepEqual(await read(),{version:1,grant:{...live,enabled:false},consent:true,sender:null});
