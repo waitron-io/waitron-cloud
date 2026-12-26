@@ -9,12 +9,12 @@ import {interceptTurnstile} from './turnstile-fixture.ts';
 const pairingRequestId = '11111111-1111-4111-8111-111111111111';
 const turnstilePrivacyUrl = 'https://www.cloudflare.com/turnstile-privacy-policy/';
 
-async function servePortal(page: Page, enabled: () => boolean = () => true) {
+async function servePortal(page: Page, enabled: () => boolean = () => true, setupPairing = false) {
   const assets = await loadPortalAssets(new URL('../dist', import.meta.url).pathname);
   const turnstile = turnstilePortalAssets(assets, 'test-site');
   await page.route('https://portal.test/**', async route => {
     if (route.request().url().endsWith('/api/account/session')) return route.fulfill({status: 401, json: {error: 'unauthenticated'}});
-    const response = portalResponse(new Request(route.request().url()), assets, false, false, enabled() ? turnstile : undefined);
+    const response = portalResponse(new Request(route.request().url()), assets, false, setupPairing, enabled() ? turnstile : undefined);
     await route.fulfill({status: response.status, headers: Object.fromEntries(response.headers), body: Buffer.from(await response.arrayBuffer())});
   });
 }
@@ -184,6 +184,29 @@ test('the password reset round trip preserves the pairing request and link langu
   assert.equal(await page.evaluate(() => history.state.pairingRequestId), pairingRequestId);
   assert.equal(await page.locator('html').getAttribute('lang'), 'es');
   assert.equal(await page.locator('script[src*="challenges.cloudflare.com"]').count(), 0);
+});
+
+test('a forgotten password after the emailed code loads its page with the browser check, the box and the address', async t => {
+  const browser = await chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({locale: 'en'}), c = translations.en, email = 'ana@example.test';
+  page.setDefaultTimeout(3000);
+  const sent: string[] = [];
+  page.on('request', request => { sent.push(decodeURIComponent(`${request.url()} ${request.headers().referer} ${request.postData()}`)); });
+  await servePortal(page, () => true, true);
+  await interceptTurnstile(page);
+  await page.route('**/api/account/email-code/check', route => route.fulfill({json: {email, account: true, passkey: false}}));
+  await page.goto('https://portal.test/login?' + new URLSearchParams({request_id: pairingRequestId, state: 's'.repeat(43), code_challenge: 'c'.repeat(43), code_challenge_method: 'S256'})
+    + '#email_token=' + 't'.repeat(43));
+  await page.getByRole('link', {name: c.forgot, exact: true}).click();
+  await page.getByRole('button', {name: 'Verify (stand-in)'}).waitFor();
+  assert.equal(await page.getByLabel(c.email).inputValue(), email);
+  await page.getByRole('button', {name: c.pairSetupBack, exact: true}).waitFor();
+  assert.deepEqual(sent.filter(request => request.includes(email)), []);
+  assert.equal((await page.evaluate(() => [location.href, JSON.stringify(history.state), ...Object.values(sessionStorage), ...Object.values(localStorage)].join(' '))).includes(email), false,
+    'the address is read once and not kept');
+  await page.getByRole('link', {name: c.login, exact: true}).click();
+  await page.getByRole('heading', {name: c.pairSetupSignIn, exact: true}).waitFor();
 });
 
 test('an emailed completion link never loads the Turnstile script', async t => {

@@ -67,6 +67,8 @@ test('portal serves only named documents and assets with host, method and securi
     assert.match(missingEs.body, /Volver a Waitron Cloud/);
     const preferredEs = await send(running.port, '/missing', 'GET', 'localhost', false, {'accept-language': 'en-GB;q=0.2, es;q=0.9'}).result;
     assert.match(preferredEs.body, /Página no encontrada/);
+    for (const [languages, text] of [['ca-ES-valencia, en;q=0.8', /Página no encontrada/], ['gl', /Página no encontrada/], ['eu-ES, en;q=0.5', /Página no encontrada/], ['en, ca;q=0.9', /Page not found/]] as const)
+      assert.match((await send(running.port, '/missing', 'GET', 'localhost', false, {'accept-language': languages}).result).body, text, languages);
     const refusedEs = await send(running.port, '/missing', 'GET', 'localhost', false, {'accept-language': 'es;q=0, en;q=0.5'}).result;
     assert.match(refusedEs.body, /Page not found/);
     const rejectedQuery = await send(running.port, '/login?token=secret').result;

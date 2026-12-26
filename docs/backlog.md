@@ -353,8 +353,7 @@ implementation or production evidence.
   the app's code or a recovery code. A first sign-in with one email
   and one password is still to build: Cloud can email its code, and `/login` has the pages that follow
   the code, for a new password and for an existing account. The pages that ask for the code and
-  lead there are missing. Before they open, "Lost your sign-in method?" must keep the box's request and
-  fill in the address.
+  lead there are missing.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
   Qualify continuous writer withdrawal/rebinding together with the pairing continuous restart journey.
@@ -370,7 +369,9 @@ implementation or production evidence.
   Open before the pilot: the owner's
   [live email step](production-email-implementation.md#what-the-live-step-needs) at Amazon Paris,
   a real snapshot upload and restore across go-live, the menu switch and a public guest check, and
-  switching on the nightly backup with one real restore from Paris. **The live portal certificate
+  switching on the nightly backup with one real restore from Paris. Once backups and staff email both
+  work for a practice box, Waitron's setup can use the sentence "Waitron Cloud can keep backups off the
+  box and send staff emails." **The live portal certificate
   ends on 7 March 2027** unless automatic renewal is switched on. [Every open step](backlog/spain-pilot.md).
 - **Repair actions and Cloud controller (P4).** C39's fact feed, real executors, hosted handover and
   regional failover are open; local rehearsal authorises no provider operation, spending, deployment or

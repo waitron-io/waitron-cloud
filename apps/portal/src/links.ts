@@ -106,7 +106,7 @@ export function storeSetupPairingLink(link: SetupPairingLink, endsAt: number) {
 
 /** endsAt is this device's estimate. Only Cloud knows whether the request has ended. */
 export function captureSetupPairingLink(url: URL): {link: SetupPairingLink; endsAt: number} | undefined {
-  if (url.pathname !== '/login' && url.pathname !== '/signup') { forgetSetupPairingLink(); return; }
+  if (!['/login', '/signup', '/forgot-password'].includes(url.pathname)) { forgetSetupPairingLink(); return; }
   if (url.pathname === '/login' && url.search) {
     forgetSetupPairingLink();
     const query = url.searchParams;
@@ -126,6 +126,20 @@ export function captureSetupPairingLink(url: URL): {link: SetupPairingLink; ends
     }
   } catch { /* Unavailable or invalid tab storage carries no authority. */ }
   forgetSetupPairingLink();
+}
+
+const carriedEmailKey = 'cloud.email';
+/** Carries the address to a page that loads afresh, never in the page's own address, which the server sees. */
+export function carryEmail(email: string) {
+  try { sessionStorage.setItem(carriedEmailKey, email); } catch { /* The person types it again. */ }
+}
+export function takeEmail(path: string): string {
+  try {
+    const email = sessionStorage.getItem(carriedEmailKey);
+    sessionStorage.removeItem(carriedEmailKey);
+    if (email && path === '/forgot-password') return email;
+  } catch { /* The person types it. */ }
+  return '';
 }
 
 const pageReturnKey = 'cloud.emailRequestReturn';

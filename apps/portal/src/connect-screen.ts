@@ -22,7 +22,7 @@ export function codeFirstScreen(app: PortalApp, redLine: () => string, password:
   if (flow.stage === 'ended') return only(c.factorRestart, () => flow.signInAfresh());
   const known = flow.stage !== 'create';
   const email = html`<p class="connect-email"><strong>${flow.email}</strong></p>`;
-  const ways = known ? html`<nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password')}>${c.ownerRecoveryLost}</a>
+  const ways = known ? html`<nav class="connect-ways"><a class="tap-link" href="/forgot-password" @click=${(event: MouseEvent) => app.follow(event, '/forgot-password', false, flow.email)}>${c.forgot}</a>
     <button type="button" class="text-button" ?disabled=${busy} @click=${() => flow.signInAfresh()}>${c.changeEmail}</button></nav>` : nothing;
   if (flow.stage === 'choose') {
     const refusal = redLine() || (app.error === 'pairUnavailable' && app.returnRow === 'passkey' ? c[flow.returnError] : sentence(app, keys.error));

@@ -41,6 +41,15 @@ test('a reload keeps a request stored as {requestId, state, codeChallenge, expir
   assert.deepEqual(captureSetupPairingLink(reloaded), {link, endsAt: expiresAt});
 });
 
+test('the page for a forgotten password keeps the request, and any other page forgets it', t => {
+  tab(t);
+  const {endsAt} = captureSetupPairingLink(opened)!;
+  assert.deepEqual(captureSetupPairingLink(new URL('https://cloud.example/forgot-password')), {link, endsAt});
+  assert.deepEqual(captureSetupPairingLink(reloaded), {link, endsAt});
+  assert.equal(captureSetupPairingLink(new URL('https://cloud.example/account')), undefined);
+  assert.equal(captureSetupPairingLink(reloaded), undefined);
+});
+
 test('with tab storage blocked the open page keeps the request and a reload is a plain sign-in page', t => {
   tab(t, true);
   assert.deepEqual(captureSetupPairingLink(opened)?.link, link);

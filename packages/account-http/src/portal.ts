@@ -76,7 +76,8 @@ const errors = {
 function preferredLocale(header: string | null): 'en' | 'es' {
   const choices = (header ?? '').split(',').flatMap((part, index) => {
     const [rawTag, ...parameters] = part.trim().toLowerCase().split(';');
-    const locale = rawTag?.split('-')[0];
+    const language = rawTag!.split('-')[0]!;
+    const locale = ['es', 'ca', 'gl', 'eu'].includes(language) ? 'es' : language;
     if (locale !== 'en' && locale !== 'es') return [];
     const qualityParameter = parameters.map(value => value.trim()).find(value => value.startsWith('q='));
     const quality = qualityParameter === undefined ? 1 : Number(qualityParameter.slice(2));

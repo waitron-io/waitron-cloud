@@ -8,6 +8,13 @@ test('saved explicit language wins, then first supported browser language, then 
   assert.equal(chooseLocale(null, ['fr', 'de']), 'en');
 });
 
+test('a browser in Catalan, Galician or Basque gets Spanish, unless English comes first or was chosen', () => {
+  for (const language of ['ca', 'ca-ES', 'ca-ES-valencia', 'CA-valencia', 'gl', 'gl-ES', 'eu', 'eu-ES'])
+    assert.deepEqual([chooseLocale(null, [language, 'en-GB', 'en']), chooseLocale(null, ['fr', language]), chooseLocale(null, ['en', language]), chooseLocale('en', [language])],
+      ['es', 'es', 'en', 'en'], language);
+  assert.deepEqual([chooseLocale(null, ['cs', 'en']), chooseLocale(null, ['et', 'gd'])], ['en', 'en']);
+});
+
 for(const locale of ['en','es'] as const)test(`${locale}: size and format messages offer only a different read`,()=>{
   const c=translations[locale];
   for(const context of ['account','accountCreate','accountReset','accountPassword','factorSignIn','factorVerify','sessionRevoke','sessionSignOut','logout','alerts','snapshots','diagnostic','recovery','recoveryInspect','remote'] as const)
