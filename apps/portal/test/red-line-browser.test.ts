@@ -51,6 +51,8 @@ async function assertRedLine(page: Page, message: string, button?: string) {
   assert.deepEqual((await line.allTextContents()).map(text => text.trim()), [message]);
   assert.equal(await page.getByRole('alert').count(), 1);
   assert.equal(await line.locator('svg').count(), 1, 'the warning sign stands beside the sentence');
+  // After a lost or failed sign-in the sentence shows first, and the focus follows once the session is checked.
+  for (let tries = 0; tries < 40 && await focused(page) !== 'form-message'; tries++) await page.waitForTimeout(50);
   assert.equal(await focused(page), 'form-message');
   const look = await line.evaluate(element => {
     const row = (element.getRootNode() as ShadowRoot).host, button = row.querySelector('wt-button, button')!;
