@@ -234,7 +234,7 @@ export class PortalApp {
     (window as {navigation?: EventTarget}).navigation?.addEventListener('navigateerror', () => this.#leaving(false));
     window.addEventListener('pageshow', event => {
       // The record may have changed on the box's other pages.
-      if (event.persisted && (this.path === '/connect-box' || this.setupPairing && this.#setupRecorded && !recordHolds(this.setupPairing))) { location.reload(); return; }
+      if (event.persisted && (this.path === '/connect-box' || this.path === '/login' && this.setupPairing && this.#setupRecorded && !recordHolds(this.setupPairing))) { location.reload(); return; }
       if (event.persisted) this.#leaving(false);
       void this.#returnEndedSetup();
       if (event.persisted) {

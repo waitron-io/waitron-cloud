@@ -340,6 +340,15 @@ test('the ordinary sign-in that the browser brings back shows only the box that 
   await heading(page, c.login);
   assert.equal(await button(page, c.pairSetupBack).count(), 0);
 
+  // A sign-up link's token is gone from the address, so a reload would lose it.
+  await openBox(page, (await start()).authorizationUrl);
+  await page.goto(`${f.origin}/signup#token=${'t'.repeat(43)}`);
+  await heading(page, c.completeSignup);
+  await page.evaluate(() => sessionStorage.clear());
+  await mark(page);
+  await restore(page);
+  assert.deepEqual([await marked(page), await page.locator('h1').textContent()], [true, c.completeSignup]);
+
   // Where the tab can keep nothing, only the open page knows the box.
   const blocked = (await open()).page;
   await blocked.addInitScript(() => { Storage.prototype.setItem = () => { throw new DOMException('Blocked', 'QuotaExceededError'); }; });
