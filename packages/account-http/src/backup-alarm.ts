@@ -8,6 +8,9 @@ const warnAboveBytes = 256 * 1024 * 1024;
 const kept = (alias: string) =>
   `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot' AND NOT ${alias}.deleting AND ${alias}.deleted_at IS NULL`;
 const counted = (alias: string) => `${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot' AND ${countsForChecksSql(alias)}`;
+const sent = (alias: string) => `(${kept(alias)} OR ${alias}.venue_id=l.venue_id AND ${alias}.kind='snapshot' AND ${alias}.ordered_at IS NOT NULL)`;
+const newestIsLarge = (which: (alias: string) => string) =>
+  `(SELECT p.size FROM backup_points p WHERE ${which('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1`;
 // Age uses Cloud's own clock: captured_at comes from the box.
 const problems = `SELECT * FROM (
   SELECT l.venue_id AS "venueId",l.cleanup_due AS "dueDays",ARRAY(SELECT c.id FROM backup_captures c
@@ -20,8 +23,8 @@ const problems = `SELECT * FROM (
         AND (NOT EXISTS(SELECT 1 FROM backup_verification_policy WHERE id=1 AND release_ready)
           OR NOT (${passed('p')}) AND NOT EXISTS(SELECT 1 FROM backup_points n WHERE ${counted('n')} AND ${passed('n')}
             AND (n.captured_at,n.id)>(p.captured_at,p.id)))) THEN 'unchecked' END,
-    CASE WHEN (SELECT p.size FROM backup_points p WHERE ${kept('p')}
-      ORDER BY p.captured_at DESC,p.id DESC LIMIT 1)>$1 THEN 'large' END] ELSE '{}' END
+    -- A small newest copy that its owner deleted must not bring back an older large one.
+    CASE WHEN ${newestIsLarge(kept)} AND ${newestIsLarge(sent)} THEN 'large' END] ELSE '{}' END
     -- A venue whose box was removed still has copies to clean up.
     || CASE WHEN l.cleanup_due IS NOT NULL THEN 'too_many_due' END
     || ARRAY(SELECT DISTINCT CASE COALESCE(j.last_error,'') WHEN '' THEN 'cleanup_not_run' WHEN 'attempts_exhausted' THEN 'operation_failed' ELSE j.last_error END
@@ -65,7 +68,7 @@ export async function warnAboutBackups(pool: Pool, limiter: AccountRateLimiter, 
 // locked row.
 const arrived = "newest.at>l.stopped_told_at-interval '3 days'";
 const stoppedOrArrived = `SELECT l.venue_id AS "venueId",(${arrived}) IS NOT TRUE AS stopped FROM backup_locations l
-  CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE (${kept('p')} OR p.venue_id=l.venue_id AND p.kind='snapshot' AND p.ordered_at IS NOT NULL)) newest
+  CROSS JOIN LATERAL (SELECT max(c.created_at) AS at FROM backup_points p JOIN backup_captures c ON c.id=p.id WHERE ${sent('p')}) newest
   CROSS JOIN LATERAL (SELECT GREATEST(newest.at,k.created_at) AS at,k.created_at AS placed FROM backup_key_versions k
     WHERE k.venue_id=l.venue_id AND k.version=l.active_key_version OFFSET 0) since
   WHERE ${arrived} OR (l.stopped_told_at IS NULL OR l.stopped_told_at<since.placed) AND EXISTS(SELECT 1 FROM installations i
