@@ -8,10 +8,12 @@ or mark an upload as verified.
 ## Enable the local adapter
 
 Apply all current migrations, including 016. Configure the account server's usual
-email, rate-limit and installation-issuer settings, plus the backup worker's
-`CLOUD_BACKUP_MASTER_KEY`, `CLOUD_BACKUP_ENDPOINT`, `CLOUD_BACKUP_REGION`,
+email, rate-limit and installation-issuer settings, plus these, named as for the
+backup worker: `CLOUD_BACKUP_MASTER_KEY`, `CLOUD_BACKUP_ENDPOINT`, `CLOUD_BACKUP_REGION`,
 `CLOUD_BACKUP_ACCESS_KEY`, `CLOUD_BACKUP_SECRET_KEY` and optional
-`CLOUD_BACKUP_SESSION_TOKEN` / `CLOUD_BACKUP_CA_FILE`.
+`CLOUD_BACKUP_SESSION_TOKEN` / `CLOUD_BACKUP_CA_FILE`. The master key is the same for
+both. On Amazon the access key is not: the worker's cannot store copies, so give the server
+one with [its own rights](aws-infrastructure.md#what-the-account-server-still-needs-in-storage).
 
 Set `CLOUD_BACKUP_AUTHORITY` to a JSON object with `issuer`, `audience`, `keyId`,
 `privateKey` (RSA PEM, at least 2048 bits) and `roles` with `capture`, `stream` and
@@ -42,6 +44,26 @@ paired Waitron upload and restore check before venue go-live.
 Configure the account server first. The [one-host stack](../deploy/one-host/README.md#take-a-preparation-venue-live)
 does not supply backup settings. Use the server’s own environment, including
 `DATABASE_URL` and the same backup master key.
+
+The [Amazon set-up](aws-infrastructure.md#keep-venue-storage-encrypted-and-its-retained-versions-recoverable)
+makes one shared pair of snapshot buckets, but Cloud needs a pair for each venue. A bucket you make by hand gets
+nothing from that set-up. Before a real venue uses one, check that:
+
+- the bucket in Spain and a matching one in Paris both keep versions, block public access, refuse
+  insecure connections and other Amazon accounts, and are encrypted, with S3 Bucket Key off: the worker's right to
+  decrypt is tied to the names of the files, and [with Bucket Key on](https://docs.aws.amazon.com/AmazonS3/latest/userguide/bucket-key.html)
+  such a right does not work (`BucketKeyEnabled` must not be `true`);
+- one enabled rule copies all of `snapshots/` to Paris, files encrypted with a KMS key included
+  (`SseKmsEncryptedObjects`), and its metrics are on;
+- an alarm watches those metrics for a failed copy of this pair. The set-up's own alarm watches only the shared pair;
+- no rule in either bucket deletes a finished file because of its age;
+- the backup worker's key has [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) in both;
+- the account server's key has [its rights](aws-infrastructure.md#what-the-account-server-still-needs-in-storage) in
+  Spain. The set-up does not make them.
+
+These `aws s3api` commands show a bucket's settings, each with `--bucket` and `--region`: `get-bucket-versioning`,
+`get-public-access-block`, `get-bucket-policy`, `get-bucket-encryption`, `get-bucket-lifecycle-configuration` and, in
+Spain, `get-bucket-replication`.
 
 Check the first assignment carefully. Confirm the venue ID, check that the bucket
 exists and belongs to this venue alone, and verify the endpoint and region. The
@@ -91,7 +113,10 @@ remove the venue's files from the old storage by hand, then start the worker.
 
 A copy expires 30 days, or 12 months for a monthly one, after the later of two dates: the box's, and the day
 Cloud received it. It goes only while another copy stays that passed its latest check, is not over a day late for
-its next one, and whose file is seen in both places. The pass must be from a check in the last eight days. Practice copies go 30 days after go-live, whatever else stays.
+its next one, and whose file is seen in both places. The pass must be from a check in the last eight days.
+
+Practice copies go 30 days after a restaurant goes live, whatever the state of the real copies. They hold practice
+sales only and cannot stand in for the real restaurant's.
 
 These rules do not catch every mistake. A wrong date that makes up to ten days' copies due deletes them. If the
 checker wrongly refuses every new copy for 30 days, those copies go and an older one stays. Files that an older
@@ -100,9 +125,8 @@ worker deleted remain as old versions; this worker does not go back to them.
 The last good copy can still go in three rare cases:
 
 - **The database was put back to before the kept copy failed its check.** Cloud counts the old pass again. After a
-  database restore, before the worker starts, set every copy's next check to more than a day ago, and set every copy
-  already marked for deletion to unchecked (`verification='pending'`). A copy that is only just due still counts as
-  checked.
+  database restore, before the worker starts,
+  [have every copy checked again](database-recovery.md#check-the-venues-stored-backups).
 - **The kept copy's file was damaged since its last check and is still the same size.** The clean-up compares only
   the size; the next check reads the contents.
 - **A deletion was already under way when the database connection dropped or the worker gave up waiting.** Storage can
@@ -138,8 +162,9 @@ SELECT venue_id, 'snapshots/' || id AS file FROM backup_captures WHERE unrecorde
 ```
 
 First check whether the database was restored to a moment before Cloud recorded this copy, even if the upload had
-already begun: the file may then be the venue's newest good copy. If so, leave it. If it is not needed, remove it by hand from both places. Cloud looks again a day after
-its last look and closes the finding.
+already begun: the file may then be the venue's newest good copy. If so, leave it. If it is not needed,
+[remove every version of it by hand](database-recovery.md#check-the-venues-stored-backups) from both places. Cloud
+looks again a day after its last look and closes the finding.
 A file sent wholly after the moment a database was restored to is unknown even here.
 
 Stop the older worker before migration 130: its ordinary delete hides a file and records the copy as deleted.

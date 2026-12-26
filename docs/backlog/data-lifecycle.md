@@ -21,9 +21,25 @@ activation.
 ## Open
 
 - **Expired copies destroyed in both places (D782).** The worker's step, guard and emails are
-  [built and proved locally](../authenticated-captures.md#delete-expired-copies-for-good), never on Amazon. Open: the
-  worker's rights and the steps after a database restore (#1762), then its settings and the live step, which need the
-  owner's approval.
+  [built and proved locally](../authenticated-captures.md#delete-expired-copies-for-good), never on Amazon. Its
+  [rights](../aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) are declared, checked only as mocked plans.
+  Open, each with the owner's approval:
+  [one try on real storage](../aws-infrastructure.md#try-the-workers-deletion-once-on-real-storage), then the
+  live step: the worker's settings, a key with its rights for each venue's own pair of buckets, and
+  [the account server's rights](../aws-infrastructure.md#what-the-account-server-still-needs-in-storage), without which
+  no copy is stored: the set-up declares them for no role. Also open, in the code: the server asks for the short-lived
+  keys of a restore at the storage address, but Amazon gives them at a separate one, so a restore there is
+  expected to fail.
+- **The continuous copy (D779).** Nothing destroys its deleted files yet, and the two copy alarms cover it too.
+  In the test Cloud, the key a box gets for it may delete or replace its files (`deploy/test-cloud/storage-issuer.mjs`).
+  Settle both before it opens to restaurants.
+- **An account that is switched off.** Today only a change typed into the database can switch one off.
+  The box can still save copies, and nobody can sign in to list or download them. Whoever builds this
+  must keep the copies downloadable and tell the restaurant when new ones stop. **Closure:** new copies stop
+  at the end of the time paid for, and the owner can still sign in and download for 90 days, as
+  [approved](../superpowers/specs/2026-10-22-cloud-data-protection-design.md). **Theft (proposed, not yet put
+  to the owner):** copies go on until Waitron gives the account back or closes it by a set date. How the
+  restaurant downloads them meanwhile is not settled.
 - **Backup problems emails (D760, D767).** Built and tested locally: the account server
   [tells the operator](../authenticated-captures.md#get-told-about-backup-problems) about refused,
   unchecked and large copies, and once when a connected box stops sending copies or never sends one.
