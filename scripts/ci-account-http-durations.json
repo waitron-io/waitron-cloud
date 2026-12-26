@@ -58,6 +58,7 @@
   "recovery-v2.test.ts": 16114,
   "relay-admission-bounds.test.ts": 36301,
   "relay-disabled.test.ts": 3534,
+  "relay-live.test.ts": 15921,
   "relay-messages.test.ts": 14303,
   "relay-operator-stop.test.ts": 80021,
   "relay-paid-capture.test.ts": 60597,

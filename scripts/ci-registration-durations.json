@@ -62,6 +62,7 @@
   "identity.test.ts": 99246.473645,
   "installation-proof.test.ts": 57.958662,
   "installations.test.ts": 109194.940707,
+  "live-relay-grants-migration.test.ts": 4658.220791,
   "local-mailer-capture.test.ts": 161.931348,
   "local-mailer.test.ts": 6580.436904,
   "mail-attempts.test.ts": 90292.665307,

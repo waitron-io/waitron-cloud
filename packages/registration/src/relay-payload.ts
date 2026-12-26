@@ -111,20 +111,20 @@ export function relayLinkOrigin(body: RelayBody): string | undefined {
   try {return new URL(sent).origin;} catch {return messageError('invalid_message');}
 }
 
-/** The Dashboard link a staff notice carries, refused unless it is the page at the verified origin. */
-export function relayNoticeLink(body: RelayBody, managementOrigin: string): string | undefined {
+/** The Dashboard link a staff notice carries, refused unless it is the page at the accepted address. */
+export function relayNoticeLink(body: RelayBody, origin: string): string | undefined {
   let path: string, sent: string;
   if (body.class === 'monthly_hours_reminder') [path, sent] = ['/hours', body.facts.hoursUrl];
   else if (body.class === 'box_alert' && 'backupsUrl' in body.facts)
     [path, sent] = ['/backup', body.facts.backupsUrl];
   else return;
-  const link = new URL(path, managementOrigin).href;
+  const link = new URL(path, origin).href;
   if (link !== sent) messageError('invalid_message');
   return link;
 }
 
-export function relayDailyReportLink(body: RelayDailyReport, managementOrigin: string | URL): string | undefined {
-  const link = new URL('/sales/daily-report/' + body.facts.businessDay, managementOrigin).href;
+export function relayDailyReportLink(body: RelayDailyReport, origin: string | URL): string | undefined {
+  const link = new URL('/sales/daily-report/' + body.facts.businessDay, origin).href;
   if (link === body.facts.salesUrl) return link;
 }
 
