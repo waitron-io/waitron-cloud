@@ -570,6 +570,7 @@ export class PortalApp {
     if (this.link.recoveryId || this.link.invalid) this.recovery.open(this.link.recoveryId);
     this.locale = this.link.locale ?? this.locale;
     if(path===operatorVenuesPath)history.replaceState({...history.state,operatorVenueLocale:this.locale},'');
+    this.root.querySelector<WtInput>('wt-input[name=password], wt-input[name=ownerRecoveryPassword]')?.maskPassword();
     this.fields = {email: '', password: ''};
     this.errors = {}; this.error = undefined; this.notice = undefined; this.requested = false;
     this.pending = false;
