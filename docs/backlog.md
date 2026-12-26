@@ -417,8 +417,9 @@ implementation or production evidence.
   snapshots unavailable and deployment enforcement off until its gates pass.
   See [the requirements and deliberate limits](backlog/data-lifecycle.md).
 - **Backups from before a box was replaced (D782).** Nothing to build now (watcher, 26 December 2026).
-  - For the day an empty box may join an existing restaurant: email the owners 30 days before the old box's
-    last backup is deleted. The owner, 26 December 2026 at 12:49: "Send emails to the customer saying the the
+  - For the day an empty box may join an existing restaurant: keep the old box's last good backup 30 days, and
+    email the owners at once, 7 days before and 1 day before it is deleted, with the date and the download link.
+    Delete nothing if no email was sent. The owner, 26 December 2026 at 12:49: "Send emails to the customer saying the the
     download will be deleted on day X and that they should download it before then." It cannot happen today,
     because Cloud registers an empty box as a new restaurant and the old one keeps its last backup.
   - A box restored from an older copy loses Cloud's newer copies on their ordinary dates, with no warning.
