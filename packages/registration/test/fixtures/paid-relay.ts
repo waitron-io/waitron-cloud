@@ -42,3 +42,12 @@ export function dailyReport<T extends {token: string}>(source: T, details: unkno
  const report = JSON.stringify(details);
  return {body: {...body, report: digest(report)}, detached: {report}};
 }
+
+export function invoiceLogo(width = 447, height = 71, size = 98304, signature = 137) {
+ const png = Buffer.alloc(size);
+ png.write('89504e470d0a1a0a0000000d49484452', 'hex');
+ png[0] = signature;
+ png.writeUInt32BE(width, 16);
+ png.writeUInt32BE(height, 20);
+ return {proof: digest(png), logo: png.toString('base64')};
+}

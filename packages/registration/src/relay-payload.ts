@@ -77,14 +77,15 @@ interface ReportTotals {received: string; deferredPayments: string; billsClosed:
 const invoiceTypes = ['F1', 'F2', 'R1', 'R4', 'R5'] as const;
 export type RelayInvoice = RelayRequest & {version: 2; class: 'invoice';
   facts: {invoiceNumber: string; invoiceType: typeof invoiceTypes[number]; total: string; duplicate: boolean; orderUrl?: unknown;
-    privacy?: {privacyNoticeUrl: string | null; privacyEmail: string | null; taxRecord: boolean}};
+    privacy?: {issuerName?: string; privacyNoticeUrl: string | null; privacyEmail: string | null; taxRecord: boolean}};
+  logo?: ContentProof;
   attachment: ContentProof & {filename: string; contentType: 'application/pdf'};
 };
 export type RelayDailyReport = RelayRequest & {version: 2; class: 'daily_report';
   facts: {businessDay: string; salesUrl: string; totals: ReportTotals; stuckOrders?: {numbers: number[]; more: number}};
 };
 export type RelayCollectionReady = RelayRequest & {version: 2; class: 'collection_ready'; facts: {orderNumber: number}};
-export type RelayDetached = {attachment: string};
+export type RelayDetached = {attachment: string; logo?: string};
 export type RelayBody = (RelayV1Body | RelayStaffNotice | RelayInvoice | RelayDailyReport | RelayCollectionReady) & {typedRetry?:true};
 export type RelayContent = RelayBody & {managementOrigin: string; detached?: RelayDetached};
 export type RelayClass = RelayBody['class'];
@@ -322,11 +323,16 @@ function invoiceFacts(value: unknown): boolean {
   // No link makes a receipt invalid; admission and the worker drop one they do not accept.
   if (Object.hasOwn(value, 'orderUrl')) fields.push('orderUrl');
   const privacy = value.privacy;
+  const privacyFields = ['privacyNoticeUrl', 'privacyEmail', 'taxRecord'];
+  if (object(privacy) && Object.hasOwn(privacy, 'issuerName')) {
+    if (!validRelayDisplayName(privacy.issuerName) || !privacy.issuerName.trim()) return false;
+    privacyFields.push('issuerName');
+  }
   return exact(value, privacy === undefined ? fields : [...fields, 'privacy'])
     && typeof value.invoiceNumber === 'string' && value.invoiceNumber.trim().length > 0
     && !/[\p{Cc}\p{Zl}\p{Zp}\p{Bidi_Control}]/u.test(value.invoiceNumber)
     && invoiceTypes.some(type => type === value.invoiceType) && decimal(value.total) && typeof value.duplicate === 'boolean'
-    && (privacy === undefined || exact(privacy, ['privacyNoticeUrl', 'privacyEmail', 'taxRecord'])
+    && (privacy === undefined || exact(privacy, privacyFields)
       && (privacy.privacyNoticeUrl === null || plainUrl(privacy.privacyNoticeUrl, 500))
       && (privacy.privacyEmail === null || typeof privacy.privacyEmail === 'string'
         && privacy.privacyEmail.trim() === privacy.privacyEmail && normaliseEmail(privacy.privacyEmail) !== undefined)
@@ -351,13 +357,32 @@ function matchesProof(proof: ContentProof, content: Buffer): boolean {
   return Buffer.byteLength(content) === proof.length && createHash('sha256').update(content).digest('hex') === proof.sha256;
 }
 
+function verifiedBytes(encoded: unknown, proof: ContentProof) {
+  if (typeof encoded !== 'string' || encoded.length !== Math.ceil(proof.length / 3) * 4) messageError('invalid_message');
+  const bytes = Buffer.from(encoded, 'base64');
+  if (bytes.toString('base64') !== encoded || !matchesProof(proof, bytes)) messageError('invalid_message');
+  return bytes;
+}
+
+function invoiceLogo(encoded: unknown, proof: ContentProof) {
+  const content = verifiedBytes(encoded, proof);
+  if (content.length < 33 || content.toString('hex', 0, 16) !== '89504e470d0a1a0a0000000d49484452') messageError('invalid_message');
+  const width = content.readUInt32BE(16), height = content.readUInt32BE(20);
+  if (!whole(width, 2, 448) || !whole(height, 2, 72)) messageError('invalid_message');
+  return {
+    size: {width: Math.floor(width / 2), height: Math.floor(height / 2)},
+    inline: {filename: 'logo.png', contentType: 'image/png', cid: 'logo@waitron', content},
+  };
+}
+
 export function relayDetachedContent(body: RelayBody, detached: unknown) {
   if (body.class === 'invoice') {
-    if (!exact(detached, ['attachment']) || typeof detached.attachment !== 'string'
-      || detached.attachment.length !== Math.ceil(body.attachment.length / 3) * 4) messageError('invalid_message');
-    const content = Buffer.from(detached.attachment, 'base64');
-    if (content.toString('base64') !== detached.attachment || !matchesProof(body.attachment, content)) messageError('invalid_message');
-    return {attachment: {filename: body.attachment.filename, contentType: body.attachment.contentType, content}};
+    if (!exact(detached, body.logo ? ['attachment', 'logo'] : ['attachment'])) messageError('invalid_message');
+    const content = verifiedBytes(detached.attachment, body.attachment);
+    return {
+      attachment: {filename: body.attachment.filename, contentType: body.attachment.contentType, content},
+      logo: body.logo && invoiceLogo(detached.logo, body.logo),
+    };
   }
   if (detached !== undefined) messageError('invalid_message');
 }
@@ -394,7 +419,12 @@ export function relayBody(text: string, submit: boolean): RelayBody | RelayLooku
   if (value.version === 2) {
     const fields = Object.hasOwn(value, 'typedRetry') ? [...submitFields, 'typedRetry'] : submitFields;
     if (value.class === 'invoice') {
-      if (!exact(value, [...fields, 'facts', 'attachment']) || !invoiceFacts(value.facts)
+      const invoiceFields = [...fields, 'facts', 'attachment'];
+      if (Object.hasOwn(value, 'logo')) {
+        if (!exact(value.logo, ['length', 'sha256']) || !contentProof(value.logo, 98304)) messageError('invalid_message');
+        invoiceFields.push('logo');
+      }
+      if (!exact(value, invoiceFields) || !invoiceFacts(value.facts)
         || !exact(value.attachment, ['filename', 'contentType', 'length', 'sha256'])
         || typeof value.attachment.filename !== 'string' || !/^[A-Za-z0-9_.-]+\.pdf$/.test(value.attachment.filename)
         || value.attachment.contentType !== 'application/pdf' || !contentProof(value.attachment, maxPdfBytes)) messageError('invalid_message');

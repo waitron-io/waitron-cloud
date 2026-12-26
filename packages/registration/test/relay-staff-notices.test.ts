@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {paidRelayMessage, relayBody, RelayMessageError, type RelayBody} from '../src/relay-payload.ts';
 import {securityChanges} from '../src/relay-staff-notices.ts';
 import {relayTemplate} from '../src/relay-smtp.ts';
-import {dailyReportTotals, invoice} from './fixtures/paid-relay.ts';
+import {dailyReportTotals, invoice, invoiceLogo} from './fixtures/paid-relay.ts';
 
 const at = '2026-01-02T00:15:00.000Z';
 const common = {
@@ -662,6 +662,25 @@ test('Spanish report requires the verified origin and business day', () => {
  }
 });
 
+for (const [locale, verb] of [['en-GB', 'uses your name'], ['es-ES', 'trata su nombre']] as const) {
+ test('invoice names the company in the notice and keeps the trading name as sender in ' + locale, () => {
+  const {body, detached} = invoice({...common, locale, displayName: 'La Buena', token: ''});
+  const privacy = {...body.facts.privacy, issuerName: 'Charcutería La Buena SL'};
+  const rendered = relayTemplate({...body, facts: {...body.facts, privacy}, detached, managementOrigin: 'https://manage.example.test'});
+  assert.match(rendered.text, /^La Buena\n/);
+  assert.ok(rendered.html!.includes('La Buena<'));
+  for (const part of [rendered.text, rendered.html!]) assert.ok(part.includes('Charcutería La Buena SL ' + verb));
+ });
+}
+
+test('invoice admission rejects blank or invalid company names', () => {
+ const {body} = invoice({...common, locale: 'en-GB', token: ''});
+ for (const issuerName of ['   ', 'Company\nSL', 'a'.repeat(201), null]) {
+  const privacy = {...body.facts.privacy, issuerName};
+  assert.throws(() => relayBody(JSON.stringify({...body, facts: {...body.facts, privacy}}), true), RelayMessageError);
+ }
+});
+
 test('invoice renders the Spanish copy, duplicate and privacy notice with the signed PDF', () => {
  const {body, detached} = invoice({...common, locale: 'es-ES', token: ''});
  const rendered = relayTemplate({...body, detached, managementOrigin: 'https://manage.example.test'});
@@ -671,6 +690,7 @@ test('invoice renders the Spanish copy, duplicate and privacy notice with the si
  assert.match(rendered.html!, /<strong[^>]*>12,34 €<\/strong>/);
  assert.match(rendered.html!, /href="mailto:privacy@example.test"/);
  assert.match(rendered.html!, /href="https:\/\/privacy.example.test"/);
+ assert.match(rendered.text, /Cafe Norte trata su nombre/);
  assert.match(rendered.text, /Agencia Tributaria/);
  assert.match(rendered.text, /privacy@example\.test/);
  assert.deepEqual(rendered.attachments, [{filename: 'A-1.pdf', contentType: 'application/pdf',
@@ -771,4 +791,16 @@ test('negative corrections and takings use a minus sign kept with the amount', (
  const takings = relayTemplate({...report, managementOrigin});
  assert.ok(takings.text.includes('Payments received  −\u2060€10.00'));
  assert.ok(takings.html!.includes('>−\u2060€10.00</td>'));
+});
+
+test('invoice handoff verifies the inline logo and halves its dimensions', () => {
+ const {body, detached} = invoice({...common, locale: 'en', token: ''});
+ const {proof, logo} = invoiceLogo();
+ const mail = {...body, logo: proof, detached: {...detached, logo}, managementOrigin: 'https://manage.example.test'};
+ const rendered = relayTemplate(mail);
+ assert.match(rendered.html!, /src="cid:logo@waitron" alt="" width="223" height="35"/);
+ assert.match(rendered.text, /^Cafe Norte\n/);
+ assert.equal(rendered.attachments![1]!.cid, 'logo@waitron');
+ assert.deepEqual(rendered.attachments![1]!.content, Buffer.from(logo, 'base64'));
+ assert.throws(() => relayTemplate({...mail, detached: {...detached, logo: invoiceLogo(446).logo}}), RelayMessageError);
 });

@@ -78,7 +78,7 @@ const invoiceCopy = {
  },
 };
 
-export function relayInvoice(body: RelayInvoice, orderUrl?: string) {
+export function relayInvoice(body: RelayInvoice, orderUrl?: string, logo?: {width: number; height: number}) {
  const copy = body.locale.startsWith('es') ? invoiceCopy.es : invoiceCopy.en;
  const {invoiceNumber, invoiceType, total, duplicate, privacy} = body.facts;
  const title = invoiceType === 'F1' ? copy.full : invoiceType === 'F2' ? copy.simplified : copy.corrective;
@@ -87,7 +87,7 @@ export function relayInvoice(body: RelayInvoice, orderUrl?: string) {
  if (privacy && invoiceType !== 'F2' && invoiceType !== 'R5') {
   const {privacyEmail, privacyNoticeUrl} = privacy;
   if (privacyEmail || privacyNoticeUrl) {
-   notice.push(copy.privacy(body.displayName) + (privacy.taxRecord ? copy.taxRecord : '') + '.\n',
+   notice.push(copy.privacy(privacy.issuerName ?? body.displayName) + (privacy.taxRecord ? copy.taxRecord : '') + '.\n',
     copy.addressSearch, '\n' + copy.contact + ': ');
    if (privacyEmail) notice.push({label: privacyEmail, url: 'mailto:' + encodeURIComponent(privacyEmail).replace('%40', '@')});
    if (privacyEmail && privacyNoticeUrl) notice.push(', ');
@@ -97,7 +97,7 @@ export function relayInvoice(body: RelayInvoice, orderUrl?: string) {
  return {
   subject: duplicate ? caption + ' · ' + copy.duplicate : caption,
   ...renderEmail(WAITRON_DEFAULTS, {
-   sender: body.displayName, title: caption, language: body.locale,
+   sender: body.displayName, title: caption, language: body.locale, ...(logo && {logo}),
    highlight: {label: 'Total', value: emailMoney(body.locale)(total)},
    ...(duplicate && {badge: copy.duplicate}),
    ...(orderUrl && {action: {label: copy.order, url: orderUrl}}),

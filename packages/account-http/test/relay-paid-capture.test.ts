@@ -4,7 +4,7 @@ import test from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import {RelayWorker,transaction} from '@waitron-cloud/registration';
 import {HistoryCleanup,parseHistoryCleanupPolicy} from '../../registration/src/history-cleanup.ts';
-import {dailyReport, dailyReportTotals, invoice, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
+import {dailyReport, dailyReportTotals, invoice, invoiceLogo, reportDetails} from '../../registration/test/fixtures/paid-relay.ts';
 import {lockPaidMailPause} from '../../registration/src/paid-mail-pause.ts';
 import {applySesFeedback} from '../../registration/src/ses-feedback-store.ts';
 import {parseSesFeedback} from '../../registration/src/ses-feedback-event.ts';
@@ -17,7 +17,7 @@ import {paidPlan, relayFixture} from './fixtures/relay.ts';
 
 type Summary = {ID: string; MessageID: string; Size: number};
 type Mailbox = {Name: string; Address: string};
-type Detail = {From: Mailbox; ReplyTo: Mailbox[]; Text: string; HTML: string; Attachments: {PartID: string; FileName: string; ContentType: string}[]};
+type Detail = {From: Mailbox; ReplyTo: Mailbox[]; Text: string; HTML: string; Inline: {PartID: string}[]; Attachments: {PartID: string; FileName: string; ContentType: string}[]};
 
 test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report upload', async t => {
  const f = await relayFixture();
@@ -52,7 +52,8 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  assert.equal(refused.status, 413, refused.text);
  assert.equal((await f.db.pool.query('SELECT count(*)::int AS n FROM relay_messages')).rows[0].n, 1);
 
- const billQueued = await f.request('submit', {...venue.proof('email-submit', bill.body), ...bill.detached});
+ const {proof, logo} = invoiceLogo();
+ const billQueued = await f.request('submit', {...venue.proof('email-submit', {...bill.body, logo: proof}), ...bill.detached, logo});
  assert.equal(billQueued.status, 202, billQueued.text);
  const {bytes: reservedBytes} = (await f.db.pool.query('SELECT bytes::int FROM relay_queue_bytes')).rows[0];
  assert.ok(reservedBytes > 1000000 && reservedBytes < 2000000, String(reservedBytes));
@@ -98,6 +99,9 @@ test('the paid HTTP relay captures a maximum PDF and refuses a near-limit report
  assert.deepEqual(capturedBill.detail.From, {Address: beforeSigning.address, Name: beforeSigning.name});
  assert.deepEqual(capturedBill.detail.ReplyTo.map(({Address}) => Address), [beforeSigning.replyTo]);
  assert.equal(capturedBill.detail.Attachments.length, 1);
+ assert.equal(capturedBill.detail.Inline.length, 1);
+ const image = await get(capturedBill.route + '/part/' + capturedBill.detail.Inline[0]!.PartID);
+ assert.equal(createHash('sha256').update(Buffer.from(await image.arrayBuffer())).digest('hex'), proof.sha256);
  const [part] = capturedBill.detail.Attachments;
  assert.equal(part!.FileName, 'A-1.pdf');
  assert.equal(part!.ContentType, 'application/pdf');

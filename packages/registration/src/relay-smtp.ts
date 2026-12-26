@@ -14,7 +14,7 @@ export interface RelayTemplate {
  subject:string;
  text:string;
  html?:string;
- attachments?:{filename:string;contentType:string;content:Buffer}[];
+ attachments?:{filename:string;contentType:string;content:Buffer;cid?:string}[];
 }
 
 /** Revalidate decrypted content before it can reach any SMTP field. */
@@ -28,7 +28,8 @@ export function relayTemplate(content:RelayContent):RelayTemplate{
  if(body.class==='invoice'&&parts?.attachment){
   const link=body.facts.orderUrl;
   const orderUrl=typeof link==='string'&&relayOrderHost(link)?link:undefined;
-  return {...relayInvoice(body,orderUrl),attachments:[parts.attachment]};
+  const attachments=parts.logo?[parts.attachment,parts.logo.inline]:[parts.attachment];
+  return {...relayInvoice(body,orderUrl,parts.logo?.size),attachments};
  }
  if(body.class==='collection_ready')return relayCollectionReady(body);
  if(body.class==='daily_report'){

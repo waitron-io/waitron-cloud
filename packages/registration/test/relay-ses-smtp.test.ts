@@ -4,7 +4,7 @@ import {test} from 'node:test';
 import {setTimeout as delay} from 'node:timers/promises';
 import type {SMTPServerOptions} from 'smtp-server';
 import {config} from './fixtures/mail-attempt.ts';
-import {invoice,dailyReportTotals} from './fixtures/paid-relay.ts';
+import {invoice,invoiceLogo,dailyReportTotals} from './fixtures/paid-relay.ts';
 import {createSesRelaySender} from '../src/relay-ses-smtp.ts';
 import type {RelayContent} from '../src/relay-smtp.ts';
 import {tlsSmtp,smtpConfig} from './fixtures/ses-smtp.ts';
@@ -177,7 +177,13 @@ test('SES keeps invoice and receipt PDFs and the daily report link',async t=>{
  for(const invoiceType of ['F1','R1','F2'] as const){
   const {body,detached}=invoice(common(),pdf);
   const facts={...body.facts,invoiceType,...(invoiceType==='F2'?{orderUrl}:{})};
-  const raw=await receive({...body,facts,detached,managementOrigin});
+  const {proof,logo}=invoiceLogo();
+  const raw=await receive({...body,facts,managementOrigin,...(invoiceType==='F1'
+   ?{logo:proof,detached:{...detached,logo}}:{detached})});
+  if(invoiceType==='F1'){
+   assert.match(raw,/^Content-ID: <logo@waitron>\r?$/im);
+   assert.match(raw,/^Content-Disposition: inline/im);
+  }
   const attachments=raw.split(/\r?\n--[^\r\n]+\r?\n/).filter(part=>/^Content-Disposition: attachment/im.test(part));
   assert.equal(attachments.length,1,invoiceType);
   const [headers,data]=attachments[0]!.split(/\r?\n\r?\n/);

@@ -16,13 +16,17 @@ export async function relayMessageResponse(c:Context,options:{relay:RelayMessage
  const {object: input,size}=await readBoundedJsonObjectWithSize(c.req.raw,submit?invoiceLimit:regularLimit);
  const {payload,signature,...extra}=input;
  const fields=Object.keys(extra);
- const detached=submit&&fields.length===1&&typeof extra.attachment==='string'?{attachment:extra.attachment}:undefined;
+ let detached;
+ if(submit&&typeof extra.attachment==='string'){
+  if(fields.length===1)detached={attachment:extra.attachment};
+  else if(fields.length===2&&typeof extra.logo==='string')detached={attachment:extra.attachment,logo:extra.logo};
+ }
  if(size>regularLimit&&!detached)throw new AccountHttpError(413,'invalid_input');
  if(typeof payload!=='string'||typeof signature!=='string'||fields.length&&!detached)
   throw new AccountHttpError(400,'invalid_input');
  const envelope={payload,signature};
  const claims=await options.relay.authenticate(action,envelope);
- if(size>regularLimit&&relayDetachedField(claims.body)!==fields[0])
+ if(size>regularLimit&&relayDetachedField(claims.body)!=='attachment')
   throw new AccountHttpError(413,'invalid_input');
  await options.consume([{scope:'installation-key',subject:claims.installationId,limit:30,windowSeconds:60}]);
  try{const result=await options.relay.execute(action,envelope,detached);return c.json(result.status,result.created?202:200);}
