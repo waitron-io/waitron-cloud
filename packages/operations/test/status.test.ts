@@ -200,3 +200,24 @@ test('a copy its owner deleted counts for storage only if it had passed its chec
   await db.pool.query("UPDATE backup_points SET captured_at=captured_at-interval '10 days'");assert.equal(await code(),'snapshot_stale');
  }finally{await server.close();}
 });
+
+test('an ordered copy marked verified never makes storage current once its check no longer counts',async()=>{
+ const target=await configuredVenue(),{admitPointFixture}=await import('../../backups/test/fixtures/verification.ts');
+ await db.pool.query("INSERT INTO backup_key_versions(venue_id,version,sealed) VALUES($1,1,'sealed')",[target.venue]);
+ const copy=async(minutes:number,verification='pending')=>{
+  const id=randomUUID();await db.pool.query('INSERT INTO backup_captures(id,venue_id,installation_id,key_version) VALUES($1,$2,$3,1)',[id,target.venue,target.installation]);
+  await db.pool.query("INSERT INTO backup_points(id,venue_id,installation_id,key_version,kind,object_key,digest,size,captured_at,retention,source_node_id,modules,verification) VALUES($1,$2,$3,1,'snapshot',$1::uuid::text,$4,10,clock_timestamp()-$6*interval '1 minute','daily',$5,'{\"core\":1}',$7)",[id,target.venue,target.installation,'a'.repeat(64),randomUUID(),minutes,verification]);return id;
+ };
+ const order=(id:string)=>db.pool.query('UPDATE backup_points SET deleting=true,ordered_at=clock_timestamp() WHERE id=$1',[id]);
+ const server=await healthy();try{
+  const storage=async()=>{const {state,code,healthy}=(await operationsStatus(db.pool,{controlApiUrl:server.url})).components.storage;return [state,code,healthy];};
+  const legacy=await copy(4,'verified');assert.deepEqual(await storage(),['degraded','verification_pending',0]);
+  await order(legacy);assert.deepEqual(await storage(),['degraded','snapshot_missing',0],'no evidence');
+  const checked=[await copy(3),await copy(2),await copy(1)];for(const id of checked)await admitPointFixture(db.pool,id);
+  await order(checked[2]!);assert.deepEqual(await storage(),['ready','current',1]);
+  await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');assert.deepEqual(await storage(),['degraded','verification_pending',0]);
+  await order(checked[1]!);assert.deepEqual(await storage(),['degraded','verification_pending',0]);
+  await order(checked[0]!);assert.deepEqual(await storage(),['degraded','snapshot_missing',0]);
+  await db.pool.query('UPDATE backup_verification_policy SET revision=revision-1,release_ready=false');assert.deepEqual(await storage(),['degraded','snapshot_missing',0]);
+ }finally{await server.close();}
+});

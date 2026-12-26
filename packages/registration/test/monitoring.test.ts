@@ -632,3 +632,15 @@ test('the all-clear still goes when the owner has deleted the good copy that bro
  const good=await checked(1);await due();await monitor.runOnce();assert.deepEqual(await kinds(),[]);
  await order(good);await deliver();assert.equal(sent.length,2);
 });
+for(const why of ['the checker has changed since','its check left no evidence'])test(`an ordered copy marked verified hides no backup alert when ${why}`,async()=>{
+ await watchCopies();const evidence=why!=='its check left no evidence',good=async(hours:number)=>evidence?checked(hours):snapshot('verified',hours*HOUR);
+ const newest=await good(1);await look();if(evidence)await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');
+ await db.pool.query("UPDATE venue_monitors SET snapshot_since=clock_timestamp()-interval '49 hours'");await look();assert.deepEqual(await kinds(),['snapshot_stale']);
+ await order(newest);await look();assert.deepEqual(await kinds(),['snapshot_stale']);
+ await deliver();assert.deepEqual(sent.map(mail=>(mail as {issue:string}).issue),['snapshot_stale']);
+});
+test('an ordered copy whose pass no longer counts hides no failed copy under it',async()=>{
+ await watchCopies();await checked(30,true);const newest=await checked(1);await look();assert.deepEqual(await kinds(),[]);
+ await db.pool.query('UPDATE backup_verification_policy SET revision=revision+1');await order(newest);await look();assert.deepEqual(await kinds(),['verification_failed']);
+ await deliver();assert.deepEqual(sent.map(mail=>(mail as {issue:string}).issue),['verification_failed']);
+});

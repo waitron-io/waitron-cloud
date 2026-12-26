@@ -1,7 +1,7 @@
 import type {Pool,PoolClient} from 'pg';
 import type {EmailOutbox} from './email-outbox.ts';
 import type {IncidentKind,ServiceAlert} from './service-alert.ts';
-import {checkResultSql,countsForChecksSql} from './deleted-copies.ts';
+import {monitoredCopySql,monitoredResultSql} from './deleted-copies.ts';
 import {validatedMonitorConfig} from './monitor-config.ts';
 import {transaction} from './transaction.ts';
 type AlertEvidence = Pick<ServiceAlert,'checkedAt'|'hostname'|'target'>;
@@ -42,8 +42,8 @@ export class MonitorWorker {
    const snapshotSince:Date|null=snapshots?(monitor.snapshot_since??now):null;
    const latest=snapshots?(await client.query(`SELECT p.id,COALESCE(q.current_verification,'pending') AS verification,
      EXISTS(SELECT 1 FROM backup_points f WHERE f.id=$2 AND f.ordered_at IS NOT NULL) AS failure_ordered
-    FROM backup_points p LEFT JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND ${countsForChecksSql('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1`,[monitor.venue_id,monitor.failure_point_id])).rows[0]:undefined;
-   const verified:Date|undefined=snapshots?(await client.query(`SELECT max(p.captured_at) AS captured_at FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND ${checkResultSql('p')}='verified'`,[monitor.venue_id])).rows[0].captured_at:undefined;
+    FROM backup_points p LEFT JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND ${monitoredCopySql('p')} ORDER BY p.captured_at DESC,p.id DESC LIMIT 1`,[monitor.venue_id,monitor.failure_point_id])).rows[0]:undefined;
+   const verified:Date|undefined=snapshots?(await client.query(`SELECT max(p.captured_at) AS captured_at FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND ${monitoredResultSql('p')}='verified'`,[monitor.venue_id])).rows[0].captured_at:undefined;
    const failurePoint=latest?.verification==='failed'?latest.id:null;
    // The owner deleting the failed copy does not start the wait again for the failed one under it.
    const failureSince:Date|null=failurePoint?(monitor.failure_point_id===failurePoint||latest.failure_ordered?monitor.failure_since??now:now):null;
