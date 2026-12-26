@@ -30,6 +30,12 @@ activation.
   no copy is stored: the set-up declares them for no role. Also open, in the code: the server asks for the short-lived
   keys of a restore at the storage address, but Amazon gives them at a separate one, so a restore there is
   expected to fail.
+- **Backups an owner deletes (D780).** The server's part is
+  [built and proved locally](../authenticated-captures.md#delete-the-copies-an-owner-orders), never on Amazon. Open: the
+  page's Delete window, and then the [live step](../authenticated-captures.md#switch-deletion-on-in-a-running-cloud),
+  with the owner's approval and after D782's rights. The window asks for the passkey or code at every Delete and
+  ignores the date from `/action-proof`, because the server accepts only a check less than one minute old. For "all"
+  it loads every page of the list and sends the ids.
 - **The continuous copy (D779).** Nothing destroys its deleted files yet, and the two copy alarms cover it too.
   In the test Cloud, the key a box gets for it may delete or replace its files (`deploy/test-cloud/storage-issuer.mjs`).
   Settle both before it opens to restaurants.
@@ -80,7 +86,7 @@ activation.
   may hold.
   Qualify untrusted diagnostic forwarding before widening the trusted-local adapter.
 - **Policies:** production cutoffs, recovery-request and audit retention, account deletion,
-  explicit deletion and cancellation, what survives subscription termination and for how long,
+  cancellation, what survives subscription termination and for how long,
   longer paid retention for selected snapshots, and storage costs before pricing. Validate the
   hourly stream snapshot and 30-day stream retention baseline. Treat recovery guess limits as an
   ingress and request-reissue decision, not a reason to raise the allowance. Planned final-write

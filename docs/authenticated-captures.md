@@ -180,6 +180,50 @@ If they are from such a go-live, set `practice` to `true` on those rows. The wor
 These rules are proved locally with imitation storage (`packages/backups/test/destroy.test.ts` and
 `cleanup.test.ts`), never on Amazon.
 
+## Delete the copies an owner orders
+
+A venue's owner can order copies deleted, the last good one too. Cloud's server takes the
+[order](../packages/account-http/README.md), but no page sends one yet. Each ordered copy gets a date in
+`backup_points.ordered_at`. `deleting` alone hides a copy and is not an order: the clean-up can put such a copy back.
+
+The backup worker carries out orders before the clean-up above, and none of that clean-up's rules hold them back: not the plan,
+the copy's age, the ten-day limit or the need for another good copy. For each copy it destroys every version of three
+files, in this order: `snapshots/<id>` in Paris, `snapshots/<id>` in Spain, then `incoming/<id>` in Spain, the box's
+original upload. Only then does it record the copy as gone. Until then the owner's list shows it as being deleted, and
+nobody can download or restore it.
+
+- A copy that is not yet in Paris waits, and the others go. So does a copy that storage refuses to delete.
+- A copy that a restore is using cannot be ordered. The whole order is refused.
+- An order that leaves the venue no listed copy also takes the hidden ones.
+- An order that has not finished after 24 hours is in the daily email, with the reasons in the table above.
+- After a database restore, [ask the owners](database-recovery.md#check-the-venues-stored-backups) what they deleted since.
+
+An order must not look like a box that stopped or a bad backup. So an ordered copy still counts as sent, and still
+counts for the checks if it had passed its own.
+
+These rules are proved locally with imitation storage (`packages/backups/test/order.test.ts`), never on Amazon.
+
+### Switch deletion on in a running Cloud
+
+This is a live step that nobody has run: the owner approves it first. Keep this order.
+
+1. Give the backup worker [its rights](aws-infrastructure.md#what-the-backup-worker-may-do-in-storage) on each venue's own
+   pair of buckets, and set `CLOUD_BACKUP_SECOND_ENDPOINT` and `CLOUD_BACKUP_SECOND_REGION`.
+2. [Back up the database](database-recovery.md#rebuild-the-one-host-account-service-from-a-backup). An older Cloud
+   refuses to set up a database that has a newer migration, so this copy is the way back.
+3. Stop the older backup worker. It ignores orders and can put an ordered copy back on the page.
+4. Run migration 133 (`pnpm db:migrate`), **before anything of the new version**: the backup worker, the monitor
+   (`pnpm monitor:worker`), the email worker, the account server and `pnpm operations:status` all read `ordered_at` or
+   need what the migration allows.
+5. Start the new backup worker, then the monitor and the email worker, then the account server. An older email worker
+   cannot send the email about a deletion. The [one-host stack](../deploy/one-host/README.md) starts neither a backup
+   worker nor the monitor today.
+6. On the test account, order two copies deleted: one three days old and one just sent. List every version under
+   `snapshots/<id>` in both places and under `incoming/<id>` in Spain, as in
+   [this check](database-recovery.md#check-the-venues-stored-backups), until nothing is left. Write down how long each took.
+
+Open a page that can order a deletion only after step 6 has passed.
+
 ## Get told about backup problems
 
 The account server checks once a minute and sends the operator one email a day at most while a venue
@@ -190,12 +234,13 @@ has a backup location, a box that has not been removed and any of these problems
 - a copy that passed has waited more than 24 hours for its next check, weekly or after the checker
   changed, and no newer copy has passed;
 - the checker's settings are saved as not release ready and the venue has a copy over 24 hours old;
-- the newest copy is over 256 MB. The limit is 512 MB.
+- the newest copy is over 256 MB. The limit is 512 MB. If the owner deleted a newer copy, that one must be over
+  256 MB too.
 
 The same email says when expired copies are not being deleted, also for a venue whose box was removed:
 
 - copies from more than ten different days are due at once, with their number;
-- the clean-up has not finished without a problem for 24 hours, with the reason;
+- the clean-up, or a deletion that an owner ordered, has not finished without a problem for 24 hours, with the reason;
 - the storage holds a file that Cloud has no record of, with the names of up to five.
 
 [Deleting expired copies](#delete-expired-copies-for-good) explains each one.
