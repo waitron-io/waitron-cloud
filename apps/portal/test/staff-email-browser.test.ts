@@ -89,7 +89,6 @@ for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign
    await page.getByText('Café Sol',{exact:true}).waitFor();
    await openAccountMenu(page);
    await page.getByRole('button',{name:'Sign out',exact:true}).click();
-   accountId='other-owner';
    await signIn(page);
    await page.waitForURL(origin+path);
   }
