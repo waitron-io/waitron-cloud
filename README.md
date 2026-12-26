@@ -52,8 +52,8 @@ service adapters are implemented; live provider setup and deployment of the othe
 ## Run the account portal
 
 You can create an account, sign in and recover a password without a venue server.
-The portal uses English or Spanish from your browser preferences; its language
-switch saves your choice. Verify your email and set a password, then sign in. Open
+The portal uses English or Spanish from your browser preferences, with Spanish for
+Catalan, Galician and Basque; its language switch saves your choice. Verify your email and set a password, then sign in. Open
 **Account** to register a business or accept an ownership handover.
 
 Follow the [local account-server setup](packages/account-http/README.md#run-locally)

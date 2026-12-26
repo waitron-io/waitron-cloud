@@ -72,7 +72,7 @@ Handover invitations open the public `/receive-business` page. Use `/connect` fo
 pairing and `/recover` for snapshot recovery. `/report` and `/contact` are public and depend on
 [their settings](#report-and-contact-forms).
 Unknown paths still return 404, but browser requests receive a small English or Spanish
-error page chosen from `Accept-Language`. Rejected query strings and methods similarly
+error page chosen from `Accept-Language`, where Catalan, Galician and Basque count as Spanish. Rejected query strings and methods similarly
 retain their 400 or 405 status. Static GET/HEAD requests retain host checks
 and connection limits but do not consume database counters or the eight account
 operation slots. Rebuild and restart after frontend changes.
