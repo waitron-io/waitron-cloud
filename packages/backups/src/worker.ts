@@ -69,7 +69,8 @@ export class BackupWorker {
   }
   return true;
  }
- /** Orders go first. One stuck copy never holds up the others; a place that does not answer ends the pass. */
+ /** Orders go first. One stuck copy never holds up the others. A wrong clock or an unknown second place ends the pass; a place
+     that refuses or does not answer ends routine clean-up only. */
  async #cleanUp(job:Job,signal:AbortSignal){
   const skip:string[]=[],end=Date.now()+60000;let failed:unknown,orders=job.kind==='retention';
   const fence=(client:PoolClient)=>this.#fence(client,job);
@@ -81,8 +82,8 @@ export class BackupWorker {
    catch(error){
     failed??=error;
     const {copyId}=error as {copyId?:string},reason=cleanupReason(error);
-    // Storage may refuse one ordered copy alone; for routine clean-up a refusal means the whole place.
-    if(!copyId||!(reason.startsWith('copy_')||orders&&reason==='storage_refused'))break;
+    // Storage may refuse or fail one ordered copy alone; routine clean-up takes either to mean the whole place.
+    if(!copyId||!(reason.startsWith('copy_')||orders&&['storage_refused','operation_failed'].includes(reason)))break;
     skip.push(copyId);
    }
   }

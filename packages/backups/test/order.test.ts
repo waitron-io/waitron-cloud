@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import {randomUUID} from 'node:crypto';
 import {after,afterEach,before,test} from 'node:test';
+import {setTimeout} from 'node:timers/promises';
 import {keptPracticeSql} from '../src/catalogue.ts';
 import {allowCleanup} from '../src/worker.ts';
 import {cleanupFixture} from './fixtures/cleanup.ts';
@@ -21,6 +22,9 @@ const noneOrdered=async(...ids:string[])=>assert.equal((await sql('SELECT 1 FROM
 const uploaded=(v:Venue,copy:string)=>{storage.put(v.spain,'incoming/'+copy,9);storage.mark(v.spain,'incoming/'+copy);};
 const uploads=(v:Venue,copy:string)=>storage.count(v.spain,'incoming/'+copy);
 const refuseDeleting=(key:string)=>{storage.refuse=request=>request.startsWith('DELETE /'+key)?{status:403,code:'AccessDenied'}:undefined;};
+const terminate=()=>sql("SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE state='idle in transaction' AND application_name=current_setting('application_name') AND pid<>pg_backend_pid()");
+/** When the retention job last finished with nothing left stuck. */
+const finished=async(v:Venue)=>(await sql("SELECT last_success_at AS at FROM backup_jobs WHERE kind='retention' AND venue_id=$1",[v.id])).rows[0].at as Date;
 
 test('every copy ticked goes in one pass, the last good one and its original upload too',async()=>{
  const v=await venue(),copies=[await v.copy(5),await v.copy(1),await v.copy(0.1)];uploaded(v,copies[2]!);
@@ -71,21 +75,40 @@ test('a copy being checked can be ordered, and the check is dropped',async()=>{
 });
 test('a copy on its way to Paris waits whole while the others go, and the next order starts the job at once',async()=>{
  const v=await venue(),waiting=await v.copy(0.2,{arrived:false}),ready=await v.copy(3),later=await v.copy(1);uploaded(v,waiting);
- await order(v,waiting,ready);assert.equal((await v.pass()).last_error,'copy_on_its_way');assert.equal(await v.state(waiting,ready),'1+0 marked, 0+0 gone');assert.equal(uploads(v,waiting),2);
+ assert.equal((await v.pass()).last_error,null);const before=await finished(v);assert(before);
+ await order(v,waiting,ready);assert.equal((await v.pass()).last_error,'copy_on_its_way');assert.deepEqual(await finished(v),before);assert.equal(await v.state(waiting,ready),'1+0 marked, 0+0 gone');assert.equal(uploads(v,waiting),2);
  assert((await sql("UPDATE backup_jobs SET available_at=now()+interval '15 minutes' WHERE kind='retention' AND venue_id=$1",[v.id])).rowCount);
  v.arrive(waiting);await order(v,later);assert((await v.job()).minutes<=0);
- assert.equal((await v.pass()).last_error,null);assert.equal(await v.state(waiting,later),'0+0 gone, 0+0 gone');assert.equal(uploads(v,waiting),0);
+ assert.equal((await v.pass()).last_error,null);assert(await finished(v)>before);assert.equal(await v.state(waiting,later),'0+0 gone, 0+0 gone');assert.equal(uploads(v,waiting),0);
 });
-test('storage refusing one ordered copy stops neither the other nor routine clean-up',async()=>{
- const v=await venue(),expired=await v.copy(40),stuck=await v.copy(4),other=await v.copy(3),kept=await v.copy(1);
- await order(v,stuck);await order(v,other);refuseDeleting(`${v.paris}/snapshots/${stuck}`);
- assert.equal((await v.pass()).last_error,'storage_refused');assert.equal(await v.state(expired,stuck,other,kept),'0+0 gone, 1+1 marked, 0+0 gone, 1+1 listed');
- storage.refuse=undefined;await v.pass();assert.equal(await v.state(stuck,kept),'0+0 gone, 1+1 listed');
+for(const [status,code,reason] of [[403,'AccessDenied','storage_refused'],[503,'SlowDown','operation_failed']] as const)
+ test(`storage answering ${status} for one ordered copy stops neither the other nor routine clean-up`,async()=>{
+  const v=await venue();assert.equal((await v.pass()).last_error,null);const before=await finished(v);assert(before);
+  const expired=await v.copy(40),stuck=await v.copy(4),other=await v.copy(3),kept=await v.copy(1);
+  await order(v,stuck);await order(v,other);storage.refuse=request=>request.startsWith(`DELETE /${v.paris}/snapshots/${stuck}`)?{status,code}:undefined;
+  assert.equal((await v.pass()).last_error,reason);assert.equal(await v.state(expired,stuck,other,kept),'0+0 gone, 1+1 marked, 0+0 gone, 1+1 listed');assert.deepEqual(await finished(v),before);
+  storage.refuse=undefined;assert.equal((await v.pass()).last_error,null);assert.equal(await v.state(stuck,kept),'0+0 gone, 1+1 listed');assert(await finished(v)>before);
+ });
+test('a place that deletes nothing is asked for every ordered copy, but ends routine clean-up at its first',async()=>{
+ const v=await venue(),expired=[await v.copy(42),await v.copy(41)],ordered=[await v.copy(4),await v.copy(3)];await v.copy(1);await order(v,...ordered);storage.log.length=0;
+ storage.refuse=request=>request.startsWith('DELETE /'+v.paris)?{status:503,code:'SlowDown'}:undefined;
+ assert.equal((await v.pass()).last_error,'operation_failed');const asked=(copy:string)=>storage.log.filter(x=>x.startsWith('DELETE ')&&x.includes(copy)).length;
+ assert.deepEqual([...ordered,...expired].map(asked),[1,1,1,0]);assert.equal(await v.state(...ordered,...expired),'1+1 marked, 1+1 marked, 1+1 marked, 1+1 listed');
 });
-test('a place that does not answer ends the pass',async()=>{
- const v=await venue(),copies=[await v.copy(4),await v.copy(3)];await order(v,...copies);storage.log.length=0;
- storage.refuse=request=>request.includes('/'+v.paris)?{status:503,code:'SlowDown'}:undefined;
- assert.equal((await v.pass()).last_error,'operation_failed');assert.equal(new Set(storage.log.flatMap(x=>copies.filter(copy=>x.includes(copy)))).size,1);assert.equal(await v.state(...copies),'1+1 marked, 1+1 marked');
+test('a wrong clock or an unknown second place ends the pass at the first ordered copy',async()=>{
+ const v=await venue(),copies=[await v.copy(4),await v.copy(3)];await order(v,...copies);const asked=()=>new Set(storage.log.flatMap(x=>copies.filter(copy=>x.includes(copy)))).size;
+ storage.rule(v.spain);storage.log.length=0;assert.equal((await v.pass()).last_error,'second_place_unknown');assert.equal(asked(),1);
+ storage.rule(v.spain,v.paris);storage.date=new Date(Date.now()+600000);storage.log.length=0;assert.equal((await v.pass()).last_error,'clock_wrong');assert.equal(asked(),1);
+ assert.equal(await v.state(...copies),'1+1 marked, 1+1 marked');
+});
+test('an order whose database connection drops destroys nothing more on it, and the next copy goes on a new one',async()=>{
+ const v=await venue(),cut=await v.copy(4),next=await v.copy(3);uploaded(v,cut);await order(v,cut);await order(v,next);let asked!:()=>void,free!:()=>void;
+ const reached=new Promise<void>(done=>{asked=done;}),freed=new Promise<void>(done=>{free=done;});
+ storage.hold=request=>{if(!request.startsWith('DELETE /'+v.paris+'/'))return undefined;storage.hold=undefined;asked();return freed;};
+ const pass=v.pass();await reached;assert.equal((await terminate()).rowCount,1);
+ for(let i=0;i<500&&await v.state(next)!=='0+0 gone';i++)await setTimeout(10);
+ free();assert.equal((await pass).last_error,'operation_failed');assert.equal(await v.state(cut,next),'1+1 marked, 0+0 gone');assert.equal(uploads(v,cut),2);
+ await v.pass();assert.equal(await v.state(cut),'0+0 gone');assert.equal(uploads(v,cut),0);
 });
 test('two presses at once are both accepted and told once',async()=>{
  const v=await venue(),copy=await v.copy(1),told=await Promise.all([order(v,copy),order(v,copy)]);
