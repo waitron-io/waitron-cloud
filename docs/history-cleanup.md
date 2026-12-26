@@ -66,7 +66,7 @@ An applied deletion cannot be rolled back after the transaction commits. Restore
 - `signupRequests`, `passwordResetRequests`, `signInChecks` and `emailCodes` remove consumed or expired token rows, but not while their encrypted email is pending or processing.
 - `webauthnCeremonies` removes consumed or expired five-minute challenges.
 - `pairingRequests` removes completed or expired matching-code requests.
-- `registrationOperations` removes completed or expired connection requests and old installation replay results.
+- `registrationOperations` removes completed or expired connection requests and old installation replay results. It keeps every replay result for at least 15 minutes, whatever the cutoff, because the link to the email approval page depends on it.
 - `emailDeliveries` removes terminal outbox metadata and its service-alert delivery link. For a report or contact message, the record of its form goes too, so it leaves the `reports` list. It retains pending or processing mail, delivery links for open incidents, the outcome of a recorded menu block's email and sent warnings for live account recovery attempts.
 - `backupJobs` removes completed jobs. Pending, running and failed jobs remain available to workers or explicit retry.
 - `recoveryHistory` removes closed, expired recovery operations after their approved request and completed replacement reference. An incomplete replacement blocks deletion.

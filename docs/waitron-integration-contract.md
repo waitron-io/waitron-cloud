@@ -1802,7 +1802,7 @@ allowance. Never drop fields, names or corrections, or truncate text, to make a 
 
 The signed version-2 configuration also carries the separate `emailRelay` hint
 specified by the [transactional-email relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request).
-It is read fresh on configuration replay and does not change the service revision.
+It is read fresh on configuration replay, except that repeating a message that states a private address gets `400 conflict`. It does not change the service revision.
 A box submits each mail claim once, then reconciles status without resubmission or
 direct-SMTP fallback; a lost reply can remain a final unknown result. Approval of a box's private origin, for practice and live restaurants, is described in the
 [relay contract](transactional-email-relay-contract.md#discover-the-grant-over-the-existing-configuration-request).

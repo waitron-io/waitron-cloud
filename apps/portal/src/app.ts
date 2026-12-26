@@ -536,7 +536,7 @@ export class PortalApp {
     this.#signOutCheck = undefined;
     if (path !== '/connect' && (path !== '/login' || this.session.state.kind !== 'anonymous')) this.pairing.discardLinkedCode();
     const venueId=path===operatorVenuesPath&&this.path==='/login'?this.#operatorSignin?.venueId:undefined;
-    // The link to the approval page stays in memory only while its owner signs in.
+    // Of all navigation, only going to sign in and back keeps the link to the approval page.
     const keepStaffEmail=this.#staffEmailSignin&&(path==='/login'||path===staffEmailPath);
     if(path!=='/login'){this.#operatorSignin=undefined;this.#staffEmailSignin=false;}
     this.transfers.account(undefined);this.businesses.account(undefined);this.cloudActions.account(undefined);this.operatorVenues.account(undefined);

@@ -262,11 +262,12 @@ memory while the owner signs in. Reloading the page, opening another page, signi
 out or signing in with another account drops it.
 
 The proof counts for 15 minutes from the moment Cloud recorded the box's request,
-by Cloud's clock. Signing the same operation ID again does not extend it. Cloud
+by Cloud's clock. Signing the same operation ID again does not extend it while Cloud
+keeps the record, which is at least those 15 minutes. Cloud
 checks the signature and the lease as of that moment, and checks now that the box
-is still connected. Agreeing uses the proof up; a refused agreement does not. While
-the permission is withdrawn, Cloud refuses a proof requested before the withdrawal.
-A late, used or older proof returns `400 origin_unverified`. Reopen the page from
+is still connected. Agreeing uses the proof up; a refused agreement does not. Agreeing
+also ends every proof the box requested earlier. While the permission is withdrawn,
+Cloud refuses a proof requested before the withdrawal. A late, used or older proof returns `400 origin_unverified`. Reopen the page from
 the box for a fresh one. After you approve or lose the approval reply,
 check the grant with fresh signed `{"servicesVersion":2}` configuration. The
 response reports it in `emailRelay.grant`.
