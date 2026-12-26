@@ -132,7 +132,7 @@ export function screen(app: PortalApp) {
     content = html`<p>${app.link.invalid ? c.linkUnavailable : c.missingLink}</p><nav>${link(retryLink, c.requestLink)} ${link('/login', c.login)}</nav>`;
   } else if (app.requested) {
     content = html`<p role="status">${c.emailSent}</p>
-      ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>` : nothing}${app.setupPairing ? html`<p>${c.pairSetupEmail}</p>` : nothing}${check()}${action(c.resend)}
+      ${app.path === '/signup' ? html`<p>${c.signupEmailLimit}</p>${app.setupPairing ? html`<p>${c.pairSetupEmail}</p>` : nothing}` : nothing}${check()}${action(c.resend)}
       <button class="text-button" type="button" ?disabled=${app.pending} @click=${() => {app.requested = false; app.error = undefined; app.draw(); app.focusHeading();}}>${c.changeEmail}</button>
       ${app.setupPairing ? html`<p>${link('/login', c.login)}</p>` : nothing}`;
   } else if (app.path === '/login') {
@@ -143,7 +143,7 @@ export function screen(app: PortalApp) {
     content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.create)}`;
   } else if (app.path === '/reset-password') content = html`${password()}<p class="help">${c.passwordHelp}</p>${action(c.savePassword)}<button type="button" class="text-button" ?disabled=${app.ownerRecovery.pending} @click=${()=>{void app.beginOwnerRecovery();}}>${c.ownerRecoveryLost}</button>`;
   else content = html`<p>${app.path === '/signup' ? c.emailIntro : c.resetIntro}</p>${field('email', 'email', 'email', 'email')}
-    ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${c.loginLink} ${link('/login', c.login)}</p>`;
+    ${check()}${action(app.path === '/signup' ? c.continue : c.sendReset)}<p>${app.path === '/signup' ? c.loginLink + ' ' : nothing}${link('/login', c.login)}</p>`;
   const signupRefusal = app.error === 'signupConnectionLimited' || app.error === 'signupDomainLimited';
   const form = html`<form class=${app.path === '/reset-password' ? 'password-reset' : nothing} novalidate @submit=${(event: Event) => {event.preventDefault(); void app.submit();}}
         @keydown=${(event: KeyboardEvent) => submitOnEnter(event, app.root.querySelector('#submit'))}>

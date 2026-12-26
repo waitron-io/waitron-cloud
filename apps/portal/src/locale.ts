@@ -3,7 +3,8 @@ export function chooseLocale(saved: string | null, languages: readonly string[])
   if (saved === 'en' || saved === 'es') return saved;
   for (const language of languages) {
     const base = language.toLowerCase().split('-')[0];
-    if (base === 'en' || base === 'es') return base;
+    if (base === 'en') return base;
+    if (['es', 'ca', 'gl', 'eu'].includes(base!)) return 'es';
   }
   return 'en';
 }
@@ -487,8 +488,8 @@ const enBase = {
   passkeyRemember:'Use passkeys first next time',
   pairSetupSignIn:'Connect Waitron', pairSetupBack:'Cancel and return to Waitron',
   pairSetupEmail:'Once your account is ready, return to this tab to sign in.',
-  connectCreateTitle:'Create your Waitron\u00a0Cloud password', connectKnownTitle:'You already have an account', connectUsePassword:'Use your password',
-  connectTitle:'Protect your account', connectPasskeyHelp:'Next time you will sign in with your face, your fingerprint or the device PIN.',
+  connectCreateTitle:'Create your Waitron\u00a0Cloud password', connectKnownTitle:'You already have a Waitron\u00a0Cloud account', connectUsePassword:'Use your password',
+  connectTitle:'Protect your account', connectPasskeyHelp:'With a passkey, next time you will sign in with your face, your fingerprint or the device PIN.',
   connectPasskeyShared:'Anyone who can unlock this device will be able to open your account.', connectUseApp:'Use an authenticator app',
   connectAppTitle:'Set up your authenticator app', connectAppHelp:'Copy the key into your app or scan the code.', connectAppCopy:'Copy key',
   connectAppCode:'App code', connectAppBack:'Back',
@@ -985,8 +986,8 @@ const esBase: typeof enBase = {
   passkeyRemember:'Usar primero llaves de acceso la próxima vez',
   pairSetupSignIn:'Conectar Waitron', pairSetupBack:'Cancelar y volver a Waitron',
   pairSetupEmail:'Crea tu cuenta y vuelve a esta pestaña para iniciar sesión.',
-  connectCreateTitle:'Crea tu contraseña de Waitron\u00a0Cloud', connectKnownTitle:'Ya tienes una cuenta', connectUsePassword:'Usar tu contraseña',
-  connectTitle:'Protege tu cuenta', connectPasskeyHelp:'La próxima vez entrarás con tu cara, tu huella o el PIN del dispositivo.',
+  connectCreateTitle:'Crea tu contraseña de Waitron\u00a0Cloud', connectKnownTitle:'Ya tienes cuenta en Waitron\u00a0Cloud', connectUsePassword:'Usar tu contraseña',
+  connectTitle:'Protege tu cuenta', connectPasskeyHelp:'Con una llave de acceso, la próxima vez entrarás con tu cara, tu huella o el PIN del dispositivo.',
   connectPasskeyShared:'Quien pueda desbloquear el dispositivo podrá entrar en tu cuenta.', connectUseApp:'Usar una aplicación de autenticación',
   connectAppTitle:'Configura tu aplicación de autenticación', connectAppHelp:'Copia la clave en tu aplicación o escanea el código.', connectAppCopy:'Copiar clave',
   connectAppCode:'Código de la aplicación', connectAppBack:'Volver',

@@ -342,6 +342,11 @@ says that the token has ended, the person chooses another address, another page 
 forgotten. Without a request, or with a malformed token, it opens the ordinary sign-in. No page leads
 there yet.
 
+The box may add `lang=en` or `lang=es` after the `#` of its own link. It sets the language of the pages it
+opens and of the emails they ask for, until the person picks another. Any other value is ignored. Without
+it, the language chosen earlier in this browser counts, then the browser's own: Catalan, Galician and
+Basque count as Spanish, and a browser that asks for none of these gets English.
+
 The email address on the page is the one in Cloud's answer to the check; one in the link is ignored. A
 passkey belongs to whichever account the device offers, so the box can be connected to another account
 than the address shown.

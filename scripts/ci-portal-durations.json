@@ -64,7 +64,7 @@
   "connect-dropout-browser.test.ts": 245000,
   "connect-lost-passkey-browser.test.ts": 159473,
   "connect-method-browser.test.ts": 324428,
-  "connect-password-browser.test.ts": 283000,
+  "connect-password-browser.test.ts": 415000,
   "connect-password.test.ts": 50,
   "consent-database-evidence.test.ts": 13095,
   "consent-failure-evidence.test.ts": 1044,

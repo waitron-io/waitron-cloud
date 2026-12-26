@@ -74,6 +74,16 @@ test('a menu link fills in the address and the language, leaves the address bar,
   } finally { await page.close(); }
 });
 
+test('a language picked on the contact page replaces the one that a waiting box sent', async () => {
+  const {page} = await open('/contact', {locale: 'es-ES'});
+  try {
+    await page.evaluate(() => sessionStorage.setItem('cloud.setupLocale', 'es'));
+    await page.getByRole('combobox', {name: 'Idioma'}).selectOption('en');
+    await page.getByRole('heading', {level: 1, name: 'Contact Waitron', exact: true}).waitFor();
+    assert.deepEqual(await page.evaluate(() => [localStorage.getItem('cloud.locale'), sessionStorage.getItem('cloud.setupLocale')]), ['en', null]);
+  } finally { await page.close(); }
+});
+
 test('a report without a link starts empty in the browser’s language', async () => {
   const {page} = await open('/report', {locale: 'es-ES'});
   try { assert.equal(await field(page, 'Dirección web').inputValue(), ''); } finally { await page.close(); }
