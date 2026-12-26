@@ -169,7 +169,7 @@ pause stops every venue's mail, so one venue must not be able to cause it.
   `packages/registration/src/relay-payload.ts`).
   Accept each new code and translate the subject, heading, duplicate label, privacy notice
   and “View order” label (`invoiceCopy` in `packages/registration/src/relay-paid-templates.ts`),
-  then have `relayInvoice` choose it. Once each template is ready,
+  then have `relayInvoice` choose it and translate its “Total” label. Once each template is ready,
   have the Waitron box request the invoice’s own language instead of Spanish. Check that the
   guest receives the translated email with the original PDF.
 

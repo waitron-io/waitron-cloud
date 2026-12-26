@@ -9,9 +9,8 @@ keeps publication there and dependency updates here.
 
 Cloud's [Dependabot configuration](../.github/dependabot.yml) checks
 `@waitron-io/ui-core` and `@waitron-io/contract` every day at 06:00 UTC, including
-weekends. For signing-package updates, follow [the signing-package steps](#prepare-private-signing-packages-for-disposable-tests). The root
-pnpm workspace contains `apps/portal`, `packages/ui-smoke`, `packages/registration` and their shared
-lockfile, so one update can keep all consumers on the same release.
+weekends. For signing-package updates, follow [the signing-package steps](#prepare-private-signing-packages-for-disposable-tests). The portal, smoke test and registration package share the root pnpm lockfile.
+Check all three pins when you review an update.
 
 Dependabot uses Cloud's existing package access grant through Manage Actions
 access. [GitHub supplies registry authentication from that grant](https://docs.github.com/en/code-security/concepts/supply-chain-security/automatic-dependabot-access-to-github-registries).
@@ -27,7 +26,7 @@ Before merging:
    `package.json` or SHA512-verified tarball. Registry metadata omits that source field.
    `pnpm view` delegates to npm and does not run pnpm’s token helper; use the
    authenticated installation below to inspect the package.
-2. Confirm that `apps/portal/package.json`, `packages/ui-smoke/package.json`
+2. Confirm that `apps/portal/package.json`, `packages/ui-smoke/package.json`,
    `packages/registration/package.json` and their lockfile entries use the same release. The smoke test compares
    all three exact manifest versions with the installed package.
 3. Update the smoke test's reviewed source-commit expectation while retaining
