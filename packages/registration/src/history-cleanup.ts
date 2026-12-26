@@ -1,6 +1,7 @@
 import type {Pool, PoolClient, QueryResult} from 'pg';
 import {IDLE_TIMEOUT_MS} from '@waitron-cloud/identity';
 import {pruneRelayBounds,relayBoundsLock} from './relay-bounds.ts';
+import {afterSetupLinkMs} from './relay-grants.ts';
 import {transaction} from './transaction.ts';
 import {cleanupPaidMail} from './paid-mail-retention.ts';
 
@@ -200,9 +201,11 @@ export class HistoryCleanup {
     const requestBase = `COALESCE(r.completed_at,r.expires_at)<$1 AND (r.completed_at IS NOT NULL OR r.expires_at<=clock_timestamp())`;
     const metered = `EXISTS(SELECT 1 FROM usage_events u WHERE u.event_type='operation.installation_completed'
       AND u.source_kind='installation_operation' AND u.source_reference=o.installation_id::text||':'||o.operation_id::text)`;
+    // Without its record, a fresh approval link stops working and a used one works again.
+    const agedOperation = `o.created_at<LEAST($1::timestamptz,now()-interval '${afterSetupLinkMs} milliseconds')`;
     const eligibleRequests = await count(client, `SELECT count(*)::integer AS count FROM connection_requests r WHERE ${requestBase}`, [cutoff]);
-    const eligibleOperations = await count(client, `SELECT count(*)::integer AS count FROM installation_operations o WHERE o.created_at<$1 AND ${metered}`, [cutoff]);
-    const blockedOperations = await count(client, `SELECT count(*)::integer AS count FROM installation_operations o WHERE o.created_at<$1 AND NOT ${metered}`, [cutoff]);
+    const eligibleOperations = await count(client, `SELECT count(*)::integer AS count FROM installation_operations o WHERE ${agedOperation} AND ${metered}`, [cutoff]);
+    const blockedOperations = await count(client, `SELECT count(*)::integer AS count FROM installation_operations o WHERE ${agedOperation} AND NOT ${metered}`, [cutoff]);
     let deleted = 0;
     if (apply) {
       const requests = await client.query(`WITH selected AS(SELECT r.installation_key,r.operation_id FROM connection_requests r
@@ -215,9 +218,9 @@ export class HistoryCleanup {
       const remaining = limit - deleted;
       if (remaining > 0) {
         const operations = await client.query(`WITH selected AS(SELECT o.installation_id,o.operation_id FROM installation_operations o
-          WHERE o.created_at<$1 AND ${metered} ORDER BY o.created_at,o.installation_id,o.operation_id LIMIT $2 FOR UPDATE OF o SKIP LOCKED)
+          WHERE ${agedOperation} AND ${metered} ORDER BY o.created_at,o.installation_id,o.operation_id LIMIT $2 FOR UPDATE OF o SKIP LOCKED)
           DELETE FROM installation_operations o USING selected s
-          WHERE o.installation_id=s.installation_id AND o.operation_id=s.operation_id AND o.created_at<$1 AND ${metered} RETURNING o.operation_id`, [cutoff, remaining]);
+          WHERE o.installation_id=s.installation_id AND o.operation_id=s.operation_id AND ${agedOperation} AND ${metered} RETURNING o.operation_id`, [cutoff, remaining]);
         deleted += operations.rowCount ?? 0;
       }
     }

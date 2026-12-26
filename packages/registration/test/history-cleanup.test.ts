@@ -356,6 +356,19 @@ test('cleanup preserves every metered source until reconciliation records it',as
  assert.equal(await count('usage_events'),6);
 });
 
+test('cleanup keeps every operation for 15 minutes, whatever the cut-off',async()=>{
+ const [young,aged,unmetered]=[randomUUID(),randomUUID(),randomUUID()];
+ for(const [operationId,minutes] of [[young,14],[aged,16]] as const)
+  await pool.query("INSERT INTO installation_operations(installation_id,operation_id,digest,result,created_at) VALUES($1,$2,'digest','{}',clock_timestamp()-$3*interval '1 minute')",[installationId,operationId,minutes]);
+ await new UsageReconciler(pool).runOnce(100);
+ assert.equal(await count('usage_events'),2);
+ await pool.query("INSERT INTO installation_operations(installation_id,operation_id,digest,result) VALUES($1,$2,'digest','{}')",[installationId,unmetered]);
+ const cutoff=(await pool.query('SELECT clock_timestamp() AS now')).rows[0].now.toISOString();
+ const {categories}=await cleanup.run(parseHistoryCleanupPolicy({cutoffs:{registrationOperations:cutoff}}),{apply:true});
+ assert.deepEqual(categories.registrationOperations,{cutoff,eligible:1,blocked:0,deleted:1,hasMore:false});
+ assert.deepEqual((await pool.query('SELECT operation_id FROM installation_operations')).rows.map(row=>row.operation_id).sort(),[young,unmetered].sort());
+});
+
 test('history cleanup CLI defaults to dry-run and fails closed without exposing policy contents', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'cloud-history-policy-'));
   const policyPath = join(directory, 'policy.json');

@@ -399,7 +399,7 @@ test('the same number signed again does not start the 15 minutes again',async()=
  await code(s.approveAfterSetup(session.token,session.csrfToken,again,afterSetupConsent),'origin_unverified');
 });
 
-test('a link agrees once and never after a withdrawal',async()=>{
+test('a link agrees once, and not while a later withdrawal stands',async()=>{
  const {s,proof,configuration}=await completedBox(),second=await configuration(),unused=await configuration();
  const agree=(link:typeof proof,expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,link,{...afterSetupConsent,expectedRevision,expectedRevoked});
  const refused=async(link:typeof proof,revoked:boolean)=>{
@@ -416,6 +416,38 @@ test('a link agrees once and never after a withdrawal',async()=>{
  const fresh=await configuration();
  assert.equal((await s.previewAfterSetup(session.token,session.csrfToken,fresh)).revoked,true);
  assert.deepEqual(await agree(fresh,1,true),{...first,revision:2});
+});
+
+test('an unused link stays refused after a newer link restores a withdrawn permission',async()=>{
+ const {s,proof:unused,configuration}=await completedBox(),managementOrigin='https://box2.local:3000';
+ const agree=(link:typeof unused,expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,link,{...afterSetupConsent,expectedRevision,expectedRevoked});
+ const first=await agree(await configuration(),0);
+ await s.revoke(session.token,session.csrfToken,first.id);
+ await agree(await configuration(JSON.stringify({servicesVersion:2,managementOrigin})),1,true);
+ await code(s.previewAfterSetup(session.token,session.csrfToken,unused),'origin_unverified');
+ await code(agree(unused,2),'origin_unverified');
+ assert.deepEqual((await pool.query('SELECT revision,management_origin FROM relay_grants')).rows,[{revision:2,management_origin:managementOrigin}]);
+});
+
+test('the 15 minutes also end while an approval waits for the record of its link',async()=>{
+ const {s,askedAgo}=await completedBox(),operationId=randomUUID(),{link}=await askedAgo(898_000,undefined,operationId);
+ const blocker=await pool.connect();
+ let pending:Promise<unknown>|undefined;
+ try {
+  await blocker.query('BEGIN');
+  const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid FROM installation_operations WHERE operation_id=$1 FOR UPDATE',[operationId]);
+  pending=s.approveAfterSetup(session.token,session.csrfToken,link,afterSetupConsent);
+  void pending.catch(()=>{});
+  await waitLock(pool,schema,'installation_operations',pid);
+  await blocker.query("SELECT pg_sleep_until(created_at+interval '900100 milliseconds') FROM installation_operations WHERE operation_id=$1",[operationId]);
+  await blocker.query('COMMIT');
+  await code(pending,'origin_unverified');
+ } finally {
+  await blocker.query('ROLLBACK');
+  blocker.release();
+  await Promise.allSettled([pending]);
+ }
+ assert.equal((await pool.query('SELECT 1 FROM relay_grants')).rowCount,0);
 });
 
 test('two presses of one link agree once',async()=>{
@@ -450,28 +482,39 @@ test('post-setup approval refuses a stopped relay and a missing or ended pilot',
  } finally { await control.resume(); }
 });
 
-test('post-setup approval preserves a revocation after preview and accepts fresh consent',async()=>{
- const {s,configuration}=await completedBox();
- const approveBoxes=async(expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,await configuration(),{...afterSetupConsent,expectedRevision,expectedRevoked});
- const first=await approveBoxes(0);
- const preview=await s.previewAfterSetup(session.token,session.csrfToken,await configuration());
+/** Presses while a withdrawal holds the permission, and says how the press is refused. */
+async function pressDuringWithdrawal(grantId:string,press:()=>Promise<unknown>,refusal:string){
  const blocker=await pool.connect();
- let pending:ReturnType<typeof approveBoxes>|undefined;
+ let pending:Promise<unknown>|undefined;
  try {
   await blocker.query('BEGIN');
   const {rows:[{pid}]}=await blocker.query('SELECT pg_backend_pid() AS pid');
-  await blocker.query('UPDATE relay_grants SET enabled=false,revoked_at=clock_timestamp() WHERE id=$1',[first.id]);
-  pending=approveBoxes(preview.revision,preview.revoked);
+  await blocker.query('UPDATE relay_grants SET enabled=false,revoked_at=clock_timestamp() WHERE id=$1',[grantId]);
+  pending=press();
   void pending.catch(()=>{});
   await waitLock(pool,schema,'SELECT * FROM relay_grants WHERE installation_id',pid);
   await blocker.query('COMMIT');
-  await code(pending,'grant_conflict');
+  await code(pending,refusal);
  } finally {
   await blocker.query('ROLLBACK');
   blocker.release();
   await Promise.allSettled([pending]);
  }
- assert.equal((await pool.query('SELECT revision FROM relay_grants WHERE id=$1',[first.id])).rows[0].revision,1);
+ assert.deepEqual((await pool.query('SELECT revision,revoked_at IS NOT NULL AS revoked FROM relay_grants WHERE id=$1',[grantId])).rows,[{revision:1,revoked:true}]);
+}
+
+test('a link previewed before a withdrawal is refused once the withdrawal is saved',async()=>{
+ const {s,proof,configuration}=await completedBox(),first=await s.approveAfterSetup(session.token,session.csrfToken,proof,afterSetupConsent);
+ const link=await configuration(),{revision,revoked}=await s.previewAfterSetup(session.token,session.csrfToken,link);
+ await pressDuringWithdrawal(first.id,()=>s.approveAfterSetup(session.token,session.csrfToken,link,{...afterSetupConsent,expectedRevision:revision,expectedRevoked:revoked}),'origin_unverified');
+});
+
+test('post-setup approval preserves a revocation after preview and accepts fresh consent',async()=>{
+ const {s,configuration}=await completedBox();
+ const approveBoxes=async(expectedRevision:number,expectedRevoked=false)=>s.approveAfterSetup(session.token,session.csrfToken,await configuration(),{...afterSetupConsent,expectedRevision,expectedRevoked});
+ const first=await approveBoxes(0);
+ const preview=await s.previewAfterSetup(session.token,session.csrfToken,await configuration());
+ await pressDuringWithdrawal(first.id,()=>approveBoxes(preview.revision,preview.revoked),'grant_conflict');
  const revoked=await s.previewAfterSetup(session.token,session.csrfToken,await configuration());
  assert.equal(revoked.revoked,true);
  assert.deepEqual(await approveBoxes(revoked.revision,revoked.revoked),{...first,revision:2});

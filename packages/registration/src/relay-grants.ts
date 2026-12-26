@@ -21,6 +21,8 @@ const version=/^[a-zA-Z0-9_.:-]{1,100}$/;
 export const liveConsentVersion='live-2026-12-25';
 // The columns and the box need a date; a live permission ends only by revocation.
 const liveExpiresAt='9999-12-31T23:59:59.999Z';
+// How long the box's link to the approval page counts; history cleanup keeps its record at least as long.
+export const afterSetupLinkMs=900_000;
 export function currentConsentVersion(environment:string,practice:string):string{return environment==='production'?liveConsentVersion:practice;}
 export class RelayError extends Error {
  readonly code:'relay_disabled'|'invalid_input'|'grant_unavailable'|'origin_unverified'|'grant_conflict'|'message_conflict'|'allowance_exhausted'|'policy_conflict'|'transaction_required';
@@ -153,9 +155,6 @@ async function hasPaidAllowance(client:PoolClient):Promise<boolean>{
  catch(error){if(error instanceof AllowanceError&&error.code==='allowance_unavailable')return false;throw error;}
 }
 function liveInstallation(row:InstallationRow,time:number){if(!row.lease_expires_at||row.lease_expires_at.getTime()<=time)fail('grant_unavailable');}
-/** How long the box's link to the approval page counts. */
-const afterSetupLinkMs=900_000;
-
 async function lockGrant(client:PoolClient,installationId:string){
  // Serialize first approval too; there is no grant row to lock until it is created.
  await client.query("SELECT pg_advisory_xact_lock(hashtextextended('relay-grant:'||$1,0))",[installationId]);
@@ -245,16 +244,18 @@ export class RelayGrantStore {
   if(installation.setup_pairing_account_id!==null)fail('grant_unavailable');
   const prior=approving?await lockGrant(client,installation.id):
    (await client.query<GrantRow>('SELECT * FROM relay_grants WHERE installation_id=$1',[installation.id])).rows[0];
-  const operation=(await client.query('SELECT digest,created_at FROM installation_operations WHERE installation_id=$1 AND operation_id=$2',[installation.id,claims.operationId])).rows[0];
+  const operation=(await client.query(`SELECT o.digest,o.created_at,EXISTS(SELECT 1 FROM installation_operations later
+    WHERE later.installation_id=o.installation_id AND later.digest='approved' AND later.created_at>=o.created_at) AS overtaken
+   FROM installation_operations o WHERE o.installation_id=$1 AND o.operation_id=$2${approving?' FOR UPDATE OF o':''}`,[installation.id,claims.operationId])).rows[0];
   const digest=createHash('sha256').update(JSON.stringify(['configuration',claims.body])).digest('hex');
   await session(client,token,csrfToken);
   const time=await now(client);
   const live=installation.environment==='production',expiresAt=live?liveExpiresAt:setupExpiresAt;
   if(!expiresAt||Date.parse(expiresAt)<=time)fail('relay_disabled');
   liveInstallation(installation,time);
-  // The link counts from Cloud's own record of the box asking, and not after a later withdrawal.
+  // The link counts from Cloud's own record of the box asking, and not once a later withdrawal or a later link's agreement stands.
   const asked:number=operation?.created_at.getTime();
-  if(operation?.digest!==digest||time-asked>afterSetupLinkMs||(prior?.revoked_at&&asked<=prior.revoked_at.getTime()))fail('origin_unverified');
+  if(operation?.digest!==digest||operation.overtaken||time-asked>afterSetupLinkMs||(prior?.revoked_at&&asked<=prior.revoked_at.getTime()))fail('origin_unverified');
   let managementOrigin:string;
   try{
    managementOrigin=JSON.parse(claims.body).managementOrigin;
