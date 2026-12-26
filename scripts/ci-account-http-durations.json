@@ -10,6 +10,7 @@
   "alerts.test.ts": 24315,
   "authenticator-factor.test.ts": 121683,
   "backup-alarm.test.ts": 75007,
+  "backup-deletion.test.ts": 80000,
   "backups.test.ts": 147040,
   "billing-account-config.test.ts": 8,
   "billing-account.test.ts": 19085,

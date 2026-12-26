@@ -60,6 +60,7 @@ const invalid = [
   {name: 'unknown verification', path: 'points.0.verification', value: 'uploaded'},
   {name: 'unknown retention', path: 'points.0.retention', value: 'forever'},
   {name: 'unknown protection', path: 'points.0.protection', value: 'locked'},
+  {name: 'a deletion mark that is not true', path: 'points.0.deleting', value: false},
   {name: 'duplicate snapshot IDs', path: 'points', value: [catalogue().points[0], catalogue().points[0]]},
   {name: '51 distinct snapshots', path: 'points', value: points(51)},
   {name: 'empty cursor', path: 'nextCursor', value: ''},
@@ -156,6 +157,18 @@ test('a well-formed HTTP catalogue for another venue cannot replace accepted rec
   assert.deepEqual(controller.page, response);
   assert.equal(controller.error, undefined);
   assert.deepEqual(requests, [{venueId}, {venueId}, {venueId}, {venueId}]);
+});
+
+test('a page keeps its copies being deleted, practice ones too', async t => {
+  browser(t);
+  const [point] = points(1), response = {...catalogue(), points: [{...point!, deleting: true},
+    {...catalogue().points[0]!, id: nextPointId, deleting: true, practiceUntil: stamp}, catalogue().points[0]!]};
+  t.mock.method(globalThis, 'fetch', async () => Response.json(response));
+  const controller = new BackupController(() => {}, accountRequest);
+  controller.account('owner');
+  await controller.open(venueId);
+  assert.deepEqual(controller.page, response);
+  assert.equal(controller.error, undefined);
 });
 
 test('50 distinct snapshots and a 256-character cursor remain usable through HTTP pagination', async t => {

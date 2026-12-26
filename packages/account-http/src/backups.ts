@@ -8,11 +8,13 @@ import type {Pool,PoolClient} from 'pg';
 import {resolveSession} from '@waitron-cloud/identity';
 import {type EmailOutbox,recordSecurityAuditEvent,LifecycleStore,requireConnectionProof,transaction} from '@waitron-cloud/registration';
 import {readSessionCookie} from './cookies.ts';
-import {readAccountBody} from './request.ts';
+import {readAccountBody,readBoundedJsonObject} from './request.ts';
 import {AccountHttpError} from './errors.ts';
 import {securityHeaders} from './portal.ts';
 import type {RateRule} from './rate-limit.ts';
 export const exitDownloadSession = (token:string) => createHash('sha256').update(token).digest('hex');
+/** A deletion takes only a sign-in check younger than this. At 600, a check made for anything else counts, as it does for a download. */
+const deletionProofSeconds=60;
 const uuid=(s:string)=>/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(s);
 function cursor(value:string|undefined,venueId:string):string|null{
  if(value===undefined)return null;
@@ -24,26 +26,33 @@ function cursor(value:string|undefined,venueId:string):string|null{
   return fields[1];
  }catch{throw new AccountHttpError(400,'invalid_input');}
 }
+async function deletionBody(request:Request):Promise<{venueId:string;pointIds:string[]}>{
+ const {venueId,pointIds,...rest}=await readBoundedJsonObject(request);
+ if(typeof venueId!=='string'||!Array.isArray(pointIds)||Object.keys(rest).length||pointIds.length<1||pointIds.length>400
+  ||!pointIds.every(id=>typeof id==='string'&&uuid(id))||new Set(pointIds).size!==pointIds.length)throw new AccountHttpError(400,'invalid_input');
+ return {venueId,pointIds};
+}
 async function ownerVenue(client:PoolClient,venueId:string,accountId:string):Promise<string>{
  // Hold ownership through the metadata read so a concurrent revocation cannot pass unnoticed.
  const {rows}=await client.query(`SELECT v.environment FROM organisation_memberships m JOIN venues v ON v.organisation_id=m.organisation_id WHERE v.id=$1 AND m.account_id=$2 AND m.is_owner AND ${organisationScopeSql('m.account_id','m.organisation_id')} FOR SHARE OF m`,[venueId,accountId]);
  if(!rows[0])throw new AccountHttpError(403,'permission_denied');
  return rows[0].environment;
 }
-export async function backupResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
- const {pool,origin,consume,exports,outbox}=options;
+export async function backupResponse(c:Context,options:{pool:Pool;origin:string;consume:(rules:RateRule[])=>Promise<void>;outbox:EmailOutbox;backups:BackupCatalogue|undefined;exports:BackupCatalogue|undefined;exitDownloads?:BackupCatalogue|undefined}):Promise<Response>{
+ const {pool,origin,consume,backups,exports,outbox}=options;
  const action=c.req.path.slice('/api/account/backups/'.length);
  const exporting=action==='export';
  const exitDownloads=exporting?exports:options.exitDownloads;
  const range=exitDownloads?.exitRangesEnabled&&['download-range/start','download-range/read','download-range/release'].includes(action);
- if(action!=='list'&&(!exitDownloads||!exporting&&!range&&!['download','download-key','download-manifest'].includes(action)))throw new AccountHttpError(404,'not_found');
+ if(action==='delete'?!backups:action!=='list'&&(!exitDownloads||!exporting&&!range&&!['download','download-key','download-manifest'].includes(action)))throw new AccountHttpError(404,'not_found');
  if(c.req.method!=='POST')throw new AccountHttpError(405,'method_not_allowed');
  if(c.req.header('origin')!==origin)throw new AccountHttpError(403,'forbidden');
  const token=readSessionCookie(c,new URL(origin).protocol==='https:')??'',csrfToken=c.req.header('x-csrf-token')??'';
  const fields=action==='list'?['venueId']:['venueId','pointId'];
  if(action==='download-range/read')fields.push('attemptId','offset');
  if(action==='download-range/release')fields.push('attemptId');
- const body=await readAccountBody(c.req.raw,fields,action==='list'?['cursor']:exporting?['maxBytes']:[]),venueId=body.venueId!;
+ const deletion=action==='delete'?await deletionBody(c.req.raw):undefined;
+ const body:Record<string,string>=deletion?{venueId:deletion.venueId}:await readAccountBody(c.req.raw,fields,action==='list'?['cursor']:exporting?['maxBytes']:[]),venueId=body.venueId!;
  if(body.maxBytes!==undefined&&(!/^[1-9]\d*$/.test(body.maxBytes)||!Number.isSafeInteger(Number(body.maxBytes))))throw new AccountHttpError(400,'invalid_input');
  if(!uuid(venueId))throw new AccountHttpError(400,'invalid_input');
  const after=action==='list'?cursor(body.cursor,venueId):null;
@@ -54,6 +63,17 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
  const identity=await transaction(pool,client=>resolveSession(client,token,{csrfToken,touch:false}));
  const rangeRead=action==='download-range/read';
  await consume([{scope:rangeRead?'backup-exit-range':'backup-account',subject:identity.accountId,limit:rangeRead?180:30,windowSeconds:60}]);
+ if(deletion&&backups){
+  await backups.order(venueId,deletion.pointIds,async client=>{
+   await ownerVenue(client,venueId,(await requireConnectionProof(client,token,csrfToken,deletionProofSeconds)).accountId);
+  },async(client,{ids,noneLeft})=>{
+   const {rows:[venue]}=await client.query('SELECT organisation_id,display_name FROM venues WHERE id=$1',[venueId]);
+   await outbox.enqueueBackupsDeleted(client,venue.organisation_id,identity.accountId,{venueId,venueName:venue.display_name,count:ids.length,noneLeft});
+   for(const id of ids)await recordSecurityAuditEvent(client,{organisationId:venue.organisation_id,venueId,type:'backup.deleted',
+    actorKind:'account',actorId:identity.accountId,subjectKind:'backup',subjectId:id,sourceId:id});
+  });
+  return new Response(null,{status:204,headers:securityHeaders});
+ }
  if(action!=='list'&&exitDownloads){
   const pointId=body.pointId!;
   if(!uuid(pointId))throw new AccountHttpError(400,'invalid_input');
@@ -115,6 +135,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
    case 'backup.invalid_range':throw new AccountHttpError(400,'invalid_input');
    case 'backup.unverified':throw new AccountHttpError(400,'unverified');
    case 'backup.download_too_large':throw new AccountHttpError(413,'download_too_large');
+   case 'backup.in_use':throw new AccountHttpError(409,'backup_in_use');
    case 'backup.local_integration_only':throw new AccountHttpError(403,'permission_denied');
    case 'backup.unavailable':throw new AccountHttpError(410,'unavailable');
    case 'backup.exit_busy':case 'backup.cancelled':case 'backup.key_unavailable':case 'backup.object_invalid':throw new AccountHttpError(503,'temporarily_unavailable',1);
@@ -126,13 +147,13 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
   const environment=await ownerVenue(client,venueId,session.accountId);
   // Tombstoned points retain their ordering key, so a cleanup between pages cannot skip history.
   if(after&&!(await client.query('SELECT 1 FROM backup_points WHERE id=$1 AND venue_id=$2',[after,venueId])).rowCount)throw new AccountHttpError(400,'invalid_input');
-  const result=await client.query(`SELECT p.id,p.captured_at,p.keep_until,
+  const result=await client.query(`SELECT p.id,p.captured_at,p.keep_until,p.ordered_at IS NOT NULL AS deleting,
    CASE WHEN p.keep_until IS NOT NULL AND p.verification='failed' THEN 'failed'
     ELSE COALESCE(qualification.current_verification,'pending') END AS verification,p.retention,
    ${retentionExpirySql} AS expires_at,
    CASE WHEN EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed' AND r.expires_at>clock_timestamp()) THEN 'recovery'
     WHEN p.id=(SELECT q.id FROM backup_points q WHERE q.venue_id=$1 AND q.kind='snapshot' AND NOT q.deleting AND q.deleted_at IS NULL ORDER BY ${keepOrderSql('q')} LIMIT 1) THEN 'fallback' ELSE NULL END AS protection
-   FROM backup_points p LEFT JOIN backup_point_qualification qualification ON qualification.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND (NOT p.deleting OR (${keptPracticeSql})) AND p.deleted_at IS NULL
+   FROM backup_points p LEFT JOIN backup_point_qualification qualification ON qualification.point_id=p.id WHERE p.venue_id=$1 AND p.kind='snapshot' AND (NOT p.deleting OR p.ordered_at IS NOT NULL OR (${keptPracticeSql})) AND p.deleted_at IS NULL
    AND ($2::uuid IS NULL OR (p.captured_at,p.id)<(SELECT captured_at,id FROM backup_points WHERE id=$2 AND venue_id=$1))
    ORDER BY p.captured_at DESC,p.id DESC LIMIT 51`,[venueId,after]);
   const defaultPoint=(await client.query("SELECT p.id FROM backup_points p JOIN backup_point_qualification q ON q.point_id=p.id WHERE p.venue_id=$1 AND q.current_verification='verified' ORDER BY p.captured_at DESC,p.id DESC LIMIT 1",[venueId])).rows[0];
@@ -141,7 +162,7 @@ export async function backupResponse(c:Context,options:{pool:Pool;origin:string;
    JOIN installations i ON i.id=s.installation_id AND i.configuration_revision=s.configuration_revision
    WHERE s.venue_id=$1 AND i.revoked_at IS NULL AND i.superseded_by IS NULL AND s.generation IS NOT NULL
    AND s.observed_at>clock_timestamp()-interval '5 minutes'`,[venueId])).rows[0];
-  const points=result.rows.slice(0,50).map(p=>({id:p.id as string,...(p.keep_until?{practiceUntil:p.keep_until.toISOString()}:{}),capturedAt:p.captured_at.toISOString() as string,verification:p.verification as string,retention:p.retention as string,expiresAt:p.expires_at.toISOString() as string,protection:p.protection as string|null}));
+  const points=result.rows.slice(0,50).map(p=>({id:p.id as string,...(p.keep_until?{practiceUntil:p.keep_until.toISOString()}:{}),capturedAt:p.captured_at.toISOString() as string,verification:p.verification as string,retention:p.retention as string,expiresAt:p.expires_at.toISOString() as string,protection:p.protection as string|null,...(p.deleting?{deleting:true}:{})}));
   const exit=exports||exitDownloads&&environment==='test'?await LifecycleStore.readExitRecovery(client,venueId):undefined;
   await resolveSession(client,token,{csrfToken,touch:false});
   return {venueId,points,...(exports&&exit?.allowed?{exportAvailable:true}:{}),...(exitDownloads&&environment==='test'&&exit?.allowed?{exitDownloadAvailable:true}:{}),...(exit?.window?{exitRecovery:exit.window}:{}),
