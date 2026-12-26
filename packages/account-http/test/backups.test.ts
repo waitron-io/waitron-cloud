@@ -520,6 +520,8 @@ test('owner export releases only encrypted files and commits history and mail to
   released++;
   await counts();
   const bytes=Buffer.from(await result.arrayBuffer());
+  // The one download slot is freed after the last byte, and until then the next download is refused.
+  await t.waitFor(async()=>assert.deepEqual(await readdir(stageRoot),[]),{timeout:2000});
   assert.equal(bytes.length,Number(result.headers.get('content-length')));
   assert.equal(bytes.subarray(0,5).toString(),'WBK1\x02');
   assert.equal((await (await send('list')).json()).exportAvailable,true);
