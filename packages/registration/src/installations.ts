@@ -186,6 +186,8 @@ export class InstallationStore {
         if(claims.installationId!==row.id||claims.venueId!==row.venue_id||claims.environment!==row.environment||claims.publicKey!==row.public_key)fail('invalid_proof');
       }
       if(prior){
+        // This message is also the link to the approval page; whoever copies the link must read nothing.
+        if(body&&'managementOrigin' in body)fail('conflict');
         if(this.#planMode==='existing')return respond(prior.result);
         const current=await view(client,row.id,body&&'servicesVersion' in body?2:1);
         if(prior.result.lease)current.lease=prior.result.lease;

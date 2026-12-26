@@ -93,22 +93,38 @@ test('staff email approval refuses production even with pilot settings',async()=
  assert.equal(await grantCount(),0);
 });
 
-async function configuration(envelope=proof,target=app){
+async function configuration(envelope=link(),target=app){
  const response=await target.request(origin+'/api/installations/configuration',{method:'POST',
   headers:{'content-type':'application/json'},body:JSON.stringify(envelope)},bindings);
  assert.equal(response.status,200,await response.clone().text());
  return response.json();
 }
 
+test("the link's message cannot be repeated at the box's address",async()=>{
+ const send=(envelope:SignedEnvelope)=>app.request(origin+'/api/installations/configuration',{method:'POST',
+  headers:{'content-type':'application/json'},body:JSON.stringify(envelope)},bindings);
+ const repeated=async(envelope:SignedEnvelope)=>{
+  const reply=await send(envelope);
+  assert.equal(reply.status,400);assert.deepEqual(await reply.json(),{error:'conflict'});
+ };
+ const stated=link();
+ assert.equal((await send(stated)).status,200);
+ await repeated(stated);
+ assert.equal((await request('approve',{...stated,...consent})).status,200);
+ await repeated(stated);
+ const plain=box.proof('configuration',{servicesVersion:2},randomUUID(),box.lease);
+ for(let i=0;i<2;i++)assert.equal((await send(plain)).status,200);
+});
+
 test('a live owner approves on the page and the box learns it, but never in production',async()=>{
  await db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[box.venueId]);
  const {lease}=await new InstallationStore(db.pool,issuer,origin).execute('renew',box.proof('renew'));
- const stated=box.proof('configuration',{servicesVersion:2,managementOrigin:'https://box.local:3000'},randomUUID(),lease);
+ const stated=link(lease);
  const live=accountApp(false,undefined,origin,true),production=accountApp(true,undefined,origin,true);
  const first=await configuration(stated,live);
  assert.equal(first.staffEmailApproval,true);assert.deepEqual(first.emailRelay,{version:1,grant:null});
- assert.equal((await configuration(stated,production)).staffEmailApproval,undefined);
- assert.equal((await configuration(stated,accountApp(false,undefined,'https://different-cloud.example.test',true))).staffEmailApproval,undefined);
+ assert.equal((await configuration(link(lease),production)).staffEmailApproval,undefined);
+ assert.equal((await configuration(link(lease),accountApp(false,undefined,'https://different-cloud.example.test',true))).staffEmailApproval,undefined);
  const preview=await request('preview',stated,{},live);
  assert.equal(preview.status,200,await preview.clone().text());
  const view=await preview.json();assert.equal('pilotEndsAt' in view,false);
@@ -127,9 +143,9 @@ test('a live owner approves on the page and the box learns it, but never in prod
 
 test('signed configuration advertises approval only for a completed test box with a private origin and a live pilot',async()=>{
  assert.equal((await configuration()).staffEmailApproval,true);
- assert.equal((await configuration(proof,accountApp(false,'2026-01-01T00:00:00.000Z'))).staffEmailApproval,undefined);
- assert.equal((await configuration(proof,accountApp(true))).staffEmailApproval,undefined);
- assert.equal((await configuration(proof,accountApp(false,pilotEndsAt,'https://different-cloud.example.test'))).staffEmailApproval,undefined);
+ assert.equal((await configuration(link(),accountApp(false,'2026-01-01T00:00:00.000Z'))).staffEmailApproval,undefined);
+ assert.equal((await configuration(link(),accountApp(true))).staffEmailApproval,undefined);
+ assert.equal((await configuration(link(),accountApp(false,pilotEndsAt,'https://different-cloud.example.test'))).staffEmailApproval,undefined);
  const check=box.proof('configuration',{servicesVersion:2},randomUUID(),box.lease);
  assert.equal((await configuration(check)).staffEmailApproval,undefined);
  await db.pool.query('UPDATE installations SET setup_pairing_account_id=$2 WHERE id=$1',[box.installationId,box.accountId]);
