@@ -6,6 +6,7 @@ import {createLeaseTrust,InstallationError,readMachineClaims,verifyMachine,verif
 import {transaction} from './transaction.ts';
 import {parseJsonWithUniqueFields} from './json-with-unique-fields.ts';
 
+type NotifyCode=(client:PoolClient,item:import('./account-input.ts').AutomaticCode)=>Promise<void>;
 type Action='error-report'|'release-held'|'staff-report'|'staff-description';
 interface Report {code:string;source:string;version:string;time:number;count:number;logs:{level:string;code:string;source:string}[]}
 interface Installation {public_key:string;venue_id:string;revoked_at:Date|null;superseded_by:string|null;portal_removed_at:Date|null}
@@ -116,7 +117,9 @@ const receiptOwnerJoin=`FROM venues v LEFT JOIN organisation_memberships m
 /** Report identities belong here: installation_operations also feeds customer usage. */
 export class BoxErrorReports{
  readonly #pool:Pool;readonly #origin:string;readonly #trusted:ReadonlyMap<string,string>;readonly #installations:InstallationStore;readonly #featureCountry:string|undefined;
- constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),featureCountry?:string){
+ readonly #notify:NotifyCode|undefined;
+ constructor(pool:Pool,issuer:LeaseIssuer,origin:string,trusted=createLeaseTrust(issuer),featureCountry?:string,notify?:NotifyCode){
+  this.#notify=notify;
   this.#featureCountry=featureCountry;this.#pool=pool;this.#origin=origin;this.#trusted=trusted;this.#installations=new InstallationStore(pool,issuer,origin,trusted);
  }
  async authenticate(action:Action,envelope:SignedEnvelope){
@@ -172,6 +175,25 @@ export class BoxErrorReports{
      SELECT digest,'feature-request',operation_id FROM country_feature_requests WHERE installation_id=$1 AND operation_id=$2`,
     [routing.installationId,claims.operationId])).rows[0];
     if(prior&&(prior.digest!==digest||prior.kind!=='automatic'||prior.operation_id!==claims.operationId))throw new BoxErrorReportError('conflict');
+    if(!prior&&this.#notify){
+     await client.query('SAVEPOINT automatic_notice');
+     try{
+      const {rows:[business]}=await client.query(`SELECT b.country_code FROM venues v LEFT JOIN legal_businesses b ON b.id=v.legal_business_id WHERE v.id=$1`,[initial.venue_id]);
+      const item={country:business.country_code,environment:venue.environment,code:report.code};
+      const known=()=>client.query(`SELECT 1 FROM installation_error_reports r JOIN installations i ON i.id=r.installation_id
+       JOIN venues v ON v.id=i.venue_id LEFT JOIN legal_businesses b ON b.id=v.legal_business_id
+       WHERE r.kind='automatic' AND r.environment=$1 AND r.code=$2 AND b.country_code IS NOT DISTINCT FROM $3 LIMIT 1`,
+       [item.environment,item.code,item.country]);
+      if(!(await known()).rowCount){
+       await client.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify(item)]);
+       if(!(await known()).rowCount)await this.#notify(client,item);
+      }
+     }catch{
+      await client.query('ROLLBACK TO automatic_notice');
+      console.warn('Cloud automatic error notice failed');
+     }
+     await client.query('RELEASE SAVEPOINT automatic_notice');
+    }
     if(!prior)await client.query(`INSERT INTO installation_error_reports(installation_id,operation_id,environment,digest,code,source,version_major,version_minor,version_patch,reported_at,occurrences,logs,automatic_receipt_owner_id,automatic_report_body)
      SELECT $2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,m.account_id,
       CASE WHEN m.account_id IS NOT NULL THEN $14::text END
@@ -200,7 +222,8 @@ export class BoxErrorReports{
      SELECT version_major,version_minor,version_patch,count(DISTINCT installation_id)::numeric AS boxes FROM reports GROUP BY 1,2,3
     ), current_errors AS (
      SELECT code,sum(occurrences)::numeric AS n,count(DISTINCT installation_id) AS boxes FROM reports
-     WHERE version_major=$2 AND version_minor=$3 AND version_patch=$4 GROUP BY code
+     WHERE version_major=$2 AND version_minor=$3 AND version_patch=$4
+      AND NOT starts_with(code,'fiscal.unreadable_reply.') GROUP BY code
     ), prior_errors AS (
      SELECT r.code,sum(r.occurrences)::numeric AS n FROM reports r JOIN predecessor p USING(version_major,version_minor,version_patch) GROUP BY r.code
     ) SELECT EXISTS(SELECT 1 FROM current_errors c CROSS JOIN predecessor p

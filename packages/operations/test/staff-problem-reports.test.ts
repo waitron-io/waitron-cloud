@@ -50,7 +50,7 @@ test('the command handles an authenticator challenge and bounds report reads and
  const challengeToken='c'.repeat(43),session='s'.repeat(43),csrf='a'.repeat(43);
  const report={installationId:id,venueId:id,reportId:id,version:'1.2.3',reportedAt:at,receivedAt:at,
   codes:[],details:{},description:'試'.repeat(2000)};
- const payload={environment:'test',reports:[report],groups:[]};
+ const payload={environment:'test',reports:[report],groups:[],automaticCodes:[{code:'printer.offline',restaurants:2,lastSeen:at}]};
  let mode='regular',logoutAnswered=false;
  const requests:{url:string|undefined;body:unknown;cookie:string|undefined;csrf:unknown}[]=[];
  const server=createServer(async(req,res)=>{
@@ -64,6 +64,7 @@ test('the command handles an authenticator challenge and bounds report reads and
    res.setHeader('set-cookie',[`cloud_session=${session}; Path=/; HttpOnly`,`cloud_csrf=${csrf}; Path=/`]);
    return json({accountId:id});
   case '/api/account/operator/venues/reports/find':
+   if(mode==='many')return json({...payload,automaticCodes:Array(101).fill(payload.automaticCodes[0])});
    if(mode==='redirect'){res.writeHead(307,{location:'/elsewhere'});res.end();return;}
    if(mode==='oversized')return json({...payload,reports:[{...report,details:{text:'x'.repeat(2*1024*1024)}}]});
    return json(payload);
@@ -81,7 +82,7 @@ test('the command handles an authenticator challenge and bounds report reads and
  try{
   await once(server,'listening');
   const address=server.address();assert(address&&typeof address!=='string');
-  for(mode of ['regular','oversized','redirect','slow logout']){
+  for(mode of ['regular','many','oversized','redirect','slow logout']){
    requests.length=0;let stdout='',stderr='';const answers=['operator@example.test','Synthetic password','123456'];
    const status=await main({args:['--environment','test','--country-origin',`http://127.0.0.1:${address.port}`],
     stdout:text=>{stdout+=text;},stderr:text=>{stderr+=text;},

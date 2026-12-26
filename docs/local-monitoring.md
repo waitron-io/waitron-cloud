@@ -454,7 +454,13 @@ node packages/operations/src/staff-reports-cli.ts \
 You can use HTTP with `localhost`, `127.0.0.1` or `[::1]` in a local rehearsal
 with the operator routes enabled. The `production` choice exits with an error.
 The command prints JSON containing `environment`,
-`reports` and `groups`. It lists the latest 100 staff reports, newest first; ties
+`reports`, `groups` and `automaticCodes`. If nobody has sent a staff report,
+you can still see the latest 100 distinct automatic codes in `automaticCodes`.
+Each entry gives the code, the number of distinct restaurants that reported it
+across versions (`restaurants`) and when Cloud last received it (`lastSeen`).
+The latest comes first, with ties sorted by code.
+
+The command lists the latest 100 staff reports, newest first. Ties
 use installation and report IDs. Empty attachments remain visible. Each report
 includes its venue, software version, structural error codes, installation details
 and any description sent by an administrator. Groups match code and version,
@@ -464,7 +470,7 @@ boxes without a matching business country are omitted. Reports keep the
 environment recorded when they were sent, including after a venue is promoted.
 
 Keep this output private. Cloud reads the report data in a read-only transaction
-and records one Activity entry per box shown under your signed-in account. The
+and records one Activity entry under your account per box shown in the staff reports. The
 command prints the reports only after the history commits. If reading or recording
 fails, it leaves standard output empty, prints a fixed error to standard error
 and exits with status 1. The JSON escapes bidirectional and control characters

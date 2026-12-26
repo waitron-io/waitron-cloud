@@ -257,6 +257,7 @@ test('full staff reports show the country’s saved reports and grouped counts o
   version_major,version_minor,version_patch,reported_at,occurrences,logs)
   VALUES($1,gen_random_uuid(),'test',repeat('b',64),'printer.offline','test',1,2,3,'2026-12-01T10:00:00Z',5,'[]'),
    ($2,gen_random_uuid(),'test',repeat('b',64),'printer.offline','test',1,2,3,'2026-12-01T10:00:00Z',90,'[]')`,[localBox,foreignBox]);
+ await db.pool.query("UPDATE installation_error_reports SET received_at='2026-12-01T12:00:00Z' WHERE installation_id=$1 AND kind='automatic'",[localBox]);
  const body={environment:'test'},request=await search('192.0.2.77');
  assert.equal((await send(searchApp(false),await session(searchOperator),'192.0.2.77')(reports,body)).status,404);
  assert.equal((await send(searchApp(),undefined,'192.0.2.77')(reports,body)).status,401);
@@ -270,6 +271,7 @@ test('full staff reports show the country’s saved reports and grouped counts o
  assert.deepEqual(await response.json(),{environment:'test',reports:[{installationId:localBox,venueId:localVenue,
   reportId:localReport,version:'1.2.3',reportedAt:'2026-12-01T10:00:00.000Z',receivedAt:'2026-12-01T11:00:00.000Z',
   codes:['printer.offline'],details:{device:'till'},description:'Synthetic printer stopped'}],
+  automaticCodes:[{code:'printer.offline',restaurants:1,lastSeen:'2026-12-01T12:00:00.000Z'}],
   groups:[{code:'printer.offline',version:'1.2.3',automaticOccurrences:'5',staffReports:1}]});
  const production=await request(reports,{environment:'production'});
  assert.equal(production.status,400);

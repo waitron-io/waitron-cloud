@@ -1,7 +1,7 @@
 import {validServiceAlert,type ServiceAlert} from './service-alert.ts';
 import {mailDateTime, mailDay, mailPeriod, mailZonedTime} from './mail-dates.ts';
 import {trialReminderDates} from './billing-trials.ts';
-import { validBackupAlarmNotice, validBackupDownloadNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
+import { validAutomaticNotice, validBackupAlarmNotice, validBackupDownloadNotice, validBackupTransferNotice, validBillingTrialReminder, type BillingTrialReminder, validPaidMailPauseNotice, validOwnerTransferMail, validAddressCapNotice, validMenuBlockedNotice, validMenuBlockMailFailedNotice, type MenuBlockedNotice, validContactMessage, validContactMessageFailedNotice, validReportReceipt, type ContactMessage, validSignupVolumeNotice, validVenueSigningNotice, type OwnerTransferMail, validLocale, type AccountLocale, type AccountEmail, type AccountNotification, type EmailChangedNotice, type AccountSignInCheck } from './account-input.ts';
 export type AccountMailKind = 'backup_downloaded' | 'contact_message' | 'report_receipt' | 'menu_blocked' | 'billing_trial_reminder' | 'paid_mail_pause' | 'email_recovery' | 'venue_signing_lost' | 'owner_transfer' | 'operator_notice' | 'verification' | 'password_reset' | 'password_changed' | 'service_alert' | 'sign_in_check' | 'email_change' | 'email_changed' | 'email_code';
 const addressCapLabels={
   en:{paid_venue_month:'Monthly cap for a paying venue',free_account_month:'Monthly cap for a free account',
@@ -201,6 +201,11 @@ ${link.href}`};
     return {subject,text:[subject,'',detail,new URL('/account',origin).href].join('\n')};
   }
   if(kind==='operator_notice'){
+    if(validAutomaticNotice(message))return {
+      subject:locale==='es'?'Waitron Cloud: nuevos códigos de error':'Waitron Cloud: new error codes',
+      text:message.codes.map(({country,environment,code})=>[country??'—',
+        locale==='en'?environment:environment==='production'?'producción':'pruebas',code].join(' · ')).join('\n'),
+    };
     if(validBackupAlarmNotice(message))return {
       subject:message.venues.every(({reasons})=>reasons.every(reason=>reason==='arrived'))
         ?locale==='es'?'Waitron Cloud: ha llegado una copia nueva':'Waitron Cloud: a new backup has arrived'

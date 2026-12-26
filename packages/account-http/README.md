@@ -345,7 +345,8 @@ for the full customer-facing redaction boundary.
 In a test Cloud with operator venue routes enabled, use the country operator's
 session, `Origin` and `X-CSRF-Token` to POST `{ "environment": "test" }` to
 `/api/account/operator/venues/reports/find`. The response contains up to 100 staff
-reports and groups by code and version. Cloud records one Activity entry per box
+reports, groups by code and version, and up to 100 automatic codes with restaurant
+counts and last receipt times. Cloud records one Activity entry per box in the staff reports
 before it returns the report content. A request with just `{ "venueId": "…" }`
 continues to list up to ten report summaries for that venue. Production servers
 keep the operator venue routes disabled. [Staff report command](../../docs/local-monitoring.md#inspect-staff-problem-reports)

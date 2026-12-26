@@ -42,7 +42,8 @@ test('Release 128 keeps its links and emails when emailed codes arrive', async t
   await migrate(pool);
 
   assert.deepEqual((await pool.query(ledger)).rows.slice(0, 128), applied);
-  assert.deepEqual(await rows(), before);
+  assert.deepEqual(await rows(), {...before, email_outbox: before.email_outbox!.map(({kept}: {kept: object}) =>
+    ({kept: {...kept, operator_alert_at: null}}))});
   assert.equal((await pool.query('SELECT count(*)::int AS n FROM cloud_email_codes')).rows[0].n, 0);
   // Another kind still needs a token exactly when its email carries one.
   const queue = (kind: string, tokenHash: string | null) => pool.query(`INSERT INTO email_outbox(id,kind,token_hash,key_id,payload,expires_at)

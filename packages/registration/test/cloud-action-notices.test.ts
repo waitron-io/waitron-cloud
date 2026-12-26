@@ -224,3 +224,14 @@ test('a shared address cap warning in Spanish stays in the pilot inbox',async()=
  assert.match(mail.Text,/ · 25 nov 2026 \(hora del Pacífico\)/);assert.ok(!mail.Text.includes(operator));
  assert.equal((await pool.query('SELECT count(*) FROM mail_attempts')).rows[0].count,'0');
 });
+
+for(const locale of ['en','es'] as const)test('automatic notices deliver only country, environment and codes in '+locale,async()=>{
+ const email='operator@example.test';
+ await enqueueSignupWarning();
+ await transaction(pool,client=>outbox.enqueueAutomaticCode(client,{email,locale,accountId:operator},
+  {country:'ES',environment:'production',code:'network.failed'}));
+ const worker=pilotWorker(email);
+ assert.equal(await worker.runOnce(),true);assert.equal(await worker.runOnce(),true);
+ const mail=await captured(process.env.MAILPIT_TEST_URL!,locale==='en'?'Waitron Cloud: new error codes':'Waitron Cloud: nuevos códigos de error',email);
+ assert.equal(mail.Text.trim(),locale==='en'?'ES · production · network.failed':'ES · producción · network.failed');
+});

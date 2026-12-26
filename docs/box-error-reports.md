@@ -62,6 +62,21 @@ environment. Accepted reports remain after revocation; revoked installations can
 submit or read. Reports and held reads write neither customer usage operations nor
 installation contact times.
 
+## New codes
+
+Cloud checks retained automatic reports for the same code, business country
+and environment across all versions. With a verified, enabled operator configured,
+the first new code queues an email immediately. Later new codes share a message
+scheduled an hour after the last scheduled message. Other operator mail does
+not count. The message lists only countries, environments and codes.
+A dash marks an unknown country. Those codes are absent from the country
+command. Cloud does not send a notice for a code already on file when you
+set up or re-enable the operator.
+
+Production reports also queue notices. The pilot captures them locally. Nobody
+receives them until live operator mail is approved. If queuing fails, Cloud logs
+a warning and keeps the report. That notice is lost.
+
 ## Read whether a version is held
 
 POST `/api/installations/release-held` with action `release-held`, the same signed
@@ -73,7 +88,9 @@ Within the caller's authenticated environment, Cloud chooses the greatest numeri
 lower version reported by at least two installations. Without that predecessor,
 or without reports for the requested version, the answer is false. With one,
 Cloud holds an error when at least two installations reported it and its total
-count is at least five. A code absent from the predecessor then qualifies; an
+count is at least five, except that codes starting with `fiscal.unreadable_reply.`
+cannot trigger a hold. Boxes reporting only those codes still count when Cloud
+chooses the predecessor and compares reporting rates. A code absent from the predecessor then qualifies; an
 existing code must also have at least twice the predecessor's count per reporting
 installation. The denominator is all installations reporting any error in that
 version. Both numerical boundaries are inclusive. One database statement reads the

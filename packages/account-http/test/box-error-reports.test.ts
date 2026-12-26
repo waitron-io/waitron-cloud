@@ -9,12 +9,12 @@ import {createAccountApp} from '../src/app.ts';
 const origin='https://cloud.example.test';
 const source='packages/storage/src/archive.ts#write';
 const report=(version='1.0.0',code='storage.disk_full',count=1)=>({code,source,version,time:1700000000000,count,logs:[{level:'error',code,source}]});
-async function fixture(){
+async function fixture(notify=false){
  const db=await database();try{
   const issuer=createLeaseIssuer(generateKeyPairSync('ed25519').privateKey.export({type:'pkcs8',format:'der'}).toString('base64url'));
   const box=await connectedVenue(db,issuer,origin);
   const options={pool:db.pool,outbox:db.outbox,leaseIssuer:issuer,planMode:'test-free-paid' as const,config:{portalOrigin:origin,production:true,rateKey:db.rateKey,trustedProxyIps:[]}};
-  const app=createAccountApp(options);
+  const app=createAccountApp(notify?{...options,operatorAccountId:box.accountId}:options);
   const request=(action:string,proof:unknown,headers:Record<string,string>={},method='POST')=>app.request(origin+'/api/installations/'+action,{method,headers:{'content-type':'application/json',...headers},...(method==='GET'?{}:{body:JSON.stringify(proof)})},{incoming:{socket:{remoteAddress:'203.0.113.61'}}} as HttpBindings);
   const send=(body:unknown,who=box,operationId=randomUUID())=>request('error-report',who.proof('error-report',body,operationId,who.lease));
   const held=async(version:string,who=box)=>{const r=await request('release-held',who.proof('release-held',{version},randomUUID(),who.lease));assert.equal(r.status,200,await r.clone().text());return r.json();};
@@ -65,7 +65,8 @@ test('the first signed test report keeps its exact body and committed owner thro
 });
 
 test('a production automatic report is accepted without retaining its exact body',async()=>{
- const f=await fixture();try{
+ const f=await fixture(true);try{
+  assert.equal((await f.send(report())).status,200);
   const {box}=f,now=Date.now(),operationId=randomUUID();
   await f.db.pool.query("UPDATE venues SET environment='production' WHERE id=$1",[box.venueId]);
   const lease=f.issuer.issue({origin,leaseId:randomUUID(),installationId:box.installationId,venueId:box.venueId,environment:'production',
@@ -74,6 +75,9 @@ test('a production automatic report is accepted without retaining its exact body
   assert.equal(reply.status,200,await reply.clone().text());
   const {rows}=await f.db.pool.query('SELECT environment,automatic_receipt_owner_id,automatic_report_body FROM installation_error_reports WHERE operation_id=$1',[operationId]);
   assert.deepEqual(rows,[{environment:'production',automatic_receipt_owner_id:null,automatic_report_body:null}]);
+  const notices=await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice' ORDER BY available_at");
+  assert.equal(notices.rowCount,2);
+  assert.deepEqual(Reflect.get(f.db.outbox.open(notices.rows[1]),'codes'),[{country:'ES',environment:'production',code:'storage.disk_full'}]);
  }finally{await f.db.close();}
 });
 
@@ -260,5 +264,82 @@ test('error routes still share the account API IP ceiling',async()=>{
   for(const [action,body] of [['error-report',report()],['release-held',{version:'1.0.0'}]] as const){
    const r=await f.request(action,f.box.proof(action,body,randomUUID(),f.box.lease));assert.equal(r.status,429);assert(Number(r.headers.get('retry-after'))>0);
   }
+ }finally{await f.db.close();}
+});
+
+test('unreadable replies count as reporting boxes but cannot trigger a release hold',async()=>{
+ const f=await fixture();try{
+  const b=await connectedVenue(f.db,f.issuer,origin);
+  const fiscal='fiscal.unreadable_reply.list.unexpected_consulta_record_state',similar='fiscal.unreadable_replyx.list';
+  for(const who of [f.box,b])assert.equal((await f.send(report('3.0.0',fiscal),who)).status,200);
+  for(const code of [fiscal,similar]){
+   assert.equal((await f.send(report('3.1.0',code,4))).status,200);
+   assert.equal((await f.send(report('3.1.0',code),b)).status,200);
+   assert.deepEqual(await f.held('3.1.0'),{version:'3.1.0',held:code===similar});
+  }
+ }finally{await f.db.close();}
+});
+
+test('automatic notices queue once across boxes and versions and group later codes at one hour',async()=>{
+ const f=await fixture(true);try{
+  const b=await connectedVenue(f.db,f.issuer,origin);
+  const notices=async()=>(await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice' ORDER BY available_at")).rows;
+  const id=randomUUID(),first=report();
+  for(const response of await Promise.all([f.send(first,f.box,id),f.send(report('2.0.0'),b),f.send(first,f.box,id)]))assert.equal(response.status,200);
+  const rows=await notices();assert.equal(rows.length,1);
+  assert.ok(rows[0].available_at.getTime()<=Date.now());
+  assert.deepEqual(f.db.outbox.open(rows[0]),{
+   email:(await f.db.pool.query('SELECT email FROM cloud_credentials WHERE account_id=$1',[f.box.accountId])).rows[0].email,
+   locale:'en',accountId:f.box.accountId,event:'automatic_codes',codes:[{country:'ES',environment:'test',code:first.code}],
+  });
+  await f.db.pool.query("UPDATE email_outbox SET status='sent',finished_at=now(),payload=NULL,key_id=NULL WHERE id=$1",[rows[0].id]);
+  assert.equal((await f.send(report('2.0.0','network.failed'))).status,200);
+  await f.db.pool.query("UPDATE cloud_credentials SET email='updated@example.test' WHERE account_id=$1",[f.box.accountId]);
+  await f.db.pool.query("INSERT INTO account_alert_preferences(account_id,enabled,locale) VALUES($1,true,'es') ON CONFLICT(account_id) DO UPDATE SET locale='es'",[f.box.accountId]);
+  assert.equal((await f.send(report('2.0.0','storage.failed'))).status,200);
+  const grouped=await notices();assert.equal(grouped.length,2);
+  assert.equal(grouped[1].available_at-rows[0].available_at,3600000);
+  assert.equal(f.db.outbox.open(grouped[1]).locale,'es');
+  assert.equal(f.db.outbox.open(grouped[1]).email,'updated@example.test');
+  assert.deepEqual(Reflect.get(f.db.outbox.open(grouped[1]),'codes'),['network.failed','storage.failed'].map(code=>({country:'ES',environment:'test',code})));
+ }finally{await f.db.close();}
+});
+
+test('automatic notices keep the report when mail cannot be queued',async()=>{
+ const f=await fixture(true);try{
+  assert.equal((await f.send(report('1.0.0','network.failed'))).status,200);
+  assert.equal((await f.db.pool.query("SELECT id FROM email_outbox WHERE kind='operator_notice'")).rowCount,1);
+  await f.db.pool.query("ALTER TABLE email_outbox ADD CONSTRAINT refuse_notice CHECK(kind<>'operator_notice') NOT VALID");
+  assert.equal((await f.send(report())).status,200);
+  assert.equal((await f.db.pool.query("SELECT code FROM installation_error_reports WHERE code='storage.disk_full'")).rows[0].code,'storage.disk_full');
+ }finally{await f.db.close();}
+});
+
+test('a known code can be reported while another box holds the first notice lock',async()=>{
+ const f=await fixture(true),holder=await f.db.secondPool.connect();try{
+  const other=await connectedVenue(f.db,f.issuer,origin);
+  assert.equal((await f.send(report())).status,200);
+  await holder.query('BEGIN');
+  await holder.query('SELECT pg_advisory_xact_lock(hashtext($1))',[JSON.stringify({country:'ES',environment:'test',code:report().code})]);
+  const pending=f.send(report(),other);
+  try{
+   const deadline=new Promise<never>((_,reject)=>setTimeout(()=>reject(Error('known code waited for first notice')),2500).unref());
+   assert.equal((await Promise.race([pending,deadline])).status,200);
+  }finally{await holder.query('ROLLBACK');await pending;}
+ }finally{holder.release();await f.db.close();}
+});
+
+test('concurrent new codes share one batch and the same code in another country is new',async()=>{
+ const f=await fixture(true);try{
+  const other=await connectedVenue(f.db,f.issuer,origin);
+  await f.db.pool.query("UPDATE legal_businesses SET country_code='FR' WHERE id=(SELECT legal_business_id FROM venues WHERE id=$1)",[other.venueId]);
+  assert.equal((await f.send(report())).status,200);
+  for(const response of await Promise.all([f.send(report(),other),f.send(report('2.0.0','network.failed'))]))assert.equal(response.status,200);
+  const {rows}=await f.db.pool.query("SELECT * FROM email_outbox WHERE kind='operator_notice' ORDER BY available_at");
+  assert.equal(rows.length,2);
+  assert.deepEqual(new Set(Reflect.get(f.db.outbox.open(rows[1]),'codes')),new Set([
+   {country:'FR',environment:'test',code:'storage.disk_full'},
+   {country:'ES',environment:'test',code:'network.failed'},
+  ]));
  }finally{await f.db.close();}
 });
