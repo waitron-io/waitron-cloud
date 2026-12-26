@@ -227,7 +227,17 @@ export function validBackupAlarmNotice(message:AccountNotification):message is B
       &&(venue.reasons.includes('too_many_due')?Number.isSafeInteger(venue.dueDays):venue.dueDays===undefined)
       &&(venue.reasons.includes('unrecorded')?Array.isArray(venue.files)&&venue.files.length>0&&venue.files.length<=5&&venue.files.every(id=>typeof id==='string'&&noticeId.test(id)):venue.files===undefined));
 }
-export type OperatorWarning=BackupAlarmNotice|BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
+export interface AutomaticCode {country:string|null;environment:string;code:string}
+interface AutomaticNotice extends AccountNotification {accountId:string;event:'automatic_codes';codes:AutomaticCode[]}
+export function validAutomaticNotice(message:AccountNotification):message is AutomaticNotice{
+  const {accountId,event,codes}=message as AutomaticNotice;
+  return event==='automatic_codes'&&typeof accountId==='string'&&noticeId.test(accountId)
+    &&Array.isArray(codes)&&codes.length>0&&codes.every(item=>item&&
+      (item.country===null||typeof item.country==='string'&&/^[A-Z]{2}$/.test(item.country))
+      &&(item.environment==='production'||item.environment==='test')&&typeof item.code==='string'
+      &&item.code.length<=128&&/^[a-z][a-z0-9_]*(?:\.[a-z][a-z0-9_]*)*$/.test(item.code));
+}
+export type OperatorWarning=AutomaticNotice|BackupAlarmNotice|BackupTransferNotice|SignupVolumeNotice|AddressCapNotice|MenuBlockMailFailedNotice|ContactMessageFailedNotice;
 export function validOperatorWarning(message:AccountNotification):message is OperatorWarning {
-  return validBackupAlarmNotice(message)||validBackupTransferNotice(message)||validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message)||validContactMessageFailedNotice(message);
+  return validAutomaticNotice(message)||validBackupAlarmNotice(message)||validBackupTransferNotice(message)||validSignupVolumeNotice(message)||validAddressCapNotice(message)||validMenuBlockMailFailedNotice(message)||validContactMessageFailedNotice(message);
 }

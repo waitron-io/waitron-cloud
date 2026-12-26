@@ -206,7 +206,11 @@ export function createAccountApp(options: {operatorAccountId?:string;operatorVen
   const billingDisplay=createBillingDisplayMachine({pool,issuer:options.leaseIssuer,origin:config.portalOrigin,display:options.billingDisplay,trusted:options.leaseTrust});
   const featureCountry=!config.production&&options.planMode==='test-venue-levels'?config.countryCode:undefined;
   const operatorFeatureRequests=operatorVenues&&!!featureCountry;
-  const boxErrors=options.leaseIssuer?new BoxErrorReports(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,featureCountry):undefined;
+  const boxErrors=options.leaseIssuer?new BoxErrorReports(pool,options.leaseIssuer,config.portalOrigin,options.leaseTrust,featureCountry,
+    operatorAccountId?async(client,item)=>{
+      const recipient=await operatorNoticeRecipient(client,operatorAccountId);
+      if(recipient)await outbox.enqueueAutomaticCode(client,{email:recipient.email,locale:recipient.locale??'en',accountId:operatorAccountId},item);
+    }:undefined):undefined;
   const limiter = new AccountRateLimiter(pool, config.rateKey);
   const verifyBrowser = config.turnstile && createTurnstileGuard({limiter, hostname: origin.hostname,
     secret: config.turnstile.secretKey, fetcher: options.turnstileFetch});

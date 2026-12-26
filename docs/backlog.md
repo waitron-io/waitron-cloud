@@ -259,7 +259,8 @@ order. Remote access matters most because Waitron's customer-facing features wai
    [D609 design](superpowers/specs/2026-11-07-cloud-operator-console-support-design.md) on 8 November 2026.
    Local rehearsals cover sending reports, voting and anonymous comments. The
    [test command](local-monitoring.md#inspect-staff-problem-reports) lists automatic codes across
-   versions. Production reads still need approval, an audited country route and command support. Open: Waitron's feature form, production automatic
+   versions. [New code notices](box-error-reports.md#new-codes) queue for both environments.
+   Production reads still need approval, an audited country route and command support. Open: Waitron's feature form, production automatic
    receipts and private bug status, operator access, privacy, retention and erasure rules, and a mail
    route for operator notices. Settle comment retention and erasure before enabling comments beyond the
    disposable demo. [Detail](backlog/operator-console.md).

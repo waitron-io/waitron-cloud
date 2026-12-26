@@ -62,6 +62,19 @@ environment. Accepted reports remain after revocation; revoked installations can
 submit or read. Reports and held reads write neither customer usage operations nor
 installation contact times.
 
+## New codes
+
+Cloud checks retained automatic reports for the same code, business country
+and environment across all versions. With a verified, enabled operator configured,
+the first new code queues an email immediately. Later new codes share a message
+scheduled an hour after the last scheduled message. Other operator mail does
+not count. The message lists only countries, environments and codes. Once all
+reports for a code expire, it can trigger another notice.
+
+Production reports also queue notices. The pilot captures them locally. Nobody
+receives them until live operator mail is approved. If queuing fails, Cloud logs
+a warning and keeps the report. That notice is lost.
+
 ## Read whether a version is held
 
 POST `/api/installations/release-held` with action `release-held`, the same signed
