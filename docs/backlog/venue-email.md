@@ -205,3 +205,17 @@ pause stops every venue's mail, so one venue must not be able to cause it.
 | Microsoft switches off password sign-in for SMTP by default at the end of December 2026 and will name a final removal date in the second half of 2027. This affects any venue on Microsoft 365 that saves its own mail server, since that server then sends everything. | [Office 365 for IT Pros, 2026-01-29](https://office365itpros.com/2026/01/29/smtp-auth-basic-retirement/), summarising Microsoft's updated timeline; not read at Microsoft's own page |
 | Google Workspace still accepts app passwords for SMTP, which need two-step sign-in and can be switched off by an administrator. | Third-party guides only; check Google's own pages before relying on it |
 | SES review and pause thresholds, as above. | [SES enforcement FAQ](https://docs.aws.amazon.com/ses/latest/dg/faqs-enforcement.html) |
+
+## Paired and live delivery checks
+
+Check live Amazon delivery with PDFs up to 1 MiB and open them in mail apps.
+The relay reports permanent recipient refusal in message status. Verify the
+protected report download and repeat the paired delivery checks. With Waitron A2010,
+check that staff can use the emailed invitation digits to choose a first PIN on a
+paired till or set a password on the Dashboard. Check the time zone on each code’s expiry time.
+Check that the digits from the two recovery emails work in **Forgot PIN?** on the till and in the **Password** field on the Dashboard sign-in screen.
+Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs notice
+delivery, processor terms and the
+[paid mail cleanup option enabled in the country render](../history-cleanup.md#paid-venue-mail).
+Cloud can send a collection order’s receipt with its link, and its “order ready” email. Local Mailpit tests cover both; check them with a paired Waitron box on Test Cloud.
+The production mail limits are undecided; “order ready” emails share the monthly allowance, the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.

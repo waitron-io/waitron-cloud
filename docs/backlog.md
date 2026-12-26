@@ -111,49 +111,16 @@ including slow creep, with the first measurement saved silently.
 
 ## Deployment qualification
 
-**Open.** These features passed local checks only. Qualify each against the selected deployment;
-the [table of local checks and limits](backlog/deployment-qualification.md) has the commands.
+**Open.** Qualify each locally checked feature against the selected deployment.
+The [table of local checks and limits](backlog/deployment-qualification.md) has the commands.
 
-- **Installation:** server permissions, local confirmation and live delivery.
-- **Pairing:** the same three, plus the combined continuous-recovery journey through its final
-  source restart and refresh. Keep that service unavailable until then. The next slice starts
-  with an isolated restart/refresh diagnostic. Local Chromium checks cover changing the
-  business on the same request after the owner sees a mismatch (D764). Going live has its
-  own business check and still gives the general refusal for a wrong business. An owner who
-  chose the right business is told when the venue is already live, for a test box or a second
-  go-live request (D773).
-- **Alert preferences:** server authority, deployed browser integration and production mail delivery.
-- **Translation consent:** server authority, deployed browser integration and
-  [translation release checks](backlog/translation.md#translation-consent-deployment-qualification).
-- **Diagnostic download:** server redaction, genuine browser downloads and production-network behaviour.
-- **Usage:** server authority and [production metering](backlog/usage-metering.md#usage-deployment-qualification)
-  before you use totals for billing or enforcement.
-- **Backup catalogue:** server permissions, deployed browser integration, computer sleep and genuine
-  restore or recovery.
-- **Recovery:** server permissions and genuine restore or recovery. The client checks give no
-  activation authority or proof that the old server has stopped.
-- **Remote hostname save:** live DNS and certificate issuance, browser integration and deployment, then
-  reboot, renewal, revocation, offline sales, connected-machine isolation and
-  [moves between name suffixes](backlog/deployment-qualification.md#remote-hostname-save). Production
-  installation refusal remains in place.
-- **Remote status and DNS preview:** live DNS, certificate issuance, browser integration and deployment.
-- **Public browser check:** the supported browsers and production networks, before public exposure.
-- **Public gateway (D191):** fairness for customers sharing addresses, admission when all 4,096 source
-  buckets are full, limits across gateways, HAProxy table pressure and a check with real IPv6 traffic, before public
-  deployment. See [the gateway limits](backlog/deployment-qualification.md#public-gateway-limits-d191).
+Start with the isolated restart and refresh check. Keep continuous recovery unavailable
+until the [full pairing journey](backlog/deployment-qualification.md#pairing-and-continuous-recovery) passes.
+Before public deployment, check [gateway limits](backlog/deployment-qualification.md#public-gateway-limits-d191)
+under pressure and with real IPv6 traffic.
 
 ## Current state
 
-Accounts, sign-in and recovery, pairing, remote access, backups with verified restores,
-monitoring, email, guest menus, translation, handover and the test-only billing pages are
-built and exercised by local or test-Cloud checks. The portal has Account, Venues, Remote
-access and, for eligible accounts, Billing. In the local build, use the sidebar or the phone
-Menu to switch pages. In Venues, choose a restaurant to check its box and remote access.
-Open More for details and the actions available to your account. Owners can download a file by date
-under Backups, Older backups or Preparation backups
-([browser checks](../apps/portal/test/backup-browser.test.ts)).
-Open Your account to change language or sign out
-([browser checks](../apps/portal/test/account-pages-browser.test.ts)).
 **Only the Spain account portal is deployed:** it has
 been publicly reachable at `es.waitron.io` since 7 December 2026, with signup closed and no
 customers. Live providers, account email and the other public services remain open. This
@@ -217,21 +184,10 @@ temporary name. Custom addresses are outside this check. Production recovery at 
 
 ## EU Digital Services Act duties (D731)
 
-The Digital Services Act covers Cloud: backups and hosted or demo venues count as hosting, and
-public pages passing through Cloud count as caching. Before the first customer, Cloud needs
-published contact points for authorities and customers, content rules in its terms, a form
-anyone can use to report illegal content, a written reason sent with every block or suspension,
-and procedures for official orders and threats to life. Small providers are exempt from the
-yearly reports and the online-platform duties. The classification is our reading; the terms
-lawyer confirms it. [Detail](backlog/digital-services-act.md).
-
-The command that blocks a venue's menus is built and tested locally, but not deployed. It records the
-reasons and emails them to the owner, and the portal shows them. [Its guide](menu-blocks.md) covers
-official orders and danger to life. The report and contact pages and their server are built and
-tested locally: what was typed is emailed to the contact address, and the person who reported gets a
-receipt. Still open: the links to the report page on the box's menus, the choice of `CLOUD_CONTACT_EMAIL`,
-the company's details, permission to send real email to people other than the pilot's owner, and a
-deployed worker to send the emails (D747).
+Before the first customer, have the terms lawyer confirm [which duties apply](backlog/digital-services-act.md)
+and cover them in the terms and operating procedures. The local [menu blocks and reports](menu-blocks.md)
+still need deployment, links from the box’s menus, company details, a choice of `CLOUD_CONTACT_EMAIL`,
+permission to email beyond the pilot owner and a worker to send those messages (D747).
 
 ## Custom domains with one record, and names that follow the venue
 
@@ -248,23 +204,9 @@ multi-gateway coordination remain production gates.
 
 ## Venue email from Cloud, sent as the venue's own domain
 
-Check live Amazon delivery with PDFs up to 1 MiB and open them in mail apps.
-With a local mail server, `pnpm --dir packages/registration exec node --test test/relay-ses-smtp.test.ts`
-received matching PDFs for an invoice, a correction and a receipt through the SES sender.
-The daily report arrived with totals and a dated link, without a file.
-
-The relay reports permanent recipient refusal in message status. Verify the
-protected report download and repeat the paired delivery checks. With Waitron A2010,
-check that staff can use the emailed invitation digits to choose a first PIN on a
-paired till or set a password on the Dashboard. Check the time zone on each code’s expiry time.
-Check that the digits from the two recovery emails work in **Forgot PIN?** on the till and in the **Password** field on the Dashboard sign-in screen.
-Qualify live invitation delivery, feedback, retry, shared signing and key rotation. Production mail still needs notice
-delivery, processor terms and the
-[paid mail cleanup option enabled in the country render](history-cleanup.md#paid-venue-mail).
-Cloud can send a collection order’s receipt with its link, and its “order ready” email. Local Mailpit tests cover both; check them with a paired Waitron box on Test Cloud.
-The production mail limits are undecided; “order ready” emails share the monthly allowance, the bounce pause, the hourly limit per recipient and the queue’s size with receipts, so they can stop receipts too.
+[Check paired and live delivery](backlog/venue-email.md#paired-and-live-delivery-checks) for staff codes, reports,
+PDFs and collection orders. Decide production limits for the allowance shared by order notifications and receipts.
 Add invoice emails in Catalan, Valencian, Galician and Basque, then switch the box to the matching template.
-[Venue email backlog](backlog/venue-email.md).
 
 ## Launch platform work, in priority order
 
@@ -352,24 +294,9 @@ movement and outage behaviour against the [requirements and deliberate limits](b
 
 ## Cloud signup and business moves
 
-Qualify and enable Turnstile for public sign-up, password-reset and code email, reports and contact messages. The account
-service and both test launchers support opt-in configuration. Deployments continue
-to use the existing email confirmation and connection, mailbox and domain limits
-until keys are set. Qualify the live widget with the portal's content security and
-referrer policies, record supplier and cookie evidence, and wire the keys and outbound
-HTTPS in Kubernetes before enabling it. Complete the evidence placeholders and have a
-lawyer review the [draft browser-check privacy notice](cloud-processing-annexes.md#4-onward-processing-and-supplier-changes)
-before publishing it. High sign-up volume writes
-one operator warning to the account log each UTC day. Local tests delivered the
-warning to a configured operator over SMTP, including the Amazon SES delivery path
-with a local relay. The hosted pilot keeps these notices in its local inbox and
-sets the operator account only in action-demo mode. No deployment emails this
-warning today. Spain still needs an approved mail route, live SES qualification
-and `CLOUD_OPERATOR_ACCOUNT_ID` wiring in Kubernetes.
-
-The [Stockholm rehearsal](superpowers/plans/2026-11-21-cloud-setup-qualification.md#stockholm-result-21-november-2026)
-covered sign-in after Admin and return to the original tab on a synthetic box.
-Qualify the same setup on the released Waitron box, including the setup services.
+[Qualify Turnstile and operator warnings](backlog/identity-and-organisations.md#signup-checks-and-operator-warnings)
+before enabling them. Repeat the [Stockholm setup](superpowers/plans/2026-11-21-cloud-setup-qualification.md#stockholm-result-21-november-2026)
+on a released Waitron box, including setup services.
 Confirm the rule for tax numbers when a venue reconnects under a new owner. Moving
 one business by itself and filing a new tax number when you own several organisations
 remain open.
@@ -424,17 +351,9 @@ implementation or production evidence.
   page uses it.
   Planned handover, diagnostics, retention, key provisioning
   and rotation, deployment qualification and production activation remain open.
-  Qualify continuous writer withdrawal/rebinding together with the pairing continuous
-  restart journey. An owner can approve a new box in place of one still registered,
-  and it keeps the guest and staff addresses; this is proved locally only.
-  On shared Wi-Fi, address limits can still block backups, relay, translation,
-  billing display, error reports, tunnel setup, staff certificates, address lookup,
-  owner recovery and handovers. A known box ID can exhaust the preliminary checks
-  for contact too. Keep installation IDs out of guest pages, headers and replies.
-  Slow uploads on other paths can still occupy all eight account requests and delay contact.
-  See [D758](superpowers/plans/2026-12-23-d758-box-allowance.md).
-  Planned and emergency moves to a spare still work on Test Cloud only. The A1018
-  retirement adapter remains separate. See [the requirements and deliberate limits](backlog/venue-registration.md).
+  Qualify continuous writer withdrawal/rebinding together with the pairing continuous restart journey.
+  Check [shared addresses and replacement boxes](backlog/venue-registration.md#shared-addresses-and-replacement-boxes)
+  and keep the A1018 retirement adapter separate.
 - **Provisioning and placement.** The [Spain rehearsal](backlog/production-deployment.md#provisioning-and-placement)
   passed its three machine stops, two of them on a retry; a staff HTTPS reset after recovery is still
   unexplained. Open: live permission enforcement, production provider identity, capacity, the expiry
@@ -552,8 +471,6 @@ The source is [Waitron's backlog at `830cf71fe854`](https://github.com/clintongo
 Its section titled "The cloud primary" mixed cloud services with core SQLite work.
 The [ownership map](documentation-ownership.md) records what remains in Waitron.
 
-- **Historical cost fixtures.** Their `venue.location` and
-  `provisioned.locationId` inputs match the pinned Waitron releases.
 - **Cloud provisioning and trial onboarding.** Own the service that creates a
   customer's resources and supplies configuration and credentials to Waitron, plus
   the hosted trial entry path. The local integration contract is mapped and proved;
