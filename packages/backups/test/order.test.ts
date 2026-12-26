@@ -143,6 +143,14 @@ test('a half-destroyed hidden copy goes with the last listed one, and stays whil
  await sql("UPDATE backup_points SET deleting=true,practice=true,keep_until=now()+interval '9 days' WHERE id=$1",[kept]);await sql("UPDATE venues SET environment='production' WHERE id=$1",[w.id]);
  await order(w,ticked);await w.catalogue.destroyOrdered(w.id);assert.equal(await w.catalogue.destroyOrdered(w.id),null);assert.equal(await w.state(half,kept,ticked),'1+1 marked, 1+1 marked, 0+0 gone','a kept practice copy is on the page');
 });
+test('deleting a last copy that failed its check puts an older hidden one back on the page instead of destroying it',async()=>{
+ const v=await venue(),old=await v.copy(40),kept=await v.copy(1);refuseDeleting(v.paris+'/');
+ assert.equal((await v.pass()).last_error,'storage_refused');storage.refuse=undefined;await v.failCheck(kept);assert.equal(await v.state(old,kept),'1+1 marked, 1+1 listed');
+ const lost=await v.copy(41);await sql('UPDATE backup_points SET deleting=true WHERE id=$1',[lost]);for(const place of [v.spain,v.paris])storage.clear(place,'snapshots/'+lost);
+ assert.deepEqual(await order(v,kept),[{ids:[kept],noneLeft:true}]);
+ assert.deepEqual((await sql('SELECT id FROM backup_points WHERE venue_id=$1 AND ordered_at IS NOT NULL',[v.id])).rows,[{id:kept}]);
+ assert.equal((await v.pass()).last_error,'no_checked_copy');assert.equal(await v.state(old,kept,lost),'1+1 listed, 0+0 gone, 0+0 gone');
+});
 test('an order that its owner may not give, or that cannot be recorded, marks nothing',async()=>{
  const v=await venue(),copy=await v.copy(1),refuse=(reason:string)=>async()=>{throw Error(reason);};
  await assert.rejects(v.catalogue.order(v.id,[copy],refuse('not the owner'),async()=>assert.fail('told')),/not the owner/);

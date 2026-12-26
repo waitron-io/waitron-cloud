@@ -846,18 +846,18 @@ export class BackupCatalogue {
       await fence(client);
       await lockBackupLocation(client, venueId, this.#customerSnapshotsOnly);
       await expireRecoveries(client, venueId);
-      const {rows} = await client.query<{id: string; done: boolean; used: boolean}>(`SELECT p.id,p.ordered_at IS NOT NULL OR p.deleted_at IS NOT NULL AS done,
+      const {rows} = await client.query<{id: string; done: boolean; used: boolean; passed: boolean}>(`SELECT p.id,p.ordered_at IS NOT NULL OR p.deleted_at IS NOT NULL AS done,${passedCheckSql('p')} AS passed,
         EXISTS(SELECT 1 FROM backup_recoveries r WHERE r.point_id=p.id AND r.status<>'closed') AS used
         FROM backup_points p WHERE p.venue_id=$1 AND p.kind='snapshot' AND p.id=ANY($2::uuid[]) ORDER BY p.id`, [venueId, ids]);
       if (rows.length !== new Set(ids).size) backupFail('unavailable');
       if (rows.some(p => p.used)) backupFail('in_use');
-      const added = rows.filter(p => !p.done).map(p => p.id);
+      const fresh = rows.filter(p => !p.done), added = fresh.map(p => p.id);
       if (!added.length) return;
       await client.query('UPDATE backup_points SET deleting=true,ordered_at=statement_timestamp() WHERE id=ANY($1::uuid[])', [added]);
       const {rows: listed} = await client.query<{verified: boolean}>(`SELECT q.current_verification='verified' AS verified FROM ${qualifiedPoints}
         WHERE p.venue_id=$1 AND p.kind='snapshot' AND p.deleted_at IS NULL AND (NOT p.deleting OR (${keptPracticeSql}))`, [venueId]);
-      // A half-destroyed copy the page hides would come back to it. While another is listed it stays: it may be the last good one.
-      if (!listed.length) await client.query(`UPDATE backup_points SET ordered_at=statement_timestamp()
+      // A half-destroyed copy the page hides would come back to it. While another is listed, or when none ordered now had passed its check, it may be the last good one.
+      if (!listed.length && fresh.some(p => p.passed)) await client.query(`UPDATE backup_points SET ordered_at=statement_timestamp()
         WHERE venue_id=$1 AND kind='snapshot' AND deleting AND deleted_at IS NULL AND ordered_at IS NULL`, [venueId]);
       await ordered(client, {ids: added, noneLeft: !listed.some(p => p.verified)});
       await client.query("UPDATE backup_jobs SET available_at=clock_timestamp() WHERE kind='retention' AND venue_id=$1 AND status='pending'", [venueId]);
