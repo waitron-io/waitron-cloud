@@ -80,6 +80,11 @@ for(const scenario of ['approve','live','expired','pilot-ended','bad-date','sign
    await page.waitForURL(origin+'/account');
    await page.evaluate(()=>{history.go(-2);});
    await page.waitForURL(origin+path);
+   // The session check is what would send a link that was still there.
+   const checked=page.waitForResponse(origin+'/api/account/session');
+   await page.evaluate(()=>document.dispatchEvent(new Event('visibilitychange')));
+   await checked;
+   await page.evaluate(async()=>{await fetch('/api/account/session');});
   }else if(scenario==='signed-out'){
    await page.getByText('Café Sol',{exact:true}).waitFor();
    await openAccountMenu(page);
